@@ -178,7 +178,7 @@ func untrustedBecause(
 }
 
 /// A hook's GIT_DIR and its like would name another repository, and a subfolder for the root.
-private func git(_ words: [String], index: String? = nil) -> [String] {
+func git(_ words: [String], index: String? = nil) -> [String] {
   let unset = [
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
   ]

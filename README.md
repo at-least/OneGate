@@ -151,6 +151,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   `java` on the PATH, `Jar.ktfmt` fetched into the folder given; an end of ktfmt that is no change (a file it cannot
   read, a java that fails) is refused with its lines. A gate gives the files written by hand: what a writer generates is
   in its writer's layout.
+- `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
+  lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
+  build's folders) is never among them, and a folder that is not there is refused.
 
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
