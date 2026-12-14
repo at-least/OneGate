@@ -41,7 +41,8 @@ check is named and timed.
   how it ended; `Running` starts one, can signal it, and waits for it later, or for a time, which answers `Waited`:
   the end, or the program to signal and wait for again. A `Running` given up unwaited is ended with every process of
   its group, and waited for. A program starts in a process group of its own, which a signal to it reaches whole, with
-  no signal blocked or ignored, whatever this process blocks or ignores.
+  no signal blocked or ignored, whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`)
+  gets no signal, and is ended its own way.
 - `cleanUpWhenInterrupted()` passes SIGINT, SIGTERM and SIGHUP on to every program started and not waited for, and
   refuses the wait under way once every process of that program's group has ended (killed after 10 seconds). `check`
   and `step` then throw, so the part unwinds and its `defer`s clean up what it made (a folder, a server, a copy on another

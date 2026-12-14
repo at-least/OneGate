@@ -130,7 +130,9 @@ public struct Running: ~Copyable {
     pid = started
   }
 
-  /// Sends it and every process it started `number`, such as SIGTERM; it is still to be waited for.
+  /// Sends it and every process it started `number`, such as SIGTERM; it is still to be waited for. It reaches the
+  /// processes of this machine alone: one that runs another elsewhere (`docker exec`, `ssh`) passes no signal on, and
+  /// what runs there is ended its own way.
   public func signal(_ number: Int32) throws {
     guard kill(-pid, number) == 0 else {
       throw Refused(
