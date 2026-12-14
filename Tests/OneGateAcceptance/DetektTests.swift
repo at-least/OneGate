@@ -27,6 +27,26 @@ import Testing
 }
 
 /// detekt reports the plant though its analysis could not resolve some lines, whose rules then check nothing.
+/// The plant's run reads the sources beside it, so a finding of theirs is refused there, and a gate reads them once.
+@Test func aFindingBesideThePlantIsRefused() throws {
+  _ = try inFolder { folder in
+    #expect {
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+        (
+          .exited(2),
+          "\(folder)/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]\n"
+            + "\(folder)/DetektPlant.kt:7:1 detektPlantOfJava has a platform type. [HasPlatformType]\n"
+            + "\(folder)/Api.kt:12:3 The caught exception is too generic. [TooGenericExceptionCaught]"
+        )
+      }
+    } throws: {
+      "\($0)"
+        == "\(folder)/Api.kt:12:3 The caught exception is too generic. [TooGenericExceptionCaught]\n"
+        + "detekt reported the lines above beside the plant: mend each as its rule asks"
+    }
+  }
+}
+
 @Test func aDetektWhoseAnalysisFoundCompilerErrorsIsRefused() throws {
   _ = try inFolder { folder in
     #expect {

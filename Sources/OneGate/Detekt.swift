@@ -46,6 +46,22 @@ public func refuseADetektThatMissesThePlant(
     let lines = why(text)
     throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)")
   }
+  // the run reads the sources beside the plant, so what it reports of them is refused as a run of their own is
+  let found = findingsBesideThePlant(text)
+  if !found.isEmpty {
+    throw Refused(
+      "\(found.joined(separator: "\n"))\ndetekt reported the lines above beside the plant: mend each as its rule asks"
+    )
+  }
+}
+
+/// The lines of detekt's output that report a finding (`path:line:column message [Rule]`) in a file but the plant.
+func findingsBesideThePlant(_ output: String) -> [String] {
+  output.split(separator: "\n").map(String.init).filter { line in
+    line.contains(".kt") && line.hasSuffix("]")
+      && line.range(of: #"\.kts?:\d+:\d+ "#, options: .regularExpression) != nil
+      && !line.contains("\(detektPlantFile):")
+  }
 }
 
 let detektPlantFile = "DetektPlant.kt"
@@ -75,8 +91,8 @@ private func analysisRefusal(_ text: String) -> String? {
 }
 
 /// Runs detekt's program on `input` by `detekt(reading:classpath:jdkHome:jvmTarget:)`'s words and refuses what it
-/// reports, and a run whose analysis could not resolve some lines: each source set is read so once, and the plant in
-/// one run of `refuseADetektThatMissesThePlant`.
+/// reports, and a run whose analysis could not resolve some lines: each source set is read so once, but the one
+/// `refuseADetektThatMissesThePlant` reads with the plant, whose run refuses the same.
 public func refuseWhatDetektReports(
   reading input: String, classpath: String, jdkHome: String, jvmTarget: String
 )
