@@ -24,3 +24,14 @@ import Testing
     """
   #expect(swiftTestsByTarget(list: list) == ["ATests": 3])
 }
+
+@Test func aLineThatIsNotATestsDeclarationIsNotCounted() {
+  // the lines a build prints around the list, an empty one, and a name with no "()" after it hold no count
+  let list = """
+    Building for debugging...
+
+    OneGateTests.aTreeThatPassed
+    some helper()
+    """
+  #expect(swiftTestsByTarget(list: list) == [:])
+}

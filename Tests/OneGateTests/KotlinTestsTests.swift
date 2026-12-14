@@ -11,6 +11,42 @@ import Testing
   #expect(lines.count == 21)
 }
 
+@Test func aRunThatNamesAFileAndALineOfItsOwnIsRefused() {
+  #expect {
+    try ktfmtChanged((.exited(1), "src/A.kt\nsome other note"), files: ["src/A.kt"])
+  } throws: {
+    "\($0)"
+      == "src/A.kt\nsome other note\nktfmt ended with exit status 1: mend what it says above"
+  }
+}
+
+@Test func theTestsAndThoseNotPassedAreCountedOverEveryReport() {
+  let counted = kotlinTestsRan(reports: [
+    "<testsuite name=\"app.A\" tests=\"3\" failures=\"1\" errors=\"0\" skipped=\"0\">",
+    "<testsuite name=\"app.B\" tests=\"2\" failures=\"0\" errors=\"1\" skipped=\"1\">",
+  ])
+  #expect(counted?.tests == 5)
+  #expect(counted?.notPassed == 3)
+}
+
+@Test func aReportWithNoTestsuiteTagOrWithoutEveryCountHoldsNoCount() {
+  #expect(kotlinTestsRan(reports: ["What went wrong: build failed"]) == nil)
+  #expect(kotlinTestsRan(reports: ["<testsuite name=\"app.A\" tests=\"3\" failures=\"0\">"]) == nil)
+  #expect(
+    kotlinTestsRan(reports: [
+      "<testsuite name=\"app.A\" tests=\"3\" failures=\"0\" errors=\"0\" skipped=\"0\">",
+      "no tag in this one",
+    ]) == nil)
+}
+
+@Test func theFirstTwentyFailuresAreSaidThenTheClassesCounts() {
+  let reports = (1...25).map { "<failure message=\"wanted \($0), got \($0 + 1)\">" }
+  let lines = kotlinWhy(reports: reports).split(separator: "\n")
+  #expect(lines.count == 20)
+  #expect(lines.first == "<failure message=\"wanted 1, got 2\">")
+  #expect(lines.last == "<failure message=\"wanted 20, got 21\">")
+}
+
 @Test func ktfmtsEndOfOneIsAChangeOnlyWhenEachLineNamesAFileGiven() throws {
   let files = ["src/A.kt", "src/B C.kt"]
   #expect(try ktfmtChanged((.exited(0), ""), files: files) == nil)
