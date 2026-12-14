@@ -39,12 +39,16 @@ import Testing
       planted = try String(contentsOfFile: plant, encoding: .utf8)
       return (
         .exited(2),
-        "\(folder)/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]"
+        "\(folder)/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]\n"
+          + "\(folder)/DetektPlant.kt:7:1 detektPlantOfJava has a platform type. [HasPlatformType]"
       )
     }
     #expect(
       planted.split(separator: "\n", omittingEmptySubsequences: false)[3]
         == "    println(\"plant\")")
+    #expect(
+      planted.split(separator: "\n", omittingEmptySubsequences: false)[6]
+        == "fun detektPlantOfJava() = System.getProperty(\"plant\")")
     #expect(planted.hasPrefix("package app.gate\n"))
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/DetektPlant.kt"))
   }
@@ -56,9 +60,9 @@ import Testing
       try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in (.exited(0), "") }
     } throws: {
       "\($0)"
-        == "detekt passed with a println planted in \(folder)/DetektPlant.kt: its type-resolving rules are "
-        + "silent, as they are without the build's classpath and JDK, or detekt.yml turns ForbiddenMethodCall off; "
-        + "give detekt both, and keep the rule on"
+        == "detekt passed with a println and a Java platform type planted in \(folder)/DetektPlant.kt: its "
+        + "type-resolving rules are silent, as they are without the build's classpath and JDK, or detekt.yml turns "
+        + "ForbiddenMethodCall or HasPlatformType off; give detekt both, and keep the rules on"
     }
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/DetektPlant.kt"))
   }
@@ -70,6 +74,8 @@ import Testing
     "DetektPlant.kt:4:5: The method println is forbidden. [ForbiddenMethodCall]",  // 1.23's format
     "OtherFile.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]",
     "BUILD FAILED",
+    // the platform type unreported: the JDK is not detekt's
+    "DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]",
   ]
   try inFolder { folder in
     #expect {
@@ -78,8 +84,9 @@ import Testing
       }
     } throws: {
       "\($0)"
-        == "BUILD FAILED\ndetekt ended with exit status 1 without reporting the println planted in "
-        + "\(folder)/DetektPlant.kt as ForbiddenMethodCall at 4:5: mend what the lines above say"
+        == "BUILD FAILED\ndetekt ended with exit status 1 without reporting both plants in "
+        + "\(folder)/DetektPlant.kt, the println as ForbiddenMethodCall at 4:5 and the Java platform type as "
+        + "HasPlatformType at 7:1: mend what the lines above say"
     }
     for output in others {
       #expect(throws: Refused.self, "\(output)") {

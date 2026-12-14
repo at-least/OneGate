@@ -654,6 +654,19 @@ private func folders(of part: String) -> [String] {
   }
 }
 
+@Test func theLocksSwiftPMLeftForAPartsFolderAreRemovedWithIt() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let asked = Asked()
+    let part = Part("p") { (steps) throws(PartStopped) in
+      let made = try steps.folder
+      try steps.check("locks") { asked.folders = try swiftPMLocks(beside: made) }
+    }
+    #expect(gateIn([part], in: folder, .whole).status == 0)
+    #expect(!asked.folders.isEmpty)
+    #expect(asked.folders.filter { FileManager.default.fileExists(atPath: $0) } == [])
+  }
+}
+
 @Test func aPartsFolderThatCannotBeRemovedFailsTheGateNamingIt() throws {
   try inRepository(["a/x": "1"]) { folder in
     let asked = Asked()

@@ -345,6 +345,48 @@ private final class Marker {}
       == "sh -c exit 1 1 2 3 4 5 6 7 8 9 and 2 more words ended with exit status 1")
 }
 
+/// A build folder inside `folder`, as SwiftPM leaves one, and the lock files SwiftPM writes for it in the temporary
+/// folder, named by its path.
+func swiftPMLocks(beside folder: String) throws -> [String] {
+  let build = "\(folder)/linux/.build"
+  try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
+  try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
+  let temporary = FileManager.default.temporaryDirectory.path
+  let locks = [build, "/private\(build)"].flatMap { path in
+    let mangled = path.replacingOccurrences(of: "/", with: "_")
+    return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
+  }
+  for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
+  return locks
+}
+
+@Test func theLocksSwiftPMLeftForAFolderAreRemovedWithIt() throws {
+  var made = ""
+  try inFolder { folder in
+    made = folder
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/Sources/L", withIntermediateDirectories: true)
+    try Data(
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"L\", targets: [.target(name: \"L\")])\n"
+        .utf8
+    ).write(to: URL(fileURLWithPath: "\(folder)/Package.swift"))
+    try Data("let l = 1\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/Sources/L/L.swift"))
+    try run(["swift", "build", "--quiet", "--scratch-path", "\(folder)/linux/.build"], in: folder)
+    #expect(!locksOf(folder).isEmpty)
+  }
+  #expect(locksOf(made) == [])
+}
+
+/// The lock files in the temporary folder whose name holds `folder`'s.
+private func locksOf(_ folder: String) -> [String] {
+  let name = URL(fileURLWithPath: folder).lastPathComponent
+  return
+    ((try? FileManager.default.contentsOfDirectory(
+      atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter {
+      $0.contains(name) && $0.hasSuffix(".lock")
+    }
+}
+
 @Test func aFolderIsRemovedWhenItsWorkThrows() {
   var used = ""
   let refused = #expect(throws: Refused.self) {

@@ -458,18 +458,46 @@ public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result
     result = try work(folder.path)
   } catch {
     do {
-      try FileManager.default.removeItem(at: folder)
+      try removeTemporary(folder.path)
     } catch let removal {
       throw Refused("\(error); and \(folder.path) cannot be removed: \(removal)")
     }
     throw error
   }
   do {
-    try FileManager.default.removeItem(at: folder)
+    try removeTemporary(folder.path)
   } catch {
     throw Refused("\(folder.path) cannot be removed: \(error)")
   }
   return result
+}
+
+/// Removes `folder`, a folder of the temporary folder, and the lock files SwiftPM leaves in the temporary folder for
+/// each build inside it: named by the build folder's path, each slash an underscore, the one that holds
+/// workspace-state.json.
+func removeTemporary(_ folder: String) throws {
+  var builds: [String] = []
+  let walk = FileManager.default.enumerator(
+    at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.isDirectoryKey])
+  while let next = walk?.nextObject() as? URL {
+    guard (try? next.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+      FileManager.default.fileExists(atPath: next.appending(path: "workspace-state.json").path)
+    else { continue }
+    builds.append(next.path)
+    walk?.skipDescendants()
+  }
+  try FileManager.default.removeItem(atPath: folder)
+  let temporary = FileManager.default.temporaryDirectory.path
+  for build in builds {
+    // macOS's temporary folder is a link, and SwiftPM names a build by both its paths
+    let bare = build.hasPrefix("/private/") ? String(build.dropFirst("/private".count)) : build
+    for path in Set([bare, "/private\(bare)"]) {
+      let mangled = path.replacingOccurrences(of: "/", with: "_")
+      for lock in ["\(mangled).lock", "\(mangled)_workspace-state.json.lock"] {
+        try? FileManager.default.removeItem(atPath: "\(temporary)/\(lock)")
+      }
+    }
+  }
 }
 
 func newFolder(for part: String?) -> URL {

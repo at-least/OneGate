@@ -65,7 +65,7 @@ public final class Steps {
   fileprivate func removeFolder() -> (folder: String, why: String)? {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
     do {
-      try FileManager.default.removeItem(atPath: ownFolder)
+      try removeTemporary(ownFolder)
       return nil
     } catch {
       return (ownFolder, "\(error)")

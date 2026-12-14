@@ -1,6 +1,7 @@
 import Foundation
 
-public func swiftTests(package: String) throws -> [String: Int] {
+/// `options` are the build's, the build system's among them: the list reads what that build made.
+public func swiftTests(package: String, options: [String] = []) throws -> [String: Int] {
   let targets = try swiftTestTargets(
     description: try answer(["swift", "package", "describe", "--type", "json"], in: package))
   guard !targets.isEmpty else {
@@ -8,7 +9,7 @@ public func swiftTests(package: String) throws -> [String: Int] {
       "the package in \(package) has no test target: add one (.testTarget) to its Package.swift")
   }
   let counts = swiftTestsByTarget(
-    list: try answer(["swift", "test", "list", "--skip-build"], in: package))
+    list: try answer(["swift", "test", "list", "--skip-build"] + options, in: package))
   let empty = targets.filter { counts[$0.c99name] == nil }
   guard empty.isEmpty else {
     let named = empty.map { "\($0.name) (\($0.path))" }.joined(separator: ", ")
@@ -49,11 +50,12 @@ func swiftTestsByTarget(list: String) -> [String: Int] {
   return counts
 }
 
-/// A test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count.
+/// A test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count. The default
+/// build system runs each target in a run of its own, the native one every target in one.
 public func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
-  let runs = swiftTestRuns(in: output)
-  return !counts.isEmpty && runs.allSatisfy { $0.passed && $0.tests > 0 }
-    && runs.map(\.tests).sorted() == counts.sorted()
+  let runs = swiftTestRuns(in: output).map(\.tests)
+  return !counts.isEmpty && swiftTestRuns(in: output).allSatisfy { $0.passed && $0.tests > 0 }
+    && (runs.sorted() == counts.sorted() || runs == [counts.reduce(0, +)])
 }
 
 public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output: String) throws {
@@ -79,8 +81,9 @@ public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output:
     said =
       missed.isEmpty
       ? "runs of \(extra) tests match no test target counted: run the targets counted alone (swift test --filter)"
-      : "no passed run held the tests of \(missed.joined(separator: ", ")), each target's in a run of its own: "
-        + "build the tests again (swift build --build-tests) when they changed after they were counted"
+      : "no passed run held the tests of \(missed.joined(separator: ", ")), each target's in a run of its own or "
+        + "every target's, \(counts.values.reduce(0, +)), in one: build the tests again (swift build --build-tests) "
+        + "when they changed after they were counted, or the run was another build's"
   }
   let lines = why(output)
   throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)

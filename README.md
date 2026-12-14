@@ -78,20 +78,23 @@ its other lines are (`server: 412 tests ran`).
   program no folder of it holds, as a start does; a name holding a slash is answered as it is, refused when it names
   no file that runs. A start reads such a path in the folder the program starts in, as the system does.
 - `inFolder` gives the work it runs an empty folder, `gate-<the folder this process runs in>-<pid>-…`, gone after that
-  work (`steps.folder` lasts the whole part), and refuses one it cannot remove.
-- `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,
+  work (`steps.folder` lasts the whole part), and refuses one it cannot remove. Both remove the lock files SwiftPM
+  leaves in the temporary folder for a build inside theirs.
+- `swiftTests(package:options:)` counts each test target's tests by `swift test list --skip-build` with the build's
+  `options` (`--build-system native`, say), what the compiler built,
   keyed by its module's name, and refuses a package of no test target or a test target that holds no test, named
   from the package's own description, as a run of it passes with none. `refuseSwiftTestsOtherThan(_:end:output:)`,
   given those counts, refuses a `swift test` that did not end with 0 and print one passed run of each count and no
-  other, with the lines `why` picks and then what failed, or each target whose count no passed run held and each run
+  other, or, as the native build system runs every target in one, one passed run of them all, with the lines `why` picks and then what failed, or each target whose count no passed run held and each run
   that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run whose counts
   are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed or held no test,
   so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
   configuration byte for byte. `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
-  println, into the folder given, runs the gate's own detekt with its path, removes the file, and refuses a detekt that
-  passed or did not report the println as `ForbiddenMethodCall`: its type-resolving rules are silent, with no error,
-  when its classpath or JDK is wrong. A folder that holds `DetektPlant.kt` already is refused; a folder of a copy of the
+  println and a function of a Java platform type, into the folder given, runs the gate's own detekt with its path,
+  removes the file, and refuses a detekt that passed or did not report the println as `ForbiddenMethodCall` and the
+  function as `HasPlatformType`: its type-resolving rules are silent, with no error, when its classpath or JDK is
+  wrong. A folder that holds `DetektPlant.kt` already is refused; a folder of a copy of the
   sources keeps the plant out of the tree while detekt runs.
 - `kotlinTestsDeclared(in:)` counts a Kotlin test file's tests, a line that starts with `@Test` each, and
   `refuseKotlinTestsOtherThan(_:end:output:reports:)`, given that count, refuses a Gradle test run that did not end
@@ -113,7 +116,7 @@ its other lines are (`server: 412 tests ran`).
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.2")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.3")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

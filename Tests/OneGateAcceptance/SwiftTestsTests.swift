@@ -26,6 +26,20 @@ import Testing
   #expect(!swiftTestsPassed(output, counts: [3, 3]))
 }
 
+@Test func oneRunOfEveryTargetsTestsPasses() {
+  let output = "✔ Test run with 8 tests in 0 suites passed after 0.1 seconds."
+  #expect(swiftTestsPassed(output, counts: [5, 3]))
+  #expect(!swiftTestsPassed(output, counts: [5, 2]))
+  let short = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(["A": 5, "B": 4], end: .exited(0), output: output)
+  }
+  #expect(
+    short?.description.hasSuffix(
+      "no passed run held the tests of A 5, B 4, each target's in a run of its own or every target's, 9, in one: "
+        + "build the tests again (swift build --build-tests) when they changed after they were counted, or the run "
+        + "was another build's") == true)
+}
+
 @Test func noCountOrARunOfNoTestIsNoPass() {
   #expect(!swiftTestsPassed("", counts: []))
   // a test target that ran no test exits 0 too
@@ -97,7 +111,15 @@ import Testing
     }
     #expect(
       short?.description.hasSuffix(
-        "(swift build --build-tests) when they changed after they were counted") == true)
+        "(swift build --build-tests) when they changed after they were counted, or the run was another build's"
+      ) == true)
+    // the native build system runs every test target in one run, and lists the tests of its own build
+    let native = ["--build-system", "native"]
+    try run(["swift", "build", "--build-tests", "--quiet"] + native, in: package)
+    #expect(try swiftTests(package: package, options: native) == counts)
+    let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
+    #expect(swiftTestsPassedInAll(one.text) == 3)
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text)
   }
 }
 

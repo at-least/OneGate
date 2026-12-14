@@ -27,27 +27,35 @@ public func refuseADetektThatMissesThePlant(
       "\(plant) is there already, and the plant is written there and removed: rename that file, or plant in "
         + "another folder")
   }
-  try Data("package \(package)\n\ninternal fun detektPlant() {\n    println(\"plant\")\n}\n".utf8)
-    .write(
-      to: URL(fileURLWithPath: plant))
+  let planted = """
+    package \(package)
+
+    internal fun detektPlant() {
+        println("plant")
+    }
+
+    fun detektPlantOfJava() = System.getProperty("plant")
+
+    """
+  try Data(planted.utf8).write(to: URL(fileURLWithPath: plant))
   let ran = Result { try detekt(plant) }
   do {
     try FileManager.default.removeItem(atPath: plant)
   } catch {
-    throw Refused("\(plant), the planted println, cannot be removed: \(error); remove it")
+    throw Refused("\(plant), the plant, cannot be removed: \(error); remove it")
   }
   let (end, text) = try ran.get()
   guard end != .exited(0) else {
     let said =
-      "detekt passed with a println planted in \(plant): its type-resolving rules are silent, as they are without "
-      + "the build's classpath and JDK, or detekt.yml turns ForbiddenMethodCall off; give detekt both, and keep the "
-      + "rule on"
+      "detekt passed with a println and a Java platform type planted in \(plant): its type-resolving rules are "
+      + "silent, as they are without the build's classpath and JDK, or detekt.yml turns ForbiddenMethodCall or "
+      + "HasPlatformType off; give detekt both, and keep the rules on"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
   guard detektReportsThePlant(text) else {
     let said =
-      "detekt ended with \(end) without reporting the println planted in \(plant) as ForbiddenMethodCall at 4:5: "
-      + "mend what the lines above say"
+      "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
+      + "4:5 and the Java platform type as HasPlatformType at 7:1: mend what the lines above say"
     let lines = why(text)
     throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)")
   }
@@ -56,7 +64,10 @@ public func refuseADetektThatMissesThePlant(
 let detektPlantFile = "DetektPlant.kt"
 
 func detektReportsThePlant(_ output: String) -> Bool {
-  output.split(separator: "\n").contains {
-    $0.contains("\(detektPlantFile):4:5 ") && $0.hasSuffix("[ForbiddenMethodCall]")
+  let lines = output.split(separator: "\n")
+  func reported(_ place: String, _ rule: String) -> Bool {
+    lines.contains { $0.contains("\(detektPlantFile):\(place) ") && $0.hasSuffix("[\(rule)]") }
   }
+  // the println needs the Kotlin library on the classpath, the platform type the JDK
+  return reported("4:5", "ForbiddenMethodCall") && reported("7:1", "HasPlatformType")
 }
