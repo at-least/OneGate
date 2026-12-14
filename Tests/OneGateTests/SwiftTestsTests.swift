@@ -53,6 +53,9 @@ import Testing
     ◇ Suite Store started.
     ◇ Test hangs() started.
     ◇ Test "a display name" started.
+    ◇ Test "a (b) c" started.
+    ◇ Test "ends (b) skipped" started.
+    ➜ Test "ends (b) skipped" skipped: "not here"
     ◇ Test passes() started.
     ◇ Test param(x:) started.
     ◇ Test skipped() started.
@@ -69,10 +72,11 @@ import Testing
     """
   #expect(
     testsStartedAndNotEnded(output) == [
-      "hangs()", "\"a display name\"", "inTwoTargets()", "-[XTests.Other testCrashes]",
+      "hangs()", "\"a display name\"", "\"a (b) c\"", "inTwoTargets()",
+      "-[XTests.Other testCrashes]",
     ])
   let ended = output + "\n✔ Test run with 6 tests in 1 suite passed after 0.01 seconds."
-  #expect(testsStartedAndNotEnded(ended).count == 4)
+  #expect(testsStartedAndNotEnded(ended).count == 5)
 }
 
 @Test func aRunThatDidNotEndWithZeroNamesTheTestsItStartedAndDidNotEnd() {

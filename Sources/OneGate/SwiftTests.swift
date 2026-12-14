@@ -1,15 +1,22 @@
 import Foundation
 
-/// `options` are the build's, the build system's among them: the list reads what that build made.
-public func swiftTests(package: String, options: [String] = []) throws -> [String: Int] {
+/// `options` are the build's, the build system's among them: the list reads what that build made. `seconds` bound each
+/// of the two programs it runs.
+public func swiftTests(
+  package: String, options: [String] = [], stoppingAfter seconds: Int = programBound
+)
+  throws -> [String: Int]
+{
   let targets = try swiftTestTargets(
-    description: try answer(["swift", "package", "describe", "--type", "json"], in: package))
+    description: try answer(
+      ["swift", "package", "describe", "--type", "json"], in: package, stoppingAfter: seconds))
   guard !targets.isEmpty else {
     throw Refused(
       "the package in \(package) has no test target: add one (.testTarget) to its Package.swift")
   }
   let counts = swiftTestsByTarget(
-    list: try answer(["swift", "test", "list", "--skip-build"] + options, in: package))
+    list: try answer(
+      ["swift", "test", "list", "--skip-build"] + options, in: package, stoppingAfter: seconds))
   let empty = targets.filter { counts[$0.c99name] == nil }
   guard empty.isEmpty else {
     let named = empty.map { "\($0.name) (\($0.path))" }.joined(separator: ", ")
@@ -105,33 +112,48 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
   var started: [String] = []
   var ended: [String: Int] = [:]
   for line in output.split(separator: "\n") {
-    let name: Substring
-    let rest: Substring
-    if let mark = line.range(of: "Test Case '"),
-      let close = line[mark.upperBound...].range(of: "' ")
-    {
-      name = line[mark.upperBound..<close.lowerBound]
-      rest = line[close.upperBound...]
-    } else if let mark = line.range(of: " Test "),
-      let close = [") ", "\" "].lazy.compactMap({ line[mark.upperBound...].range(of: $0) }).first
-    {
-      // a test's name ends in its parameters or its display name's quote, which a line of the whole run lacks
-      name = line[mark.upperBound..<line.index(after: close.lowerBound)]
-      rest = line[close.upperBound...]
-    } else {
-      continue
-    }
-    if rest.hasPrefix("started") {
-      started.append(String(name))
-    } else if ["passed", "failed", "skipped"].contains(where: { rest.hasPrefix($0) }) {
-      ended[String(name), default: 0] += 1
-    }
+    guard let (name, starts) = testLine(line) else { continue }
+    if starts { started.append(name) } else { ended[name, default: 0] += 1 }
   }
   return started.filter { name in
     guard let times = ended[name], times > 0 else { return true }
     ended[name] = times - 1
     return false
   }
+}
+
+/// The test a line starts or ends, told by how the line goes on after the name, as a display name may hold anything.
+private func testLine(_ line: Substring) -> (name: String, starts: Bool)? {
+  if let mark = line.range(of: "Test Case '"),
+    let close = line.range(of: "' ", options: .backwards),
+    mark.upperBound < close.lowerBound
+  {
+    let rest = line[close.upperBound...]
+    let starts = rest.hasPrefix("started")
+    guard starts || ["passed", "failed", "skipped"].contains(where: { rest.hasPrefix($0) }) else {
+      return nil
+    }
+    return (String(line[mark.upperBound..<close.lowerBound]), starts)
+  }
+  guard let mark = line.range(of: " Test ") else { return nil }
+  let rest = line[mark.upperBound...]
+  let name: Substring
+  let starts: Bool
+  if rest.hasSuffix(" started.") {
+    (name, starts) = (rest.dropLast(" started.".count), true)
+  } else if rest.hasSuffix(" skipped.") {
+    (name, starts) = (rest.dropLast(" skipped.".count), false)
+  } else if let end = [" passed after ", " failed after "].lazy.compactMap({
+    rest.range(of: $0, options: .backwards)
+  }).first ?? rest.range(of: " skipped: \"") {
+    // the reason a skip gives comes after it
+    (name, starts) = (rest[..<end.lowerBound], false)
+  } else {
+    return nil
+  }
+  // a test's name ends in its parameters or its display name's quote, which a line of the whole run lacks
+  guard name.hasSuffix(")") || name.hasSuffix("\"") else { return nil }
+  return (String(name), starts)
 }
 
 public func swiftTestsPassedInAll(_ output: String) -> Int {

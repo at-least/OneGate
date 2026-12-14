@@ -19,14 +19,24 @@ public struct Refused: Error, CustomStringConvertible {
 public enum End: Equatable, Sendable, CustomStringConvertible {
   case exited(Int32)
   case signaled(Int32)
+  /// Run past its bound, and ended with every process of its group.
+  case stopped(after: Int)
 
   public var description: String {
     switch self {
     case .exited(let status): "exit status \(status)"
     case .signaled(let signal): "signal \(signal)"
+    case .stopped(let seconds):
+      "its stop past its bound of \(seconds) s, with its group: end what it waited for (a test that hangs, a lock "
+        + "another process holds), or give it longer (stoppingAfter:)"
     }
   }
 }
+
+/// The seconds a program runs before it is taken as hung, unless its caller gives its own: one that waits for a lock
+/// another process holds (SwiftPM's build folder) or for a thread blocked for good would hold the gate without end. A
+/// step known to take longer, or one whose hang should end sooner, is given its own.
+public let programBound = 3600
 
 public enum Waited: ~Copyable {
   case ended(End)
@@ -162,34 +172,23 @@ public struct Running: ~Copyable {
     signalsBefore = unsafe interruptions
   }
 
-  /// One that ignores the signal is not waited for to its own end.
-  public consuming func wait() throws -> End {
-    let pid = self.pid
-    let signalsBefore = self.signalsBefore
-    // waited for here, so not ended as one given up
-    discard self
-    if wasInterrupted(since: signalsBefore) {
-      endGroup(of: pid, reaped: false)
-      throw interruptedRefusal()
-    }
-    while true {
-      guard let end = try Self.ended(pid, options: 0) else {
-        // no SA_RESTART: the wait was ended by a signal
-        if isInterrupted {
-          endGroup(of: pid, reaped: false)
-          try refuseIfInterrupted()
-        }
-        continue
-      }
-      // the gate, asked to end, ends the group too, so the cleanup after finds no process writing
-      if isInterrupted { endGroup(of: pid, reaped: true) } else { forget(pid) }
-      return end
+  /// One that ignores the signal is not waited for to its own end. One past its bound is given up, which ends it with
+  /// every process of its group before its end is answered.
+  public consuming func wait(stoppingAfter seconds: Int = programBound) throws -> End {
+    let waited = try wait(upTo: Double(seconds))
+    switch consume waited {
+    case .ended(let end): return end
+    case .running(let still):
+      _ = consume still
+      return .stopped(after: seconds)
     }
   }
 
   public consuming func wait(upTo seconds: Double) throws -> Waited {
     let pid = self.pid
     let limit = ContinuousClock.now + .seconds(seconds)
+    // short at first, as most programs a gate runs (git, a version) end in a few milliseconds
+    var pause: useconds_t = 1_000
     while true {
       // a poll sees no EINTR: a signal is told by the count
       if wasInterrupted(since: signalsBefore) {
@@ -213,7 +212,8 @@ public struct Running: ~Copyable {
       }
       // polled once more after the time, so a program that ended within it is not given back
       if ContinuousClock.now > limit { return .running(self) }
-      usleep(20_000)
+      usleep(pause)
+      pause = min(pause * 2, 20_000)
     }
   }
 
@@ -394,44 +394,57 @@ private func named(_ words: [String]) -> String {
   return words.prefix(shown).joined(separator: " ") + more
 }
 
-public func run(_ words: [String], in folder: String? = nil, environment: [String: String] = [:])
-  throws
-{
-  let end = try Running(words, in: folder, environment: environment).wait()
+public func run(
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+  stoppingAfter seconds: Int = programBound
+) throws {
+  let end = try Running(words, in: folder, environment: environment).wait(stoppingAfter: seconds)
   guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)", end: end) }
 }
 
+/// What the program printed, its errors apart: refused, they come before how it ended (its output when it wrote no
+/// error); passed, they are dropped.
 public func answer(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+  stoppingAfter seconds: Int = programBound
 ) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
-    let end = try Running(words, in: folder, environment: environment, output: output).wait()
+    let errors = "\(scratch)/errors"
+    let end = try Running(
+      words, in: folder, environment: environment, output: output, errors: errors
+    ).wait(stoppingAfter: seconds)
     guard end == .exited(0) else {
-      throw Refused("\(named(words)) ended with \(end)", end: end)
+      // a program that writes its errors to its output is read there
+      let errorsText = try trimmedText(ofFile: errors)
+      let lines = why(errorsText.isEmpty ? try trimmedText(ofFile: output) : errorsText)
+      let said = "\(named(words)) ended with \(end)"
+      throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
     }
     return try trimmedText(ofFile: output)
   }
 }
 
 public func attempt(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+  stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let end = try Running(
       words, in: folder, environment: environment, output: output, errors: output
-    ).wait()
+    ).wait(stoppingAfter: seconds)
     return (end, try trimmedText(ofFile: output))
   }
 }
 
 @discardableResult
 public func passing(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:], fix: String,
-  passed: (String) -> Bool = { _ in true }
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+  stoppingAfter seconds: Int = programBound, fix: String, passed: (String) -> Bool = { _ in true }
 ) throws -> String {
-  let (end, output) = try attempt(words, in: folder, environment: environment)
+  let (end, output) = try attempt(
+    words, in: folder, environment: environment, stoppingAfter: seconds)
   guard end == .exited(0), passed(output) else {
     let lines = why(output)
     let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"

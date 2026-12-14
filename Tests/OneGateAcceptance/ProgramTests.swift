@@ -531,3 +531,48 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
     "\($0)".hasPrefix("cannot start true or open /no-such-folder-of-the-gate/output: ")
   }
 }
+
+@Test func aProgramPastItsBoundIsStoppedWithItsGroupAndWhatItPrintedIsKept() throws {
+  try inFolder { folder in
+    let pids = "\(folder)/pids"
+    let script = #"sleep 30 & echo "$$ $!" > "$1"; echo before; wait"#
+    let started = ContinuousClock.now
+    let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 1)
+    #expect(end == .stopped(after: 1))
+    #expect(text == "before")
+    #expect(ContinuousClock.now - started < .seconds(20))
+    for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
+      let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
+      let signalled = kill(number, 0)
+      let error = errno
+      #expect(signalled == -1)
+      #expect(error == ESRCH)
+    }
+  }
+  let refused = #expect(throws: Refused.self) { try run(["sleep", "30"], stoppingAfter: 1) }
+  #expect(
+    refused?.description
+      == "sleep 30 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
+      + "hangs, a lock another process holds), or give it longer (stoppingAfter:)")
+}
+
+@Test func anAnswerKeepsTheErrorsApartAndARefusalSaysThemBeforeTheEnd() throws {
+  #expect(try answer(["sh", "-c", "echo '{}'; echo warning >&2"]) == "{}")
+  let refused = #expect(throws: Refused.self) {
+    try answer(["sh", "-c", "echo out; echo 'error: no manifest' >&2; exit 3"])
+  }
+  #expect(
+    refused?.description
+      == "error: no manifest\nsh -c echo out; echo 'error: no manifest' >&2; exit 3 ended with exit status 3"
+  )
+}
+
+@Test func eachWayOfRunningAProgramStopsItPastTheBoundGiven() throws {
+  let stopped = End.stopped(after: 1)
+  #expect(try Running(["sleep", "30"]).wait(stoppingAfter: 1) == stopped)
+  #expect(throws: Refused.self) { _ = try answer(["sleep", "30"], stoppingAfter: 1) }
+  let refused = #expect(throws: Refused.self) {
+    try passing(["sleep", "30"], stoppingAfter: 1, fix: "mend it")
+  }
+  #expect(refused?.description == "sleep 30 ended with \(stopped): mend it")
+}

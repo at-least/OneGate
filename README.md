@@ -94,7 +94,11 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 
 - `run`, `answer` and `attempt` start a program found on the PATH it is given (a folder of it not from the root read in
   the folder the program starts in), in the folder given or this process's, and refuse, return the output of, or report
-  how it ended; `Running` starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
+  how it ended. `answer` keeps the program's errors apart from its output: refused, the lines `why` picks of them (of
+  its output when it wrote no error) come before how it ended; passed, they are dropped. Each, `passing`,
+  `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` (an hour)
+  unless given, with every process of its group: its end is `.stopped(after:)`, and what it printed is kept, as one
+  waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running` starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
   program to wait for again. A `Running` given up unwaited is ended with every process of its group, and waited for.
   A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or ignored,
   whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`) gets no signal, and is ended
@@ -119,7 +123,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `inFolder` gives the work it runs an empty folder, `gate-<the folder this process runs in>-<pid>-…`, gone after that
   work (`steps.folder` lasts the whole part), and refuses one it cannot remove. Both remove the lock files SwiftPM
   leaves in the temporary folder for a build inside theirs.
-- `swiftTests(package:options:)` counts each test target's tests by `swift test list --skip-build` with the build's
+- `swiftTests(package:options:stoppingAfter:)` counts each test target's tests by `swift test list --skip-build` with the build's
   `options` (`--build-system native`, say), what the compiler built, keyed by its module's name, and refuses a package
   of no test target or a test target that holds no test, named from the package's own description, as a run of it passes
   with none. `refuseSwiftTestsOtherThan(_:end:output:)`, given those counts, refuses a `swift test` that did not end
@@ -160,7 +164,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.8.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.9.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

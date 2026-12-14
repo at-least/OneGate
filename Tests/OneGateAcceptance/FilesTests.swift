@@ -30,3 +30,10 @@ import Testing
       refused?.description == "Moved is not in \(repository): give the gate the path it moved to")
   }
 }
+
+@Test func theFilesOfARepositoryInAFolderOfAGitRepositoryAreItsOwnPaths() throws {
+  try inRepository(["server/Sources/A.swift": "", "Other.swift": ""]) { repository in
+    let listed = try files(under: ["."], endingIn: ".swift", repository: "\(repository)/server")
+    #expect(listed == ["Sources/A.swift"])
+  }
+}
