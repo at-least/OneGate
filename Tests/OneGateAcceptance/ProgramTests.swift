@@ -50,6 +50,16 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   #expect(forwarded)
 }
 
+@Test func anInterruptedGateAnswersTheSignalsEndToItsCaller() throws {
+  for place in ["step", "check", "between", "defer", "in-process", "check-in-process"] {
+    let (end, text, _) = try interrupted(in: place)
+    #expect(end == .exited(128 + SIGINT))
+    #expect(text.contains("runGate answered \(128 + SIGINT)"), "\(place): \(text)")
+    // the end is the signal's, which the gate does not say as a failure of its own
+    #expect(!text.contains(#"failed("gate:"#), "\(place): \(text)")
+  }
+}
+
 @Test func aSignalBeforeAWaitBeganEndsTheWaitAndReachesTheProgram() throws {
   let (end, text, forwarded) = try interrupted(in: "before-wait")
   #expect(end == .exited(128 + SIGINT))
@@ -189,6 +199,17 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   // ignored by the whole test process: writing to a closed pipe is a refusal, not an end, in Swift anyway
   signal(SIGPIPE, SIG_IGN)
   #expect(try attempt(["sh", "-c", "kill -PIPE $$; echo survived"]).end == .signaled(SIGPIPE))
+}
+
+@Test func aProgramStartsWithNoDescriptorOfThisProcessButItsInputAndOutputs() throws {
+  // opened as a library or a lock may open one, without close-on-exec
+  let held = unsafe open("/dev/null", O_RDONLY)
+  try #require(held > 2)
+  defer { close(held) }
+  // test opens nothing of its own: it asks whether the descriptor is there
+  // given no file for its output and errors, it has this process's
+  #expect(try Running(["sh", "-c", "test -e /dev/fd/1 && test -e /dev/fd/2"]).wait() == .exited(0))
+  #expect(try attempt(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
 }
 
 /// The path of `program`, built beside these tests: in the folder of their bundle, or one that holds it.

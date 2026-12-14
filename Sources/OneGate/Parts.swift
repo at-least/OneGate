@@ -2,7 +2,7 @@
 /// fails ends the whole gate; its test steps come after them and every one runs, so one run shows every failure. Its
 /// work throws only what `Steps` throws, so each check is named and timed, and states it, as Swift infers `any Error`
 /// for a closure that tries: `Part("server") { (steps) throws(PartStopped) in ... }`. When a signal asks the gate to
-/// end, the part unwinds (its `defer`s run) before the gate exits.
+/// end, the part unwinds (its `defer`s run), and no part runs after it.
 public struct Part: Sendable {
   let name: String
   let work: @Sendable (Steps) throws(PartStopped) -> Void
@@ -148,11 +148,12 @@ func isInside(_ path: String, folder: String) -> Bool {
 }
 
 /// Runs each part, its test steps all or, given the paths `changed`, those that read one. A part whose test steps
-/// failed lets the next ones run; one that stopped at a check ends the run. Answers why the run failed, empty when it
-/// passed, and the steps it skipped.
+/// failed lets the next ones run; one that stopped at a check, or after a signal asked the gate to end, ends the run.
+/// Answers why the run failed, empty when it passed, and the steps it skipped; refuses the run a signal ended, saying
+/// nothing of it.
 func runParts(
   _ parts: [Part], changed: [String]?, files: [String], say: @escaping (Line) -> Void
-) -> (
+) throws(Refused) -> (
   ends: [String], skipped: [String]
 ) {
   var failed: [String] = []
@@ -163,14 +164,14 @@ func runParts(
     do {
       try part.work(steps)
     } catch {
-      exitIfInterrupted()
+      if isInterrupted { throw interruptedRefusal() }
       say(.failed("\(part.name): \(error)"))
       failed += steps.failed
       ends.append("stopped at \(part.name)/\(error.at ?? "")")
       break
     }
-    // a signal after the part's last step, in a check or a defer, ends the gate before the next part
-    exitIfInterrupted()
+    // a signal after the part's last step, in a check or a defer, ends the run before the next part
+    if isInterrupted { throw interruptedRefusal() }
     failed += steps.failed
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     if steps.failed.isEmpty {

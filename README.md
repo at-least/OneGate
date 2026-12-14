@@ -48,9 +48,12 @@ every check is named and timed. `check` answers what its work made, and `step` t
 - From the first program started, SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
   10 seconds), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
-  and its `defer`s clean up what it made (a folder, a server, a copy on another machine) before the gate exits. A
-  program the cleanup starts runs to its end. A second signal kills every program started and not waited for, with its
-  group, and ends the process at once, its cleanup undone.
+  and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
+  `runGate` answers 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
+  starts runs to its end. A second signal kills every program started and not waited for, with its group, and ends the
+  process at once, its cleanup undone.
+- A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
+  opened without close-on-exec is not the program's.
 - `inFolder` gives work an empty folder, `gate-<the folder this process runs in>-<pid>-…`, and refuses one it cannot
   remove after.
 - `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,

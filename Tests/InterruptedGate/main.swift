@@ -10,7 +10,7 @@ import OneGate
 // signals to be handled: the gate does. Asked nothing (`passes`), it passes, gating the repository it runs in whatever
 // git variables it is given. In a wait begun after the signal, of a program that ignores it
 // (`before-wait-ignored`), the program is killed with its group. Started with no PATH (`no-path`), it runs a program
-// and gates nothing.
+// and gates nothing. What the gate answered is printed, and the process ends with it.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
   do {
@@ -118,7 +118,9 @@ let part = Part("held") { (steps) throws(PartStopped) in
   }
 }
 let next = Part("next") { _ in print("after ran") }
-exit(
-  runGate([part, next], repository: FileManager.default.currentDirectoryPath, run: .whole) {
-    print($0)
-  })
+let status = runGate(
+  [part, next], repository: FileManager.default.currentDirectoryPath, run: .whole
+) { print($0) }
+// what the gate answered reaches its caller, which ends with it
+print("runGate answered \(status)")
+exit(status)

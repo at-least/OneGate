@@ -1,6 +1,8 @@
 import Foundation
+import Synchronization
 
-// How the gate runs a program: posix_spawn, whose child starts with nothing of this process but what it is given.
+// How the gate runs a program: posix_spawn, whose child starts with nothing of this process but what it is given: no
+// descriptor but its input, output and errors, no signal blocked or ignored.
 
 /// A check that refuses what it read, or a program that did not end with 0: the gate says `description`.
 public struct Refused: Error, CustomStringConvertible {
@@ -66,6 +68,11 @@ public struct Running: ~Copyable {
     #endif
     var steps = unsafe [posix_spawn_file_actions_init(&actions)]
     defer { unsafe posix_spawn_file_actions_destroy(&actions) }
+    // a descriptor this process opened without close-on-exec (a lock, a library's file) is not the program's: on
+    // macOS by the flag below, which closes every one the actions do not open or name
+    #if !canImport(Darwin)
+      unsafe steps.append(posix_spawn_file_actions_addclosefrom_np(&actions, 3))
+    #endif
     unsafe steps.append(posix_spawn_file_actions_addopen(&actions, 0, input, O_RDONLY, 0))
     // appended, so a program's output and its errors can share a file
     let write = O_WRONLY | O_CREAT | O_APPEND
@@ -73,6 +80,10 @@ public struct Running: ~Copyable {
       if let file {
         unsafe steps.append(
           posix_spawn_file_actions_addopen(&actions, descriptor, file, write, 0o644))
+      } else {
+        #if canImport(Darwin)
+          unsafe steps.append(posix_spawn_file_actions_addinherit_np(&actions, descriptor))
+        #endif
       }
     }
     if let folder {
@@ -96,9 +107,11 @@ public struct Running: ~Copyable {
     unsafe sigfillset(&all)
     unsafe steps.append(posix_spawnattr_setsigmask(&attributes, &none))
     unsafe steps.append(posix_spawnattr_setsigdefault(&attributes, &all))
-    unsafe steps.append(
-      posix_spawnattr_setflags(
-        &attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP)))
+    var flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP
+    #if canImport(Darwin)
+      flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
+    #endif
+    unsafe steps.append(posix_spawnattr_setflags(&attributes, Int16(flags)))
     // a group of its own, led by it, so that a signal passed on reaches every process it starts
     unsafe steps.append(posix_spawnattr_setpgroup(&attributes, 0))
     if let failed = steps.first(where: { $0 != 0 }) {
@@ -125,27 +138,32 @@ public struct Running: ~Copyable {
     }
     // what this process printed stays before what the program prints
     fflush(nil)
-    // held until the program is in the list the handler passes a signal on to
+    // held from this thread until the program is in the list the handler passes a signal on to; another thread may
+    // take one meanwhile, and a gate has no other when it is signalled
     var before = sigset_t()
     var handled = signalsHandled()
     unsafe pthread_sigmask(SIG_BLOCK, &handled, &before)
     defer { unsafe pthread_sigmask(SIG_SETMASK, &before, nil) }
-    guard let slot = (0..<programSlots).first(where: { unsafe programs[$0] == 0 }) else {
-      throw Refused(
-        "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
+    // a slot is picked and claimed by one thread at a time, so two programs started at once never take one
+    let started = try slotsTaken.withLock { _ throws(Refused) in
+      guard let slot = (0..<programSlots).first(where: { unsafe programs[$0] == 0 }) else {
+        throw Refused(
+          "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
+      }
+      var started = pid_t()
+      let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
+      guard status == 0 else {
+        let place = folder.map { " in \($0)" } ?? ""
+        // the files it is given are opened as it starts, and one that cannot be is reported as the program
+        let files = ([input] + [output, errors].compactMap { $0 }).filter { $0 != "/dev/null" }
+        let opened = files.isEmpty ? "" : " or open \(Set(files).sorted().joined(separator: " "))"
+        throw Refused(
+          unsafe "cannot start \(named(words))\(place)\(opened): \(String(cString: strerror(status)))"
+        )
+      }
+      unsafe programs[slot] = started
+      return started
     }
-    var started = pid_t()
-    let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
-    guard status == 0 else {
-      let place = folder.map { " in \($0)" } ?? ""
-      // the files it is given are opened as it starts, and one that cannot be is reported as the program
-      let files = ([input] + [output, errors].compactMap { $0 }).filter { $0 != "/dev/null" }
-      let opened = files.isEmpty ? "" : " or open \(Set(files).sorted().joined(separator: " "))"
-      throw Refused(
-        unsafe "cannot start \(named(words))\(place)\(opened): \(String(cString: strerror(status)))"
-      )
-    }
-    unsafe programs[slot] = started
     pid = started
     signalsBefore = unsafe interruptions
   }
@@ -250,8 +268,10 @@ private func endGroup(of pid: pid_t, reaped: Bool) {
 private let groupEndSeconds = 10
 
 private func forget(_ pid: pid_t) {
-  for slot in 0..<programSlots where unsafe programs[slot] == pid {
-    unsafe programs[slot] = 0
+  slotsTaken.withLock { _ in
+    for slot in 0..<programSlots where unsafe programs[slot] == pid {
+      unsafe programs[slot] = 0
+    }
   }
 }
 
@@ -265,12 +285,15 @@ private func forget(_ pid: pid_t) {
 private let programSlots = 256
 
 /// The programs started and not yet waited for, 0 where none is: a block made once, as a signal handler may not
-/// allocate. The handler passes the signal on to each, as a signal sent to the gate alone would leave them running.
+/// allocate. The handler passes the signal on to each, as a signal sent to the gate alone would leave them running. It
+/// reads each slot as one word; every thread that writes one holds `slotsTaken`, which the handler never takes.
 private nonisolated(unsafe) let programs: UnsafeMutablePointer<pid_t> = {
   let block = UnsafeMutablePointer<pid_t>.allocate(capacity: programSlots)
   unsafe block.initialize(repeating: 0, count: programSlots)
   return unsafe block
 }()
+
+private let slotsTaken = Mutex(())
 
 private func signalsHandled() -> sigset_t {
   var set = sigset_t()
@@ -283,10 +306,10 @@ private func signalsHandled() -> sigset_t {
 
 /// Made once, by the first program started: from then SIGINT, SIGTERM and SIGHUP are passed on to every
 /// program started and not waited for (one given up is ended already), and the wait under way is refused, so that what
-/// is under way (a folder, a container, a server) is cleaned up on the way out, and `exitIfInterrupted` ends this
-/// process there. A program the cleanup starts runs to its end. A second signal kills every program started and not
-/// waited for, with its group, and ends this process at once, its cleanup undone, as it would with no handler: a test
-/// process that starts programs stops on it.
+/// is under way (a folder, a container, a server) is cleaned up on the way out, and `runGate` answers the signal's
+/// end, as `exitIfInterrupted` ends this process with it. A program the cleanup starts runs to its end. A second
+/// signal kills every program started and not waited for, with its group, and ends this process at once, its cleanup
+/// undone, as it would with no handler: a test process that starts programs stops on it.
 let handlersInstalled: Void = {
   // made here, as making it in the handler would allocate
   _ = unsafe programs
@@ -322,6 +345,9 @@ let handlersInstalled: Void = {
 
 var isInterrupted: Bool { unsafe interruption != 0 }
 
+/// The exit status a shell says for the end by the signal that asked this process to end, or nil when none did.
+var interruptedStatus: Int32? { isInterrupted ? unsafe 128 + interruption : nil }
+
 public func refuseIfInterrupted() throws {
   if isInterrupted { throw interruptedRefusal() }
 }
@@ -332,7 +358,7 @@ func interruptedRefusal() -> Refused {
 
 /// Ends this process, as a shell says a signal's end, when a signal asked it to: called where nothing is under way.
 public func exitIfInterrupted() {
-  if isInterrupted { unsafe exit(128 + interruption) }
+  if let status = interruptedStatus { exit(status) }
 }
 
 /// The file `program` names: itself when it holds a slash, else the first executable file of its name in a folder of

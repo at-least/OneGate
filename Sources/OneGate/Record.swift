@@ -156,8 +156,9 @@ private func git(_ words: [String], index: String? = nil) -> [String] {
 }
 
 /// Runs the gate on the repository that holds `repository`, as `run` says, and answers this process's exit status: 0
-/// when every part passed, or the tree already had. Each part's name is one word, as the record and the last line
-/// list them.
+/// when every part passed, or the tree already had; 128 and the signal's number, as a shell says a signal's end, when
+/// one asked the gate to end, once the part under way unwound, and no part after it ran. Each part's name is one word,
+/// as the record and the last line list them.
 public func runGate(
   _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void
 ) -> Int32 {
@@ -166,12 +167,16 @@ public func runGate(
       throw Refused(why)
     }
     let repository = try Repository(holding: repository)
-    switch run {
-    case .whole: return try runWhole(parts, in: repository, say: say)
-    case .quick(let gate): return try runQuickly(parts, in: repository, gate: gate, say: say)
-    }
+    let status =
+      switch run {
+      case .whole: try runWhole(parts, in: repository, say: say)
+      case .quick(let gate): try runQuickly(parts, in: repository, gate: gate, say: say)
+      }
+    // a signal while the pass was recorded is an end of the run too
+    try refuseIfInterrupted()
+    return status
   } catch {
-    exitIfInterrupted()
+    if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))
     return 1
   }
@@ -194,7 +199,7 @@ private func runWhole(
           + "them again"))
     return 0
   }
-  let ran = runParts(parts, changed: nil, files: try repository.files(), say: say)
+  let ran = try runParts(parts, changed: nil, files: try repository.files(), say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return 1
@@ -220,6 +225,8 @@ private func runWhole(
     try handle.seekToEnd()
     try handle.write(contentsOf: Data((entry + "\n").utf8))
   } catch {
+    // a signal is no failure to record: the gate ends with it
+    if isInterrupted { throw error }
     say(.passed("gate: the pass is recorded for no tree, as recording it failed: \(error)"))
     return 0
   }
@@ -283,7 +290,7 @@ private func runQuickly(
   if let why {
     say(.passed("gate: a quick run, and \(why), so every test step runs"))
   }
-  let ran = runParts(parts, changed: why == nil ? changed : nil, files: files, say: say)
+  let ran = try runParts(parts, changed: why == nil ? changed : nil, files: files, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: a quick run: \(ran.ends.joined(separator: "; "))"))
     return 1
