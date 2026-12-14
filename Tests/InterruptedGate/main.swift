@@ -2,7 +2,8 @@ import Foundation
 import GateRun
 
 // A gate asked to end, as Ctrl-C does, while its part runs: in a step's wait (`step`), between a program's start and
-// its wait (`before-wait`), in a step's own work (`in-process`), or after its last step (`check`). The part's defer
+// its wait (`before-wait`), in a step whose program's group outlives it (`group`), in a step's own work
+// (`in-process`), or after its last step (`check`). The part's defer
 // must still run its program, a program running must get the signal, and nothing after must run.
 cleanUpWhenInterrupted()
 let place = CommandLine.arguments.dropFirst().first ?? ""
@@ -32,6 +33,17 @@ let part = Part("held", holds: "nothing") { steps in
       _ = try running.wait()
     }
     try steps.step("after") { print("after ran") }
+  } else if place == "group" {
+    // a process of the step's program's group, which ends half a second after the program and then writes
+    let late = """
+      sh -c ': > "$1.ready"; while kill -0 "$2" 2>/dev/null; do sleep 0.05; done; sleep 0.5; echo late > "$1"' \
+        sh "$1" $$ &
+      # once that process runs, with SIGINT ignored as a background one is
+      while [ ! -e "$1.ready" ]; do sleep 0.01; done
+      kill -INT $PPID
+      wait
+      """
+    try steps.step("waits") { try run(["sh", "-c", late, "sh", forwarded]) }
   } else if place == "in-process" {
     try steps.step("raises") { raise(SIGINT) }
     try steps.step("after") { print("after ran") }

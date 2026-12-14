@@ -31,9 +31,10 @@ exit(runGate([server], repository: ".", run: .whole) { line in print(line) })
 
 - `run`, `answer` and `attempt` start a program with `posix_spawnp`, in the folder given or this process's, and refuse,
   return the output of, or report how it ended; `Running` starts one, can signal it, and waits for it later, or for a
-  time. A program starts with no signal blocked or ignored, whatever this process blocks or ignores.
+  time. A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or
+  ignored, whatever this process blocks or ignores.
 - `cleanUpWhenInterrupted()` passes SIGINT, SIGTERM and SIGHUP on to every program started and not waited for, and
-  refuses the wait under way. `step` then throws, so the part unwinds and its `defer`s clean up what it made (a folder, a server, a copy on another machine)
+  refuses the wait under way once every process of that program's group has ended (killed after 10 seconds). `step` then throws, so the part unwinds and its `defer`s clean up what it made (a folder, a server, a copy on another machine)
   before the gate exits. A program the cleanup starts runs to its end, unless another signal comes.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
   configuration byte for byte.

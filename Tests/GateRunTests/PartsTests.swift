@@ -104,6 +104,43 @@ private func passedOn(in place: String) throws -> Bool {
   #expect(try passedOn(in: "before-wait"))
 }
 
+@Test func anInterruptedGateWaitsForEveryProcessOfTheProgramsGroupBeforeItsCleanup() throws {
+  try inRepository(["a": "a"]) { folder in
+    let late = "\(folder)/late"
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "group", late], in: folder)
+    #expect(end == .exited(128 + SIGINT))
+    #expect(text.contains("cleaned up"))
+    // written half a second after the program ended, and before the gate did
+    #expect(FileManager.default.fileExists(atPath: late))
+  }
+}
+
+@Test func aFolderThatCannotBeRemovedIsRefused() throws {
+  var kept = ""
+  #expect {
+    try inFolder { folder in
+      kept = folder
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/locked/inside", withIntermediateDirectories: true)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/locked")
+    }
+  } throws: {
+    "\($0)".hasPrefix("\(kept) cannot be removed: ")
+  }
+  try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(kept)/locked")
+  try FileManager.default.removeItem(atPath: kept)
+}
+
+@Test func aFolderIsNamedForTheRepositoryAndTheProcess() throws {
+  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+  try inFolder { folder in
+    let name = URL(fileURLWithPath: folder).lastPathComponent
+    #expect(name.hasPrefix("gate-\(here)-\(getpid())-"))
+  }
+}
+
 @Test func aSignalInAStepsOwnWorkLetsTheCleanupRunItsPrograms() throws {
   let (end, text) = try interrupted(in: "in-process")
   #expect(end == .exited(128 + SIGINT))

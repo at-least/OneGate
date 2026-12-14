@@ -72,7 +72,10 @@ public struct Running: ~Copyable {
     unsafe steps.append(posix_spawnattr_setsigmask(&attributes, &none))
     unsafe steps.append(posix_spawnattr_setsigdefault(&attributes, &all))
     unsafe steps.append(
-      posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)))
+      posix_spawnattr_setflags(
+        &attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP)))
+    // a group of its own, led by it, so that a signal passed on reaches every process it starts
+    unsafe steps.append(posix_spawnattr_setpgroup(&attributes, 0))
     if let failed = steps.first(where: { $0 != 0 }) {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
@@ -107,9 +110,9 @@ public struct Running: ~Copyable {
     pid = started
   }
 
-  /// Sends it `number`, such as SIGTERM; it is still to be waited for.
+  /// Sends it and every process it started `number`, such as SIGTERM; it is still to be waited for.
   public func signal(_ number: Int32) throws {
-    guard kill(pid, number) == 0 else {
+    guard kill(-pid, number) == 0 else {
       throw Refused(
         unsafe "cannot send signal \(number) to the program \(pid): \(String(cString: strerror(errno)))"
       )
@@ -141,15 +144,52 @@ public struct Running: ~Copyable {
         throw Refused(
           unsafe "cannot wait for the program \(pid): \(String(cString: strerror(errno)))")
       }
-      try refuseIfInterrupted()
+      if isInterrupted {
+        endGroup(of: pid, reaped: false)
+        try refuseIfInterrupted()
+      }
       return nil
     }
     guard waited == pid else { return nil }
-    for slot in 0..<programSlots where unsafe programs[slot] == pid {
-      unsafe programs[slot] = 0
+    if isInterrupted {
+      endGroup(of: pid, reaped: true)
+    } else {
+      forget(pid)
     }
     let signal = raw & 0x7f
     return signal == 0 ? .exited((raw >> 8) & 0xff) : .signaled(signal)
+  }
+}
+
+/// Once a signal asked the gate to end: waits for the program `pid` and every process of its group to end, so that the
+/// cleanup after it finds no process still writing in what it removes. What is left after `groupEndSeconds` is killed.
+private func endGroup(of pid: pid_t, reaped: Bool) {
+  var reaped = reaped
+  let limit = ContinuousClock.now + .seconds(groupEndSeconds)
+  var killed = false
+  while true {
+    if !reaped {
+      var raw: Int32 = 0
+      let waited = unsafe waitpid(pid, &raw, WNOHANG)
+      reaped = waited == pid || (waited == -1 && errno == ECHILD)
+    }
+    // a process of the group not yet waited for still counts, so the program is waited for first
+    if reaped, kill(-pid, 0) == -1, errno == ESRCH { break }
+    if ContinuousClock.now > limit {
+      if killed { break }
+      kill(-pid, SIGKILL)
+      killed = true
+    }
+    usleep(20_000)
+  }
+  forget(pid)
+}
+
+private let groupEndSeconds = 10
+
+private func forget(_ pid: pid_t) {
+  for slot in 0..<programSlots where unsafe programs[slot] == pid {
+    unsafe programs[slot] = 0
   }
 }
 
@@ -188,7 +228,7 @@ public func cleanUpWhenInterrupted() {
     unsafe interruption = signal
     for slot in 0..<programSlots {
       let pid = unsafe programs[slot]
-      if pid > 0 { kill(pid, signal) }
+      if pid > 0 { kill(-pid, signal) }
     }
   }
   #if canImport(Darwin)
@@ -256,13 +296,30 @@ public func attempt(
   }
 }
 
-/// Runs `work` with the path of an empty folder of its own, gone after it.
+/// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove. The
+/// folder is named for the repository the gate runs in and this process, so that two gates' folders differ.
 public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
+  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   let folder = FileManager.default.temporaryDirectory.appending(
-    path: "gate-\(UUID().uuidString)")
+    path: "gate-\(here)-\(getpid())-\(UUID().uuidString)")
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  defer { try? FileManager.default.removeItem(at: folder) }
-  return try work(folder.path)
+  let result: Result
+  do {
+    result = try work(folder.path)
+  } catch {
+    do {
+      try FileManager.default.removeItem(at: folder)
+    } catch let removal {
+      throw Refused("\(error); and \(folder.path) cannot be removed: \(removal)")
+    }
+    throw error
+  }
+  do {
+    try FileManager.default.removeItem(at: folder)
+  } catch {
+    throw Refused("\(folder.path) cannot be removed: \(error)")
+  }
+  return result
 }
 
 /// The text of a file a program wrote, without the newlines at its end; a program's output need be no UTF-8.
