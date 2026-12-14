@@ -48,11 +48,12 @@ private func ktfmt(_ files: [String], jarFolder: String, options: [String]) thro
 }
 
 /// ktfmt ends with 1 as well when it cannot read a file or java fails, so an end of 1 is a change only when each
-/// line names one of `files`, `Done formatting <file>` or, dry, the file alone.
+/// line names one of `files`, `Done formatting <file>` or, dry, the file alone, and one names one.
 func ktfmtChanged(_ run: (end: End, text: String), files: [String]) throws -> String? {
   if run.end == .exited(0) { return nil }
   let named = Set(files + files.map { "Done formatting \($0)" })
-  let changed = run.text.split(separator: "\n").allSatisfy { named.contains(String($0)) }
+  let lines = run.text.split(separator: "\n")
+  let changed = !lines.isEmpty && lines.allSatisfy { named.contains(String($0)) }
   guard run.end == .exited(1), changed else {
     let said = "ktfmt ended with \(run.end): mend what it says above"
     let why = why(run.text)

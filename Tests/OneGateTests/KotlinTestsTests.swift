@@ -68,3 +68,13 @@ import Testing
   }
   #expect(throws: Refused.self) { try ktfmtChanged((.signaled(9), ""), files: files) }
 }
+
+@Test func ktfmtsEndOfOneThatNamesNoFileIsRefused() {
+  for output in ["", "\n"] {
+    #expect {
+      try ktfmtChanged((.exited(1), output), files: ["src/A.kt"])
+    } throws: {
+      "\($0)".hasSuffix("ktfmt ended with exit status 1: mend what it says above")
+    }
+  }
+}
