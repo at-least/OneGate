@@ -3,6 +3,22 @@ import Foundation
 public enum Run: Sendable {
   case all
   case changed(gate: String)
+
+  /// The run a gate's `arguments` ask for, after the program's name: `--all` anywhere for `all`, else the changed steps
+  /// with `gate`, the gate's own folder; with the other words, the gate's own (the parts, a Mac), in their order. Make
+  /// gives `--all` from `make test all=1`; another word that starts with `--` is refused, as a mistyped one would run
+  /// the changed steps unseen.
+  public static func asked(by arguments: [String], gate: String) throws -> (
+    run: Run, rest: [String]
+  ) {
+    if let unknown = arguments.first(where: { $0.hasPrefix("--") && $0 != "--all" }) {
+      throw Refused(
+        "the gate takes no \(unknown): --all runs every step (make test all=1), and with none the steps that read "
+          + "a change run (make test)")
+    }
+    let rest = arguments.filter { $0 != "--all" }
+    return (rest.count < arguments.count ? .all : .changed(gate: gate), rest)
+  }
 }
 
 /// A pass on one says nothing of the other, whose parts differ.

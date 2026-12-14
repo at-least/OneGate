@@ -12,6 +12,14 @@ if place == "no-path" {
     exit(1)
   }
 }
+if place == "holds-lock" {
+  // holds the lock named, says so in the file given, and ends a second later
+  let words = CommandLine.arguments.dropFirst(2)
+  exitOnError { try holdTheGateLock(named: words.first ?? "") }
+  exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
+  sleep(1)
+  exit(0)
+}
 if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
   exit(0)

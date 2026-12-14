@@ -17,8 +17,22 @@ let server = Part("server") { (steps) throws(PartStopped) in
   // a test step: noted, and the next one runs; a run of the changed steps skips it when nothing under server/ changed
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
-let all = CommandLine.arguments.contains("all")
-exit(runGate([server], repository: ".", run: all ? .all : .changed(gate: "Gate")))
+exit(
+  exitOnError {
+    let asked = try Run.asked(by: Array(CommandLine.arguments.dropFirst()), gate: "Gate")
+    return runGate([server], repository: ".", run: asked.run)
+  })
+```
+
+and its Makefile, beside the gate's other commands (`format`), its own words (`parts=`, `mac=`) given after `--all`:
+
+```make
+# make test: before each commit. make test all=1: after several commits, before a release or a tag
+test: gate
+	Gate/.build/debug/gate $(if $(all),--all)
+
+gate:
+	swift build --package-path Gate --product gate
 ```
 
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
@@ -63,6 +77,10 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   gate's own folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
   too few paths would be skipped unseen; its last line says what it skipped and how many commits came since the last
   one every step passed for on this system, of HEAD's last 1000.
+- `holdTheGateLock(named:)`, called before `runGate`, holds the machine's one run of the gate named until the process
+  ends, after waiting for another to end and saying so, for the parts that share the machine's cores, containers or
+  daemons. Its file is `~/.cache/onegate/locks/<name>.lock`: a cleaner of the temporary folder deletes a file it takes
+  for old though a run holds it. No program the gate starts holds it on.
 - Every run refuses a `reads` path that names no file of the repository (paths are from its root, as `git ls-files`
   prints them), and a name of a part, a check or a test step that is empty or holds a space or a slash.
 
@@ -129,7 +147,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.6.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.7.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
