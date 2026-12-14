@@ -347,9 +347,9 @@ func interruptedRefusal() -> Refused {
 func candidates(_ program: String, on path: String?, in folder: String?, from here: String)
   -> [String]
 {
-  if program.contains("/") { return [program] }
-  let path = path ?? "/usr/bin:/bin"
   let start = folder.map { $0.hasPrefix("/") ? $0 : "\(here)/\($0)" } ?? here
+  if program.contains("/") { return [program.hasPrefix("/") ? program : "\(start)/\(program)"] }
+  let path = path ?? "/usr/bin:/bin"
   return path.split(separator: ":", omittingEmptySubsequences: false).map { entry in
     let place = entry.isEmpty ? start : entry.hasPrefix("/") ? String(entry) : "\(start)/\(entry)"
     return "\(place)/\(program)"
@@ -359,16 +359,25 @@ func candidates(_ program: String, on path: String?, in folder: String?, from he
 private func found(_ program: String, on path: String?, startingIn folder: String?) throws -> String
 {
   let folders = path ?? "/usr/bin:/bin"
-  for file in candidates(
+  let files = candidates(
     program, on: folders, in: folder, from: FileManager.default.currentDirectoryPath)
-  {
+  for file in files {
     // a folder of the program's name is passed over, as the system passes over it
     let target = URL(fileURLWithPath: file).resolvingSymlinksInPath().path
     let kind =
       try? FileManager.default.attributesOfItem(atPath: target)[.type] as? FileAttributeType
     if kind == .typeRegular, FileManager.default.isExecutableFile(atPath: file) {
-      return file
+      // a path is given to the system as it is, which reads it in the folder the program starts in
+      return program.contains("/") ? program : file
     }
+  }
+  if program.hasPrefix("/") {
+    throw Refused("\(program) is no file that runs: give the path of one")
+  }
+  if program.contains("/") {
+    throw Refused(
+      "\(files[0]), \(program) read in the folder it starts in, is no file that runs: give its path from that "
+        + "folder, or from the root")
   }
   throw Refused(
     "no folder of the PATH holds \(program) (\(folders)): install it, or add its folder to the PATH"

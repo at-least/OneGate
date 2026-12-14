@@ -75,7 +75,8 @@ its other lines are (`server: 412 tests ran`).
   run failed, Swift's and Go's or those holding the marks given, the first 60 of them, or the last 30 lines when none
   is marked.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
-  program no folder of it holds, as a start does; a name holding a slash is answered as it is.
+  program no folder of it holds, as a start does; a name holding a slash is answered as it is, refused when it names
+  no file that runs. A start reads such a path in the folder the program starts in, as the system does.
 - `inFolder` gives the work it runs an empty folder, `gate-<the folder this process runs in>-<pid>-…`, gone after that
   work (`steps.folder` lasts the whole part), and refuses one it cannot remove.
 - `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,
@@ -112,7 +113,7 @@ its other lines are (`server: 412 tests ran`).
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.4.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.2")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

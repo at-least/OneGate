@@ -278,6 +278,25 @@ private final class Marker {}
   }
 }
 
+@Test func aProgramPathNotFromTheRootIsReadInTheFolderItStartsIn() throws {
+  try inFolder { folder in
+    try run([
+      "sh", "-c",
+      #"mkdir -p "$1/sub/bin"; printf '#!/bin/sh\necho here\n' > "$1/sub/bin/tool"; chmod +x "$1/sub/bin/tool""#,
+      "sh", folder,
+    ])
+    #expect(try answer(["./bin/tool"], in: "\(folder)/sub") == "here")
+    #expect(try answer(["bin/tool"], in: "\(folder)/sub") == "here")
+    #expect {
+      try run(["./bin/none"], in: "\(folder)/sub")
+    } throws: {
+      "\($0)"
+        == "cannot start ./bin/none: \(folder)/sub/./bin/none, ./bin/none read in the folder it starts in, is no "
+        + "file that runs: give its path from that folder, or from the root"
+    }
+  }
+}
+
 @Test func aProgramIsFoundOnThePathGivenOrThisProcesses() throws {
   try inFolder { folder in
     try run([
