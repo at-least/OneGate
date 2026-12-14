@@ -329,10 +329,19 @@ private func runChanged(
       "Run.changed(gate: \"\(gate)\") names no file of the repository: give the gate's own folder from the "
         + "repository's root, as git ls-files prints it")
   }
-  let changed = try repository.changedSinceMain()
   let (tree, untrusted) = try repository.writeTree()
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
+  let pass = try repository.lastPass(entry: entry)
+  // from the last pass, so commits made after it with no run of their own (a merge, a stage committed on main) are
+  // changed too; with none, from where the branch left main
+  let (changed, since) =
+    try pass.map {
+      (
+        try repository.changed(from: $0.tree, to: tree),
+        "\($0.commit.prefix(12)), the last commit every step passed for"
+      )
+    } ?? (try repository.changedSinceMain(), "main")
   if untrusted == nil,
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
@@ -348,8 +357,8 @@ private func runChanged(
     say(.passed("gate: \(why), so every test step runs"))
   }
   let ran = try runParts(
-    parts, running: why == nil ? .changed(paths: changed) : .all(sinceLastPass: nil), files: files,
-    say: say)
+    parts, running: why == nil ? .changed(paths: changed, since: since) : .all(sinceLastPass: nil),
+    files: files, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return 1
@@ -357,17 +366,18 @@ private func runChanged(
   let skipped =
     ran.skipped.isEmpty
     ? "every test step ran"
-    : "skipped \(ran.skipped.joined(separator: " ")), as nothing they read changed since main"
-  let since: String
-  if let pass = try repository.lastPass(entry: entry) {
+    : "skipped \(ran.skipped.joined(separator: " ")), as nothing they read changed since "
+      + (pass == nil ? "main" : "that pass")
+  let last: String
+  if let pass {
     let commit = pass.commit.prefix(12)
-    since =
+    last =
       pass.after == 0
       ? "\(commit), HEAD, is the last commit every step passed for"
       : "\(pass.after) commits since \(commit), the last one every step passed for"
   } else {
-    since = "no commit of the last 1000 has every step passed for it on this system"
+    last = "no commit of the last 1000 has every step passed for it on this system"
   }
-  say(.passed("gate: passed, \(skipped); \(since)"))
+  say(.passed("gate: passed, \(skipped); \(last)"))
   return 0
 }

@@ -397,6 +397,28 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
+@Test func aChangedRunOnMainCountsTheCommitsSinceTheLastPass() throws {
+  try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    #expect(gateIn([declared], in: folder, .all).status == 0)
+    let passed = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+    // committed with no run of its own, as a merge is: nothing is left uncommitted
+    try write(["a/x": "2"], in: folder)
+    try commit("a merge", in: folder)
+    let changed = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(ran(changed.said) == ["a", "any"])
+    #expect(
+      changed.said.contains(
+        .passed(
+          "p: b skipped: nothing it reads changed since \(passed), the last commit every step passed for"
+        )))
+    #expect(
+      changed.said.last
+        == .passed(
+          "gate: passed, skipped p/b, as nothing they read changed since that pass; 1 commits since \(passed), the "
+            + "last one every step passed for"))
+  }
+}
+
 @Test func aChangedRunWithAFailedStepFails() throws {
   try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
     let broken = Part("broken") { (steps) throws(PartStopped) in

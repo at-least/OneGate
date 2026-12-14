@@ -2,7 +2,8 @@ import Foundation
 
 /// The files under `folders` of `repository` whose names end in `suffix`, each as a path in `repository`: those git
 /// tracks and those it would add, so what a .gitignore holds (a build's folders, node_modules) is never among them. A
-/// folder may be a file itself.
+/// folder may be a file itself. A build's output, Gradle's JUnit reports among it, is never listed: it is read where
+/// the build wrote it.
 public func files(under folders: [String], endingIn suffix: String, repository: String) throws
   -> [String]
 {

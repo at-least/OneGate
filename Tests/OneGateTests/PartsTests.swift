@@ -94,7 +94,8 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   }
   var said: [Line] = []
   let ran = try runParts(
-    [part, Part("empty") { _ in }], running: .changed(paths: ["a/x"]), files: ["a/x", "b/x"]
+    [part, Part("empty") { _ in }], running: .changed(paths: ["a/x"], since: "main"),
+    files: ["a/x", "b/x"]
   ) {
     said.append($0)
   }

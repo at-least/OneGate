@@ -109,10 +109,10 @@ public final class Steps {
             + "from its root, as git ls-files prints them", at: name)
       }
     }
-    if case .changed(let paths) = running, let reads,
+    if case .changed(let paths, let since) = running, let reads,
       !paths.contains(where: { readsHold(reads, $0) })
     {
-      sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
+      sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since \(since)"))
       skipped.append(name)
       return nil
     }
@@ -169,7 +169,8 @@ func isInside(_ path: String, folder: String) -> Bool {
 /// `all` knows the files changed since the last commit every step passed for, when one is recorded.
 enum StepsRun: Sendable {
   case all(sinceLastPass: (commit: String, paths: [String])?)
-  case changed(paths: [String])
+  /// `since` names what the paths changed since, for the lines that say a step was skipped.
+  case changed(paths: [String], since: String)
 }
 
 private func readsHold(_ reads: [String], _ path: String) -> Bool {

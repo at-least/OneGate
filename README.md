@@ -47,8 +47,10 @@ A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate'
 is skipped when what it tests changed. So a gate has two runs, `make test` and `make test all=1`:
 
 - `make test`, `.changed(gate:)`, before each commit: every check, and the test steps whose `reads` hold a file
-  changed since the branch left main, which on main are the files not yet committed. Its `Untested:` names the steps it
-  skipped. Its last line says how many commits came since the last one every step passed for.
+  changed since the last commit every step passed for on this system, committed or not, so a merge or a stage
+  committed on main with no run of its own is changed too; with no pass among HEAD's last 1000 commits, since the
+  branch left main. Its `Untested:` names the steps it skipped. Its last line says how many commits came since that
+  pass.
 - `make test all=1`, `.all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
@@ -159,12 +161,13 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   in its writer's layout.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
-  build's folders) is never among them, and a folder that is not there is refused.
+  build's folders) is never among them, and a folder that is not there is refused. A build's output (a test run's
+  reports) is read where the build wrote it, by `FileManager`'s `contentsOfDirectory`.
 
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.9.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.9.1")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
