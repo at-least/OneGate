@@ -2,9 +2,10 @@ import Foundation
 import GateRun
 
 // A gate asked to end, as Ctrl-C does, while its part runs: in a step's wait (`step`), between a program's start and
-// its wait (`before-wait`), in a step whose program's group outlives it (`group`), in a step's own work
-// (`in-process`), or after its last step (`check`). The part's defer
-// must still run its program, a program running must get the signal, and nothing after must run.
+// its wait (`before-wait`), in a wait of a time (`wait-up-to`), in a step whose program's group outlives it
+// (`group`), in a step's own work (`in-process`), in a check's program after the last step (`check`) or in a check's
+// own work (`check-in-process`). The part's defer must still run its program, a program running must get the signal,
+// and nothing after must run.
 cleanUpWhenInterrupted()
 let place = CommandLine.arguments.dropFirst().first ?? ""
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
@@ -18,7 +19,7 @@ func program(asks: Bool) -> [String] {
     """
   return ["sh", "-c", script, "sh", forwarded]
 }
-let part = Part("held", holds: "nothing") { steps in
+let part = Part("held", holds: "nothing") { (steps) throws(PartStopped) in
   // a program, which must run to its end though the gate was asked to end
   defer { try? run(["echo", "cleaned up"]) }
   if place == "step" {
@@ -44,12 +45,31 @@ let part = Part("held", holds: "nothing") { steps in
       wait
       """
     try steps.step("waits") { try run(["sh", "-c", late, "sh", forwarded]) }
+  } else if place == "wait-up-to" {
+    try steps.step("waits") {
+      // the program asks the gate to end once the gate says it is about to wait; one sent before the wait began would
+      // be no wait's to refuse
+      let script = """
+        trap 'echo forwarded > "$1"; exit 1' INT
+        while [ ! -e "$1.waiting" ]; do sleep 0.01; done
+        kill -INT $PPID
+        i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+        """
+      let running = try Running(["sh", "-c", script, "sh", forwarded])
+      try Data().write(to: URL(fileURLWithPath: forwarded + ".waiting"))
+      _ = try running.wait(upTo: 10)
+      print("wait returned")
+    }
+    try steps.step("after") { print("after ran") }
   } else if place == "in-process" {
     try steps.step("raises") { raise(SIGINT) }
     try steps.step("after") { print("after ran") }
+  } else if place == "check-in-process" {
+    try steps.check("raises") { raise(SIGINT) }
+    try steps.check("after") { print("after ran") }
   } else {
     try steps.step("first") {}
-    try run(["sh", "-c", "kill -INT $PPID"])
+    try steps.check("signals") { try run(["sh", "-c", "kill -INT $PPID"]) }
   }
 }
 let next = Part("next", holds: "nothing") { _ in print("after ran") }

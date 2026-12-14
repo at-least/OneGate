@@ -3,17 +3,29 @@ import Testing
 
 @testable import GateRun
 
-private let broken = Part("two", holds: "two") { steps in
+private let broken = Part("two", holds: "two") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("unit broke") }
   try steps.step("slow") {}
   try steps.step("fuzz") { throw Refused("fuzz broke") }
 }
-private let one = Part("one", holds: "one") { try $0.step("unit") { throw Refused("broke") } }
-private let check = Part("check", holds: "check") { steps in
-  try steps.step("early") { throw Refused("broke") }
-  throw Refused("the layout is another")
+private let one = Part("one", holds: "one") { (steps) throws(PartStopped) in
+  try steps.step("unit") { throw Refused("broke") }
 }
-private let clean = Part("clean", holds: "its tests") { try $0.step("unit") {} }
+private let check = Part("check", holds: "check") { (steps) throws(PartStopped) in
+  try steps.step("early") { throw Refused("broke") }
+  try steps.check("layout") { throw Refused("the layout is another") }
+}
+private let clean = Part("clean", holds: "its tests") { (steps) throws(PartStopped) in
+  try steps.step("unit") {}
+}
+
+/// The end a wait of a time answered, or nil when the program still ran: it is then given up.
+private func end(of waited: consuming Waited) -> End? {
+  switch consume waited {
+  case .ended(let end): end
+  case .running: nil
+  }
+}
 
 /// Every step of `parts`, run on no repository: why the run failed, and what it said.
 private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
@@ -35,8 +47,8 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
 
 @Test func aFailingCheckEndsTheGateWhereItIs() {
   let (ends, said) = gate([one, check, clean])
-  #expect(ends == ["stopped at a check of check", "failed at one/unit check/early"])
-  #expect(said.contains(.failed("check: the layout is another")))
+  #expect(ends == ["stopped at check/layout", "failed at one/unit check/early"])
+  #expect(said.contains(.failed("check: layout failed after 0s: the layout is another")))
   #expect(!said.contains(.passed("clean: its tests clean")))
 }
 
@@ -62,8 +74,8 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
 }
 
 @Test func aProgramStillRunningAfterItsTimeHasNoEnd() throws {
-  #expect(try Running(["sleep", "1"]).wait(upTo: 0.1) == nil)
-  #expect(try Running(["sh", "-c", "exit 4"]).wait(upTo: 10) == .exited(4))
+  #expect(end(of: try Running(["sleep", "1"]).wait(upTo: 0.1)) == nil)
+  #expect(end(of: try Running(["sh", "-c", "exit 4"]).wait(upTo: 10)) == .exited(4))
 }
 
 @Test func aWaitTheSystemRefusesIsNoEnd() {
@@ -71,37 +83,42 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
   #expect(throws: Refused.self) { try Running.ended(getpid(), options: 0) }
 }
 
-/// The interrupted gate's output, after it ended in `place`.
-private func interrupted(in place: String) throws -> (end: End, text: String) {
-  try inRepository(["a": "a"]) { folder in
-    try attempt([try besideTheTests("interrupted-gate"), place, "\(folder)/forwarded"], in: folder)
-  }
-}
-
-/// Whether the program the interrupted gate waited for in `place` got the signal, after the gate's own expectations.
-private func passedOn(in place: String) throws -> Bool {
+/// The interrupted gate's output, after it ended in `place`, and whether the program it waited for got the signal: the
+/// gate waits for that program to end, so its file is written before the gate ends.
+private func interrupted(in place: String) throws -> (end: End, text: String, forwarded: Bool) {
   try inRepository(["a": "a"]) { folder in
     let forwarded = "\(folder)/forwarded"
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), place, forwarded], in: folder)
-    #expect(end == .exited(128 + SIGINT))
-    #expect(text.contains("cleaned up"))
-    #expect(!text.contains("after ran"))
-    // the program writes the file as it ends, which can be after the gate is gone
-    let limit = ContinuousClock.now + .seconds(10)
-    while !FileManager.default.fileExists(atPath: forwarded), ContinuousClock.now < limit {
-      usleep(20_000)
-    }
-    return FileManager.default.fileExists(atPath: forwarded)
+    return (end, text, FileManager.default.fileExists(atPath: forwarded))
   }
 }
 
 @Test func anInterruptedStepLetsItsPartCleanUpBeforeTheGateEnds() throws {
-  #expect(try passedOn(in: "step"))
+  let (end, text, forwarded) = try interrupted(in: "step")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+  #expect(forwarded)
 }
 
 @Test func aSignalBeforeAWaitBeganEndsTheWaitAndReachesTheProgram() throws {
-  #expect(try passedOn(in: "before-wait"))
+  let (end, text, forwarded) = try interrupted(in: "before-wait")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+  #expect(forwarded)
+}
+
+@Test func aSignalEndsAWaitOfATimeAtOnce() throws {
+  let began = ContinuousClock.now
+  let (end, text, forwarded) = try interrupted(in: "wait-up-to")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("wait returned"))
+  #expect(forwarded)
+  // the program ends on the signal, well before the wait's 10 seconds
+  #expect(ContinuousClock.now - began < .seconds(5))
 }
 
 @Test func anInterruptedGateWaitsForEveryProcessOfTheProgramsGroupBeforeItsCleanup() throws {
@@ -142,16 +159,24 @@ private func passedOn(in place: String) throws -> Bool {
 }
 
 @Test func aSignalInAStepsOwnWorkLetsTheCleanupRunItsPrograms() throws {
-  let (end, text) = try interrupted(in: "in-process")
+  let (end, text, _) = try interrupted(in: "in-process")
   #expect(end == .exited(128 + SIGINT))
   #expect(text.contains("cleaned up"))
   #expect(!text.contains("after ran"))
 }
 
-@Test func aSignalAfterAPartsLastStepEndsTheGateBeforeTheNextPart() throws {
-  let (end, text) = try interrupted(in: "check")
+@Test func aSignalInACheckAfterAPartsLastStepEndsTheGateBeforeTheNextPart() throws {
+  let (end, text, _) = try interrupted(in: "check")
   #expect(end == .exited(128 + SIGINT))
   #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+}
+
+@Test func aSignalInAChecksOwnWorkStopsThePartBeforeItsNextCheck() throws {
+  let (end, text, _) = try interrupted(in: "check-in-process")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("raises passed"))
   #expect(!text.contains("after ran"))
 }
 
@@ -179,7 +204,7 @@ private func passedOn(in place: String) throws -> Bool {
 @Test func aRunningProgramCanBeSignalled() throws {
   let sleeping = try Running(["sleep", "10"])
   try sleeping.signal(SIGTERM)
-  #expect(try sleeping.wait(upTo: 10) == .signaled(SIGTERM))
+  #expect(end(of: try sleeping.wait(upTo: 10)) == .signaled(SIGTERM))
 }
 
 @Test func aProgramStartsWithNoSignalBlockedOrIgnored() throws {
@@ -209,3 +234,81 @@ private func besideTheTests(_ program: String) throws -> String {
 
 /// A class of this test image, by which Foundation finds its bundle.
 private final class Marker {}
+
+@Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToSignalAndWaitFor() throws {
+  switch try Running(["sleep", "10"]).wait(upTo: 0.1) {
+  case .ended(let end):
+    Issue.record("sleep 10 ended within 0.1 s: \(end)")
+  case .running(let sleeping):
+    try sleeping.signal(SIGTERM)
+    #expect(end(of: try sleeping.wait(upTo: 10)) == .signaled(SIGTERM))
+  }
+}
+
+@Test func aProgramGivenUpUnwaitedFreesItsPlace() throws {
+  // each still runs when it is given up
+  for _ in 0..<300 {
+    _ = try Running(["sleep", "0.2"]).wait(upTo: 0)
+  }
+  try run(["true"])
+}
+
+@Test func aProgramGivenUpIsEndedWithEveryProcessOfItsGroup() throws {
+  try inFolder { folder in
+    let pids = "\(folder)/pids"
+    do {
+      let running = try Running([
+        "sh", "-c", #"sleep 10 & echo "$$ $!" > "$1.part"; mv "$1.part" "$1"; wait"#, "sh", pids,
+      ])
+      while !FileManager.default.fileExists(atPath: pids) { usleep(10_000) }
+      _ = consume running
+    }
+    // given up, the program and its own are gone before the next line runs
+    for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
+      let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
+      #expect(kill(number, 0) == -1 && errno == ESRCH)
+    }
+  }
+}
+
+@Test func aProgramIsFoundOnThePathItIsGiven() throws {
+  try inFolder { folder in
+    // written by another process: a file this one wrote can be held open by a program another test starts, and is
+    // then busy to run
+    try run([
+      "sh", "-c", #"printf '#!/bin/sh\necho found\n' > "$1"; chmod +x "$1""#, "sh",
+      "\(folder)/only-here",
+    ])
+    let path = "\(folder):\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
+    let printed = try answer(["only-here"], environment: ["PATH": path])
+    #expect(printed == "found")
+    #expect {
+      try run(["only-here"])
+    } throws: {
+      "\($0)".hasPrefix("cannot start only-here: no folder of its PATH holds it")
+    }
+    // a folder of PATH not from the root is read in the folder the program starts in
+    #expect(
+      try answer(["only-here"], in: folder, environment: ["PATH": ".:/usr/bin:/bin"]) == "found")
+  }
+}
+
+@Test func aFolderOfTheProgramsNameOnThePathIsPassedOver() throws {
+  try inFolder { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/first/true", withIntermediateDirectories: true)
+    let path = "\(folder)/first:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
+    try run(["true"], environment: ["PATH": path])
+  }
+}
+
+@Test func aCheckSaysItsSecondsAndAFailingOneEndsTheGate() {
+  let checked = Part("p", holds: "its checks") { (steps) throws(PartStopped) in
+    try steps.check("layout") {}
+    try steps.check("build") { throw Refused("broke") }
+    try steps.step("unit") {}
+  }
+  let (ends, said) = gate([checked, clean])
+  #expect(ends == ["stopped at p/build"])
+  #expect(said == [.passed("p: layout passed (0s)"), .failed("p: build failed after 0s: broke")])
+}

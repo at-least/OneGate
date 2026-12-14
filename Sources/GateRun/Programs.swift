@@ -5,9 +5,16 @@ import Foundation
 /// A check that refuses what it read, or a program that did not end with 0: the gate says `description`.
 public struct Refused: Error, CustomStringConvertible {
   public let description: String
+  /// How the program ended, when the refusal is of a program that ended with another status than 0.
+  let end: End?
 
   public init(_ description: String) {
+    self.init(description, end: nil)
+  }
+
+  init(_ description: String, end: End?) {
     self.description = description
+    self.end = end
   }
 }
 
@@ -24,12 +31,24 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
   }
 }
 
-/// A program started and not yet waited for.
+/// How a wait of a time came out: the program ended, or it still runs and is given back, to signal or wait for.
+public enum Waited: ~Copyable {
+  case ended(End)
+  case running(Running)
+}
+
+/// A program started and not yet waited for. One given up unwaited is ended, with every process of its group, and
+/// waited for.
 public struct Running: ~Copyable {
   private let pid: pid_t
 
-  /// Starts `words`, found on PATH, in `folder` or this process's, with this process's environment and `environment`
-  /// over it. Its output and its errors are this process's, or go to the files named.
+  deinit {
+    kill(-pid, SIGTERM)
+    endGroup(of: pid, reaped: false)
+  }
+
+  /// Starts `words`, found on the PATH it is given, in `folder` or this process's, with this process's environment and
+  /// `environment` over it. Its output and its errors are this process's, or go to the files named.
   public init(
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
@@ -80,6 +99,7 @@ public struct Running: ~Copyable {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
     let variables = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    let program = try found(words[0], on: variables["PATH"], startingIn: folder)
     let argv = unsafe words.map { unsafe strdup($0) } + [nil]
     let envp = unsafe variables.map { unsafe strdup("\($0)=\($1)") } + [nil]
     defer {
@@ -99,7 +119,7 @@ public struct Running: ~Copyable {
         "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
     }
     var started = pid_t()
-    let status = unsafe posix_spawnp(&started, words[0], &actions, &attributes, argv, envp)
+    let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
     guard status == 0 else {
       // a folder that cannot be entered is reported as the program, ENOENT
       let place = folder.map { " in \($0)" } ?? ""
@@ -120,19 +140,42 @@ public struct Running: ~Copyable {
   }
 
   public consuming func wait() throws -> End {
+    let pid = self.pid
+    // waited for here, so not ended as one given up
+    discard self
     while true {
       if let end = try Self.ended(pid, options: 0) { return end }
     }
   }
 
-  /// How it ended, or nil when it still runs after `seconds`.
-  public consuming func wait(upTo seconds: Double) throws -> End? {
+  /// How it ended, or the program, still running after `seconds`. A signal that asks the gate to end during the wait
+  /// refuses it, as it does `wait()`.
+  public consuming func wait(upTo seconds: Double) throws -> Waited {
+    let pid = self.pid
     let limit = ContinuousClock.now + .seconds(seconds)
-    while true {
-      if let end = try Self.ended(pid, options: WNOHANG) { return end }
-      if ContinuousClock.now > limit { return nil }
-      usleep(50_000)
+    // a poll sees no EINTR: a signal is told by the count
+    let seen = unsafe interruptions
+    while ContinuousClock.now <= limit {
+      if unsafe interruptions != seen {
+        discard self
+        endGroup(of: pid, reaped: false)
+        throw interruptedRefusal()
+      }
+      let end: End?
+      do {
+        end = try Self.ended(pid, options: WNOHANG)
+      } catch {
+        // a refused wait has ended its program already, or it is no child to end
+        discard self
+        throw error
+      }
+      if let end {
+        discard self
+        return .ended(end)
+      }
+      usleep(20_000)
     }
+    return .running(self)
   }
 
   /// How the child `pid` ended, or nil while it has not. A wait the system refuses (no child of that pid) is no end.
@@ -161,8 +204,9 @@ public struct Running: ~Copyable {
   }
 }
 
-/// Once a signal asked the gate to end: waits for the program `pid` and every process of its group to end, so that the
-/// cleanup after it finds no process still writing in what it removes. What is left after `groupEndSeconds` is killed.
+/// Waits for the program `pid` and every process of its group to end: once a signal asked the gate to end, so that the
+/// cleanup after it finds no process still writing in what it removes, and for a program given up. What is left after
+/// `groupEndSeconds` is killed.
 private func endGroup(of pid: pid_t, reaped: Bool) {
   var reaped = reaped
   let limit = ContinuousClock.now + .seconds(groupEndSeconds)
@@ -180,7 +224,7 @@ private func endGroup(of pid: pid_t, reaped: Bool) {
       kill(-pid, SIGKILL)
       killed = true
     }
-    usleep(20_000)
+    usleep(2_000)
   }
   forget(pid)
 }
@@ -196,6 +240,9 @@ private func forget(_ pid: pid_t) {
 /// The signal that asked this process to end, or 0. Written by a signal handler and read between programs: one whole
 /// word, set once for good.
 private nonisolated(unsafe) var interruption: Int32 = 0
+
+/// How many signals asked this process to end: a wait that polls compares it with the count when it began.
+private nonisolated(unsafe) var interruptions: Int32 = 0
 
 private let programSlots = 256
 
@@ -216,16 +263,17 @@ private func signalsHandled() -> sigset_t {
   return set
 }
 
-/// From here SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited for, and the wait under
-/// way is refused, so that what is under way (a folder, a container, a server) is cleaned up on the way out, and
-/// `exitIfInterrupted` ends this process there. A program the cleanup starts runs to its end, unless another signal
-/// comes.
+/// From here SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited for (one given up is
+/// ended already), and the wait under way is refused, so that what is under way (a folder, a container, a server) is
+/// cleaned up on the way out, and `exitIfInterrupted` ends this process there. A program the cleanup starts runs to
+/// its end, unless another signal comes.
 public func cleanUpWhenInterrupted() {
   // made here, as making it in the handler would allocate
   _ = unsafe programs
   var action = sigaction()
   let handler: @convention(c) (Int32) -> Void = { signal in
     unsafe interruption = signal
+    unsafe interruptions &+= 1
     for slot in 0..<programSlots {
       let pid = unsafe programs[slot]
       if pid > 0 { kill(-pid, signal) }
@@ -246,12 +294,39 @@ public func cleanUpWhenInterrupted() {
 var isInterrupted: Bool { unsafe interruption != 0 }
 
 public func refuseIfInterrupted() throws {
-  if isInterrupted { throw Refused(unsafe "ended by signal \(interruption)") }
+  if isInterrupted { throw interruptedRefusal() }
+}
+
+func interruptedRefusal() -> Refused {
+  Refused(unsafe "ended by signal \(interruption)")
 }
 
 /// Ends this process, as a shell says a signal's end, when a signal asked it to: called where nothing is under way.
 public func exitIfInterrupted() {
   if isInterrupted { unsafe exit(128 + interruption) }
+}
+
+/// The file `program` names: itself when it holds a slash, else the first executable file of its name in a folder of
+/// `path`, the PATH the program is given (the system's when none), a folder of it not from the root being read in the
+/// folder the program starts in, as the program reads it. The path is from the root: the program starts elsewhere.
+private func found(_ program: String, on path: String?, startingIn folder: String?) throws -> String
+{
+  if program.contains("/") { return program }
+  let here = FileManager.default.currentDirectoryPath
+  let start = folder.map { $0.hasPrefix("/") ? $0 : "\(here)/\($0)" } ?? here
+  let path = path ?? "/usr/bin:/bin"
+  for entry in path.split(separator: ":", omittingEmptySubsequences: false) {
+    let place = entry.isEmpty ? start : entry.hasPrefix("/") ? String(entry) : "\(start)/\(entry)"
+    let file = "\(place)/\(program)"
+    // a folder of the program's name is passed over, as the system passes over it
+    let target = URL(fileURLWithPath: file).resolvingSymlinksInPath().path
+    let kind =
+      try? FileManager.default.attributesOfItem(atPath: target)[.type] as? FileAttributeType
+    if kind == .typeRegular, FileManager.default.isExecutableFile(atPath: file) {
+      return file
+    }
+  }
+  throw Refused("cannot start \(program): no folder of its PATH holds it (\(path))")
 }
 
 /// `words` as a message names them: a list of files is cut short.
@@ -266,7 +341,7 @@ public func run(_ words: [String], in folder: String? = nil, environment: [Strin
   throws
 {
   let end = try Running(words, in: folder, environment: environment).wait()
-  guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)") }
+  guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)", end: end) }
 }
 
 /// What `words` print, without the newlines at its end; their errors are this process's. Refuses any end but 0.
@@ -277,7 +352,7 @@ public func answer(
     let output = "\(scratch)/output"
     let end = try Running(words, in: folder, environment: environment, output: output).wait()
     guard end == .exited(0) else {
-      throw Refused("\(named(words)) ended with \(end)")
+      throw Refused("\(named(words)) ended with \(end)", end: end)
     }
     return try trimmed(output)
   }
@@ -297,7 +372,8 @@ public func attempt(
 }
 
 /// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove. The
-/// folder is named for the repository the gate runs in and this process, so that two gates' folders differ.
+/// folder is named for the folder this process runs in, a gate's repository, and this process, so that two gates'
+/// folders differ.
 public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   let folder = FileManager.default.temporaryDirectory.appending(

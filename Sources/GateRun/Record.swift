@@ -9,8 +9,9 @@ public enum Run: Sendable {
   /// recorded for the tree.
   case whole
   /// Every check, and the test steps that read a path changed since the branch left main, uncommitted and untracked
-  /// files counted. `gate` is the gate's own folder: a change in it runs every step. A quick pass is no gate and
-  /// records nothing, as a step that names too few paths is skipped unseen.
+  /// files counted. `gate` is the gate's own folder: a change in it runs every step, as does a tree whose files may
+  /// have changed unseen (`whole` records no pass of one). A quick pass is no gate and records nothing, as a step that
+  /// names too few paths is skipped unseen.
   case quick(gate: String)
 }
 
@@ -23,18 +24,40 @@ private var system: String {
   #endif
 }
 
+/// What a pass is recorded on: the system, and the Swift on the PATH, which builds and tests the parts, so that
+/// another Swift runs them again.
+private func toolchain() throws -> String {
+  let printed = try answer(["swift", "--version"])
+  guard let line = printed.split(separator: "\n").first(where: { $0.contains("Swift version ") }),
+    let version = line.split(separator: " ").drop(while: { $0 != "version" }).dropFirst().first
+  else {
+    throw Refused(
+      "swift --version printed no Swift version, which the record is kept for: \(printed)")
+  }
+  return "\(system), Swift \(version)"
+}
+
 /// The repository that holds `folder`: its files' tree, its record, and what changed since main.
 struct Repository {
   /// The folder of its root: every path a step reads is relative to it.
   let root: String
 
   init(holding folder: String) throws {
-    root = try answer(git(["rev-parse", "--show-toplevel"]), in: folder)
+    do {
+      root = try answer(git(["rev-parse", "--show-toplevel"]), in: folder)
+    } catch let error as Refused where error.end != nil {
+      // git ran and said no; one that cannot start says why itself
+      throw Refused(
+        "no git repository holds \(folder): run the gate in the repository's checkout (git rev-parse: \(error))"
+      )
+    }
   }
 
   /// The tree of the files as they are, untracked ones that git does not ignore with them: the tree a commit of them
-  /// all would have, read through an index of its own so that the repository's stays as it is.
-  func tree() throws -> String {
+  /// all would have, read through an index of its own so that the repository's stays as it is. With it, why it may
+  /// not be the files, or nil: a repository inside them (a submodule, or a clone git adds as one) is held only as its
+  /// commit, git reads no file it is told to take as unchanged, and a file git cannot add is not in the tree.
+  func tree() throws -> (id: String, untrustedBecause: String?) {
     try inFolder { scratch in
       let index = "\(scratch)/index"
       let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
@@ -42,25 +65,30 @@ struct Repository {
       if FileManager.default.fileExists(atPath: own) {
         try FileManager.default.copyItem(atPath: own, toPath: index)
       }
-      try run(git(["add", "--all"], index: index), in: root)
-      return try answer(git(["write-tree"], index: index), in: root)
+      // every file git can add is added, so the tree is written of the rest
+      let added = try attempt(
+        git(
+          ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),
+        in: root)
+      let id = try read(["write-tree"], index: index)
+      guard added.end == .exited(0) else {
+        return (id, "git cannot add every file to the tree: \(added.text)")
+      }
+      let entries = paths(try read(["ls-files", "--stage", "-z"], index: index))
+      if let inner = entries.first(where: { $0.hasPrefix("160000 ") }) {
+        let path = inner.split(separator: "\t").last ?? ""
+        return (id, "\(path) is a repository inside the files, whose files no tree holds")
+      }
+      let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
+      if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true })
+      {
+        return (
+          id,
+          "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree)"
+        )
+      }
+      return (id, nil)
     }
-  }
-
-  /// Why the tree may not be the files as they are, or nil: a submodule's tree holds only its commit, and git reads
-  /// no file it is told to take as unchanged.
-  func treeUntrustedBecause() throws -> String? {
-    let entries = paths(try read(["ls-files", "--stage", "-z"]))
-    if let submodule = entries.first(where: { $0.hasPrefix("160000 ") }) {
-      return
-        "it has a submodule, whose files no tree holds: \(submodule.split(separator: "\t").last ?? "")"
-    }
-    let tagged = paths(try read(["ls-files", "-v", "-z"]))
-    if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true }) {
-      return
-        "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree)"
-    }
-    return nil
   }
 
   /// The file that records the passes of `tree`: in git's own folder, which every worktree of this clone shares and
@@ -95,8 +123,15 @@ struct Repository {
       + paths(try read(["ls-files", "--others", "--exclude-standard", "-z"]))
   }
 
-  private func read(_ words: [String]) throws -> String {
-    try answer(git(words), in: root)
+  /// What git prints for `words`, with `index` read instead of the repository's index; a failure is named by its git
+  /// words, not by what runs git.
+  @discardableResult
+  private func read(_ words: [String], index: String? = nil) throws -> String {
+    do {
+      return try answer(git(words, index: index), in: root)
+    } catch {
+      throw Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
+    }
   }
 
   private func paths(_ output: String) -> [String] {
@@ -121,10 +156,8 @@ public func runGate(
   _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void
 ) -> Int32 {
   do {
-    if let spaced = parts.first(where: { $0.name.contains { $0.isWhitespace || $0 == "/" } }) {
-      throw Refused(
-        "the part name \"\(spaced.name)\" holds a space or a slash: name each part with one word, as the record "
-          + "and the gate's last line list them")
+    if let why = parts.lazy.compactMap({ nameRefusal($0.name, of: "part") }).first {
+      throw Refused(why)
     }
     let repository = try Repository(holding: repository)
     switch run {
@@ -142,19 +175,16 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
   throws -> Int32
 {
   let names = parts.map(\.name).joined(separator: " ")
-  let entry = "\(system): \(names)"
-  let tree = try repository.tree()
+  let on = try toolchain()
+  let entry = entry(of: parts, on: on)
+  let (tree, untrusted) = try repository.tree()
   let record = try repository.record(of: tree)
-  let untrusted = try repository.treeUntrustedBecause()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-  } else if FileManager.default.fileExists(atPath: record),
-    try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").contains(
-      Substring(entry))
-  {
+  } else if try recordHolds(record, entry) {
     say(
       .passed(
-        "gate: \(names) already passed on \(system) for the tree \(tree), so nothing ran: delete \(record) to run "
+        "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
           + "them again"))
     return 0
   }
@@ -166,7 +196,7 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
   say(.passed("gate: every part passed: \(names)"))
   guard untrusted == nil else { return 0 }
   do {
-    let now = try repository.tree()
+    let now = try repository.tree().id
     guard now == tree else {
       let files = try repository.changed(from: tree, to: now)
       say(
@@ -187,6 +217,27 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
   return 0
 }
 
+/// The record's line for a pass of `parts` on `toolchain`.
+private func entry(of parts: [Part], on toolchain: String) -> String {
+  "\(toolchain): \(parts.map(\.name).joined(separator: " "))"
+}
+
+private func recordHolds(_ record: String, _ entry: String) throws -> Bool {
+  guard FileManager.default.fileExists(atPath: record) else { return false }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").contains(
+    Substring(entry))
+}
+
+/// Whether a whole run of `parts` passed on this system and its Swift for the files of the repository that holds
+/// `repository` as they are now, uncommitted ones with them: what a release asks before it builds. A release that
+/// builds a commit refuses files that differ from it first: their pass is not the commit's.
+public func passIsRecorded(_ parts: [Part], repository: String) throws -> Bool {
+  let repository = try Repository(holding: repository)
+  let (tree, untrusted) = try repository.tree()
+  guard untrusted == nil else { return false }
+  return try recordHolds(try repository.record(of: tree), entry(of: parts, on: try toolchain()))
+}
+
 /// `path`, made empty with its folder when it is not there.
 private func fileToAppend(_ path: String) throws -> URL {
   let file = URL(fileURLWithPath: path)
@@ -202,15 +253,16 @@ private func runQuickly(
   _ parts: [Part], _ repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
-  try refuseAPathOfNoFile(gate, files, of: "the gate's own folder")
+  if let why = pathRefusal(gate, files, of: "the gate's own folder") { throw Refused(why) }
   let changed = try repository.changedSinceMain()
-  let gateChanged = changed.contains { isInside($0, folder: gate) }
-  if gateChanged {
-    say(
-      .passed(
-        "gate: a quick run, and the gate's own folder \(gate) changed, so every test step runs"))
+  // a file git does not read, or a repository inside the files, may have changed unseen
+  let why =
+    changed.contains { isInside($0, folder: gate) }
+    ? "the gate's own folder \(gate) changed" : try repository.tree().untrustedBecause
+  if let why {
+    say(.passed("gate: a quick run, and \(why), so every test step runs"))
   }
-  let ran = runParts(parts, changed: gateChanged ? nil : changed, files: files, say: say)
+  let ran = runParts(parts, changed: why == nil ? changed : nil, files: files, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: a quick run: \(ran.ends.joined(separator: "; "))"))
     return 1
