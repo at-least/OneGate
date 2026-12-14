@@ -38,17 +38,7 @@ public func refuseADetektThatMissesThePlant(
       + "configuration; give detekt both, by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
-  // detekt still passes and reports the plant when its analysis could not resolve some lines, whose rules then
-  // check nothing
-  if let line = text.split(separator: "\n").first(where: {
-    $0.contains("compiler errors found during analysis")
-  }) {
-    throw Refused(
-      "\(line)\ndetekt's type-resolving rules are blind on the lines it could not resolve: run its words once by "
-        + "hand with --debug added to list them, and mend each: a library missing from the classpath, a source read "
-        + "twice (a source set that declares what another does, read in a run of its own), a call to what a compiler "
-        + "plugin generates, which detekt never sees (X.serializer() is written serializer<X>())")
-  }
+  if let blind = analysisRefusal(text) { throw Refused(blind) }
   guard detektReportsThePlant(text) else {
     let said =
       "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
@@ -67,4 +57,42 @@ func detektReportsThePlant(_ output: String) -> Bool {
   }
   // the println needs the Kotlin library on the classpath, the platform type the JDK
   return reported("4:5", "ForbiddenMethodCall") && reported("7:1", "HasPlatformType")
+}
+
+/// detekt passes and reports a plant though its analysis could not resolve some lines, whose rules then check
+/// nothing: the refusal of a run whose output says so.
+private func analysisRefusal(_ text: String) -> String? {
+  guard
+    let line = text.split(separator: "\n").first(where: {
+      $0.contains("compiler errors found during analysis")
+    })
+  else { return nil }
+  return
+    "\(line)\ndetekt's type-resolving rules are blind on the lines it could not resolve: run its words once by hand "
+    + "with --debug added to list them, and mend each: a library missing from the classpath, a source read twice (a "
+    + "source set that declares what another does, read in a run of its own), a call to what a compiler plugin "
+    + "generates, which detekt never sees (X.serializer() is written serializer<X>())"
+}
+
+/// Runs detekt's program on `input` by `detekt(reading:classpath:jdkHome:jvmTarget:)`'s words and refuses what it
+/// reports, and a run whose analysis could not resolve some lines: each source set is read so once, and the plant in
+/// one run of `refuseADetektThatMissesThePlant`.
+public func refuseWhatDetektReports(
+  reading input: String, classpath: String, jdkHome: String, jvmTarget: String
+)
+  throws
+{
+  let (end, text) = try attempt(
+    detekt(reading: input, classpath: classpath, jdkHome: jdkHome, jvmTarget: jvmTarget))
+  if let refusal = detektRunRefusal(end: end, text: text) { throw Refused(refusal) }
+}
+
+/// Why a run of detekt's program is refused: an analysis that could not resolve some lines, then a finding.
+func detektRunRefusal(end: End, text: String) -> String? {
+  if let blind = analysisRefusal(text) { return blind }
+  guard end == .exited(0) else {
+    return
+      "\(why(text))\ndetekt ended with \(end), reporting the lines above: mend each as its rule asks"
+  }
+  return nil
 }

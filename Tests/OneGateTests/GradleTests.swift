@@ -155,3 +155,19 @@ import Testing
     }
   }
 }
+
+/// A run of detekt's program is refused for a finding, and for an analysis that could not resolve some lines though
+/// it found nothing; a clean run passes.
+@Test func aDetektRunIsRefusedForAFindingAndForABlindAnalysis() {
+  #expect(detektRunRefusal(end: .exited(0), text: "") == nil)
+  #expect(
+    detektRunRefusal(end: .exited(2), text: "A.kt:1:1 println is forbidden. [ForbiddenMethodCall]")?
+      .hasSuffix(
+        "detekt ended with exit status 2, reporting the lines above: mend each as its rule asks")
+      == true)
+  #expect(
+    detektRunRefusal(end: .exited(0), text: "There were 3 compiler errors found during analysis.")?
+      .hasPrefix(
+        "There were 3 compiler errors found during analysis.\ndetekt's type-resolving rules are blind"
+      ) == true)
+}

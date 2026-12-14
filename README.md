@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -237,7 +237,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   libraries are `Jar`s. detekt's program run with any word added to these (another configuration, a baseline,
   `--excludes`, `--all-rules`, a compiler argument) is refused. Its analysis runs without compiler plugins, so a call
   to what a plugin generates (kotlinx-serialization's `X.serializer()`) is counted among "compiler errors found during
-  analysis"; `serializer<X>()`, the library's function, is not.
+  analysis"; `serializer<X>()`, the library's function, is not. `refuseWhatDetektReports(reading:classpath:jdkHome:jvmTarget:)` runs those words
+  and refuses what detekt reports and a run whose analysis found compiler errors, so each source set is read once and
+  the plant of `refuseADetektThatMissesThePlant` goes in one run.
 - `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
   println and a function of a Java platform type, into the folder given, runs the gate's own detekt with its path,
   removes the file, and refuses a detekt that passed or did not report the println as `ForbiddenMethodCall` and the
@@ -260,14 +262,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.14.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.14.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
