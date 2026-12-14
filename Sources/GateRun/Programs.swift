@@ -86,6 +86,15 @@ public struct Running: ~Copyable {
     }
     // what this process printed stays before what the program prints
     fflush(nil)
+    // held until the program is in the list the handler passes a signal on to
+    var before = sigset_t()
+    var handled = signalsHandled()
+    unsafe pthread_sigmask(SIG_BLOCK, &handled, &before)
+    defer { unsafe pthread_sigmask(SIG_SETMASK, &before, nil) }
+    guard let slot = (0..<programSlots).first(where: { unsafe programs[$0] == 0 }) else {
+      throw Refused(
+        "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
+    }
     var started = pid_t()
     let status = unsafe posix_spawnp(&started, words[0], &actions, &attributes, argv, envp)
     guard status == 0 else {
@@ -94,6 +103,7 @@ public struct Running: ~Copyable {
       throw Refused(
         unsafe "cannot start \(named(words))\(place): \(String(cString: strerror(status)))")
     }
+    unsafe programs[slot] = started
     pid = started
   }
 
@@ -131,14 +141,13 @@ public struct Running: ~Copyable {
         throw Refused(
           unsafe "cannot wait for the program \(pid): \(String(cString: strerror(errno)))")
       }
-      if isInterrupted {
-        // a signal sent to the gate alone would leave the program running after it
-        _ = unsafe kill(pid, interruption)
-        try refuseIfInterrupted()
-      }
+      try refuseIfInterrupted()
       return nil
     }
     guard waited == pid else { return nil }
+    for slot in 0..<programSlots where unsafe programs[slot] == pid {
+      unsafe programs[slot] = 0
+    }
     let signal = raw & 0x7f
     return signal == 0 ? .exited((raw >> 8) & 0xff) : .signaled(signal)
   }
@@ -148,15 +157,44 @@ public struct Running: ~Copyable {
 /// word, set once for good.
 private nonisolated(unsafe) var interruption: Int32 = 0
 
-/// From here SIGINT, SIGTERM and SIGHUP are passed on to the program being waited for, and its wait is refused, so
-/// that what is under way (a folder, a container, a server) is cleaned up on the way out, and `exitIfInterrupted` ends
-/// this process there.
+private let programSlots = 256
+
+/// The programs started and not yet waited for, 0 where none is: a block made once, as a signal handler may not
+/// allocate. The handler passes the signal on to each, as a signal sent to the gate alone would leave them running.
+private nonisolated(unsafe) let programs: UnsafeMutablePointer<pid_t> = {
+  let block = UnsafeMutablePointer<pid_t>.allocate(capacity: programSlots)
+  unsafe block.initialize(repeating: 0, count: programSlots)
+  return unsafe block
+}()
+
+private func signalsHandled() -> sigset_t {
+  var set = sigset_t()
+  unsafe sigemptyset(&set)
+  for signal in [SIGINT, SIGTERM, SIGHUP] {
+    unsafe sigaddset(&set, signal)
+  }
+  return set
+}
+
+/// From here SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited for, and the wait under
+/// way is refused, so that what is under way (a folder, a container, a server) is cleaned up on the way out, and
+/// `exitIfInterrupted` ends this process there. A program the cleanup starts runs to its end, unless another signal
+/// comes.
 public func cleanUpWhenInterrupted() {
+  // made here, as making it in the handler would allocate
+  _ = unsafe programs
   var action = sigaction()
+  let handler: @convention(c) (Int32) -> Void = { signal in
+    unsafe interruption = signal
+    for slot in 0..<programSlots {
+      let pid = unsafe programs[slot]
+      if pid > 0 { kill(pid, signal) }
+    }
+  }
   #if canImport(Darwin)
-    unsafe action.__sigaction_u.__sa_handler = { unsafe interruption = $0 }
+    unsafe action.__sigaction_u.__sa_handler = handler
   #else
-    unsafe action.__sigaction_handler.sa_handler = { unsafe interruption = $0 }
+    unsafe action.__sigaction_handler.sa_handler = handler
   #endif
   for signal in [SIGINT, SIGTERM, SIGHUP] {
     // without SA_RESTART: a wait under way ends with EINTR

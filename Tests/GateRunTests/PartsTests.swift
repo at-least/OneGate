@@ -15,40 +15,35 @@ private let check = Part("check", holds: "check") { steps in
 }
 private let clean = Part("clean", holds: "its tests") { try $0.step("unit") {} }
 
-private func gate(_ parts: [Part]) -> (status: Int32, said: [Line]) {
+/// Every step of `parts`, run on no repository: why the run failed, and what it said.
+private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
   var said: [Line] = []
-  let status = runGate(parts) { said.append($0) }
-  return (status, said)
+  let ran = runParts(parts, changed: nil, files: []) { said.append($0) }
+  return (ran.ends, said)
 }
 
 @Test func everyFailingStepOfEveryPartIsNamedInOneRun() {
-  let (status, said) = gate([broken, one, clean])
-  #expect(status == 1)
+  let (ends, said) = gate([broken, one, clean])
+  #expect(ends == ["failed at two/unit two/fuzz one/unit"])
   #expect(
     said == [
       .failed("two: unit failed after 0s: unit broke"), .passed("two: slow passed (0s)"),
       .failed("two: fuzz failed after 0s: fuzz broke"), .failed("one: unit failed after 0s: broke"),
       .passed("clean: unit passed (0s)"), .passed("clean: its tests clean"),
-      .failed("gate: failed at two/unit two/fuzz one/unit"),
     ])
 }
 
 @Test func aFailingCheckEndsTheGateWhereItIs() {
-  let (status, said) = gate([one, check, clean])
-  #expect(status == 1)
-  #expect(said.last == .failed("gate: stopped at a check of check; failed at one/unit check/early"))
+  let (ends, said) = gate([one, check, clean])
+  #expect(ends == ["stopped at a check of check", "failed at one/unit check/early"])
   #expect(said.contains(.failed("check: the layout is another")))
   #expect(!said.contains(.passed("clean: its tests clean")))
 }
 
 @Test func aGateOfCleanPartsPasses() {
-  let (status, said) = gate([clean])
-  #expect(status == 0)
-  #expect(
-    said == [
-      .passed("clean: unit passed (0s)"), .passed("clean: its tests clean"),
-      .passed("gate: every part passed: clean"),
-    ])
+  let (ends, said) = gate([clean])
+  #expect(ends.isEmpty)
+  #expect(said == [.passed("clean: unit passed (0s)"), .passed("clean: its tests clean")])
 }
 
 @Test func aProgramThatDoesNotEndWithZeroIsRefused() throws {
@@ -76,24 +71,48 @@ private func gate(_ parts: [Part]) -> (status: Int32, said: [Line]) {
   #expect(throws: Refused.self) { try Running.ended(getpid(), options: 0) }
 }
 
-@Test func anInterruptedStepLetsItsPartCleanUpBeforeTheGateEnds() throws {
-  try inFolder { folder in
+/// The interrupted gate's output, after it ended in `place`.
+private func interrupted(in place: String) throws -> (end: End, text: String) {
+  try inRepository(["a": "a"]) { folder in
+    try attempt([try besideTheTests("interrupted-gate"), place, "\(folder)/forwarded"], in: folder)
+  }
+}
+
+/// Whether the program the interrupted gate waited for in `place` got the signal, after the gate's own expectations.
+private func passedOn(in place: String) throws -> Bool {
+  try inRepository(["a": "a"]) { folder in
     let forwarded = "\(folder)/forwarded"
-    let (end, text) = try attempt([try besideTheTests("interrupted-gate"), "step", forwarded])
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), place, forwarded], in: folder)
     #expect(end == .exited(128 + SIGINT))
     #expect(text.contains("cleaned up"))
     #expect(!text.contains("after ran"))
-    // the step's program got the signal too: it writes the file as it ends, after the gate is gone
+    // the program writes the file as it ends, which can be after the gate is gone
     let limit = ContinuousClock.now + .seconds(10)
     while !FileManager.default.fileExists(atPath: forwarded), ContinuousClock.now < limit {
       usleep(20_000)
     }
-    #expect(FileManager.default.fileExists(atPath: forwarded))
+    return FileManager.default.fileExists(atPath: forwarded)
   }
 }
 
+@Test func anInterruptedStepLetsItsPartCleanUpBeforeTheGateEnds() throws {
+  #expect(try passedOn(in: "step"))
+}
+
+@Test func aSignalBeforeAWaitBeganEndsTheWaitAndReachesTheProgram() throws {
+  #expect(try passedOn(in: "before-wait"))
+}
+
+@Test func aSignalInAStepsOwnWorkLetsTheCleanupRunItsPrograms() throws {
+  let (end, text) = try interrupted(in: "in-process")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+}
+
 @Test func aSignalAfterAPartsLastStepEndsTheGateBeforeTheNextPart() throws {
-  let (end, text) = try attempt([try besideTheTests("interrupted-gate"), "check"])
+  let (end, text) = try interrupted(in: "check")
   #expect(end == .exited(128 + SIGINT))
   #expect(text.contains("cleaned up"))
   #expect(!text.contains("after ran"))
