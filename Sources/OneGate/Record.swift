@@ -38,7 +38,7 @@ func swiftVersion(in printed: String) -> String? {
   return printed[start.upperBound...].split(separator: " ").first.map(String.init)
 }
 
-private func toolchain() throws -> String {
+func toolchain() throws -> String {
   // its errors with it: the Swift of macOS writes its driver's version there, with no newline, and the gate's own
   // output would carry it
   let (end, printed) = try attempt(["swift", "--version"])
@@ -88,6 +88,11 @@ struct Repository {
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
       return (id, untrustedBecause(added: added, staged: staged, tagged: tagged))
     }
+  }
+
+  /// The tree of `path` inside `tree`, nil when `tree` holds no file under it.
+  func subtree(of tree: String, at path: String) throws -> String? {
+    try? read(["rev-parse", "--verify", "--quiet", "\(tree):\(path)"])
   }
 
   /// In git's own folder, which every worktree of this clone shares and no commit holds.
@@ -281,7 +286,7 @@ private func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
 }
 
-private func recordHolds(_ record: String, entry: String) throws -> Bool {
+func recordHolds(_ record: String, entry: String) throws -> Bool {
   guard FileManager.default.fileExists(atPath: record) else { return false }
   return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").contains(
     Substring(entry))
@@ -300,7 +305,7 @@ public func passIsRecorded(_ names: [String], repository: String) throws -> Bool
     try repository.recordFile(of: tree), entry: entry(of: names, on: try toolchain()))
 }
 
-private func createIfMissing(_ path: String) throws -> URL {
+func createIfMissing(_ path: String) throws -> URL {
   let file = URL(fileURLWithPath: path)
   if !FileManager.default.fileExists(atPath: path) {
     try FileManager.default.createDirectory(

@@ -79,7 +79,7 @@ func gateRun(
       } catch let refused as Refused {
         throw Refused("\(refused): \(usage)")
       }
-      try refuseGateTestsThatFail("\(repository)/\(gateFolder)", say: say)
+      try refuseGateTestsThatFail(repository: repository, say: say)
       return runGate(parts, repository: repository, run: run, say: say)
     }
     guard let command = commands.first(where: { $0.name == name }) else {
@@ -101,21 +101,47 @@ func gateRun(
   }
 }
 
+/// The build system of a gate's package, for `gate`'s build and the gate's tests alike, which then share one build:
+/// the native one does nothing in a second when nothing changed, where the default takes five (crashcart's, 2026-12-15).
+let gateBuild = ["--build-system", "native"]
+
 /// What runs the steps is tested before it is trusted with them, in every run, before the record is read: its parts
-/// are the record's, the gate's tests are not. Built here, as `gate` builds the program alone.
-private func refuseGateTestsThatFail(_ gate: String, say: (Line) -> Void) throws {
+/// are the record's, the gate's tests are not. Built here, as `gate` builds the program alone. A pass is recorded for
+/// the gate folder's own tree, so a run with nothing changed there runs them no more.
+private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> Void) throws {
   let began = ContinuousClock.now
+  let gate = "\(folder)/\(gateFolder)"
+  let repository = try Repository(holding: folder)
+  let entry = "\(try toolchain()): the gate's own tests"
+  func gateTree() throws -> String? {
+    let (tree, untrusted) = try repository.writeTree()
+    return untrusted == nil ? try repository.subtree(of: tree, at: gateFolder) : nil
+  }
+  let before = try gateTree()
+  if let before, try recordHolds(try repository.recordFile(of: before), entry: entry) {
+    say(
+      .passed("gate: its own tests passed for \(gateFolder)/ as it is, so they did not run again"))
+    return
+  }
   try passing(
-    ["swift", "build", "--build-tests", "--quiet"], in: gate,
+    ["swift", "build", "--build-tests", "--quiet"] + gateBuild, in: gate,
     fix: "the gate's own tests do not build, so no part ran: mend the gate first")
-  let counts = try swiftTests(package: gate)
-  let (end, output) = try attempt(["swift", "test", "--skip-build"], in: gate)
+  let counts = try swiftTests(package: gate, options: gateBuild)
+  let (end, output) = try attempt(["swift", "test", "--skip-build"] + gateBuild, in: gate)
   do {
     try refuseSwiftTestsOtherThan(counts, end: end, output: output)
   } catch let refused as Refused {
     throw Refused("\(refused)\nthe gate's own tests failed, so no part ran: mend the gate first")
   }
   say(.passed("gate: its own tests passed (\(seconds(since: began))s)"))
+  // what changed while they ran is not what passed
+  if let before, try gateTree() == before {
+    let handle = try FileHandle(
+      forWritingTo: try createIfMissing(try repository.recordFile(of: before)))
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data((entry + "\n").utf8))
+  }
 }
 
 private func commandRefusal(_ commands: [Command]) -> String? {

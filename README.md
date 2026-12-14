@@ -18,7 +18,7 @@ import PackageDescription
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.1")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.2")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"]),
     .executableTarget(name: "gate", dependencies: ["ServerGate", "OneGate"]),
@@ -46,10 +46,13 @@ gateMain(
 
 `gate`, this repository's `bin/gate`, installed once on each machine, builds that package's program and runs it
 from the checkout's root with the words given. It knows no version, so each repository moves to a new OneGate on its
-own; it clears git's variables first, so a git hook's `gate` finds the folder's repository.
+own; it clears git's variables first, so a git hook's `gate` finds the folder's repository. It builds with the native
+build system, which does nothing in a second when nothing changed, and a build left by a folder the gate moved from is
+named, with its fix.
 
-- `gate test` and `gate test --all` run the gate. The gate's own tests are built and run first, each time, as what runs
-  the steps is tested before it is trusted with them; failing, no part runs. A test that takes words of its own (the
+- `gate test` and `gate test --all` run the gate. The gate's own tests are built and run first, as what runs the steps
+  is tested before it is trusted with them; failing, no part runs. Their pass is recorded for the tree of `Gate/` on
+  this system, so a run with nothing changed there does not run them again. A test that takes words of its own (the
   parts to run, a Mac's ssh host) names their usage in `TestCommand(words:)`, and its `parts` makes the parts from
   them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
   `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
@@ -185,14 +188,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.2")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.10.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.10.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

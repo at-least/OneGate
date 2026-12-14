@@ -171,7 +171,12 @@ private let usage =
       #expect(status == 0)
       #expect(testsRanFirst(lines), "\(words): \(lines)")
     }
-    #expect(gate(["test", "--all"]).lines.last.map { "\($0)".contains("so nothing ran") } == true)
+    let again = gate(["test", "--all"]).lines
+    #expect(again.last.map { "\($0)".contains("so nothing ran") } == true)
+    // their pass is recorded for the gate folder's tree, which nothing changed
+    #expect(
+      again.first
+        == .passed("gate: its own tests passed for Gate/ as it is, so they did not run again"))
 
     // a test changed since the last build is built again, not run as it was
     try write(

@@ -26,5 +26,16 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || {
   exit 1
 }
 cd "$root" || exit
-swift build --package-path Gate --product gate --quiet || exit
+# the native build system, as the gate's tests are built with it too: one build, done in a second when nothing changed
+built=$(swift build --package-path Gate --product gate --build-system native --quiet 2>&1) || {
+  status=$?
+  printf '%s\n' "$built" >&2
+  case $built in
+  *"was compiled with module cache path"*)
+    echo "gate: Gate/.build was built in another folder (a gate moved to Gate/): remove Gate/.build and run gate again" >&2
+    ;;
+  esac
+  exit "$status"
+}
+[ -n "$built" ] && printf '%s\n' "$built" >&2
 exec Gate/.build/debug/gate "$@"
