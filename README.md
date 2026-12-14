@@ -8,8 +8,25 @@ in seconds; every test step runs to its end, so one run shows every failure, and
 that failed. Each check and test step says how many seconds it took, and a part that passed names them in its last
 line.
 
-A repository's gate is a Swift package at `Gate/` in its checkout, which pins OneGate's version, and its program is
-`gateMain`, the test's parts and the gate's other commands:
+A repository's gate is a Swift package at `Gate/` in its checkout, which pins OneGate's version. Its parts and checks
+are a library, so a test target can import them, as `gate test` runs the gate's own tests first and refuses a package
+with none; the program `gate` is the library's `gateMain`:
+
+```swift
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+  name: "Gate", platforms: [.macOS(.v26)],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.1")],
+  targets: [
+    .target(name: "ServerGate", dependencies: ["OneGate"]),
+    .executableTarget(name: "gate", dependencies: ["ServerGate", "OneGate"]),
+    .testTarget(name: "ServerGateTests", dependencies: ["ServerGate"]),
+  ])
+```
+
+and `Sources/gate/main.swift`, the test's parts and the gate's other commands:
 
 ```swift
 import OneGate
@@ -168,7 +185,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's

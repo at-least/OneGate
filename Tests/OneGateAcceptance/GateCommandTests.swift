@@ -49,7 +49,8 @@ private let package = URL(fileURLWithPath: checkout).lastPathComponent
     #expect(usage.end == .exited(1))
     #expect(
       usage.text.hasSuffix(
-        "gate: the gate has no command smok: want gate test [--all], gate smoke [--in-debian]"))
+        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate smoke [--in-debian]"
+      ))
     let all = try attempt([gate, "test", "--all"], in: folder)
     #expect(all.end == .exited(0), "\(all.text)")
     #expect(all.text.contains("gate: its own tests passed"))

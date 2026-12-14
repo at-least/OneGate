@@ -40,7 +40,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 }
 
 private let usage =
-  "want gate test [--all], gate format, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  "the gate's commands are gate test [--all], gate format, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -95,7 +95,7 @@ private let usage =
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "want gate test [--all] <mac host>, gate format, gate server-test <filter>, gate release-smoke [--in-debian], "
+    "the gate's commands are gate test [--all] <mac host>, gate format, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [

@@ -143,5 +143,5 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
-  return "want gate " + ([testUsage] + others).joined(separator: ", gate ")
+  return "the gate's commands are gate " + ([testUsage] + others).joined(separator: ", gate ")
 }
