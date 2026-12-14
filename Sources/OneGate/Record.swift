@@ -192,11 +192,7 @@ private func runAll(
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
   let record = try repository.recordFile(of: tree)
-  if try recordHolds(record, entry: entry) {
-    say(
-      .passed(
-        "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
-          + "them again"))
+  if try alreadyPassed(names, on: on, tree: tree, record: record, entry: entry, say: say) {
     return 0
   }
   let since = try repository.lastPass(entry: entry).map { pass in
@@ -232,6 +228,19 @@ private func runAll(
   }
   say(.passed("gate: recorded for the tree \(tree)"))
   return 0
+}
+
+/// Says so when `record` holds `entry`, a pass of every step for the files as they are.
+private func alreadyPassed(
+  _ names: String, on: String, tree: String, record: String, entry: String,
+  say: (Line) -> Void
+) throws -> Bool {
+  guard try recordHolds(record, entry: entry) else { return false }
+  say(
+    .passed(
+      "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
+        + "them again"))
+  return true
 }
 
 private func passed(
@@ -291,10 +300,20 @@ private func runChanged(
         + "repository's root, as git ls-files prints it")
   }
   let changed = try repository.changedSinceMain()
+  let (tree, untrusted) = try repository.writeTree()
+  let on = try toolchain()
+  let entry = entry(of: parts.map(\.name), on: on)
+  if untrusted == nil,
+    try alreadyPassed(
+      parts.map(\.name).joined(separator: " "), on: on, tree: tree,
+      record: try repository.recordFile(of: tree), entry: entry, say: say)
+  {
+    return 0
+  }
   // a file git does not read, or a repository inside the files, may have changed unseen
   let why =
     changed.contains { isInside($0, folder: gate) }
-    ? "the gate's own folder \(gate) changed" : try repository.writeTree().untrustedBecause
+    ? "the gate's own folder \(gate) changed" : untrusted
   if let why {
     say(.passed("gate: \(why), so every test step runs"))
   }
@@ -309,7 +328,6 @@ private func runChanged(
     ran.skipped.isEmpty
     ? "every test step ran"
     : "skipped \(ran.skipped.joined(separator: " ")), as nothing they read changed since main"
-  let entry = entry(of: parts.map(\.name), on: try toolchain())
   let since: String
   if let pass = try repository.lastPass(entry: entry) {
     let commit = pass.commit.prefix(12)

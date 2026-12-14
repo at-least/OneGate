@@ -228,11 +228,11 @@ private func ran(_ said: [Line]) -> [String] {
           "gate: passed, skipped p/a, as nothing they read changed since main; no commit of the last 1000 has every step passed for it on this system"
         ))
 
-    #expect(ran(gateIn([declared], in: folder, .all).said) == ["a", "b", "any"])
-
     // from a subfolder, the paths are still from the root
     #expect(
       ran(gateIn([declared], in: "\(folder)/a", .changed(gate: "Gate")).said) == ["b", "any"])
+
+    #expect(ran(gateIn([declared], in: folder, .all).said) == ["a", "b", "any"])
   }
 }
 
@@ -719,6 +719,7 @@ private func folders(of part: String) -> [String] {
   try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
     #expect(gateIn([unit], in: folder, .all).status == 0)
     let first = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+    try write(["a/x": "uncommitted"], in: folder)
     #expect(
       gateIn([unit], in: folder, .changed(gate: "Gate")).said.last.map { "\($0)" }?.contains(
         "; \(first), HEAD, is the last commit every step passed for") == true)
@@ -755,5 +756,18 @@ private func folders(of part: String) -> [String] {
             + "of the changed steps since skipped it: when its failure comes from a file of those, add the path its "
             + "test reads to its reads")
       ])
+  }
+}
+
+@Test func aChangedRunOfATreeEveryStepPassedForRunsNothing() throws {
+  try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
+    try write(["a/x": "2", "Gate/x": "2"], in: folder)
+    #expect(gateIn([unit], in: folder, .all).status == 0)
+    let (status, said) = gateIn([unit], in: folder, .changed(gate: "Gate"))
+    #expect(status == 0)
+    #expect(said.count == 1)
+    #expect(
+      said.last.map { "\($0)" }?.contains("already passed on ") == true
+        && said.last.map { "\($0)" }?.contains(", so nothing ran: delete ") == true)
   }
 }
