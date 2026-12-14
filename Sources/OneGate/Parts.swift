@@ -39,8 +39,8 @@ public enum Line: Equatable, Sendable {
 /// fails ends the gate; a test step that fails is noted, and the next ones run.
 public final class Steps {
   private let part: String
-  /// The paths changed since main in a quick run; nil in a run of every step.
-  private let changed: [String]?
+  /// The test steps the run runs.
+  private let running: StepsRun
   /// The repository's files, which each path a step reads must name.
   private let files: [String]
   private let sayLine: (Line) -> Void
@@ -50,10 +50,10 @@ public final class Steps {
   fileprivate private(set) var passed: [String] = []
 
   fileprivate init(
-    of part: String, changed: [String]?, files: [String], say: @escaping (Line) -> Void
+    of part: String, running: StepsRun, files: [String], say: @escaping (Line) -> Void
   ) {
     self.part = part
-    self.changed = changed
+    self.running = running
     self.files = files
     self.sayLine = say
   }
@@ -135,7 +135,7 @@ public final class Steps {
             + "from its root, as git ls-files prints them", at: name)
       }
     }
-    if let changed, let reads,
+    if case .quick(let changed) = running, let reads,
       !changed.contains(where: { path in reads.contains { isInside(path, folder: $0) } })
     {
       sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
@@ -185,12 +185,19 @@ func isInside(_ path: String, folder: String) -> Bool {
     || (bytes.starts(with: folder) && bytes.dropFirst(folder.count).first == UInt8(ascii: "/"))
 }
 
-/// Runs each part, its test steps all or, given the paths `changed`, those that read one. A part whose test steps
+/// Which test steps a run runs: every one, or a quick run's, those that read a path of `changed`, the files changed
+/// since main.
+enum StepsRun: Sendable {
+  case every
+  case quick(changed: [String])
+}
+
+/// Runs each part, its test steps as `running` says. A part whose test steps
 /// failed, or whose folder cannot be removed, lets the next ones run; one that stopped at a check, or after a signal
 /// asked the gate to end, ends the run. Answers why the run failed, empty when it passed, and the steps it skipped;
 /// refuses the run a signal ended, saying nothing of it but a folder it could not remove.
 func runParts(
-  _ parts: [Part], changed: [String]?, files: [String], say: @escaping (Line) -> Void
+  _ parts: [Part], running: StepsRun, files: [String], say: @escaping (Line) -> Void
 ) throws(Refused) -> (
   ends: [String], skipped: [String]
 ) {
@@ -199,7 +206,7 @@ func runParts(
   var left: [String] = []
   var ends: [String] = []
   for part in parts {
-    let steps = Steps(of: part.name, changed: changed, files: files, say: say)
+    let steps = Steps(of: part.name, running: running, files: files, say: say)
     var stopped: PartStopped?
     do {
       try part.work(steps)

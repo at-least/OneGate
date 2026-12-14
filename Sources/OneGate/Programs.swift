@@ -180,12 +180,22 @@ public struct Running: ~Copyable {
     let signalsBefore = self.signalsBefore
     // waited for here, so not ended as one given up
     discard self
-    if unsafe interruptions != signalsBefore {
+    if wasInterrupted(since: signalsBefore) {
       endGroup(of: pid, reaped: false)
       throw interruptedRefusal()
     }
     while true {
-      if let end = try Self.ended(pid, options: 0) { return end }
+      guard let end = try Self.ended(pid, options: 0) else {
+        // the wait was ended by a signal (no SA_RESTART): its group is ended, and the wait refused
+        if isInterrupted {
+          endGroup(of: pid, reaped: false)
+          try refuseIfInterrupted()
+        }
+        continue
+      }
+      // the gate, asked to end, ends the group too, so the cleanup after finds no process writing
+      if isInterrupted { endGroup(of: pid, reaped: true) } else { forget(pid) }
+      return end
     }
   }
 
@@ -196,7 +206,7 @@ public struct Running: ~Copyable {
     let limit = ContinuousClock.now + .seconds(seconds)
     while true {
       // a poll sees no EINTR: a signal is told by the count
-      if unsafe interruptions != signalsBefore {
+      if wasInterrupted(since: signalsBefore) {
         discard self
         endGroup(of: pid, reaped: false)
         throw interruptedRefusal()
@@ -205,12 +215,14 @@ public struct Running: ~Copyable {
       do {
         end = try Self.ended(pid, options: WNOHANG)
       } catch {
-        // a refused wait has ended its program already, or it is no child to end
+        // a refused wait is of no child of this process, none to end
         discard self
         throw error
       }
       if let end {
         discard self
+        // the gate, asked to end, ends the group too, so the cleanup after finds no process writing
+        if isInterrupted { endGroup(of: pid, reaped: true) } else { forget(pid) }
         return .ended(end)
       }
       // polled once more after the time, so a program that ended within it is not given back
@@ -219,7 +231,8 @@ public struct Running: ~Copyable {
     }
   }
 
-  /// How the child `pid` ended, or nil while it has not. A wait the system refuses (no child of that pid) is no end.
+  /// How the child `pid` ended, or nil while it has not. A wait the system refuses (no child of that pid) is no end; one
+  /// ended by a signal is nil, and the wait that called decides from the count.
   static func ended(_ pid: pid_t, options: Int32) throws -> End? {
     var raw: Int32 = 0
     let waited = unsafe waitpid(pid, &raw, options)
@@ -228,18 +241,9 @@ public struct Running: ~Copyable {
         throw Refused(
           unsafe "cannot wait for the program \(pid): \(String(cString: strerror(errno)))")
       }
-      if isInterrupted {
-        endGroup(of: pid, reaped: false)
-        try refuseIfInterrupted()
-      }
       return nil
     }
     guard waited == pid else { return nil }
-    if isInterrupted {
-      endGroup(of: pid, reaped: true)
-    } else {
-      forget(pid)
-    }
     let signal = raw & 0x7f
     return signal == 0 ? .exited((raw >> 8) & 0xff) : .signaled(signal)
   }
@@ -286,6 +290,12 @@ private func forget(_ pid: pid_t) {
 
 /// How many signals asked this process to end: a wait that polls compares it with the count when it began.
 @exclusivity(unchecked) private nonisolated(unsafe) var interruptions: Int32 = 0
+
+/// Whether a signal has asked the gate to end since `before` of them had: a wait of a program holds the count taken
+/// when the program began and compares it with this.
+private func wasInterrupted(since before: Int32) -> Bool {
+  unsafe interruptions != before
+}
 
 private let programSlots = 256
 
@@ -361,18 +371,30 @@ func interruptedRefusal() -> Refused {
   Refused(unsafe "ended by signal \(interruption)")
 }
 
+/// The files `program` may be, in the order the PATH is read: itself when it holds a slash, else it in each folder of
+/// `path`, the system's PATH when none is given; a folder of the path not from the root is read in `folder`, and
+/// `folder` itself, when not from the root, from `here`, the folder this process runs in.
+func candidates(_ program: String, on path: String?, in folder: String?, from here: String)
+  -> [String]
+{
+  if program.contains("/") { return [program] }
+  let path = path ?? "/usr/bin:/bin"
+  let start = folder.map { $0.hasPrefix("/") ? $0 : "\(here)/\($0)" } ?? here
+  return path.split(separator: ":", omittingEmptySubsequences: false).map { entry in
+    let place = entry.isEmpty ? start : entry.hasPrefix("/") ? String(entry) : "\(start)/\(entry)"
+    return "\(place)/\(program)"
+  }
+}
+
 /// The file `program` names: itself when it holds a slash, else the first executable file of its name in a folder of
 /// `path`, the PATH the program is given (the system's when none), a folder of it not from the root being read in the
 /// folder the program starts in, as the program reads it. The path is from the root: the program starts elsewhere.
 private func found(_ program: String, on path: String?, startingIn folder: String?) throws -> String
 {
-  if program.contains("/") { return program }
-  let here = FileManager.default.currentDirectoryPath
-  let start = folder.map { $0.hasPrefix("/") ? $0 : "\(here)/\($0)" } ?? here
-  let path = path ?? "/usr/bin:/bin"
-  for entry in path.split(separator: ":", omittingEmptySubsequences: false) {
-    let place = entry.isEmpty ? start : entry.hasPrefix("/") ? String(entry) : "\(start)/\(entry)"
-    let file = "\(place)/\(program)"
+  let folders = path ?? "/usr/bin:/bin"
+  for file in candidates(
+    program, on: folders, in: folder, from: FileManager.default.currentDirectoryPath)
+  {
     // a folder of the program's name is passed over, as the system passes over it
     let target = URL(fileURLWithPath: file).resolvingSymlinksInPath().path
     let kind =
@@ -382,7 +404,8 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
     }
   }
   throw Refused(
-    "no folder of the PATH holds \(program) (\(path)): install it, or add its folder to the PATH")
+    "no folder of the PATH holds \(program) (\(folders)): install it, or add its folder to the PATH"
+  )
 }
 
 /// The file `program` names, found on `path` as a program started with that PATH finds it, a folder of it not from the

@@ -24,6 +24,12 @@ private var system: String {
   #endif
 }
 
+/// The version `swift --version` names in its "Swift version" line, or nil when it names none.
+func swiftVersion(in printed: String) -> String? {
+  guard let start = printed.range(of: "Swift version ") else { return nil }
+  return printed[start.upperBound...].split(separator: " ").first.map(String.init)
+}
+
 /// What a pass is recorded on: the system, and the Swift on the PATH, which builds and tests the parts, so that
 /// another Swift runs them again.
 private func toolchain() throws -> String {
@@ -31,9 +37,7 @@ private func toolchain() throws -> String {
   // output would carry it
   let (end, printed) = try attempt(["swift", "--version"])
   guard end == .exited(0) else { throw Refused("swift --version ended with \(end): \(printed)") }
-  guard let start = printed.range(of: "Swift version "),
-    let version = printed[start.upperBound...].split(separator: " ").first
-  else {
+  guard let version = swiftVersion(in: printed) else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
@@ -56,11 +60,12 @@ struct Repository {
     }
   }
 
-  /// The tree of the files as they are, untracked ones that git does not ignore with them: the tree a commit of them
-  /// all would have, read through an index of its own so that the repository's stays as it is. With it, why it may
-  /// not be the files, or nil: a repository inside them (a submodule, or a clone git adds as one) is held only as its
-  /// commit, git reads no file it is told to take as unchanged, and a file git cannot add is not in the tree.
-  func tree() throws -> (id: String, untrustedBecause: String?) {
+  /// Writes the tree of the files as they are, untracked ones that git does not ignore with them: the tree a commit
+  /// of them all would have, written through an index of its own so that the repository's stays as it is. With it,
+  /// why it may not be the files, or nil: a repository inside them (a submodule, or a clone git adds as one) is held
+  /// only as its commit, git reads no file it is told to take as unchanged, and a file git cannot add is not in the
+  /// tree.
+  func writeTree() throws -> (id: String, untrustedBecause: String?) {
     try inFolder { scratch in
       let index = "\(scratch)/index"
       let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
@@ -78,29 +83,15 @@ struct Repository {
           ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),
         in: root)
       let id = try read(["write-tree"], index: index)
-      guard added.end == .exited(0) else {
-        return (id, "git cannot add every file to the tree: \(added.text)")
-      }
-      let entries = paths(try read(["ls-files", "--stage", "-z"], index: index))
-      if let inner = entries.first(where: { $0.hasPrefix("160000 ") }) {
-        let path = inner.split(separator: "\t").last ?? ""
-        return (id, "\(path) is a repository inside the files, whose files no tree holds")
-      }
+      let staged = paths(try read(["ls-files", "--stage", "-z"], index: index))
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
-      if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true })
-      {
-        return (
-          id,
-          "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree)"
-        )
-      }
-      return (id, nil)
+      return (id, untrustedBecause(added: added, staged: staged, tagged: tagged))
     }
   }
 
   /// The file that records the passes of `tree`: in git's own folder, which every worktree of this clone shares and
   /// no commit holds.
-  func record(of tree: String) throws -> String {
+  func recordFile(of tree: String) throws -> String {
     let common = try read(["rev-parse", "--path-format=absolute", "--git-common-dir"])
     return "\(common)/gate-records/\(tree)"
   }
@@ -145,6 +136,26 @@ struct Repository {
   }
 }
 
+/// Why the tree `writeTree` wrote may not be the files, or nil: git could not add every file (`added`, what `attempt`
+/// answered of it), a repository is staged inside them (`staged`, `ls-files --stage`'s lines), or git is told to take
+/// a file as unchanged (`tagged`, `ls-files -v`'s lines).
+func untrustedBecause(
+  added: (end: End, text: String), staged: [String], tagged: [String]
+) -> String? {
+  guard added.end == .exited(0) else {
+    return "git cannot add every file to the tree: \(added.text)"
+  }
+  if let inner = staged.first(where: { $0.hasPrefix("160000 ") }) {
+    let path = inner.split(separator: "\t").last ?? ""
+    return "\(path) is a repository inside the files, whose files no tree holds"
+  }
+  if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true }) {
+    return
+      "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree)"
+  }
+  return nil
+}
+
 /// `git` with `words`, the repository found from the folder it runs in: a hook's GIT_DIR and its like would name
 /// another, and a subfolder for the root. `index` is the index file it reads instead of the repository's.
 private func git(_ words: [String], index: String? = nil) -> [String] {
@@ -186,28 +197,24 @@ private func runWhole(
   _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
-  let on = try toolchain()
-  let entry = entry(of: parts.map(\.name), on: on)
-  let (tree, untrusted) = try repository.tree()
-  let record = try repository.record(of: tree)
+  let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-  } else if try recordHolds(record, entry: entry) {
+    return try passed(parts, in: repository, named: names, say: say) ? 0 : 1
+  }
+  let on = try toolchain()
+  let entry = entry(of: parts.map(\.name), on: on)
+  let record = try repository.recordFile(of: tree)
+  if try recordHolds(record, entry: entry) {
     say(
       .passed(
         "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
           + "them again"))
     return 0
   }
-  let ran = try runParts(parts, changed: nil, files: try repository.files(), say: say)
-  guard ran.ends.isEmpty else {
-    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
-    return 1
-  }
-  say(.passed("gate: every part passed: \(names)"))
-  guard untrusted == nil else { return 0 }
+  guard try passed(parts, in: repository, named: names, say: say) else { return 1 }
   do {
-    let (now, untrustedNow) = try repository.tree()
+    let (now, untrustedNow) = try repository.writeTree()
     if let untrustedNow {
       say(.passed("gate: the pass is recorded for no tree, as \(untrustedNow) since it began"))
       return 0
@@ -234,6 +241,19 @@ private func runWhole(
   return 0
 }
 
+/// Runs the parts whole and says the gate's verdict of them: whether every part passed.
+private func passed(
+  _ parts: [Part], in repository: Repository, named names: String, say: @escaping (Line) -> Void
+) throws -> Bool {
+  let ran = try runParts(parts, running: .every, files: try repository.files(), say: say)
+  guard ran.ends.isEmpty else {
+    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
+    return false
+  }
+  say(.passed("gate: every part passed: \(names)"))
+  return true
+}
+
 /// The record's line for a pass of the parts named `names` on `toolchain`.
 private func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
@@ -252,14 +272,14 @@ private func recordHolds(_ record: String, entry: String) throws -> Bool {
 public func passIsRecorded(_ names: [String], repository: String) throws -> Bool {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
-  let (tree, untrusted) = try repository.tree()
+  let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     throw Refused(
       "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until that "
         + "is mended")
   }
   return try recordHolds(
-    try repository.record(of: tree), entry: entry(of: names, on: try toolchain()))
+    try repository.recordFile(of: tree), entry: entry(of: names, on: try toolchain()))
 }
 
 /// `path`, made empty with its folder when it is not there.
@@ -286,11 +306,12 @@ private func runQuickly(
   // a file git does not read, or a repository inside the files, may have changed unseen
   let why =
     changed.contains { isInside($0, folder: gate) }
-    ? "the gate's own folder \(gate) changed" : try repository.tree().untrustedBecause
+    ? "the gate's own folder \(gate) changed" : try repository.writeTree().untrustedBecause
   if let why {
     say(.passed("gate: a quick run, and \(why), so every test step runs"))
   }
-  let ran = try runParts(parts, changed: why == nil ? changed : nil, files: files, say: say)
+  let ran = try runParts(
+    parts, running: why == nil ? .quick(changed: changed) : .every, files: files, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: a quick run: \(ran.ends.joined(separator: "; "))"))
     return 1

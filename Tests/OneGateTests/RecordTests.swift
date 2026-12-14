@@ -4,6 +4,44 @@ import Testing
 
 @testable import OneGate
 
+@Test func theSwiftVersionIsReadFromBothSystemsTextOfSwiftVersion() {
+  // Linux, swift 6.4.3: its line alone
+  #expect(
+    swiftVersion(
+      in: "Swift version 6.4.3 (swift-6.4.3-RELEASE)\nTarget: x86_64-unknown-linux-gnu\n")
+      == "6.4.3")
+  // macOS, swift 6.4.4: its driver's version in the errors, with no newline before what the version prints
+  #expect(
+    swiftVersion(
+      in:
+        "swift-driver version: 1.168.6Swift version 6.4.4 (swift-6.4.4-RELEASE)\nTarget: arm64-apple-macosx26.0\n"
+    ) == "6.4.4")
+  #expect(swiftVersion(in: "swift-driver version: 1.168.6") == nil)
+  #expect(swiftVersion(in: "Swift version ") == nil)
+}
+
+@Test func whyATreeMayNotBeTheFilesIsSaidOfItsAddItsStagedAndItsTaggedFiles() {
+  #expect(
+    untrustedBecause(added: (.exited(1), "a/x: fatal"), staged: [], tagged: [])
+      == "git cannot add every file to the tree: a/x: fatal")
+  #expect(
+    untrustedBecause(
+      added: (.exited(0), ""),
+      staged: ["160000 0123456789abcdef0123456789abcdef01234567\tsub/clone"], tagged: []
+    ) == "sub/clone is a repository inside the files, whose files no tree holds")
+  #expect(
+    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["h a/x"])
+      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree)")
+  #expect(
+    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["S a/x"])
+      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree)")
+  #expect(
+    untrustedBecause(
+      added: (.exited(0), ""), staged: ["100644 0123456789abcdef0123456789abcdef01234567\ta/x"],
+      tagged: ["H a/x"]
+    ) == nil)
+}
+
 @Test func aGitCallThatFailsIsNamedByItsCommand() throws {
   try inRepository(["a/x": "1"]) { folder in
     let repository = try Repository(holding: folder)
@@ -34,7 +72,7 @@ import Testing
       }
       guard seconds(index) == seconds(file) else { return false }
       usleep(1_100_000)
-      #expect(try Repository(holding: folder).tree().id != tree)
+      #expect(try Repository(holding: folder).writeTree().id != tree)
       return true
     }
     if same { return }

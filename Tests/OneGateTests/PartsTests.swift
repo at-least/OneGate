@@ -26,7 +26,7 @@ private let clean = Part("clean") { (steps) throws(PartStopped) in
 /// Every step of `parts`, run on no repository: why the run failed, and what it said.
 private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   var said: [Line] = []
-  let ran = try runParts(parts, changed: nil, files: []) { said.append($0) }
+  let ran = try runParts(parts, running: .every, files: []) { said.append($0) }
   return (ran.ends, said)
 }
 
@@ -94,7 +94,9 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
     }
   }
   var said: [Line] = []
-  let ran = try runParts([part, Part("empty") { _ in }], changed: ["a/x"], files: ["a/x", "b/x"]) {
+  let ran = try runParts(
+    [part, Part("empty") { _ in }], running: .quick(changed: ["a/x"]), files: ["a/x", "b/x"]
+  ) {
     said.append($0)
   }
   #expect(ran.ends.isEmpty)
@@ -105,4 +107,22 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
 
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {
   #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
+}
+
+@Test func aProgramsCandidatesFollowThePATHAndAFolderNotFromTheRootIsReadInTheFolderItStartsIn() {
+  // a name with a slash is the file itself, whatever the PATH and the folder
+  #expect(candidates("tool/x", on: nil, in: nil, from: "/here") == ["tool/x"])
+  // no PATH: the system's
+  #expect(candidates("tool", on: nil, in: nil, from: "/here") == ["/usr/bin/tool", "/bin/tool"])
+  // an empty entry is the folder the program starts in, this process's when it names none; a folder not from the
+  // root is read in it
+  #expect(
+    candidates("tool", on: "one:/two:", in: nil, from: "/here")
+      == ["/here/one/tool", "/two/tool", "/here/tool"])
+  #expect(
+    candidates("tool", on: "one:/two:", in: "sub", from: "/here")
+      == ["/here/sub/one/tool", "/two/tool", "/here/sub/tool"])
+  #expect(
+    candidates("tool", on: "one:/two:", in: "/there", from: "/here")
+      == ["/there/one/tool", "/two/tool", "/there/tool"])
 }
