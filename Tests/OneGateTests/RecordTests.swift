@@ -3,7 +3,7 @@ import Testing
 
 @testable import OneGate
 
-private let unit = Part("clean", holds: "its tests") { (steps) throws(PartStopped) in
+private let unit = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
 }
 private let unitRan = Line.passed("clean: unit passed (0s)")
@@ -45,7 +45,7 @@ private func ranUnit(in folder: String) -> Bool {
     #expect(ranUnit(in: folder))
 
     // a gate of other parts did not pass on this tree
-    let more = Part("more", holds: "more") { (steps) throws(PartStopped) in
+    let more = Part("more") { (steps) throws(PartStopped) in
       try steps.step("unit") {}
     }
     #expect(
@@ -149,7 +149,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
 
 @Test func aGateThatFailedRecordsNothing() throws {
   try inRepository(["a/x": "1"]) { folder in
-    let broken = Part("broken", holds: "") { (steps) throws(PartStopped) in
+    let broken = Part("broken") { (steps) throws(PartStopped) in
       try steps.step("unit") { throw Refused("broke") }
     }
     let first = gateIn([broken], in: folder, .whole)
@@ -162,7 +162,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
 
 @Test func aPassWhileFilesChangedIsRecordedForNoTree() throws {
   try inRepository(["a/x": "1"]) { folder in
-    let writes = Part("writes", holds: "") { (steps) throws(PartStopped) in
+    let writes = Part("writes") { (steps) throws(PartStopped) in
       try steps.step("unit") { try write(["a/x": UUID().uuidString], in: folder) }
     }
     let first = gateIn([writes], in: folder, .whole)
@@ -176,18 +176,18 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
 
 @Test func aNameOfNoneOrTwoWordsIsRefused() throws {
   try inRepository(["a/x": "1"]) { folder in
-    let spaced = Part("a b", holds: "") { _ in }
+    let spaced = Part("a b") { _ in }
     let (status, said) = gateIn([spaced], in: folder, .whole)
     #expect(status == 1)
     #expect(
       said.last
         == .failed(
-          "gate: the part name \"a b\" is empty or holds a space or a slash: name it with one word, as the "
+          "gate: the part name \"a b\" is empty or holds a space or a slash: join its words with -, as the "
             + "gate's lines list names with spaces between, a part's with its own after a slash"))
   }
   try inRepository(["a/x": "1"]) { folder in
-    #expect(gateIn([Part("", holds: "") { _ in }], in: folder, .whole).status == 1)
-    let spaced = Part("p", holds: "") { (steps) throws(PartStopped) in
+    #expect(gateIn([Part("") { _ in }], in: folder, .whole).status == 1)
+    let spaced = Part("p") { (steps) throws(PartStopped) in
       try steps.step("unit tests") {}
     }
     let (status, said) = gateIn([spaced], in: folder, .whole)
@@ -195,14 +195,14 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
     #expect(
       said.contains(
         .failed(
-          "p: the test step name \"unit tests\" is empty or holds a space or a slash: name it with one word, as "
+          "p: the test step name \"unit tests\" is empty or holds a space or a slash: join its words with -, as "
             + "the gate's lines list names with spaces between, a part's with its own after a slash"
         )))
   }
 }
 
 /// A part whose steps read a/, b/ and nothing declared.
-private let declared = Part("p", holds: "") { (steps) throws(PartStopped) in
+private let declared = Part("p") { (steps) throws(PartStopped) in
   try steps.step("a", reads: ["a"]) {}
   try steps.step("b", reads: ["b/"]) {}
   try steps.step("any") {}
@@ -256,7 +256,7 @@ private func ran(_ said: [Line]) -> [String] {
 
 @Test func aStepThatDeclaresItReadsNoPathIsRefused() throws {
   try inRepository(["a/x": "1"]) { folder in
-    let none = Part("p", holds: "") { (steps) throws(PartStopped) in
+    let none = Part("p") { (steps) throws(PartStopped) in
       try steps.step("unit", reads: []) {}
     }
     let (status, said) = gateIn([none], in: folder, .whole)
@@ -264,30 +264,30 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(
       said.contains(
         .failed(
-          "p: the step unit declares that it reads no path: name the paths it reads, or leave reads out so that "
-            + "it always runs")))
+          "p: the test step unit declares that it reads no path: name the paths it reads, or leave reads out so "
+            + "that it always runs")))
   }
 }
 
 @Test func aPathThatNamesNoFileIsRefusedInEveryRun() throws {
   try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
     for path in ["./a", "/a", "nothing"] {
-      let part = Part("p", holds: "") { (steps) throws(PartStopped) in
+      let part = Part("p") { (steps) throws(PartStopped) in
         try steps.step("unit", reads: [path]) {}
       }
       #expect(
         gateIn([part], in: folder, .whole).said.contains(
           .failed(
-            "p: the step unit reads \(path), which names no file of the repository: name a file or folder from "
-              + "its root, as git ls-files prints them")))
+            "p: the test step unit reads \(path), which names no file of the repository: name a file or folder "
+              + "from its root, as git ls-files prints them")))
     }
     let (status, said) = gateIn([declared], in: folder, .quick(gate: "Gates"))
     #expect(status == 1)
     #expect(
       said.last
         == .failed(
-          "gate: the gate's own folder reads Gates, which names no file of the repository: name a file or folder "
-            + "from its root, as git ls-files prints them"))
+          "gate: Run.quick(gate: \"Gates\") names no file of the repository: give the gate's own folder from the "
+            + "repository's root, as git ls-files prints it"))
   }
 }
 
@@ -350,12 +350,19 @@ private func ran(_ said: [Line]) -> [String] {
 
 @Test func aReleaseAsksWhetherThePartsPassedOnTheFilesAsTheyAre() throws {
   try inRepository(["a/x": "1"]) { folder in
-    #expect(try !passIsRecorded([unit], repository: folder))
+    #expect(try !passIsRecorded(["clean"], repository: folder))
     #expect(ranUnit(in: folder))
-    #expect(try passIsRecorded([unit], repository: folder))
-    #expect(try !passIsRecorded([unit, Part("more", holds: "") { _ in }], repository: folder))
-    // the same tree, once git is told not to read a file, may not be the files
+    #expect(try passIsRecorded(["clean"], repository: folder))
+    #expect(try !passIsRecorded(["clean", "more"], repository: folder))
+    #expect(throws: Refused.self) { try passIsRecorded(["clean more"], repository: folder) }
+    // the same tree, once git is told not to read a file, may not be the files, and no run records it
     try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
-    #expect(try !passIsRecorded([unit], repository: folder))
+    #expect {
+      try passIsRecorded(["clean"], repository: folder)
+    } throws: {
+      "\($0)".hasSuffix(
+        "as git is told to take a/x as unchanged (assume-unchanged or skip-worktree): no run "
+          + "records one until that is mended")
+    }
   }
 }

@@ -3,19 +3,19 @@ import Testing
 
 @testable import OneGate
 
-private let broken = Part("two", holds: "two") { (steps) throws(PartStopped) in
+private let broken = Part("two") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("unit broke") }
   try steps.step("slow") {}
   try steps.step("fuzz") { throw Refused("fuzz broke") }
 }
-private let one = Part("one", holds: "one") { (steps) throws(PartStopped) in
+private let one = Part("one") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("broke") }
 }
-private let check = Part("check", holds: "check") { (steps) throws(PartStopped) in
+private let check = Part("check") { (steps) throws(PartStopped) in
   try steps.step("early") { throw Refused("broke") }
   try steps.check("layout") { throw Refused("the layout is another") }
 }
-private let clean = Part("clean", holds: "its tests") { (steps) throws(PartStopped) in
+private let clean = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
 }
 
@@ -41,7 +41,7 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
     said == [
       .failed("two: unit failed after 0s: unit broke"), .passed("two: slow passed (0s)"),
       .failed("two: fuzz failed after 0s: fuzz broke"), .failed("one: unit failed after 0s: broke"),
-      .passed("clean: unit passed (0s)"), .passed("clean: its tests clean"),
+      .passed("clean: unit passed (0s)"), .passed("clean: passed unit"),
     ])
 }
 
@@ -49,13 +49,13 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
   let (ends, said) = gate([one, check, clean])
   #expect(ends == ["stopped at check/layout", "failed at one/unit check/early"])
   #expect(said.contains(.failed("check: layout failed after 0s: the layout is another")))
-  #expect(!said.contains(.passed("clean: its tests clean")))
+  #expect(!said.contains(.passed("clean: passed unit")))
 }
 
 @Test func aGateOfCleanPartsPasses() {
   let (ends, said) = gate([clean])
   #expect(ends.isEmpty)
-  #expect(said == [.passed("clean: unit passed (0s)"), .passed("clean: its tests clean")])
+  #expect(said == [.passed("clean: unit passed (0s)"), .passed("clean: passed unit")])
 }
 
 @Test func aProgramThatDoesNotEndWithZeroIsRefused() throws {
@@ -158,6 +158,32 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   }
 }
 
+@Test func aSecondSignalKillsThePartsProgramsAndEndsTheGateAtOnce() throws {
+  try inRepository(["a": "a"]) { folder in
+    let pid = "\(folder)/pid"
+    let began = ContinuousClock.now
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "twice", pid], in: folder)
+    #expect(end == .signaled(SIGINT))
+    #expect(!text.contains("cleaned up"))
+    // the program it waited for ignores SIGINT and sleeps 10 seconds, and the gate's wait for its group is as long
+    #expect(ContinuousClock.now - began < .seconds(5))
+    let program = try #require(
+      pid_t(
+        try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
+          in: .whitespacesAndNewlines)))
+    #expect(kill(program, 0) == -1 && errno == ESRCH)
+  }
+}
+
+@Test func aProgramGivenNoWordsIsRefused() {
+  #expect {
+    try run([])
+  } throws: {
+    "\($0)" == "no program to start: the words given are empty"
+  }
+}
+
 @Test func aSignalInAStepsOwnWorkLetsTheCleanupRunItsPrograms() throws {
   let (end, text, _) = try interrupted(in: "in-process")
   #expect(end == .exited(128 + SIGINT))
@@ -197,14 +223,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   #expect {
     try run(["true"], in: "/no-such-folder-of-the-gate")
   } throws: {
-    "\($0)".hasPrefix("cannot start true in /no-such-folder-of-the-gate: ")
+    "\($0)"
+      == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder"
   }
-}
-
-@Test func aRunningProgramCanBeSignalled() throws {
-  let sleeping = try Running(["sleep", "10"])
-  try sleeping.signal(SIGTERM)
-  #expect(end(of: try sleeping.wait(upTo: 10)) == .signaled(SIGTERM))
 }
 
 @Test func aProgramStartsWithNoSignalBlockedOrIgnored() throws {
@@ -235,13 +256,12 @@ private func besideTheTests(_ program: String) throws -> String {
 /// A class of this test image, by which Foundation finds its bundle.
 private final class Marker {}
 
-@Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToSignalAndWaitFor() throws {
-  switch try Running(["sleep", "10"]).wait(upTo: 0.1) {
+@Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToWaitForAgain() throws {
+  switch try Running(["sleep", "0.5"]).wait(upTo: 0.1) {
   case .ended(let end):
-    Issue.record("sleep 10 ended within 0.1 s: \(end)")
+    Issue.record("sleep 0.5 ended within 0.1 s: \(end)")
   case .running(let sleeping):
-    try sleeping.signal(SIGTERM)
-    #expect(end(of: try sleeping.wait(upTo: 10)) == .signaled(SIGTERM))
+    #expect(end(of: try sleeping.wait(upTo: 10)) == .exited(0))
   }
 }
 
@@ -303,7 +323,7 @@ private final class Marker {}
 }
 
 @Test func aCheckSaysItsSecondsAndAFailingOneEndsTheGate() {
-  let checked = Part("p", holds: "its checks") { (steps) throws(PartStopped) in
+  let checked = Part("p") { (steps) throws(PartStopped) in
     try steps.check("layout") {}
     try steps.check("build") { throw Refused("broke") }
     try steps.step("unit") {}
@@ -311,4 +331,37 @@ private final class Marker {}
   let (ends, said) = gate([checked, clean])
   #expect(ends == ["stopped at p/build"])
   #expect(said == [.passed("p: layout passed (0s)"), .failed("p: build failed after 0s: broke")])
+}
+
+@Test func aCheckAnswersWhatItMadeAndAStepWhatItMadeOrNil() {
+  let made = Part("p") { (steps) throws(PartStopped) in
+    let products = try steps.check("build") { "products" }
+    let tested = try steps.step("unit") { "\(products) tested" }
+    let failed = try steps.step("fuzz") { () throws -> String in throw Refused("broke") }
+    try steps.check("report") {
+      if tested != "products tested" || failed != nil {
+        throw Refused("made \(String(describing: tested))")
+      }
+    }
+  }
+  #expect(gate([made]).said.contains(.passed("p: report passed (0s)")))
+}
+
+@Test func aPartsLastLineNamesItsChecksAndStepsThatPassedAndThoseSkipped() {
+  let part = Part("p") { (steps) throws(PartStopped) in
+    try steps.check("build") {}
+    try steps.step("unit", reads: ["a"]) {}
+    let skipped = try steps.step("fuzz", reads: ["b"]) { "fuzzed" }
+    try steps.check("report") {
+      if skipped != nil { throw Refused("a skipped step made \(skipped ?? "")") }
+    }
+  }
+  var said: [Line] = []
+  let ran = runParts([part, Part("empty") { _ in }], changed: ["a/x"], files: ["a/x", "b/x"]) {
+    said.append($0)
+  }
+  #expect(ran.ends.isEmpty)
+  #expect(ran.skipped == ["p/fuzz"])
+  #expect(said.contains(.passed("p: passed build unit report; skipped fuzz")))
+  #expect(said.last == .passed("empty: passed, with no check or test step"))
 }

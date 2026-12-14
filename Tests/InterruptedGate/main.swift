@@ -5,8 +5,8 @@ import OneGate
 // its wait (`before-wait`), in a wait of a time (`wait-up-to`), in a step whose program's group outlives it
 // (`group`), in a step's own work (`in-process`), in a check's program after the last step (`check`) or in a check's
 // own work (`check-in-process`). The part's defer must still run its program, a program running must get the signal,
-// and nothing after must run.
-cleanUpWhenInterrupted()
+// and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the signals to be handled:
+// the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
 /// Writes `forwarded` when it gets SIGINT; asks the gate to end first when `asks`.
@@ -19,7 +19,7 @@ func program(asks: Bool) -> [String] {
     """
   return ["sh", "-c", script, "sh", forwarded]
 }
-let part = Part("held", holds: "nothing") { (steps) throws(PartStopped) in
+let part = Part("held") { (steps) throws(PartStopped) in
   // a program, which must run to its end though the gate was asked to end
   defer { try? run(["echo", "cleaned up"]) }
   if place == "step" {
@@ -61,6 +61,17 @@ let part = Part("held", holds: "nothing") { (steps) throws(PartStopped) in
       print("wait returned")
     }
     try steps.step("after") { print("after ran") }
+  } else if place == "twice" {
+    // the program outlives the first signal, so the gate waits for its group when the second comes
+    let script = """
+      trap '' INT
+      echo $$ > "$1"
+      kill -INT $PPID
+      sleep 0.3
+      kill -INT $PPID
+      sleep 10
+      """
+    try steps.step("waits") { try run(["sh", "-c", script, "sh", forwarded]) }
   } else if place == "in-process" {
     try steps.step("raises") { raise(SIGINT) }
     try steps.step("after") { print("after ran") }
@@ -72,7 +83,7 @@ let part = Part("held", holds: "nothing") { (steps) throws(PartStopped) in
     try steps.check("signals") { try run(["sh", "-c", "kill -INT $PPID"]) }
   }
 }
-let next = Part("next", holds: "nothing") { _ in print("after ran") }
+let next = Part("next") { _ in print("after ran") }
 exit(
   runGate([part, next], repository: FileManager.default.currentDirectoryPath, run: .whole) {
     print($0)

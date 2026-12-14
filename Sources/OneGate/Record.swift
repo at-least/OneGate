@@ -176,7 +176,7 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
 {
   let names = parts.map(\.name).joined(separator: " ")
   let on = try toolchain()
-  let entry = entry(of: parts, on: on)
+  let entry = entry(of: parts.map(\.name), on: on)
   let (tree, untrusted) = try repository.tree()
   let record = try repository.record(of: tree)
   if let untrusted {
@@ -217,9 +217,9 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
   return 0
 }
 
-/// The record's line for a pass of `parts` on `toolchain`.
-private func entry(of parts: [Part], on toolchain: String) -> String {
-  "\(toolchain): \(parts.map(\.name).joined(separator: " "))"
+/// The record's line for a pass of the parts named `names` on `toolchain`.
+private func entry(of names: [String], on toolchain: String) -> String {
+  "\(toolchain): \(names.joined(separator: " "))"
 }
 
 private func recordHolds(_ record: String, _ entry: String) throws -> Bool {
@@ -228,14 +228,20 @@ private func recordHolds(_ record: String, _ entry: String) throws -> Bool {
     Substring(entry))
 }
 
-/// Whether a whole run of `parts` passed on this system and its Swift for the files of the repository that holds
-/// `repository` as they are now, uncommitted ones with them: what a release asks before it builds. A release that
-/// builds a commit refuses files that differ from it first: their pass is not the commit's.
-public func passIsRecorded(_ parts: [Part], repository: String) throws -> Bool {
+/// Whether a whole run of the parts named `names`, in their order, passed on this system and its Swift for the files of
+/// the repository that holds `repository` as they are now, uncommitted ones with them: what a release asks before it
+/// builds. The record keeps the parts' names alone. Refuses a tree that may not be the files, which no run records. A
+/// release that builds a commit refuses files that differ from it first: their pass is not the commit's.
+public func passIsRecorded(_ names: [String], repository: String) throws -> Bool {
+  if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
   let (tree, untrusted) = try repository.tree()
-  guard untrusted == nil else { return false }
-  return try recordHolds(try repository.record(of: tree), entry(of: parts, on: try toolchain()))
+  if let untrusted {
+    throw Refused(
+      "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until that "
+        + "is mended")
+  }
+  return try recordHolds(try repository.record(of: tree), entry(of: names, on: try toolchain()))
 }
 
 /// `path`, made empty with its folder when it is not there.
@@ -253,7 +259,11 @@ private func runQuickly(
   _ parts: [Part], _ repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
-  if let why = pathRefusal(gate, files, of: "the gate's own folder") { throw Refused(why) }
+  if !files.contains(where: { isInside($0, folder: gate) }) {
+    throw Refused(
+      "Run.quick(gate: \"\(gate)\") names no file of the repository: give the gate's own folder from the "
+        + "repository's root, as git ls-files prints it")
+  }
   let changed = try repository.changedSinceMain()
   // a file git does not read, or a repository inside the files, may have changed unseen
   let why =

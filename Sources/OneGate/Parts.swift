@@ -1,18 +1,14 @@
 /// A part of the gate, such as a server's or an SDK's. Its checks (format, build, rules) come first in `work`, and one that
 /// fails ends the whole gate; its test steps come after them and every one runs, so one run shows every failure. Its
-/// work throws only what `Steps` throws, so each check is named and timed. When a signal asks the gate to end, after
-/// `cleanUpWhenInterrupted()`, the part unwinds (its `defer`s run) before the gate exits.
+/// work throws only what `Steps` throws, so each check is named and timed, and states it, as Swift infers `any Error`
+/// for a closure that tries: `Part("server") { (steps) throws(PartStopped) in ... }`. When a signal asks the gate to
+/// end, the part unwinds (its `defer`s run) before the gate exits.
 public struct Part: Sendable {
   let name: String
-  /// What its last line says was clean.
-  let holds: String
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
-  public init(
-    _ name: String, holds: String, work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
-  ) {
+  public init(_ name: String, work: @escaping @Sendable (Steps) throws(PartStopped) -> Void) {
     self.name = name
-    self.holds = holds
     self.work = work
   }
 }
@@ -47,6 +43,8 @@ public final class Steps {
   private let say: (Line) -> Void
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
+  /// The checks and test steps that passed, in their order.
+  fileprivate private(set) var passed: [String] = []
 
   fileprivate init(
     of part: String, changed: [String]?, files: [String], say: @escaping (Line) -> Void
@@ -57,38 +55,48 @@ public final class Steps {
     self.say = say
   }
 
-  /// Runs `work`, a check such as the layout or the build, and ends the gate when it throws.
-  public func check(_ name: String, _ work: () throws -> Void) throws(PartStopped) {
+  /// Runs `work`, a check such as the layout or the build, and answers what it made; ends the gate when it throws.
+  @discardableResult
+  public func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
     if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
     let began = ContinuousClock.now
+    let made: Made
     do {
       try refuseIfInterrupted()
-      try work()
+      made = try work()
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       throw PartStopped("\(name) failed after \(seconds(since: began))s: \(error)", at: name)
     }
     say(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+    passed.append(name)
+    return made
   }
 
   /// Runs `work`. `reads` names the files and folders, from the repository's root, whose change it tests: a quick run
   /// skips the step when none of them changed, and one that names none is always run. It throws when a signal asked
   /// the gate to end, so the part unwinds, its `defer`s cleaning up what it made, and the gate ends after it; and when
-  /// `reads` is empty or names no file of the repository, which ends the gate as a failing check does.
-  public func step(_ name: String, reads: [String]? = nil, _ work: () throws -> Void)
-    throws(PartStopped)
+  /// `reads` is empty or names no file of the repository, which ends the gate as a failing check does. Answers what it
+  /// made, or nil when it failed or was skipped.
+  @discardableResult
+  public func step<Made>(_ name: String, reads: [String]? = nil, _ work: () throws -> Made)
+    throws(PartStopped) -> Made?
   {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     if let reads {
       if reads.isEmpty {
         throw PartStopped(
-          "the step \(name) declares that it reads no path: name the paths it reads, or leave reads out so that it "
-            + "always runs", at: name)
+          "the test step \(name) declares that it reads no path: name the paths it reads, or leave reads out so "
+            + "that it always runs", at: name)
       }
       for path in reads {
-        if let why = pathRefusal(path, files, of: "the step \(name)") {
-          throw PartStopped(why, at: name)
+        // one that names no file would never be seen to change; ./a and /a name none, as git lists every file from the
+        // root, with no prefix
+        if !files.contains(where: { isInside($0, folder: path) }) {
+          throw PartStopped(
+            "the test step \(name) reads \(path), which names no file of the repository: name a file or folder "
+              + "from its root, as git ls-files prints them", at: name)
         }
       }
     }
@@ -96,19 +104,22 @@ public final class Steps {
       !changed.contains(where: { path in reads.contains { isInside(path, folder: $0) } })
     {
       say(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
-      skipped.append("\(part)/\(name)")
-      return
+      skipped.append(name)
+      return nil
     }
     let began = ContinuousClock.now
     do {
       try refuseIfInterrupted()
-      try work()
+      let made = try work()
       try refuseIfInterrupted()
       say(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+      passed.append(name)
+      return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       say(.failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)"))
       failed.append("\(part)/\(name)")
+      return nil
     }
   }
 }
@@ -122,7 +133,7 @@ private func seconds(since began: ContinuousClock.Instant) -> Int64 {
 func nameRefusal(_ name: String, of kind: String) -> String? {
   guard name.isEmpty || name.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
   return
-    "the \(kind) name \"\(name)\" is empty or holds a space or a slash: name it with one word, as the gate's "
+    "the \(kind) name \"\(name)\" is empty or holds a space or a slash: join its words with -, as the gate's "
     + "lines list names with spaces between, a part's with its own after a slash"
 }
 
@@ -134,18 +145,6 @@ func isInside(_ path: String, folder: String) -> Bool {
   let bytes = Array(path.utf8)
   return bytes == folder
     || (bytes.starts(with: folder) && bytes.dropFirst(folder.count).first == UInt8(ascii: "/"))
-}
-
-/// Why `path`, which `owner` reads, is refused, or nil: unless it is one of `files` or a folder of them, it names
-/// nothing and would never be seen to change.
-func pathRefusal(_ path: String, _ files: [String], of owner: String) -> String? {
-  // ./a and /a name none: git lists every file from the root, with no prefix
-  guard files.contains(where: { isInside($0, folder: path) }) else {
-    return
-      "\(owner) reads \(path), which names no file of the repository: name a file or folder from its root, "
-      + "as git ls-files prints them"
-  }
-  return nil
 }
 
 /// Runs each part, its test steps all or, given the paths `changed`, those that read one. A part whose test steps
@@ -173,14 +172,23 @@ func runParts(
     // a signal after the part's last step, in a check or a defer, ends the gate before the next part
     exitIfInterrupted()
     failed += steps.failed
-    skipped += steps.skipped
+    skipped += steps.skipped.map { "\(part.name)/\($0)" }
     if steps.failed.isEmpty {
-      let skips = steps.skipped.isEmpty ? "" : ", skipping \(steps.skipped.joined(separator: " "))"
-      say(.passed("\(part.name): \(part.holds) clean\(skips)"))
+      say(.passed("\(part.name): \(summary(passed: steps.passed, skipped: steps.skipped))"))
     }
   }
   if !failed.isEmpty {
     ends.append("failed at \(failed.joined(separator: " "))")
   }
   return (ends, skipped)
+}
+
+/// What a part's last line says of it: the checks and test steps that passed and those a quick run skipped, in their
+/// order.
+func summary(passed: [String], skipped: [String]) -> String {
+  let said = [
+    passed.isEmpty ? nil : "passed \(passed.joined(separator: " "))",
+    skipped.isEmpty ? nil : "skipped \(skipped.joined(separator: " "))",
+  ].compactMap { $0 }
+  return said.isEmpty ? "passed, with no check or test step" : said.joined(separator: "; ")
 }

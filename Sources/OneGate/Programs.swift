@@ -31,7 +31,7 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
   }
 }
 
-/// How a wait of a time came out: the program ended, or it still runs and is given back, to signal or wait for.
+/// How a wait of a time came out: the program ended, or it still runs and is given back, to wait for again.
 public enum Waited: ~Copyable {
   case ended(End)
   case running(Running)
@@ -53,6 +53,10 @@ public struct Running: ~Copyable {
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
   ) throws {
+    guard let first = words.first else {
+      throw Refused("no program to start: the words given are empty")
+    }
+    _ = handlersInstalled
     #if canImport(Darwin)
       var actions: posix_spawn_file_actions_t?
     #else
@@ -99,7 +103,17 @@ public struct Running: ~Copyable {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
     let variables = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-    let program = try found(words[0], on: variables["PATH"], startingIn: folder)
+    if let folder {
+      var isFolder: ObjCBool = false
+      guard unsafe FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder),
+        isFolder.boolValue
+      else {
+        throw Refused(
+          "cannot start \(named(words)): the folder \(folder) it is to start in is not there or is no folder"
+        )
+      }
+    }
+    let program = try found(first, on: variables["PATH"], startingIn: folder)
     let argv = unsafe words.map { unsafe strdup($0) } + [nil]
     let envp = unsafe variables.map { unsafe strdup("\($0)=\($1)") } + [nil]
     defer {
@@ -121,24 +135,12 @@ public struct Running: ~Copyable {
     var started = pid_t()
     let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
     guard status == 0 else {
-      // a folder that cannot be entered is reported as the program, ENOENT
       let place = folder.map { " in \($0)" } ?? ""
       throw Refused(
         unsafe "cannot start \(named(words))\(place): \(String(cString: strerror(status)))")
     }
     unsafe programs[slot] = started
     pid = started
-  }
-
-  /// Sends it and every process it started `number`, such as SIGTERM; it is still to be waited for. It reaches the
-  /// processes of this machine alone: one that runs another elsewhere (`docker exec`, `ssh`) passes no signal on, and
-  /// what runs there is ended its own way.
-  public func signal(_ number: Int32) throws {
-    guard kill(-pid, number) == 0 else {
-      throw Refused(
-        unsafe "cannot send signal \(number) to the program \(pid): \(String(cString: strerror(errno)))"
-      )
-    }
   }
 
   public consuming func wait() throws -> End {
@@ -241,10 +243,10 @@ private func forget(_ pid: pid_t) {
 
 /// The signal that asked this process to end, or 0. Written by a signal handler and read between programs: one whole
 /// word, set once for good.
-private nonisolated(unsafe) var interruption: Int32 = 0
+@exclusivity(unchecked) private nonisolated(unsafe) var interruption: Int32 = 0
 
 /// How many signals asked this process to end: a wait that polls compares it with the count when it began.
-private nonisolated(unsafe) var interruptions: Int32 = 0
+@exclusivity(unchecked) private nonisolated(unsafe) var interruptions: Int32 = 0
 
 private let programSlots = 256
 
@@ -265,21 +267,33 @@ private func signalsHandled() -> sigset_t {
   return set
 }
 
-/// From here SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited for (one given up is
-/// ended already), and the wait under way is refused, so that what is under way (a folder, a container, a server) is
-/// cleaned up on the way out, and `exitIfInterrupted` ends this process there. A program the cleanup starts runs to
-/// its end, unless another signal comes.
-public func cleanUpWhenInterrupted() {
+/// Made once, by the first program started: from then SIGINT, SIGTERM and SIGHUP are passed on to every
+/// program started and not waited for (one given up is ended already), and the wait under way is refused, so that what
+/// is under way (a folder, a container, a server) is cleaned up on the way out, and `exitIfInterrupted` ends this
+/// process there. A program the cleanup starts runs to its end. A second signal kills every program started and not
+/// waited for, with its group, and ends this process at once, its cleanup undone, as it would with no handler: a test
+/// process that starts programs stops on it.
+let handlersInstalled: Void = {
   // made here, as making it in the handler would allocate
   _ = unsafe programs
   var action = sigaction()
   let handler: @convention(c) (Int32) -> Void = { signal in
-    unsafe interruption = signal
-    unsafe interruptions &+= 1
     for slot in 0..<programSlots {
       let pid = unsafe programs[slot]
       if pid > 0 { kill(-pid, signal) }
     }
+    if unsafe interruption != 0 {
+      for slot in 0..<programSlots {
+        let pid = unsafe programs[slot]
+        if pid > 0 { kill(-pid, SIGKILL) }
+      }
+      var none = sigaction()
+      unsafe sigaction(signal, &none, nil)
+      raise(signal)
+      return
+    }
+    unsafe interruption = signal
+    unsafe interruptions &+= 1
   }
   #if canImport(Darwin)
     unsafe action.__sigaction_u.__sa_handler = handler
@@ -290,7 +304,7 @@ public func cleanUpWhenInterrupted() {
     // without SA_RESTART: a wait under way ends with EINTR
     unsafe sigaction(signal, &action, nil)
   }
-}
+}()
 
 /// Whether a signal asked this process to end.
 var isInterrupted: Bool { unsafe interruption != 0 }
