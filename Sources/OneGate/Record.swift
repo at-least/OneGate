@@ -27,9 +27,12 @@ private var system: String {
 /// What a pass is recorded on: the system, and the Swift on the PATH, which builds and tests the parts, so that
 /// another Swift runs them again.
 private func toolchain() throws -> String {
-  let printed = try answer(["swift", "--version"])
-  guard let line = printed.split(separator: "\n").first(where: { $0.contains("Swift version ") }),
-    let version = line.split(separator: " ").drop(while: { $0 != "version" }).dropFirst().first
+  // its errors with it: the Swift of macOS writes its driver's version there, with no newline, and the gate's own
+  // output would carry it
+  let (end, printed) = try attempt(["swift", "--version"])
+  guard end == .exited(0) else { throw Refused("swift --version ended with \(end): \(printed)") }
+  guard let start = printed.range(of: "Swift version "),
+    let version = printed[start.upperBound...].split(separator: " ").first
   else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
