@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import GateRun
+@testable import OneGate
 
 private let broken = Part("two", holds: "two") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("unit broke") }

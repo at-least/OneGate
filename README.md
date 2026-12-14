@@ -1,4 +1,4 @@
-# GateRun
+# OneGate
 
 What a repository's gate is made of, in Swift: a gate is a list of parts, and a part runs its checks (format, build,
 rule checks) first and its test steps after them. A check that fails ends the gate where it is, as its writer mends it
@@ -6,7 +6,7 @@ in seconds; every test step runs to its end, so one run shows every failure, and
 that failed. Each check and test step says how many seconds it took.
 
 ```swift
-import GateRun
+import OneGate
 
 let server = Part("server", holds: "its tests") { (steps) throws(PartStopped) in
   // a check: failing ends the gate
@@ -58,7 +58,7 @@ check is named and timed.
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/GateRun.git", exact: "0.3.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.4.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

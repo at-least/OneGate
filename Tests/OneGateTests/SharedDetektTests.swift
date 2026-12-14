@@ -1,5 +1,5 @@
 import Foundation
-import GateRun
+import OneGate
 import Testing
 
 @Test func aDetektConfigurationOtherThanTheSharedOneIsRefused() throws {

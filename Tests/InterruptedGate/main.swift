@@ -1,5 +1,5 @@
 import Foundation
-import GateRun
+import OneGate
 
 // A gate asked to end, as Ctrl-C does, while its part runs: in a step's wait (`step`), between a program's start and
 // its wait (`before-wait`), in a wait of a time (`wait-up-to`), in a step whose program's group outlives it

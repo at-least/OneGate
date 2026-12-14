@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import GateRun
+@testable import OneGate
 
 private let unit = Part("clean", holds: "its tests") { (steps) throws(PartStopped) in
   try steps.step("unit") {}

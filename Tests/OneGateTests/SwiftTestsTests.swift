@@ -1,17 +1,17 @@
 import Foundation
 import Testing
 
-@testable import GateRun
+@testable import OneGate
 
 @Test func swiftTestListsTestsAreCountedByTarget() {
   let list = """
     Building for debugging...
-    GateRunTests.aTreeThatPassed()
-    GateRunTests.Suite/aTestInASuite()
+    OneGateTests.aTreeThatPassed()
+    OneGateTests.Suite/aTestInASuite()
     OtherTests.one(name:)
     warning: some line with spaces()
     """
-  #expect(swiftTestsByTarget(list: list) == ["GateRunTests": 2, "OtherTests": 1])
+  #expect(swiftTestsByTarget(list: list) == ["OneGateTests": 2, "OtherTests": 1])
 }
 
 @Test func aFolderSwiftCannotListIsRefused() throws {

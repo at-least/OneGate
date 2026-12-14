@@ -12,16 +12,16 @@ let strict: [SwiftSetting] = [
 ]
 
 let package = Package(
-  name: "GateRun",
+  name: "OneGate",
   platforms: [.macOS(.v26)],
-  products: [.library(name: "GateRun", targets: ["GateRun"])],
+  products: [.library(name: "OneGate", targets: ["OneGate"])],
   targets: [
-    .target(name: "GateRun", swiftSettings: strict),
+    .target(name: "OneGate", swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
-      name: "interrupted-gate", dependencies: ["GateRun"], path: "Tests/InterruptedGate",
+      name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
       swiftSettings: strict),
     .testTarget(
-      name: "GateRunTests", dependencies: ["GateRun", "interrupted-gate"], swiftSettings: strict),
+      name: "OneGateTests", dependencies: ["OneGate", "interrupted-gate"], swiftSettings: strict),
   ]
 )

@@ -1,4 +1,4 @@
-# GateRun
+# OneGate
 
 - Two or more gates use this library (crashcart's server/Gate, OneRPC's Gate, totality's Gate): a change is weighed
   against each, and each is told of a new version. What one gate alone needs stays in that gate.

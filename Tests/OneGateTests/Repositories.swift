@@ -1,5 +1,5 @@
 import Foundation
-import GateRun
+import OneGate
 
 /// A repository of its own, on main, holding `files` in one commit, for `work` to gate: in a folder of a folder of
 /// its own, where a worktree can go beside it.
