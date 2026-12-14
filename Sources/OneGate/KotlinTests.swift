@@ -1,10 +1,7 @@
 import Foundation
 
-// What a gate reads of Kotlin's tests: how many a test file declares, and whether Gradle's JUnit reports hold that
-// many, all passed. No program runs here.
-
-/// How many tests a Kotlin test file declares: each line that starts with `@Test` is one, as JUnit runs each such
-/// method once. Swift's are counted by `swiftTests`, as a Swift test file can hold `@Test` inside a string.
+/// Each line that starts with `@Test` is one, as JUnit runs each such method once. Swift's are counted by
+/// `swiftTests`, as a Swift test file can hold `@Test` inside a string.
 public func kotlinTestsDeclared(in text: String) -> Int {
   text.split(separator: "\n").filter {
     let words = $0.drop { $0 == " " }
@@ -12,9 +9,7 @@ public func kotlinTestsDeclared(in text: String) -> Int {
   }.count
 }
 
-/// Refuses a Gradle test run that ended with `end`, printed `output` and wrote `reports`, the text of each JUnit
-/// report it wrote, unless it ended with 0 and the reports hold `declared` tests in all, none failed, errored or
-/// skipped: a test Gradle did not find or compile is in no report, and the run still passes.
+/// A test Gradle did not find or compile is in no report, and the run still passes.
 public func refuseKotlinTestsOtherThan(
   _ declared: Int, end: End, output: String, reports: [String]
 ) throws {
@@ -58,8 +53,6 @@ public func refuseKotlinTestsOtherThan(
   throw Refused((lines + [said]).joined(separator: "\n"))
 }
 
-/// How many tests `reports` hold in all, and how many of them failed, errored or were skipped; nil when a report
-/// holds no `<testsuite` tag with all four counts.
 func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
   var ran = (tests: 0, notPassed: 0)
   for report in reports {
@@ -81,8 +74,7 @@ func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
   return ran
 }
 
-/// What each failing test wanted and got, the first 20, then how many tests each class ran, the first 20: the
-/// failures first, so many classes do not crowd them out.
+/// The failures first, so many classes do not crowd them out.
 func kotlinWhy(reports: [String]) -> String {
   func lines(marked mark: String) -> [Substring] {
     reports.flatMap { report in

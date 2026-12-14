@@ -1,7 +1,6 @@
 import Foundation
 
-/// Refuses `project` unless it holds the bytes of `shared`, the detekt configuration every Kotlin project holds a copy
-/// of: a String comparison would take a composed and a decomposed letter for one.
+/// By bytes: a String comparison would take a composed and a decomposed letter for one.
 public func refuseADetektConfigurationOtherThan(shared: String, project: String) throws {
   guard let sharedBytes = FileManager.default.contents(atPath: shared) else {
     throw Refused(
@@ -15,11 +14,6 @@ public func refuseADetektConfigurationOtherThan(shared: String, project: String)
   }
 }
 
-/// Refuses a detekt whose type-resolving rules are silent, as they are with no error when its classpath or JDK is
-/// wrong: writes DetektPlant.kt, a file of `package` in `folder` holding a println, runs `detekt`, given the plant's
-/// path, and removes the file, and refuses unless detekt ended with another status than 0 and reported the println as
-/// ForbiddenMethodCall. A folder that holds DetektPlant.kt already is refused, as removing the plant would delete that
-/// file. The plant is in `folder` while `detekt` runs: a folder of a copy of the sources keeps it out of the tree.
 public func refuseADetektThatMissesThePlant(
   package: String, in folder: String, detekt: (_ plant: String) throws -> (end: End, text: String)
 ) throws {
@@ -61,7 +55,6 @@ public func refuseADetektThatMissesThePlant(
 
 let detektPlantFile = "DetektPlant.kt"
 
-/// Whether detekt's `output` reports the planted println, by its 2.0 format `File.kt:line:column message [Rule]`.
 func detektReportsThePlant(_ output: String) -> Bool {
   output.split(separator: "\n").contains {
     $0.contains("\(detektPlantFile):4:5 ") && $0.hasSuffix("[ForbiddenMethodCall]")

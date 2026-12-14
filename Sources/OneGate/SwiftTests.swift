@@ -1,12 +1,5 @@
 import Foundation
 
-// What a gate reads of Swift's tests: how many each target holds, as the compiler built them, and how many a run of
-// `swift test` passed.
-
-/// How many tests each test target of the package in `package` holds, keyed by its module's name, by `swift test list
-/// --skip-build`, its tests built already: what the compiler built, so a test written inside a string literal is none.
-/// The test targets are the package's own, by `swift package describe`, and one that holds no test is refused, as a
-/// run of it passes with none.
 public func swiftTests(package: String) throws -> [String: Int] {
   let targets = try swiftTestTargets(
     description: try answer(["swift", "package", "describe", "--type", "json"], in: package))
@@ -27,8 +20,6 @@ public func swiftTests(package: String) throws -> [String: Int] {
   return counts
 }
 
-/// A target of a package, as `swift package describe --type json` writes it: its name in Package.swift, its module's,
-/// which `swift test list` prints, its folder and its type, "test" for a test target.
 private struct SwiftTarget: Decodable {
   let name: String
   let c99name: String
@@ -36,7 +27,6 @@ private struct SwiftTarget: Decodable {
   let type: String
 }
 
-/// The test targets of `description`, `swift package describe --type json`'s.
 private func swiftTestTargets(description: String) throws -> [SwiftTarget] {
   struct Package: Decodable {
     let targets: [SwiftTarget]
@@ -46,8 +36,6 @@ private func swiftTestTargets(description: String) throws -> [SwiftTarget] {
   }
 }
 
-/// The tests of each target in `list`, `swift test list`'s lines `Target.Suite/test()`, or `Target.test()` for a test
-/// outside a suite.
 func swiftTestsByTarget(list: String) -> [String: Int] {
   var counts: [String: Int] = [:]
   // a test's name may hold spaces, as a raw identifier: what the build prints is told by the line's shape
@@ -61,17 +49,13 @@ func swiftTestsByTarget(list: String) -> [String: Int] {
   return counts
 }
 
-/// Whether `output` of `swift test` says one run passed for each count, with exactly that many tests, and no other
-/// run: a test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count.
+/// A test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count.
 public func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
   let runs = swiftTestRuns(in: output)
   return !counts.isEmpty && runs.allSatisfy { $0.passed && $0.tests > 0 }
     && runs.map(\.tests).sorted() == counts.sorted()
 }
 
-/// Refuses a `swift test` that ended with `end` and printed `output` unless it ended with 0 and `swiftTestsPassed`
-/// takes it for `counts`, each test target's as `swiftTests` answers them: the lines `why` picks of the output, then
-/// what failed, or the targets no passed run matched and the runs that matched none.
 public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output: String) throws {
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
   let runs = swiftTestRuns(in: output)
@@ -102,14 +86,11 @@ public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output:
   throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)
 }
 
-/// How many tests the runs of `output` of `swift test` held, in all, or 0 when a run failed or held no test: more than
-/// 0 is some tests that ran and passed, though how many there were to run is not known.
 public func swiftTestsPassedInAll(_ output: String) -> Int {
   let runs = swiftTestRuns(in: output)
   return runs.allSatisfy { $0.passed && $0.tests > 0 } ? runs.map(\.tests).reduce(0, +) : 0
 }
 
-/// Each "Test run with N tests … passed" or "… failed" line: its count and whether it passed.
 private func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool)] {
   output.split(separator: "\n").compactMap { line in
     guard let start = line.range(of: "Test run with "),

@@ -16,7 +16,6 @@ private func gateIn(_ parts: [Part], in folder: String, _ run: Run) -> (status: 
   return (status, said)
 }
 
-/// Whether a whole run of `unit` in `folder` ran its step.
 private func ranUnit(in folder: String) -> Bool {
   gateIn([unit], in: folder, .whole).said.contains(unitRan)
 }
@@ -37,16 +36,13 @@ private func ranUnit(in folder: String) -> Bool {
     // an uncommitted file is part of the tree, and its commit has the tree that passed
     try write(["b/y": "2"], in: folder)
     #expect(ranUnit(in: folder))
-    // the repository's own index is left as it was
     #expect(try gitAnswer(["status", "--porcelain"], in: folder) == "?? b/")
     try commit("second", in: folder)
     #expect(!ranUnit(in: folder))
 
-    // a deleted file makes another tree
     try FileManager.default.removeItem(atPath: "\(folder)/a/x")
     #expect(ranUnit(in: folder))
 
-    // a gate of other parts did not pass on this tree
     let more = Part("more") { (steps) throws(PartStopped) in
       try steps.step("unit") {}
     }
@@ -89,8 +85,6 @@ private func ranUnit(in folder: String) -> Bool {
   }
 }
 
-/// A repository holding the repository `inner`, committed in it as a submodule is (`tracked`) or left untracked: a
-/// clone or a tool's checkout, which git adds as its commit alone.
 private func withInnerRepository(tracked: Bool, _ work: (String, String) throws -> Void) throws {
   try inRepository(["a/x": "1"]) { folder in
     let inner = "\(folder)/inner"
@@ -205,7 +199,6 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
   }
 }
 
-/// A part whose steps read a/, b/ and nothing declared.
 private let declared = Part("p") { (steps) throws(PartStopped) in
   try steps.step("a", reads: ["a"]) {}
   try steps.step("b", reads: ["b/"]) {}
@@ -221,7 +214,6 @@ private func ran(_ said: [Line]) -> [String] {
 
 @Test func aQuickRunSkipsOnlyTheStepsThatReadNothingChanged() throws {
   try inRepository(["a/x": "1", "ab/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
-    // nothing changed: the step that declares nothing still runs
     #expect(ran(gateIn([declared], in: folder, .quick(gate: "Gate")).said) == ["any"])
 
     // ab/ is not inside a/
@@ -236,7 +228,6 @@ private func ran(_ said: [Line]) -> [String] {
           "gate: a quick run passed, which is no gate and records nothing: skipped p/a, as nothing they read "
             + "changed since main"))
 
-    // a quick pass records nothing, and the whole gate runs every step whatever it reads
     #expect(ran(gateIn([declared], in: folder, .whole).said) == ["a", "b", "any"])
 
     // from a subfolder, the paths are still from the root
@@ -250,7 +241,6 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(ran(gateIn([declared], in: folder, .quick(gate: "Gate")).said) == ["a", "b", "any"])
     try commit("gate", in: folder)
 
-    // committed on a branch: a/x moved away still changed a/
     try git(["switch", "--quiet", "--create", "work"], in: folder)
     try git(["mv", "a/x", "c"], in: folder)
     try commit("move", in: folder)
@@ -297,7 +287,6 @@ private func ran(_ said: [Line]) -> [String] {
 
 @Test func aPassWhoseRecordCannotBeWrittenStillPasses() throws {
   try inRepository(["a/x": "1"]) { folder in
-    // a file where the record's folder goes
     try write([".git/gate-records": ""], in: folder)
     let (status, said) = gateIn([unit], in: folder, .whole)
     #expect(status == 0)
@@ -481,7 +470,6 @@ private func ran(_ said: [Line]) -> [String] {
   try inRepository(["a/x": "1"]) { folder in
     try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
     #expect(ranUnit(in: folder))
-    // the same tree, git reading every file again
     try git(["update-index", "--no-assume-unchanged", "a/x"], in: folder)
     #expect(ranUnit(in: folder))
   }
@@ -491,7 +479,6 @@ private func ran(_ said: [Line]) -> [String] {
   try inRepository(["a/x": "1"]) { (folder) throws in
     let more = Part("more") { _ in }
     #expect(gateIn([unit, more], in: folder, .whole).status == 0)
-    // a list that begins another that passed is not that list
     #expect(try !passIsRecorded(["clean"], repository: folder))
     #expect(ranUnit(in: folder))
     #expect(try passIsRecorded(["clean", "more"], repository: folder))
@@ -505,7 +492,6 @@ private func ran(_ said: [Line]) -> [String] {
       let products = try steps.check("build") { "products" }
       let tested = try steps.step("unit") { "\(products) tested" }
       let failed = try steps.step("fuzz") { () throws -> String in throw Refused("broke") }
-      // what each answered, said in the gate's line for this check
       try steps.check("report") {
         throw Refused("\(tested ?? "nil") and \(failed ?? "nil")")
       }
@@ -560,7 +546,7 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
-/// What a part saw of its folders, read by the test after the gate.
+/// Written inside the parts, read after the gate returned: hence @unchecked Sendable.
 private final class Asked: @unchecked Sendable {
   var folders: [String] = []
   var entries: [String]?
@@ -585,7 +571,6 @@ private final class Asked: @unchecked Sendable {
   }
 }
 
-/// The names of this process's folders of the part `part` in the temporary folder.
 private func folders(of part: String) -> [String] {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   let all =
@@ -614,9 +599,8 @@ private func folders(of part: String) -> [String] {
 
 @Test func aPartsFolderThatCannotBeMadeStopsThePartNamingIt() throws {
   try inRepository(["a/x": "1"]) { folder in
-    // longer than a file's name may be
-    let name = String(repeating: "p", count: 300)
-    let part = Part(name) { (steps) throws(PartStopped) in
+    let longerThanAFileNameMayBe = String(repeating: "p", count: 300)
+    let part = Part(longerThanAFileNameMayBe) { (steps) throws(PartStopped) in
       _ = try steps.folder
       try steps.step("unit") {}
     }
@@ -624,16 +608,16 @@ private func folders(of part: String) -> [String] {
     #expect(status == 1)
     let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
     let prefix = FileManager.default.temporaryDirectory.appending(
-      path: "gate-\(here)-\(getpid())-\(name)-"
+      path: "gate-\(here)-\(getpid())-\(longerThanAFileNameMayBe)-"
     ).path
     guard case .failed(let stopped) = said.dropLast().last else {
       Issue.record("no failed line before the last: \(said)")
       return
     }
-    #expect(stopped.hasPrefix("\(name): the part's folder \(prefix)"))
+    #expect(stopped.hasPrefix("\(longerThanAFileNameMayBe): the part's folder \(prefix)"))
     #expect(stopped.contains(" cannot be made: "))
-    #expect(said.last == .failed("gate: stopped at \(name)/folder"))
-    #expect(!said.contains(.passed("\(name): unit passed (0s)")))
+    #expect(said.last == .failed("gate: stopped at \(longerThanAFileNameMayBe)/folder"))
+    #expect(!said.contains(.passed("\(longerThanAFileNameMayBe): unit passed (0s)")))
   }
 }
 
@@ -697,7 +681,6 @@ private func folders(of part: String) -> [String] {
     #expect(
       said.contains { "\($0)".contains(#"failed("p: \#(made) cannot be removed: "#) }, "\(said)")
     #expect(!said.contains(.passed("p: passed unit")))
-    // the part's work is done: the next part runs
     #expect(said.contains(.passed("next: passed unit")))
     #expect(said.last == .failed("gate: left \(made), which cannot be removed: delete it"))
   }

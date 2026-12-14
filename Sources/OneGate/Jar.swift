@@ -1,7 +1,6 @@
 import Foundation
 
-/// A jar a gate runs by java, fetched once at its pinned version and kept only when it is the file its sha256 names:
-/// a run after the first needs no network, and the project's build gains no plugin. A fetch runs curl and sha256sum.
+/// A jar fetched at a pinned version, so that the project's build gains no plugin.
 public struct Jar: Sendable {
   public let url: String
   public let sha256: String
@@ -21,8 +20,7 @@ public struct Jar: Sendable {
       "https://github.com/detekt/detekt/releases/download/v2.0.0-alpha.8/detekt-cli-2.0.0-alpha.8-all.jar",
     sha256: "ccd64e300167dea08270c51b67d5aee0cf1d5f89b1be9f03da8a9dfd4f7dcc4c")
 
-  /// Its path in `folder`, under the last part of its URL, fetched there first when it is not there yet. A file kept
-  /// there was checked when it was kept; a fetch is kept in place of one another run kept meanwhile.
+  /// A file kept there was checked when it was kept.
   public func fetched(into folder: String) throws -> String {
     let kept = "\(folder)/\(url.split(separator: "/").last ?? "")"
     if FileManager.default.fileExists(atPath: kept) { return kept }

@@ -1,5 +1,7 @@
 # OneGate
 
+Agents write this project entirely, and it is fully optimized for agent vibe coding and debugging.
+
 What a repository's gate is made of, in Swift: a gate is a list of parts, and a part runs its checks (format, build,
 rule checks) first and its test steps after them. A check that fails ends the gate where it is, as its writer mends it
 in seconds; every test step runs to its end, so one run shows every failure, and the gate's last line names each step

@@ -2,7 +2,6 @@ import Foundation
 import OneGate
 import Testing
 
-/// A jar's file in `folder`/source, and its sha256.
 private func source(in folder: String) throws -> (url: String, sha256: String) {
   try FileManager.default.createDirectory(
     atPath: "\(folder)/source", withIntermediateDirectories: true)

@@ -23,7 +23,6 @@ private let clean = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
 }
 
-/// Every step of `parts`, run on no repository: why the run failed, and what it said.
 private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   var said: [Line] = []
   let ran = try runParts(parts, running: .every, files: []) { said.append($0) }
@@ -110,12 +109,8 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
 }
 
 @Test func aProgramsCandidatesFollowThePATHAndAFolderNotFromTheRootIsReadInTheFolderItStartsIn() {
-  // a name with a slash is the file itself, whatever the PATH and the folder
   #expect(candidates("tool/x", on: nil, in: nil, from: "/here") == ["tool/x"])
-  // no PATH: the system's
   #expect(candidates("tool", on: nil, in: nil, from: "/here") == ["/usr/bin/tool", "/bin/tool"])
-  // an empty entry is the folder the program starts in, this process's when it names none; a folder not from the
-  // root is read in it
   #expect(
     candidates("tool", on: "one:/two:", in: nil, from: "/here")
       == ["/here/one/tool", "/two/tool", "/here/tool"])

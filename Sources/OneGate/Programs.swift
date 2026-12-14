@@ -1,13 +1,8 @@
 import Foundation
 import Synchronization
 
-// How the gate runs a program: posix_spawn, whose child starts with nothing of this process but what it is given: no
-// descriptor but its input, output and errors, no signal blocked or ignored.
-
-/// A check that refuses what it read, or a program that did not end with 0: the gate says `description`.
 public struct Refused: Error, CustomStringConvertible {
   public let description: String
-  /// How the program ended, when the refusal is of a program that ended with another status than 0.
   let end: End?
 
   public init(_ description: String) {
@@ -20,7 +15,7 @@ public struct Refused: Error, CustomStringConvertible {
   }
 }
 
-/// How a program ended: a signal's number is never read as an exit status.
+/// A signal's number is never read as an exit status.
 public enum End: Equatable, Sendable, CustomStringConvertible {
   case exited(Int32)
   case signaled(Int32)
@@ -33,17 +28,13 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
   }
 }
 
-/// How a wait of a time came out: the program ended, or it still runs and is given back, to wait for again.
 public enum Waited: ~Copyable {
   case ended(End)
   case running(Running)
 }
 
-/// A program started and not yet waited for. One given up unwaited is ended, with every process of its group, and
-/// waited for.
 public struct Running: ~Copyable {
   private let pid: pid_t
-  /// How many signals had asked the gate to end when it started: one since reached it too, and ends a wait of it.
   private let signalsBefore: Int32
 
   deinit {
@@ -51,8 +42,6 @@ public struct Running: ~Copyable {
     endGroup(of: pid, reaped: false)
   }
 
-  /// Starts `words`, found on the PATH it is given, in `folder` or this process's, with this process's environment and
-  /// `environment` over it. Its output and its errors are this process's, or go to the files named.
   public init(
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
@@ -173,8 +162,7 @@ public struct Running: ~Copyable {
     signalsBefore = unsafe interruptions
   }
 
-  /// How it ended. A signal that asked the gate to end since it started refuses the wait, once every process of its group
-  /// has ended (killed after 10 seconds): one that ignores the signal is not waited for to its own end.
+  /// One that ignores the signal is not waited for to its own end.
   public consuming func wait() throws -> End {
     let pid = self.pid
     let signalsBefore = self.signalsBefore
@@ -186,7 +174,7 @@ public struct Running: ~Copyable {
     }
     while true {
       guard let end = try Self.ended(pid, options: 0) else {
-        // the wait was ended by a signal (no SA_RESTART): its group is ended, and the wait refused
+        // no SA_RESTART: the wait was ended by a signal
         if isInterrupted {
           endGroup(of: pid, reaped: false)
           try refuseIfInterrupted()
@@ -199,8 +187,6 @@ public struct Running: ~Copyable {
     }
   }
 
-  /// How it ended, or the program, still running after `seconds`. A signal that asked the gate to end since it started
-  /// refuses the wait, as it does `wait()`.
   public consuming func wait(upTo seconds: Double) throws -> Waited {
     let pid = self.pid
     let limit = ContinuousClock.now + .seconds(seconds)
@@ -231,8 +217,6 @@ public struct Running: ~Copyable {
     }
   }
 
-  /// How the child `pid` ended, or nil while it has not. A wait the system refuses (no child of that pid) is no end; one
-  /// ended by a signal is nil, and the wait that called decides from the count.
   static func ended(_ pid: pid_t, options: Int32) throws -> End? {
     var raw: Int32 = 0
     let waited = unsafe waitpid(pid, &raw, options)
@@ -249,9 +233,7 @@ public struct Running: ~Copyable {
   }
 }
 
-/// Waits for the program `pid` and every process of its group to end: once a signal asked the gate to end, so that the
-/// cleanup after it finds no process still writing in what it removes, and for a program given up. What is left after
-/// `groupEndSeconds` is killed.
+/// So that the cleanup after a signal finds no process still writing in what it removes.
 private func endGroup(of pid: pid_t, reaped: Bool) {
   var reaped = reaped
   let limit = ContinuousClock.now + .seconds(groupEndSeconds)
@@ -284,15 +266,11 @@ private func forget(_ pid: pid_t) {
   }
 }
 
-/// The signal that asked this process to end, or 0. Written by a signal handler and read between programs: one whole
-/// word, set once for good.
+/// Written by a signal handler and read between programs: one whole word, set once for good.
 @exclusivity(unchecked) private nonisolated(unsafe) var interruption: Int32 = 0
 
-/// How many signals asked this process to end: a wait that polls compares it with the count when it began.
 @exclusivity(unchecked) private nonisolated(unsafe) var interruptions: Int32 = 0
 
-/// Whether a signal has asked the gate to end since `before` of them had: a wait of a program holds the count taken
-/// when the program began and compares it with this.
 private func wasInterrupted(since before: Int32) -> Bool {
   unsafe interruptions != before
 }
@@ -319,12 +297,8 @@ private func signalsHandled() -> sigset_t {
   return set
 }
 
-/// Made once, by the first program started: from then SIGINT, SIGTERM and SIGHUP are passed on to every
-/// program started and not waited for (one given up is ended already), and the wait under way is refused, so that what
-/// is under way (a folder, a container, a server) is cleaned up on the way out, and `runGate` answers the signal's
-/// end, as `exitOnError` ends this process with it. A program the cleanup starts runs to its end. A second
-/// signal kills every program started and not waited for, with its group, and ends this process at once, its cleanup
-/// undone, as it would with no handler: a test process that starts programs stops on it.
+/// A second signal ends this process at once, its cleanup undone, as it would with no handler: a test process that
+/// starts programs stops on it.
 let handlersInstalled: Void = {
   // made here, as making it in the handler would allocate
   _ = unsafe programs
@@ -360,7 +334,6 @@ let handlersInstalled: Void = {
 
 var isInterrupted: Bool { unsafe interruption != 0 }
 
-/// The exit status a shell says for the end by the signal that asked this process to end, or nil when none did.
 var interruptedStatus: Int32? { isInterrupted ? unsafe 128 + interruption : nil }
 
 public func refuseIfInterrupted() throws {
@@ -371,9 +344,6 @@ func interruptedRefusal() -> Refused {
   Refused(unsafe "ended by signal \(interruption)")
 }
 
-/// The files `program` may be, in the order the PATH is read: itself when it holds a slash, else it in each folder of
-/// `path`, the system's PATH when none is given; a folder of the path not from the root is read in `folder`, and
-/// `folder` itself, when not from the root, from `here`, the folder this process runs in.
 func candidates(_ program: String, on path: String?, in folder: String?, from here: String)
   -> [String]
 {
@@ -386,9 +356,6 @@ func candidates(_ program: String, on path: String?, in folder: String?, from he
   }
 }
 
-/// The file `program` names: itself when it holds a slash, else the first executable file of its name in a folder of
-/// `path`, the PATH the program is given (the system's when none), a folder of it not from the root being read in the
-/// folder the program starts in, as the program reads it. The path is from the root: the program starts elsewhere.
 private func found(_ program: String, on path: String?, startingIn folder: String?) throws -> String
 {
   let folders = path ?? "/usr/bin:/bin"
@@ -408,21 +375,16 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
   )
 }
 
-/// The file `program` names, found on `path` as a program started with that PATH finds it, a folder of it not from the
-/// root read in this process's folder: itself when it holds a slash. `path` nil is this process's PATH, as `run` is
-/// given.
 public func programOnPath(_ program: String, path: String? = nil) throws -> String {
   try found(program, on: path ?? ProcessInfo.processInfo.environment["PATH"], startingIn: nil)
 }
 
-/// `words` as a message names them: a list of files is cut short.
 private func named(_ words: [String]) -> String {
   let shown = 12
   let more = words.count > shown ? " and \(words.count - shown) more words" : ""
   return words.prefix(shown).joined(separator: " ") + more
 }
 
-/// Runs `words` to their end, their output this process's, and refuses any end but 0.
 public func run(_ words: [String], in folder: String? = nil, environment: [String: String] = [:])
   throws
 {
@@ -430,7 +392,6 @@ public func run(_ words: [String], in folder: String? = nil, environment: [Strin
   guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)", end: end) }
 }
 
-/// What `words` print, without the newlines at its end; their errors are this process's. Refuses any end but 0.
 public func answer(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
 ) throws -> String {
@@ -444,7 +405,6 @@ public func answer(
   }
 }
 
-/// How `words` end, whatever the end, and what they print, their errors with it.
 public func attempt(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
 ) throws -> (end: End, text: String) {
@@ -457,9 +417,6 @@ public func attempt(
   }
 }
 
-/// Runs `words` with their output and errors kept, and answers what they printed; refuses an end but 0, or what they
-/// printed when `passed` does not read it as passed (a test run that ran no test ends with 0 too), with the lines
-/// `why` picks of it and `fix` after them.
 @discardableResult
 public func passing(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:], fix: String,
@@ -474,9 +431,6 @@ public func passing(
   return output
 }
 
-/// The lines of `output`, a build's or a test run's, that say why it failed: those holding one of `marks`, the first
-/// 60, or the last 30 lines when none does. The default marks are Swift's (a failed test, its issue, a compiler error,
-/// a run's count) and Go's (a failed test or package, a panic).
 public func why(
   _ output: String,
   marks: [String] = ["✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:"]
@@ -487,7 +441,6 @@ public func why(
     separator: "\n")
 }
 
-/// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove.
 public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
   let folder = newFolder(for: nil)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -510,15 +463,13 @@ public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result
   return result
 }
 
-/// The path of a new folder in the temporary folder, named for the folder this process runs in, a gate's repository,
-/// this process and the part it is for, so that a folder left behind names what made it.
 func newFolder(for part: String?) -> URL {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   let name = ["gate", here, "\(getpid())", part, UUID().uuidString].compactMap { $0 }
   return FileManager.default.temporaryDirectory.appending(path: name.joined(separator: "-"))
 }
 
-/// The text of a file a program wrote, without the newlines at its end; a program's output need be no UTF-8.
+/// A program's output need be no UTF-8.
 private func trimmedText(ofFile path: String) throws -> String {
   var text = Substring(
     decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self)

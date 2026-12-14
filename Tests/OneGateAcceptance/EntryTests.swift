@@ -3,8 +3,6 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// How the fixture gate ended in `place`, run in a repository of its own, and what it wrote to its output and to its
-/// errors, each to a file of its own.
 private func gate(in place: String) throws -> (end: End, output: String, errors: String) {
   try inRepository(["a": "a"]) { folder in
     let (output, errors) = ("\(folder)/../output", "\(folder)/../errors")

@@ -1,21 +1,11 @@
 import Foundation
 
-// What a run is given of the repository: the tree of its files, the record of the trees that passed, and the paths
-// changed since main.
-
-/// How much of the gate a run is.
 public enum Run: Sendable {
-  /// Every check and every test step, unless the tree of the files already passed them on this system: a pass is
-  /// recorded for the tree.
   case whole
-  /// Every check, and the test steps that read a path changed since the branch left main, uncommitted and untracked
-  /// files counted. `gate` is the gate's own folder: a change in it runs every step, as does a tree whose files may
-  /// have changed unseen (`whole` records no pass of one). A quick pass is no gate and records nothing, as a step that
-  /// names too few paths is skipped unseen.
   case quick(gate: String)
 }
 
-/// This system's name in the record: a pass on one says nothing of the other, whose parts differ.
+/// A pass on one says nothing of the other, whose parts differ.
 private var system: String {
   #if os(macOS)
     "macOS"
@@ -24,14 +14,11 @@ private var system: String {
   #endif
 }
 
-/// The version `swift --version` names in its "Swift version" line, or nil when it names none.
 func swiftVersion(in printed: String) -> String? {
   guard let start = printed.range(of: "Swift version ") else { return nil }
   return printed[start.upperBound...].split(separator: " ").first.map(String.init)
 }
 
-/// What a pass is recorded on: the system, and the Swift on the PATH, which builds and tests the parts, so that
-/// another Swift runs them again.
 private func toolchain() throws -> String {
   // its errors with it: the Swift of macOS writes its driver's version there, with no newline, and the gate's own
   // output would carry it
@@ -44,9 +31,7 @@ private func toolchain() throws -> String {
   return "\(system), Swift \(version)"
 }
 
-/// The repository that holds `folder`: its files' tree, its record, and what changed since main.
 struct Repository {
-  /// The folder of its root: every path a step reads is relative to it.
   let root: String
 
   init(holding folder: String) throws {
@@ -60,11 +45,7 @@ struct Repository {
     }
   }
 
-  /// Writes the tree of the files as they are, untracked ones that git does not ignore with them: the tree a commit
-  /// of them all would have, written through an index of its own so that the repository's stays as it is. With it,
-  /// why it may not be the files, or nil: a repository inside them (a submodule, or a clone git adds as one) is held
-  /// only as its commit, git reads no file it is told to take as unchanged, and a file git cannot add is not in the
-  /// tree.
+  /// Written through an index of its own, so that the repository's stays as it is.
   func writeTree() throws -> (id: String, untrustedBecause: String?) {
     try inFolder { scratch in
       let index = "\(scratch)/index"
@@ -89,8 +70,7 @@ struct Repository {
     }
   }
 
-  /// The file that records the passes of `tree`: in git's own folder, which every worktree of this clone shares and
-  /// no commit holds.
+  /// In git's own folder, which every worktree of this clone shares and no commit holds.
   func recordFile(of tree: String) throws -> String {
     let common = try read(["rev-parse", "--path-format=absolute", "--git-common-dir"])
     return "\(common)/gate-records/\(tree)"
@@ -100,13 +80,11 @@ struct Repository {
     paths(try read(["diff-tree", "-r", "--name-only", "-z", "--no-renames", tree, other]))
   }
 
-  /// The files git knows or would add: every path a step may read is one of them or a folder of them.
+  /// Every path a step may read is one of them or a folder of them.
   func files() throws -> [String] {
     paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
   }
 
-  /// The files changed since the branch left main: committed, staged, unstaged and untracked. A moved file counts in
-  /// its old place and its new.
   func changedSinceMain() throws -> [String] {
     let base: String
     do {
@@ -120,8 +98,7 @@ struct Repository {
       + paths(try read(["ls-files", "--others", "--exclude-standard", "-z"]))
   }
 
-  /// What git prints for `words`, with `index` read instead of the repository's index; a failure is named by its git
-  /// words, not by what runs git.
+  /// A failure is named by its git words, not by what runs git.
   @discardableResult
   private func read(_ words: [String], index: String? = nil) throws -> String {
     do {
@@ -136,9 +113,6 @@ struct Repository {
   }
 }
 
-/// Why the tree `writeTree` wrote may not be the files, or nil: git could not add every file (`added`, what `attempt`
-/// answered of it), a repository is staged inside them (`staged`, `ls-files --stage`'s lines), or git is told to take
-/// a file as unchanged (`tagged`, `ls-files -v`'s lines).
 func untrustedBecause(
   added: (end: End, text: String), staged: [String], tagged: [String]
 ) -> String? {
@@ -156,8 +130,7 @@ func untrustedBecause(
   return nil
 }
 
-/// `git` with `words`, the repository found from the folder it runs in: a hook's GIT_DIR and its like would name
-/// another, and a subfolder for the root. `index` is the index file it reads instead of the repository's.
+/// A hook's GIT_DIR and its like would name another repository, and a subfolder for the root.
 private func git(_ words: [String], index: String? = nil) -> [String] {
   let unset = [
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
@@ -166,10 +139,6 @@ private func git(_ words: [String], index: String? = nil) -> [String] {
     + ["git"] + words
 }
 
-/// Runs the gate on the repository that holds `repository`, as `run` says, and answers this process's exit status: 0
-/// when every part passed, or the tree already had; 128 and the signal's number, as a shell says a signal's end, when
-/// one asked the gate to end, once the part under way unwound, and no part after it ran. Each part's name is one word,
-/// as the record and the last line list them. Each line is given to `say`, OneGate's own unless a test keeps them.
 public func runGate(
   _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void = say
 ) -> Int32 {
@@ -241,7 +210,6 @@ private func runWhole(
   return 0
 }
 
-/// Runs the parts whole and says the gate's verdict of them: whether every part passed.
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String, say: @escaping (Line) -> Void
 ) throws -> Bool {
@@ -254,7 +222,6 @@ private func passed(
   return true
 }
 
-/// The record's line for a pass of the parts named `names` on `toolchain`.
 private func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
 }
@@ -265,10 +232,6 @@ private func recordHolds(_ record: String, entry: String) throws -> Bool {
     Substring(entry))
 }
 
-/// Whether a whole run of the parts named `names`, in their order, passed on this system and its Swift for the files of
-/// the repository that holds `repository` as they are now, uncommitted ones with them: what a release asks before it
-/// builds. The record keeps the parts' names alone. Refuses a tree that may not be the files, which no run records. A
-/// release that builds a commit refuses files that differ from it first: their pass is not the commit's.
 public func passIsRecorded(_ names: [String], repository: String) throws -> Bool {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
@@ -282,7 +245,6 @@ public func passIsRecorded(_ names: [String], repository: String) throws -> Bool
     try repository.recordFile(of: tree), entry: entry(of: names, on: try toolchain()))
 }
 
-/// `path`, made empty with its folder when it is not there.
 private func createIfMissing(_ path: String) throws -> URL {
   let file = URL(fileURLWithPath: path)
   if !FileManager.default.fileExists(atPath: path) {

@@ -1,8 +1,7 @@
 import Foundation
 import OneGate
 
-/// A repository of its own, on main, holding `files` in one commit, for `work` to gate: in a folder of a folder of
-/// its own, where a worktree can go beside it.
+/// The repository sits a folder deep, so a worktree can go beside it.
 public func inRepository<Result>(
   _ files: [String: String], _ work: (String) throws -> Result
 ) throws -> Result {
@@ -16,8 +15,8 @@ public func inRepository<Result>(
   }
 }
 
-/// git in `folder`, whatever repository a hook that runs these tests names. Named by -C as well as started there: a
-/// fault of OneGate's folder would otherwise commit in the checkout that runs the tests.
+/// Named by -C as well as started there: a fault of OneGate's folder would otherwise commit in the checkout that
+/// runs the tests.
 public func git(_ words: [String], in folder: String) throws {
   try run(gitWords(words, in: folder), in: folder)
 }

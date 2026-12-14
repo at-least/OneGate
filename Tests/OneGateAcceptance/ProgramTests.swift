@@ -3,7 +3,6 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// The end a wait of a time answered, or nil when the program still ran: it is then given up.
 private func end(of waited: consuming Waited) -> End? {
   switch consume waited {
   case .ended(let end): end
@@ -31,8 +30,7 @@ private func end(of waited: consuming Waited) -> End? {
   #expect(end(of: try Running(["sh", "-c", "exit 4"]).wait(upTo: 10)) == .exited(4))
 }
 
-/// The interrupted gate's output, after it ended in `place`, and whether the program it waited for got the signal: the
-/// gate waits for that program to end, so its file is written before the gate ends.
+/// The gate waits for the program it signalled to end, so its file is written before the gate ends.
 private func interrupted(in place: String) throws -> (end: End, text: String, forwarded: Bool) {
   try inRepository(["a": "a"]) { folder in
     let forwarded = "\(folder)/forwarded"
@@ -55,7 +53,6 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     let (end, text, _) = try interrupted(in: place)
     #expect(end == .exited(128 + SIGINT))
     #expect(text.contains("runGate answered \(128 + SIGINT)"), "\(place): \(text)")
-    // the end is the signal's, which the gate does not say as a failure of its own
     #expect(!text.contains(#"failed("gate:"#), "\(place): \(text)")
   }
 }
@@ -130,7 +127,6 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
           in: .whitespacesAndNewlines)))
-    // killed as the gate ended: a process killed and not yet waited for is no process that runs
     #expect(try !isRunning(program))
   }
 }
@@ -202,17 +198,13 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 }
 
 @Test func aProgramStartsWithNoDescriptorOfThisProcessButItsInputAndOutputs() throws {
-  // opened as a library or a lock may open one, without close-on-exec
   let held = unsafe open("/dev/null", O_RDONLY)
   try #require(held > 2)
   defer { close(held) }
-  // test opens nothing of its own: it asks whether the descriptor is there
-  // given no file for its output and errors, it has this process's
   #expect(try Running(["sh", "-c", "test -e /dev/fd/1 && test -e /dev/fd/2"]).wait() == .exited(0))
   #expect(try attempt(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
 }
 
-/// The path of `program`, built beside these tests: in the folder of their bundle, or one that holds it.
 func besideTheTests(_ program: String) throws -> String {
   var folder = Bundle(for: Marker.self).bundleURL
   while folder.path != "/" {
@@ -253,7 +245,6 @@ private final class Marker {}
       while !FileManager.default.fileExists(atPath: pids) { usleep(10_000) }
       _ = consume running
     }
-    // given up, the program and its own are gone before the next line runs
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
       let signalled = kill(number, 0)
@@ -282,7 +273,6 @@ private final class Marker {}
         "cannot start only-here: no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its "
           + "folder to the PATH")
     }
-    // a folder of PATH not from the root is read in the folder the program starts in
     #expect(
       try answer(["only-here"], in: folder, environment: ["PATH": ".:/usr/bin:/bin"]) == "found")
   }
@@ -300,7 +290,6 @@ private final class Marker {}
       "\($0)"
         == "no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its folder to the PATH"
     }
-    // this process's PATH, here the fixture's
     let found = try answer(
       [try besideTheTests("interrupted-gate"), "finds", "only-here"],
       environment: ["PATH": "/usr/bin:/bin:\(folder)"])
@@ -361,7 +350,6 @@ private final class Marker {}
 @Test func aProgramGivenUpIsEndedAtOnce() throws {
   let began = ContinuousClock.now
   _ = try Running(["sleep", "30"]).wait(upTo: 0.1)
-  // asked to end, it does not wait out the group's ten seconds
   #expect(ContinuousClock.now - began < .seconds(5))
 }
 
@@ -387,7 +375,7 @@ private final class Marker {}
   }
 }
 
-/// Whether `pid` is a process that runs: one killed and not yet waited for is none.
+/// One killed and not yet waited for is a zombie: none that runs.
 private func isRunning(_ pid: pid_t) throws -> Bool {
   let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text
   return !state.isEmpty && !state.hasPrefix("Z")
@@ -476,7 +464,6 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
 }
 
 @Test func anOutputFileThatCannotBeOpenedIsNamed() throws {
-  // the program and its folder are there: the file it would write to is what cannot be opened
   #expect {
     _ = try Running(["true"], output: "/no-such-folder-of-the-gate/output")
   } throws: {
