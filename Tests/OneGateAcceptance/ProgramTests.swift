@@ -393,3 +393,28 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
     }
   }
 }
+
+@Test func aWaitBegunAfterASignalEndsThoughTheProgramIgnoresIt() throws {
+  let began = ContinuousClock.now
+  let (end, text, _) = try interrupted(in: "before-wait-ignored")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+  // the program sleeps 60 seconds with SIGINT ignored: killed after the group's 10 seconds, as a wait under way is
+  #expect(ContinuousClock.now - began < .seconds(30))
+}
+
+@Test func aWaitOfNoTimeAnswersTheEndOfAProgramThatEnded() throws {
+  let ended = try Running(["sh", "-c", "exit 4"])
+  usleep(500_000)
+  #expect(end(of: try ended.wait(upTo: 0)) == .exited(4))
+}
+
+@Test func anOutputFileThatCannotBeOpenedIsNamed() throws {
+  // the program and its folder are there: the file it would write to is what cannot be opened
+  #expect {
+    _ = try Running(["true"], output: "/no-such-folder-of-the-gate/output")
+  } throws: {
+    "\($0)".hasPrefix("cannot start true or open /no-such-folder-of-the-gate/output: ")
+  }
+}

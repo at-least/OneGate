@@ -515,3 +515,20 @@ private func ran(_ said: [Line]) -> [String] {
         .failed("p: report failed after 0s: products tested and nil")))
   }
 }
+
+@Test func aPassIsRecordedForNoTreeWhenTheTreeBecomesUntrustedWhileItRan() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let untrusts = Part("clean") { (steps) throws(PartStopped) in
+      try steps.step("unit") {
+        try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
+        try write(["a/x": "2"], in: folder)
+      }
+    }
+    let first = gateIn([untrusts], in: folder, .whole)
+    #expect(first.status == 0)
+    #expect(first.said.last.map { "\($0)".contains("recorded for no tree") } == true)
+    try git(["update-index", "--no-assume-unchanged", "a/x"], in: folder)
+    try write(["a/x": "1"], in: folder)
+    #expect(try !passIsRecorded(["clean"], repository: folder))
+  }
+}

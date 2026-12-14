@@ -41,6 +41,8 @@ public enum Waited: ~Copyable {
 /// waited for.
 public struct Running: ~Copyable {
   private let pid: pid_t
+  /// How many signals had asked the gate to end when it started: one since reached it too, and ends a wait of it.
+  private let signalsBefore: Int32
 
   deinit {
     kill(-pid, SIGTERM)
@@ -136,31 +138,42 @@ public struct Running: ~Copyable {
     let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
     guard status == 0 else {
       let place = folder.map { " in \($0)" } ?? ""
+      // the files it is given are opened as it starts, and one that cannot be is reported as the program
+      let files = ([input] + [output, errors].compactMap { $0 }).filter { $0 != "/dev/null" }
+      let opened = files.isEmpty ? "" : " or open \(Set(files).sorted().joined(separator: " "))"
       throw Refused(
-        unsafe "cannot start \(named(words))\(place): \(String(cString: strerror(status)))")
+        unsafe "cannot start \(named(words))\(place)\(opened): \(String(cString: strerror(status)))"
+      )
     }
     unsafe programs[slot] = started
     pid = started
+    signalsBefore = unsafe interruptions
   }
 
+  /// How it ended. A signal that asked the gate to end since it started refuses the wait, once every process of its group
+  /// has ended (killed after 10 seconds): one that ignores the signal is not waited for to its own end.
   public consuming func wait() throws -> End {
     let pid = self.pid
+    let signalsBefore = self.signalsBefore
     // waited for here, so not ended as one given up
     discard self
+    if unsafe interruptions != signalsBefore {
+      endGroup(of: pid, reaped: false)
+      throw interruptedRefusal()
+    }
     while true {
       if let end = try Self.ended(pid, options: 0) { return end }
     }
   }
 
-  /// How it ended, or the program, still running after `seconds`. A signal that asks the gate to end during the wait
-  /// refuses it, as it does `wait()`.
+  /// How it ended, or the program, still running after `seconds`. A signal that asked the gate to end since it started
+  /// refuses the wait, as it does `wait()`.
   public consuming func wait(upTo seconds: Double) throws -> Waited {
     let pid = self.pid
     let limit = ContinuousClock.now + .seconds(seconds)
-    // a poll sees no EINTR: a signal is told by the count
-    let seen = unsafe interruptions
-    while ContinuousClock.now <= limit {
-      if unsafe interruptions != seen {
+    while true {
+      // a poll sees no EINTR: a signal is told by the count
+      if unsafe interruptions != signalsBefore {
         discard self
         endGroup(of: pid, reaped: false)
         throw interruptedRefusal()
@@ -177,9 +190,10 @@ public struct Running: ~Copyable {
         discard self
         return .ended(end)
       }
+      // polled once more after the time, so a program that ended within it is not given back
+      if ContinuousClock.now > limit { return .running(self) }
       usleep(20_000)
     }
-    return .running(self)
   }
 
   /// How the child `pid` ended, or nil while it has not. A wait the system refuses (no child of that pid) is no end.

@@ -102,3 +102,7 @@ private func gate(_ parts: [Part]) -> (ends: [String], said: [Line]) {
   #expect(said.contains(.passed("p: passed build unit report; skipped fuzz")))
   #expect(said.last == .passed("empty: passed, with no check or test step"))
 }
+
+@Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {
+  #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
+}

@@ -67,6 +67,10 @@ struct Repository {
       // a copy keeps what git knows of each file's times, so files that did not change are not read again
       if FileManager.default.fileExists(atPath: own) {
         try FileManager.default.copyItem(atPath: own, toPath: index)
+        // with its time: git reads again a file written in the second its index was, which a newer copy would hide
+        let written = try FileManager.default.attributesOfItem(atPath: own)[.modificationDate]
+        try FileManager.default.setAttributes(
+          [.modificationDate: written ?? Date.distantPast], ofItemAtPath: index)
       }
       // every file git can add is added, so the tree is written of the rest
       let added = try attempt(
@@ -198,7 +202,11 @@ private func runWhole(
   say(.passed("gate: every part passed: \(names)"))
   guard untrusted == nil else { return 0 }
   do {
-    let now = try repository.tree().id
+    let (now, untrustedNow) = try repository.tree()
+    if let untrustedNow {
+      say(.passed("gate: the pass is recorded for no tree, as \(untrustedNow) since it began"))
+      return 0
+    }
     guard now == tree else {
       let files = try repository.changed(from: tree, to: now)
       say(

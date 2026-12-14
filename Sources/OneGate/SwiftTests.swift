@@ -20,7 +20,8 @@ public func swiftTests(package: String) throws -> [String: Int] {
 /// outside a suite.
 func swiftTestsByTarget(list: String) -> [String: Int] {
   var counts: [String: Int] = [:]
-  for line in list.split(separator: "\n") where !line.contains(" ") {
+  // a test's name may hold spaces, as a raw identifier: what the build prints is told by the line's shape
+  for line in list.split(separator: "\n") {
     let target = line.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
     guard !target.isEmpty, line.dropFirst(target.count).first == ".", line.hasSuffix(")") else {
       continue
@@ -33,7 +34,9 @@ func swiftTestsByTarget(list: String) -> [String: Int] {
 /// Whether `output` of `swift test` says one run passed for each count, with exactly that many tests, and no other
 /// run: a test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count.
 public func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
-  !counts.isEmpty && !output.contains("Test run with 0 tests")
+  let runs = output.split(separator: "\n").filter { $0.contains("Test run with ") }
+  return !counts.isEmpty && !output.contains("Test run with 0 tests")
+    && runs.allSatisfy { $0.contains(" passed") }
     && passedRuns(in: output).sorted() == counts.sorted()
 }
 

@@ -128,7 +128,10 @@ private func seconds(since began: ContinuousClock.Instant) -> Int64 {
 /// Why a name of a part, a check or a test step is refused, or nil: one that is empty or holds a space or a slash. The
 /// gate's lines list them with spaces between, a part's with its own after a slash, and the record the parts'.
 func nameRefusal(_ name: String, of kind: String) -> String? {
-  guard name.isEmpty || name.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
+  // by scalars: a mark that combines with a slash makes a Character no slash is equal to
+  guard
+    name.isEmpty || name.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "/" })
+  else { return nil }
   return
     "the \(kind) name \"\(name)\" is empty or holds a space or a slash: join its words with -, as the gate's "
     + "lines list names with spaces between, a part's with its own after a slash"

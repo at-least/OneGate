@@ -8,7 +8,9 @@ import OneGate
 // check (`between`) or a step (`between-step`). The part's defer must still run its program, a program running must
 // get the signal, and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the
 // signals to be handled: the gate does. Asked nothing (`passes`), it passes, gating the repository it runs in whatever
-// git variables it is given. Started with no PATH (`no-path`), it runs a program and gates nothing.
+// git variables it is given. In a wait begun after the signal, of a program that ignores it
+// (`before-wait-ignored`), the program is killed with its group. Started with no PATH (`no-path`), it runs a program
+// and gates nothing.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
   do {
@@ -35,6 +37,16 @@ let part = Part("held") { (steps) throws(PartStopped) in
   defer { try? run(["echo", "cleaned up"]) }
   if place == "step" {
     try steps.step("waits") { try run(program(asks: true)) }
+    try steps.step("after") { print("after ran") }
+  } else if place == "before-wait-ignored" {
+    try steps.step("waits") {
+      let running = try Running([
+        "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 60"#, "sh", forwarded,
+      ])
+      while !FileManager.default.fileExists(atPath: forwarded + ".ready") { usleep(10_000) }
+      raise(SIGINT)
+      _ = try running.wait()
+    }
     try steps.step("after") { print("after ran") }
   } else if place == "before-wait" {
     try steps.step("waits") {

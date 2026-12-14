@@ -78,3 +78,11 @@ import Testing
     #expect(try swiftTests(package: package) == ["CountedTests": 2])
   }
 }
+
+@Test func aFailedRunBesideThePassedOnesIsNoPass() {
+  let output = """
+    ✔ Test run with 5 tests in 1 suite passed after 0.2 seconds.
+    ✘ Test run with 3 tests in 1 suite failed after 0.1 seconds with 1 issue.
+    """
+  #expect(!swiftTestsPassed(output, counts: [5]))
+}
