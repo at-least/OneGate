@@ -85,7 +85,27 @@ its other lines are (`server: 412 tests ran`).
   are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed or held no test,
   so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
-  configuration byte for byte.
+  configuration byte for byte. `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
+  println, into the folder given, runs the gate's own detekt with its path, removes the file, and refuses a detekt that
+  passed or did not report the println as `ForbiddenMethodCall`: its type-resolving rules are silent, with no error,
+  when its classpath or JDK is wrong. A folder that holds `DetektPlant.kt` already is refused; a folder of a copy of the
+  sources keeps the plant out of the tree while detekt runs.
+- `kotlinTestsDeclared(in:)` counts a Kotlin test file's tests, a line that starts with `@Test` each, and
+  `refuseKotlinTestsOtherThan(_:end:output:reports:)`, given that count, refuses a Gradle test run that did not end
+  with 0 or whose JUnit reports, the text of each, do not hold that many tests, none failed, errored or skipped: with
+  Gradle's lines that say why, each failure and each class's count, then how many tests the reports hold and the
+  fix for each way they fall short.
+- `Jar(url:sha256:)` is a jar run by java, `.ktfmt` and `.detekt` pinned; `fetched(into:)` answers its path in the
+  folder given, fetched there once by `curl` and kept only when `sha256sum` gives the sum named, so a later run needs no
+  network.
+- `refuseFilesSwiftFormatWouldChange(_:fix:)` and `refuseFilesKtfmtWouldChange(_:jarFolder:options:fix:)` refuse the
+  files given when swift-format, every finding an error, or ktfmt in the Kotlin coding conventions' style would change
+  them, with the fix given; `rewriteBySwiftFormat` and `rewriteByKtfmt` rewrite them, ktfmt again until a pass changes
+  nothing, as `rewriteUntilUnchanged(by:_:)` runs any formatter's pass, which answers nil when it changed nothing or what the
+  formatter said of what it changed, a fourth that still changes a file refused with that.
+  ktfmt runs by the `java` on the PATH, `Jar.ktfmt` fetched into the folder given; an end of ktfmt that is no change (a
+  file it cannot read, a java that fails) is refused with its lines. A gate gives the files written by hand: what a
+  writer generates is in its writer's layout.
 
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
