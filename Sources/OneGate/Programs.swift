@@ -59,7 +59,10 @@ public struct Running: ~Copyable {
     guard let first = words.first else {
       throw Refused("no program to start: the words given are empty")
     }
-    if let why = gradleRefusal(words) { throw Refused(why) }
+    if let why = gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment) {
+      throw Refused(why)
+    }
+    try writeStandardFiles(namedIn: words)
     _ = handlersInstalled
     #if canImport(Darwin)
       var actions: posix_spawn_file_actions_t?

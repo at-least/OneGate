@@ -26,6 +26,26 @@ import Testing
   }
 }
 
+/// detekt reports the plant though its analysis could not resolve some lines, whose rules then check nothing.
+@Test func aDetektWhoseAnalysisFoundCompilerErrorsIsRefused() throws {
+  _ = try inFolder { folder in
+    #expect {
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+        (
+          .exited(2),
+          "There were 30 compiler errors found during analysis. This affects accuracy of reporting.\n"
+            + "\(folder)/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]\n"
+            + "\(folder)/DetektPlant.kt:7:1 detektPlantOfJava has a platform type. [HasPlatformType]"
+        )
+      }
+    } throws: {
+      "\($0)".hasPrefix(
+        "There were 30 compiler errors found during analysis. This affects accuracy of reporting.\n"
+          + "detekt's type-resolving rules are blind on the lines it could not resolve")
+    }
+  }
+}
+
 @Test func aDetektThatPassedWithThePlantIsRefusedAsSilent() throws {
   try inFolder { folder in
     #expect {

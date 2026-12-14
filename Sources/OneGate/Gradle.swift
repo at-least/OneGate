@@ -104,12 +104,9 @@ let detektConfiguration = #"""
     MagicNumber:
       active: false # HTTP statuses and unit factors, and no source asks that each number be named
     MaxLineLength:
-      # 100 columns, ktfmt's width under --kotlinlang-style: ktfmt breaks code and wraps a comment's words, and
-      # leaves past them what it cannot break (a long string, one long word in a comment), which this rule holds; a
-      # comment line ending in a URL past them neither tool reports (detekt exempts it)
-      active: true
-      maxLineLength: 100
-      excludeCommentStatements: false
+      # a line's width shapes text for a reader, and ktfmt lays out every line: it writes past 100 columns what it
+      # cannot break (a long string, a trailing comma after one), which this rule would refuse
+      active: false
     FunctionOnlyReturningConstant:
       active: false # no source asks for it
     DestructuringDeclarationWithTooManyEntries:
@@ -158,34 +155,40 @@ private let gradleInitScript = #"""
   }
   """#
 
-/// The files `gradle(_:)` and `detekt(reading:classpath:jdkHome:jvmTarget:)` give the tools, one folder for each version,
-/// written once: a path that stays the same keeps Gradle's configuration cache.
-private func standardFile(_ name: String, holding text: String) throws -> String {
-  let folder = "\(NSHomeDirectory())/.cache/onegate/\(oneGateVersion)"
-  let file = "\(folder)/\(name)"
-  if FileManager.default.contents(atPath: file) == Data(text.utf8) { return file }
-  try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-  try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
-  return file
+/// Where the files `gradle(_:)` and `detekt(reading:classpath:jdkHome:jvmTarget:)` give the tools are kept, one
+/// folder for each version: a path that stays the same keeps Gradle's configuration cache.
+private var standardFolder: String { "\(NSHomeDirectory())/.cache/onegate/\(oneGateVersion)" }
+private var detektFile: String { "\(standardFolder)/detekt.yml" }
+private var initScriptFile: String { "\(standardFolder)/onegate.gradle" }
+
+/// Writes the files words name that are OneGate's, as a program is started with them: the words are made before,
+/// with nothing to fail.
+func writeStandardFiles(namedIn words: [String]) throws {
+  let files = [
+    detektFile: detektConfiguration,
+    initScriptFile: gradleInitScript.replacingOccurrences(
+      of: "\"CONFIG\"", with: "\"\(detektFile)\""),
+  ]
+  for (file, text) in files
+  where words.contains(file) || (file == detektFile && words.contains(initScriptFile)) {
+    if FileManager.default.contents(atPath: file) == Data(text.utf8) { continue }
+    try FileManager.default.createDirectory(
+      atPath: standardFolder, withIntermediateDirectories: true)
+    try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
+  }
 }
 
-/// The words that run Gradle by the project's wrapper in the folder they start in, with OneGate's init script first:
-/// `passing(gradle([":app:detektDebug"]), in: "android", fix: …)`. A gate starts Gradle no other way.
-public func gradle(_ arguments: [String]) throws -> [String] {
-  if let other = arguments.first(where: initScriptGiven) {
-    throw Refused(
-      "gradle(_:) takes no init script of the gate's own (\(other)): OneGate's is the one, and a later one could set "
-        + "the project's settings back; leave it out")
-  }
-  let configuration = try standardFile("detekt.yml", holding: detektConfiguration)
-  let script = try standardFile(
-    "onegate.gradle",
-    holding: gradleInitScript.replacingOccurrences(of: "\"CONFIG\"", with: "\"\(configuration)\""))
-  return ["./gradlew", "--init-script", script] + arguments
+/// The words that run Gradle by the project's wrapper with OneGate's init script first. `./gradlew` is the folder's
+/// own, so the words start in the Gradle project's folder: `passing(gradle([":app:detektDebug"]), in: "android",
+/// fix: …)`, never `-p` from elsewhere. A gate starts Gradle no other way, and gives it no init script of its own.
+public func gradle(_ arguments: [String]) -> [String] {
+  ["./gradlew", "--init-script", initScriptFile] + arguments
 }
 
 /// The words that run detekt's own program, for a project no app builds with Gradle (a library an app takes as source):
-/// OneGate's configuration, every rule resolving types against `classpath`, by the JDK at `jdkHome`.
+/// OneGate's configuration, every rule resolving types against `classpath`, by the JDK at `jdkHome`. `input` and
+/// `classpath` each take several paths separated by `:`, read in that order: a source set that declares what another
+/// declares (a runtime source set and main) is read as Gradle compiles them, in runs of its own.
 public func detekt(reading input: String, classpath: String, jdkHome: String, jvmTarget: String)
   throws
   -> [String]
@@ -194,7 +197,7 @@ public func detekt(reading input: String, classpath: String, jdkHome: String, jv
     "java", "-jar", try Jar.detekt.fetched(into: "\(NSHomeDirectory())/.cache/onegate/jars"),
     "--input", input,
     "--analysis-mode", "full", "--config",
-    try standardFile("detekt.yml", holding: detektConfiguration),
+    detektFile,
     "--build-upon-default-config", "--classpath", classpath, "--jdk-home", jdkHome, "--jvm-target",
     jvmTarget,
   ]
@@ -233,31 +236,31 @@ func gradleRefusal(_ words: [String]) -> String? {
     return "\(shown) starts Gradle in a shell, with the project's own settings: \(byGradle)"
   }
   if ["gradlew", "gradle"].contains(name) {
-    let script =
-      (try? standardFile(
-        "onegate.gradle",
-        holding: gradleInitScript.replacingOccurrences(of: "\"CONFIG\"", with: "\"\(detektFile)\"")))
-    guard rest.count >= 2, rest[0] == "--init-script", rest[1] == script,
-      !rest.dropFirst(2).contains(where: initScriptGiven)
-    else { return "\(shown) starts Gradle with the project's own settings: \(byGradle)" }
+    guard rest.count >= 2, rest[0] == "--init-script", rest[1] == initScriptFile else {
+      return "\(shown) starts Gradle with the project's own settings: \(byGradle)"
+    }
+    if let other = rest.dropFirst(2).first(where: initScriptGiven) {
+      return
+        "\(shown) gives Gradle an init script of the gate's own (\(other)) after OneGate's, which could set the "
+        + "project's settings back: leave it out of gradle(_:)'s arguments"
+    }
     return nil
   }
   if name == "java", let jar = rest.firstIndex(of: "-jar").map({ $0 + 1 }), jar < rest.count,
     (rest[jar] as NSString).lastPathComponent.hasPrefix("detekt-cli")
   {
-    let configs = rest.indices.filter { rest[$0] == "--config" }.compactMap {
-      $0 + 1 < rest.count ? rest[$0 + 1] : nil
-    }
-    guard configs == [detektFile], !rest.contains("--baseline") else {
+    // detekt(reading:…)'s words, each value in its place; any other word (--excludes, --baseline, a second
+    // --config, --all-rules, a compiler argument) changes what detekt checks
+    let shape = [
+      "-jar", nil, "--input", nil, "--analysis-mode", "full", "--config", detektFile,
+      "--build-upon-default-config",
+      "--classpath", nil, "--jdk-home", nil, "--jvm-target", nil,
+    ]
+    guard rest.count == shape.count, zip(rest, shape).allSatisfy({ $1 == nil || $0 == $1 }) else {
       return
-        "\(shown) runs detekt with a configuration or baseline other than OneGate's alone: run it by "
+        "\(shown) runs detekt otherwise than OneGate's configuration alone has it: run it by "
         + "detekt(reading:classpath:jdkHome:jvmTarget:), adding nothing to its words"
     }
   }
   return nil
-}
-
-/// Where OneGate's detekt configuration is kept for this version.
-private var detektFile: String {
-  "\(NSHomeDirectory())/.cache/onegate/\(oneGateVersion)/detekt.yml"
 }

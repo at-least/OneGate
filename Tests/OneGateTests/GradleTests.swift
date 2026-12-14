@@ -7,7 +7,7 @@ import Testing
 /// A Gradle started by its own words would build with the project's own detekt configuration and compiler options.
 /// A Gradle started by its own words would build with the project's own detekt configuration and compiler options.
 @Test func gradleIsStartedByGradleAlone() throws {
-  let ours = try gradle([":app:detektDebug"])
+  let ours = gradle([":app:detektDebug"])
   for words in [
     ["./gradlew", ":app:detektDebug"], ["android/gradlew", "test"], ["gradle", "build"],
     ["env", "JAVA_HOME=/j", "./gradlew", "build"], ["env", "-u", "GIT_DIR", "./gradlew", "build"],
@@ -15,7 +15,6 @@ import Testing
       "./gradlew", "--init-script", "/elsewhere/.cache/onegate/\(oneGateVersion)/onegate.gradle",
       "build",
     ],
-    ours + ["-I", "/elsewhere/later.gradle"], ours + ["--init-script=/elsewhere/later.gradle"],
     ["sh", "-c", "cd android && ./gradlew build"], ["bash", "-c", "gradle build"],
   ] {
     #expect(gradleRefusal(words)?.contains("start it by gradle(_:)") == true, "\(words)")
@@ -30,22 +29,37 @@ import Testing
   ] {
     #expect(gradleRefusal(words) == nil, "\(words)")
   }
-  #expect(throws: Refused.self) { try gradle(["-I", "/elsewhere/later.gradle", "build"]) }
+  for later in [
+    ["-I", "/elsewhere/later.gradle", "build"], ["--init-script=/elsewhere/later.gradle"],
+  ] {
+    #expect(
+      gradleRefusal(gradle(later))?.hasSuffix(
+        "after OneGate's, which could set the project's settings back: leave it out of gradle(_:)'s arguments"
+      )
+        == true)
+  }
 }
 
 /// detekt's own program is run with OneGate's configuration alone, and no baseline.
 @Test func detektsProgramIsRunWithOneGatesConfigurationAlone() throws {
-  _ = try gradle([])
   let configuration = "\(NSHomeDirectory())/.cache/onegate/\(oneGateVersion)/detekt.yml"
   let jar = "/home/x/.cache/onegate/jars/detekt-cli-2.0.0-alpha.8-all.jar"
   let run = [
-    "java", "-jar", jar, "--input", "src", "--config", configuration, "--classpath", "a.jar",
+    "java", "-jar", jar, "--input", "src", "--analysis-mode", "full", "--config", configuration,
+    "--build-upon-default-config", "--classpath", "a.jar", "--jdk-home", "/jdk", "--jvm-target",
+    "17",
   ]
   #expect(gradleRefusal(run) == nil)
+  // detekt(reading:…)'s own words are the shape allowed
+  #expect(
+    gradleRefusal(try detekt(reading: "src", classpath: "a.jar", jdkHome: "/jdk", jvmTarget: "17"))
+      == nil)
   for words in [
     ["java", "-jar", jar, "--input", "src", "--config", "detekt.yml"],
     ["java", "-jar", jar, "--input", "src"],
     run + ["--config", "detekt-local.yml"], run + ["--baseline", "baseline.xml"],
+    run + ["--excludes", "**/A.kt"],
+    run + ["--all-rules"], run + ["-Xplugin=x.jar"], Array(run.dropLast(2)),
   ] {
     #expect(
       gradleRefusal(words)?.contains("detekt(reading:classpath:jdkHome:jvmTarget:)") == true,
@@ -53,23 +67,36 @@ import Testing
   }
 }
 
-@Test func gradlesInitScriptGivesOneGatesDetektConfiguration() throws {
-  let words = try gradle(["build"])
-  #expect(words.first == "./gradlew")
-  #expect(words.last == "build")
-  let script = try String(contentsOfFile: words[2], encoding: .utf8)
-  let configuration = words[2].replacingOccurrences(of: "onegate.gradle", with: "detekt.yml")
-  #expect(script.contains("def detektConfig = \"\(configuration)\""))
-  #expect(FileManager.default.contents(atPath: configuration) == Data(detektConfiguration.utf8))
-  // each value held, so a project's later change fails the build
-  for held in [
-    "hold(options.allWarningsAsErrors, true)", "hold(options.extraWarnings, true)",
-    "hold(options.suppressWarnings, false)", "hold(task.ignoreFailures, false)",
-    "hold(task.disableDefaultRuleSets, false)", "hold(task.buildUponDefaultConfig, true)",
-    "task.baseline.disallowChanges()", "task.config.disallowChanges()", "task.setExcludes([])",
-    "it.name() == \"Error\"", "-Xsuppress-warning",
-  ] {
-    #expect(script.contains(held), "\(held)")
+/// The tests that read or remove OneGate's files in the cache, one at a time.
+@Suite(.serialized) struct StandardFiles {
+  /// gradle(_:)'s words name the init script, which is written as they start a program.
+  @Test func theInitScriptIsWrittenAsGradleIsStarted() throws {
+    let script = gradle([])[2]
+    try? FileManager.default.removeItem(atPath: script)
+    let (end, _) = try attempt(["test", "-f", script])
+    #expect(end == .exited(0))
+  }
+
+  @Test func gradlesInitScriptGivesOneGatesDetektConfiguration() throws {
+    let words = gradle(["build"])
+    // the words name the files, written as the words start a program
+    try writeStandardFiles(namedIn: words)
+    #expect(words.first == "./gradlew")
+    #expect(words.last == "build")
+    let script = try String(contentsOfFile: words[2], encoding: .utf8)
+    let configuration = words[2].replacingOccurrences(of: "onegate.gradle", with: "detekt.yml")
+    #expect(script.contains("def detektConfig = \"\(configuration)\""))
+    #expect(FileManager.default.contents(atPath: configuration) == Data(detektConfiguration.utf8))
+    // each value held, so a project's later change fails the build
+    for held in [
+      "hold(options.allWarningsAsErrors, true)", "hold(options.extraWarnings, true)",
+      "hold(options.suppressWarnings, false)", "hold(task.ignoreFailures, false)",
+      "hold(task.disableDefaultRuleSets, false)", "hold(task.buildUponDefaultConfig, true)",
+      "task.baseline.disallowChanges()", "task.config.disallowChanges()", "task.setExcludes([])",
+      "it.name() == \"Error\"", "-Xsuppress-warning",
+    ] {
+      #expect(script.contains(held), "\(held)")
+    }
   }
 }
 

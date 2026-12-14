@@ -125,8 +125,16 @@ private func isGenerated(_ file: String) -> Bool {
 
 /// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, an
 /// exception a file writes for itself (`swift-format-ignore`, a rule's `@Suppress`), Swift or Kotlin swift-format or
-/// ktfmt reports, and a package or a Swift target built without the standard settings.
+/// ktfmt reports, a package or a Swift target built without the standard settings, an Xcode project held but as a
+/// project.yml, and on macOS an Xcode target that resolves to other settings.
 package func refuseWhatIsNotTheStandard(repository: String) throws {
+  let projects = try xcodeProjectsHeld(repository: repository)
+  if !projects.isEmpty {
+    throw Refused(
+      "\(projects.joined(separator: " ")): an Xcode project is written as XcodeGen's project.yml alone, which OneGate "
+        + "generates to read and a build generates to build: write its targets and settings there, delete these, "
+        + "and leave the generated project to .gitignore")
+  }
   let own = try configurationsOfTheStandard.flatMap { name in
     try files(under: ["."], endingIn: "/\(name)", repository: repository)
       + (FileManager.default.fileExists(atPath: "\(repository)/\(name)") ? [name] : [])
@@ -203,6 +211,19 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
     throw Refused(
       "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
         + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
+  }
+  let misnamedSpecs = try xcodeSpecsMisnamed(repository: repository)
+  if !misnamedSpecs.isEmpty {
+    throw Refused(
+      "\(misnamedSpecs.joined(separator: " ")): an Xcode project's spec is named project.yml, the one name OneGate reads: "
+        + "rename it")
+  }
+  let xcode = try xcodeProjectsOffTheStandard(repository: repository)
+  if !xcode.isEmpty {
+    throw Refused(
+      "\(xcode.joined(separator: "\n"))\nevery target of an Xcode project resolves to the standard settings in every "
+        + "configuration, best written once at the top of its project.yml, with no target or configuration setting "
+        + "them otherwise:\n\(standardXcodeSettingsWritten)")
   }
 }
 
@@ -342,7 +363,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.13.0"
+let oneGateVersion = "0.14.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

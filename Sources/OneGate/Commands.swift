@@ -126,6 +126,13 @@ private func refuseWhatIsNotTheStandardOnce(repository folder: String, say: (Lin
   }
   try refuseWhatIsNotTheStandard(repository: folder)
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
+  #if !os(macOS)
+    if !(try xcodeSpecs(repository: folder)).isEmpty {
+      say(
+        .passed(
+          "gate: the Xcode projects' settings are left to a gate test on macOS, where Xcode is"))
+    }
+  #endif
   guard untrusted == nil, try repository.writeTree().id == tree else { return }
   let handle = try FileHandle(
     forWritingTo: try createIfMissing(try repository.recordFile(of: tree)))
