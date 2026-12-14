@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.2")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.3")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -231,7 +231,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   compilation to warnings as errors with the extra warnings, none suppressed (`suppressWarnings`, `-nowarn`,
   `-Xsuppress-warning`). Each value is then held: a project that sets one later fails its build, naming the property.
   A project writes none of them. Gradle started any other way (`gradlew` or `gradle` as the program, after `env` too;
-  a shell's `-c` that runs it; a second init script) is refused, naming `gradle(_:)`.
+  a shell's `-c` that runs it; a second init script) is refused, naming `gradle(_:)`. Where no Java runtime runs (a Mac with none), Gradle and detekt's program are refused
+  as they start, naming that, so a part's fix for a failed task is not shown for a Gradle that never ran.
 - `detekt(reading:classpath:jdkHome:jvmTarget:)` answers the words that run detekt's own program with that
   configuration, for a project no app builds with Gradle (a library an app takes as source); its classpath's
   libraries are `Jar`s. detekt's program run with any word added to these (another configuration, a baseline,
@@ -263,14 +264,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.2")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.3")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.14.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.14.3/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

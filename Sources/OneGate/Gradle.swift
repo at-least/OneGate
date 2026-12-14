@@ -264,3 +264,29 @@ func gradleRefusal(_ words: [String]) -> String? {
   }
   return nil
 }
+
+/// What a Java runtime here answers when asked, once for the process: nil when one runs. Gradle and detekt's program
+/// need one, and a Mac with none has a `java` that only says so, which a task's failure would otherwise stand for.
+private let javaHere: String? = {
+  if let home = ProcessInfo.processInfo.environment["JAVA_HOME"] {
+    return FileManager.default.isExecutableFile(atPath: "\(home)/bin/java")
+      ? nil : "JAVA_HOME \(home) holds no bin/java"
+  }
+  guard let (end, text) = try? attempt(["java", "-version"]) else {
+    return "no java is on the PATH"
+  }
+  return end == .exited(0) ? nil : text
+}()
+
+/// Gradle or detekt's program started where no Java runtime runs: refused before it starts, as the gate's fix for a
+/// failed task would point the wrong way.
+func javaRefusal(_ words: [String], java: @autoclosure () -> String? = javaHere) -> String? {
+  guard let first = words.first else { return nil }
+  let name = (first as NSString).lastPathComponent
+  let detekt =
+    name == "java" && words.contains { ($0 as NSString).lastPathComponent.hasPrefix("detekt-cli") }
+  guard name == "gradlew" || detekt, let answer = java() else { return nil }
+  return
+    "\(words.joined(separator: " ")) needs a Java runtime, and none runs here (\(answer)): run this part where Java "
+    + "is (Android and Kotlin build on lab), or skip it on this system"
+}

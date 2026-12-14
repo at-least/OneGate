@@ -59,7 +59,9 @@ public struct Running: ~Copyable {
     guard let first = words.first else {
       throw Refused("no program to start: the words given are empty")
     }
-    if let why = gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment) {
+    if let why = gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment)
+      ?? javaRefusal(words)
+    {
       throw Refused(why)
     }
     try writeStandardFiles(namedIn: words)

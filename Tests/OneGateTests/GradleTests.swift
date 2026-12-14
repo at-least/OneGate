@@ -171,3 +171,17 @@ import Testing
         "There were 3 compiler errors found during analysis.\ndetekt's type-resolving rules are blind"
       ) == true)
 }
+
+/// Where no Java runs, Gradle and detekt's program are refused as they start, naming that, and nothing else is.
+@Test func gradleWhereNoJavaRunsIsRefusedNamingIt() {
+  let none = "The operation couldn't be completed. Unable to locate a Java Runtime."
+  #expect(
+    javaRefusal(gradle(["lintDebug"]), java: none)?.contains(
+      "needs a Java runtime, and none runs here (The operation couldn't be completed. Unable to locate a Java Runtime.)"
+    )
+      == true)
+  #expect(javaRefusal(["java", "-jar", "/j/detekt-cli-2.0.0-alpha.8-all.jar"], java: none) != nil)
+  #expect(javaRefusal(gradle(["lintDebug"]), java: nil) == nil)
+  #expect(javaRefusal(["java", "-version"], java: none) == nil)
+  #expect(javaRefusal(["swift", "build"], java: none) == nil)
+}
