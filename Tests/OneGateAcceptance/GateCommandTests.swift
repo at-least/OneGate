@@ -6,6 +6,8 @@ import Testing
 /// This checkout, whose bin/gate and OneGate a repository's gate uses here as it would from a tag.
 private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent().path
+/// SwiftPM names a package given by its path after its folder, which a copy of the checkout names its own way.
+private let package = URL(fileURLWithPath: checkout).lastPathComponent
 
 @Test func gateBuildsTheRepositorysGateAndRunsItFromItsRootWithTheWordsGiven() throws {
   try inRepository([
@@ -19,7 +21,8 @@ private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent
       name: "Gate", platforms: [.macOS(.v26)],
       dependencies: [.package(path: "\(checkout)")],
       targets: [
-        .executableTarget(name: "gate", dependencies: [.product(name: "OneGate", package: "OneGate")]),
+        .executableTarget(
+          name: "gate", dependencies: [.product(name: "OneGate", package: "\(package)")]),
         .testTarget(name: "GateTests"),
       ])
     """,

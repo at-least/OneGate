@@ -27,7 +27,7 @@ gateMain(
   ])
 ```
 
-`gate`, this repository's `bin/gate`, linked onto the PATH of each machine, builds that package's program and runs it
+`gate`, this repository's `bin/gate`, installed once on each machine, builds that package's program and runs it
 from the checkout's root with the words given. It knows no version, so each repository moves to a new OneGate on its
 own; it clears git's variables first, so a git hook's `gate` finds the folder's repository.
 
@@ -169,6 +169,13 @@ Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the p
 
 ```swift
 .package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.0")
+```
+
+and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
+notes say `bin/gate` changed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.10.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
