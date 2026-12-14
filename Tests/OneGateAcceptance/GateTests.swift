@@ -27,6 +27,7 @@ private func ranUnit(in folder: String) -> Bool {
     let first = gateIn([unit], in: folder, .whole)
     #expect(first.status == 0)
     #expect(first.said.contains(unitRan))
+    #expect(first.said.contains(.passed("gate: every part passed: clean")))
     #expect(first.said.last == .passed("gate: recorded for the tree \(tree)"))
     let again = gateIn([unit], in: folder, .whole)
     #expect(again.status == 0)
@@ -73,16 +74,18 @@ private func ranUnit(in folder: String) -> Bool {
 }
 
 @Test func aTreeThatMayNotHoldTheFilesAsTheyAreIsNeitherReadNorRecorded() throws {
-  try inRepository(["a/x": "1"]) { folder in
-    try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
-    #expect(ranUnit(in: folder))
-    let again = gateIn([unit], in: folder, .whole)
-    #expect(again.said.contains(unitRan))
-    #expect(
-      again.said.first
-        == .passed(
-          "gate: no record is read or written, as git is told to take a/x as unchanged (assume-unchanged or "
-            + "skip-worktree)"))
+  for flag in ["--assume-unchanged", "--skip-worktree"] {
+    try inRepository(["a/x": "1"]) { folder in
+      try git(["update-index", flag, "a/x"], in: folder)
+      #expect(ranUnit(in: folder))
+      let again = gateIn([unit], in: folder, .whole)
+      #expect(again.said.contains(unitRan))
+      #expect(
+        again.said.first
+          == .passed(
+            "gate: no record is read or written, as git is told to take a/x as unchanged (assume-unchanged or "
+              + "skip-worktree)"))
+    }
   }
 }
 
@@ -315,6 +318,10 @@ private func ran(_ said: [Line]) -> [String] {
         == .passed(
           "gate: a quick run, and git is told to take a/x as unchanged (assume-unchanged or skip-worktree), so "
             + "every test step runs"))
+    #expect(
+      quick.said.last
+        == .passed(
+          "gate: a quick run passed, which is no gate and records nothing: every test step ran"))
   }
 }
 
@@ -351,5 +358,160 @@ private func ran(_ said: [Line]) -> [String] {
         "as git is told to take a/x as unchanged (assume-unchanged or skip-worktree): no run "
           + "records one until that is mended")
     }
+  }
+}
+
+@Test func aFailingCheckEndsTheGateAndNamesTheStepsThatFailedBeforeIt() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let checked = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("early") { throw Refused("broke") }
+      try steps.check("build") { throw Refused("the build broke") }
+      try steps.step("late") {}
+    }
+    let next = Part("next") { (steps) throws(PartStopped) in
+      try steps.step("unit") {}
+    }
+    let (status, said) = gateIn([checked, next], in: folder, .whole)
+    #expect(status == 1)
+    #expect(
+      said == [
+        .failed("p: early failed after 0s: broke"),
+        .failed("p: build failed after 0s: the build broke"),
+        .failed("gate: stopped at p/build; failed at p/early"),
+      ])
+  }
+}
+
+@Test func aPartsLastLineNamesWhatPassedAndWhatAQuickRunSkipped() throws {
+  try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    try write(["b/x": "22"], in: folder)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.check("build") {}
+      try steps.step("a", reads: ["a"]) {}
+      try steps.step("b", reads: ["b"]) {}
+    }
+    let empty = Part("q") { _ in }
+    let said = gateIn([part, empty], in: folder, .quick(gate: "Gate")).said
+    #expect(
+      said == [
+        .passed("p: build passed (0s)"),
+        .passed("p: a skipped: nothing it reads changed since main"),
+        .passed("p: b passed (0s)"),
+        .passed("p: passed build b; skipped a"),
+        .passed("q: passed, with no check or test step"),
+        .passed(
+          "gate: a quick run passed, which is no gate and records nothing: skipped p/a, as nothing they read "
+            + "changed since main"),
+      ])
+  }
+}
+
+@Test func aQuickRunWithAFailedStepFails() throws {
+  try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
+    let broken = Part("broken") { (steps) throws(PartStopped) in
+      try steps.step("unit") { throw Refused("broke") }
+    }
+    let (status, said) = gateIn([broken], in: folder, .quick(gate: "Gate"))
+    #expect(status == 1)
+    #expect(said.last == .failed("gate: a quick run: failed at broken/unit"))
+  }
+}
+
+@Test func aQuickRunOnABranchThatSharesNoCommitWithMainIsRefused() throws {
+  try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
+    try git(["branch", "--move", "main", "work"], in: folder)
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
+    let (status, said) = gateIn([unit], in: folder, .quick(gate: "Gate"))
+    #expect(status == 1)
+    #expect(
+      said.last
+        == .failed(
+          "gate: a quick run takes the files changed since the branch left main, and \(root) has no main it "
+            + "shares a commit with: run the whole gate"))
+  }
+}
+
+@Test func aStepCanReadOneFile() throws {
+  try inRepository(["a/x": "1", "a/y": "1", "Gate/x": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("x", reads: ["a/x"]) {}
+      try steps.step("y", reads: ["a/y"]) {}
+    }
+    try write(["a/x": "22"], in: folder)
+    #expect(ran(gateIn([part], in: folder, .quick(gate: "Gate")).said) == ["x"])
+  }
+}
+
+@Test func aStepCanReadAFileGitHasNotAddedYet() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    try write(["new/x": "1"], in: folder)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("new", reads: ["new"]) {}
+    }
+    let (status, said) = gateIn([part], in: folder, .whole)
+    #expect(status == 0)
+    #expect(said.first == .passed("p: new passed (0s)"))
+  }
+}
+
+@Test func aNameWithASlashOrACheckNameWithASpaceIsRefused() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let slashed = gateIn([Part("a/b") { _ in }], in: folder, .whole)
+    #expect(slashed.status == 1)
+    #expect(
+      slashed.said.last
+        == .failed(
+          "gate: the part name \"a/b\" is empty or holds a space or a slash: join its words with -, as the "
+            + "gate's lines list names with spaces between, a part's with its own after a slash"))
+    let spaced = Part("p") { (steps) throws(PartStopped) in
+      try steps.check("unit tests") {}
+    }
+    let checked = gateIn([spaced], in: folder, .whole)
+    #expect(checked.status == 1)
+    #expect(
+      checked.said.first
+        == .failed(
+          "p: the check name \"unit tests\" is empty or holds a space or a slash: join its words with -, as "
+            + "the gate's lines list names with spaces between, a part's with its own after a slash"
+        ))
+  }
+}
+
+@Test func aPassOfATreeThatMayNotHoldTheFilesIsRecordedForNoTree() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
+    #expect(ranUnit(in: folder))
+    // the same tree, git reading every file again
+    try git(["update-index", "--no-assume-unchanged", "a/x"], in: folder)
+    #expect(ranUnit(in: folder))
+  }
+}
+
+@Test func theRecordKeepsEachListOfPartsThatPassedOnATreeWhole() throws {
+  try inRepository(["a/x": "1"]) { (folder) throws in
+    let more = Part("more") { _ in }
+    #expect(gateIn([unit, more], in: folder, .whole).status == 0)
+    // a list that begins another that passed is not that list
+    #expect(try !passIsRecorded(["clean"], repository: folder))
+    #expect(ranUnit(in: folder))
+    #expect(try passIsRecorded(["clean", "more"], repository: folder))
+    #expect(try passIsRecorded(["clean"], repository: folder))
+  }
+}
+
+@Test func aCheckAnswersWhatItMadeAndAStepWhatItMadeOrNilWhenItFailed() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let made = Part("p") { (steps) throws(PartStopped) in
+      let products = try steps.check("build") { "products" }
+      let tested = try steps.step("unit") { "\(products) tested" }
+      let failed = try steps.step("fuzz") { () throws -> String in throw Refused("broke") }
+      // what each answered, said in the gate's line for this check
+      try steps.check("report") {
+        throw Refused("\(tested ?? "nil") and \(failed ?? "nil")")
+      }
+    }
+    #expect(
+      gateIn([made], in: folder, .whole).said.contains(
+        .failed("p: report failed after 0s: products tested and nil")))
   }
 }

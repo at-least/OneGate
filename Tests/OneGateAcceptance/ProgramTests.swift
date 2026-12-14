@@ -120,7 +120,8 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
           in: .whitespacesAndNewlines)))
-    #expect(kill(program, 0) == -1 && errno == ESRCH)
+    // killed as the gate ended: a process killed and not yet waited for is no process that runs
+    #expect(try !isRunning(program))
   }
 }
 
@@ -234,7 +235,10 @@ private final class Marker {}
     // given up, the program and its own are gone before the next line runs
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
-      #expect(kill(number, 0) == -1 && errno == ESRCH)
+      let signalled = kill(number, 0)
+      let error = errno
+      #expect(signalled == -1)
+      #expect(error == ESRCH)
     }
   }
 }
@@ -267,5 +271,125 @@ private final class Marker {}
       atPath: "\(folder)/first/true", withIntermediateDirectories: true)
     let path = "\(folder)/first:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
     try run(["true"], environment: ["PATH": path])
+  }
+}
+
+@Test func aProgramReadsTheFileGivenAsItsInput() throws {
+  try inFolder { folder in
+    let input = "\(folder)/input"
+    let output = "\(folder)/output"
+    try Data("given\n".utf8).write(to: URL(fileURLWithPath: input))
+    // bounded: a program that read this process's input instead could wait on it
+    let ended = end(of: try Running(["cat"], input: input, output: output).wait(upTo: 10))
+    #expect(ended == .exited(0))
+    #expect(try String(contentsOfFile: output, encoding: .utf8) == "given\n")
+  }
+}
+
+@Test func aRefusalNamesAProgramsFirstTwelveWordsAndCountsTheRest() {
+  let words = ["sh", "-c", "exit 1"] + (1...11).map(String.init)
+  let refused = #expect(throws: Refused.self) { try run(words) }
+  #expect(
+    refused?.description
+      == "sh -c exit 1 1 2 3 4 5 6 7 8 9 and 2 more words ended with exit status 1")
+}
+
+@Test func aFolderIsRemovedWhenItsWorkThrows() {
+  var used = ""
+  let refused = #expect(throws: Refused.self) {
+    try inFolder { folder in
+      used = folder
+      try Data().write(to: URL(fileURLWithPath: "\(folder)/file"))
+      throw Refused("broke")
+    }
+  }
+  #expect(refused?.description == "broke")
+  #expect(!FileManager.default.fileExists(atPath: used))
+}
+
+@Test func aFileOfTheProgramsNameThatCannotRunIsPassedOver() throws {
+  try inFolder { folder in
+    try run(["sh", "-c", #"mkdir "$1"; echo 'exit 3' > "$1/true""#, "sh", "\(folder)/first"])
+    let path = "\(folder)/first:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
+    try run(["true"], environment: ["PATH": path])
+  }
+}
+
+@Test func aProgramGivenUpIsEndedAtOnce() throws {
+  let began = ContinuousClock.now
+  _ = try Running(["sleep", "30"]).wait(upTo: 0.1)
+  // asked to end, it does not wait out the group's ten seconds
+  #expect(ContinuousClock.now - began < .seconds(5))
+}
+
+@Test func aProgramGivenUpThatIgnoresTheSignalIsKilledWithItsGroup() throws {
+  try inFolder { folder in
+    let pid = "\(folder)/pid"
+    do {
+      // its output goes nowhere, so that one left running holds no pipe of the tests open
+      let script = #"""
+        trap '' TERM; echo $$ > "$1.part"; mv "$1.part" "$1"
+        i=0; while [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+        """#
+      let running = try Running(
+        ["sh", "-c", script, "sh", pid], output: "/dev/null", errors: "/dev/null")
+      while !FileManager.default.fileExists(atPath: pid) { usleep(10_000) }
+      _ = consume running
+    }
+    let program = try #require(
+      pid_t(
+        try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
+          in: .whitespacesAndNewlines)))
+    #expect(try !isRunning(program))
+  }
+}
+
+/// Whether `pid` is a process that runs: one killed and not yet waited for is none.
+private func isRunning(_ pid: pid_t) throws -> Bool {
+  let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text
+  return !state.isEmpty && !state.hasPrefix("Z")
+}
+
+@Test func whatTheGatePrintedComesBeforeWhatItsProgramsPrint() throws {
+  let (_, text, _) = try interrupted(in: "check")
+  let lines = text.split(separator: "\n").filter {
+    $0.contains("first passed") || $0.contains("cleaned up")
+  }
+  #expect(lines == [#"passed("held: first passed (0s)")"#, "cleaned up"])
+}
+
+@Test func aCheckOrAStepBegunAfterASignalDoesNotRun() throws {
+  for place in ["between", "between-step"] {
+    let (end, text, _) = try interrupted(in: place)
+    #expect(end == .exited(128 + SIGINT))
+    #expect(text.contains("cleaned up"))
+    #expect(!text.contains("after ran"))
+  }
+}
+
+@Test func aSignalInAPartsDeferEndsTheGateBeforeTheNextPart() throws {
+  let (end, text, _) = try interrupted(in: "defer")
+  #expect(end == .exited(128 + SIGINT))
+  #expect(text.contains("cleaned up"))
+  #expect(!text.contains("after ran"))
+}
+
+@Test func aProgramStartedWithNoPathIsLookedForWhereTheSystemLooks() throws {
+  let (end, text) = try attempt([
+    "env", "-u", "PATH", try besideTheTests("interrupted-gate"), "no-path",
+  ])
+  #expect(end == .exited(0), "\(text)")
+}
+
+@Test func aGateRunByAGitHookGatesTheRepositoryItRunsIn() throws {
+  try inRepository(["b": "b"]) { other in
+    try inRepository(["a": "a"]) { folder in
+      // a hook runs with GIT_DIR naming the repository that runs it
+      let (end, text) = try attempt(
+        [try besideTheTests("interrupted-gate"), "passes"], in: folder,
+        environment: ["GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index"])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try passIsRecorded(["held", "next"], repository: folder))
+    }
   }
 }

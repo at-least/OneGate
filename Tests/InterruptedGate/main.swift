@@ -3,11 +3,22 @@ import OneGate
 
 // A gate asked to end, as Ctrl-C does, while its part runs: in a step's wait (`step`), between a program's start and
 // its wait (`before-wait`), in a wait of a time (`wait-up-to`), in a step whose program's group outlives it
-// (`group`), in a step's own work (`in-process`), in a check's program after the last step (`check`) or in a check's
-// own work (`check-in-process`). The part's defer must still run its program, a program running must get the signal,
-// and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the signals to be handled:
-// the gate does.
+// (`group`), in a step's own work (`in-process`), in a check's program after the last step (`check`), in a check's
+// own work (`check-in-process`), in a part's defer after its last step (`defer`) or in the part's own code before a
+// check (`between`) or a step (`between-step`). The part's defer must still run its program, a program running must
+// get the signal, and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the
+// signals to be handled: the gate does. Asked nothing (`passes`), it passes, gating the repository it runs in whatever
+// git variables it is given. Started with no PATH (`no-path`), it runs a program and gates nothing.
 let place = CommandLine.arguments.dropFirst().first ?? ""
+if place == "no-path" {
+  do {
+    try run(["true"])
+    exit(0)
+  } catch {
+    print(error)
+    exit(1)
+  }
+}
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
 /// Writes `forwarded` when it gets SIGINT; asks the gate to end first when `asks`.
 func program(asks: Bool) -> [String] {
@@ -78,6 +89,17 @@ let part = Part("held") { (steps) throws(PartStopped) in
   } else if place == "check-in-process" {
     try steps.check("raises") { raise(SIGINT) }
     try steps.check("after") { print("after ran") }
+  } else if place == "defer" {
+    defer { raise(SIGINT) }
+    try steps.step("first") {}
+  } else if place == "between" {
+    raise(SIGINT)
+    try steps.check("after") { print("after ran") }
+  } else if place == "between-step" {
+    raise(SIGINT)
+    try steps.step("after") { print("after ran") }
+  } else if place == "passes" {
+    try steps.step("first") {}
   } else {
     try steps.step("first") {}
     try steps.check("signals") { try run(["sh", "-c", "kill -INT $PPID"]) }

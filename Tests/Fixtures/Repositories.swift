@@ -16,17 +16,18 @@ public func inRepository<Result>(
   }
 }
 
-/// git in `folder`, whatever repository a hook that runs these tests names.
+/// git in `folder`, whatever repository a hook that runs these tests names. Named by -C as well as started there: a
+/// fault of OneGate's folder would otherwise commit in the checkout that runs the tests.
 public func git(_ words: [String], in folder: String) throws {
-  try run(gitWords(words), in: folder)
+  try run(gitWords(words, in: folder), in: folder)
 }
 
 public func gitAnswer(_ words: [String], in folder: String) throws -> String {
-  try answer(gitWords(words), in: folder)
+  try answer(gitWords(words, in: folder), in: folder)
 }
 
-private func gitWords(_ words: [String]) -> [String] {
-  ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
+private func gitWords(_ words: [String], in folder: String) -> [String] {
+  ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git", "-C", folder]
     + ["-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false"]
     + words
 }
