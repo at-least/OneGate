@@ -104,7 +104,7 @@ public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output:
 
 /// How many tests the runs of `output` of `swift test` held, in all, or 0 when a run failed or held no test: more than
 /// 0 is some tests that ran and passed, though how many there were to run is not known.
-public func swiftTestsRan(_ output: String) -> Int {
+public func swiftTestsPassedInAll(_ output: String) -> Int {
   let runs = swiftTestRuns(in: output)
   return runs.allSatisfy { $0.passed && $0.tests > 0 } ? runs.map(\.tests).reduce(0, +) : 0
 }

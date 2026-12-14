@@ -75,7 +75,7 @@ every check is named and timed. `check` answers what its work made, and `step` t
   given those counts, refuses a `swift test` that did not end with 0 and print one passed run of each count and no
   other, with the lines `why` picks and then what failed, or each target whose count no passed run held and each run
   that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run whose counts
-  are known without a list. `swiftTestsRan` answers the tests the runs held, or 0 when a run failed or held no test,
+  are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed or held no test,
   so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
   configuration byte for byte.
