@@ -4,9 +4,10 @@ import OneGate
 // A gate asked to end, as Ctrl-C does, while its part runs: in a step's wait (`step`), between a program's start and
 // its wait (`before-wait`), in a wait of a time (`wait-up-to`), in a step whose program's group outlives it
 // (`group`), in a step's own work (`in-process`), in a check's program after the last step (`check`), in a check's
-// own work (`check-in-process`), in a part's defer after its last step (`defer`) or in the part's own code before a
-// check (`between`) or a step (`between-step`). The part's defer must still run its program, a program running must
-// get the signal, and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the
+// own work (`check-in-process`), in a part's defer after its last step (`defer`), in the part's own code before a
+// check (`between`) or a step (`between-step`), or in a step of a part that asked for its folder (`folder`), whose
+// path it prints, which must be gone after; or one it locked, which cannot be removed (`folder-locked`). The part's
+// defer must still run its program, a program running must get the signal, and nothing after must run. Asked twice (`twice`), it ends at once. Nothing here asks for the
 // signals to be handled: the gate does. Asked nothing (`passes`), it passes, gating the repository it runs in whatever
 // git variables it is given. In a wait begun after the signal, of a program that ignores it
 // (`before-wait-ignored`), the program is killed with its group. Started with no PATH (`no-path`), it runs a program
@@ -148,6 +149,18 @@ let part = Part("held") { (steps) throws(PartStopped) in
   } else if place == "between-step" {
     raise(SIGINT)
     try steps.step("after") { print("after ran") }
+  } else if place == "folder" || place == "folder-locked" {
+    let folder = try steps.folder
+    print("folder \(folder)")
+    try steps.step("raises") {
+      if place == "folder-locked" {
+        try FileManager.default.createDirectory(
+          atPath: "\(folder)/locked/inside", withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/locked")
+      }
+      raise(SIGINT)
+    }
   } else if place == "passes" {
     try steps.step("first") {}
   } else {

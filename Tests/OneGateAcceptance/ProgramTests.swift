@@ -417,6 +417,28 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
   #expect(!text.contains("after ran"))
 }
 
+@Test func anInterruptedPartsFolderIsRemoved() throws {
+  let (end, text, _) = try interrupted(in: "folder")
+  #expect(end == .exited(128 + SIGINT))
+  let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("folder ") })
+  let folder = String(line.dropFirst("folder ".count))
+  #expect(folder.contains("-held-"))
+  #expect(!FileManager.default.fileExists(atPath: folder))
+}
+
+@Test func anInterruptedPartsFolderThatCannotBeRemovedIsSaid() throws {
+  let (end, text, _) = try interrupted(in: "folder-locked")
+  #expect(end == .exited(128 + SIGINT))
+  let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("folder ") })
+  let folder = String(line.dropFirst("folder ".count))
+  defer {
+    try? FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/locked")
+    try? FileManager.default.removeItem(atPath: folder)
+  }
+  #expect(text.contains(#"failed("held: \#(folder) cannot be removed: "#), "\(text)")
+}
+
 @Test func aProgramStartedWithNoPathIsLookedForWhereTheSystemLooks() throws {
   let (end, text) = try attempt([
     "env", "-u", "PATH", try besideTheTests("interrupted-gate"), "no-path",

@@ -1,3 +1,5 @@
+import Foundation
+
 /// A part of the gate, such as a server's or an SDK's. Its checks (format, build, rules) come first in `work`, and one that
 /// fails ends the whole gate; its test steps come after them and every one runs, so one run shows every failure. Its
 /// work throws only what `Steps` throws, so each check is named and timed, and states it, as Swift infers `any Error`
@@ -13,11 +15,12 @@ public struct Part: Sendable {
   }
 }
 
-/// Why a part stopped: a check failed or was declared wrongly, or a signal asked the gate to end. Only `Steps` makes
-/// one: a call that throws anything else in a part's work does not compile, and goes inside `steps.check`.
+/// Why a part stopped: a check failed or was declared wrongly, its folder could not be made, or a signal asked the gate
+/// to end. Only `Steps` makes one: a call that throws anything else in a part's work does not compile, and goes inside
+/// `steps.check`.
 public struct PartStopped: Error, CustomStringConvertible {
   public let description: String
-  /// The check or step it stopped at; nil when a signal stopped it.
+  /// The check or step it stopped at, or `folder`; nil when a signal stopped it.
   let at: String?
 
   fileprivate init(_ description: String, at: String?) {
@@ -40,7 +43,8 @@ public final class Steps {
   private let changed: [String]?
   /// The repository's files, which each path a step reads must name.
   private let files: [String]
-  private let say: (Line) -> Void
+  private let sayLine: (Line) -> Void
+  private var ownFolder: String?
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
@@ -51,7 +55,41 @@ public final class Steps {
     self.part = part
     self.changed = changed
     self.files = files
-    self.say = say
+    self.sayLine = say
+  }
+
+  /// An empty folder of the part's own, the same on each ask: made at the first, and removed once the part's work has
+  /// returned, its `defer`s run, whether it passed, stopped or a first signal ended it. One that cannot be made stops the
+  /// part, or fails the check or the step that asked; one that cannot be removed fails the gate, and the next parts
+  /// run.
+  public var folder: String {
+    get throws(PartStopped) {
+      if let ownFolder { return ownFolder }
+      let made = newFolder(for: part)
+      do {
+        try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+      } catch {
+        throw PartStopped("the part's folder \(made.path) cannot be made: \(error)", at: "folder")
+      }
+      ownFolder = made.path
+      return made.path
+    }
+  }
+
+  /// Says `text` as a line of the part's own, passed, after the part's name as its other lines are.
+  public func say(_ text: String) {
+    sayLine(.passed("\(part): \(text)"))
+  }
+
+  /// Removes the part's folder, when it asked for one, and answers it when it cannot be removed.
+  fileprivate func removeFolder() -> (folder: String, why: String)? {
+    guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
+    do {
+      try FileManager.default.removeItem(atPath: ownFolder)
+      return nil
+    } catch {
+      return (ownFolder, "\(error)")
+    }
   }
 
   /// Runs `work`, a check such as the layout or the build, and answers what it made; ends the gate when it throws.
@@ -68,7 +106,7 @@ public final class Steps {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       throw PartStopped("\(name) failed after \(seconds(since: began))s: \(error)", at: name)
     }
-    say(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+    sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
     passed.append(name)
     return made
   }
@@ -100,7 +138,7 @@ public final class Steps {
     if let changed, let reads,
       !changed.contains(where: { path in reads.contains { isInside(path, folder: $0) } })
     {
-      say(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
+      sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
       skipped.append(name)
       return nil
     }
@@ -109,12 +147,12 @@ public final class Steps {
       try refuseIfInterrupted()
       let made = try work()
       try refuseIfInterrupted()
-      say(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+      sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
       passed.append(name)
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      say(.failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)"))
+      sayLine(.failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)"))
       failed.append("\(part)/\(name)")
       return nil
     }
@@ -148,9 +186,9 @@ func isInside(_ path: String, folder: String) -> Bool {
 }
 
 /// Runs each part, its test steps all or, given the paths `changed`, those that read one. A part whose test steps
-/// failed lets the next ones run; one that stopped at a check, or after a signal asked the gate to end, ends the run.
-/// Answers why the run failed, empty when it passed, and the steps it skipped; refuses the run a signal ended, saying
-/// nothing of it.
+/// failed, or whose folder cannot be removed, lets the next ones run; one that stopped at a check, or after a signal
+/// asked the gate to end, ends the run. Answers why the run failed, empty when it passed, and the steps it skipped;
+/// refuses the run a signal ended, saying nothing of it but a folder it could not remove.
 func runParts(
   _ parts: [Part], changed: [String]?, files: [String], say: @escaping (Line) -> Void
 ) throws(Refused) -> (
@@ -158,29 +196,40 @@ func runParts(
 ) {
   var failed: [String] = []
   var skipped: [String] = []
+  var left: [String] = []
   var ends: [String] = []
   for part in parts {
     let steps = Steps(of: part.name, changed: changed, files: files, say: say)
+    var stopped: PartStopped?
     do {
       try part.work(steps)
     } catch {
-      if isInterrupted { throw interruptedRefusal() }
-      say(.failed("\(part.name): \(error)"))
-      failed += steps.failed
-      ends.append("stopped at \(part.name)/\(error.at ?? "")")
-      break
+      stopped = error
+    }
+    let unremoved = steps.removeFolder()
+    // said though a signal ended the run: the folder is left either way
+    if let unremoved {
+      say(
+        .failed("\(part.name): \(unremoved.folder) cannot be removed: \(unremoved.why): delete it"))
+      left.append(unremoved.folder)
     }
     // a signal after the part's last step, in a check or a defer, ends the run before the next part
     if isInterrupted { throw interruptedRefusal() }
     failed += steps.failed
+    if let stopped {
+      say(.failed("\(part.name): \(stopped)"))
+      ends.append("stopped at \(part.name)/\(stopped.at ?? "")")
+      break
+    }
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
-    if steps.failed.isEmpty {
+    if steps.failed.isEmpty, unremoved == nil {
       say(.passed("\(part.name): \(summary(passed: steps.passed, skipped: steps.skipped))"))
     }
   }
   if !failed.isEmpty {
     ends.append("failed at \(failed.joined(separator: " "))")
   }
+  ends += left.map { "left \($0), which cannot be removed: delete it" }
   return (ends, skipped)
 }
 

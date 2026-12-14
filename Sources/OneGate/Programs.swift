@@ -464,13 +464,9 @@ public func why(
     separator: "\n")
 }
 
-/// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove. The
-/// folder is named for the folder this process runs in, a gate's repository, and this process, so that two gates'
-/// folders differ.
+/// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove.
 public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
-  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
-  let folder = FileManager.default.temporaryDirectory.appending(
-    path: "gate-\(here)-\(getpid())-\(UUID().uuidString)")
+  let folder = newFolder(for: nil)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let result: Result
   do {
@@ -489,6 +485,14 @@ public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result
     throw Refused("\(folder.path) cannot be removed: \(error)")
   }
   return result
+}
+
+/// The path of a new folder in the temporary folder, named for the folder this process runs in, a gate's repository,
+/// this process and the part it is for, so that a folder left behind names what made it.
+func newFolder(for part: String?) -> URL {
+  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+  let name = ["gate", here, "\(getpid())", part, UUID().uuidString].compactMap { $0 }
+  return FileManager.default.temporaryDirectory.appending(path: name.joined(separator: "-"))
 }
 
 /// The text of a file a program wrote, without the newlines at its end; a program's output need be no UTF-8.

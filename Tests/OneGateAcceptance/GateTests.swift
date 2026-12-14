@@ -532,3 +532,187 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(try !passIsRecorded(["clean"], repository: folder))
   }
 }
+
+@Test func aPartsFolderIsEmptyTheSameOnEachAskAndGoneAfterItsDefers() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let asked = Asked()
+    let part = Part("p") { (steps) throws(PartStopped) in
+      let made = try steps.folder
+      asked.folders.append(made)
+      defer {
+        asked.wroteInDefer = FileManager.default.createFile(atPath: "\(made)/late", contents: nil)
+      }
+      asked.entries = try? FileManager.default.contentsOfDirectory(atPath: made)
+      asked.folders.append(try steps.folder)
+      try steps.step("unit") {}
+    }
+    let other = Part("q") { (steps) throws(PartStopped) in
+      asked.folders.append(try steps.folder)
+    }
+    let (status, said) = gateIn([part, other], in: folder, .whole)
+    #expect(status == 0, "\(said)")
+    #expect(asked.entries == [])
+    #expect(asked.wroteInDefer)
+    #expect(asked.folders.count == 3)
+    #expect(asked.folders.first == asked.folders.dropFirst().first)
+    #expect(asked.folders.first != asked.folders.last)
+    for made in asked.folders { #expect(!FileManager.default.fileExists(atPath: made)) }
+  }
+}
+
+/// What a part saw of its folders, read by the test after the gate.
+private final class Asked: @unchecked Sendable {
+  var folders: [String] = []
+  var entries: [String]?
+  var wroteInDefer = false
+}
+
+@Test func aPartsFolderIsGoneWhenACheckStoppedThePart() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let asked = Asked()
+    let part = Part("p") { (steps) throws(PartStopped) in
+      let made = try steps.folder
+      asked.folders.append(made)
+      asked.entries = try? FileManager.default.contentsOfDirectory(atPath: made)
+      try steps.check("build") { throw Refused("the build broke") }
+    }
+    let (status, said) = gateIn([part], in: folder, .whole)
+    #expect(status == 1)
+    #expect(said.last == .failed("gate: stopped at p/build"))
+    #expect(asked.entries == [])
+    #expect(asked.folders.count == 1)
+    for made in asked.folders { #expect(!FileManager.default.fileExists(atPath: made)) }
+  }
+}
+
+/// The names of this process's folders of the part `part` in the temporary folder.
+private func folders(of part: String) -> [String] {
+  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+  let all =
+    (try? FileManager.default.contentsOfDirectory(
+      atPath: FileManager.default.temporaryDirectory.path)) ?? []
+  return all.filter { $0.hasPrefix("gate-\(here)-\(getpid())-\(part)-") }
+}
+
+@Test func aPartsFolderIsMadeOnlyWhenThePartAsksForIt() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let asked = Asked()
+    let unasked = Part("unasked-folder") { (steps) throws(PartStopped) in
+      try steps.step("lists") { asked.entries = folders(of: "unasked-folder") }
+    }
+    let asking = Part("asking-folder") { (steps) throws(PartStopped) in
+      asked.folders.append(try steps.folder)
+      try steps.step("lists") { asked.folders += folders(of: "asking-folder") }
+    }
+    #expect(gateIn([unasked, asking], in: folder, .whole).status == 0)
+    #expect(asked.entries == [])
+    #expect(asked.folders.count == 2)
+    #expect(
+      asked.folders.first.map { URL(fileURLWithPath: $0).lastPathComponent } == asked.folders.last)
+  }
+}
+
+@Test func aPartsFolderThatCannotBeMadeStopsThePartNamingIt() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    // longer than a file's name may be
+    let name = String(repeating: "p", count: 300)
+    let part = Part(name) { (steps) throws(PartStopped) in
+      _ = try steps.folder
+      try steps.step("unit") {}
+    }
+    let (status, said) = gateIn([part], in: folder, .whole)
+    #expect(status == 1)
+    let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+    let prefix = FileManager.default.temporaryDirectory.appending(
+      path: "gate-\(here)-\(getpid())-\(name)-"
+    ).path
+    guard case .failed(let stopped) = said.dropLast().last else {
+      Issue.record("no failed line before the last: \(said)")
+      return
+    }
+    #expect(stopped.hasPrefix("\(name): the part's folder \(prefix)"))
+    #expect(stopped.contains(" cannot be made: "))
+    #expect(said.last == .failed("gate: stopped at \(name)/folder"))
+    #expect(!said.contains(.passed("\(name): unit passed (0s)")))
+  }
+}
+
+@Test func aPartsFolderThatCannotBeMadeFailsTheCheckOrTheStepThatAsked() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let (stepping, checking) = (
+      String(repeating: "s", count: 300), String(repeating: "c", count: 300)
+    )
+    let stepped = Part(stepping) { (steps) throws(PartStopped) in
+      try steps.step("asks") { _ = try steps.folder }
+      try steps.step("after") {}
+    }
+    let checked = Part(checking) { (steps) throws(PartStopped) in
+      try steps.check("asks") { _ = try steps.folder }
+      try steps.step("after") {}
+    }
+    let (status, said) = gateIn([stepped, checked], in: folder, .whole)
+    #expect(status == 1)
+    #expect(said.contains(.passed("\(stepping): after passed (0s)")))
+    #expect(!said.contains(.passed("\(checking): after passed (0s)")))
+    #expect(said.last == .failed("gate: stopped at \(checking)/asks; failed at \(stepping)/asks"))
+  }
+}
+
+@Test func aPartsFolderThePartRemovedItselfPasses() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      let made = try steps.folder
+      try steps.check("removes") { try FileManager.default.removeItem(atPath: made) }
+    }
+    let (status, said) = gateIn([part], in: folder, .whole)
+    #expect(status == 0, "\(said)")
+    #expect(said.contains(.passed("p: passed removes")))
+  }
+}
+
+@Test func aPartsFolderThatCannotBeRemovedFailsTheGateNamingIt() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let asked = Asked()
+    let part = Part("p") { (steps) throws(PartStopped) in
+      let made = try steps.folder
+      asked.folders.append(made)
+      try steps.step("unit") {
+        try FileManager.default.createDirectory(
+          atPath: "\(made)/locked/inside", withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0o555], ofItemAtPath: "\(made)/locked")
+      }
+    }
+    let next = Part("next") { (steps) throws(PartStopped) in
+      try steps.step("unit") {}
+    }
+    let (status, said) = gateIn([part, next], in: folder, .whole)
+    let made = try #require(asked.folders.first)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(made)/locked")
+      try? FileManager.default.removeItem(atPath: made)
+    }
+    #expect(status == 1)
+    #expect(
+      said.contains { "\($0)".contains(#"failed("p: \#(made) cannot be removed: "#) }, "\(said)")
+    #expect(!said.contains(.passed("p: passed unit")))
+    // the part's work is done: the next part runs
+    #expect(said.contains(.passed("next: passed unit")))
+    #expect(said.last == .failed("gate: left \(made), which cannot be removed: delete it"))
+  }
+}
+
+@Test func aLineAPartSaysIsPassedAndNamedForThePart() throws {
+  try inRepository(["a/x": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("unit") { steps.say("unit: 3 tests ran") }
+      steps.say("done")
+    }
+    let said = gateIn([part], in: folder, .whole).said
+    #expect(
+      Array(said.prefix(3)) == [
+        .passed("p: unit: 3 tests ran"), .passed("p: unit passed (0s)"), .passed("p: done"),
+      ])
+  }
+}

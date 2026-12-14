@@ -24,9 +24,16 @@ gate's other commands (format, a release's check) run in `exitOnError`, which an
 work throws says `gate: <error>` and ends the process with 1, or with 128 and the signal's number when a signal asked it
 to end.
 
-A part's work throws only `PartStopped`, which `check` and `step` alone make, and states it, as Swift infers `any Error`
-for a closure that tries: a call that throws anything else does not compile there, and goes inside `steps.check`, so
-every check is named and timed. `check` answers what its work made, and `step` that or nil when it failed or was skipped.
+A part's work throws only `PartStopped`, which `Steps` alone makes, and states it, as Swift infers `any Error` for a
+closure that tries: a call that throws anything else does not compile there, and goes inside `steps.check`, so every
+check is named and timed. `check` answers what its work made, and `step` that or nil when it failed or was skipped.
+
+`steps.folder` is an empty folder of the part's own, `gate-<the folder this process runs in>-<pid>-<part>-…`, the same
+on each ask: made at the first, and removed once the part's work has returned, its `defer`s run, whether it passed,
+stopped or a first signal ended it (a second ends the gate at once, and leaves it). One that cannot be made stops the part as a failing check does (`stopped at
+<part>/folder`), or fails the check or the step that asked; one that cannot be removed fails the gate, which says so in
+its last line, and the next parts still run. `steps.say` says a line of the part's own, passed, after the part's name as
+its other lines are (`server: 412 tests ran`).
 
 - `.whole` runs every check and every test step, unless the tree of the repository's files (uncommitted and untracked
   ones too, the tree their commit would have) already passed the same parts on this system: it then says so and runs
@@ -67,8 +74,8 @@ every check is named and timed. `check` answers what its work made, and `step` t
   is marked.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
   program no folder of it holds, as a start does; a name holding a slash is answered as it is.
-- `inFolder` gives work an empty folder, `gate-<the folder this process runs in>-<pid>-…`, and refuses one it cannot
-  remove after.
+- `inFolder` gives the work it runs an empty folder, `gate-<the folder this process runs in>-<pid>-…`, gone after that
+  work (`steps.folder` lasts the whole part), and refuses one it cannot remove.
 - `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,
   keyed by its module's name, and refuses a package of no test target or a test target that holds no test, named
   from the package's own description, as a run of it passes with none. `refuseSwiftTestsOtherThan(_:end:output:)`,
