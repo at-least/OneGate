@@ -1,5 +1,5 @@
 # Every command run on the whole repository. `test` is the gate: the layout, then the tests, on Linux and on a Mac.
-.PHONY: test format acceptance
+.PHONY: test format acceptance mac
 
 export PATH := $(HOME)/.local/share/swiftly/bin:$(PATH)
 files = Package.swift Sources Tests
@@ -15,3 +15,11 @@ acceptance:
 
 format:
 	swift format format --in-place --recursive --parallel $(files)
+
+# the gate on the mini, in a copy of this checkout kept there with its build, so the next run builds what changed: a
+# version is tagged once this and test passed
+copy = .cache/onegate-gate/$(shell hostname -s)$(subst /,-,$(CURDIR))
+mac:
+	ssh mini "mkdir -p $(copy)"
+	rsync -a --delete --exclude .build --exclude .git ./ mini:$(copy)/
+	ssh mini "cd $(copy) && make test"
