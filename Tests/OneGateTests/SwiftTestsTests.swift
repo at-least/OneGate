@@ -35,3 +35,14 @@ import Testing
     """
   #expect(swiftTestsByTarget(list: list) == [:])
 }
+
+@Test func aTestNamedWithItsFileIsCounted() {
+  // as swift test list printed two tests of one name, crashcart's server, Swift 6.4.3 on Linux
+  let list = """
+    AcceptanceTests.noDataIsNeverAPass()/DeployTests.swift:261:2
+    AcceptanceTests.Suite/inSuite()/SuiteTests.swift:12:4
+    VerifyTests.noDataIsNeverAPass()/VerifyTests.swift:132:2
+    VerifyTests.noDataIsNeverAPass()/Verify.swift
+    """
+  #expect(swiftTestsByTarget(list: list) == ["AcceptanceTests": 2, "VerifyTests": 1])
+}

@@ -40,7 +40,12 @@ private func swiftTestTargets(description: String) throws -> [SwiftTarget] {
 func swiftTestsByTarget(list: String) -> [String: Int] {
   var counts: [String: Int] = [:]
   // a test's name may hold spaces, as a raw identifier: what the build prints is told by the line's shape
-  for line in list.split(separator: "\n") {
+  for listed in list.split(separator: "\n") {
+    // two tests of one name are each listed with their file after them: Target.name()/File.swift:261:2
+    let line =
+      listed.range(of: #"\(\)/[^/]+\.swift:[0-9]+:[0-9]+$"#, options: .regularExpression).map {
+        listed[..<listed.index($0.lowerBound, offsetBy: 2)]
+      } ?? listed
     let target = line.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
     guard !target.isEmpty, line.dropFirst(target.count).first == ".", line.hasSuffix(")") else {
       continue

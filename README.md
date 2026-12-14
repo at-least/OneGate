@@ -116,7 +116,7 @@ its other lines are (`server: 412 tests ran`).
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.3")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.4")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
