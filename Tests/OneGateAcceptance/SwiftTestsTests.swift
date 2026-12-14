@@ -3,9 +3,9 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-@Test func aFolderSwiftCannotListIsRefused() throws {
+@Test func aFolderOfNoPackageIsRefused() throws {
   let folder = FileManager.default.temporaryDirectory.path
-  // a folder that holds no package: swift test list fails, and its words say why
+  // swift package describe fails, and its words say why
   #expect(throws: Refused.self) { _ = try swiftTests(package: "\(folder)/no-package-of-the-gate") }
 }
 
@@ -47,17 +47,28 @@ import Testing
         import PackageDescription
 
         let package = Package(
-          name: "Counted", targets: [.target(name: "Counted"), .testTarget(name: "CountedTests", dependencies: ["Counted"])])
+          name: "Counted",
+          targets: [
+            .target(name: "Counted"), .testTarget(name: "CountedTests", dependencies: ["Counted"]),
+            .testTarget(name: "other-tests"),
+          ])
         """,
         "Sources/Counted/Counted.swift": "public let counted = 1\n",
         "Tests/CountedTests/CountedTests.swift": "import Testing\n",
+        "Tests/other-tests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
       ], in: package)
     try run(["swift", "build", "--build-tests", "--quiet"], in: package)
+    // the list names other_tests alone: a target it does not name is still the package's
     let refused = #expect(throws: Refused.self) { try swiftTests(package: package) }
     #expect(
       refused?.description
-        == "swift test list in \(package) lists no test: build its tests first (swift build --build-tests)"
+        == "the test targets of \(package) that hold no test, CountedTests (Tests/CountedTests): write a test in "
+        + "each, or delete the target from Package.swift; or build the tests again (swift build --build-tests) when "
+        + "they were written after the last build"
     )
+    let empty = try attempt(["swift", "test", "--skip-build"], in: package)
+    #expect(empty.end == .exited(0))
+    #expect(swiftTestsRan(empty.text) == 0)
 
     try write(
       [
@@ -75,8 +86,100 @@ import Testing
         """
       ], in: package)
     try run(["swift", "build", "--build-tests", "--quiet"], in: package)
-    #expect(try swiftTests(package: package) == ["CountedTests": 2])
+    let counts = try swiftTests(package: package)
+    #expect(counts == ["CountedTests": 2, "other_tests": 1])
+    let ran = try attempt(["swift", "test", "--skip-build"], in: package)
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text)
+    #expect(swiftTestsRan(ran.text) == 3)
+    let short = #expect(throws: Refused.self) {
+      try refuseSwiftTestsOtherThan(
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text)
+    }
+    #expect(
+      short?.description.hasSuffix(
+        "(swift build --build-tests) when they changed after they were counted") == true)
   }
+}
+
+@Test func aPackageOfNoTestTargetIsRefused() throws {
+  try inFolder { package in
+    try write(
+      [
+        "Package.swift": """
+        // swift-tools-version: 6.2
+        import PackageDescription
+
+        let package = Package(name: "Untested", targets: [.target(name: "Untested")])
+        """,
+        "Sources/Untested/Untested.swift": "public let untested = 1\n",
+      ], in: package)
+    let refused = #expect(throws: Refused.self) { try swiftTests(package: package) }
+    #expect(
+      refused?.description
+        == "the package in \(package) has no test target: add one (.testTarget) to its Package.swift"
+    )
+  }
+}
+
+@Test func aRefusedRunNamesTheTestsOfEachTargetAndTheRunsSeen() {
+  let output = """
+    ✔ Test run with 2 tests in 1 suite passed after 0.2 seconds.
+    ✘ Test one() recorded an issue at OtherTests.swift:3:2: Expectation failed
+    ✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue.
+    """
+  let refused = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(
+      ["CountedTests": 2, "OtherTests": 1], end: .exited(1), output: output)
+  }
+  #expect(
+    refused?.description == """
+      ✔ Test run with 2 tests in 1 suite passed after 0.2 seconds.
+      ✘ Test one() recorded an issue at OtherTests.swift:3:2: Expectation failed
+      ✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue.
+      swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, \
+      CountedTests 2, OtherTests 1
+      """)
+}
+
+@Test func aRunOfTheWrongCountIsRefusedThoughItPassed() {
+  let output = "✔ Test run with 2 tests in 1 suite passed after 0.2 seconds."
+  let extra = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(
+      ["CountedTests": 2], end: .exited(0), output: output + "\n" + output)
+  }
+  #expect(
+    extra?.description.hasSuffix(
+      "runs of 2 tests match no test target counted: run the targets counted alone (swift test --filter)"
+    ) == true)
+  let failed = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(
+      ["CountedTests": 2], end: .exited(0),
+      output: output + "\n✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue."
+    )
+  }
+  #expect(
+    failed?.description.hasSuffix(
+      "ended with exit status 0 and a run failed: mend what failed, as each test target's tests were to run and pass, CountedTests 2"
+    ) == true)
+  #expect(throws: Never.self) {
+    try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .exited(0), output: output)
+  }
+  // a run that crashed prints no count of its own
+  #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .signaled(11), output: output)
+  }
+}
+
+@Test func someTestsRanOnlyWhenEveryRunPassedAndHeldATest() {
+  let passed = "✔ Test run with 5 tests in 1 suite passed after 0.2 seconds."
+  #expect(swiftTestsRan(passed) == 5)
+  #expect(
+    swiftTestsRan(
+      passed + "\n✘ Test run with 3 tests in 1 suite failed after 0.1 seconds with 1 issue.") == 0)
+  #expect(
+    swiftTestsRan(passed + "\n✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.") == 0
+  )
+  #expect(swiftTestsRan("") == 0)
 }
 
 @Test func aFailedRunBesideThePassedOnesIsNoPass() {

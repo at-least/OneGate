@@ -70,8 +70,13 @@ every check is named and timed. `check` answers what its work made, and `step` t
 - `inFolder` gives work an empty folder, `gate-<the folder this process runs in>-<pid>-…`, and refuses one it cannot
   remove after.
 - `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,
-  and `swiftTestsPassed(_:counts:)` asks whether `swift test` printed one passed run of each count and no other:
-  a test target that ran no test exits 0 too. `swiftTestsRan` sums the tests of the passed runs.
+  keyed by its module's name, and refuses a package of no test target or a test target that holds no test, named
+  from the package's own description, as a run of it passes with none. `refuseSwiftTestsOtherThan(_:end:output:)`,
+  given those counts, refuses a `swift test` that did not end with 0 and print one passed run of each count and no
+  other, with the lines `why` picks and then what failed, or each target whose count no passed run held and each run
+  that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run whose counts
+  are known without a list. `swiftTestsRan` answers the tests the runs held, or 0 when a run failed or held no test,
+  so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
   configuration byte for byte.
 
