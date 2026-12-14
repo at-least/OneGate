@@ -1,19 +1,5 @@
 import Foundation
 
-/// By bytes: a String comparison would take a composed and a decomposed letter for one.
-public func refuseADetektConfigurationOtherThan(shared: String, project: String) throws {
-  guard let sharedBytes = FileManager.default.contents(atPath: shared) else {
-    throw Refused(
-      "\(shared), the detekt configuration of every project, cannot be read: clone or pull the repository that "
-        + "holds it")
-  }
-  guard FileManager.default.contents(atPath: project) == sharedBytes else {
-    throw Refused(
-      "\(project) is not \(shared) byte for byte: copy the shared file over it, and put a rule of this project's "
-        + "alone in detekt-local.yml beside it, with its reason")
-  }
-}
-
 public func refuseADetektThatMissesThePlant(
   package: String, in folder: String, detekt: (_ plant: String) throws -> (end: End, text: String)
 ) throws {
@@ -48,8 +34,8 @@ public func refuseADetektThatMissesThePlant(
   guard end != .exited(0) else {
     let said =
       "detekt passed with a println and a Java platform type planted in \(plant): its type-resolving rules are "
-      + "silent, as they are without the build's classpath and JDK, or detekt.yml turns ForbiddenMethodCall or "
-      + "HasPlatformType off; give detekt both, and keep the rules on"
+      + "silent, as they are without the build's classpath and JDK, or detekt is not given OneGate's "
+      + "configuration; give detekt both, by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
   guard detektReportsThePlant(text) else {

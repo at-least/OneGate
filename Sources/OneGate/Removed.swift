@@ -20,3 +20,10 @@ public func refuseFilesKtfmtWouldChange(
   message: "gate format lays out the files: delete this, and the command that ran it"
 )
 public func rewriteByKtfmt(_ files: [String], jarFolder: String, options: [String] = []) throws {}
+
+@available(
+  *, unavailable,
+  message:
+    "OneGate holds the one detekt configuration, which gradle(_:) and detekt(reading:…) give: delete this check"
+)
+public func refuseADetektConfigurationOtherThan(shared: String, project: String) throws {}

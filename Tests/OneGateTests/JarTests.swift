@@ -1,6 +1,7 @@
 import Foundation
-import OneGate
 import Testing
+
+@testable import OneGate
 
 private func source(in folder: String) throws -> (url: String, sha256: String) {
   try FileManager.default.createDirectory(

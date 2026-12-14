@@ -94,7 +94,10 @@ let standardSwiftSettingsWritten = """
 let settingsBeyondTheStandard = [#"{"unsafeFlags":{"_0":["-O"]}}"#]
 
 /// A configuration a repository would keep beside OneGate's, which is the one.
-private let configurationsOfTheStandard = [".swift-format", ".swiftformat", ".swiftlint.yml"]
+private let configurationsOfTheStandard = [
+  ".swift-format", ".swiftformat", ".swiftlint.yml", "detekt.yml", "detekt-local.yml",
+  "detekt-baseline.xml",
+]
 
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
 /// those no one writes by hand: one whose first line says so (`// Code generated … DO NOT EDIT.`, or `// DO NOT EDIT.` alone), one in a
@@ -120,8 +123,9 @@ private func isGenerated(_ file: String) -> Bool {
     || (first.hasPrefix("// Code generated ") && first.hasSuffix(" DO NOT EDIT."))
 }
 
-/// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, Swift
-/// or Kotlin whose layout swift-format or ktfmt would change, and a Swift target built without the standard settings.
+/// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, an
+/// exception a file writes for itself (`swift-format-ignore`, a rule's `@Suppress`), Swift or Kotlin swift-format or
+/// ktfmt reports, and a package or a Swift target built without the standard settings.
 package func refuseWhatIsNotTheStandard(repository: String) throws {
   let own = try configurationsOfTheStandard.flatMap { name in
     try files(under: ["."], endingIn: "/\(name)", repository: repository)
@@ -129,8 +133,9 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
   }
   if !own.isEmpty {
     throw Refused(
-      "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, and "
-        + "gate test and gate format use it: delete these")
+      "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, which "
+        + "gate test, gate format, gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line "
+        + "that names one")
   }
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
   let ignoring = try swift.flatMap { file in
@@ -159,6 +164,26 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
       }
     }
   }
+  let handKotlin = try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository)
+  // detekt's configuration leaves a file of that name out, as generated
+  let misnamed = handKotlin.filter { $0.hasSuffix(".generated.kt") }
+  if !misnamed.isEmpty {
+    throw Refused(
+      "\(misnamed.joined(separator: " ")): a file named .generated.kt is a generator's, which detekt reads no rule "
+        + "of, yet its first line does not say it is generated: give its generator's first line "
+        + "(// Code generated … DO NOT EDIT.), or name a file written by hand another way")
+  }
+  let suppressing = try handKotlin.flatMap { file in
+    suppressions(in: try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)).map {
+      "\(file):\($0)"
+    }
+  }
+  if !suppressing.isEmpty {
+    throw Refused(
+      "\(suppressing.joined(separator: "\n"))\nthe standard takes no rule suppressed in a file: delete each name above "
+        + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
+        + "configuration to change, and a compiler warning is named in capitals")
+  }
   let kotlin = try kotlinWrittenByHand(repository: repository)
   if !kotlin.isEmpty {
     let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
@@ -182,9 +207,15 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
 }
 
 /// `gate format`: the Swift and the Kotlin written by hand laid out by swift-format and ktfmt, as the standard has them.
-package func rewriteToTheStandard(repository: String) throws {
+/// Answers the files it changed, as their bytes before and after tell.
+package func rewriteToTheStandard(repository: String) throws -> [String] {
+  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
+  let kotlin = try kotlinWrittenByHand(repository: repository)
+  func bytes(_ file: String) -> Data? {
+    FileManager.default.contents(atPath: "\(repository)/\(file)")
+  }
+  let before = Dictionary(uniqueKeysWithValues: (swift + kotlin).map { ($0, bytes($0)) })
   try withConfiguration { configuration in
-    let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
     if !swift.isEmpty {
       try passing(
         ["swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration]
@@ -192,13 +223,13 @@ package func rewriteToTheStandard(repository: String) throws {
         in: repository, fix: "mend what swift-format says above")
     }
   }
-  let kotlin = try kotlinWrittenByHand(repository: repository)
   if !kotlin.isEmpty {
     let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
     try rewriteUntilUnchanged(by: "ktfmt") {
       try ktfmtChanged(attempt(words, in: repository), files: kotlin)
     }
   }
+  return (swift + kotlin).filter { before[$0] != bytes($0) }
 }
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.
@@ -222,7 +253,8 @@ private func withConfiguration(_ work: (String) throws -> Void) throws {
 private var jarFolder: String { "\(NSHomeDirectory())/.cache/onegate/jars" }
 
 private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
-  ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options + files
+  ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options
+    + files
 }
 
 /// Each Swift target of the package in `package` built with other settings than the standard's, as why: one missing,
@@ -310,4 +342,83 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.12.1"
+let oneGateVersion = "0.13.0"
+
+/// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
+/// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or
+/// more, given as strings or `names = [...]`. A name the compiler gives a warning of, in capitals (`DEPRECATION`), is
+/// the code's to keep, as warnings as errors leaves it; any other (a detekt rule, Android lint's, `unused`) and a name
+/// given by a constant are named. Comments are left out.
+func suppressions(in text: String) -> [String] {
+  let code = withoutComments(text)
+  guard
+    let annotation = try? NSRegularExpression(
+      pattern: #"@\[?\s*(?:[a-z]+:)?(?:kotlin\.)?Suppress(?:Warnings)?\s*\("#)
+  else { return [] }
+  let whole = NSRange(code.startIndex..., in: code)
+  return annotation.matches(in: code, range: whole).compactMap { match in
+    guard let start = Range(match.range, in: code) else { return nil }
+    var depth = 1
+    var end = start.upperBound
+    while end < code.endIndex, depth > 0 {
+      if code[end] == "(" { depth += 1 } else if code[end] == ")" { depth -= 1 }
+      end = code.index(after: end)
+    }
+    let given = code[start.upperBound..<code.index(end, offsetBy: depth == 0 ? -1 : 0)]
+    let named = suppressed(given)
+    guard !named.isEmpty else { return nil }
+    let line = code[..<start.lowerBound].filter { $0 == "\n" }.count + 1
+    return "\(line): \(named.joined(separator: ", "))"
+  }
+}
+
+/// The names `given` suppresses that are no compiler warning's.
+private func suppressed(_ given: Substring) -> [String] {
+  var named: [String] = []
+  var rest = given[...]
+  while let open = rest.firstIndex(of: "\"") {
+    let outside = rest[..<open].replacingOccurrences(of: "names", with: "")
+    if outside.contains(where: { $0.isLetter || $0.isNumber }) {
+      named.append(
+        "a name given by \(outside.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))"
+      )
+    }
+    let after = rest.index(after: open)
+    let close = rest[after...].firstIndex(of: "\"") ?? rest.endIndex
+    let name = String(rest[after..<close])
+    if !name.allSatisfy({ $0.isUppercase || $0.isNumber || $0 == "_" }) || name.isEmpty {
+      named.append(name)
+    }
+    rest = close < rest.endIndex ? rest[rest.index(after: close)...] : rest[rest.endIndex...]
+  }
+  let tail = rest.replacingOccurrences(of: "names", with: "")
+  if tail.contains(where: { $0.isLetter || $0.isNumber }) {
+    named.append(
+      "a name given by \(tail.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))"
+    )
+  }
+  return named
+}
+
+/// The text with `//` and `/* */` comments blanked, lines kept: a suppression written in a comment suppresses nothing.
+private func withoutComments(_ text: String) -> String {
+  var kept = ""
+  var at = text.startIndex
+  var inString = false
+  while at < text.endIndex {
+    let rest = text[at...]
+    if !inString, rest.hasPrefix("//") {
+      let end = rest.firstIndex(of: "\n") ?? text.endIndex
+      at = end
+    } else if !inString, rest.hasPrefix("/*") {
+      let end = rest.range(of: "*/")?.upperBound ?? text.endIndex
+      kept += String(repeating: "\n", count: text[at..<end].filter { $0 == "\n" }.count)
+      at = end
+    } else {
+      if text[at] == "\"" { inString.toggle() }
+      kept.append(text[at])
+      at = text.index(after: at)
+    }
+  }
+  return kept
+}

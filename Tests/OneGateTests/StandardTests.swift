@@ -62,14 +62,18 @@ private let strictManifest = """
 }
 
 @Test func aConfigurationOfARepositorysOwnIsRefused() throws {
-  for name in [".swift-format", "Sources/Runtime/.swift-format", ".swiftformat", ".swiftlint.yml"] {
+  for name in [
+    ".swift-format", "Sources/Runtime/.swift-format", ".swiftformat", ".swiftlint.yml",
+    "android/detekt.yml",
+    "android/detekt-local.yml", "detekt-baseline.xml",
+  ] {
     _ = try inRepository([name: "{}\n", "A.swift": "let a = 1\n"]) { folder in
       #expect {
         try refuseWhatIsNotTheStandard(repository: folder)
       } throws: {
         "\($0)"
-          == "\(name): OneGate holds the one configuration of every repository, and gate test and gate format use "
-          + "it: delete these"
+          == "\(name): OneGate holds the one configuration of every repository, which gate test, gate format, "
+          + "gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line that names one"
       }
     }
   }
@@ -85,10 +89,12 @@ private let strictManifest = """
           "gate format rewrites the layout, and a finding it leaves, its rule in brackets, is mended by hand as the "
             + "rule asks")
     }
-    try rewriteToTheStandard(repository: folder)
+    #expect(try rewriteToTheStandard(repository: folder) == ["Sources/A.swift"])
     #expect(
       try String(contentsOfFile: "\(folder)/Sources/A.swift", encoding: .utf8) == "let a = 1\n")
     try refuseWhatIsNotTheStandard(repository: folder)
+    // a run on files laid out already changes none, and answers none
+    #expect(try rewriteToTheStandard(repository: folder) == [])
   }
 }
 

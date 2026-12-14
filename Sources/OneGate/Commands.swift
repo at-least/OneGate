@@ -85,8 +85,12 @@ func gateRun(
     }
     if name == "format" {
       if let word = rest.first { throw Refused("gate format takes no \(word): \(usage)") }
-      try rewriteToTheStandard(repository: repository)
-      say(.passed("gate: the files are laid out as the standard has them"))
+      let changed = try rewriteToTheStandard(repository: repository)
+      say(
+        .passed(
+          changed.isEmpty
+            ? "gate: every file was laid out as the standard has it already, so none changed"
+            : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
       return 0
     }
     guard let command = commands.first(where: { $0.name == name }) else {

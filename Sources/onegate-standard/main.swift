@@ -7,7 +7,10 @@ let words = Array(CommandLine.arguments.dropFirst())
 do {
   switch words {
   case ["check"]: try refuseWhatIsNotTheStandard(repository: ".")
-  case ["format"]: try rewriteToTheStandard(repository: ".")
+  case ["format"]:
+    for file in try rewriteToTheStandard(repository: ".") {
+      say(.passed("onegate-standard: laid out \(file)"))
+    }
   default: throw Refused("want onegate-standard check or onegate-standard format")
   }
 } catch {

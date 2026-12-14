@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.1")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.13.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -75,14 +75,20 @@ named, with its fix.
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
 Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
-`.swiftformat` or `.swiftlint.yml` anywhere in it is refused. `gate test` refuses, before anything is built:
+`.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml` anywhere in it is refused.
+`gate test` refuses, before anything is built:
 
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
   a finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an
   exception a file writes for itself.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
-  Android's builds run; on macOS no Kotlin is checked.
+  Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file,
+  `@Suppress`, `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is
+  refused on every system for each name it gives but a compiler warning's, which is named in capitals
+  (`DEPRECATION`): a detekt rule (`TooGenericExceptionCaught`), Android lint's, and a name given by a constant. The code
+  is mended, and a rule that fights the design is OneGate's configuration to change. A hand-written file named
+  `.generated.kt`, which detekt's configuration leaves out, is refused.
 - A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
   other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
   cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
@@ -191,8 +197,18 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   crashed; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run
   whose counts are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed
   or held no test, so more than 0 is some tests that ran and passed, how many not known.
-- `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
-  configuration byte for byte. `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
+- `gradle(_:)` answers the words that run Gradle by the project's wrapper with OneGate's init script first:
+  `passing(gradle([":app:detektDebug"]), in: "android", fix: …)`. Once every project's own build file has run, the
+  script sets every detekt task to OneGate's configuration on top of detekt's default rules, with no baseline, no
+  exclusion, no finding let pass (`ignoreFailures`, `failOnSeverity`) and no rule set turned off, and every Kotlin
+  compilation to warnings as errors with the extra warnings, none suppressed (`suppressWarnings`, `-nowarn`,
+  `-Xsuppress-warning`). Each value is then held: a project that sets one later fails its build, naming the property.
+  A project writes none of them. Gradle started any other way (`gradlew` or `gradle` as the program, after `env` too;
+  a shell's `-c` that runs it; a second init script) is refused, naming `gradle(_:)`.
+- `detekt(reading:classpath:jdkHome:jvmTarget:)` answers the words that run detekt's own program with that
+  configuration, for a project no app builds with Gradle (a library an app takes as source); its classpath's
+  libraries are `Jar`s. detekt's program run with another configuration, a second one or a baseline is refused.
+- `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
   println and a function of a Java platform type, into the folder given, runs the gate's own detekt with its path,
   removes the file, and refuses a detekt that passed or did not report the println as `ForbiddenMethodCall` and the
   function as `HasPlatformType`: its type-resolving rules are silent, with no error, when its classpath or JDK is
@@ -203,9 +219,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   with 0 or whose JUnit reports, the text of each, do not hold that many tests, none failed, errored or skipped: with
   Gradle's lines that say why, each failure and each class's count, then how many tests the reports hold and the
   fix for each way they fall short.
-- `Jar(url:sha256:)` is a jar run by java, `.ktfmt` and `.detekt` pinned; `fetched(into:)` answers its path in the
-  folder given, fetched there once by `curl` and kept only when `sha256sum` gives the sum named, so a later run needs no
-  network.
+- `Jar(url:sha256:)` is a jar pinned by its sha256 (a library detekt's classpath holds); `fetched(into:)` answers its
+  path in the folder given, fetched there once by `curl` and kept only when `sha256sum` gives the sum named, so a later
+  run needs no network. OneGate's own ktfmt and detekt are pinned so, in `~/.cache/onegate/jars`.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
   build's folders) is never among them, and a folder that is not there is refused. A build's output (a test run's
@@ -214,14 +230,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.13.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.12.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.13.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

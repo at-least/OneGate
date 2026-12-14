@@ -1,6 +1,7 @@
 import Foundation
 
-/// A jar fetched at a pinned version, so that the project's build gains no plugin.
+/// A jar fetched at a pinned version, so that the project's build gains no plugin: a library detekt resolves types
+/// against (`detekt(reading:classpath:…)`'s classpath), and OneGate's own ktfmt and detekt.
 public struct Jar: Sendable {
   public let url: String
   public let sha256: String
@@ -10,12 +11,12 @@ public struct Jar: Sendable {
     self.sha256 = sha256
   }
 
-  public static let ktfmt = Jar(
+  static let ktfmt = Jar(
     url:
       "https://github.com/Kotlin/ktfmt/releases/download/v0.65.1/ktfmt-0.65.1-with-dependencies.jar",
     sha256: "97caf2a7f78fe4d129e96b53d6df238d00540c2fc35cb930a86548ebfeb36da1")
 
-  public static let detekt = Jar(
+  static let detekt = Jar(
     url:
       "https://github.com/detekt/detekt/releases/download/v2.0.0-alpha.8/detekt-cli-2.0.0-alpha.8-all.jar",
     sha256: "ccd64e300167dea08270c51b67d5aee0cf1d5f89b1be9f03da8a9dfd4f7dcc4c")
