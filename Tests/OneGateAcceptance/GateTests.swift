@@ -17,18 +17,18 @@ private func gateIn(_ parts: [Part], in folder: String, _ run: Run) -> (status: 
 }
 
 private func ranUnit(in folder: String) -> Bool {
-  gateIn([unit], in: folder, .whole).said.contains(unitRan)
+  gateIn([unit], in: folder, .all).said.contains(unitRan)
 }
 
 @Test func aTreeThatPassedIsNotGatedAgainUntilAFileChanges() throws {
   try inRepository(["a/x": "1"]) { folder in
     let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
-    let first = gateIn([unit], in: folder, .whole)
+    let first = gateIn([unit], in: folder, .all)
     #expect(first.status == 0)
     #expect(first.said.contains(unitRan))
     #expect(first.said.contains(.passed("gate: every part passed: clean")))
     #expect(first.said.last == .passed("gate: recorded for the tree \(tree)"))
-    let again = gateIn([unit], in: folder, .whole)
+    let again = gateIn([unit], in: folder, .all)
     #expect(again.status == 0)
     #expect(!again.said.contains(unitRan))
     #expect(again.said.last.map { "\($0)".contains("already passed on") } == true)
@@ -47,7 +47,7 @@ private func ranUnit(in folder: String) -> Bool {
       try steps.step("unit") {}
     }
     #expect(
-      gateIn([unit, more], in: folder, .whole).said.contains(.passed("more: unit passed (0s)")))
+      gateIn([unit, more], in: folder, .all).said.contains(.passed("more: unit passed (0s)")))
   }
 }
 
@@ -74,7 +74,7 @@ private func ranUnit(in folder: String) -> Bool {
     try inRepository(["a/x": "1"]) { folder in
       try git(["update-index", flag, "a/x"], in: folder)
       #expect(ranUnit(in: folder))
-      let again = gateIn([unit], in: folder, .whole)
+      let again = gateIn([unit], in: folder, .all)
       #expect(again.said.contains(unitRan))
       #expect(
         again.said.first
@@ -102,7 +102,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
     try withInnerRepository(tracked: tracked) { folder, inner in
       #expect(ranUnit(in: folder))
       try write(["f": "2"], in: inner)
-      let again = gateIn([unit], in: folder, .whole)
+      let again = gateIn([unit], in: folder, .all)
       #expect(again.said.contains(unitRan))
       #expect(
         again.said.first
@@ -119,7 +119,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
     try FileManager.default.createDirectory(atPath: inner, withIntermediateDirectories: false)
     try git(["init", "--quiet", "--initial-branch=main"], in: inner)
     try write(["f": "1"], in: inner)
-    let first = gateIn([unit], in: folder, .whole)
+    let first = gateIn([unit], in: folder, .all)
     #expect(first.status == 0)
     #expect(
       first.said.first.map {
@@ -150,11 +150,11 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
     let broken = Part("broken") { (steps) throws(PartStopped) in
       try steps.step("unit") { throw Refused("broke") }
     }
-    let first = gateIn([broken], in: folder, .whole)
+    let first = gateIn([broken], in: folder, .all)
     #expect(first.status == 1)
     #expect(first.said.last == .failed("gate: failed at broken/unit"))
     #expect(
-      gateIn([broken], in: folder, .whole).said.contains(.failed("gate: failed at broken/unit")))
+      gateIn([broken], in: folder, .all).said.contains(.failed("gate: failed at broken/unit")))
   }
 }
 
@@ -163,7 +163,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
     let writes = Part("writes") { (steps) throws(PartStopped) in
       try steps.step("unit") { try write(["a/x": UUID().uuidString], in: folder) }
     }
-    let first = gateIn([writes], in: folder, .whole)
+    let first = gateIn([writes], in: folder, .all)
     #expect(first.status == 0)
     #expect(
       first.said.last
@@ -175,7 +175,7 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
 @Test func aNameOfNoneOrTwoWordsIsRefused() throws {
   try inRepository(["a/x": "1"]) { folder in
     let spaced = Part("a b") { _ in }
-    let (status, said) = gateIn([spaced], in: folder, .whole)
+    let (status, said) = gateIn([spaced], in: folder, .all)
     #expect(status == 1)
     #expect(
       said.last
@@ -184,11 +184,11 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
             + "gate's lines list names with spaces between, a part's with its own after a slash"))
   }
   try inRepository(["a/x": "1"]) { folder in
-    #expect(gateIn([Part("") { _ in }], in: folder, .whole).status == 1)
+    #expect(gateIn([Part("") { _ in }], in: folder, .all).status == 1)
     let spaced = Part("p") { (steps) throws(PartStopped) in
       try steps.step("unit tests") {}
     }
-    let (status, said) = gateIn([spaced], in: folder, .whole)
+    let (status, said) = gateIn([spaced], in: folder, .all)
     #expect(status == 1)
     #expect(
       said.contains(
@@ -212,39 +212,40 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
-@Test func aQuickRunSkipsOnlyTheStepsThatReadNothingChanged() throws {
+@Test func aChangedRunSkipsOnlyTheStepsThatReadNothingChanged() throws {
   try inRepository(["a/x": "1", "ab/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
-    #expect(ran(gateIn([declared], in: folder, .quick(gate: "Gate")).said) == ["any"])
+    #expect(ran(gateIn([declared], in: folder, .changed(gate: "Gate")).said) == ["any"])
 
     // ab/ is not inside a/
     try write(["ab/x": "2", "b/new": "1"], in: folder)
-    let quick = gateIn([declared], in: folder, .quick(gate: "Gate"))
-    #expect(quick.status == 0)
-    #expect(ran(quick.said) == ["b", "any"])
-    #expect(quick.said.contains(.passed("p: a skipped: nothing it reads changed since main")))
+    let changed = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(changed.status == 0)
+    #expect(ran(changed.said) == ["b", "any"])
+    #expect(changed.said.contains(.passed("p: a skipped: nothing it reads changed since main")))
     #expect(
-      quick.said.last
+      changed.said.last
         == .passed(
-          "gate: a quick run passed, which is no gate and records nothing: skipped p/a, as nothing they read "
-            + "changed since main"))
+          "gate: passed, skipped p/a, as nothing they read changed since main; no commit of the last 1000 has every step passed for it on this system"
+        ))
 
-    #expect(ran(gateIn([declared], in: folder, .whole).said) == ["a", "b", "any"])
+    #expect(ran(gateIn([declared], in: folder, .all).said) == ["a", "b", "any"])
 
     // from a subfolder, the paths are still from the root
-    #expect(ran(gateIn([declared], in: "\(folder)/a", .quick(gate: "Gate")).said) == ["b", "any"])
+    #expect(
+      ran(gateIn([declared], in: "\(folder)/a", .changed(gate: "Gate")).said) == ["b", "any"])
   }
 }
 
 @Test func aChangeOfTheGatesOwnFolderOrAMoveRunsTheStepsThatReadIt() throws {
   try inRepository(["a/x": "1", "a/y": "1", "b/x": "1", "Gate/x": "1"]) { folder in
     try write(["Gate/x": "2"], in: folder)
-    #expect(ran(gateIn([declared], in: folder, .quick(gate: "Gate")).said) == ["a", "b", "any"])
+    #expect(ran(gateIn([declared], in: folder, .changed(gate: "Gate")).said) == ["a", "b", "any"])
     try commit("gate", in: folder)
 
     try git(["switch", "--quiet", "--create", "work"], in: folder)
     try git(["mv", "a/x", "c"], in: folder)
     try commit("move", in: folder)
-    #expect(ran(gateIn([declared], in: folder, .quick(gate: "Gate")).said) == ["a", "any"])
+    #expect(ran(gateIn([declared], in: folder, .changed(gate: "Gate")).said) == ["a", "any"])
   }
 }
 
@@ -253,7 +254,7 @@ private func ran(_ said: [Line]) -> [String] {
     let none = Part("p") { (steps) throws(PartStopped) in
       try steps.step("unit", reads: []) {}
     }
-    let (status, said) = gateIn([none], in: folder, .whole)
+    let (status, said) = gateIn([none], in: folder, .all)
     #expect(status == 1)
     #expect(
       said.contains(
@@ -270,17 +271,17 @@ private func ran(_ said: [Line]) -> [String] {
         try steps.step("unit", reads: [path]) {}
       }
       #expect(
-        gateIn([part], in: folder, .whole).said.contains(
+        gateIn([part], in: folder, .all).said.contains(
           .failed(
             "p: the test step unit reads \(path), which names no file of the repository: name a file or folder "
               + "from its root, as git ls-files prints them")))
     }
-    let (status, said) = gateIn([declared], in: folder, .quick(gate: "Gates"))
+    let (status, said) = gateIn([declared], in: folder, .changed(gate: "Gates"))
     #expect(status == 1)
     #expect(
       said.last
         == .failed(
-          "gate: Run.quick(gate: \"Gates\") names no file of the repository: give the gate's own folder from the "
+          "gate: Run.changed(gate: \"Gates\") names no file of the repository: give the gate's own folder from the "
             + "repository's root, as git ls-files prints it"))
   }
 }
@@ -288,7 +289,7 @@ private func ran(_ said: [Line]) -> [String] {
 @Test func aPassWhoseRecordCannotBeWrittenStillPasses() throws {
   try inRepository(["a/x": "1"]) { folder in
     try write([".git/gate-records": ""], in: folder)
-    let (status, said) = gateIn([unit], in: folder, .whole)
+    let (status, said) = gateIn([unit], in: folder, .all)
     #expect(status == 0)
     #expect(
       said.last.map { "\($0)".contains("the pass is recorded for no tree, as recording it failed") }
@@ -296,36 +297,37 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
-@Test func aQuickRunOfAnUntrustedTreeRunsEveryStep() throws {
+@Test func aChangedRunOfAnUntrustedTreeRunsEveryStep() throws {
   try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
     try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
     try write(["a/x": "2"], in: folder)
-    let quick = gateIn([declared], in: folder, .quick(gate: "Gate"))
-    #expect(ran(quick.said) == ["a", "b", "any"])
+    let changed = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(ran(changed.said) == ["a", "b", "any"])
     #expect(
-      quick.said.first
+      changed.said.first
         == .passed(
-          "gate: a quick run, and git is told to take a/x as unchanged (assume-unchanged or skip-worktree), so "
-            + "every test step runs"))
+          "gate: git is told to take a/x as unchanged (assume-unchanged or skip-worktree), so every test step "
+            + "runs"))
     #expect(
-      quick.said.last
+      changed.said.last
         == .passed(
-          "gate: a quick run passed, which is no gate and records nothing: every test step ran"))
+          "gate: passed, every test step ran; no commit of the last 1000 has every step passed for it on this system"
+        ))
   }
 }
 
-@Test func aQuickRunWithARepositoryInsideTheFilesRunsEveryStep() throws {
+@Test func aChangedRunWithARepositoryInsideTheFilesRunsEveryStep() throws {
   try withInnerRepository(tracked: false) { folder, _ in
     try write(["b/x": "1", "Gate/x": "1"], in: folder)
     try commit("b and the gate", in: folder)
-    let quick = gateIn([declared], in: folder, .quick(gate: "Gate"))
-    #expect(ran(quick.said) == ["a", "b", "any"])
+    let changed = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(ran(changed.said) == ["a", "b", "any"])
   }
 }
 
 @Test func aGateOutsideARepositoryIsRefusedNamingTheFolder() throws {
   try inFolder { folder in
-    let (status, said) = gateIn([unit], in: folder, .whole)
+    let (status, said) = gateIn([unit], in: folder, .all)
     #expect(status == 1)
     #expect(said.last.map { "\($0)".contains("no git repository holds \(folder)") } == true)
   }
@@ -360,7 +362,7 @@ private func ran(_ said: [Line]) -> [String] {
     let next = Part("next") { (steps) throws(PartStopped) in
       try steps.step("unit") {}
     }
-    let (status, said) = gateIn([checked, next], in: folder, .whole)
+    let (status, said) = gateIn([checked, next], in: folder, .all)
     #expect(status == 1)
     #expect(
       said == [
@@ -371,7 +373,7 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
-@Test func aPartsLastLineNamesWhatPassedAndWhatAQuickRunSkipped() throws {
+@Test func aPartsLastLineNamesWhatPassedAndWhatAChangedRunSkipped() throws {
   try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
     try write(["b/x": "22"], in: folder)
     let part = Part("p") { (steps) throws(PartStopped) in
@@ -380,7 +382,7 @@ private func ran(_ said: [Line]) -> [String] {
       try steps.step("b", reads: ["b"]) {}
     }
     let empty = Part("q") { _ in }
-    let said = gateIn([part, empty], in: folder, .quick(gate: "Gate")).said
+    let said = gateIn([part, empty], in: folder, .changed(gate: "Gate")).said
     #expect(
       said == [
         .passed("p: build passed (0s)"),
@@ -389,34 +391,34 @@ private func ran(_ said: [Line]) -> [String] {
         .passed("p: passed build b; skipped a"),
         .passed("q: passed, with no check or test step"),
         .passed(
-          "gate: a quick run passed, which is no gate and records nothing: skipped p/a, as nothing they read "
-            + "changed since main"),
+          "gate: passed, skipped p/a, as nothing they read changed since main; no commit of the last 1000 has every step passed for it on this system"
+        ),
       ])
   }
 }
 
-@Test func aQuickRunWithAFailedStepFails() throws {
+@Test func aChangedRunWithAFailedStepFails() throws {
   try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
     let broken = Part("broken") { (steps) throws(PartStopped) in
       try steps.step("unit") { throw Refused("broke") }
     }
-    let (status, said) = gateIn([broken], in: folder, .quick(gate: "Gate"))
+    let (status, said) = gateIn([broken], in: folder, .changed(gate: "Gate"))
     #expect(status == 1)
-    #expect(said.last == .failed("gate: a quick run: failed at broken/unit"))
+    #expect(said.last == .failed("gate: failed at broken/unit"))
   }
 }
 
-@Test func aQuickRunOnABranchThatSharesNoCommitWithMainIsRefused() throws {
+@Test func aChangedRunOnABranchThatSharesNoCommitWithMainIsRefused() throws {
   try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
     try git(["branch", "--move", "main", "work"], in: folder)
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
-    let (status, said) = gateIn([unit], in: folder, .quick(gate: "Gate"))
+    let (status, said) = gateIn([unit], in: folder, .changed(gate: "Gate"))
     #expect(status == 1)
     #expect(
       said.last
         == .failed(
-          "gate: a quick run takes the files changed since the branch left main, and \(root) has no main it "
-            + "shares a commit with: run the whole gate"))
+          "gate: a run of the changed steps takes the files changed since the branch left main, and \(root) has "
+            + "no main it shares a commit with: run all steps"))
   }
 }
 
@@ -427,7 +429,7 @@ private func ran(_ said: [Line]) -> [String] {
       try steps.step("y", reads: ["a/y"]) {}
     }
     try write(["a/x": "22"], in: folder)
-    #expect(ran(gateIn([part], in: folder, .quick(gate: "Gate")).said) == ["x"])
+    #expect(ran(gateIn([part], in: folder, .changed(gate: "Gate")).said) == ["x"])
   }
 }
 
@@ -437,7 +439,7 @@ private func ran(_ said: [Line]) -> [String] {
     let part = Part("p") { (steps) throws(PartStopped) in
       try steps.step("new", reads: ["new"]) {}
     }
-    let (status, said) = gateIn([part], in: folder, .whole)
+    let (status, said) = gateIn([part], in: folder, .all)
     #expect(status == 0)
     #expect(said.first == .passed("p: new passed (0s)"))
   }
@@ -445,7 +447,7 @@ private func ran(_ said: [Line]) -> [String] {
 
 @Test func aNameWithASlashOrACheckNameWithASpaceIsRefused() throws {
   try inRepository(["a/x": "1"]) { folder in
-    let slashed = gateIn([Part("a/b") { _ in }], in: folder, .whole)
+    let slashed = gateIn([Part("a/b") { _ in }], in: folder, .all)
     #expect(slashed.status == 1)
     #expect(
       slashed.said.last
@@ -455,7 +457,7 @@ private func ran(_ said: [Line]) -> [String] {
     let spaced = Part("p") { (steps) throws(PartStopped) in
       try steps.check("unit tests") {}
     }
-    let checked = gateIn([spaced], in: folder, .whole)
+    let checked = gateIn([spaced], in: folder, .all)
     #expect(checked.status == 1)
     #expect(
       checked.said.first
@@ -478,7 +480,7 @@ private func ran(_ said: [Line]) -> [String] {
 @Test func theRecordKeepsEachListOfPartsThatPassedOnATreeWhole() throws {
   try inRepository(["a/x": "1"]) { (folder) throws in
     let more = Part("more") { _ in }
-    #expect(gateIn([unit, more], in: folder, .whole).status == 0)
+    #expect(gateIn([unit, more], in: folder, .all).status == 0)
     #expect(try !passIsRecorded(["clean"], repository: folder))
     #expect(ranUnit(in: folder))
     #expect(try passIsRecorded(["clean", "more"], repository: folder))
@@ -497,7 +499,7 @@ private func ran(_ said: [Line]) -> [String] {
       }
     }
     #expect(
-      gateIn([made], in: folder, .whole).said.contains(
+      gateIn([made], in: folder, .all).said.contains(
         .failed("p: report failed after 0s: products tested and nil")))
   }
 }
@@ -510,7 +512,7 @@ private func ran(_ said: [Line]) -> [String] {
         try write(["a/x": "2"], in: folder)
       }
     }
-    let first = gateIn([untrusts], in: folder, .whole)
+    let first = gateIn([untrusts], in: folder, .all)
     #expect(first.status == 0)
     #expect(first.said.last.map { "\($0)".contains("recorded for no tree") } == true)
     try git(["update-index", "--no-assume-unchanged", "a/x"], in: folder)
@@ -535,7 +537,7 @@ private func ran(_ said: [Line]) -> [String] {
     let other = Part("q") { (steps) throws(PartStopped) in
       asked.folders.append(try steps.folder)
     }
-    let (status, said) = gateIn([part, other], in: folder, .whole)
+    let (status, said) = gateIn([part, other], in: folder, .all)
     #expect(status == 0, "\(said)")
     #expect(asked.entries == [])
     #expect(asked.wroteInDefer)
@@ -562,7 +564,7 @@ private final class Asked: @unchecked Sendable {
       asked.entries = try? FileManager.default.contentsOfDirectory(atPath: made)
       try steps.check("build") { throw Refused("the build broke") }
     }
-    let (status, said) = gateIn([part], in: folder, .whole)
+    let (status, said) = gateIn([part], in: folder, .all)
     #expect(status == 1)
     #expect(said.last == .failed("gate: stopped at p/build"))
     #expect(asked.entries == [])
@@ -589,7 +591,7 @@ private func folders(of part: String) -> [String] {
       asked.folders.append(try steps.folder)
       try steps.step("lists") { asked.folders += folders(of: "asking-folder") }
     }
-    #expect(gateIn([unasked, asking], in: folder, .whole).status == 0)
+    #expect(gateIn([unasked, asking], in: folder, .all).status == 0)
     #expect(asked.entries == [])
     #expect(asked.folders.count == 2)
     #expect(
@@ -604,7 +606,7 @@ private func folders(of part: String) -> [String] {
       _ = try steps.folder
       try steps.step("unit") {}
     }
-    let (status, said) = gateIn([part], in: folder, .whole)
+    let (status, said) = gateIn([part], in: folder, .all)
     #expect(status == 1)
     let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
     let prefix = FileManager.default.temporaryDirectory.appending(
@@ -634,7 +636,7 @@ private func folders(of part: String) -> [String] {
       try steps.check("asks") { _ = try steps.folder }
       try steps.step("after") {}
     }
-    let (status, said) = gateIn([stepped, checked], in: folder, .whole)
+    let (status, said) = gateIn([stepped, checked], in: folder, .all)
     #expect(status == 1)
     #expect(said.contains(.passed("\(stepping): after passed (0s)")))
     #expect(!said.contains(.passed("\(checking): after passed (0s)")))
@@ -648,7 +650,7 @@ private func folders(of part: String) -> [String] {
       let made = try steps.folder
       try steps.check("removes") { try FileManager.default.removeItem(atPath: made) }
     }
-    let (status, said) = gateIn([part], in: folder, .whole)
+    let (status, said) = gateIn([part], in: folder, .all)
     #expect(status == 0, "\(said)")
     #expect(said.contains(.passed("p: passed removes")))
   }
@@ -661,7 +663,7 @@ private func folders(of part: String) -> [String] {
       let made = try steps.folder
       try steps.check("locks") { asked.folders = try swiftPMLocks(beside: made) }
     }
-    #expect(gateIn([part], in: folder, .whole).status == 0)
+    #expect(gateIn([part], in: folder, .all).status == 0)
     #expect(!asked.folders.isEmpty)
     #expect(asked.folders.filter { FileManager.default.fileExists(atPath: $0) } == [])
   }
@@ -683,7 +685,7 @@ private func folders(of part: String) -> [String] {
     let next = Part("next") { (steps) throws(PartStopped) in
       try steps.step("unit") {}
     }
-    let (status, said) = gateIn([part, next], in: folder, .whole)
+    let (status, said) = gateIn([part, next], in: folder, .all)
     let made = try #require(asked.folders.first)
     defer {
       try? FileManager.default.setAttributes(
@@ -705,10 +707,53 @@ private func folders(of part: String) -> [String] {
       try steps.step("unit") { steps.say("unit: 3 tests ran") }
       steps.say("done")
     }
-    let said = gateIn([part], in: folder, .whole).said
+    let said = gateIn([part], in: folder, .all).said
     #expect(
       Array(said.prefix(3)) == [
         .passed("p: unit: 3 tests ran"), .passed("p: unit passed (0s)"), .passed("p: done"),
+      ])
+  }
+}
+
+@Test func aChangedRunSaysHowManyCommitsCameSinceEveryStepPassed() throws {
+  try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
+    #expect(gateIn([unit], in: folder, .all).status == 0)
+    let first = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+    #expect(
+      gateIn([unit], in: folder, .changed(gate: "Gate")).said.last.map { "\($0)" }?.contains(
+        "; \(first), HEAD, is the last commit every step passed for") == true)
+    for change in ["2", "3"] {
+      try write(["a/x": change], in: folder)
+      try commit(change, in: folder)
+    }
+    #expect(
+      gateIn([unit], in: folder, .changed(gate: "Gate")).said.last.map { "\($0)" }?.contains(
+        "; 2 commits since \(first), the last one every step passed for") == true)
+  }
+}
+
+@Test func aStepThatFailsReadingNoFileChangedSinceTheLastPassIsSaidToReadTooFew() throws {
+  try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    let broken = Asked()
+    let part = Part("p") { (steps) throws(PartStopped) in
+      for (name, reads) in [("a", ["a"]), ("b", ["b"]), ("any", nil)] as [(String, [String]?)] {
+        try steps.step(name, reads: reads) { if broken.entries != nil { throw Refused("broke") } }
+      }
+    }
+    #expect(gateIn([part], in: folder, .all).status == 0)
+    let last = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+    try write(["b/x": "2"], in: folder)
+    try commit("b", in: folder)
+    broken.entries = []
+    let (status, said) = gateIn([part], in: folder, .all)
+    #expect(status == 1)
+    let readsTooFew = said.filter { "\($0)".contains("reads none of the files changed since") }
+    #expect(
+      readsTooFew == [
+        .failed(
+          "p: a reads none of the files changed since \(last), the last commit every step passed for, so each run "
+            + "of the changed steps since skipped it: when its failure comes from a file of those, add the path its "
+            + "test reads to its reads")
       ])
   }
 }

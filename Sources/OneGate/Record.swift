@@ -1,8 +1,8 @@
 import Foundation
 
 public enum Run: Sendable {
-  case whole
-  case quick(gate: String)
+  case all
+  case changed(gate: String)
 }
 
 /// A pass on one says nothing of the other, whose parts differ.
@@ -72,8 +72,26 @@ struct Repository {
 
   /// In git's own folder, which every worktree of this clone shares and no commit holds.
   func recordFile(of tree: String) throws -> String {
-    let common = try read(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-    return "\(common)/gate-records/\(tree)"
+    "\(try recordFolder())/\(tree)"
+  }
+
+  private func recordFolder() throws -> String {
+    "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
+  }
+
+  /// The newest of HEAD's last 1000 commits whose tree has `entry` recorded, and how many commits came after it; nil
+  /// when none has, or there is no commit.
+  func lastPass(entry: String) throws -> (commit: String, tree: String, after: Int)? {
+    guard (try? read(["rev-parse", "--verify", "--quiet", "HEAD"])) != nil else { return nil }
+    let folder = try recordFolder()
+    let commits = try read(["log", "--format=%H %T", "-n", "1000", "HEAD"]).split(separator: "\n")
+    for (after, line) in commits.enumerated() {
+      let ids = line.split(separator: " ").map(String.init)
+      if ids.count == 2, try recordHolds("\(folder)/\(ids[1])", entry: entry) {
+        return (ids[0], ids[1], after)
+      }
+    }
+    return nil
   }
 
   func changed(from tree: String, to other: String) throws -> [String] {
@@ -91,8 +109,8 @@ struct Repository {
       base = try read(["merge-base", "main", "HEAD"])
     } catch {
       throw Refused(
-        "a quick run takes the files changed since the branch left main, and \(root) has no main it shares a commit "
-          + "with: run the whole gate")
+        "a run of the changed steps takes the files changed since the branch left main, and \(root) has no main it "
+          + "shares a commit with: run all steps")
     }
     return paths(try read(["diff", "--name-only", "-z", "--no-renames", base]))
       + paths(try read(["ls-files", "--others", "--exclude-standard", "-z"]))
@@ -149,8 +167,8 @@ public func runGate(
     let repository = try Repository(holding: repository)
     let status =
       switch run {
-      case .whole: try runWhole(parts, in: repository, say: say)
-      case .quick(let gate): try runQuickly(parts, in: repository, gate: gate, say: say)
+      case .all: try runAll(parts, in: repository, say: say)
+      case .changed(let gate): try runChanged(parts, in: repository, gate: gate, say: say)
       }
     // a signal while the pass was recorded is an end of the run too
     try refuseIfInterrupted()
@@ -162,14 +180,14 @@ public func runGate(
   }
 }
 
-private func runWhole(
+private func runAll(
   _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-    return try passed(parts, in: repository, named: names, say: say) ? 0 : 1
+    return try passed(parts, in: repository, named: names, since: nil, say: say) ? 0 : 1
   }
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -181,7 +199,13 @@ private func runWhole(
           + "them again"))
     return 0
   }
-  guard try passed(parts, in: repository, named: names, say: say) else { return 1 }
+  let since = try repository.lastPass(entry: entry).map { pass in
+    (
+      commit: String(pass.commit.prefix(12)),
+      paths: try repository.changed(from: pass.tree, to: tree)
+    )
+  }
+  guard try passed(parts, in: repository, named: names, since: since, say: say) else { return 1 }
   do {
     let (now, untrustedNow) = try repository.writeTree()
     if let untrustedNow {
@@ -211,9 +235,11 @@ private func runWhole(
 }
 
 private func passed(
-  _ parts: [Part], in repository: Repository, named names: String, say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, named names: String,
+  since: (commit: String, paths: [String])?, say: @escaping (Line) -> Void
 ) throws -> Bool {
-  let ran = try runParts(parts, running: .every, files: try repository.files(), say: say)
+  let ran = try runParts(
+    parts, running: .all(sinceLastPass: since), files: try repository.files(), say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return false
@@ -255,13 +281,13 @@ private func createIfMissing(_ path: String) throws -> URL {
   return file
 }
 
-private func runQuickly(
+private func runChanged(
   _ parts: [Part], in repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
   if !files.contains(where: { isInside($0, folder: gate) }) {
     throw Refused(
-      "Run.quick(gate: \"\(gate)\") names no file of the repository: give the gate's own folder from the "
+      "Run.changed(gate: \"\(gate)\") names no file of the repository: give the gate's own folder from the "
         + "repository's root, as git ls-files prints it")
   }
   let changed = try repository.changedSinceMain()
@@ -270,18 +296,30 @@ private func runQuickly(
     changed.contains { isInside($0, folder: gate) }
     ? "the gate's own folder \(gate) changed" : try repository.writeTree().untrustedBecause
   if let why {
-    say(.passed("gate: a quick run, and \(why), so every test step runs"))
+    say(.passed("gate: \(why), so every test step runs"))
   }
   let ran = try runParts(
-    parts, running: why == nil ? .quick(changed: changed) : .every, files: files, say: say)
+    parts, running: why == nil ? .changed(paths: changed) : .all(sinceLastPass: nil), files: files,
+    say: say)
   guard ran.ends.isEmpty else {
-    say(.failed("gate: a quick run: \(ran.ends.joined(separator: "; "))"))
+    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return 1
   }
   let skipped =
     ran.skipped.isEmpty
     ? "every test step ran"
     : "skipped \(ran.skipped.joined(separator: " ")), as nothing they read changed since main"
-  say(.passed("gate: a quick run passed, which is no gate and records nothing: \(skipped)"))
+  let entry = entry(of: parts.map(\.name), on: try toolchain())
+  let since: String
+  if let pass = try repository.lastPass(entry: entry) {
+    let commit = pass.commit.prefix(12)
+    since =
+      pass.after == 0
+      ? "\(commit), HEAD, is the last commit every step passed for"
+      : "\(pass.after) commits since \(commit), the last one every step passed for"
+  } else {
+    since = "no commit of the last 1000 has every step passed for it on this system"
+  }
+  say(.passed("gate: passed, \(skipped); \(since)"))
   return 0
 }

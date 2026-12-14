@@ -14,11 +14,23 @@ import OneGate
 let server = Part("server") { (steps) throws(PartStopped) in
   // a check: failing ends the gate
   try steps.check("build") { try run(["swift", "build", "--build-tests"], in: "server") }
-  // a test step: noted, and the next one runs; a quick run skips it when nothing under server/ changed
+  // a test step: noted, and the next one runs; a run of the changed steps skips it when nothing under server/ changed
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
-exit(runGate([server], repository: ".", run: .whole))
+let all = CommandLine.arguments.contains("all")
+exit(runGate([server], repository: ".", run: all ? .all : .changed(gate: "Gate")))
 ```
+
+A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
+is skipped when what it tests changed. So a gate has two runs, `make test` and `make test all=1`:
+
+- `make test`, `.changed(gate:)`, before each commit: every check, and the test steps whose `reads` hold a file
+  changed since the branch left main, which on main are the files not yet committed. Its `Untested:` names the steps it
+  skipped. Its last line says how many commits came since the last one every step passed for.
+- `make test all=1`, `.all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
+  before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
+  since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
+  the step's `reads` miss the path its test reads, and that path is added in the fix.
 
 The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
 error, so a line said is in the log though the gate is killed after it; a test passes `runGate` its own to keep them. A
@@ -32,12 +44,12 @@ check is named and timed. `check` answers what its work made, and `step` that or
 
 `steps.folder` is an empty folder of the part's own, `gate-<the folder this process runs in>-<pid>-<part>-…`, the same
 on each ask: made at the first, and removed once the part's work has returned, its `defer`s run, whether it passed,
-stopped or a first signal ended it (a second ends the gate at once, and leaves it). One that cannot be made stops the part as a failing check does (`stopped at
-<part>/folder`), or fails the check or the step that asked; one that cannot be removed fails the gate, which says so in
-its last line, and the next parts still run. `steps.say` says a line of the part's own, passed, after the part's name as
-its other lines are (`server: 412 tests ran`).
+stopped or a first signal ended it (a second ends the gate at once, and leaves it). One that cannot be made stops the
+part as a failing check does (`stopped at <part>/folder`), or fails the check or the step that asked; one that cannot be
+removed fails the gate, which says so in its last line, and the next parts still run. `steps.say` says a line of the
+part's own, passed, after the part's name as its other lines are (`server: 412 tests ran`).
 
-- `.whole` runs every check and every test step, unless the tree of the repository's files (uncommitted and untracked
+- `.all` runs every check and every test step, unless the tree of the repository's files (uncommitted and untracked
   ones too, the tree their commit would have) already passed the same parts on this system: it then says so and runs
   nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's worktrees
   share, with the system and the Swift on the PATH (`Linux, Swift 6.4.3: server`), so another Swift runs the parts
@@ -46,10 +58,11 @@ its other lines are (`server: 412 tests ran`).
   it cannot add) has no record read or written. `passIsRecorded(_:repository:)`, given the parts' names, asks the record
   for the files as they are, as a release does before it builds, and refuses a tree no run records; one that builds a
   commit refuses files that differ from it first.
-- `.quick(gate:)` is a builder's own check, never the gate: every check, and the test steps whose `reads` hold a path
-  changed since the branch left main, uncommitted and untracked files counted. A step that declares no `reads` always
-  runs, and a change in `gate`, the gate's own folder, or a tree that may not be the files, runs every step. It
-  records nothing, as a step that names too few paths would be skipped unseen; its last line says what it skipped.
+- `.changed(gate:)` runs every check, and the test steps whose `reads` hold a path changed since the branch left main,
+  uncommitted and untracked files counted. A step that declares no `reads` always runs, and a change in `gate`, the
+  gate's own folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
+  too few paths would be skipped unseen; its last line says what it skipped and how many commits came since the last
+  one every step passed for on this system, of HEAD's last 1000.
 - Every run refuses a `reads` path that names no file of the repository (paths are from its root, as `git ls-files`
   prints them), and a name of a part, a check or a test step that is empty or holds a space or a slash.
 
@@ -81,14 +94,14 @@ its other lines are (`server: 412 tests ran`).
   work (`steps.folder` lasts the whole part), and refuses one it cannot remove. Both remove the lock files SwiftPM
   leaves in the temporary folder for a build inside theirs.
 - `swiftTests(package:options:)` counts each test target's tests by `swift test list --skip-build` with the build's
-  `options` (`--build-system native`, say), what the compiler built,
-  keyed by its module's name, and refuses a package of no test target or a test target that holds no test, named
-  from the package's own description, as a run of it passes with none. `refuseSwiftTestsOtherThan(_:end:output:)`,
-  given those counts, refuses a `swift test` that did not end with 0 and print one passed run of each count and no
-  other, or, as the native build system runs every target in one, one passed run of them all, with the lines `why` picks and then what failed, or each target whose count no passed run held and each run
-  that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run whose counts
-  are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed or held no test,
-  so more than 0 is some tests that ran and passed, how many not known.
+  `options` (`--build-system native`, say), what the compiler built, keyed by its module's name, and refuses a package
+  of no test target or a test target that holds no test, named from the package's own description, as a run of it passes
+  with none. `refuseSwiftTestsOtherThan(_:end:output:)`, given those counts, refuses a `swift test` that did not end
+  with 0 and print one passed run of each count and no other, or, as the native build system runs every target in one,
+  one passed run of them all, with the lines `why` picks and then what failed, or each target whose count no passed run
+  held and each run that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run
+  whose counts are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed
+  or held no test, so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared
   configuration byte for byte. `refuseADetektThatMissesThePlant(package:in:detekt:)` writes `DetektPlant.kt`, a
   println and a function of a Java platform type, into the folder given, runs the gate's own detekt with its path,
@@ -107,16 +120,16 @@ its other lines are (`server: 412 tests ran`).
 - `refuseFilesSwiftFormatWouldChange(_:fix:)` and `refuseFilesKtfmtWouldChange(_:jarFolder:options:fix:)` refuse the
   files given when swift-format, every finding an error, or ktfmt in the Kotlin coding conventions' style would change
   them, with the fix given; `rewriteBySwiftFormat` and `rewriteByKtfmt` rewrite them, ktfmt again until a pass changes
-  nothing, as `rewriteUntilUnchanged(by:_:)` runs any formatter's pass, which answers nil when it changed nothing or what the
-  formatter said of what it changed, a fourth that still changes a file refused with that.
-  ktfmt runs by the `java` on the PATH, `Jar.ktfmt` fetched into the folder given; an end of ktfmt that is no change (a
-  file it cannot read, a java that fails) is refused with its lines. A gate gives the files written by hand: what a
-  writer generates is in its writer's layout.
+  nothing, as `rewriteUntilUnchanged(by:_:)` runs any formatter's pass, which answers nil when it changed nothing or
+  what the formatter said of what it changed, a fourth that still changes a file refused with that. ktfmt runs by the
+  `java` on the PATH, `Jar.ktfmt` fetched into the folder given; an end of ktfmt that is no change (a file it cannot
+  read, a java that fails) is refused with its lines. A gate gives the files written by hand: what a writer generates is
+  in its writer's layout.
 
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.5.4")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.6.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

@@ -25,7 +25,7 @@ private let clean = Part("clean") { (steps) throws(PartStopped) in
 
 private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   var said: [Line] = []
-  let ran = try runParts(parts, running: .every, files: []) { said.append($0) }
+  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) { said.append($0) }
   return (ran.ends, said)
 }
 
@@ -94,7 +94,7 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   }
   var said: [Line] = []
   let ran = try runParts(
-    [part, Part("empty") { _ in }], running: .quick(changed: ["a/x"]), files: ["a/x", "b/x"]
+    [part, Part("empty") { _ in }], running: .changed(paths: ["a/x"]), files: ["a/x", "b/x"]
   ) {
     said.append($0)
   }

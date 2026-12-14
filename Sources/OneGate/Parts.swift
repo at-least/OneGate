@@ -109,8 +109,8 @@ public final class Steps {
             + "from its root, as git ls-files prints them", at: name)
       }
     }
-    if case .quick(let changed) = running, let reads,
-      !changed.contains(where: { path in reads.contains { isInside(path, folder: $0) } })
+    if case .changed(let paths) = running, let reads,
+      !paths.contains(where: { readsHold(reads, $0) })
     {
       sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since main"))
       skipped.append(name)
@@ -127,6 +127,15 @@ public final class Steps {
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       sayLine(.failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)"))
+      if case .all(let since?) = running, let reads,
+        !since.paths.contains(where: { readsHold(reads, $0) })
+      {
+        sayLine(
+          .failed(
+            "\(part): \(name) reads none of the files changed since \(since.commit), the last commit every step "
+              + "passed for, so each run of the changed steps since skipped it: when its failure comes from a file "
+              + "of those, add the path its test reads to its reads"))
+      }
       failed.append("\(part)/\(name)")
       return nil
     }
@@ -157,9 +166,14 @@ func isInside(_ path: String, folder: String) -> Bool {
     || (bytes.starts(with: folder) && bytes.dropFirst(folder.count).first == UInt8(ascii: "/"))
 }
 
+/// `all` knows the files changed since the last commit every step passed for, when one is recorded.
 enum StepsRun: Sendable {
-  case every
-  case quick(changed: [String])
+  case all(sinceLastPass: (commit: String, paths: [String])?)
+  case changed(paths: [String])
+}
+
+private func readsHold(_ reads: [String], _ path: String) -> Bool {
+  reads.contains { isInside(path, folder: $0) }
 }
 
 func runParts(

@@ -44,7 +44,7 @@ if place == "says" {
     try steps.check("passes") {}
     try steps.step("fails") { throw Refused("planted") }
   }
-  exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .whole))
+  exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
 func program(asks: Bool) -> [String] {
@@ -152,7 +152,7 @@ let part = Part("held") { (steps) throws(PartStopped) in
 }
 let next = Part("next") { _ in print("after ran") }
 let status = runGate(
-  [part, next], repository: FileManager.default.currentDirectoryPath, run: .whole
+  [part, next], repository: FileManager.default.currentDirectoryPath, run: .all
 ) { print($0) }
 print("runGate answered \(status)")
 exit(status)
