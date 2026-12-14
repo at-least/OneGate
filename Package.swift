@@ -13,10 +13,15 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "GateRun",
-  platforms: [.macOS(.v15)],
+  platforms: [.macOS(.v26)],
   products: [.library(name: "GateRun", targets: ["GateRun"])],
   targets: [
     .target(name: "GateRun", swiftSettings: strict),
-    .testTarget(name: "GateRunTests", dependencies: ["GateRun"], swiftSettings: strict),
+    // a gate a test interrupts: a signal to the test process would end every test under way
+    .executableTarget(
+      name: "interrupted-gate", dependencies: ["GateRun"], path: "Tests/InterruptedGate",
+      swiftSettings: strict),
+    .testTarget(
+      name: "GateRunTests", dependencies: ["GateRun", "interrupted-gate"], swiftSettings: strict),
   ]
 )

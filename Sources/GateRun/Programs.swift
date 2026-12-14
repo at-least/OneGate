@@ -28,11 +28,11 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
 public struct Running: ~Copyable {
   private let pid: pid_t
 
-  /// Starts `words`, found on PATH, with this process's environment and `environment` over it. Its output and its
-  /// errors are this process's, or go to the files named.
+  /// Starts `words`, found on PATH, in `folder` or this process's, with this process's environment and `environment`
+  /// over it. Its output and its errors are this process's, or go to the files named.
   public init(
-    _ words: [String], environment: [String: String] = [:], input: String = "/dev/null",
-    output: String? = nil, errors: String? = nil
+    _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+    input: String = "/dev/null", output: String? = nil, errors: String? = nil
   ) throws {
     #if canImport(Darwin)
       var actions: posix_spawn_file_actions_t?
@@ -50,12 +50,35 @@ public struct Running: ~Copyable {
           posix_spawn_file_actions_addopen(&actions, descriptor, file, write, 0o644))
       }
     }
+    if let folder {
+      #if canImport(Darwin)
+        unsafe steps.append(posix_spawn_file_actions_addchdir(&actions, folder))
+      #else
+        unsafe steps.append(posix_spawn_file_actions_addchdir_np(&actions, folder))
+      #endif
+    }
+    // no signal blocked and none ignored: the mask and the ignored signals of this process would pass to the program
+    #if canImport(Darwin)
+      var attributes: posix_spawnattr_t?
+    #else
+      var attributes = posix_spawnattr_t()
+    #endif
+    unsafe steps.append(posix_spawnattr_init(&attributes))
+    defer { unsafe posix_spawnattr_destroy(&attributes) }
+    var none = sigset_t()
+    var all = sigset_t()
+    unsafe sigemptyset(&none)
+    unsafe sigfillset(&all)
+    unsafe steps.append(posix_spawnattr_setsigmask(&attributes, &none))
+    unsafe steps.append(posix_spawnattr_setsigdefault(&attributes, &all))
+    unsafe steps.append(
+      posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)))
     if let failed = steps.first(where: { $0 != 0 }) {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
-    let all = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    let variables = ProcessInfo.processInfo.environment.merging(environment) { $1 }
     let argv = unsafe words.map { unsafe strdup($0) } + [nil]
-    let envp = unsafe all.map { unsafe strdup("\($0)=\($1)") } + [nil]
+    let envp = unsafe variables.map { unsafe strdup("\($0)=\($1)") } + [nil]
     defer {
       for unsafe pointer in unsafe argv + envp {
         unsafe free(pointer)
@@ -64,11 +87,23 @@ public struct Running: ~Copyable {
     // what this process printed stays before what the program prints
     fflush(nil)
     var started = pid_t()
-    let status = unsafe posix_spawnp(&started, words[0], &actions, nil, argv, envp)
+    let status = unsafe posix_spawnp(&started, words[0], &actions, &attributes, argv, envp)
     guard status == 0 else {
-      throw Refused(unsafe "cannot start \(named(words)): \(String(cString: strerror(status)))")
+      // a folder that cannot be entered is reported as the program, ENOENT
+      let place = folder.map { " in \($0)" } ?? ""
+      throw Refused(
+        unsafe "cannot start \(named(words))\(place): \(String(cString: strerror(status)))")
     }
     pid = started
+  }
+
+  /// Sends it `number`, such as SIGTERM; it is still to be waited for.
+  public func signal(_ number: Int32) throws {
+    guard kill(pid, number) == 0 else {
+      throw Refused(
+        unsafe "cannot send signal \(number) to the program \(pid): \(String(cString: strerror(errno)))"
+      )
+    }
   }
 
   public consuming func wait() throws -> End {
@@ -96,7 +131,11 @@ public struct Running: ~Copyable {
         throw Refused(
           unsafe "cannot wait for the program \(pid): \(String(cString: strerror(errno)))")
       }
-      try refuseIfInterrupted()
+      if isInterrupted {
+        // a signal sent to the gate alone would leave the program running after it
+        _ = unsafe kill(pid, interruption)
+        try refuseIfInterrupted()
+      }
       return nil
     }
     guard waited == pid else { return nil }
@@ -109,8 +148,9 @@ public struct Running: ~Copyable {
 /// word, set once for good.
 private nonisolated(unsafe) var interruption: Int32 = 0
 
-/// From here SIGINT, SIGTERM and SIGHUP end the program being waited for with a refusal, so that what is under way
-/// (a folder, a container, a server) is cleaned up on the way out, and `exitIfInterrupted` ends this process there.
+/// From here SIGINT, SIGTERM and SIGHUP are passed on to the program being waited for, and its wait is refused, so
+/// that what is under way (a folder, a container, a server) is cleaned up on the way out, and `exitIfInterrupted` ends
+/// this process there.
 public func cleanUpWhenInterrupted() {
   var action = sigaction()
   #if canImport(Darwin)
@@ -124,13 +164,16 @@ public func cleanUpWhenInterrupted() {
   }
 }
 
+/// Whether a signal asked this process to end.
+var isInterrupted: Bool { unsafe interruption != 0 }
+
 public func refuseIfInterrupted() throws {
-  if unsafe interruption != 0 { throw Refused(unsafe "ended by signal \(interruption)") }
+  if isInterrupted { throw Refused(unsafe "ended by signal \(interruption)") }
 }
 
 /// Ends this process, as a shell says a signal's end, when a signal asked it to: called where nothing is under way.
 public func exitIfInterrupted() {
-  if unsafe interruption != 0 { unsafe exit(128 + interruption) }
+  if isInterrupted { unsafe exit(128 + interruption) }
 }
 
 /// `words` as a message names them: a list of files is cut short.
@@ -141,16 +184,20 @@ private func named(_ words: [String]) -> String {
 }
 
 /// Runs `words` to their end, their output this process's, and refuses any end but 0.
-public func run(_ words: [String], environment: [String: String] = [:]) throws {
-  let end = try Running(words, environment: environment).wait()
+public func run(_ words: [String], in folder: String? = nil, environment: [String: String] = [:])
+  throws
+{
+  let end = try Running(words, in: folder, environment: environment).wait()
   guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)") }
 }
 
 /// What `words` print, without the newlines at its end; their errors are this process's. Refuses any end but 0.
-public func answer(_ words: [String], environment: [String: String] = [:]) throws -> String {
-  try inFolder { folder in
-    let output = "\(folder)/output"
-    let end = try Running(words, environment: environment, output: output).wait()
+public func answer(
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
+) throws -> String {
+  try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let end = try Running(words, in: folder, environment: environment, output: output).wait()
     guard end == .exited(0) else {
       throw Refused("\(named(words)) ended with \(end)")
     }
@@ -160,11 +207,13 @@ public func answer(_ words: [String], environment: [String: String] = [:]) throw
 
 /// How `words` end, whatever the end, and what they print, their errors with it.
 public func attempt(
-  _ words: [String], environment: [String: String] = [:]
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:]
 ) throws -> (end: End, text: String) {
-  try inFolder { folder in
-    let output = "\(folder)/output"
-    let end = try Running(words, environment: environment, output: output, errors: output).wait()
+  try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let end = try Running(
+      words, in: folder, environment: environment, output: output, errors: output
+    ).wait()
     return (end, try trimmed(output))
   }
 }
