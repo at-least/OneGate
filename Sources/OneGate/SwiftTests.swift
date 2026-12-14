@@ -34,16 +34,16 @@ func swiftTestsByTarget(list: String) -> [String: Int] {
 /// run: a test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count.
 public func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
   !counts.isEmpty && !output.contains("Test run with 0 tests")
-    && passedRuns(output).sorted() == counts.sorted()
+    && passedRuns(in: output).sorted() == counts.sorted()
 }
 
 /// How many tests the passed runs of `output` of `swift test` held, in all.
 public func swiftTestsRan(_ output: String) -> Int {
-  passedRuns(output).reduce(0, +)
+  passedRuns(in: output).reduce(0, +)
 }
 
 /// The count of each "Test run with N tests … passed" line.
-private func passedRuns(_ output: String) -> [Int] {
+private func passedRuns(in output: String) -> [Int] {
   output.split(separator: "\n").compactMap { line in
     guard let start = line.range(of: "Test run with "), line.contains(" passed") else { return nil }
     return Int(line[start.upperBound...].prefix { $0.isNumber })

@@ -306,7 +306,6 @@ let handlersInstalled: Void = {
   }
 }()
 
-/// Whether a signal asked this process to end.
 var isInterrupted: Bool { unsafe interruption != 0 }
 
 public func refuseIfInterrupted() throws {
@@ -370,7 +369,7 @@ public func answer(
     guard end == .exited(0) else {
       throw Refused("\(named(words)) ended with \(end)", end: end)
     }
-    return try trimmed(output)
+    return try trimmedText(ofFile: output)
   }
 }
 
@@ -383,7 +382,7 @@ public func attempt(
     let end = try Running(
       words, in: folder, environment: environment, output: output, errors: output
     ).wait()
-    return (end, try trimmed(output))
+    return (end, try trimmedText(ofFile: output))
   }
 }
 
@@ -415,7 +414,7 @@ public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result
 }
 
 /// The text of a file a program wrote, without the newlines at its end; a program's output need be no UTF-8.
-private func trimmed(_ path: String) throws -> String {
+private func trimmedText(ofFile path: String) throws -> String {
   var text = Substring(
     decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self)
   while text.last?.isNewline == true {

@@ -98,7 +98,6 @@ struct Repository {
     return "\(common)/gate-records/\(tree)"
   }
 
-  /// The files that differ between two trees.
   func changed(from tree: String, to other: String) throws -> [String] {
     paths(try read(["diff-tree", "-r", "--name-only", "-z", "--no-renames", tree, other]))
   }
@@ -161,8 +160,8 @@ public func runGate(
     }
     let repository = try Repository(holding: repository)
     switch run {
-    case .whole: return try runWhole(parts, repository, say: say)
-    case .quick(let gate): return try runQuickly(parts, repository, gate: gate, say: say)
+    case .whole: return try runWhole(parts, in: repository, say: say)
+    case .quick(let gate): return try runQuickly(parts, in: repository, gate: gate, say: say)
     }
   } catch {
     exitIfInterrupted()
@@ -171,9 +170,9 @@ public func runGate(
   }
 }
 
-private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping (Line) -> Void)
-  throws -> Int32
-{
+private func runWhole(
+  _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
+) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -181,7 +180,7 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
   let record = try repository.record(of: tree)
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-  } else if try recordHolds(record, entry) {
+  } else if try recordHolds(record, entry: entry) {
     say(
       .passed(
         "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
@@ -205,7 +204,7 @@ private func runWhole(_ parts: [Part], _ repository: Repository, say: @escaping 
             + files.joined(separator: " ")))
       return 0
     }
-    let handle = try FileHandle(forWritingTo: try fileToAppend(record))
+    let handle = try FileHandle(forWritingTo: try createIfMissing(record))
     defer { try? handle.close() }
     try handle.seekToEnd()
     try handle.write(contentsOf: Data((entry + "\n").utf8))
@@ -222,7 +221,7 @@ private func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
 }
 
-private func recordHolds(_ record: String, _ entry: String) throws -> Bool {
+private func recordHolds(_ record: String, entry: String) throws -> Bool {
   guard FileManager.default.fileExists(atPath: record) else { return false }
   return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").contains(
     Substring(entry))
@@ -241,11 +240,12 @@ public func passIsRecorded(_ names: [String], repository: String) throws -> Bool
       "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until that "
         + "is mended")
   }
-  return try recordHolds(try repository.record(of: tree), entry(of: names, on: try toolchain()))
+  return try recordHolds(
+    try repository.record(of: tree), entry: entry(of: names, on: try toolchain()))
 }
 
 /// `path`, made empty with its folder when it is not there.
-private func fileToAppend(_ path: String) throws -> URL {
+private func createIfMissing(_ path: String) throws -> URL {
   let file = URL(fileURLWithPath: path)
   if !FileManager.default.fileExists(atPath: path) {
     try FileManager.default.createDirectory(
@@ -256,7 +256,7 @@ private func fileToAppend(_ path: String) throws -> URL {
 }
 
 private func runQuickly(
-  _ parts: [Part], _ repository: Repository, gate: String, say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
   if !files.contains(where: { isInside($0, folder: gate) }) {

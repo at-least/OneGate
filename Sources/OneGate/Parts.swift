@@ -43,7 +43,6 @@ public final class Steps {
   private let say: (Line) -> Void
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
-  /// The checks and test steps that passed, in their order.
   fileprivate private(set) var passed: [String] = []
 
   fileprivate init(
