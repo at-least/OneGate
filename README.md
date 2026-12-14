@@ -15,8 +15,14 @@ let server = Part("server") { (steps) throws(PartStopped) in
   // a test step: noted, and the next one runs; a quick run skips it when nothing under server/ changed
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
-exit(runGate([server], repository: ".", run: .whole) { line in print(line) })
+exit(runGate([server], repository: ".", run: .whole))
 ```
+
+The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
+error, so a line said is in the log though the gate is killed after it; a test passes `runGate` its own to keep them. A
+gate's other commands (format, a release's check) run in `exitOnError`, which answers what its work made, and when the
+work throws says `gate: <error>` and ends the process with 1, or with 128 and the signal's number when a signal asked it
+to end.
 
 A part's work throws only `PartStopped`, which `check` and `step` alone make, and states it, as Swift infers `any Error`
 for a closure that tries: a call that throws anything else does not compile there, and goes inside `steps.check`, so
@@ -54,6 +60,13 @@ every check is named and timed. `check` answers what its work made, and `step` t
   process at once, its cleanup undone.
 - A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
   opened without close-on-exec is not the program's.
+- `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
+  but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
+  lines `why` picks of the output and the fix given after them. `why` keeps the lines that say why a build or a test
+  run failed, Swift's and Go's or those holding the marks given, the first 60 of them, or the last 30 lines when none
+  is marked.
+- `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
+  program no folder of it holds, as a start does; a name holding a slash is answered as it is.
 - `inFolder` gives work an empty folder, `gate-<the folder this process runs in>-<pid>-…`, and refuses one it cannot
   remove after.
 - `swiftTests(package:)` counts each test target's tests by `swift test list --skip-build`, what the compiler built,

@@ -10,7 +10,11 @@ import OneGate
 // signals to be handled: the gate does. Asked nothing (`passes`), it passes, gating the repository it runs in whatever
 // git variables it is given. In a wait begun after the signal, of a program that ignores it
 // (`before-wait-ignored`), the program is killed with its group. Started with no PATH (`no-path`), it runs a program
-// and gates nothing. What the gate answered is printed, and the process ends with it.
+// and gates nothing. What the gate answered is printed, and the process ends with it. Given a place of exitOnError,
+// it runs work that answers (`answers`), throws (`throws`) or throws after a signal (`throws-signalled`), and gates
+// nothing; given `says`, it gates a part whose step fails with the lines said by OneGate's own say. Given `finds` and
+// a program's name, it prints where programOnPath finds it on this process's PATH. Given `says-then-killed`, it says a
+// line and is killed.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
   do {
@@ -20,6 +24,40 @@ if place == "no-path" {
     print(error)
     exit(1)
   }
+}
+if place == "finds" {
+  print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
+  exit(0)
+}
+if place == "answers" {
+  print("answered \(exitOnError { 7 })")
+  exit(0)
+}
+if place == "throws" {
+  exitOnError { throw Refused("planted") }
+  print("after ran")
+  exit(0)
+}
+if place == "throws-signalled" {
+  exitOnError {
+    // a program first, as the first program started handles the signals
+    try run(["true"])
+    raise(SIGINT)
+    try refuseIfInterrupted()
+  }
+  print("after ran")
+  exit(0)
+}
+if place == "says-then-killed" {
+  say(.passed("said before the kill"))
+  raise(SIGKILL)
+}
+if place == "says" {
+  let part = Part("said") { (steps) throws(PartStopped) in
+    try steps.check("passes") {}
+    try steps.step("fails") { throw Refused("planted") }
+  }
+  exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .whole))
 }
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
 /// Writes `forwarded` when it gets SIGINT; asks the gate to end first when `asks`.

@@ -158,9 +158,9 @@ private func git(_ words: [String], index: String? = nil) -> [String] {
 /// Runs the gate on the repository that holds `repository`, as `run` says, and answers this process's exit status: 0
 /// when every part passed, or the tree already had; 128 and the signal's number, as a shell says a signal's end, when
 /// one asked the gate to end, once the part under way unwound, and no part after it ran. Each part's name is one word,
-/// as the record and the last line list them.
+/// as the record and the last line list them. Each line is given to `say`, OneGate's own unless a test keeps them.
 public func runGate(
-  _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void
+  _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
     if let why = parts.lazy.compactMap({ nameRefusal($0.name, of: "part") }).first {

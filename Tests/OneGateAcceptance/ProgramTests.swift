@@ -213,7 +213,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 }
 
 /// The path of `program`, built beside these tests: in the folder of their bundle, or one that holds it.
-private func besideTheTests(_ program: String) throws -> String {
+func besideTheTests(_ program: String) throws -> String {
   var folder = Bundle(for: Marker.self).bundleURL
   while folder.path != "/" {
     let path = folder.appending(path: program).path
@@ -276,13 +276,35 @@ private final class Marker {}
     let printed = try answer(["only-here"], environment: ["PATH": path])
     #expect(printed == "found")
     #expect {
-      try run(["only-here"])
+      try run(["only-here"], environment: ["PATH": "/usr/bin:/bin"])
     } throws: {
-      "\($0)".hasPrefix("cannot start only-here: no folder of its PATH holds it")
+      "\($0)".hasPrefix(
+        "cannot start only-here: no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its "
+          + "folder to the PATH")
     }
     // a folder of PATH not from the root is read in the folder the program starts in
     #expect(
       try answer(["only-here"], in: folder, environment: ["PATH": ".:/usr/bin:/bin"]) == "found")
+  }
+}
+
+@Test func aProgramIsFoundOnThePathGivenOrThisProcesses() throws {
+  try inFolder { folder in
+    try run([
+      "sh", "-c", #"printf '#!/bin/sh\n' > "$1"; chmod +x "$1""#, "sh", "\(folder)/only-here",
+    ])
+    #expect(try programOnPath("only-here", path: "/usr/bin:\(folder)") == "\(folder)/only-here")
+    #expect {
+      try programOnPath("only-here", path: "/usr/bin:/bin")
+    } throws: {
+      "\($0)"
+        == "no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its folder to the PATH"
+    }
+    // this process's PATH, here the fixture's
+    let found = try answer(
+      [try besideTheTests("interrupted-gate"), "finds", "only-here"],
+      environment: ["PATH": "/usr/bin:/bin:\(folder)"])
+    #expect(found == "\(folder)/only-here")
   }
 }
 

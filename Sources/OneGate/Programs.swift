@@ -128,7 +128,12 @@ public struct Running: ~Copyable {
         )
       }
     }
-    let program = try found(first, on: variables["PATH"], startingIn: folder)
+    let program: String
+    do {
+      program = try found(first, on: variables["PATH"], startingIn: folder)
+    } catch {
+      throw Refused("cannot start \(named(words)): \(error)")
+    }
     let argv = unsafe words.map { unsafe strdup($0) } + [nil]
     let envp = unsafe variables.map { unsafe strdup("\($0)=\($1)") } + [nil]
     defer {
@@ -307,7 +312,7 @@ private func signalsHandled() -> sigset_t {
 /// Made once, by the first program started: from then SIGINT, SIGTERM and SIGHUP are passed on to every
 /// program started and not waited for (one given up is ended already), and the wait under way is refused, so that what
 /// is under way (a folder, a container, a server) is cleaned up on the way out, and `runGate` answers the signal's
-/// end, as `exitIfInterrupted` ends this process with it. A program the cleanup starts runs to its end. A second
+/// end, as `exitOnError` ends this process with it. A program the cleanup starts runs to its end. A second
 /// signal kills every program started and not waited for, with its group, and ends this process at once, its cleanup
 /// undone, as it would with no handler: a test process that starts programs stops on it.
 let handlersInstalled: Void = {
@@ -356,11 +361,6 @@ func interruptedRefusal() -> Refused {
   Refused(unsafe "ended by signal \(interruption)")
 }
 
-/// Ends this process, as a shell says a signal's end, when a signal asked it to: called where nothing is under way.
-public func exitIfInterrupted() {
-  if let status = interruptedStatus { exit(status) }
-}
-
 /// The file `program` names: itself when it holds a slash, else the first executable file of its name in a folder of
 /// `path`, the PATH the program is given (the system's when none), a folder of it not from the root being read in the
 /// folder the program starts in, as the program reads it. The path is from the root: the program starts elsewhere.
@@ -381,7 +381,15 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
       return file
     }
   }
-  throw Refused("cannot start \(program): no folder of its PATH holds it (\(path))")
+  throw Refused(
+    "no folder of the PATH holds \(program) (\(path)): install it, or add its folder to the PATH")
+}
+
+/// The file `program` names, found on `path` as a program started with that PATH finds it, a folder of it not from the
+/// root read in this process's folder: itself when it holds a slash. `path` nil is this process's PATH, as `run` is
+/// given.
+public func programOnPath(_ program: String, path: String? = nil) throws -> String {
+  try found(program, on: path ?? ProcessInfo.processInfo.environment["PATH"], startingIn: nil)
 }
 
 /// `words` as a message names them: a list of files is cut short.
@@ -424,6 +432,36 @@ public func attempt(
     ).wait()
     return (end, try trimmedText(ofFile: output))
   }
+}
+
+/// Runs `words` with their output and errors kept, and answers what they printed; refuses an end but 0, or what they
+/// printed when `passed` does not read it as passed (a test run that ran no test ends with 0 too), with the lines
+/// `why` picks of it and `fix` after them.
+@discardableResult
+public func passing(
+  _ words: [String], in folder: String? = nil, environment: [String: String] = [:], fix: String,
+  passed: (String) -> Bool = { _ in true }
+) throws -> String {
+  let (end, output) = try attempt(words, in: folder, environment: environment)
+  guard end == .exited(0), passed(output) else {
+    let lines = why(output)
+    let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"
+    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)
+  }
+  return output
+}
+
+/// The lines of `output`, a build's or a test run's, that say why it failed: those holding one of `marks`, the first
+/// 60, or the last 30 lines when none does. The default marks are Swift's (a failed test, its issue, a compiler error,
+/// a run's count) and Go's (a failed test or package, a panic).
+public func why(
+  _ output: String,
+  marks: [String] = ["✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:"]
+) -> String {
+  let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
+  let marked = lines.filter { line in marks.contains { line.contains($0) } }
+  return (marked.isEmpty ? Array(lines.suffix(30)) : Array(marked.prefix(60))).joined(
+    separator: "\n")
 }
 
 /// Runs `work` with the path of an empty folder of its own, gone after it, and refuses a folder it cannot remove. The
