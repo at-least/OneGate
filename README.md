@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -90,7 +90,8 @@ Every repository is held to one standard, OneGate's, and keeps no configuration 
   whose depth fits the stack only optimized; a target of C alone takes none, and a target in no folder is refused.
 
 The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
-line says it is generated (`// Code generated … DO NOT EDIT.`), one in a hidden folder and one in a `testdata` folder.
+line says so (`// Code generated … DO NOT EDIT.`, or `// DO NOT EDIT.` alone, as protoc-gen-swift writes it), one in a
+hidden folder and one in a `testdata` folder.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
 command `format` or `test`, which are OneGate's.
 
@@ -213,14 +214,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.12.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.12.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

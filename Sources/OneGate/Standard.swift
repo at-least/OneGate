@@ -97,7 +97,7 @@ let settingsBeyondTheStandard = [#"{"unsafeFlags":{"_0":["-O"]}}"#]
 private let configurationsOfTheStandard = [".swift-format", ".swiftformat", ".swiftlint.yml"]
 
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
-/// those no one writes by hand: one whose first line says it is generated (`// Code generated … DO NOT EDIT.`), one in a
+/// those no one writes by hand: one whose first line says so (`// Code generated … DO NOT EDIT.`, or `// DO NOT EDIT.` alone), one in a
 /// hidden folder (a worktree, a tool's state) and one in a `testdata` folder (data a test reads as it is).
 func filesWrittenByHand(endingIn suffixes: [String], repository: String) throws -> [String] {
   try suffixes.flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
@@ -114,7 +114,10 @@ private func isGenerated(_ file: String) -> Bool {
   defer { try? handle.close() }
   let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
   let first = start.prefix { $0 != "\n" }
-  return first.hasPrefix("// Code generated") && first.contains("DO NOT EDIT.")
+  // the Go convention's `// Code generated … DO NOT EDIT.`, and protoc-gen-swift's line alone; a comment that only
+  // speaks of not editing (`// DO NOT EDIT. the order below …`) is a writer's, and checked
+  return first == "// DO NOT EDIT."
+    || (first.hasPrefix("// Code generated ") && first.hasSuffix(" DO NOT EDIT."))
 }
 
 /// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, Swift
@@ -307,4 +310,4 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.12.0"
+let oneGateVersion = "0.12.1"
