@@ -307,4 +307,4 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.11.0"
+let oneGateVersion = "0.12.0"

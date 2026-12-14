@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.11.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -130,9 +130,12 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   share, with the system and the Swift on the PATH (`Linux, Swift 6.4.3: server`), so another Swift runs the parts
   again; a pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may
   not be the files (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one
-  it cannot add) has no record read or written. `passIsRecorded(_:repository:)`, given the parts' names, asks the record
-  for the files as they are, as a release does before it builds, and refuses a tree no run records; one that builds a
-  commit refuses files that differ from it first.
+  it cannot add) has no record read or written. `passIsRecorded(_:repository:commit:)`, given the parts' names
+  (`Part.name`), asks the record for the files as they are, or with `commit` for that commit's tree, as a release that
+  builds a commit asks, and refuses a tree no run records. A gate's own test of what reads the record runs its parts in
+  `withRecordedPass(of:files:_:)`: they run as `gate test --all` runs them, in a repository it makes for the test and
+  removes after, holding the files given, and its work is given that repository once the pass is recorded, so no pass
+  is written for a repository's own files but by its gate.
 - `gate test` runs every check, and the test steps whose `reads` hold a path changed since the last pass, uncommitted
   and untracked files counted. A step that declares no `reads` always runs, and a change in `Gate/`, the gate's own
   folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
@@ -210,14 +213,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.11.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.12.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.11.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.12.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

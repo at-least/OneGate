@@ -1,4 +1,4 @@
-// Removed in 0.11.0: the standard lays out every repository's Swift and Kotlin, so a gate neither lists the files nor
+// Removed in 0.11.0, kept until every gate has moved past it: the standard lays out every repository's Swift and Kotlin, so a gate neither lists the files nor
 // calls a formatter. Kept one version so the compiler names the fix where a gate calls one.
 
 @available(*, unavailable, message: "gate test holds the files to the standard: delete this check")

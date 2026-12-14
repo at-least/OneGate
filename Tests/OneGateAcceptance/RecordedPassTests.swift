@@ -1,0 +1,45 @@
+import Foundation
+import OneGate
+import Testing
+
+private let unit = Part("unit") { (steps) throws(PartStopped) in
+  try steps.step("a", reads: ["a"]) {}
+}
+private let android = Part("android") { (steps) throws(PartStopped) in
+  try steps.step("b", reads: ["a"]) {}
+}
+
+/// What a gate's release check reads: a pass of every part its release names, and no pass of fewer.
+@Test func aPassRecordedForATestIsReadAsAGatesRunOfAllRecordsIt() throws {
+  try withRecordedPass(of: [unit, android]) { (repository: String) throws in
+    #expect(try passIsRecorded([unit.name, android.name], repository: repository))
+    #expect(try passIsRecorded([unit.name], repository: repository) == false)
+  }
+}
+
+@Test func aCommitsPassIsReadForItsTreeWhateverTheFilesAreNow() throws {
+  try withRecordedPass(of: [unit], files: ["a": "1\n"]) { repository in
+    try Data("2\n".utf8).write(to: URL(fileURLWithPath: "\(repository)/a"))
+    #expect(try passIsRecorded(["unit"], repository: repository) == false)
+    #expect(try passIsRecorded(["unit"], repository: repository, commit: "HEAD"))
+    #expect {
+      try passIsRecorded(["unit"], repository: repository, commit: "nonesuch")
+    } throws: {
+      // the repository's root as git resolves it, a link of the temporary folder followed on macOS
+      "\($0)".hasPrefix("nonesuch names no commit of ")
+        && "\($0)".hasSuffix(": give a commit's name or hash")
+    }
+  }
+}
+
+@Test func partsThatFailRecordNoPassForATest() {
+  let failing = Part("unit") { (steps) throws(PartStopped) in
+    try steps.step("a", reads: ["a"]) { throw Refused("planted") }
+  }
+  #expect {
+    try withRecordedPass(of: [failing]) { _ in }
+  } throws: {
+    "\($0)".hasSuffix("the parts given failed, so no pass is recorded: give parts that pass")
+      && "\($0)".contains("planted")
+  }
+}

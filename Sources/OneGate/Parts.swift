@@ -1,7 +1,7 @@
 import Foundation
 
 public struct Part: Sendable {
-  let name: String
+  public let name: String
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   public init(_ name: String, work: @escaping @Sendable (Steps) throws(PartStopped) -> Void) {

@@ -95,6 +95,11 @@ struct Repository {
     try? read(["rev-parse", "--verify", "--quiet", "\(tree):\(path)"])
   }
 
+  /// The tree of `commit`, nil when it names no commit.
+  func tree(of commit: String) -> String? {
+    try? read(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
+  }
+
   /// In git's own folder, which every worktree of this clone shares and no commit holds.
   func recordFile(of tree: String) throws -> String {
     "\(try recordFolder())/\(tree)"
@@ -292,17 +297,72 @@ func recordHolds(_ record: String, entry: String) throws -> Bool {
     Substring(entry))
 }
 
-public func passIsRecorded(_ names: [String], repository: String) throws -> Bool {
+/// Whether a run of all recorded a pass of the parts named, on this system, for the files as they are, or with
+/// `commit` for that commit's tree, as a release that builds a commit asks.
+public func passIsRecorded(
+  _ names: [String], repository: String, commit: String? = nil
+) throws -> Bool {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
-  let (tree, untrusted) = try repository.writeTree()
-  if let untrusted {
-    throw Refused(
-      "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until that "
-        + "is mended")
+  let tree: String
+  if let commit {
+    guard let id = repository.tree(of: commit) else {
+      throw Refused("\(commit) names no commit of \(repository.root): give a commit's name or hash")
+    }
+    tree = id
+  } else {
+    let (files, untrusted) = try repository.writeTree()
+    if let untrusted {
+      throw Refused(
+        "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until "
+          + "that is mended")
+    }
+    tree = files
   }
   return try recordHolds(
     try repository.recordFile(of: tree), entry: entry(of: names, on: try toolchain()))
+}
+
+/// For a gate's own test of what reads the record (a release's check): runs the parts as `gate test --all` does, in a
+/// repository of its own that holds `files`, committed, and gives `work` its folder once the pass is recorded there.
+/// The repository is made here and gone after, so no pass is written for a repository's files but by its gate; parts
+/// that fail are refused with the gate's lines.
+public func withRecordedPass<Result>(
+  of parts: [Part], files: [String: String] = ["a": "a\n"], _ work: (String) throws -> Result
+) throws -> Result {
+  try inFolder { folder in
+    let words = [
+      "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false",
+    ]
+    func git(_ more: [String]) throws {
+      try run(
+        [
+          "env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git", "-C",
+          folder,
+        ] + words + more)
+    }
+    try git(["init", "--quiet", "--initial-branch=main"])
+    for (path, text) in files {
+      let file = URL(fileURLWithPath: "\(folder)/\(path)")
+      try FileManager.default.createDirectory(
+        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: file)
+    }
+    try git(["add", "--all"])
+    try git(["commit", "--quiet", "--message", "the files the parts passed for"])
+    var lines: [Line] = []
+    guard runGate(parts, repository: folder, run: .all, say: { lines.append($0) }) == 0 else {
+      throw Refused(
+        lines.map {
+          switch $0 {
+          case .passed(let text), .failed(let text): text
+          }
+        }.joined(separator: "\n")
+          + "\nthe parts given failed, so no pass is recorded: "
+          + "give parts that pass")
+    }
+    return try work(folder)
+  }
 }
 
 func createIfMissing(_ path: String) throws -> URL {
