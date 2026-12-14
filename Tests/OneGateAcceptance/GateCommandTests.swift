@@ -6,25 +6,34 @@ import Testing
 /// This checkout, whose bin/gate and OneGate a repository's gate uses here as it would from a tag.
 private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent().path
-/// SwiftPM names a package given by its path after its folder, which a copy of the checkout names its own way.
-private let package = URL(fileURLWithPath: checkout).lastPathComponent
+/// The fixture names the checkout by a link beside its gate, ignored, as the checkout's own path (a Mac's copy is deep)
+/// would make the manifest's line longer than the standard's layout takes.
+private let link = "onegate"
 
 @Test func gateBuildsTheRepositorysGateAndRunsItFromItsRootWithTheWordsGiven() throws {
   try inRepository([
-    ".gitignore": ".build/\n",
+    ".gitignore": ".build/\n/\(link)\n",
     "src/a": "1",
     "Gate/Package.swift": """
     // swift-tools-version: 6.2
     import PackageDescription
 
+    let strict: [SwiftSetting] = [
+      .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+      .enableUpcomingFeature("MemberImportVisibility"),
+      .enableUpcomingFeature("InternalImportsByDefault"), .strictMemorySafety(),
+    ]
+
     let package = Package(
       name: "Gate", platforms: [.macOS(.v26)],
-      dependencies: [.package(path: "\(checkout)")],
+      dependencies: [.package(path: "../\(link)")],
       targets: [
         .executableTarget(
-          name: "gate", dependencies: [.product(name: "OneGate", package: "\(package)")]),
-        .testTarget(name: "GateTests"),
+          name: "gate", dependencies: [.product(name: "OneGate", package: "\(link)")],
+          swiftSettings: strict),
+        .testTarget(name: "GateTests", swiftSettings: strict),
       ])
+
     """,
     "Gate/Sources/gate/main.swift": """
     import OneGate
@@ -33,11 +42,16 @@ private let package = URL(fileURLWithPath: checkout).lastPathComponent
     gateMain(
       test: TestCommand { _ in [unit] },
       commands: [
-        Command("smoke", flags: ["--in-debian"]) { _, flags in say(.passed("smoke \\(flags["--in-debian"])")) }
+        Command("smoke", flags: ["--in-debian"]) { _, flags in
+          say(.passed("smoke \\(flags["--in-debian"])"))
+        }
       ])
+
     """,
     "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
   ]) { folder in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/\(link)", withDestinationPath: checkout)
     let gate = "\(checkout)/bin/gate"
     // from a folder below the root, and from a git hook, whose GIT_DIR names the repository another way
     let smoke = try attempt(
@@ -49,10 +63,12 @@ private let package = URL(fileURLWithPath: checkout).lastPathComponent
     #expect(usage.end == .exited(1))
     #expect(
       usage.text.hasSuffix(
-        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate smoke [--in-debian]"
+        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate format, gate smoke "
+          + "[--in-debian]"
       ))
     let all = try attempt([gate, "test", "--all"], in: folder)
     #expect(all.end == .exited(0), "\(all.text)")
+    #expect(all.text.contains("gate: the files meet the standard"))
     #expect(all.text.contains("gate: its own tests passed"))
     #expect(all.text.contains("src: unit passed"))
   }

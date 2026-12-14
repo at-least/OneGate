@@ -79,8 +79,15 @@ func gateRun(
       } catch let refused as Refused {
         throw Refused("\(refused): \(usage)")
       }
+      try refuseWhatIsNotTheStandardOnce(repository: repository, say: say)
       try refuseGateTestsThatFail(repository: repository, say: say)
       return runGate(parts, repository: repository, run: run, say: say)
+    }
+    if name == "format" {
+      if let word = rest.first { throw Refused("gate format takes no \(word): \(usage)") }
+      try rewriteToTheStandard(repository: repository)
+      say(.passed("gate: the files are laid out as the standard has them"))
+      return 0
     }
     guard let command = commands.first(where: { $0.name == name }) else {
       throw Refused("the gate has no command \(name): \(usage)")
@@ -99,6 +106,28 @@ func gateRun(
     say(.failed("gate: \(error)"))
     return 1
   }
+}
+
+/// The standard is met by the whole tree, so its pass is recorded for the tree, as the gate's own tests' for Gate/'s:
+/// a run on a tree that met it checks nothing again.
+private func refuseWhatIsNotTheStandardOnce(repository folder: String, say: (Line) -> Void) throws {
+  let began = ContinuousClock.now
+  let repository = try Repository(holding: folder)
+  // a new OneGate may hold the files to more
+  let entry = "\(try toolchain()): the standard of OneGate \(oneGateVersion)"
+  let (tree, untrusted) = try repository.writeTree()
+  if untrusted == nil, try recordHolds(try repository.recordFile(of: tree), entry: entry) {
+    say(.passed("gate: the files met the standard as they are, so it was not checked again"))
+    return
+  }
+  try refuseWhatIsNotTheStandard(repository: folder)
+  say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
+  guard untrusted == nil, try repository.writeTree().id == tree else { return }
+  let handle = try FileHandle(
+    forWritingTo: try createIfMissing(try repository.recordFile(of: tree)))
+  defer { try? handle.close() }
+  try handle.seekToEnd()
+  try handle.write(contentsOf: Data((entry + "\n").utf8))
 }
 
 /// The build system of a gate's package, for `gate`'s build and the gate's tests alike, which then share one build:
@@ -146,9 +175,13 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
-  if let taken = names.first(where: { $0 == "test" || $0.hasPrefix("-") || $0.isEmpty }) {
+  if let taken = names.first(where: {
+    $0 == "test" || $0 == "format" || $0.hasPrefix("-") || $0.isEmpty
+  }) {
     return
-      "a command of the gate is named \"\(taken)\", which is test's, a flag's or none: name it another way"
+      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format), a flag's or "
+      + "none: name it another way; gate format lays out the Swift and the Kotlin, so a command that did that alone "
+      + "goes"
   }
   if let twice = names.first(where: { name in names.filter { $0 == name }.count > 1 }) {
     return "two commands of the gate are named \(twice): name each once"
@@ -169,5 +202,6 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
-  return "the gate's commands are gate " + ([testUsage] + others).joined(separator: ", gate ")
+  return "the gate's commands are gate "
+    + ([testUsage, "format"] + others).joined(separator: ", gate ")
 }

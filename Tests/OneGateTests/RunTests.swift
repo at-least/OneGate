@@ -27,7 +27,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
   -> Int32
 {
   let commands = [
-    Command("format") { _, _ in said.ran.append("format") },
+    Command("generate") { _, _ in said.ran.append("generate") },
     Command("server-test", words: ["<filter>"]) { words, _ in
       said.ran.append("server-test \(words[0])")
     },
@@ -40,17 +40,17 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 }
 
 private let usage =
-  "the gate's commands are gate test [--all], gate format, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  "the gate's commands are gate test [--all], gate format, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
-  #expect(gate(["format"], said) == 0)
+  #expect(gate(["generate"], said) == 0)
   #expect(gate(["server-test", "Store"], said) == 0)
   #expect(gate(["release-smoke"], said) == 0)
   #expect(gate(["release-smoke", "--in-debian"], said) == 0)
   #expect(
     said.ran == [
-      "format", "server-test Store", "release-smoke false", "release-smoke true",
+      "generate", "server-test Store", "release-smoke false", "release-smoke true",
     ])
   #expect(said.lines.isEmpty)
 }
@@ -59,6 +59,7 @@ private let usage =
   let said = Said()
   #expect(gate([], said) == 1)
   #expect(gate(["fomat"], said) == 1)
+  #expect(gate(["generate", "x"], said) == 1)
   #expect(gate(["format", "x"], said) == 1)
   #expect(gate(["server-test"], said) == 1)
   #expect(gate(["release-smoke", "--in-debain"], said) == 1)
@@ -72,7 +73,8 @@ private let usage =
     said.lines == [
       .failed("gate: \(usage)"),
       .failed("gate: the gate has no command fomat: \(usage)"),
-      .failed("gate: gate format takes no word: \(usage)"),
+      .failed("gate: gate generate takes no word: \(usage)"),
+      .failed("gate: gate format takes no x: \(usage)"),
       .failed("gate: gate server-test takes <filter>: \(usage)"),
       .failed("gate: gate release-smoke takes [--in-debian]: \(usage)"),
       .failed("gate: gate test takes no x: \(usage)"),
@@ -95,7 +97,7 @@ private let usage =
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "the gate's commands are gate test [--all] <mac host>, gate format, gate server-test <filter>, gate release-smoke [--in-debian], "
+    "the gate's commands are gate test [--all] <mac host>, gate format, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [
@@ -110,11 +112,18 @@ private let usage =
   }
 }
 
-@Test func commandsNamedAsTestTwiceOrWithAFlagWithoutDashesAreRefused() {
+@Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
+  let reserved =
+    "which is OneGate's own (gate test, gate format), a flag's or none: name it another way; gate format lays out the "
+    + "Swift and the Kotlin, so a command that did that alone goes"
   for (commands, refusal) in [
     (
       [Command("test") { _, _ in }],
-      "a command of the gate is named \"test\", which is test's, a flag's or none: name it another way"
+      "a command of the gate is named \"test\", \(reserved)"
+    ),
+    (
+      [Command("format") { _, _ in }],
+      "a command of the gate is named \"format\", \(reserved)"
     ),
     (
       [Command("a") { _, _ in }, Command("a") { _, _ in }],
@@ -122,11 +131,11 @@ private let usage =
     ),
     (
       [Command("-a") { _, _ in }],
-      "a command of the gate is named \"-a\", which is test's, a flag's or none: name it another way"
+      "a command of the gate is named \"-a\", \(reserved)"
     ),
     (
       [Command("") { _, _ in }],
-      "a command of the gate is named \"\", which is test's, a flag's or none: name it another way"
+      "a command of the gate is named \"\", \(reserved)"
     ),
     (
       [Command("a", flags: ["x"]) { _, _ in }],
@@ -146,7 +155,15 @@ private let usage =
     // swift-tools-version: 6.2
     import PackageDescription
 
-    let package = Package(name: "Gate", targets: [.testTarget(name: "GateTests")])
+    let strict: [SwiftSetting] = [
+      .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+      .enableUpcomingFeature("MemberImportVisibility"),
+      .enableUpcomingFeature("InternalImportsByDefault"), .strictMemorySafety(),
+    ]
+
+    let package = Package(
+      name: "Gate", targets: [.testTarget(name: "GateTests", swiftSettings: strict)])
+
     """,
     "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
     ".gitignore": ".build/\n",
@@ -161,8 +178,9 @@ private let usage =
       }
       return (status, lines)
     }
+    // after the standard, which is met before anything is built
     func testsRanFirst(_ lines: [Line]) -> Bool {
-      guard case .passed(let first) = lines.first else { return false }
+      guard lines.count > 1, case .passed(let first) = lines[1] else { return false }
       return first.hasPrefix("gate: its own tests passed")
     }
     // built by the gate, as gate builds the program alone; on a changed run, on --all, and on a tree that passed
@@ -175,8 +193,10 @@ private let usage =
     #expect(again.last.map { "\($0)".contains("so nothing ran") } == true)
     // their pass is recorded for the gate folder's tree, which nothing changed
     #expect(
-      again.first
-        == .passed("gate: its own tests passed for Gate/ as it is, so they did not run again"))
+      again.prefix(2) == [
+        .passed("gate: the files met the standard as they are, so it was not checked again"),
+        .passed("gate: its own tests passed for Gate/ as it is, so they did not run again"),
+      ])
 
     // a test changed since the last build is built again, not run as it was
     try write(
@@ -191,6 +211,6 @@ private let usage =
       return
     }
     #expect(refusal.hasSuffix("the gate's own tests failed, so no part ran: mend the gate first"))
-    #expect(lines.count == 1)
+    #expect(lines.count == 2)
   }
 }

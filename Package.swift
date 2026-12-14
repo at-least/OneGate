@@ -15,6 +15,8 @@ let package = Package(
   products: [.library(name: "OneGate", targets: ["OneGate"])],
   targets: [
     .target(name: "OneGate", swiftSettings: strict),
+    // OneGate's own check of the standard, as it has no Gate/
+    .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",

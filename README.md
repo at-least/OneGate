@@ -2,8 +2,8 @@
 
 Agents write this project entirely, and it is fully optimized for agent vibe coding and debugging.
 
-What a repository's gate is made of, in Swift: a gate is a list of parts, and a part runs its checks (format, build,
-rule checks) first and its test steps after them. A check that fails ends the gate where it is, as its writer mends it
+What a repository's gate is made of, in Swift: a gate is a list of parts, and a part runs its checks (build, rule
+checks) first and its test steps after them. A check that fails ends the gate where it is, as its writer mends it
 in seconds; every test step runs to its end, so one run shows every failure, and the gate's last line names each step
 that failed. Each check and test step says how many seconds it took, and a part that passed names them in its last
 line.
@@ -16,13 +16,21 @@ with none; the program `gate` is the library's `gateMain`:
 // swift-tools-version: 6.2
 import PackageDescription
 
+let strict: [SwiftSetting] = [
+  .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+  .enableUpcomingFeature("MemberImportVisibility"),
+  .enableUpcomingFeature("InternalImportsByDefault"),
+  .strictMemorySafety(),
+]
+
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.2")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.11.0")],
   targets: [
-    .target(name: "ServerGate", dependencies: ["OneGate"]),
-    .executableTarget(name: "gate", dependencies: ["ServerGate", "OneGate"]),
-    .testTarget(name: "ServerGateTests", dependencies: ["ServerGate"]),
+    .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
+    .executableTarget(
+      name: "gate", dependencies: ["ServerGate", "OneGate"], swiftSettings: strict),
+    .testTarget(name: "ServerGateTests", dependencies: ["ServerGate"], swiftSettings: strict),
   ])
 ```
 
@@ -40,7 +48,7 @@ let server = Part("server") { (steps) throws(PartStopped) in
 gateMain(
   test: TestCommand { _ in [server] },
   commands: [
-    Command("format") { _, _ in try rewriteBySwiftFormat(["server/Sources/Server/Main.swift"]) }
+    Command("generate") { _, _ in try run(["swift", "run", "GenerateAPI"], in: "server") }
   ])
 ```
 
@@ -50,8 +58,9 @@ own; it clears git's variables first, so a git hook's `gate` finds the folder's 
 build system, which does nothing in a second when nothing changed, and a build left by a folder the gate moved from is
 named, with its fix.
 
-- `gate test` and `gate test --all` run the gate. The gate's own tests are built and run first, as what runs the steps
-  is tested before it is trusted with them; failing, no part runs. Their pass is recorded for the tree of `Gate/` on
+- `gate test` and `gate test --all` run the gate. The repository is held to the standard (below), and then the
+  gate's own tests are built and run, as what runs the steps is tested before it is trusted with them; either
+  failing, no part runs. Their pass is recorded for the tree of `Gate/` on
   this system, so a run with nothing changed there does not run them again. A test that takes words of its own (the
   parts to run, a Mac's ssh host) names their usage in `TestCommand(words:)`, and its `parts` makes the parts from
   them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
@@ -61,8 +70,29 @@ named, with its fix.
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
   as a misspelled flag would read as never given.
+- `gate format` lays out the Swift and the Kotlin the standard checks, as the standard has them.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
+
+Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
+`.swiftformat` or `.swiftlint.yml` anywhere in it is refused. `gate test` refuses, before anything is built:
+
+- Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
+  and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
+  a finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an
+  exception a file writes for itself.
+- Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
+  Android's builds run; on macOS no Kotlin is checked.
+- A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
+  other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
+  cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
+  dump-package` describes them. One setting may be added, `.unsafeFlags(["-O"])`, which takes no check away, for code
+  whose depth fits the stack only optimized; a target of C alone takes none, and a target in no folder is refused.
+
+The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
+line says it is generated (`// Code generated … DO NOT EDIT.`), one in a hidden folder and one in a `testdata` folder.
+The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
+command `format` or `test`, which are OneGate's.
 
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
 is skipped when what it tests changed. So a gate has two runs, `gate test` and `gate test --all`:
@@ -172,14 +202,6 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `Jar(url:sha256:)` is a jar run by java, `.ktfmt` and `.detekt` pinned; `fetched(into:)` answers its path in the
   folder given, fetched there once by `curl` and kept only when `sha256sum` gives the sum named, so a later run needs no
   network.
-- `refuseFilesSwiftFormatWouldChange(_:fix:)` and `refuseFilesKtfmtWouldChange(_:jarFolder:options:fix:)` refuse the
-  files given when swift-format, every finding an error, or ktfmt in the Kotlin coding conventions' style would change
-  them, with the fix given; `rewriteBySwiftFormat` and `rewriteByKtfmt` rewrite them, ktfmt again until a pass changes
-  nothing, as `rewriteUntilUnchanged(by:_:)` runs any formatter's pass, which answers nil when it changed nothing or
-  what the formatter said of what it changed, a fourth that still changes a file refused with that. ktfmt runs by the
-  `java` on the PATH, `Jar.ktfmt` fetched into the folder given; an end of ktfmt that is no change (a file it cannot
-  read, a java that fails) is refused with its lines. A gate gives the files written by hand: what a writer generates is
-  in its writer's layout.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
   build's folders) is never among them, and a folder that is not there is refused. A build's output (a test run's
@@ -188,16 +210,16 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.2")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.11.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.10.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.11.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
-`make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
-a version is tagged. It is no `gate`, as the library it tests is what a `gate` runs on: a gate of OneGate built on the
+`make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
+run onegate-standard check` (`make format` is `gate format`'s rewrite), then the tests. It is no `gate`, as the library it tests is what a `gate` runs on: a gate of OneGate built on the
 OneGate it tests would trust its own change.
