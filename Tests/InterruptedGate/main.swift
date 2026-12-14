@@ -1,5 +1,6 @@
 import Foundation
-import OneGate
+
+@testable import OneGate
 
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""

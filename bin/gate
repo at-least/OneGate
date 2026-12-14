@@ -1,0 +1,30 @@
+#!/bin/sh
+# gate: the gate of the repository whose checkout holds the folder it runs in, linked onto the PATH of each machine. Its
+# package is Gate/ at the checkout's root, a Swift package on OneGate that pins OneGate's version, so each repository
+# moves to a new version on its own: this script knows no version. It builds the package's program and runs it from the
+# root with the words given; the program builds and runs the gate's own tests before a test.
+#
+#   gate test           before each commit: every check, and the test steps whose reads hold a change
+#   gate test --all     after several commits, before a release or a tag: every step, and the tree recorded
+#   gate <command> …    the gate's own commands (format, …); gate alone lists them
+
+# a git hook's own repository would be found instead of the folder's
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+# a shell of no login may lack swiftly's folder; one swiftly started already put its toolchain first, and its proxy would
+# refuse to start again inside it
+command -v swift >/dev/null || PATH="$HOME/.local/share/swiftly/bin:$PATH"
+command -v swift >/dev/null || {
+  echo "gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)" >&2
+  exit 1
+}
+root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "gate: $(pwd) is in no git checkout: run gate inside the repository's checkout" >&2
+  exit 1
+}
+[ -f "$root/Gate/Package.swift" ] || {
+  echo "gate: $root holds no Gate/Package.swift: a repository's gate is a Swift package on OneGate at Gate/" >&2
+  exit 1
+}
+cd "$root" || exit
+swift build --package-path Gate --product gate --quiet || exit
+exec Gate/.build/debug/gate "$@"

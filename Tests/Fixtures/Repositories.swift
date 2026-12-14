@@ -44,3 +44,18 @@ public func write(_ files: [String: String], in folder: String) throws {
     try Data(text.utf8).write(to: file)
   }
 }
+
+/// A build folder inside `folder`, as SwiftPM leaves one, and the lock files SwiftPM writes for it in the temporary
+/// folder, named by its path.
+public func swiftPMLocks(beside folder: String) throws -> [String] {
+  let build = "\(folder)/linux/.build"
+  try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
+  try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
+  let temporary = FileManager.default.temporaryDirectory.path
+  let locks = [build, "/private\(build)"].flatMap { path in
+    let mangled = path.replacingOccurrences(of: "/", with: "_")
+    return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
+  }
+  for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
+  return locks
+}

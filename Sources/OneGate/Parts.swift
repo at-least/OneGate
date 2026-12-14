@@ -142,7 +142,7 @@ public final class Steps {
   }
 }
 
-private func seconds(since began: ContinuousClock.Instant) -> Int64 {
+func seconds(since began: ContinuousClock.Instant) -> Int64 {
   (ContinuousClock.now - began).components.seconds
 }
 

@@ -8,8 +8,10 @@ in seconds; every test step runs to its end, so one run shows every failure, and
 that failed. Each check and test step says how many seconds it took, and a part that passed names them in its last
 line.
 
+A repository's gate is a Swift package at `Gate/` in its checkout, which pins OneGate's version, and its program is
+`gateMain`, the test's parts and the gate's other commands:
+
 ```swift
-import Foundation
 import OneGate
 
 let server = Part("server") { (steps) throws(PartStopped) in
@@ -18,49 +20,48 @@ let server = Part("server") { (steps) throws(PartStopped) in
   // a test step: noted, and the next one runs; a run of the changed steps skips it when nothing under server/ changed
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
-let words = Array(CommandLine.arguments.dropFirst())
-if words == ["format"] {
-  exitOnError { try rewriteBySwiftFormat(["server/Sources/Server/Main.swift"]) }
-  exit(0)
-}
-let asked = exitOnError { try Run.asked(by: words, gate: "Gate") }
-exit(runGate([server], repository: ".", run: asked))
+gateMain(
+  test: TestCommand { _ in [server] },
+  commands: [
+    Command("format") { _, _ in try rewriteBySwiftFormat(["server/Sources/Server/Main.swift"]) }
+  ])
 ```
 
-The gate's other commands, `format` here, are matched first, with any flag of their own; what is left asks for a run,
-and `Run.asked` refuses any word but `--all`. A gate with words of its own (the parts to run, a Mac's ssh host) reads
-them with `Run.askedWithWords` and refuses itself what it does not take. Its Makefile gives the words after `--all`:
+`gate`, this repository's `bin/gate`, linked onto the PATH of each machine, builds that package's program and runs it
+from the checkout's root with the words given. It knows no version, so each repository moves to a new OneGate on its
+own; it clears git's variables first, so a git hook's `gate` finds the folder's repository.
 
-```make
-# make test: before each commit. make test all=1: after several commits, before a release or a tag
-test: gate
-	Gate/.build/debug/gate $(if $(all),--all)
-
-format: gate
-	Gate/.build/debug/gate format
-
-gate:
-	swift build --package-path Gate --product gate
-```
+- `gate test` and `gate test --all` run the gate. The gate's own tests are built and run first, each time, as what runs
+  the steps is tested before it is trusted with them; failing, no part runs. A test that takes words of its own (the
+  parts to run, a Mac's ssh host) names their usage in `TestCommand(words:)`, and its `parts` makes the parts from
+  them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
+  `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
+  goes there.
+- `gate <command> <words> [flags]` runs one of `commands`: a `Command` names its words, each given once and in order
+  (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
+  words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
+  as a misspelled flag would read as never given.
+- Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
+  word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
-is skipped when what it tests changed. So a gate has two runs, `make test` and `make test all=1`:
+is skipped when what it tests changed. So a gate has two runs, `gate test` and `gate test --all`:
 
-- `make test`, `.changed(gate:)`, before each commit: every check, and the test steps whose `reads` hold a file
+- `gate test`, before each commit: every check, and the test steps whose `reads` hold a file
   changed since the last commit every step passed for on this system, committed or not, so a merge or a stage
   committed on main with no run of its own is changed too; with no pass among HEAD's last 1000 commits, since the
   branch left main. Its `Untested:` names the steps it skipped. Its last line says how many commits came since that
   pass.
-- `make test all=1`, `.all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
+- `gate test --all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
 
 The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
-error, so a line said is in the log though the gate is killed after it; a test passes `runGate` its own to keep them. A
-gate's other commands (format, a release's check) run in `exitOnError`, which answers what its work made, and when the
+error, so a line said is in the log though the gate is killed after it. A
+gate's work outside a part runs in `exitOnError`, which answers what its work made, and when the
 work throws says `gate: <error>` and ends the process with 1, or with 128 and the signal's number when a signal asked it
-to end.
+to end; a `Command`'s work is run so by `gateMain`.
 
 A part's work throws only `PartStopped`, which `Steps` alone makes, and states it, as Swift infers `any Error` for a
 closure that tries: a call that throws anything else does not compile there, and goes inside `steps.check`, so every
@@ -73,7 +74,7 @@ part as a failing check does (`stopped at <part>/folder`), or fails the check or
 removed fails the gate, which says so in its last line, and the next parts still run. `steps.say` says a line of the
 part's own, passed, after the part's name as its other lines are (`server: 412 tests ran`).
 
-- `.all` runs every check and every test step, unless the tree of the repository's files (uncommitted and untracked
+- `gate test --all` runs every check and every test step, unless the tree of the repository's files (uncommitted and untracked
   ones too, the tree their commit would have) already passed the same parts on this system: it then says so and runs
   nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's worktrees
   share, with the system and the Swift on the PATH (`Linux, Swift 6.4.3: server`), so another Swift runs the parts
@@ -82,12 +83,12 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   it cannot add) has no record read or written. `passIsRecorded(_:repository:)`, given the parts' names, asks the record
   for the files as they are, as a release does before it builds, and refuses a tree no run records; one that builds a
   commit refuses files that differ from it first.
-- `.changed(gate:)` runs every check, and the test steps whose `reads` hold a path changed since the branch left main,
-  uncommitted and untracked files counted. A step that declares no `reads` always runs, and a change in `gate`, the
-  gate's own folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
+- `gate test` runs every check, and the test steps whose `reads` hold a path changed since the last pass, uncommitted
+  and untracked files counted. A step that declares no `reads` always runs, and a change in `Gate/`, the gate's own
+  folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
   too few paths would be skipped unseen; its last line says what it skipped and how many commits came since the last
   one every step passed for on this system, of HEAD's last 1000.
-- `holdTheGateLock(named:)`, called before `runGate`, holds the machine's one run of the gate named until the process
+- `holdTheGateLock(named:)`, called in `TestCommand`'s `parts`, holds the machine's one run of the gate named until the process
   ends, after waiting for another to end and saying so, for the parts that share the machine's cores, containers or
   daemons. Its file is `~/.cache/onegate/locks/<name>.lock`: a cleaner of the temporary folder deletes a file it takes
   for old though a run holds it. No program the gate starts holds it on.
@@ -109,7 +110,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
   10 seconds), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
   and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
-  `runGate` answers 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
+  the gate ends with 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
   starts runs to its end. A second signal kills every program started and not waited for, with its group, and ends the
   process at once, its cleanup undone.
 - A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
@@ -167,8 +168,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.9.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.10.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before
-a version is tagged.
+a version is tagged. It is no `gate`, as the library it tests is what a `gate` runs on: a gate of OneGate built on the
+OneGate it tests would trust its own change.

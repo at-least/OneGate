@@ -1,0 +1,191 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+@Test func theRunIsAllWhenAskedForAndTheTestsOwnWordsAreGivenBackInTheirOrder() throws {
+  let changed = try Run.askedWithWords(by: [], gate: "Gate")
+  #expect(changed.run == .changed(gate: "Gate"))
+  #expect(changed.words == [])
+  let all = try Run.askedWithWords(by: ["android", "--all", "server"], gate: "Gate")
+  #expect(all.run == .all)
+  #expect(all.words == ["android", "server"])
+  let refused = #expect(throws: Refused.self) { try Run.askedWithWords(by: ["--al"], gate: "Gate") }
+  #expect(
+    refused?.description
+      == "gate test takes no --al: --all runs every step (gate test --all), and with none the steps that read a "
+      + "change run (gate test)")
+}
+
+private final class Said: @unchecked Sendable {
+  var lines: [Line] = []
+  var ran: [String] = []
+}
+
+private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in [] }, _ said: Said)
+  -> Int32
+{
+  let commands = [
+    Command("format") { _, _ in said.ran.append("format") },
+    Command("server-test", words: ["<filter>"]) { words, _ in
+      said.ran.append("server-test \(words[0])")
+    },
+    Command("release-smoke", flags: ["--in-debian"]) { _, flags in
+      said.ran.append("release-smoke \(flags["--in-debian"])")
+    },
+    Command("broken") { _, _ in throw Refused("it broke") },
+  ]
+  return gateRun(arguments, test: test, commands: commands) { said.lines.append($0) }
+}
+
+private let usage =
+  "want gate test [--all], gate format, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+
+@Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
+  let said = Said()
+  #expect(gate(["format"], said) == 0)
+  #expect(gate(["server-test", "Store"], said) == 0)
+  #expect(gate(["release-smoke"], said) == 0)
+  #expect(gate(["release-smoke", "--in-debian"], said) == 0)
+  #expect(
+    said.ran == [
+      "format", "server-test Store", "release-smoke false", "release-smoke true",
+    ])
+  #expect(said.lines.isEmpty)
+}
+
+@Test func aWordTheGateDoesNotTakeIsRefusedWithEveryCommandsUsage() {
+  let said = Said()
+  #expect(gate([], said) == 1)
+  #expect(gate(["fomat"], said) == 1)
+  #expect(gate(["format", "x"], said) == 1)
+  #expect(gate(["server-test"], said) == 1)
+  #expect(gate(["release-smoke", "--in-debain"], said) == 1)
+  #expect(gate(["test", "x"], said) == 1)
+  #expect(gate(["server-test", ""], said) == 1)
+  #expect(gate(["server-test", "--x"], said) == 1)
+  #expect(gate(["release-smoke", "--in-debian", "--in-debian"], said) == 1)
+  #expect(gate(["broken"], said) == 1)
+  #expect(said.ran.isEmpty)
+  #expect(
+    said.lines == [
+      .failed("gate: \(usage)"),
+      .failed("gate: the gate has no command fomat: \(usage)"),
+      .failed("gate: gate format takes no word: \(usage)"),
+      .failed("gate: gate server-test takes <filter>: \(usage)"),
+      .failed("gate: gate release-smoke takes [--in-debian]: \(usage)"),
+      .failed("gate: gate test takes no x: \(usage)"),
+      .failed("gate: gate server-test takes no empty word: \(usage)"),
+      // a word that starts with -- is a flag, so a value cannot
+      .failed("gate: gate server-test takes <filter>: \(usage)"),
+      .failed("gate: gate release-smoke takes [--in-debian]: \(usage)"),
+      .failed("gate: it broke"),
+    ])
+}
+
+@Test func aTestWithWordsOfItsOwnIsGivenThemAndItsUsageNamesThem() {
+  let said = Said()
+  let test = TestCommand(words: ["<mac host>"]) { words in
+    guard words.count == 1 else { throw Refused("want one Mac") }
+    said.ran.append("test \(words[0])")
+    throw Refused("stopped before the run")
+  }
+  #expect(gate(["test", "--all", "mini"], test: test, said) == 1)
+  #expect(said.ran == ["test mini"])
+  #expect(gate(["test", "mini", "air"], test: test, said) == 1)
+  let usage =
+    "want gate test [--all] <mac host>, gate format, gate server-test <filter>, gate release-smoke [--in-debian], "
+    + "gate broken"
+  #expect(
+    said.lines == [
+      .failed("gate: stopped before the run: \(usage)"), .failed("gate: want one Mac: \(usage)"),
+    ])
+}
+
+@Test func aFlagReadThatTheCommandDoesNotDeclareStopsTheGate() async {
+  await #expect(processExitsWith: .failure) {
+    let flags = Flags(given: [], declared: ["--in-debian"])
+    _ = flags["--in-debain"]
+  }
+}
+
+@Test func commandsNamedAsTestTwiceOrWithAFlagWithoutDashesAreRefused() {
+  for (commands, refusal) in [
+    (
+      [Command("test") { _, _ in }],
+      "a command of the gate is named \"test\", which is test's, a flag's or none: name it another way"
+    ),
+    (
+      [Command("a") { _, _ in }, Command("a") { _, _ in }],
+      "two commands of the gate are named a: name each once"
+    ),
+    (
+      [Command("-a") { _, _ in }],
+      "a command of the gate is named \"-a\", which is test's, a flag's or none: name it another way"
+    ),
+    (
+      [Command("") { _, _ in }],
+      "a command of the gate is named \"\", which is test's, a flag's or none: name it another way"
+    ),
+    (
+      [Command("a", flags: ["x"]) { _, _ in }],
+      "the flag x of a command of the gate does not start with --: write it --x"
+    ),
+  ] {
+    var lines: [Line] = []
+    #expect(
+      gateRun(["a"], test: TestCommand { _ in [] }, commands: commands) { lines.append($0) } == 1)
+    #expect(lines == [.failed("gate: \(refusal)")])
+  }
+}
+
+@Test func gateTestBuildsAndRunsTheGatesOwnTestsFirstInEveryRun() throws {
+  try inRepository([
+    "Gate/Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Gate", targets: [.testTarget(name: "GateTests")])
+    """,
+    "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+    ".gitignore": ".build/\n",
+  ]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in try steps.step("a", reads: ["Gate"]) {} }
+    func gate(_ words: [String]) -> (status: Int32, lines: [Line]) {
+      var lines: [Line] = []
+      let status = gateRun(
+        words, test: TestCommand { _ in [part] }, commands: [], repository: folder
+      ) {
+        lines.append($0)
+      }
+      return (status, lines)
+    }
+    func testsRanFirst(_ lines: [Line]) -> Bool {
+      guard case .passed(let first) = lines.first else { return false }
+      return first.hasPrefix("gate: its own tests passed")
+    }
+    // built by the gate, as gate builds the program alone; on a changed run, on --all, and on a tree that passed
+    for words in [["test"], ["test", "--all"], ["test", "--all"]] {
+      let (status, lines) = gate(words)
+      #expect(status == 0)
+      #expect(testsRanFirst(lines), "\(words): \(lines)")
+    }
+    #expect(gate(["test", "--all"]).lines.last.map { "\($0)".contains("so nothing ran") } == true)
+
+    // a test changed since the last build is built again, not run as it was
+    try write(
+      [
+        "Gate/Tests/GateTests/GateTests.swift":
+          "import Testing\n\n@Test func checks() { #expect(Bool(false)) }\n"
+      ], in: folder)
+    let (status, lines) = gate(["test", "--all"])
+    #expect(status == 1)
+    guard case .failed(let refusal) = lines.last else {
+      Issue.record("the gate's tests passed: \(lines)")
+      return
+    }
+    #expect(refusal.hasSuffix("the gate's own tests failed, so no part ran: mend the gate first"))
+    #expect(lines.count == 1)
+  }
+}

@@ -1,7 +1,8 @@
 import Foundation
-import OneGate
 import OneGateFixtures
 import Testing
+
+@testable import OneGate
 
 private let unit = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
@@ -281,8 +282,8 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(
       said.last
         == .failed(
-          "gate: Run.changed(gate: \"Gates\") names no file of the repository: give the gate's own folder from the "
-            + "repository's root, as git ls-files prints it"))
+          "gate: the repository holds no file under Gates/, the gate's own package: put it at Gates/ in the checkout's "
+            + "root, where gate finds it"))
   }
 }
 

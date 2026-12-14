@@ -1,23 +1,13 @@
 import Foundation
 
-public enum Run: Sendable, Equatable {
+enum Run: Sendable, Equatable {
   case all
   case changed(gate: String)
 
-  /// The run a gate's `arguments` ask for, after the program's name and the gate's own commands: `--all` for `all`,
-  /// else the changed steps with `gate`, the gate's own folder. Any other word is refused, as a mistyped one would run
-  /// the changed steps unseen; a gate with words of its own reads them with `askedWithWords`.
-  public static func asked(by arguments: [String], gate: String) throws -> Run {
-    let (run, words) = try askedWithWords(by: arguments, gate: gate)
-    if let word = words.first {
-      throw noSuchWord(word)
-    }
-    return run
-  }
-
-  /// As `asked`, for a gate with words of its own: they are given back in their order, `--all` taken out wherever it
-  /// stood, for the gate to read and to refuse what it does not take.
-  public static func askedWithWords(by arguments: [String], gate: String) throws -> (
+  /// The run `gate test`'s words ask for, `--all` for all, and the test's own words in their order, `--all` taken out
+  /// wherever it stood. Another word that starts with `--` is refused, as a mistyped one would run the changed steps
+  /// unseen.
+  static func askedWithWords(by arguments: [String], gate: String) throws -> (
     run: Run, words: [String]
   ) {
     if let unknown = arguments.first(where: { $0.hasPrefix("--") && $0 != "--all" }) {
@@ -29,8 +19,8 @@ public enum Run: Sendable, Equatable {
 
   private static func noSuchWord(_ word: String) -> Refused {
     Refused(
-      "the gate takes no \(word): --all runs every step (make test all=1), and with none the steps that read a "
-        + "change run (make test)")
+      "gate test takes no \(word): --all runs every step (gate test --all), and with none the steps that read a "
+        + "change run (gate test)")
   }
 }
 
@@ -187,7 +177,7 @@ func git(_ words: [String], index: String? = nil) -> [String] {
     + ["git"] + words
 }
 
-public func runGate(
+func runGate(
   _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
@@ -326,8 +316,8 @@ private func runChanged(
   let files = try repository.files()
   if !files.contains(where: { isInside($0, folder: gate) }) {
     throw Refused(
-      "Run.changed(gate: \"\(gate)\") names no file of the repository: give the gate's own folder from the "
-        + "repository's root, as git ls-files prints it")
+      "the repository holds no file under \(gate)/, the gate's own package: put it at \(gate)/ in the checkout's root, "
+        + "where gate finds it")
   }
   let (tree, untrusted) = try repository.writeTree()
   let on = try toolchain()

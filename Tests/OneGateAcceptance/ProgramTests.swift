@@ -345,21 +345,6 @@ private final class Marker {}
       == "sh -c exit 1 1 2 3 4 5 6 7 8 9 and 2 more words ended with exit status 1")
 }
 
-/// A build folder inside `folder`, as SwiftPM leaves one, and the lock files SwiftPM writes for it in the temporary
-/// folder, named by its path.
-func swiftPMLocks(beside folder: String) throws -> [String] {
-  let build = "\(folder)/linux/.build"
-  try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
-  try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
-  let temporary = FileManager.default.temporaryDirectory.path
-  let locks = [build, "/private\(build)"].flatMap { path in
-    let mangled = path.replacingOccurrences(of: "/", with: "_")
-    return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
-  }
-  for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
-  return locks
-}
-
 @Test func theLocksSwiftPMLeftForAFolderAreRemovedWithIt() throws {
   var made = ""
   try inFolder { folder in
