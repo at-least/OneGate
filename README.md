@@ -125,7 +125,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   with none. `refuseSwiftTestsOtherThan(_:end:output:)`, given those counts, refuses a `swift test` that did not end
   with 0 and print one passed run of each count and no other, or, as the native build system runs every target in one,
   one passed run of them all, with the lines `why` picks and then what failed, or each target whose count no passed run
-  held and each run that held no target's count; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run
+  held and each run that held no target's count, and, of a run that did not end with 0, the tests it started and did
+  not end, Swift Testing's and XCTest's, as the last lines of tests run side by side seldom hold the one that hung or
+  crashed; `swiftTestsPassed(_:counts:)` is the same reading as a Bool, for a run
   whose counts are known without a list. `swiftTestsPassedInAll` answers the tests the runs held, or 0 when a run failed
   or held no test, so more than 0 is some tests that ran and passed, how many not known.
 - `refuseADetektConfigurationOtherThan(shared:project:)` refuses a Kotlin project's `detekt.yml` that is not the shared

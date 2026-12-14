@@ -91,7 +91,47 @@ public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output:
         + "when they changed after they were counted, or the run was another build's"
   }
   let lines = why(output)
-  throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)
+  // the last lines of hundreds run side by side seldom hold the start of the one that hung or crashed the run
+  let unended = end == .exited(0) ? [] : testsStartedAndNotEnded(output)
+  let named =
+    unended.isEmpty ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))"
+  throw Refused(
+    (lines.isEmpty ? said : "\(lines)\n\(said)") + named, end: end == .exited(0) ? nil : end)
+}
+
+/// Swift Testing's and XCTest's, in the order they started; a name started twice, as two targets may hold it, is
+/// ended twice.
+func testsStartedAndNotEnded(_ output: String) -> [String] {
+  var started: [String] = []
+  var ended: [String: Int] = [:]
+  for line in output.split(separator: "\n") {
+    let name: Substring
+    let rest: Substring
+    if let mark = line.range(of: "Test Case '"),
+      let close = line[mark.upperBound...].range(of: "' ")
+    {
+      name = line[mark.upperBound..<close.lowerBound]
+      rest = line[close.upperBound...]
+    } else if let mark = line.range(of: " Test "),
+      let close = [") ", "\" "].lazy.compactMap({ line[mark.upperBound...].range(of: $0) }).first
+    {
+      // a test's name ends in its parameters or its display name's quote, which a line of the whole run lacks
+      name = line[mark.upperBound..<line.index(after: close.lowerBound)]
+      rest = line[close.upperBound...]
+    } else {
+      continue
+    }
+    if rest.hasPrefix("started") {
+      started.append(String(name))
+    } else if ["passed", "failed", "skipped"].contains(where: { rest.hasPrefix($0) }) {
+      ended[String(name), default: 0] += 1
+    }
+  }
+  return started.filter { name in
+    guard let times = ended[name], times > 0 else { return true }
+    ended[name] = times - 1
+    return false
+  }
 }
 
 public func swiftTestsPassedInAll(_ output: String) -> Int {

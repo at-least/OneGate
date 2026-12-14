@@ -46,3 +46,40 @@ import Testing
     """
   #expect(swiftTestsByTarget(list: list) == ["AcceptanceTests": 2, "VerifyTests": 1])
 }
+
+@Test func theTestsStartedAndNotEndedAreNamedInTheOrderTheyStarted() {
+  let output = """
+    ◇ Test run started.
+    ◇ Suite Store started.
+    ◇ Test hangs() started.
+    ◇ Test "a display name" started.
+    ◇ Test passes() started.
+    ◇ Test param(x:) started.
+    ◇ Test skipped() started.
+    ◇ Test inTwoTargets() started.
+    ◇ Test inTwoTargets() started.
+    ✔ Test passes() passed after 0.001 seconds.
+    ✘ Test param(x:) recorded an issue with 1 argument x → 1 at A.swift:3:2: Expectation failed
+    ✘ Test param(x:) failed after 0.002 seconds with 1 issue.
+    ➜ Test skipped() skipped.
+    ✔ Test inTwoTargets() passed after 0.001 seconds.
+    Test Case 'XTests.testEnds' started at 2026-12-15 03:00:00.000
+    Test Case 'XTests.testEnds' passed (0.001 seconds)
+    Test Case '-[XTests.Other testCrashes]' started.
+    """
+  #expect(
+    testsStartedAndNotEnded(output) == [
+      "hangs()", "\"a display name\"", "inTwoTargets()", "-[XTests.Other testCrashes]",
+    ])
+  let ended = output + "\n✔ Test run with 6 tests in 1 suite passed after 0.01 seconds."
+  #expect(testsStartedAndNotEnded(ended).count == 4)
+}
+
+@Test func aRunThatDidNotEndWithZeroNamesTheTestsItStartedAndDidNotEnd() {
+  let output =
+    "◇ Test hangs() started.\n◇ Test ends() started.\n✔ Test ends() passed after 0.1 seconds."
+  let refused = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(["A": 2], end: .signaled(11), output: output)
+  }
+  #expect(refused?.description.hasSuffix("\nthe tests started and not ended: hangs()") == true)
+}
