@@ -9,6 +9,7 @@ that failed. Each check and test step says how many seconds it took, and a part 
 line.
 
 ```swift
+import Foundation
 import OneGate
 
 let server = Part("server") { (steps) throws(PartStopped) in
@@ -17,19 +18,26 @@ let server = Part("server") { (steps) throws(PartStopped) in
   // a test step: noted, and the next one runs; a run of the changed steps skips it when nothing under server/ changed
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
-exit(
-  exitOnError {
-    let asked = try Run.asked(by: Array(CommandLine.arguments.dropFirst()), gate: "Gate")
-    return runGate([server], repository: ".", run: asked.run)
-  })
+let words = Array(CommandLine.arguments.dropFirst())
+if words == ["format"] {
+  exitOnError { try rewriteBySwiftFormat(["server/Sources/Server/Main.swift"]) }
+  exit(0)
+}
+let asked = exitOnError { try Run.asked(by: words, gate: "Gate") }
+exit(runGate([server], repository: ".", run: asked))
 ```
 
-and its Makefile, beside the gate's other commands (`format`), its own words (`parts=`, `mac=`) given after `--all`:
+The gate's other commands, `format` here, are matched first, with any flag of their own; what is left asks for a run,
+and `Run.asked` refuses any word but `--all`. A gate with words of its own (the parts to run, a Mac's ssh host) reads
+them with `Run.askedWithWords` and refuses itself what it does not take. Its Makefile gives the words after `--all`:
 
 ```make
 # make test: before each commit. make test all=1: after several commits, before a release or a tag
 test: gate
 	Gate/.build/debug/gate $(if $(all),--all)
+
+format: gate
+	Gate/.build/debug/gate format
 
 gate:
 	swift build --package-path Gate --product gate
@@ -147,7 +155,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.7.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.8.0")
 ```
 
 `make test` is this repository's gate: the layout by `swift format`, then the tests, run on Linux and on a Mac before

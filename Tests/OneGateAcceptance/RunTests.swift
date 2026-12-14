@@ -1,29 +1,39 @@
 import OneGate
 import Testing
 
-private func isAll(_ run: Run) -> Bool {
-  if case .all = run { return true }
-  return false
+@Test func theRunIsAllWhenAskedForAndOtherwiseTheChangedStepsOfTheGate() throws {
+  #expect(try Run.asked(by: [], gate: "Gate") == .changed(gate: "Gate"))
+  #expect(try Run.asked(by: ["--all"], gate: "Gate") == .all)
 }
 
-private func changedGate(_ run: Run) -> String? {
-  if case .changed(let gate) = run { return gate }
-  return nil
+@Test func aGateWithNoWordsOfItsOwnRefusesAWord() {
+  let refused = #expect(throws: Refused.self) {
+    try Run.asked(by: ["--all", "tset"], gate: "Gate")
+  }
+  #expect(
+    refused?.description
+      == "the gate takes no tset: --all runs every step (make test all=1), and with none the steps that read a "
+      + "change run (make test)")
 }
 
-@Test func theRunIsAllWhenAskedForAndTheGatesOwnWordsAreGivenBack() throws {
-  let changed = try Run.asked(by: [], gate: "Gate")
-  #expect(changedGate(changed.run) == "Gate")
-  #expect(changed.rest == [])
-  let all = try Run.asked(by: ["android", "--all", "server"], gate: "Gate")
-  #expect(isAll(all.run))
-  #expect(all.rest == ["android", "server"])
+@Test func aGateWithWordsOfItsOwnIsGivenThemBackInTheirOrder() throws {
+  let changed = try Run.askedWithWords(by: [], gate: "Gate")
+  #expect(changed.run == .changed(gate: "Gate"))
+  #expect(changed.words == [])
+  let all = try Run.askedWithWords(by: ["android", "--all", "server"], gate: "Gate")
+  #expect(all.run == .all)
+  #expect(all.words == ["android", "server"])
 }
 
 @Test func aWordThatStartsWithTwoDashesOtherThanAllIsRefused() {
-  let refused = #expect(throws: Refused.self) { try Run.asked(by: ["--al"], gate: "Gate") }
-  #expect(
-    refused?.description
-      == "the gate takes no --al: --all runs every step (make test all=1), and with none the steps that read a "
-      + "change run (make test)")
+  for asked in [
+    { () throws -> Void in _ = try Run.asked(by: ["--al"], gate: "Gate") },
+    { () throws -> Void in _ = try Run.askedWithWords(by: ["--al"], gate: "Gate") },
+  ] {
+    let refused = #expect(throws: Refused.self) { try asked() }
+    #expect(
+      refused?.description
+        == "the gate takes no --al: --all runs every step (make test all=1), and with none the steps that read a "
+        + "change run (make test)")
+  }
 }
