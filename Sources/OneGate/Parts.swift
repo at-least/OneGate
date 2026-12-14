@@ -90,14 +90,12 @@ public final class Steps {
           "the test step \(name) declares that it reads no path: name the paths it reads, or leave reads out so "
             + "that it always runs", at: name)
       }
-      for path in reads {
-        // one that names no file would never be seen to change; ./a and /a name none, as git lists every file from the
-        // root, with no prefix
-        if !files.contains(where: { isInside($0, folder: path) }) {
-          throw PartStopped(
-            "the test step \(name) reads \(path), which names no file of the repository: name a file or folder "
-              + "from its root, as git ls-files prints them", at: name)
-        }
+      // one that names no file would never be seen to change; ./a and /a name none, as git lists every file from the
+      // root, with no prefix
+      for path in reads where !files.contains(where: { isInside($0, folder: path) }) {
+        throw PartStopped(
+          "the test step \(name) reads \(path), which names no file of the repository: name a file or folder "
+            + "from its root, as git ls-files prints them", at: name)
       }
     }
     if let changed, let reads,
