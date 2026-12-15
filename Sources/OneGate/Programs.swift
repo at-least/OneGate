@@ -103,8 +103,9 @@ public struct Running: ~Copyable, Sendable {
       unsafe steps.append(posix_spawn_file_actions_addclosefrom_np(&actions, 3))
     #endif
     unsafe steps.append(posix_spawn_file_actions_addopen(&actions, 0, input, O_RDONLY, 0))
-    // appended, so a program's output and its errors can share a file
-    let write = O_WRONLY | O_CREAT | O_APPEND
+    // emptied first, as what an earlier program left there would be read as this one's; appended to, so a program's
+    // output and its errors can share a file
+    let write = O_WRONLY | O_CREAT | O_TRUNC | O_APPEND
     for (descriptor, file) in [(Int32(1), output), (2, errors)] {
       if let file {
         unsafe steps.append(

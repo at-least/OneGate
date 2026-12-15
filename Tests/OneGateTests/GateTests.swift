@@ -43,6 +43,10 @@ private func ranUnit(in folder: String) -> Bool {
     #expect(
       all.said.contains(
         .passed("gate: every part run here passed, none of its steps skipped: here\(left)")))
+    // it passed here, so it is not run here again
+    #expect(
+      gateIn([here, app], in: folder, .all).said.last.map { "\($0)" }?.contains("nothing ran")
+        == true)
   }
 }
 

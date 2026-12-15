@@ -509,6 +509,19 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
   #expect(end(of: try ended.wait(upTo: 0)) == .exited(4))
 }
 
+/// What an earlier run left in a log of a fixed name was read as the later one's.
+@Test func anOutputFileHoldsWhatTheLastProgramPrintedAlone() throws {
+  try inFolder { folder in
+    let log = "\(folder)/log"
+    for word in ["first run", "last"] {
+      let script = "echo \(word); echo its error >&2"
+      let end = try Running(["sh", "-c", script], output: log, errors: log).wait()
+      #expect(end == .exited(0))
+    }
+    #expect(try String(contentsOfFile: log, encoding: .utf8) == "last\nits error\n")
+  }
+}
+
 @Test func anOutputFileThatCannotBeOpenedIsNamed() throws {
   #expect {
     _ = try Running(["true"], output: "/no-such-folder-of-the-gate/output")

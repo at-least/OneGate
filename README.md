@@ -82,7 +82,7 @@ ESLint's, Prettier's, Stylelint's, ruff's, basedpyright's, shellcheck's or anoth
 `gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
 layout or for tsc):
 
-- A text of any kind that tells a decision by who made it and when, the word user or 使用者 and a date (`user <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states
+- A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states
   the design, and the reason beside it.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
@@ -268,7 +268,8 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
 - `gate test`, before each commit: every check, and each test step that has not passed for the files it reads. What a
   step passed for is kept in git's folder, by the files' contents, so it holds on every branch and worktree of the
   clone, and after a run that another step failed: once that is mended, only what the mend touches runs. A step also
-  reads the file of `Gate/` it is written in, and nothing else of `Gate/`: OneGate's pin raised, or another step's file
+  reads the file of `Gate/` it is written in (`writtenIn:`, the caller's `#filePath` unless given: a helper that calls
+  `step` for others takes theirs and hands it on), and nothing else of `Gate/`: OneGate's pin raised, or another step's file
   changed, runs none, and code a step calls in another file of `Gate/` is tried by the next run of all. A step with no
   end kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, or,
   with none among HEAD's last 1000, since the branch left main; one that failed when it last ran for the files it reads
@@ -305,7 +306,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   not be the files (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one
   it cannot add) has no record read or written. `passIsRecorded(_:repository:commit:)`, given the parts' names
   (`Part.name`), asks the record for the files as they are, or with `commit` for that commit's tree, as a release that
-  builds a commit asks, and refuses a tree no run records. A gate's own test of what reads the record runs its parts in
+  builds a commit asks, and refuses a tree no run records, and a pass that left a part or a step to the other system,
+  which it names, as the whole gate passed only where that system ran them too. A gate's own test of what reads the record runs its parts in
   `withRecordedPass(of:files:_:)`: they run as `gate test --all` runs them, in a repository it makes for the test and
   removes after, holding the files given, and its work is given that repository once the pass is recorded, so no pass
   is written for a repository's own files but by its gate.
@@ -327,7 +329,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   its output when it wrote no error) come before how it ended; passed, they are dropped. Each, `passing`,
   `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` (an hour)
   unless given, with every process of its group: its end is `.stopped(after:)`, and what it printed is kept, as one
-  waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running` starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
+  waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running`, which empties the files given for its output and its errors first, starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
   program to wait for again. A `Running` given up unwaited is ended with every process of its group, and waited for.
   A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or ignored,
   whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`) gets no signal, and is ended

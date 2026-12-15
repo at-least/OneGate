@@ -137,7 +137,7 @@ struct Repository {
     let commits = try read(["log", "--format=%H %T", "-n", "1000", "HEAD"]).split(separator: "\n")
     for (after, line) in commits.enumerated() {
       let ids = line.split(separator: " ").map(String.init)
-      if ids.count == 2, try recordHolds("\(folder)/\(ids[1])", entry: entry) {
+      if ids.count == 2, try passRecorded(in: "\(folder)/\(ids[1])", for: entry) != nil {
         return (ids[0], ids[1], after)
       }
     }
@@ -237,8 +237,8 @@ private func runAll(
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-    return try passed(parts, in: repository, named: names, since: nil, passes: nil, say: say)
-      ? 0 : 1
+    return try passed(parts, in: repository, named: names, since: nil, passes: nil, say: say) == nil
+      ? 1 : 0
   }
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -256,7 +256,7 @@ private func runAll(
   let allPassed = try passed(
     parts, in: repository, named: names, since: since, passes: passes, say: say)
   keep(passes, say: say)
-  guard allPassed else { return 1 }
+  guard let elsewhere = allPassed else { return 1 }
   do {
     let (now, untrustedNow) = try repository.writeTree()
     if let untrustedNow {
@@ -274,7 +274,7 @@ private func runAll(
     let handle = try FileHandle(forWritingTo: try createIfMissing(record))
     defer { try? handle.close() }
     try handle.seekToEnd()
-    try handle.write(contentsOf: Data((entry + "\n").utf8))
+    try handle.write(contentsOf: Data((entry + leftToAnother(elsewhere) + "\n").utf8))
   } catch {
     // a signal is no failure to record: the gate ends with it
     if isInterrupted { throw error }
@@ -290,7 +290,7 @@ private func alreadyPassed(
   _ names: String, on: String, tree: String, record: String, entry: String,
   say: (Line) -> Void
 ) throws -> Bool {
-  guard try recordHolds(record, entry: entry) else { return false }
+  guard try passRecorded(in: record, for: entry) != nil else { return false }
   say(
     .passed(
       "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
@@ -298,24 +298,25 @@ private func alreadyPassed(
   return true
 }
 
+/// What was left to the other system when every part passed; nil when one failed.
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String,
   since: (commit: String, paths: [String])?, passes: StepPasses?, say: @escaping (Line) -> Void
-) throws -> Bool {
+) throws -> [(name: String, system: GateSystem)]? {
   let ran = try runParts(
     parts, running: .all(sinceLastPass: since), files: try repository.files(),
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
-    return false
+    return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
   say(
     .passed(
       "gate: every part run here passed, none of its steps skipped: \(here.joined(separator: " "))"
         + leftToAnother(ran.elsewhere)))
-  return true
+  return ran.elsewhere
 }
 
 /// A step whose pass is not recorded runs again: said, and no failure.
@@ -339,8 +340,18 @@ func recordHolds(_ record: String, entry: String) throws -> Bool {
     Substring(entry))
 }
 
+/// The newest line of a run of all for `entry`, which ends with what that run left to the other system; nil when there is
+/// none.
+private func passRecorded(in record: String, for entry: String) throws -> String? {
+  guard FileManager.default.fileExists(atPath: record) else { return nil }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").last {
+    $0 == entry || $0.hasPrefix("\(entry)\(leftMark)")
+  }.map(String.init)
+}
+
 /// Whether a run of all recorded a pass of the parts named, on this system, for the files as they are, or with
-/// `commit` for that commit's tree, as a release that builds a commit asks.
+/// `commit` for that commit's tree, as a release that builds a commit asks. A pass that left one of them, or a step, to
+/// the other system is refused with their names, as it is no pass of the whole gate.
 public func passIsRecorded(
   _ names: [String], repository: String, commit: String? = nil
 ) throws -> Bool {
@@ -361,8 +372,16 @@ public func passIsRecorded(
     }
     tree = files
   }
-  return try recordHolds(
-    try repository.recordFile(of: tree), entry: entry(of: names, on: try toolchain()))
+  let entry = entry(of: names, on: try toolchain())
+  guard let pass = try passRecorded(in: try repository.recordFile(of: tree), for: entry) else {
+    return false
+  }
+  if pass != entry {
+    throw Refused(
+      "the parts passed on this system but for what it left to another\(pass.dropFirst(entry.count)): ask there, where "
+        + "gate test --all runs them")
+  }
+  return true
 }
 
 /// For a gate's own test of what reads the record (a release's check): runs the parts as `gate test --all` does, in a

@@ -227,13 +227,13 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
   }
 }
 
-/// A text states a decision as the design it made: who said it and when, "user" or 使用者 and a date, is no reason a reader can
+/// A text states a decision as the design it made: who said it and when, "user", "audit" or 使用者 and a date, is no reason a reader can
 /// weigh. Read in every text git lists, its words on one line or broken over two, a comment's marks between them.
 private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
   guard
     let tag = try? NSRegularExpression(
       pattern:
-        #"(?:\buser,?\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
+        #"(?:\b(?:user|audit)(?:,|\s+(?:decision|report))?\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
       options: .caseInsensitive)
   else { return }
   // a hidden folder's too, as it holds rules an agent reads

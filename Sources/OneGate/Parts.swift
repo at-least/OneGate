@@ -292,10 +292,12 @@ func runParts(
   return (ends, skipped, elsewhere)
 }
 
-/// The end of a gate's last line: what it did not run, by the system it is left to; empty when it left nothing.
+let leftMark = "; left to "
+
+/// The end of a gate's last line, and of its record: what it did not run, by the system it is left to; empty when it left nothing.
 func leftToAnother(_ elsewhere: [(name: String, system: GateSystem)]) -> String {
   guard let system = elsewhere.first?.system else { return "" }
-  return "; left to \(system.rawValue): \(elsewhere.map(\.name).joined(separator: " "))"
+  return "\(leftMark)\(system.rawValue): \(elsewhere.map(\.name).joined(separator: " "))"
 }
 
 func summary(passed: [String], skipped: [String]) -> String {
