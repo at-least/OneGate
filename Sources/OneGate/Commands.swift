@@ -191,8 +191,8 @@ private func commandRefusal(_ commands: [Command]) -> String? {
   }) {
     return
       "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format), a flag's or "
-      + "none: name it another way; gate format lays out the Swift and the Kotlin, so a command that did that alone "
-      + "goes"
+      + "none: name it another way; gate format lays out every language the standard checks, so a command that did that "
+      + "alone goes"
   }
   if let twice = names.first(where: { name in names.filter { $0 == name }.count > 1 }) {
     return "two commands of the gate are named \(twice): name each once"

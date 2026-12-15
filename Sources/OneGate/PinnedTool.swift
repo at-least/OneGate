@@ -1,0 +1,158 @@
+import Foundation
+
+/// A tool's own program at a pinned version, one archive per system, fetched once and kept in the home folder: none is a
+/// package of the repository's.
+struct PinnedTool {
+  let name: String
+  let version: String
+  /// The program's path in the archive, or its file name when the file fetched is the program.
+  let program: String
+  let archive: Jar
+
+  static let tsc = Self(
+    name: "typescript", version: typeScriptVersion, program: "package/lib/tsc",
+    archive: ofThisSystem(
+      linuxX64: npm(
+        "@typescript/typescript-linux-x64", typeScriptVersion,
+        "7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3"),
+      linuxARM64: npm(
+        "@typescript/typescript-linux-arm64", typeScriptVersion,
+        "c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea"),
+      macOS: npm(
+        "@typescript/typescript-darwin-arm64", typeScriptVersion,
+        "902e2fe1cf0799198ef902c6b8c310a450fef629a6baba41d45641ef75c04ebd")))
+
+  /// oxlint's reader of TypeScript's types, which the rules that need them run in.
+  static let tsgolint = Self(
+    name: "tsgolint", version: tsgolintVersion, program: "package/tsgolint",
+    archive: ofThisSystem(
+      linuxX64: npm(
+        "@oxlint-tsgolint/linux-x64", tsgolintVersion,
+        "c8343c10e1c5ac6ca883cd68d4a3a5c93f5c622d561de7724fe85cca1ad31f44"),
+      linuxARM64: npm(
+        "@oxlint-tsgolint/linux-arm64", tsgolintVersion,
+        "a7343c5fc89915369c61a1dad10bfaefe645b12ec0e69cf31e8c9eeaef1843f6"),
+      macOS: npm(
+        "@oxlint-tsgolint/darwin-arm64", tsgolintVersion,
+        "76bd672197280bf2f3e0abbc32444700636db15627c197f9ee48355011fd0b7a")))
+
+  static let oxlint = Self(
+    name: "oxlint", version: oxlintVersion,
+    program: ofThisSystem(
+      linuxX64: "oxlint-x86_64-unknown-linux-gnu", linuxARM64: "oxlint-aarch64-unknown-linux-gnu",
+      macOS: "oxlint-aarch64-apple-darwin"),
+    archive: ofThisSystem(
+      linuxX64: oxc(
+        "x86_64-unknown-linux-gnu",
+        "d2164b6549c2caf308ea755ca5aeab486fe7a0132e1bdc7f29d5f9423d1c559f"),
+      linuxARM64: oxc(
+        "aarch64-unknown-linux-gnu",
+        "4698e95af76f890d10b1f0df689eec041071329cfc71520e9d4fb358ff9f88fc"),
+      macOS: oxc(
+        "aarch64-apple-darwin",
+        "4502b0981bdcb2baf3742da4a360dd27698e203b71efc40356967bbb5e9297e4")))
+
+  static let biome = Self(
+    name: "biome", version: biomeVersion,
+    program: ofThisSystem(
+      linuxX64: "biome-linux-x64", linuxARM64: "biome-linux-arm64", macOS: "biome-darwin-arm64"),
+    archive: ofThisSystem(
+      linuxX64: biomeFile(
+        "linux-x64", "c94c3ec02725db5bbeef2904990238f0321e8ba7c6a9f98b94f294719b0d3173"),
+      linuxARM64: biomeFile(
+        "linux-arm64", "d79702c12ec362865d8865a0ab4932797bb337bf3ab71377180bd7a174a0057e"),
+      macOS: biomeFile(
+        "darwin-arm64", "d8242c51befc5685867cf6d103455e67a54a3de203f2287887806a95352f3f2b")))
+
+  /// The program's path in `folder`, fetched and unpacked there by the first run. What is kept there was checked when
+  /// it was kept.
+  func fetched(into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools") throws -> String {
+    let home = "\(folder)/\(name)-\(version)"
+    return try kept(program, in: home) { unpacking in
+      // into this run's own folder, as another run beside it may be at the same
+      let file = try archive.fetched(into: unpacking)
+      guard file.hasSuffix(".gz") || file.hasSuffix(".tgz") else {
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
+        return
+      }
+      try passing(
+        ["tar", "-xzf", file, "-C", unpacking], fix: "\(file) does not unpack: delete it")
+      try FileManager.default.removeItem(atPath: file)
+    }
+  }
+}
+
+/// Stylelint's program, which node runs: it is published as packages alone, installed here from OneGate's lock.
+func stylelintFetched(
+  into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools"
+) throws -> String {
+  try kept("node_modules/stylelint/bin/stylelint.mjs", in: "\(folder)/stylelint-18.2.0") {
+    unpacking in
+    try Data(stylelintPackage.utf8).write(to: URL(fileURLWithPath: "\(unpacking)/package.json"))
+    try Data(stylelintLock.utf8).write(
+      to: URL(fileURLWithPath: "\(unpacking)/package-lock.json"))
+    try passing(
+      npmInstall, in: unpacking,
+      fix:
+        "Stylelint, which checks the CSS, was not installed: the first run needs npm on the PATH and the network"
+    )
+  }
+}
+
+/// npm's install of what the lock names and nothing else, no package's script run.
+let npmInstall = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+/// The file `program` of `home/unpacked`, which `unpack` fills once, in a folder beside it that takes that name when
+/// whole, so a run ended on the way leaves none half filled.
+private func kept(_ program: String, in home: String, unpack: (_ folder: String) throws -> Void)
+  throws -> String
+{
+  let files = FileManager.default
+  let kept = "\(home)/unpacked/\(program)"
+  if files.fileExists(atPath: kept) { return kept }
+  let unpacking = "\(home)/\(UUID().uuidString)"
+  try files.createDirectory(atPath: unpacking, withIntermediateDirectories: true)
+  defer { try? files.removeItem(atPath: unpacking) }
+  try unpack(unpacking)
+  // another run may have filled it meanwhile, with the same
+  try? files.moveItem(atPath: unpacking, toPath: "\(home)/unpacked")
+  guard files.fileExists(atPath: kept) else {
+    throw Refused("\(home)/unpacked holds no \(program): delete \(home) and run again")
+  }
+  return kept
+}
+
+private let typeScriptVersion = "7.0.2"
+private let tsgolintVersion = "7.0.2009"
+private let oxlintVersion = "1.98.0"
+private let biomeVersion = "2.6.11"
+
+private func ofThisSystem<Value>(linuxX64: Value, linuxARM64: Value, macOS: Value) -> Value {
+  #if os(macOS)
+    macOS
+  #elseif arch(arm64)
+    linuxARM64
+  #else
+    linuxX64
+  #endif
+}
+
+private func npm(_ package: String, _ version: String, _ sha256: String) -> Jar {
+  let name = package.split(separator: "/").last ?? ""
+  return Jar(
+    url: "https://registry.npmjs.org/\(package)/-/\(name)-\(version).tgz", sha256: sha256)
+}
+
+private func oxc(_ system: String, _ sha256: String) -> Jar {
+  Jar(
+    url:
+      "https://github.com/oxc-project/oxc/releases/download/oxlint_v\(oxlintVersion)/oxlint-\(system).tar.gz",
+    sha256: sha256)
+}
+
+private func biomeFile(_ system: String, _ sha256: String) -> Jar {
+  Jar(
+    url:
+      "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40\(biomeVersion)/biome-\(system)",
+    sha256: sha256)
+}

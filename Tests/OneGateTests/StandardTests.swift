@@ -251,3 +251,12 @@ private let strictManifest = """
   #expect(pins.allSatisfy { $0 == oneGateVersion })
   #expect(text.contains("OneGate/v\(oneGateVersion)/bin/gate"))
 }
+
+/// The README shows the lines a tsconfig.json writes, as the refusal prints them.
+@Test func theREADMEHoldsTheCompilerOptionsOfTheStandard() throws {
+  let readme = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appending(path: "../../README.md"), encoding: .utf8)
+  let written = standardCompilerOptions.map { "  \"\($0.key)\": \($0.value)" }
+  #expect(readme.contains("```json\n\(written.joined(separator: ",\n"))\n  ```"))
+}

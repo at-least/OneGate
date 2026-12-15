@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.4")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -70,12 +70,14 @@ named, with its fix.
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
   as a misspelled flag would read as never given.
-- `gate format` lays out the Swift and the Kotlin the standard checks, as the standard has them.
+- `gate format` lays out the Swift, the Kotlin, the TypeScript, the JavaScript and the CSS the standard checks, as the
+  standard has them.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
 Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
-`.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml` anywhere in it is refused.
+`.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml`, or one of Biome's, oxlint's,
+ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
 `gate test` refuses, before anything is built:
 
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
@@ -89,6 +91,58 @@ Every repository is held to one standard, OneGate's, and keeps no configuration 
   (`DEPRECATION`): a detekt rule (`TooGenericExceptionCaught`), Android lint's, and a name given by a constant. The code
   is mended, and a rule that fights the design is OneGate's configuration to change. A hand-written file named
   `.generated.kt`, which detekt's configuration leaves out, is refused.
+- A `tsconfig.json` without these `compilerOptions`, best read in the refusal, which prints the lines to write: every
+  check the compiler has that no program needs to be without, and `erasableSyntaxOnly`, as node and Playwright run
+  TypeScript with its types stripped. They stand in the file, so `tsc` run by hand reports what the gate does; what
+  takes one away (`"strictNullChecks": false`, `noCheck`) is refused.
+
+  ```json
+  "strict": true,
+  "noUncheckedIndexedAccess": true,
+  "exactOptionalPropertyTypes": true,
+  "noImplicitOverride": true,
+  "noImplicitReturns": true,
+  "noFallthroughCasesInSwitch": true,
+  "noPropertyAccessFromIndexSignature": true,
+  "noUnusedLocals": true,
+  "noUnusedParameters": true,
+  "noUncheckedSideEffectImports": true,
+  "allowUnreachableCode": false,
+  "allowUnusedLabels": false,
+  "erasableSyntaxOnly": true,
+  "verbatimModuleSyntax": true,
+  "allowImportingTsExtensions": true,
+  "noEmit": true
+  ```
+
+- TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) that tsc reports over each `tsconfig.json`, or that is in no
+  `tsconfig.json`'s program, as nothing else compiles it. A fault in a package's own declarations is not reported, a
+  `tsconfig.json` has no `references`, as no program here writes the output they need, and a `.d.ts` written by hand is
+  checked, so `skipLibCheck` is refused beside one.
+- TypeScript and JavaScript that oxlint reports by the configuration OneGate holds (`Sources/OneGate/TypeScriptRules.swift`):
+  typescript-eslint's strictTypeChecked and ESLint's recommended rules, oxlint's correctness rules, and those that leave
+  one way to write a thing or have what is implicit written out (a return type, a comparison with null in a condition,
+  every case of a switch). No `as` (but `as const`) and no default export (but in a tool's `*.config.ts`) is taken. The
+  rules that read types see the packages' too, so a Playwright call not awaited is named; `node:test`'s `test` is awaited
+  by its runner. In JavaScript, which has no types to write, the rules that ask for one are off, and a name nothing
+  defines is found (one another script defines is read as `globalThis.htmx`). A finding stands with its rule and, on the
+  next line, what mends it.
+- CSS that Stylelint reports by the configuration OneGate holds: what a browser drops with no word, as a value its
+  property does not take, or a custom property or an animation no stylesheet defines. The definitions are read from every
+  stylesheet of the repository and those an `@import` reaches, a package's among them; one a script or a `style`
+  attribute sets is declared with `@property`. Tailwind's at-rules are known.
+- TypeScript, JavaScript and CSS not laid out as Biome does: two spaces, 120 columns, imports sorted. `gate format`
+  rewrites it.
+- `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, `eslint-disable`, `oxlint-disable` or
+  `stylelint-disable` in a comment, as an exception a file writes for itself. A test that tsc refuses a line is written
+  in a file named `*.refused.ts`, each such line under `// @ts-expect-error: why`, which tsc reports when the line
+  compiles; oxlint does not read that file, and one that holds none, or that another file names, is refused.
+
+  The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/onegate/tools`, so a
+  repository keeps none of them among its packages. Stylelint runs on node, so a repository that holds CSS needs node and
+  npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked and
+  no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so. A `node_modules` that is there
+  is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
 - A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
   other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
   cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
@@ -123,8 +177,9 @@ Every repository is held to one standard, OneGate's, and keeps no configuration 
   as errors has been seen to leave actor-isolation warnings as warnings in an Xcode build.
 
 The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
-line says so (`// Code generated … DO NOT EDIT.`, or `// DO NOT EDIT.` alone, as protoc-gen-swift writes it), one in a
-hidden folder and one in a `testdata` folder.
+line says so (`// Code generated … DO NOT EDIT.`, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
+protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), one
+in a hidden folder and one in a `testdata` folder.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
 command `format` or `test`, which are OneGate's.
 
@@ -269,14 +324,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.14.4")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.14.4/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
