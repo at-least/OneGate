@@ -61,6 +61,28 @@ private let strictManifest = """
   }
 }
 
+/// Unlocked, the file holds the secret as text, and a refusal would print its line.
+@Test func aSecretOfGitCryptsIsReadByNoRule() throws {
+  let day = "2026-11-28"
+  let secret = "token  = 'x' # user \(day)\n"
+  try inRepository([
+    ".gitattributes": "secrets/** filter=git-crypt diff=git-crypt\n", "README.md": "a\n",
+  ]) { folder in
+    try write(["secrets/new.py": secret, "secrets/agent/env": secret], in: folder)
+    try refuseWhatIsNotTheStandard(repository: folder)
+    #expect(try rewriteToTheStandard(repository: folder) == [])
+    try write(["open.py": secret], in: folder)
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+    // tracked ones too, and one whose name only starts alike is no secret
+    try write(["secrets-notes.py": secret], in: folder)
+    try run(["git", "-c", "filter.git-crypt.clean=cat", "add", "."], in: folder)
+    #expect(
+      try filesWrittenByHand(endingIn: [".py"], repository: folder, frozen: []) == [
+        "open.py", "secrets-notes.py",
+      ])
+  }
+}
+
 @Test func aConfigurationOfARepositorysOwnIsRefused() throws {
   for name in [
     ".swift-format", "Sources/Runtime/.swift-format", ".swiftformat", ".swiftlint.yml",

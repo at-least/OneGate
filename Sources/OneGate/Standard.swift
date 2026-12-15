@@ -127,13 +127,20 @@ private let configurationsOfTheStandardByStart = [
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
 /// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
-/// (`.min.js`, `.min.css`), nor one of `frozen`, which no mend may change.
+/// (`.min.js`, `.min.css`), nor one of `frozen`, which no mend may change, nor a secret of git-crypt's, a line of which
+/// a refusal would print where the checkout is unlocked.
 func filesWrittenByHand(
   endingIn suffixes: [String], repository: String, frozen: Set<String>,
   inHiddenFoldersToo: Bool = false
 ) throws -> [String] {
-  try suffixes.flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
-    .filter { path in
+  let listed = try suffixes.flatMap {
+    try files(under: ["."], endingIn: $0, repository: repository)
+  }
+  let secrets = try secretsOfGitCrypt(among: listed, repository: repository)
+  return
+    listed.filter { path in
+      // before anything opens the file
+      if secrets.contains(path) { return false }
       let folders = path.split(separator: "/").dropLast()
       return !frozen.contains(path)
         && !folders.contains {
@@ -146,6 +153,22 @@ func filesWrittenByHand(
           == nil
     }
     .sorted()
+}
+
+/// Asked of git for each path, as its pathspec of an attribute lists no file that is not added yet.
+private func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
+  var secrets: Set<String> = []
+  // a command takes 2 MB of words on Linux, and 1 MB on macOS
+  for start in stride(from: 0, to: paths.count, by: 2000) {
+    let some = paths[start..<min(start + 2000, paths.count)]
+    // path, attribute, value, each ended by a NUL
+    let said = try answer(git(["check-attr", "-z", "filter", "--"] + some), in: repository)
+      .split(separator: "\0", omittingEmptySubsequences: false)
+    for at in stride(from: 0, to: said.count - 2, by: 3) where said[at + 2] == "git-crypt" {
+      secrets.insert(String(said[at]))
+    }
+  }
+  return secrets
 }
 
 private func isGenerated(_ file: String) -> Bool {

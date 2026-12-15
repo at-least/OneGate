@@ -261,6 +261,7 @@ layout or for tsc):
 The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
 line says so (`// Code generated … DO NOT EDIT.`, in Python and shell `# Code generated … DO NOT EDIT.`, below a `#!` line where there is one, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
 protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), a symbolic link, one
+whose `filter` attribute is `git-crypt`, as a refusal would print a line of the secret where the checkout is unlocked, one
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
