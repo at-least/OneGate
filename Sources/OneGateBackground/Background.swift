@@ -427,7 +427,7 @@ public struct Background: Sendable {
 
   private func busy() throws -> String? {
     // as bin/gate starts each gate, from its repository's root
-    let (end, found) = try attempt(["pgrep", "-f", #"^Gate/\.build/debug/gate test"#])
+    let (end, found) = try attempt(["pgrep", "-f", #"^Gate/\.build/debug/gate (test|reads)"#])
     let running = end == .exited(0) ? found.split(separator: "\n").count : 0
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }
