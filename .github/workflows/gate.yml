@@ -39,7 +39,7 @@ jobs:
     outputs:
       systems: ${{ steps.due.outputs.systems }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: due
@@ -79,7 +79,7 @@ jobs:
     runs-on: ${{ matrix.system == 'macOS' && 'xcode-27' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.minutes }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: the machine is made ready
@@ -131,7 +131,7 @@ jobs:
           { tail -n 60 "$RUNNER_TEMP/gate.txt" 2>/dev/null || echo "it ended before its gate began"; } |
             sed $'s/\x1b\\[[0-9;]*m//g' | cut -c 1-400 >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failed-${{ matrix.system }}
           path: ${{ runner.temp }}/failed
@@ -143,10 +143,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: failed-*
           merge-multiple: true
