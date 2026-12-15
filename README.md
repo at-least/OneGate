@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.22.1")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.23.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -261,11 +261,14 @@ system cannot build.
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
 is skipped when what it tests changed. So a gate has two runs, `gate test` and `gate test --all`:
 
-- `gate test`, before each commit: every check, and the test steps whose `reads` hold a file
-  changed since the last commit every step passed for on this system, committed or not, so a merge or a stage
-  committed on main with no run of its own is changed too; with no pass among HEAD's last 1000 commits, since the
-  branch left main. Its `Untested:` names the steps it skipped. Its last line says how many commits came since that
-  pass.
+- `gate test`, before each commit: every check, and each test step that has not passed for the files it reads. What a
+  step passed for is kept in git's folder, by the files' contents, so it holds on every branch and worktree of the
+  clone, and after a run that another step failed: once that is mended, only what the mend touches runs. A step also
+  reads the file of `Gate/` it is written in, and nothing else of `Gate/`: OneGate's pin raised, or another step's file
+  changed, runs none, and code a step calls in another file of `Gate/` is tried by the next run of all. A step with no
+  pass kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, or,
+  with none among HEAD's last 1000, since the branch left main. Its `Untested:` names the steps it skipped. Its last
+  line says how many commits came since that last pass of every step.
 - `gate test --all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
@@ -300,9 +303,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   `withRecordedPass(of:files:_:)`: they run as `gate test --all` runs them, in a repository it makes for the test and
   removes after, holding the files given, and its work is given that repository once the pass is recorded, so no pass
   is written for a repository's own files but by its gate.
-- `gate test` runs every check, and the test steps whose `reads` hold a path changed since the last pass, uncommitted
-  and untracked files counted. A step that declares no `reads` always runs, and a change in `Gate/`, the gate's own
-  folder, or a tree that may not be the files, runs every step. It records nothing, as a step that names
+- `gate test` runs every check, and the test steps that have not passed for the files they read, uncommitted
+  and untracked files counted. A step that declares no `reads` always runs, and a tree that may not be the
+  files runs every step. It records what each step passed for, and no pass of the tree, as a step that names
   too few paths would be skipped unseen; its last line says what it skipped and how many commits came since the last
   one every step passed for on this system, of HEAD's last 1000.
 - `holdTheGateLock(named:)`, called in `TestCommand`'s `parts`, holds the machine's one run of the gate named until the process
@@ -425,14 +428,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.22.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.23.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.22.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.23.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

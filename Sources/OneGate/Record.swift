@@ -98,6 +98,18 @@ struct Repository {
     try? read(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
   }
 
+  /// The id of each file and folder of the tree, by its path.
+  func ids(in tree: String) throws -> [String: String] {
+    var ids: [String: String] = [:]
+    for line in paths(try read(["ls-tree", "-r", "-t", "-z", tree])) {
+      let halves = line.split(separator: "\t", maxSplits: 1)
+      if halves.count == 2, let id = halves[0].split(separator: " ").last {
+        ids[String(halves[1])] = String(id)
+      }
+    }
+    return ids
+  }
+
   /// In git's own folder, which every worktree of this clone shares and no commit holds.
   func recordFile(of tree: String) throws -> String {
     "\(try recordFolder())/\(tree)"
@@ -215,7 +227,8 @@ private func runAll(
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-    return try passed(parts, in: repository, named: names, since: nil, say: say) ? 0 : 1
+    return try passed(parts, in: repository, named: names, since: nil, passes: nil, say: say)
+      ? 0 : 1
   }
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -229,7 +242,11 @@ private func runAll(
       paths: try repository.changed(from: pass.tree, to: tree)
     )
   }
-  guard try passed(parts, in: repository, named: names, since: since, say: say) else { return 1 }
+  let passes = try StepPasses(of: tree, in: repository, on: on)
+  let allPassed = try passed(
+    parts, in: repository, named: names, since: since, passes: passes, say: say)
+  keep(passes, say: say)
+  guard allPassed else { return 1 }
   do {
     let (now, untrustedNow) = try repository.writeTree()
     if let untrustedNow {
@@ -273,10 +290,12 @@ private func alreadyPassed(
 
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String,
-  since: (commit: String, paths: [String])?, say: @escaping (Line) -> Void
+  since: (commit: String, paths: [String])?, passes: StepPasses?, say: @escaping (Line) -> Void
 ) throws -> Bool {
   let ran = try runParts(
-    parts, running: .all(sinceLastPass: since), files: try repository.files(), say: say)
+    parts, running: .all(sinceLastPass: since), files: try repository.files(),
+    root: repository.root,
+    passes: passes, say: say)
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return false
@@ -287,6 +306,17 @@ private func passed(
       "gate: every part run here passed, none of its steps skipped: \(here.joined(separator: " "))"
         + leftToAnother(ran.elsewhere)))
   return true
+}
+
+/// A step whose pass is not recorded runs again: said, and no failure.
+private func keep(_ passes: StepPasses, say: (Line) -> Void) {
+  do {
+    try passes.record()
+  } catch {
+    if !isInterrupted {
+      say(.passed("gate: what each step passed for is not recorded, so it runs again: \(error)"))
+    }
+  }
 }
 
 private func entry(of names: [String], on toolchain: String) -> String {
@@ -407,15 +437,16 @@ private func runChanged(
     return 0
   }
   // a file git does not read, or a repository inside the files, may have changed unseen
-  let why =
-    changed.contains { isInside($0, folder: gate) }
-    ? "the gate's own folder \(gate) changed" : untrusted
-  if let why {
-    say(.passed("gate: \(why), so every test step runs"))
+  if let untrusted {
+    say(.passed("gate: \(untrusted), so every test step runs"))
   }
+  let passes =
+    untrusted == nil ? try StepPasses(of: tree, in: repository, on: on) : nil
   let ran = try runParts(
-    parts, running: why == nil ? .changed(paths: changed, since: since) : .all(sinceLastPass: nil),
-    files: files, say: say)
+    parts,
+    running: untrusted == nil ? .changed(paths: changed, since: since) : .all(sinceLastPass: nil),
+    files: files, root: repository.root, passes: passes, say: say)
+  if let passes { keep(passes, say: say) }
   guard ran.ends.isEmpty else {
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return 1
@@ -423,8 +454,8 @@ private func runChanged(
   let skipped =
     ran.skipped.isEmpty
     ? "every test step ran"
-    : "skipped \(ran.skipped.joined(separator: " ")), as nothing they read changed since "
-      + (pass == nil ? "main" : "that pass")
+    : "skipped \(ran.skipped.joined(separator: " ")), as each passed for the files it reads or none of them changed "
+      + "since " + (pass == nil ? "main" : "that pass")
   let last: String
   if let pass {
     let commit = pass.commit.prefix(12)

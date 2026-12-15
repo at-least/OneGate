@@ -253,10 +253,11 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, skipped p/a, as nothing they read changed since main; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, skipped p/a, as each passed for the files it reads or none of them changed since main; no commit of the last 1000 has every step passed for it on this system"
         ))
 
     // from a subfolder, the paths are still from the root
+    try write(["b/new": "2"], in: folder)
     #expect(
       ran(gateIn([declared], in: "\(folder)/a", .changed(gate: "Gate")).said) == ["b", "any"])
 
@@ -274,6 +275,71 @@ private func ran(_ said: [Line]) -> [String] {
     try git(["mv", "a/x", "c"], in: folder)
     try commit("move", in: folder)
     #expect(ran(gateIn([declared], in: folder, .changed(gate: "Gate")).said) == ["a", "any"])
+  }
+}
+
+/// The steps of a repository whose gate is written in two files, each step of `fails` refused as it runs.
+private func twoSteps(of folder: String, failing fails: Set<String> = []) -> Part {
+  Part("p") { (steps) throws(PartStopped) in
+    for name in ["a", "b"] {
+      try steps.step(name, reads: [name], writtenIn: "\(folder)/Gate/\(name).swift") {
+        if fails.contains(name) { throw Refused("broke") }
+      }
+    }
+  }
+}
+
+private let twoStepsFiles = [
+  "a/x": "1", "b/x": "1", "Gate/a.swift": "1", "Gate/b.swift": "1", "Gate/Package.swift": "1",
+]
+
+/// A pin that rose, and another step's code, say nothing of what a step passed for.
+@Test func aChangeOfTheGateRunsTheStepsWrittenInTheFileChangedAlone() throws {
+  try inRepository(twoStepsFiles) { folder in
+    #expect(gateIn([twoSteps(of: folder)], in: folder, .all).status == 0)
+    try write(["Gate/Package.swift": "2"], in: folder)
+    #expect(ran(gateIn([twoSteps(of: folder)], in: folder, .changed(gate: "Gate")).said).isEmpty)
+    try write(["Gate/b.swift": "2"], in: folder)
+    #expect(ran(gateIn([twoSteps(of: folder)], in: folder, .changed(gate: "Gate")).said) == ["b"])
+  }
+}
+
+/// On another commit, branch or worktree too, and after a run that another step failed.
+@Test func aStepThatPassedForTheFilesItReadsIsNotRunForThemAgain() throws {
+  try inRepository(twoStepsFiles) { folder in
+    try write(["a/x": "2", "b/x": "2"], in: folder)
+    let first = gateIn([twoSteps(of: folder, failing: ["b"])], in: folder, .changed(gate: "Gate"))
+    #expect(first.status == 1)
+    #expect(ran(first.said) == ["a"])
+
+    try write(["b/x": "3"], in: folder)
+    try commit("mended", in: folder)
+    let mended = gateIn([twoSteps(of: folder)], in: folder, .changed(gate: "Gate"))
+    #expect(ran(mended.said) == [])
+    #expect(mended.said.contains(.passed("p: a skipped: it passed for the files it reads")))
+
+    let worktree = "\(folder)/../work"
+    try git(["worktree", "add", "--quiet", "-b", "work", worktree], in: folder)
+    try write(["a/x": "4", "b/x": "4"], in: worktree)
+    let there = { gateIn([twoSteps(of: worktree)], in: worktree, .changed(gate: "Gate")) }
+    #expect(ran(there().said) == ["a", "b"])
+    #expect(ran(there().said) == [])
+    // what it passed for is all it reads: the files as they were pass too, and a run of all still runs each step
+    #expect(ran(gateIn([twoSteps(of: worktree)], in: worktree, .all).said) == ["a", "b"])
+  }
+}
+
+@Test func aStepWhoseFilesChangedWhileTheGateRanHasNoPassForThem() throws {
+  try inRepository(twoStepsFiles) { folder in
+    try write(["a/x": "2"], in: folder)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("a", reads: ["a"], writtenIn: "\(folder)/Gate/a.swift") {
+        try write(["a/x": "3"], in: folder)
+      }
+    }
+    #expect(ran(gateIn([part], in: folder, .changed(gate: "Gate")).said) == ["a"])
+    try write(["a/x": "2"], in: folder)
+    #expect(ran(gateIn([part], in: folder, .changed(gate: "Gate")).said) == ["a"])
   }
 }
 
@@ -419,7 +485,7 @@ private func ran(_ said: [Line]) -> [String] {
         .passed("p: passed build b; skipped a"),
         .passed("q: passed, with no check or test step"),
         .passed(
-          "gate: passed, skipped p/a, as nothing they read changed since main; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, skipped p/a, as each passed for the files it reads or none of them changed since main; no commit of the last 1000 has every step passed for it on this system"
         ),
       ])
   }
@@ -436,13 +502,11 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(ran(changed.said) == ["a", "any"])
     #expect(
       changed.said.contains(
-        .passed(
-          "p: b skipped: nothing it reads changed since \(passed), the last commit every step passed for"
-        )))
+        .passed("p: b skipped: it passed for the files it reads")))
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, skipped p/b, as nothing they read changed since that pass; 1 commits since \(passed), the "
+          "gate: passed, skipped p/b, as each passed for the files it reads or none of them changed since that pass; 1 commits since \(passed), the "
             + "last one every step passed for"))
   }
 }

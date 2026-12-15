@@ -50,6 +50,8 @@ public final class Steps: ~Sendable {
   private let part: String
   private let running: StepsRun
   private let files: [String]
+  private let root: String
+  private let passes: StepPasses?
   private let sayLine: (Line) -> Void
   private var ownFolder: String?
   fileprivate private(set) var failed: [String] = []
@@ -58,11 +60,14 @@ public final class Steps: ~Sendable {
   fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
 
   fileprivate init(
-    of part: String, running: StepsRun, files: [String], say: @escaping (Line) -> Void
+    of part: String, running: StepsRun, files: [String], root: String, passes: StepPasses?,
+    say: @escaping (Line) -> Void
   ) {
     self.part = part
     self.running = running
     self.files = files
+    self.root = root
+    self.passes = passes
     self.sayLine = say
   }
 
@@ -118,7 +123,7 @@ public final class Steps: ~Sendable {
   @discardableResult
   public func step<Made>(
     _ name: String, on system: GateSystem? = nil, reads: [String]? = nil,
-    _ work: () throws -> Made
+    writtenIn file: String = #filePath, _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     if let reads {
@@ -140,12 +145,19 @@ public final class Steps: ~Sendable {
       elsewhere.append((name, system))
       return nil
     }
-    if case .changed(let paths, let since) = running, let reads,
-      !paths.contains(where: { readsHold(reads, $0) })
-    {
-      sayLine(.passed("\(part): \(name) skipped: nothing it reads changed since \(since)"))
-      skipped.append(name)
-      return nil
+    // the step's own code is read too: what it runs, and with which words
+    let read = reads.map { $0 + [placeOfAStep(writtenIn: file, files: files, root: root)] }
+      .map { paths in paths.filter { path in files.contains { isInside($0, folder: path) } } }
+    if case .changed(let paths, let since) = running, let read {
+      let why =
+        passes?.holds(name, of: part, reading: read) == true
+        ? "it passed for the files it reads"
+        : paths.contains { readsHold(read, $0) } ? nil : "nothing it reads changed since \(since)"
+      if let why {
+        sayLine(.passed("\(part): \(name) skipped: \(why)"))
+        skipped.append(name)
+        return nil
+      }
     }
     let began = ContinuousClock.now
     let killed = killedForMemory()
@@ -155,6 +167,7 @@ public final class Steps: ~Sendable {
       try refuseIfInterrupted()
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
       passed.append(name)
+      if let read { passes?.note(name, of: part, reading: read) }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -212,7 +225,8 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
 }
 
 func runParts(
-  _ parts: [Part], running: StepsRun, files: [String], say: @escaping (Line) -> Void
+  _ parts: [Part], running: StepsRun, files: [String], root: String = "",
+  passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws(Refused) -> (
   ends: [String], skipped: [String], elsewhere: [(name: String, system: GateSystem)]
 ) {
@@ -227,7 +241,8 @@ func runParts(
       elsewhere.append((part.name, system))
       continue
     }
-    let steps = Steps(of: part.name, running: running, files: files, say: say)
+    let steps = Steps(
+      of: part.name, running: running, files: files, root: root, passes: passes, say: say)
     var stopped: PartStopped?
     do {
       try part.work(steps)
