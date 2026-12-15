@@ -48,6 +48,19 @@ if place == "says-then-killed" {
   say(.passed("said before the kill"))
   raise(SIGKILL)
 }
+if place == "simulator" {
+  // a simulator of what xcrun the PATH holds, whatever the system, its holds in the folder given, for the words after
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  do {
+    let status = try runOnASimulator(
+      "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], say: say)
+    exit(status)
+  } catch {
+    if let status = interruptedStatus { exit(status) }
+    say(.failed("gate: \(error)"))
+    exit(1)
+  }
+}
 if place == "says" {
   let part = Part("said") { (steps) throws(PartStopped) in
     try steps.check("passes") {}

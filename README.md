@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.19.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.20.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -101,8 +101,8 @@ layout or for tsc):
     the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a target that
     starts programs has.
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let` whose
-    written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as each has the
-    compiler check nothing of what threads share. State that threads share is in a `Mutex` or an `Atomic`, which a final
+    written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the compiler does
+    not check what threads share of the value they name, and only warns of the types of a module so imported. State that threads share is in a `Mutex` or an `Atomic`, which a final
     class holds in a `let` and is then `Sendable`; what one thread uses at a time is no `Sendable` and is given over
     through a `Mutex<Value?>`. A system class whose subclass must say `@unchecked Sendable` again (`JSONDecoder`,
     `Operation`) is held by a type of one's own, and not subclassed. What a pointer points to is not checked.
@@ -236,13 +236,21 @@ layout or for tsc):
   `gate test` says the settings are left to a run on macOS. The settings are what is held, not every warning: warnings
   as errors has been seen to leave actor-isolation warnings as warnings in an Xcode build.
 
+- A simulator of a project's own, in any file but a document, `AGENTS.md` excepted, as an agent follows it: `xcrun simctl`
+  with `create`, `clone`, `boot`, `erase`, `delete` or `shutdown`, or a variable in the verb's place, its words a list
+  or a line; `bootstatus -b`, which boots; and an xcodebuild `-destination` that picks one by `name=`. A line that is a
+  comment is not read. A gate's program is refused for the same as it starts, its words resolved by then, and so is an
+  xcodebuild that tests on `iphonesimulator` with no destination. `withSimulator` or `gate simulator`, below, gives
+  one; what is done on it (`simctl install`, `launch`, `spawn`, `ui`, `reboot`, `bootstatus` with no `-b`, which waits
+  for it) is the project's.
+
 The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
 line says so (`// Code generated … DO NOT EDIT.`, in Python and shell `# Code generated … DO NOT EDIT.`, below a `#!` line where there is one, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
 protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), a symbolic link, one
-in a hidden folder and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
+in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format` or `test`, which are OneGate's.
+command `format`, `simulator` or `test`, which are OneGate's.
 
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
 is skipped when what it tests changed. So a gate has two runs, `gate test` and `gate test --all`:
@@ -309,7 +317,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or ignored,
   whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`) gets no signal, and is ended
   its own way.
-- From the first program started, SIGINT, SIGTERM and SIGHUP are passed on to every program started and not waited
+- From the first program started, SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `gate test |
+  head`) are passed on to every program started and not waited
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
   10 seconds), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
   and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
@@ -323,7 +332,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   opened without close-on-exec is not the program's.
 - `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
   but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
-  lines `why` picks of the output and the fix given after them. `why` keeps the lines that say why a build or a test
+  lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` keeps the lines that say why a build or a test
   run failed, Swift's and Go's or those holding the marks given, the first 60 of them, or the last 30 lines when none
   is marked.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
@@ -381,6 +390,20 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `Jar(url:sha256:)` is a jar pinned by its sha256 (a library detekt's classpath holds); `fetched(into:)` answers its
   path in the folder given, fetched there once by `curl` and kept only when `sha256sum` gives the sum named, so a later
   run needs no network. OneGate's own ktfmt and detekt are pinned so, in `~/.cache/onegate/jars`.
+- `withSimulator(_:iOS:_:)` gives its work a simulator of the device named (`"iPhone 17 Pro"`), on the newest iOS this Mac
+  has that runs it (`.newest`) or the one asked for (`.version("18")`), made and booted for that work alone and deleted
+  once it has ended, passed, failed or ended by a signal, so no run meets what another left or shares one with it: `try
+  withSimulator("iPhone 17 Pro", iOS: .newest) { simulator in try passing(["xcodebuild", "test", "-destination",
+  "id=\(simulator.udid)", …], fix: …) }`. A first boot takes some 20 s more than that of one kept. It is named
+  `onegate-<project>-<checkout folder>-<eight digits>`, and held by a lock of that name in `~/.cache/onegate/simulators`,
+  which the kernel lets go when the gate ends, however it ends: one a killed gate left is deleted by the next
+  `withSimulator` of any gate on the Mac, and no simulator without such a file ever is. One that cannot be deleted is
+  said. On Linux it refuses.
+- `gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}` gives a simulator so to a program that is no
+  gate's part (a script, npm, a run by hand): `{udid}` in its words is the simulator's id, and words with none are
+  refused, as is a program that does not run, before one is made. The program starts in the repository's root, with no
+  input, for an hour at most. Its output is the command's, OneGate's lines go to the errors, and the command ends with
+  its status, or 128 and the number of the signal that ended it.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
   build's folders) is never among them, and a folder that is not there is refused. A build's output (a test run's
@@ -389,14 +412,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.19.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.20.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.19.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.20.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

@@ -67,7 +67,10 @@ func gateRun(
     let usage = usage(test, commands)
     guard let name = arguments.first else { throw Refused(usage) }
     let rest = Array(arguments.dropFirst())
-    if rest.contains("") { throw Refused("gate \(name) takes no empty word: \(usage)") }
+    // a program's own words come after --
+    if rest.prefix(while: { name != "simulator" || $0 != "--" }).contains("") {
+      throw Refused("gate \(name) takes no empty word: \(usage)")
+    }
     if name == "test" {
       let (run, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
       if test.words.isEmpty, let word = words.first {
@@ -92,6 +95,14 @@ func gateRun(
             ? "gate: every file was laid out as the standard has it already, so none changed"
             : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
       return 0
+    }
+    if name == "simulator" {
+      // to the errors, as the program's output is the command's
+      return try runOnASimulator(rest) { line in
+        switch line {
+        case .passed(let text), .failed(let text): say(.failed(text))
+        }
+      }
     }
     guard let command = commands.first(where: { $0.name == name }) else {
       throw Refused("the gate has no command \(name): \(usage)")
@@ -187,10 +198,10 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
   if let taken = names.first(where: {
-    $0 == "test" || $0 == "format" || $0.hasPrefix("-") || $0.isEmpty
+    ["test", "format", "simulator"].contains($0) || $0.hasPrefix("-") || $0.isEmpty
   }) {
     return
-      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format), a flag's or "
+      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate simulator), a flag's or "
       + "none: name it another way; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
   }
@@ -214,5 +225,5 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
   return "the gate's commands are gate "
-    + ([testUsage, "format"] + others).joined(separator: ", gate ")
+    + ([testUsage, "format", simulatorUsage] + others).joined(separator: ", gate ")
 }

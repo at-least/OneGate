@@ -63,7 +63,8 @@ private let link = "onegate"
     #expect(usage.end == .exited(1))
     #expect(
       usage.text.hasSuffix(
-        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate format, gate smoke "
+        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate format, "
+          + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate smoke "
           + "[--in-debian]"
       ))
     let all = try attempt([gate, "test", "--all"], in: folder)

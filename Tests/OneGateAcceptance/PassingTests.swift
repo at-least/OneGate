@@ -60,3 +60,13 @@ import Testing
 @Test func whyKeepsTheLinesOfTheMarksGiven() {
   #expect(why("a\nFAILED b\nerror: c", marks: ["FAILED"]) == "FAILED b")
 }
+
+@Test func aScriptsOwnMarkPicksItsLinesBesideTheCompilers() {
+  #expect {
+    try passing(
+      ["sh", "-c", "echo 'a gone: x'; echo b; echo 'error: c'; exit 1"],
+      marks: failureMarks + ["gone:"], fix: "mend c")
+  } throws: {
+    "\($0)".hasPrefix("a gone: x\nerror: c\nsh ")
+  }
+}

@@ -137,7 +137,9 @@ private func testLine(_ line: Substring) -> (name: String, starts: Bool)? {
   }
   guard let mark = line.range(of: " Test ") else { return nil }
   let rest = line[mark.upperBound...]
-  let name: Substring
+  // one argument's case of a test: its start has a line, its end none, and the test's own end stands for it
+  if rest.hasPrefix("case passing ") { return nil }
+  var name: Substring
   let starts: Bool
   if rest.hasSuffix(" started.") {
     (name, starts) = (rest.dropLast(" started.".count), true)
@@ -151,6 +153,8 @@ private func testLine(_ line: Substring) -> (name: String, starts: Bool)? {
   } else {
     return nil
   }
+  // a test of arguments ends as f(a:) with 3 test cases
+  name.replace(/\ with \d+ test cases?$/, with: "")
   // a test's name ends in its parameters or its display name's quote, which a line of the whole run lacks
   guard name.hasSuffix(")") || name.hasSuffix("\"") else { return nil }
   return (String(name), starts)

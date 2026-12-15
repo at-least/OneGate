@@ -33,6 +33,12 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
   }
 }
 
+/// Why OneGate starts no such words, or nil.
+func startRefusal(_ words: [String], environment: [String: String]) -> String? {
+  gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment)
+    ?? javaRefusal(words, environment: environment) ?? simulatorRefusal(words)
+}
+
 /// The seconds a program runs before it is taken as hung, unless its caller gives its own: one that waits for a lock
 /// another process holds (SwiftPM's build folder) or for a thread blocked for good would hold the gate without end. A
 /// step known to take longer, or one whose hang should end sooner, is given its own.
@@ -56,13 +62,19 @@ public struct Running: ~Copyable, Sendable {
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
   ) throws {
+    if let why = startRefusal(words, environment: environment) { throw Refused(why) }
+    try self.init(
+      starting: words, in: folder, environment: environment, input: input, output: output,
+      errors: errors)
+  }
+
+  /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl.
+  init(
+    starting words: [String], in folder: String? = nil, environment: [String: String] = [:],
+    input: String = "/dev/null", output: String? = nil, errors: String? = nil
+  ) throws {
     guard let first = words.first else {
       throw Refused("no program to start: the words given are empty")
-    }
-    if let why = gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment)
-      ?? javaRefusal(words, environment: environment)
-    {
-      throw Refused(why)
     }
     try writeStandardFiles(namedIn: words)
     _ = handlersInstalled
@@ -244,7 +256,7 @@ public struct Running: ~Copyable, Sendable {
 /// So that the cleanup after a signal finds no process still writing in what it removes.
 private func endGroup(of pid: pid_t, reaped: Bool) {
   var reaped = reaped
-  let limit = ContinuousClock.now + .seconds(groupEndSeconds)
+  var limit = ContinuousClock.now + .seconds(groupEndSeconds)
   var killed = false
   while true {
     if !reaped {
@@ -258,6 +270,8 @@ private func endGroup(of pid: pid_t, reaped: Bool) {
       if killed { break }
       kill(-pid, SIGKILL)
       killed = true
+      // a busy machine takes a while to end what was killed, and a cleanup would meet it still writing
+      limit = ContinuousClock.now + .seconds(groupEndSeconds)
     }
     usleep(2_000)
   }
@@ -296,10 +310,13 @@ private nonisolated(unsafe) let programs: UnsafeMutablePointer<pid_t> = {
 
 private let slotsTaken = Mutex(())
 
+/// SIGPIPE too, as a gate whose reader is gone ends with its cleanup done.
+private let signalsThatEnd = [SIGINT, SIGTERM, SIGHUP, SIGPIPE]
+
 private func signalsHandled() -> sigset_t {
   var set = sigset_t()
   unsafe sigemptyset(&set)
-  for signal in [SIGINT, SIGTERM, SIGHUP] {
+  for signal in signalsThatEnd {
     unsafe sigaddset(&set, signal)
   }
   return set
@@ -320,6 +337,8 @@ let handlersInstalled: Void = {
     }
     let (isFirst, _) = interruption.compareExchange(
       expected: 0, desired: signal, ordering: .sequentiallyConsistent)
+    // each line the cleanup says after its reader is gone raises one more, which asks for nothing new
+    if !isFirst, signal == SIGPIPE { return }
     if !isFirst {
       for slot in 0..<programSlots {
         let pid = unsafe programs[slot]
@@ -337,7 +356,7 @@ let handlersInstalled: Void = {
   #else
     unsafe action.__sigaction_handler.sa_handler = handler
   #endif
-  for signal in [SIGINT, SIGTERM, SIGHUP] {
+  for signal in signalsThatEnd {
     // without SA_RESTART: a wait under way ends with EINTR
     unsafe sigaction(signal, &action, nil)
   }
@@ -454,22 +473,25 @@ public func attempt(
 @discardableResult
 public func passing(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
-  stoppingAfter seconds: Int = programBound, fix: String, passed: (String) -> Bool = { _ in true }
+  stoppingAfter seconds: Int = programBound, marks: [String] = failureMarks, fix: String,
+  passed: (String) -> Bool = { _ in true }
 ) throws -> String {
   let (end, output) = try attempt(
     words, in: folder, environment: environment, stoppingAfter: seconds)
   guard end == .exited(0), passed(output) else {
-    let lines = why(output)
+    let lines = why(output, marks: marks)
     let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"
     throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)
   }
   return output
 }
 
-public func why(
-  _ output: String,
-  marks: [String] = ["✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:"]
-) -> String {
+/// What a line that says why a build or a test run failed holds, Swift's and Go's.
+public let failureMarks = [
+  "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
+]
+
+public func why(_ output: String, marks: [String] = failureMarks) -> String {
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
   let marked = lines.filter { line in marks.contains { line.contains($0) } }
   return (marked.isEmpty ? Array(lines.suffix(30)) : Array(marked.prefix(60))).joined(
@@ -533,7 +555,7 @@ func newFolder(for part: String?) -> URL {
 }
 
 /// A program's output need be no UTF-8.
-private func trimmedText(ofFile path: String) throws -> String {
+func trimmedText(ofFile path: String) throws -> String {
   var text = Substring(
     decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self)
   while text.last?.isNewline == true {

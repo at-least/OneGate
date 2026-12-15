@@ -87,3 +87,22 @@ import Testing
   }
   #expect(refused?.description.hasSuffix("\nthe tests started and not ended: hangs()") == true)
 }
+
+/// Swift Testing's own lines of a test of arguments: each case has a start and no end, so the test's end is theirs.
+@Test func aTestOfArgumentsThatEndedIsNotNamedAsOneThatDidNot() {
+  let ran = """
+    ◇ Test holds(line:) started.
+    ◇ Test case passing 1 argument line → "a" to holds(line:) started.
+    ◇ Test case passing 1 argument line → "b" to holds(line:) started.
+    ◇ Test hangs(line:) started.
+    ◇ Test case passing 1 argument line → "a" to hangs(line:) started.
+    ◇ Test fails(_:) started.
+    ◇ Test case passing 1 argument a → 1 to fails(_:) started.
+
+    """
+  let ended = """
+    ✔ Test holds(line:) with 2 test cases passed after 0.001 seconds.
+    ✘ Test fails(_:) with 1 test case failed after 0.001 seconds with 1 issue.
+    """
+  #expect(testsStartedAndNotEnded(ran + ended) == ["hangs(line:)"])
+}

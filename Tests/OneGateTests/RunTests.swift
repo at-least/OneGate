@@ -40,7 +40,8 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 }
 
 private let usage =
-  "the gate's commands are gate test [--all], gate format, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  "the gate's commands are gate test [--all], gate format, "
+  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -97,7 +98,8 @@ private let usage =
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "the gate's commands are gate test [--all] <mac host>, gate format, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    "the gate's commands are gate test [--all] <mac host>, gate format, "
+    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [
@@ -114,7 +116,7 @@ private let usage =
 
 @Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
   let reserved =
-    "which is OneGate's own (gate test, gate format), a flag's or none: name it another way; gate format lays out "
+    "which is OneGate's own (gate test, gate format, gate simulator), a flag's or none: name it another way; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
     (
