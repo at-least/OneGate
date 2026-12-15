@@ -76,6 +76,10 @@ named, with its fix.
   whose usage starts with `[`), and files that are committed. `gate systems` prints the systems. A `gate test` on
   another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
   system left to the other, as a part an `#if os` hides from one of them.
+- `gateMain(on:frozen:…)` names each file that may never change, by its path from the root, and the SHA-256 it must keep
+  (`["server/sql/001.sql": "<sha256sum's>"]`): a migration that ran in production, whose database compares its bytes.
+  `gate test` refuses one that changed or is gone, and holds it to nothing else of the standard, as the mend of a
+  finding would change it; `gate format` leaves it alone.
 - `gate <command> <words> [flags]` runs one of `commands`: a `Command` names its words, each given once and in order
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,

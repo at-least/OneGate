@@ -50,12 +50,12 @@ private let strictManifest = """
   ]) { folder in
     try write(["Sources/Uncommitted.swift": "let g = 1\n"], in: folder)
     #expect(
-      try filesWrittenByHand(endingIn: [".swift"], repository: folder) == [
+      try filesWrittenByHand(endingIn: [".swift"], repository: folder, frozen: []) == [
         "Sources/A.swift", "Sources/Notes.swift", "Sources/Order.swift",
         "Sources/Uncommitted.swift",
       ])
     #expect(
-      try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: folder) == [
+      try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: folder, frozen: []) == [
         "app/F.kt", "app/build.gradle.kts",
       ])
   }

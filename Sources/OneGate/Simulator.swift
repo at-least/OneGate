@@ -683,9 +683,9 @@ private func isInAComment(_ place: String.Index, of text: String) -> Bool {
 /// A simulator a project makes itself is left on, left behind or shared with another checkout, whose run then erases it
 /// or ends its tests: every one is OneGate's. Read in all git lists but documents, whose words run nothing, unless an
 /// agent is to follow them.
-func refuseSimulatorsOfItsOwn(repository: String) throws {
+func refuseSimulatorsOfItsOwn(repository: String, frozen: Set<String>) throws {
   let found = try filesWrittenByHand(
-    endingIn: [""], repository: repository, inHiddenFoldersToo: true
+    endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true
   )
   .flatMap { file -> [String] in
     let name = (file as NSString).lastPathComponent

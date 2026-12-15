@@ -127,16 +127,18 @@ private let configurationsOfTheStandardByStart = [
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
 /// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
-/// (`.min.js`, `.min.css`).
+/// (`.min.js`, `.min.css`), nor one of `frozen`, which no mend may change.
 func filesWrittenByHand(
-  endingIn suffixes: [String], repository: String, inHiddenFoldersToo: Bool = false
+  endingIn suffixes: [String], repository: String, frozen: Set<String>,
+  inHiddenFoldersToo: Bool = false
 ) throws -> [String] {
   try suffixes.flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
     .filter { path in
       let folders = path.split(separator: "/").dropLast()
-      return !folders.contains {
-        ($0.hasPrefix(".") && !inHiddenFoldersToo) || $0 == "testdata"
-      }
+      return !frozen.contains(path)
+        && !folders.contains {
+          ($0.hasPrefix(".") && !inHiddenFoldersToo) || $0 == "testdata"
+        }
         && !path.hasSuffix(".min.js") && !path.hasSuffix(".min.css")
         && !isGenerated("\(repository)/\(path)")
         // the file it names is listed by its own name, where it is the repository's
@@ -172,19 +174,25 @@ func firstLines(ofFile file: String) -> [Substring] {
 /// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
 /// target built without the standard settings, an Xcode project held but as a project.yml, and on macOS an Xcode target
 /// that resolves to other settings. README's section on the standard lists them.
-package func refuseWhatIsNotTheStandard(repository: String) throws {
+///
+/// `frozen` is `gateMain(frozen:)`'s: those files are held to their SHA-256 and to nothing else.
+package func refuseWhatIsNotTheStandard(
+  repository: String, frozen sums: [String: String] = [:]
+) throws {
+  let frozen = Set(sums.keys)
   try refuseTogether([
+    { try refuseFrozenFilesChanged(sums, repository: repository) },
     { try refuseConfigurationsOfItsOwn(repository: repository) },
-    { try refuseDecisionsToldByWhoMadeThem(repository: repository) },
-    { try refuseSwiftOffTheStandard(repository: repository) },
-    { try refuseKotlinOffTheStandard(repository: repository) },
-    { try refuseTypeScriptAndCSSOffTheStandard(repository: repository) },
+    { try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen) },
+    { try refuseSwiftOffTheStandard(repository: repository, frozen: frozen) },
+    { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
+    { try refuseTypeScriptAndCSSOffTheStandard(repository: repository, frozen: frozen) },
     { try refusePythonToolsConfigured(repository: repository) },
-    { try refusePythonOffTheStandard(repository: repository) },
-    { try refuseShellOffTheStandard(repository: repository) },
-    { try refusePackagesOffTheStandard(repository: repository) },
+    { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
+    { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
+    { try refusePackagesOffTheStandard(repository: repository, frozen: frozen) },
     { try refuseXcodeProjectsOffTheStandard(repository: repository) },
-    { try refuseSimulatorsOfItsOwn(repository: repository) },
+    { try refuseSimulatorsOfItsOwn(repository: repository, frozen: frozen) },
   ])
 }
 
@@ -229,7 +237,7 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
 
 /// A text states a decision as the design it made: who said it and when, "user", "audit" or 使用者 and a date, is no reason a reader can
 /// weigh. Read in every text git lists, its words on one line or broken over two, a comment's marks between them.
-private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
+private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<String>) throws {
   guard
     let tag = try? NSRegularExpression(
       pattern:
@@ -238,7 +246,7 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
   else { return }
   // a hidden folder's too, as it holds rules an agent reads
   let texts = try filesWrittenByHand(
-    endingIn: [""], repository: repository, inHiddenFoldersToo: true)
+    endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true)
   let found = texts.flatMap { file -> [String] in
     // what is no text holds no words: a picture, a database
     guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
@@ -259,8 +267,8 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
   }
 }
 
-private func refuseSwiftOffTheStandard(repository: String) throws {
-  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
+private func refuseSwiftOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let ignoring = try swift.flatMap { file in
     try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)
       .split(separator: "\n", omittingEmptySubsequences: false).enumerated()
@@ -298,8 +306,9 @@ private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String)
   }
 }
 
-private func refuseKotlinOffTheStandard(repository: String) throws {
-  let handKotlin = try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository)
+private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let handKotlin = try filesWrittenByHand(
+    endingIn: [".kt", ".kts"], repository: repository, frozen: frozen)
   // detekt's configuration leaves a file of that name out, as generated
   let misnamed = handKotlin.filter { $0.hasSuffix(".generated.kt") }
   if !misnamed.isEmpty {
@@ -319,7 +328,7 @@ private func refuseKotlinOffTheStandard(repository: String) throws {
         + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
         + "configuration to change, and a compiler warning is named in capitals")
   }
-  let kotlin = try kotlinWrittenByHand(repository: repository)
+  let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   if !kotlin.isEmpty {
     let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
     if let changed = try ktfmtChanged(attempt(words, in: repository), files: kotlin) {
@@ -328,15 +337,17 @@ private func refuseKotlinOffTheStandard(repository: String) throws {
   }
 }
 
-private func refusePackagesOffTheStandard(repository: String) throws {
-  let off = try filesWrittenByHand(endingIn: ["Package.swift"], repository: repository)
-    .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
-    .flatMap { manifest in
-      try swiftTargetsOffTheStandard(
-        package: "\(repository)/\((manifest as NSString).deletingLastPathComponent)"
-      )
-      .map { "\(manifest): \($0)" }
-    }
+private func refusePackagesOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let off = try filesWrittenByHand(
+    endingIn: ["Package.swift"], repository: repository, frozen: frozen
+  )
+  .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
+  .flatMap { manifest in
+    try swiftTargetsOffTheStandard(
+      package: "\(repository)/\((manifest as NSString).deletingLastPathComponent)"
+    )
+    .map { "\(manifest): \($0)" }
+  }
   if !off.isEmpty {
     throw Refused(
       "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
@@ -370,15 +381,17 @@ private func refuseXcodeProjectsOffTheStandard(repository: String) throws {
 /// `gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt.
 /// Answers the files it changed, as their bytes before and after tell.
-package func rewriteToTheStandard(repository: String) throws -> [String] {
-  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
-  let kotlin = try kotlinWrittenByHand(repository: repository)
-  let web = try scriptsAndStylesheets(repository: repository)
+package func rewriteToTheStandard(
+  repository: String, frozen: Set<String> = []
+) throws -> [String] {
+  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
+  let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
+  let web = try scriptsAndStylesheets(repository: repository, frozen: frozen)
   func bytes(_ file: String) -> Data? {
     FileManager.default.contents(atPath: "\(repository)/\(file)")
   }
-  let python = try pythonWrittenByHand(repository: repository)
-  let shell = try shellWrittenByHand(repository: repository)
+  let python = try pythonWrittenByHand(repository: repository, frozen: frozen)
+  let shell = try shellWrittenByHand(repository: repository, frozen: frozen)
   let all = swift + kotlin + web + python + shell
   let before = Dictionary(
     all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
@@ -413,9 +426,9 @@ package func rewriteToTheStandard(repository: String) throws -> [String] {
 }
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.
-private func kotlinWrittenByHand(repository: String) throws -> [String] {
+private func kotlinWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
   #if os(Linux)
-    try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository)
+    try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository, frozen: frozen)
   #else
     []
   #endif

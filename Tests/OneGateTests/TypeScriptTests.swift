@@ -306,7 +306,9 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
     "site.css": ".a {\n  color: red;\n}\n",
   ]) { folder in
     #expect(
-      try filesWrittenByHand(endingIn: [".js", ".css"], repository: folder) == ["site.css"])
+      try filesWrittenByHand(endingIn: [".js", ".css"], repository: folder, frozen: []) == [
+        "site.css"
+      ])
     try refuseWhatIsNotTheStandard(repository: folder)
   }
 }

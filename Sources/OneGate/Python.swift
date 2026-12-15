@@ -50,14 +50,15 @@ private let pyrightChecksLeftOut = [
   "reportUnannotatedClassAttribute",
 ]
 
-func pythonWrittenByHand(repository: String) throws -> [String] {
-  try scripts(endingIn: [".py", ".pyi", ".pyw"], runBy: ["python"], repository: repository)
+func pythonWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
+  try scripts(
+    endingIn: [".py", ".pyi", ".pyw"], runBy: ["python"], repository: repository, frozen: frozen)
 }
 
 /// Refuses Python that turns a check off in its file, that is not laid out as ruff does, that ruff reports, or that
 /// basedpyright does.
-func refusePythonOffTheStandard(repository: String) throws {
-  let written = try pythonWrittenByHand(repository: repository)
+func refusePythonOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let written = try pythonWrittenByHand(repository: repository, frozen: frozen)
   if written.isEmpty { return }
   let python = written.filter { (try? linesOfText(ofFile: $0, repository: repository)) != nil }
   try refuseTogether([

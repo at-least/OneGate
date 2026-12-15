@@ -15,9 +15,9 @@ private func isMinifiedToOxlint(_ file: String) -> Bool {
 /// layout than Biome's, CSS Stylelint reports, a tsconfig.json without the standard's options, TypeScript tsc does not
 /// check or reports, and what oxlint reports. Nothing else in a repository compiles TypeScript, as node and Playwright
 /// run it with its types stripped, so it is checked here.
-func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
-  let typed = try filesWrittenByHand(endingIn: typeScript, repository: repository)
-  let all = try scriptsAndStylesheets(repository: repository)
+func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let typed = try filesWrittenByHand(endingIn: typeScript, repository: repository, frozen: frozen)
+  let all = try scriptsAndStylesheets(repository: repository, frozen: frozen)
   let scripts = all.filter { !$0.hasSuffix(".css") }
   if all.isEmpty { return }
   let misnamed = scripts.filter(isMinifiedToOxlint)
@@ -88,7 +88,8 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
           }
           if !typed.isEmpty || !importingModules.isEmpty {
             try refuseWhatTscReports(
-              typed, javaScriptThatImports: importingModules, repository: repository)
+              typed, javaScriptThatImports: importingModules, repository: repository,
+              frozen: frozen)
           }
           // after tsc alone: a value it refuses has no type, which the rules that read types would report too
           if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
@@ -255,8 +256,9 @@ private func imports(in text: String) -> [String] {
 }
 
 /// The TypeScript, JavaScript and CSS written by hand.
-func scriptsAndStylesheets(repository: String) throws -> [String] {
-  try filesWrittenByHand(endingIn: typeScript + javaScript + [".css"], repository: repository)
+func scriptsAndStylesheets(repository: String, frozen: Set<String>) throws -> [String] {
+  try filesWrittenByHand(
+    endingIn: typeScript + javaScript + [".css"], repository: repository, frozen: frozen)
 }
 
 /// Lays out those files as Biome does, and sorts their imports.
@@ -338,10 +340,13 @@ private struct BiomeReport: Decodable {
 /// tsc over each tsconfig.json, which must write the standard's options; a TypeScript file in none's program is
 /// refused, as nothing would check it.
 private func refuseWhatTscReports(
-  _ typed: [String], javaScriptThatImports importing: [String], repository: String
+  _ typed: [String], javaScriptThatImports importing: [String], repository: String,
+  frozen: Set<String>
 ) throws {
-  let projects = try filesWrittenByHand(endingIn: ["tsconfig.json"], repository: repository)
-    .filter { ($0 as NSString).lastPathComponent == "tsconfig.json" }
+  let projects = try filesWrittenByHand(
+    endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
+  )
+  .filter { ($0 as NSString).lastPathComponent == "tsconfig.json" }
   let tsc = try PinnedTool.tsc.fetched()
   var withoutDeclarations: [String] = []
   let off = try projects.flatMap { project in

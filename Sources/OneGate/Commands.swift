@@ -54,17 +54,22 @@ public struct Command: ~Sendable {
 /// The gate's program, run by `gate <command> <words>` from the repository's root: `test [--all]`, after the gate's
 /// own tests, or one of `commands`. Any other word is refused with every command's usage. `on` is every system the
 /// gate's test runs on: a commit passed once each of them has a pass of it (`gate passed`), and no other runs it.
+/// `frozen` is each file that may never change, by its path from the root, and the SHA-256 it must keep: a migration
+/// that ran in production, whose database refuses it changed. The standard asks nothing else of it.
 public func gateMain(
-  on systems: [GateSystem], test: TestCommand, commands: [Command] = []
+  on systems: [GateSystem], frozen: [String: String] = [:], test: TestCommand,
+  commands: [Command] = []
 ) -> Never {
   exit(
     gateRun(
-      Array(CommandLine.arguments.dropFirst()), on: systems, test: test, commands: commands))
+      Array(CommandLine.arguments.dropFirst()), on: systems, frozen: frozen, test: test,
+      commands: commands))
 }
 
 /// `repository` is the root, `.` as `gate` starts the program there.
 func gateRun(
-  _ arguments: [String], on systems: [GateSystem], test: TestCommand, commands: [Command],
+  _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
+  test: TestCommand, commands: [Command],
   repository: String = ".",
   say: @escaping (Line) -> Void = say
 ) -> Int32 {
@@ -110,7 +115,7 @@ func gateRun(
           "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
             + "add that system to gateMain(on:), which names \(systemsSaid)")
       }
-      try refuseWhatIsNotTheStandardOnce(repository: repository, say: say)
+      try refuseWhatIsNotTheStandardOnce(repository: repository, frozen: frozen, say: say)
       try refuseGateTestsThatFail(repository: repository, say: say)
       let status = runGate(parts, repository: repository, run: asked.run, say: say)
       if asked.notes, status == 0 {
@@ -139,7 +144,7 @@ func gateRun(
     }
     if name == "format" {
       if let word = rest.first { throw Refused("gate format takes no \(word): \(usage)") }
-      let changed = try rewriteToTheStandard(repository: repository)
+      let changed = try rewriteToTheStandard(repository: repository, frozen: Set(frozen.keys))
       say(
         .passed(
           changed.isEmpty
@@ -178,7 +183,9 @@ func gateRun(
 
 /// The standard is met by the whole tree, so its pass is recorded for the tree, as the gate's own tests' for Gate/'s:
 /// a run on a tree that met it checks nothing again.
-private func refuseWhatIsNotTheStandardOnce(repository folder: String, say: (Line) -> Void) throws {
+private func refuseWhatIsNotTheStandardOnce(
+  repository folder: String, frozen: [String: String], say: (Line) -> Void
+) throws {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
   // a new OneGate may hold the files to more
@@ -188,7 +195,7 @@ private func refuseWhatIsNotTheStandardOnce(repository folder: String, say: (Lin
     say(.passed("gate: the files met the standard as they are, so it was not checked again"))
     return
   }
-  try refuseWhatIsNotTheStandard(repository: folder)
+  try refuseWhatIsNotTheStandard(repository: folder, frozen: frozen)
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
   #if !os(macOS)
     if !(try xcodeSpecs(repository: folder)).isEmpty {

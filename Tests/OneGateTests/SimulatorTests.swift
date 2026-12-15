@@ -124,7 +124,7 @@ func aProgramThatWouldMakeOrPickASimulatorIsRefusedAsItStarts(words: [String], s
 @Test func aSimulatorAProjectMakesItselfIsRefusedButInADocument() throws {
   let words = "xcrun \(tool) create a b c\n"
   try inRepository(["README.md": words, "notes.txt": words]) {
-    try refuseSimulatorsOfItsOwn(repository: $0)
+    try refuseSimulatorsOfItsOwn(repository: $0, frozen: [])
   }
   // an agent follows AGENTS.md, a runner a hidden folder, and no byte of another encoding hides a script
   for file in ["ios/Makefile", "AGENTS.md", ".github/workflows/a.yml"] {
@@ -140,7 +140,7 @@ func aProgramThatWouldMakeOrPickASimulatorIsRefusedAsItStarts(words: [String], s
   _ = try inRepository(["a": "a"]) { folder in
     try Data([0x23, 0xE9, 0x0A] + Array(words.utf8)).write(
       to: URL(fileURLWithPath: "\(folder)/a.command"))
-    #expect(throws: Refused.self) { try refuseSimulatorsOfItsOwn(repository: folder) }
+    #expect(throws: Refused.self) { try refuseSimulatorsOfItsOwn(repository: folder, frozen: []) }
   }
 }
 

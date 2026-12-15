@@ -16,9 +16,9 @@ private let shellcheckLeftOut = ["SC2016", "SC2029", "SC2329"]
 /// Two spaces, the cases of a `case` in by one more. Given as flags, so shfmt reads no `.editorconfig`.
 private let shfmtStyle = ["--indent=2", "--case-indent"]
 
-func shellWrittenByHand(repository: String) throws -> [String] {
+func shellWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
   // Gradle writes gradlew and says so past its first line
-  try scripts(endingIn: [".sh", ".bash"], runBy: shells, repository: repository)
+  try scripts(endingIn: [".sh", ".bash"], runBy: shells, repository: repository, frozen: frozen)
     .filter { ($0 as NSString).lastPathComponent != "gradlew" }
 }
 
@@ -27,8 +27,8 @@ private let shells = ["sh", "bash", "dash", "ksh", "zsh"]
 
 /// Refuses a shell script that turns a check off in its file, that goes on after a command of its own failed, that
 /// shellcheck reports or that is not laid out as shfmt does.
-func refuseShellOffTheStandard(repository: String) throws {
-  let written = try shellWrittenByHand(repository: repository)
+func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let written = try shellWrittenByHand(repository: repository, frozen: frozen)
   if written.isEmpty { return }
   let shell = written.filter { (try? linesOfText(ofFile: $0, repository: repository)) != nil }
   try refuseTogether([
@@ -178,10 +178,12 @@ func withoutThePath(_ said: String) -> String {
 }
 
 /// The files written by hand that end in a suffix given, in capitals too, or whose first line names a program given.
-func scripts(endingIn suffixes: [String], runBy programs: [String], repository: String) throws
+func scripts(
+  endingIn suffixes: [String], runBy programs: [String], repository: String, frozen: Set<String>
+) throws
   -> [String]
 {
-  try filesWrittenByHand(endingIn: [""], repository: repository).filter { file in
+  try filesWrittenByHand(endingIn: [""], repository: repository, frozen: frozen).filter { file in
     if suffixes.contains(where: file.lowercased().hasSuffix) { return true }
     guard let first = firstLines(ofFile: "\(repository)/\(file)").first,
       let program = program(runningAFileThatStarts: first)
