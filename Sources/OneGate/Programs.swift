@@ -492,11 +492,20 @@ public let failureMarks = [
   "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
 ]
 
+/// Whether a line holds a mark and tells no failure: Swift Testing's of its version and the platform, and an app's in
+/// the system's log, `2026-12-16 02:11:05.123 Hush[812:9931] …`, where an error is often a service the simulator lacks.
+private func isOfNoFailure(_ line: Substring) -> Bool {
+  line.hasPrefix("↳ Testing Library Version: ") || line.hasPrefix("↳ Target Platform: ")
+    || line.prefixMatch(of: /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\S* \S+\[\d+:\w+\]\s/) != nil
+}
+
 /// The lines that hold a mark, the first 60 and the last 20 of them, and the last lines whatever they hold, as a cause
 /// no mark names is printed last: 10 beside marked ones, 30 when none is marked. What is left out is said first.
 public func why(_ output: String, marks: [String] = failureMarks) -> String {
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
-  let marked = lines.indices.filter { at in marks.contains { lines[at].contains($0) } }
+  let marked = lines.indices.filter { at in
+    marks.contains { lines[at].contains($0) } && !isOfNoFailure(lines[at])
+  }
   let shown = Set(
     marked.prefix(60) + marked.suffix(20) + lines.indices.suffix(marked.isEmpty ? 30 : 10))
   let said = shown.sorted().map { String(lines[$0]) }

@@ -76,6 +76,17 @@ import Testing
   #expect(said.hasSuffix("\nno space left on device"))
 }
 
+/// What Swift Testing says of itself and an app's lines in the system's log come first and in hundreds.
+@Test func whyPassesOverMarkedLinesThatTellNoFailure() {
+  let noise = [
+    "↳ Testing Library Version: 6.4.3", "↳ Target Platform: arm64-apple-ios",
+    "2026-12-16 02:11:05.123456+0800 Hush[812:9931] [xpc] proxy returned error: no com.apple.commcenter",
+  ]
+  let end = Array(repeating: "c", count: 10)
+  let said = why((noise + ["✘ Test a() failed"] + end).joined(separator: "\n"))
+  #expect(said.hasSuffix(" failure's)\n" + (["✘ Test a() failed"] + end).joined(separator: "\n")))
+}
+
 @Test func whyKeepsTheLinesOfTheMarksGiven() {
   let others = Array(repeating: "c", count: 10)
   #expect(

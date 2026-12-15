@@ -82,7 +82,7 @@ ESLint's, Prettier's, Stylelint's, ruff's, basedpyright's, shellcheck's or anoth
 `gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
 layout or for tsc):
 
-- A text of any kind that tells a decision by who made it and when, the word user and a date (`user <date>`): it states
+- A text of any kind that tells a decision by who made it and when, the word user or 使用者 and a date (`user <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states
   the design, and the reason beside it.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;

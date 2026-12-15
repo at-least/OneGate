@@ -227,12 +227,13 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
   }
 }
 
-/// A text states a decision as the design it made: who said it and when, "user" and a date, is no reason a reader can
+/// A text states a decision as the design it made: who said it and when, "user" or 使用者 and a date, is no reason a reader can
 /// weigh. Read in every text git lists, its words on one line or broken over two, a comment's marks between them.
 private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
   guard
     let tag = try? NSRegularExpression(
-      pattern: #"\buser,?\s+(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
+      pattern:
+        #"(?:\buser,?\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
       options: .caseInsensitive)
   else { return }
   // a hidden folder's too, as it holds rules an agent reads
@@ -253,7 +254,8 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
   if !found.isEmpty {
     throw Refused(
       "\(found.joined(separator: "\n"))\neach place above gives who decided and when as the authority: delete it and keep "
-        + "the rule, and a reason beside it stays, as \"(user <date>: why)\" becomes \"(why)\"")
+        + "the rule, and a reason beside it stays, as \"(user <date>: why)\" becomes \"(why)\"; a log of what was done puts the date first"
+    )
   }
 }
 
