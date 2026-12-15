@@ -27,7 +27,8 @@ private func ranUnit(in folder: String) -> Bool {
     let first = gateIn([unit], in: folder, .all)
     #expect(first.status == 0)
     #expect(first.said.contains(unitRan))
-    #expect(first.said.contains(.passed("gate: every part passed: clean")))
+    #expect(
+      first.said.contains(.passed("gate: every part passed, none of its steps skipped: clean")))
     #expect(first.said.last == .passed("gate: recorded for the tree \(tree)"))
     let again = gateIn([unit], in: folder, .all)
     #expect(again.status == 0)

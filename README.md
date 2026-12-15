@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.17.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.18.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -70,14 +70,15 @@ named, with its fix.
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
   as a misspelled flag would read as never given.
-- `gate format` lays out the Swift, the Kotlin, the TypeScript, the JavaScript and the CSS the standard checks, as the
+- `gate format` lays out the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell the standard checks, as the
   standard has them.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
 Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
 `.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml`, or one of Biome's, oxlint's,
-ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
+ESLint's, Prettier's, Stylelint's, ruff's, basedpyright's, shellcheck's or another Python checker's, a table of a
+`pyproject.toml`, `setup.cfg` or `tox.ini` (`[tool.ruff]`, `[flake8]`) too, anywhere in it is refused.
 `gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
 layout or for tsc):
 
@@ -141,19 +142,20 @@ layout or for tsc):
   every case of a switch). No `as` (but `as const`) and no default export (but in a tool's `*.config.ts`) is taken. The
   rules that read types see the packages' too, so a Playwright call not awaited is named: JavaScript that imports a
   module is therefore refused unless it is in a `tsconfig.json`'s program (`"allowJs": true`) and every import of it
-  has types, from a package its `package.json` names (`@types/node` for node's own); `node:test`'s `test` is awaited
+  has types, from a package its `package.json` names (`@types/node` for node's own), and every parameter one, in a
+  `@param` comment where the call gives none; `node:test`'s `test` is awaited
   by its runner. In JavaScript, which has no types to write, the rules that ask for one are off, and a name nothing
   defines is found (one another script defines is read as `globalThis.htmx`). A finding stands with its rule and, on the
   next line, what mends it. `process.env` is read in a file named `environment.ts` or a tool's `*.config.ts` alone.
   node's assertions are imported as `import assert from "node:assert/strict"`, and `assert.ok` and `assert` hold a
   message that says what was got, as a condition alone fails without it; ast-grep holds that one, as oxlint has no rule
-  for it.
+  for it, and that a promise which ends in `.catch(…)` is awaited or has `void` before it.
 - CSS that Stylelint reports by the configuration OneGate holds: what a browser drops with no word, as a value its
   property does not take, or a custom property or an animation no stylesheet defines. The definitions are read from every
   stylesheet of the repository and those an `@import` reaches, a package's among them; one a script or a `style`
   attribute sets is declared with `@property`. Tailwind's at-rules are known.
 - TypeScript, JavaScript and CSS not laid out as Biome does: two spaces, 120 columns, imports sorted. `gate format`
-  rewrites it.
+  rewrites it, a number in a custom property's value too (`0.30` to `0.3`), so a test of one compares values, not text.
 - `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, `eslint-disable`, `oxlint-disable`,
   `stylelint-disable` or `ast-grep-ignore` in a comment, as an exception a file writes for itself. A test that tsc refuses a line is written
   in a file named `*.refused.ts`, each such line under `// @ts-expect-error: why`, which tsc reports when the line
@@ -164,6 +166,26 @@ layout or for tsc):
   npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked and
   no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so. A `node_modules` that is there
   is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
+- Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the configuration
+  OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why, checked for Python
+  3.13, Debian 13's; that is not laid out as `ruff format` does, 120 columns, imports sorted, which `gate format`
+  rewrites; or that basedpyright reports with every check on but those listed there. Every parameter's type is written,
+  and a value of no known type (`json.loads`) is given its own where it comes in, by `cast`. While such a type is
+  missing, the findings that follow from it (`reportUnknown…`) are counted and not listed.
+- A Python import that is not of Python's own, of a file beside the script or under the folder of the nearest
+  `pyproject.toml` or another of its uv workspace, or of a package that `pyproject.toml` names. A package of the machine's
+  and a module git ignores are none of these, so every checkout gives the same. The packages are read from the `.venv`
+  beside the `uv.lock`, the `pyproject.toml`'s own or its workspace's: where there is none the gate runs `uv sync --locked`
+  with every group and no extra, the repository's own projects not built, and says so, which needs uv on the PATH, and
+  one that lacks what `uv.lock` names is refused. A package with no types, or of another system's alone, has those of the names used written in `typings/<package>/__init__.pyi`.
+  basedpyright runs on node.
+- Shell (`.sh`, `.bash`, and any file whose first line names a shell, but Gradle's `gradlew`) that shellcheck
+  reports, its optional checks on but two, listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as
+  shfmt does, two spaces, which `gate format` rewrites; or whose first line is another shell's than `sh`'s and not `#!/usr/bin/env bash`. A
+  script that is run has `set -euo pipefail` as its first command, one of `sh` `set -eu`, and none turns these off.
+- `# noqa`, `# type: ignore`, `# pyright:`, `# ruff:`, `# fmt:`, another Python checker's such comment,
+  `@no_type_check`, `if not TYPE_CHECKING`, or `# shellcheck disable=`, as an exception a file writes for itself. `# shellcheck shell=` and `source=` tell shellcheck
+  what it cannot see, and are taken.
 - A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
   other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
   cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
@@ -201,9 +223,10 @@ layout or for tsc):
   as errors has been seen to leave actor-isolation warnings as warnings in an Xcode build.
 
 The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
-line says so (`// Code generated … DO NOT EDIT.`, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
-protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), one
-in a hidden folder and one in a `testdata` folder.
+line says so (`// Code generated … DO NOT EDIT.`, in Python and shell `# Code generated … DO NOT EDIT.`, below a `#!` line where there is one, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
+protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), a symbolic link, one
+in a hidden folder and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
+keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
 command `format` or `test`, which are OneGate's.
 
@@ -352,14 +375,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.17.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.18.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.17.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.18.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

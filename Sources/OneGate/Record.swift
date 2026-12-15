@@ -72,11 +72,9 @@ struct Repository {
       let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
       // a copy keeps what git knows of each file's times, so files that did not change are not read again
       if FileManager.default.fileExists(atPath: own) {
-        try FileManager.default.copyItem(atPath: own, toPath: index)
-        // with its time: git reads again a file written in the second its index was, which a newer copy would hide
-        let written = try FileManager.default.attributesOfItem(atPath: own)[.modificationDate]
-        try FileManager.default.setAttributes(
-          [.modificationDate: written ?? Date.distantPast], ofItemAtPath: index)
+        // with its time: git reads again a file written in the second its index was, which a newer copy would hide. By
+        // cp, as Foundation rounds a time in a second's last microsecond to one the system refuses
+        try passing(["cp", "-p", own, index], fix: "git's index \(own) cannot be copied")
       }
       // every file git can add is added, so the tree is written of the rest
       let added = try attempt(
@@ -283,7 +281,7 @@ private func passed(
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return false
   }
-  say(.passed("gate: every part passed: \(names)"))
+  say(.passed("gate: every part passed, none of its steps skipped: \(names)"))
   return true
 }
 

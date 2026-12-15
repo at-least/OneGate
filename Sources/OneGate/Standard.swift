@@ -109,6 +109,9 @@ private let configurationsOfTheStandard = [
   ".swift-format", ".swiftformat", ".swiftlint.yml", "detekt.yml", "detekt-local.yml",
   "detekt-baseline.xml", "biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc", "sgconfig.yml",
   ".oxlintrc.json", ".oxlintrc.jsonc", ".eslintignore", ".prettierignore", ".stylelintignore",
+  "ruff.toml", ".ruff.toml", "pyrightconfig.json", "mypy.ini", ".mypy.ini", ".flake8", ".pylintrc",
+  "pylintrc", ".isort.cfg", ".style.yapf", "ty.toml", "pyrefly.toml", ".shellcheckrc",
+  "shellcheckrc",
 ]
 
 /// The names that start with one of these, whatever they end in (`eslint.config.js`, `.prettierrc.json`).
@@ -132,29 +135,39 @@ func filesWrittenByHand(
       }
         && !path.hasSuffix(".min.js") && !path.hasSuffix(".min.css")
         && !isGenerated("\(repository)/\(path)")
+        // the file it names is listed by its own name, where it is the repository's
+        && (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(repository)/\(path)"))
+          == nil
     }
     .sorted()
 }
 
 private func isGenerated(_ file: String) -> Bool {
-  guard let handle = FileHandle(forReadingAtPath: file) else { return false }
-  defer { try? handle.close() }
-  let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
-  let first = start.prefix { $0 != "\n" }
+  let lines = firstLines(ofFile: file)
+  // a script's first line names what runs it
+  let first = (lines.first?.hasPrefix("#!") == true ? lines.dropFirst().first : lines.first) ?? ""
   // the Go convention's `// Code generated … DO NOT EDIT.`, and protoc-gen-swift's line alone; a comment that only
   // speaks of not editing (`// DO NOT EDIT. the order below …`) is a writer's, and checked
   return first == "// DO NOT EDIT."
-    || (first.hasPrefix("// Code generated ") && first.hasSuffix(" DO NOT EDIT."))
+    || ((first.hasPrefix("// Code generated ") || first.hasPrefix("# Code generated "))
+      && first.hasSuffix(" DO NOT EDIT."))
     // CSS has no line comment; Tailwind's CLI writes its own line
     || (first.hasPrefix("/* Code generated ") && first.hasSuffix(" DO NOT EDIT. */"))
     || first.hasPrefix("/*! tailwindcss v")
 }
 
+/// The lines its first 512 bytes hold.
+func firstLines(ofFile file: String) -> [Substring] {
+  guard let handle = FileHandle(forReadingAtPath: file) else { return [] }
+  defer { try? handle.close() }
+  let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
+  return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+}
+
 /// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, an
-/// exception a file writes for itself (`swift-format-ignore`, a rule's `@Suppress`, `@ts-expect-error`), Swift or Kotlin
-/// swift-format or ktfmt reports, or OneGate's rules on Swift's syntax, TypeScript,
-/// JavaScript or CSS that tsc, oxlint, ast-grep, Stylelint or Biome reports, a package or a Swift target built without the standard settings, an Xcode project held but as a
-/// project.yml, and on macOS an Xcode target that resolves to other settings.
+/// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
+/// target built without the standard settings, an Xcode project held but as a project.yml, and on macOS an Xcode target
+/// that resolves to other settings. README's section on the standard lists them.
 package func refuseWhatIsNotTheStandard(repository: String) throws {
   try refuseTogether([
     { try refuseConfigurationsOfItsOwn(repository: repository) },
@@ -162,6 +175,9 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
     { try refuseSwiftOffTheStandard(repository: repository) },
     { try refuseKotlinOffTheStandard(repository: repository) },
     { try refuseTypeScriptAndCSSOffTheStandard(repository: repository) },
+    { try refusePythonToolsConfigured(repository: repository) },
+    { try refusePythonOffTheStandard(repository: repository) },
+    { try refuseShellOffTheStandard(repository: repository) },
     { try refusePackagesOffTheStandard(repository: repository) },
     { try refuseXcodeProjectsOffTheStandard(repository: repository) },
   ])
@@ -172,7 +188,15 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
 func refuseTogether(_ checks: [() throws -> Void]) throws {
   var refused: [Refused] = []
   for check in checks {
-    do { try check() } catch let refusal as Refused { refused.append(refusal) }
+    do {
+      try check()
+    } catch let refusal as Refused {
+      refused.append(refusal)
+    } catch {
+      refused.append(Refused("\(error)"))
+    }
+    // what a signal ended says nothing of the files
+    if isInterrupted { throw interruptedRefusal() }
   }
   if refused.count == 1, let only = refused.first { throw only }
   if !refused.isEmpty {
@@ -334,8 +358,8 @@ private func refuseXcodeProjectsOffTheStandard(repository: String) throws {
   }
 }
 
-/// `gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt, and
-/// TypeScript, JavaScript and CSS by Biome.
+/// `gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
+/// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt.
 /// Answers the files it changed, as their bytes before and after tell.
 package func rewriteToTheStandard(repository: String) throws -> [String] {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
@@ -344,23 +368,39 @@ package func rewriteToTheStandard(repository: String) throws -> [String] {
   func bytes(_ file: String) -> Data? {
     FileManager.default.contents(atPath: "\(repository)/\(file)")
   }
-  let before = Dictionary(uniqueKeysWithValues: (swift + kotlin + web).map { ($0, bytes($0)) })
-  try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-    if !swift.isEmpty {
-      try passing(
-        ["swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration]
-          + swift,
-        in: repository, fix: "mend what swift-format says above")
-    }
-  }
-  if !kotlin.isEmpty {
-    let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
-    try rewriteUntilUnchanged(by: "ktfmt") {
-      try ktfmtChanged(attempt(words, in: repository), files: kotlin)
-    }
-  }
-  try layOut(web, repository: repository)
-  return (swift + kotlin + web).filter { before[$0] != bytes($0) }
+  let python = try pythonWrittenByHand(repository: repository)
+  let shell = try shellWrittenByHand(repository: repository)
+  let all = swift + kotlin + web + python + shell
+  let before = Dictionary(
+    all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
+  // a file one tool cannot read leaves the other languages laid out
+  try refuseTogether([
+    {
+      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+        if !swift.isEmpty {
+          try passing(
+            [
+              "swift", "format", "format", "--in-place", "--parallel", "--configuration",
+              configuration,
+            ]
+              + swift,
+            in: repository, fix: "mend what swift-format says above")
+        }
+      }
+    },
+    {
+      if !kotlin.isEmpty {
+        let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
+        try rewriteUntilUnchanged(by: "ktfmt") {
+          try ktfmtChanged(attempt(words, in: repository), files: kotlin)
+        }
+      }
+    },
+    { try layOut(web, repository: repository) },
+    { try layOutPython(python, repository: repository) },
+    { try layOutShell(shell, repository: repository) },
+  ])
+  return all.filter { before[$0] != bytes($0) }
 }
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.
@@ -474,7 +514,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.17.0"
+let oneGateVersion = "0.18.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

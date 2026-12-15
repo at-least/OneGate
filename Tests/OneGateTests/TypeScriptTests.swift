@@ -550,7 +550,28 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
     #expect(refused().hasPrefix("a.mjs:3: Promises must be awaited"), "\(refused())")
     try write(["a.mjs": script.replacingOccurrences(of: "go();", with: "await go();")], in: folder)
     #expect(refused() == "taken")
+    let function = "\nfunction run(page) {\n  page.go();\n}\nrun({ go });\n"
+    try write(["a.mjs": "import { go } from \"p\";\n" + function], in: folder)
+    #expect(refused().hasPrefix("a.mjs(3,14): error TS7006: Parameter 'page'"), "\(refused())")
+    let typed = "\n/** @param {{ go: () => Promise<void> }} page */" + function
+    try write(["a.mjs": "import { go } from \"p\";\n" + typed], in: folder)
+    #expect(refused().hasPrefix("a.mjs:5: Promises must be awaited"), "\(refused())")
   }
+}
+
+/// oxlint takes a promise with a `catch` as handled, and what follows does not wait for it.
+@Test(arguments: [
+  ("a().catch(() => null);", true), ("await a().catch(() => null);", false),
+  ("void a().catch(() => null);", false),
+])
+func aPromiseWithACatchIsAwaited(line: String, refused: Bool) throws {
+  let said = try refusal(
+    of: project.merging([
+      "a.ts": "const a = async (): Promise<null> => await Promise.resolve(null);\n\n\(line)\n"
+    ]) { $1 })
+  #expect(
+    (said?.contains("a.ts:3: ") == true && said?.contains("[catch-is-awaited]") == true) == refused)
+  #expect((said == nil) == !refused)
 }
 
 @Test(arguments: [

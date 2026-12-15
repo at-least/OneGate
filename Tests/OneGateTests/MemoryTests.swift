@@ -11,8 +11,17 @@ import Testing
     ])
     #expect(end == .exited(0))
     #expect(text == "900\n900")
-    let own = try String(contentsOfFile: "/proc/self/oom_score_adj", encoding: .utf8)
-    #expect(own != "900\n")
+  }
+
+  /// In a process of its own, as every test that starts a program changes this one's score meanwhile.
+  @Test func theGateKeepsItsOwnScore() async {
+    await #expect(processExitsWith: .success) {
+      let file = URL(fileURLWithPath: "/proc/self/oom_score_adj")
+      try Data("500".utf8).write(to: file)
+      _ = try attempt(["true"])
+      let own = try String(contentsOf: file, encoding: .utf8)
+      try #require(own == "500\n")
+    }
   }
 #endif
 

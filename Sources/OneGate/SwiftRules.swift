@@ -111,11 +111,10 @@ private final class SwiftRules: SyntaxVisitor {
 
   override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
     if node.declName.baseName.text == "environment",
-      let base = node.base?.as(MemberAccessExprSyntax.self),
-      base.declName.baseName.text == "processInfo",
-      base.base?.trimmedDescription.split(separator: ".").last == "ProcessInfo"
+      let base = node.base?.trimmedDescription,
+      base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
     {
-      refuseEnvironment(node, "ProcessInfo.processInfo.environment is read")
+      refuseEnvironment(node, "\(base).environment is read")
     }
     return .visitChildren
   }
@@ -201,31 +200,43 @@ private final class SwiftRules: SyntaxVisitor {
       let joint = joint(in: condition.expression)
     {
       refuse(
-        node, "#\(macro) of conditions joined by \(joint) fails without saying a value",
+        node, "#\(macro) of conditions joined by \(joint.text) fails without saying a value",
         rule: "one-condition-per-expect",
-        fix: joint == "&&"
-          ? "a line for each condition, in their order; one that guards the next (a count before an index) as "
-            + "try #require"
-          : "the one value wanted, or #\(macro)([a, b].contains(got)) where several are right")
+        fix: mend(of: joint, in: macro))
     }
     return .visitChildren
   }
 
-  /// The operator that joins the whole condition, seen through `!` and parentheses.
-  private func joint(in expression: ExprSyntax) -> String? {
+  /// Each means what the joined condition did, whatever the conditions are.
+  private func mend(of joint: (text: String, isNegated: Bool), in macro: String) -> String {
+    switch (joint.text, joint.isNegated) {
+    case ("&&", false):
+      "a line for each condition, in their order, one that guards the next (a count before an index) as try #require; "
+        + "two ends of a range are #\(macro)((low...high).contains(got))"
+    case ("&&", true): "!(a && b) is if a { #\(macro)(!b) }"
+    case (_, false):
+      "#\(macro)([a, b].contains(got)) where one value may be either; else a || b is if !a { #\(macro)(b) }"
+    default: "!(a || b) is a line for each, #\(macro)(!a) and #\(macro)(!b)"
+    }
+  }
+
+  /// The operator that joins the whole condition, seen through parentheses and `!`, an odd count of which negates it.
+  private func joint(in expression: ExprSyntax, isNegated: Bool = false) -> (
+    text: String, isNegated: Bool
+  )? {
     if let tuple = expression.as(TupleExprSyntax.self), tuple.elements.count == 1,
       let only = tuple.elements.first
     {
-      return joint(in: only.expression)
+      return joint(in: only.expression, isNegated: isNegated)
     }
     if let negated = expression.as(PrefixOperatorExprSyntax.self), negated.operator.text == "!" {
-      return joint(in: negated.expression)
+      return joint(in: negated.expression, isNegated: !isNegated)
     }
     let operators = expression.as(SequenceExprSyntax.self)?.elements.compactMap {
       $0.as(BinaryOperatorExprSyntax.self)?.operator.text
     }
     // || binds less tightly, so it is what joins the whole
-    return ["||", "&&"].first { operators?.contains($0) == true }
+    return ["||", "&&"].first { operators?.contains($0) == true }.map { ($0, isNegated) }
   }
 
   /// A check in a function no `@Test` is: the failure names the helper's line and not the test's. `Issue.record` is let
@@ -244,7 +255,7 @@ private final class SwiftRules: SyntaxVisitor {
     refuse(
       node, "#expect in \(helper), which is no @Test", rule: "test-decides",
       fix:
-        "return the value from \(helper) and compare it in the test; what must hold for the test to go on is "
+        "return the value from \(helper), or of many checks the list of what is wrong, and compare it in the test; what must hold for the test to go on is "
         + "try #require, or a thrown error")
   }
 

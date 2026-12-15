@@ -79,7 +79,8 @@ func aTestDoesNotEndItsProcess(line: String, refused: Bool) {
 ])
 func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
   for read in [
-    "ProcessInfo.processInfo.environment[\"A\"]", "getenv(\"A\")", "Glibc.getenv(\"A\")",
+    "ProcessInfo.processInfo.environment[\"A\"]", "ProcessInfo().environment",
+    "Foundation.ProcessInfo().environment", "getenv(\"A\")", "Glibc.getenv(\"A\")",
   ] {
     let found = swiftFindings(in: "\(entry)let a = \(read)\n", of: file)
     #expect(
@@ -105,4 +106,15 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   #expect(lines[0].hasPrefix("a.swift:3: ProcessInfo.processInfo.environment is read outside"))
   #expect(lines[2].hasPrefix("b.swift:3: "))
   #expect(lines[4] == "OneGate's rules on Swift's syntax report the above")
+}
+
+@Test(arguments: [
+  ("a && b", "a line for each condition"), ("!(a && b)", "is if a { #expect(!b) }"),
+  ("a || b", "else a || b is if !a { #expect(b) }"),
+  ("!(a || b)", "#expect(!a) and #expect(!b)"), ("!(!(a && b))", "a line for each condition"),
+])
+func aJoinedConditionIsMendedToWhatItMeant(condition: String, fix: String) throws {
+  let found = swiftFindings(
+    in: "import Testing\n@Test func c() { #expect(\(condition)) }\n", of: "Tests/ATests/A.swift")
+  #expect(try #require(found.first).contains(fix))
 }

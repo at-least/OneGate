@@ -131,6 +131,7 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
     let range: Range
     let file: String
     let message: String
+    let ruleId: String
   }
   let ignored = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap {
     ["--no-ignore", $0]
@@ -144,10 +145,14 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
     throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
   }
   if findings.isEmpty { return }
-  let shown = findings.map {
-    "\($0.file):\($0.range.start.line + 1): \($0.text): \($0.message) [assert-with-a-message]\n"
-      + "  fix: assert.equal(got, want) of one value; of a condition that narrows a type or has no equal, a second "
-      + "argument that holds what was got: assert.ok(condition, `got ${got}`)"
+  let shown = findings.map { finding in
+    let isAssert = finding.ruleId.hasPrefix("assert")
+    return
+      "\(finding.file):\(finding.range.start.line + 1): \(finding.text): \(finding.message) "
+      + (isAssert
+        ? "[assert-with-a-message]\n  fix: assert.equal(got, want) of one value; of a condition that narrows a type or "
+          + "has no equal, a second argument that holds what was got: assert.ok(condition, `got ${got}`)"
+        : "[catch-is-awaited]\n  fix: await before it, or void before it where nothing is to wait")
   }
   throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
 }
@@ -388,13 +393,26 @@ private func refuseWhatTscReports(
   }
   if !importing.isEmpty {
     let untyped = try projects.flatMap {
-      try importsWithNoTypes(of: importing, project: $0, tsc: tsc, repository: repository)
+      try findingsInJavaScript(
+        of: importing, codes: /: error TS(2307|2580|2591|2792|2882|7016):/, project: $0, tsc: tsc,
+        repository: repository)
     }
     if !untyped.isEmpty {
       throw Refused(
         "\(Set(untyped).sorted().joined(separator: "\n"))\noxlint knows no type of what is imported above, so it passes "
           + "a promise not awaited: name the package in the package.json beside the file, with its package-lock.json "
           + "(@types/node for node's own modules), or mend the path")
+    }
+    let untypedParameters = try projects.flatMap {
+      try findingsInJavaScript(
+        of: importing, codes: /: error TS(7006|7019|7031):/, project: $0, tsc: tsc,
+        repository: repository)
+    }
+    if !untypedParameters.isEmpty {
+      throw Refused(
+        "\(Set(untypedParameters).sorted().joined(separator: "\n"))\noxlint knows no type of the parameters above, so it "
+          + "passes a promise of theirs not awaited\n  fix: the type in a comment above the function: "
+          + "/** @param {import(\"playwright\").Page} page */")
     }
   }
   let unread = typed.filter { !read.contains(resolved("\(repository)/\($0)")) }
@@ -405,16 +423,18 @@ private func refuseWhatTscReports(
   }
 }
 
-/// What tsc reports, reading the JavaScript too, of an import it finds no module or no types for; the rest it says of
-/// JavaScript asks for types, which that has none of. A URL is the browser's to resolve.
-private func importsWithNoTypes(
-  of importing: [String], project: String, tsc: String, repository: String
+/// What tsc reports, reading the JavaScript too, by these codes: an import it finds no module or no types for, a
+/// parameter of no type. The rest it says of JavaScript is of types written in comments, which few of it has. A URL is the
+/// browser's to resolve.
+private func findingsInJavaScript(
+  of importing: [String], codes: some RegexComponent, project: String, tsc: String,
+  repository: String
 ) throws -> [String] {
   let (_, output) = try attempt(
     [tsc, "--project", project, "--checkJs", "--pretty", "false"], in: repository)
   return output.split(separator: "\n").map(String.init).filter { line in
     importing.contains { line.hasPrefix("\($0)(") }
-      && line.contains(/: error TS(2307|2580|2591|2792|2882|7016):/)
+      && line.firstMatch(of: codes) != nil
       && !line.contains(/^[^']*'(https?:\/|\/)/)
   }
 }

@@ -78,6 +78,54 @@ struct PinnedTool {
       macOS: biomeFile(
         "darwin-arm64", "d8242c51befc5685867cf6d103455e67a54a3de203f2287887806a95352f3f2b")))
 
+  static let ruff = Self(
+    name: "ruff", version: ruffVersion,
+    program: ofThisSystem(
+      linuxX64: "ruff-x86_64-unknown-linux-gnu/ruff",
+      linuxARM64: "ruff-aarch64-unknown-linux-gnu/ruff", macOS: "ruff-aarch64-apple-darwin/ruff"),
+    archive: ofThisSystem(
+      linuxX64: ruffFile(
+        "x86_64-unknown-linux-gnu",
+        "1dedddb9cf7cf14b1e15192a5b8fc916a0fcab9517ada3a1a861f9cbcdd3a3cf"),
+      linuxARM64: ruffFile(
+        "aarch64-unknown-linux-gnu",
+        "e89128ab7eee13d3d641b40098146ad7d4171f70bbb11a358838dc019a9dede3"),
+      macOS: ruffFile(
+        "aarch64-apple-darwin",
+        "85eeaf4bebec0a151e030f923096612a2a4eb6b55c676a8842f407ad2fac5ccf")))
+
+  /// Run by node, one package for every system.
+  static let basedpyright = Self(
+    name: "basedpyright", version: basedpyrightVersion, program: "package/index.js",
+    archive: npm(
+      "basedpyright", basedpyrightVersion,
+      "5d1073a0e61a1adc6b40b2bed4489017aa5c1336aa8e6fdcb7157b9bf26f3fab"))
+
+  static let shellcheck = Self(
+    name: "shellcheck", version: shellcheckVersion,
+    program: "shellcheck-v\(shellcheckVersion)/shellcheck",
+    archive: ofThisSystem(
+      linuxX64: shellcheckFile(
+        "linux.x86_64", "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e"),
+      linuxARM64: shellcheckFile(
+        "linux.aarch64", "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed"),
+      macOS: shellcheckFile(
+        "darwin.aarch64", "c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307")))
+
+  static let shfmt = Self(
+    name: "shfmt", version: shfmtVersion,
+    program: ofThisSystem(
+      linuxX64: "shfmt_v\(shfmtVersion)_linux_amd64",
+      linuxARM64: "shfmt_v\(shfmtVersion)_linux_arm64",
+      macOS: "shfmt_v\(shfmtVersion)_darwin_arm64"),
+    archive: ofThisSystem(
+      linuxX64: shfmtFile(
+        "linux_amd64", "f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41"),
+      linuxARM64: shfmtFile(
+        "linux_arm64", "80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a"),
+      macOS: shfmtFile(
+        "darwin_arm64", "f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9")))
+
   /// The program's path in `folder`, fetched and unpacked there by the first run. What is kept there was checked when
   /// it was kept.
   func fetched(into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools") throws -> String {
@@ -141,6 +189,10 @@ private let tsgolintVersion = "7.0.2009"
 private let oxlintVersion = "1.98.0"
 private let biomeVersion = "2.6.11"
 private let astGrepVersion = "0.51.4"
+private let ruffVersion = "0.17.7"
+private let basedpyrightVersion = "1.40.2"
+private let shellcheckVersion = "0.12.0"
+private let shfmtVersion = "3.15.0"
 
 private func ofThisSystem<Value>(linuxX64: Value, linuxARM64: Value, macOS: Value) -> Value {
   #if os(macOS)
@@ -169,5 +221,25 @@ private func biomeFile(_ system: String, _ sha256: String) -> Jar {
   Jar(
     url:
       "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40\(biomeVersion)/biome-\(system)",
+    sha256: sha256)
+}
+
+private func ruffFile(_ system: String, _ sha256: String) -> Jar {
+  Jar(
+    url: "https://github.com/astral-sh/ruff/releases/download/\(ruffVersion)/ruff-\(system).tar.gz",
+    sha256: sha256)
+}
+
+private func shellcheckFile(_ system: String, _ sha256: String) -> Jar {
+  Jar(
+    url:
+      "https://github.com/koalaman/shellcheck/releases/download/v\(shellcheckVersion)/shellcheck-v\(shellcheckVersion).\(system).tar.gz",
+    sha256: sha256)
+}
+
+private func shfmtFile(_ system: String, _ sha256: String) -> Jar {
+  Jar(
+    url:
+      "https://github.com/mvdan/sh/releases/download/v\(shfmtVersion)/shfmt_v\(shfmtVersion)_\(system)",
     sha256: sha256)
 }

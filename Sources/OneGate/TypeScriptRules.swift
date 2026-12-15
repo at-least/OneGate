@@ -331,6 +331,15 @@ let astGrepRules = ["TypeScript", "Tsx", "JavaScript"].map { language in
     any:
       - pattern: assert.ok($CONDITION)
       - pattern: assert($CONDITION)
+  ---
+  id: catch-is-awaited-\(language.lowercased())
+  language: \(language)
+  severity: error
+  message: what follows does not wait for the promise, which oxlint takes as handled by its catch
+  rule:
+    kind: expression_statement
+    has:
+      pattern: $PROMISE.catch($$$HANDLER)
   """
 }.joined(separator: "\n---\n")
 
