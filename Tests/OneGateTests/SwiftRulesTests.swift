@@ -1,0 +1,108 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+private func rules(_ text: String, of file: String = "Tests/ATests/A.swift") -> [String] {
+  swiftFindings(in: text, of: file).map { finding in
+    let place = finding.split(separator: ":")[1]
+    let rule =
+      finding.split(separator: "\n")[0].split(separator: "[").last?.split(separator: "]").first
+      ?? ""
+    return "\(place) \(rule)"
+  }
+}
+
+/// Swift Testing prints the values of one comparison, and of two joined by an operator none.
+@Test(arguments: [
+  ("#expect(a == 1 && b == 2)", true), ("#expect(a == 1 || a == 2)", true),
+  ("try #require(a == 1 && b == 2)", true), ("#expect(!(a == 1 && b == 2))", true),
+  ("#expect(a == 1 && b == 2, \"a message\")", true), ("#expect(a == 1)", false),
+  ("#expect(list.contains { $0 == 1 && $1 == 2 })", false), ("#expect([1, 2].contains(a))", false),
+  ("#expect(both(a && b) == true)", false), ("#expect(throws: E.self) { a && b }", false),
+])
+func anExpectationHoldsOneCondition(line: String, refused: Bool) {
+  let found = rules("import Testing\n\n@Test func a() throws {\n  \(line)\n}\n")
+  #expect(found == (refused ? ["4 one-condition-per-expect"] : []))
+}
+
+@Test func anExpectationInAFunctionThatIsNoTestIsRefusedAndARequireIsNot() {
+  let text = """
+    import Testing
+
+    @Test func a() {
+      func here() { #expect(b == 1) }
+      #expect(b == 1)
+    }
+    @Suite struct S {
+      @Test(arguments: [1]) func c(d: Int) { [1].forEach { #expect($0 == d) } }
+      func helper() { #expect(b == 1) }
+    }
+    func setUp() throws { try #require(b == 1) }
+    func stub() { Issue.record("called") }
+    """
+  #expect(rules(text) == ["9 test-decides"])
+}
+
+/// swift-format lets a file that imports a test framework crash.
+@Test(arguments: [
+  ("let a = b!", true), ("let a = try! b()", true), ("let a = b as! Int", true),
+  ("fatalError()", true), ("precondition(a == 1)", true), ("preconditionFailure()", true),
+  ("let a = try #require(b)", false), ("let a = try? b()", false), ("let a = !b", false),
+  ("await #expect(processExitsWith: .failure) { fatalError() }", false),
+])
+func aTestDoesNotEndItsProcess(line: String, refused: Bool) {
+  let body = "@Test func t() async throws {\n  \(line)\n}\n"
+  #expect(rules("import Testing\n\n\(body)") == (refused ? ["4 no-crash-in-tests"] : []))
+  // swift-format's own rules and the design hold it elsewhere
+  #expect(rules(body, of: "Sources/A/A.swift") == [])
+}
+
+@Test func theFixOfACrashIsOfTheFrameworkTheFileImports() {
+  let unwrap = "func t() {\n  let a = b!\n}\n"
+  #expect(
+    swiftFindings(in: "import Testing\n\(unwrap)", of: "A.swift")
+      == [
+        "A.swift:3: b! ends the test process when it fails, and with it every other test's result "
+          + "[no-crash-in-tests]\n  fix: try #require(b), in a test that throws"
+      ])
+  #expect(
+    swiftFindings(in: "import XCTest\n\(unwrap)", of: "AUITests/A.swift").first?
+      .hasSuffix("fix: try XCTUnwrap(b), in a test that throws") == true)
+}
+
+@Test(arguments: [
+  ("Sources/A/A.swift", "", true), ("Sources/A/main.swift", "", false),
+  ("Sources/A/A.swift", "@main struct A {}\n", false), ("Sources/A/Environment.swift", "", false),
+  ("Tests/ATests/Support.swift", "", false), ("Package.swift", "", false),
+])
+func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
+  for read in [
+    "ProcessInfo.processInfo.environment[\"A\"]", "getenv(\"A\")", "Glibc.getenv(\"A\")",
+  ] {
+    let found = swiftFindings(in: "\(entry)let a = \(read)\n", of: file)
+    #expect(
+      found.map { $0.contains("[environment-at-entry]") } == (refused ? [true] : []), "\(read)")
+  }
+}
+
+@Test func xcTestIsForUITestsAlone() {
+  #expect(rules("import XCTest\n") == ["1 swift-testing"])
+  #expect(rules("import XCTest\n", of: "ios/AppUITests/Support/A.swift") == [])
+}
+
+@Test func theSwiftRulesArePartOfTheStandard() throws {
+  let files = [
+    "b.swift": "import Foundation\n\nlet b = ProcessInfo.processInfo.environment\n",
+    "a.swift": "import Foundation\n\nlet a = ProcessInfo.processInfo.environment\n",
+  ]
+  let refused = try inRepository(files) { folder in
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+  let lines = "\(try #require(refused))".split(separator: "\n")
+  try #require(lines.count == 5)
+  #expect(lines[0].hasPrefix("a.swift:3: ProcessInfo.processInfo.environment is read outside"))
+  #expect(lines[2].hasPrefix("b.swift:3: "))
+  #expect(lines[4] == "OneGate's rules on Swift's syntax report the above")
+}

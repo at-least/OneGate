@@ -74,7 +74,10 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
   }
   // a value tsc refuses has no type, which the rules that read types report
   let linted = scripts.filter { !$0.hasSuffix(refusedByTsc) }
-  if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
+  if !linted.isEmpty {
+    try refuseWhatOxlintReports(linted, repository: repository)
+    try refuseWhatAstGrepReports(linted, repository: repository)
+  }
 }
 
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.
@@ -110,6 +113,35 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
     }
     throw Refused("\(findings.sorted().joined(separator: "\n"))\noxlint reports the above")
   }
+}
+
+private func refuseWhatAstGrepReports(_ files: [String], repository: String) throws {
+  struct Finding: Decodable {
+    struct Range: Decodable { let start: Place }
+    struct Place: Decodable { let line: Int }
+    let text: String
+    let range: Range
+    let file: String
+    let message: String
+  }
+  let ignored = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap {
+    ["--no-ignore", $0]
+  }
+  let (end, output) = try attempt(
+    [try PinnedTool.astGrep.fetched(), "scan", "--inline-rules", astGrepRules, "--json=compact"]
+      + ignored + files, in: repository)
+  // its report is one line, and what it says of it to standard error comes after
+  let report = Data((output.split(separator: "\n").first { $0.hasPrefix("[") } ?? "").utf8)
+  guard let findings = try? JSONDecoder().decode([Finding].self, from: report) else {
+    throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
+  }
+  if findings.isEmpty { return }
+  let shown = findings.map {
+    "\($0.file):\($0.range.start.line + 1): \($0.text): \($0.message) [assert-with-a-message]\n"
+      + "  fix: assert.equal(got, want) of one value; of a condition that narrows a type or has no equal, a second "
+      + "argument that holds what was got: assert.ok(condition, `got ${got}`)"
+  }
+  throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
 }
 
 private struct OxlintReport: Decodable {
@@ -489,7 +521,7 @@ private func packagesOffTheLock(in folder: String) throws -> [String] {
 /// blank lines and stars too, or a line of a block comment.
 func exceptions(in text: String) -> [String] {
   let directive =
-    #"(@ts-(?:ignore|expect-error|nocheck)|biome-ignore(?:-\w+)?|(?:eslint|oxlint|stylelint)-disable(?:-[\w-]+)?)"#
+    #"(@ts-(?:ignore|expect-error|nocheck)|biome-ignore(?:-\w+)?|ast-grep-ignore|(?:eslint|oxlint|stylelint)-disable(?:-[\w-]+)?)"#
   let whole = NSRange(text.startIndex..., in: text)
   guard let starting = try? NSRegularExpression(pattern: #"(?://+|/\*)[ \t*]*"# + directive),
     let block = try? NSRegularExpression(pattern: #"/\*[\s\S]*?\*/"#),

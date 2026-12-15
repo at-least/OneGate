@@ -122,7 +122,7 @@ public struct Running: ~Copyable {
     if let failed = steps.first(where: { $0 != 0 }) {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
-    let variables = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    let variables = environmentOfTheGate.merging(environment) { $1 }
     if let folder {
       var isFolder: ObjCBool = false
       guard unsafe FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder),
@@ -391,7 +391,7 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
 }
 
 public func programOnPath(_ program: String, path: String? = nil) throws -> String {
-  try found(program, on: path ?? ProcessInfo.processInfo.environment["PATH"], startingIn: nil)
+  try found(program, on: path ?? environmentOfTheGate["PATH"], startingIn: nil)
 }
 
 private func named(_ words: [String]) -> String {

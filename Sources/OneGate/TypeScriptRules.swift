@@ -83,6 +83,12 @@ let oxlintConfiguration = """
       "no-proto": "error",
       "no-prototype-builtins": "error",
       "no-regex-spaces": "error",
+      "no-restricted-imports": ["error", {"paths": [
+        {"name": "assert", "message": "write import assert from \\"node:assert/strict\\""},
+        {"name": "assert/strict", "message": "write import assert from \\"node:assert/strict\\""},
+        {"name": "node:assert", "message": "write import assert from \\"node:assert/strict\\", whose equal compares with ==="},
+        {"name": "node:assert/strict", "allowImportNames": ["default"], "message": "write import assert from \\"node:assert/strict\\""}
+      ]}],
       "no-self-assign": "error",
       "no-self-compare": "error",
       "no-sequences": "error",
@@ -136,6 +142,7 @@ let oxlintConfiguration = """
       "prefer-rest-params": "error",
       "prefer-spread": "error",
       "preserve-caught-error": "error",
+      "node/no-process-env": "error",
       "promise/no-callback-in-promise": "error",
       "promise/no-multiple-resolved": "error",
       "promise/no-new-statics": "error",
@@ -261,7 +268,11 @@ let oxlintConfiguration = """
     "overrides": [
       {
         "files": ["**/*.config.{ts,mts,js,mjs}"],
-        "rules": { "import/no-default-export": "off" }
+        "rules": { "import/no-default-export": "off", "node/no-process-env": "off" }
+      },
+      {
+        "files": ["**/environment.{ts,mts,js,mjs}"],
+        "rules": { "node/no-process-env": "off" }
       },
       {
         "files": ["**/*.{js,jsx,mjs,cjs}"],
@@ -293,6 +304,8 @@ let oxlintFixes = [
   "no-floating-promises": "await it",
   "no-misused-promises": "pass a function that returns nothing, and handle the promise inside it",
   "no-non-null-assertion": "handle the case where it is null or undefined",
+  "no-process-env":
+    "read it in a file named environment.ts, which exports each value by its name; a tool's *.config.ts may read it too",
   "no-undef":
     "spell it as it is defined or import it; one another script defines is read as globalThis.name",
   "promise-function-async": "write async before the function",
@@ -306,6 +319,20 @@ let oxlintFixes = [
   "strict-void-return": "put the call in braces, so the function returns nothing",
   "switch-exhaustiveness-check": "write a case for each one named",
 ]
+
+/// The rules oxlint has none for, as ast-grep reads them, in each language it names a TypeScript or JavaScript file.
+let astGrepRules = ["TypeScript", "Tsx", "JavaScript"].map { language in
+  """
+  id: assert-with-a-message-\(language.lowercased())
+  language: \(language)
+  severity: error
+  message: an assertion of a condition fails without saying a value
+  rule:
+    any:
+      - pattern: assert.ok($CONDITION)
+      - pattern: assert($CONDITION)
+  """
+}.joined(separator: "\n---\n")
 
 /// Biome's configuration of every repository: the layout of TypeScript, JavaScript and CSS, imports sorted. The rules
 /// are oxlint's and Stylelint's.

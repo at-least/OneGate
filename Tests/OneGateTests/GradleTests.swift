@@ -92,6 +92,7 @@ import Testing
       "hold(options.suppressWarnings, false)", "hold(task.ignoreFailures, false)",
       "hold(task.disableDefaultRuleSets, false)", "hold(task.buildUponDefaultConfig, true)",
       "task.baseline.disallowChanges()", "task.config.disallowChanges()", "task.setExcludes([])",
+      "String.valueOf(kotlin.explicitApi) != \"Strict\"",
       "it.name() == \"Error\"", "-Xsuppress-warning", "-Xsuppress-version-warnings",
     ] {
       #expect(script.contains(held), "\(held)")

@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.2")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -84,6 +84,19 @@ ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
   a finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an
   exception a file writes for itself.
+- Swift that one of OneGate's own rules on its syntax reports (`Sources/OneGate/SwiftRules.swift`), each finding with what
+  mends it on the next line:
+  - `one-condition-per-expect`: an `#expect` or `#require` of conditions joined by `&&` or `||`, whose failure prints no
+    value. Each condition is a line of its own, one that guards the next a `try #require`.
+  - `test-decides`: an `#expect` in a function that is no `@Test`. It returns the value, and the test compares it; a
+    `#require` in a setup or a wait, which throws, stands.
+  - `no-crash-in-tests`: an `x!`, `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure` in a file that
+    imports Testing or XCTest, as it ends the process and every other test's result with it. The body of an exit test
+    (`#expect(processExitsWith:)`) may.
+  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside `main.swift`,
+    the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a target that
+    starts programs has.
+  - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file,
   `@Suppress`, `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is
@@ -128,15 +141,18 @@ ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
   has types, from a package its `package.json` names (`@types/node` for node's own); `node:test`'s `test` is awaited
   by its runner. In JavaScript, which has no types to write, the rules that ask for one are off, and a name nothing
   defines is found (one another script defines is read as `globalThis.htmx`). A finding stands with its rule and, on the
-  next line, what mends it.
+  next line, what mends it. `process.env` is read in a file named `environment.ts` or a tool's `*.config.ts` alone.
+  node's assertions are imported as `import assert from "node:assert/strict"`, and `assert.ok` and `assert` hold a
+  message that says what was got, as a condition alone fails without it; ast-grep holds that one, as oxlint has no rule
+  for it.
 - CSS that Stylelint reports by the configuration OneGate holds: what a browser drops with no word, as a value its
   property does not take, or a custom property or an animation no stylesheet defines. The definitions are read from every
   stylesheet of the repository and those an `@import` reaches, a package's among them; one a script or a `style`
   attribute sets is declared with `@property`. Tailwind's at-rules are known.
 - TypeScript, JavaScript and CSS not laid out as Biome does: two spaces, 120 columns, imports sorted. `gate format`
   rewrites it.
-- `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, `eslint-disable`, `oxlint-disable` or
-  `stylelint-disable` in a comment, as an exception a file writes for itself. A test that tsc refuses a line is written
+- `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, `eslint-disable`, `oxlint-disable`,
+  `stylelint-disable` or `ast-grep-ignore` in a comment, as an exception a file writes for itself. A test that tsc refuses a line is written
   in a file named `*.refused.ts`, each such line under `// @ts-expect-error: why`, which tsc reports when the line
   compiles; oxlint does not read that file, and one that holds none, or that another file names, is refused.
 
@@ -296,7 +312,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   its options too, or as a shell's script; a shell's line that names it, given by `-c`, `-lc` or `env -S`; a second
   init script) is refused, naming `gradle(_:)`; the words a shell's line runs (`exec "$@"`) are read as started too.
   Where no Java runtime runs (a Mac with none, or a `JAVA_HOME` given to Gradle's start that holds none), Gradle and
-  detekt's program are refused as they start, naming that, so a part's fix for a failed task is not shown for a Gradle that never ran.
+  detekt's program are refused as they start, naming that, so a part's fix for a failed task is not shown for a Gradle that never ran. It also fails a build that holds a library
+  module (an Android library, or a Kotlin JVM module without the application plugin) without `explicitApi()`.
 - `detekt(reading:classpath:jdkHome:jvmTarget:)` answers the words that run detekt's own program with that
   configuration, for a project no app builds with Gradle (a library an app takes as source); its classpath's
   libraries are `Jar`s. detekt's program run with any word added to these (another configuration, a baseline,
@@ -329,14 +346,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.2")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.16.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

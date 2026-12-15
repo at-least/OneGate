@@ -107,7 +107,7 @@ let settingsBeyondTheStandard = [
 /// A configuration a repository would keep beside OneGate's, which is the one.
 private let configurationsOfTheStandard = [
   ".swift-format", ".swiftformat", ".swiftlint.yml", "detekt.yml", "detekt-local.yml",
-  "detekt-baseline.xml", "biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc",
+  "detekt-baseline.xml", "biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc", "sgconfig.yml",
   ".oxlintrc.json", ".oxlintrc.jsonc", ".eslintignore", ".prettierignore", ".stylelintignore",
 ]
 
@@ -148,7 +148,8 @@ private func isGenerated(_ file: String) -> Bool {
 
 /// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, an
 /// exception a file writes for itself (`swift-format-ignore`, a rule's `@Suppress`, `@ts-expect-error`), Swift or Kotlin
-/// swift-format or ktfmt reports, TypeScript, JavaScript or CSS that tsc, oxlint, Stylelint or Biome reports, a package or a Swift target built without the standard settings, an Xcode project held but as a
+/// swift-format or ktfmt reports, or OneGate's rules on Swift's syntax, TypeScript,
+/// JavaScript or CSS that tsc, oxlint, ast-grep, Stylelint or Biome reports, a package or a Swift target built without the standard settings, an Xcode project held but as a
 /// project.yml, and on macOS an Xcode target that resolves to other settings.
 package func refuseWhatIsNotTheStandard(repository: String) throws {
   let projects = try xcodeProjectsHeld(repository: repository)
@@ -200,6 +201,7 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
       }
     }
   }
+  try refuseWhatTheSwiftRulesFind(swift, repository: repository)
   let handKotlin = try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository)
   // detekt's configuration leaves a file of that name out, as generated
   let misnamed = handKotlin.filter { $0.hasSuffix(".generated.kt") }
@@ -396,7 +398,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.15.2"
+let oneGateVersion = "0.16.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

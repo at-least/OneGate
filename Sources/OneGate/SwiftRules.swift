@@ -1,0 +1,254 @@
+import Foundation
+import SwiftParser
+import SwiftSyntax
+import Synchronization
+
+/// What the syntax of a Swift file answers and neither the compiler nor swift-format asks, each finding as
+/// `file:line: what is there [rule]` with its fix on the next line.
+func refuseWhatTheSwiftRulesFind(_ files: [String], repository: String) throws {
+  let found = Mutex<[String]>([])
+  let unread = Mutex<[String]>([])
+  DispatchQueue.concurrentPerform(iterations: files.count) { index in
+    let file = files[index]
+    guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
+      unread.withLock { $0.append(file) }
+      return
+    }
+    let findings = swiftFindings(in: text, of: file)
+    if !findings.isEmpty { found.withLock { $0 += findings } }
+  }
+  let notRead = unread.withLock { $0.sorted() }
+  if !notRead.isEmpty {
+    throw Refused("\(notRead.joined(separator: " ")) cannot be read as UTF-8: write it in UTF-8")
+  }
+  let findings = found.withLock {
+    $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+  if !findings.isEmpty {
+    throw Refused(
+      "\(findings.joined(separator: "\n"))\nOneGate's rules on Swift's syntax report the above")
+  }
+}
+
+/// The findings of one file, in its order.
+func swiftFindings(in text: String, of file: String) -> [String] {
+  let tree = Parser.parse(source: text)
+  let reader = SwiftRules(file: file, tree: tree)
+  reader.walk(tree)
+  return reader.findings
+}
+
+private final class SwiftRules: SyntaxVisitor {
+  private(set) var findings: [String] = []
+  private let file: String
+  private let converter: SourceLocationConverter
+  /// A file that imports a test framework, as swift-format tells one whose force unwraps it lets stand.
+  private let tests: Bool
+  private let xcTest: Bool
+  private let readsTheEnvironment: Bool
+
+  init(file: String, tree: SourceFileSyntax) {
+    self.file = file
+    converter = SourceLocationConverter(fileName: file, tree: tree)
+    let imported = tree.statements.compactMap {
+      $0.item.as(ImportDeclSyntax.self)?.path.first?.name.text
+    }
+    xcTest = imported.contains("XCTest")
+    tests = xcTest || imported.contains("Testing")
+    let folders = file.split(separator: "/").map(String.init)
+    let name = folders.last ?? file
+    readsTheEnvironment =
+      tests || ["main.swift", "Environment.swift", "Package.swift"].contains(name)
+      || folders.dropLast().contains { $0.hasSuffix("Tests") } || Self.holdsAnEntry(tree)
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  private static func holdsAnEntry(_ tree: SourceFileSyntax) -> Bool {
+    tree.statements.contains { statement in
+      guard let attributes = statement.item.asProtocol((any WithAttributesSyntax).self)?.attributes
+      else { return false }
+      return named("main", in: attributes)
+    }
+  }
+
+  private static func named(_ name: String, in attributes: AttributeListSyntax) -> Bool {
+    attributes.contains {
+      $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last
+        == name[...]
+    }
+  }
+
+  private func refuse(_ node: some SyntaxProtocol, _ what: String, rule: String, fix: String) {
+    let line = converter.location(for: node.positionAfterSkippingLeadingTrivia).line
+    findings.append("\(file):\(line): \(what) [\(rule)]\n  fix: \(fix)")
+  }
+
+  // MARK: XCTest
+
+  override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
+    if node.path.first?.name.text == "XCTest",
+      !file.split(separator: "/").dropLast().contains(where: { $0.hasSuffix("UITests") })
+    {
+      refuse(
+        node, "XCTest is imported outside a folder named …UITests", rule: "swift-testing",
+        fix:
+          "write the tests with Swift Testing (import Testing, @Test, #expect); XCTest is for an app's UI tests, "
+          + "which XCUIApplication needs, in a folder whose name ends in UITests")
+    }
+    return .skipChildren
+  }
+
+  // MARK: The environment
+
+  private func refuseEnvironment(_ node: some SyntaxProtocol, _ read: String) {
+    guard !readsTheEnvironment else { return }
+    refuse(
+      node, "\(read) outside the program's entry", rule: "environment-at-entry",
+      fix:
+        "read it in main.swift or the file of the @main type and pass the value down; a target that starts programs "
+        + "and so needs the whole of it reads it in a file named Environment.swift")
+  }
+
+  override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+    if node.declName.baseName.text == "environment",
+      let base = node.base?.as(MemberAccessExprSyntax.self),
+      base.declName.baseName.text == "processInfo",
+      base.base?.trimmedDescription.split(separator: ".").last == "ProcessInfo"
+    {
+      refuseEnvironment(node, "ProcessInfo.processInfo.environment is read")
+    }
+    return .visitChildren
+  }
+
+  // MARK: Calls
+
+  override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+    let called =
+      node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
+      ?? node.calledExpression.as(MemberAccessExprSyntax.self).flatMap {
+        ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
+          ? $0.declName.baseName.text : nil
+      }
+    guard let called else { return .visitChildren }
+    if ["getenv", "setenv", "unsetenv"].contains(called) {
+      refuseEnvironment(node, "\(called)(…) is called")
+    }
+    if tests, !isInAnExitTest(node),
+      ["fatalError", "precondition", "preconditionFailure"].contains(called)
+    {
+      refuse(
+        node, "\(called)(…) ends the test process, and with it every other test's result",
+        rule: "no-crash-in-tests",
+        fix: called == "precondition"
+          ? "\(required) the condition, or throw an error that says what was wanted"
+          : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
+    }
+    return .visitChildren
+  }
+
+  // MARK: What ends the process
+
+  private var required: String { xcTest ? "try XCTUnwrap" : "try #require" }
+
+  private func refuseCrash(_ node: some SyntaxProtocol, _ written: String, fix: String) {
+    guard tests, !isInAnExitTest(node) else { return }
+    refuse(
+      node, "\(written) ends the test process when it fails, and with it every other test's result",
+      rule: "no-crash-in-tests", fix: fix)
+  }
+
+  override func visit(_ node: ForceUnwrapExprSyntax) -> SyntaxVisitorContinueKind {
+    let value = shortened(node.expression.trimmedDescription)
+    refuseCrash(node, "\(value)!", fix: "\(required)(\(value)), in a test that throws")
+    return .visitChildren
+  }
+
+  override func visit(_ node: TryExprSyntax) -> SyntaxVisitorContinueKind {
+    if node.questionOrExclamationMark?.tokenKind == .exclamationMark {
+      refuseCrash(node, "try!", fix: "try, in a test that throws")
+    }
+    return .visitChildren
+  }
+
+  override func visit(_ node: UnresolvedAsExprSyntax) -> SyntaxVisitorContinueKind {
+    if node.questionOrExclamationMark?.tokenKind == .exclamationMark {
+      refuseCrash(node, "as!", fix: "\(required)(value as? T), in a test that throws")
+    }
+    return .visitChildren
+  }
+
+  /// Within `#expect(processExitsWith:)` or `#require(processExitsWith:)`, whose body is to end its own process.
+  private func isInAnExitTest(_ node: some SyntaxProtocol) -> Bool {
+    var above = node.parent
+    while let here = above {
+      if let macro = here.as(MacroExpansionExprSyntax.self),
+        macro.arguments.first?.label?.text == "processExitsWith"
+      {
+        return true
+      }
+      above = here.parent
+    }
+    return false
+  }
+
+  // MARK: Expectations
+
+  override func visit(_ node: MacroExpansionExprSyntax) -> SyntaxVisitorContinueKind {
+    let macro = node.macroName.text
+    guard macro == "expect" || macro == "require" else { return .visitChildren }
+    if macro == "expect" { refuseInAHelper(node) }
+    if let condition = node.arguments.first, condition.label == nil,
+      let joint = joint(in: condition.expression)
+    {
+      refuse(
+        node, "#\(macro) of conditions joined by \(joint) fails without saying a value",
+        rule: "one-condition-per-expect",
+        fix: joint == "&&"
+          ? "a line for each condition, in their order; one that guards the next (a count before an index) as "
+            + "try #require"
+          : "the one value wanted, or #\(macro)([a, b].contains(got)) where several are right")
+    }
+    return .visitChildren
+  }
+
+  /// The operator that joins the whole condition, seen through `!` and parentheses.
+  private func joint(in expression: ExprSyntax) -> String? {
+    if let tuple = expression.as(TupleExprSyntax.self), tuple.elements.count == 1,
+      let only = tuple.elements.first
+    {
+      return joint(in: only.expression)
+    }
+    if let negated = expression.as(PrefixOperatorExprSyntax.self), negated.operator.text == "!" {
+      return joint(in: negated.expression)
+    }
+    let operators = expression.as(SequenceExprSyntax.self)?.elements.compactMap {
+      $0.as(BinaryOperatorExprSyntax.self)?.operator.text
+    }
+    // || binds less tightly, so it is what joins the whole
+    return ["||", "&&"].first { operators?.contains($0) == true }
+  }
+
+  /// A check in a function no `@Test` is: the failure names the helper's line and not the test's. `Issue.record` is let
+  /// stand, as a stand-in whose protocol neither throws nor returns has no other way to say it was called wrongly.
+  private func refuseInAHelper(_ node: some SyntaxProtocol) {
+    var above = node.parent
+    var helper: String?
+    while let here = above {
+      if let function = here.as(FunctionDeclSyntax.self) {
+        if Self.named("Test", in: function.attributes) { return }
+        helper = function.name.text
+      }
+      above = here.parent
+    }
+    guard let helper else { return }
+    refuse(
+      node, "#expect in \(helper), which is no @Test", rule: "test-decides",
+      fix:
+        "return the value from \(helper) and compare it in the test; what must hold for the test to go on is "
+        + "try #require, or a thrown error")
+  }
+
+  private func shortened(_ text: String) -> String {
+    text.count > 60 || text.contains("\n") ? "…" : text
+  }
+}

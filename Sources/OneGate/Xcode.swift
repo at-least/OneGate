@@ -330,7 +330,7 @@ func xcodebuildRefusal(_ words: [String], environment: [String: String]) -> Stri
           || guardedXcodeSettings.contains { word.hasPrefix("\($0)=") || word.hasPrefix("\($0)[") }
       }
       let environed = ["XCODE_XCCONFIG_FILE"].filter {
-        environment[$0] != nil || ProcessInfo.processInfo.environment[$0] != nil
+        environment[$0] != nil || environmentOfTheGate[$0] != nil
           || setting[$0] != nil
       }
       guard given.isEmpty, environed.isEmpty else {

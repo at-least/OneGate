@@ -99,7 +99,8 @@ private func refusal(of files: [String: String]) throws -> String? {
 ])
 func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
   let refused = try #require(try refusal(of: project.merging(["src/a.ts": source]) { $1 }))
-  #expect(refused.hasPrefix("src/a.ts:") && refused.contains(rule), "\(refused)")
+  #expect(refused.hasPrefix("src/a.ts:"), "\(refused)")
+  #expect(refused.contains(rule), "\(refused)")
   #expect(refused.hasSuffix("\noxlint reports the above"))
 }
 
@@ -163,8 +164,8 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
 func aFaultInCSSIsRefused(source: String, rule: String) throws {
   let refused = try #require(try refusal(of: ["web/site.css": source]))
   #expect(refused.hasPrefix("web/site.css:"), "\(refused)")
-  #expect(
-    refused.contains(rule) && refused.contains("Stylelint ended with exit status"), "\(refused)")
+  #expect(refused.contains(rule), "\(refused)")
+  #expect(refused.contains("Stylelint ended with exit status"), "\(refused)")
 }
 
 @Test func aCustomPropertyAnotherStylesheetDefinesIsTaken() throws {
@@ -243,11 +244,13 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
           eslint-disable no-debugger */
         /* a word first
            @ts-ignore */
+        // ast-grep-ignore
         const url = "https://example.com/biome-ignore";
         """) == [
         "1: @ts-expect-error", "2: eslint-disable", "3: oxlint-disable-next-line",
         "4: biome-ignore", "6: @ts-nocheck", "8: @ts-ignore", "11: eslint-disable",
         "13: @ts-ignore",
+        "14: ast-grep-ignore",
       ])
 }
 
@@ -567,4 +570,63 @@ func anImportIsSeenAsItIsWritten(text: String, imports: Bool) {
   #expect(oxlintFixes["require-array-sort-compare"]?.contains(order) == true)
   #expect(
     try refusal(of: ["a.js": "export const sorted = [\"b\", \"A\"].toSorted(\(order));\n"]) == nil)
+}
+
+@Test func theEnvironmentIsReadInEnvironmentTsAlone() throws {
+  let read = "const a = process.env[\"A\"];\nconsole.log(a);\n"
+  #expect(
+    try refusal(of: ["a.js": read])
+      == "a.js:1: Disallowed usage of `process.env`. [no-process-env]\n"
+      + "  fix: read it in a file named environment.ts, which exports each value by its name; a tool's *.config.ts may "
+      + "read it too\noxlint reports the above")
+  #expect(try refusal(of: ["environment.js": read, "b.config.js": read]) == nil)
+}
+
+/// What the standard says of a.ts in a repository whose @types/node declares node's assert.
+private func refusalWithNodesAssert(_ source: String) throws -> String? {
+  let files = project.merging([".gitignore": "node_modules/\n", "a.ts": source]) { $1 }
+  return try inRepository(files) { folder in
+    let assert =
+      "export function ok(value: unknown, message?: string): asserts value;\n"
+      + "export function equal(got: unknown, want: unknown): void;\n"
+    try write(
+      [
+        "node_modules/@types/node/package.json":
+          #"{ "name": "@types/node", "version": "1.0.0", "types": "index.d.ts" }"#,
+        "node_modules/@types/node/index.d.ts": """
+        declare module "node:assert/strict" {
+          function assert(value: unknown, message?: string): asserts value;
+          namespace assert { \(assert) }
+          export = assert;
+        }
+
+        """,
+        "tsconfig.json": tsconfig(and: ", \"esModuleInterop\": true").replacingOccurrences(
+          of: #""types": []"#, with: #""types": ["node"]"#),
+      ], in: folder)
+    do { try refuseWhatIsNotTheStandard(repository: folder) } catch let refused as Refused {
+      return "\(refused)"
+    }
+    return nil
+  }
+}
+
+/// A condition alone fails without its value, where a message holds it; `assert.ok` stays, as it narrows a type.
+@Test(arguments: [
+  ("assert.ok(a === 2);", true), ("assert(a === 2);", true),
+  ("assert.ok(a === 2, `got ${String(a)}`);", false), ("assert.equal(a, 2);", false),
+])
+func anAssertionOfAConditionHasAMessage(line: String, refused: Bool) throws {
+  let said = try refusalWithNodesAssert(
+    "import assert from \"node:assert/strict\";\n\nconst a = Number(\"2\");\n\(line)\n")
+  let want =
+    "a.ts:4: \(line.dropLast()): an assertion of a condition fails without saying a value [assert-with-a-message]\n  fix: "
+  #expect(refused ? said?.hasPrefix(want) == true : said == nil, "\(said ?? "taken")")
+}
+
+@Test func nodesAssertIsImportedInOneWay() throws {
+  let said = try refusalWithNodesAssert(
+    "import { ok } from \"node:assert/strict\";\n\nok(Number(\"2\"), \"two\");\n")
+  #expect(
+    said?.contains("write import assert from \"node:assert/strict\"") == true, "\(said ?? "taken")")
 }

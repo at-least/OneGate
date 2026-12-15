@@ -789,8 +789,8 @@ private func folders(of part: String) -> [String] {
     let (status, said) = gateIn([unit], in: folder, .changed(gate: "Gate"))
     #expect(status == 0)
     #expect(said.count == 1)
-    #expect(
-      said.last.map { "\($0)" }?.contains("already passed on ") == true
-        && said.last.map { "\($0)" }?.contains(", so nothing ran: delete ") == true)
+    let last = said.last.map { "\($0)" }
+    #expect(last?.contains("already passed on ") == true)
+    #expect(last?.contains(", so nothing ran: delete ") == true)
   }
 }

@@ -13,8 +13,17 @@ let package = Package(
   name: "OneGate",
   platforms: [.macOS(.v26)],
   products: [.library(name: "OneGate", targets: ["OneGate"])],
+  dependencies: [
+    // reads the Swift its own rules check, in the toolchain's version
+    .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")
+  ],
   targets: [
-    .target(name: "OneGate", swiftSettings: strict),
+    .target(
+      name: "OneGate",
+      dependencies: [
+        .product(name: "SwiftParser", package: "swift-syntax"),
+        .product(name: "SwiftSyntax", package: "swift-syntax"),
+      ], swiftSettings: strict),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way

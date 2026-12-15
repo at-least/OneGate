@@ -52,6 +52,20 @@ struct PinnedTool {
         "aarch64-apple-darwin",
         "4502b0981bdcb2baf3742da4a360dd27698e203b71efc40356967bbb5e9297e4")))
 
+  /// Holds the rules oxlint has none for, each a pattern of the syntax.
+  static let astGrep = Self(
+    name: "ast-grep", version: astGrepVersion, program: "package/ast-grep",
+    archive: ofThisSystem(
+      linuxX64: npm(
+        "@ast-grep/cli-linux-x64-gnu", astGrepVersion,
+        "a2030b4b2751ae86be87c8943ae8d136c0ca4756b5ebf47e9fd23f5a5f386826"),
+      linuxARM64: npm(
+        "@ast-grep/cli-linux-arm64-gnu", astGrepVersion,
+        "51cc8733302461990b4297230da01dd29757d5d7bf4ded10581fd65b6eac0156"),
+      macOS: npm(
+        "@ast-grep/cli-darwin-arm64", astGrepVersion,
+        "717053758399b8602bbd7743151a31f0d8b68e232aebcd0a4e335f8cf942d465")))
+
   static let biome = Self(
     name: "biome", version: biomeVersion,
     program: ofThisSystem(
@@ -126,6 +140,7 @@ private let typeScriptVersion = "7.0.2"
 private let tsgolintVersion = "7.0.2009"
 private let oxlintVersion = "1.98.0"
 private let biomeVersion = "2.6.11"
+private let astGrepVersion = "0.51.4"
 
 private func ofThisSystem<Value>(linuxX64: Value, linuxARM64: Value, macOS: Value) -> Value {
   #if os(macOS)

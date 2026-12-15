@@ -43,6 +43,11 @@ let detektConfiguration = #"""
     excludes: ['**/*.generated.kt']
     ExitOutsideMain:
       active: true
+    UnsafeCallOnNullableType:
+      active: true
+      # the default lets a test write !!, whose failure is a NullPointerException that names nothing:
+      # checkNotNull(value) { "what" } says what was missing
+      excludes: ['**/*.generated.kt']
   standard-library:
     excludes: ['**/*.generated.kt']
     DoubleMutabilityForCollection:
@@ -87,6 +92,18 @@ let detektConfiguration = #"""
           value: 'kotlin.io.print'
         - reason: 'code here writes to no standard output; a test reports through its assertions'
           value: 'kotlin.io.println'
+        - reason: 'a library reads only what its caller passes: take the value as a parameter'
+          value: 'java.lang.System.getenv'
+        - reason: 'a library reads only what its caller passes: take the value as a parameter'
+          value: 'java.lang.System.getProperty'
+        - reason: 'it fails as a bare AssertionError: write assertEquals(want, got), or assertTrue("what was got", condition)'
+          value: 'org.junit.Assert.assertTrue(kotlin.Boolean)'
+        - reason: 'it fails as a bare AssertionError: write assertEquals(want, got), or assertFalse("what was got", condition)'
+          value: 'org.junit.Assert.assertFalse(kotlin.Boolean)'
+        - reason: 'it fails as a bare AssertionError: name what is missing, assertNotNull("what", value)'
+          value: 'org.junit.Assert.assertNotNull(kotlin.Any)'
+        - reason: 'it runs only where the JVM is given -ea, and says nothing: write check(condition) { "what was got" }, or in a test assertEquals'
+          value: 'kotlin.assert'
     OptionalUnit:
       active: true
     RangeUntilInsteadOfRangeTo:
@@ -130,8 +147,19 @@ private let gradleInitScript = #"""
     arg == "-nowarn" || arg.startsWith("-Xsuppress-warning") || arg.startsWith("-Xwarning-level") ||
       arg == "-Xsuppress-version-warnings"
   }
+  def isLibrary = { project ->
+    def has = { id -> project.plugins.hasPlugin(id) }
+    has("com.android.library") || has("com.android.kotlin.multiplatform.library") ||
+      (has("org.jetbrains.kotlin.jvm") && !has("application"))
+  }
   gradle.projectsEvaluated {
     gradle.rootProject.allprojects { project ->
+      def kotlin = project.extensions.findByName("kotlin")
+      if (isLibrary(project) && kotlin != null && String.valueOf(kotlin.explicitApi) != "Strict") {
+        throw new GradleException("${project.buildFile}: a library module without explicitApi(), so what it " +
+          "makes public by leaving the word out is not seen: write kotlin { explicitApi() }, or apply the " +
+          "application plugin to a module that is a program")
+      }
       project.tasks.matching(isDetekt).configureEach { task ->
         task.config.setFrom(project.files(detektConfig))
         task.config.disallowChanges()
@@ -290,7 +318,7 @@ func javaRefusal(
     if name == "gradlew" {
       return .some(
         setting["JAVA_HOME"] ?? environment["JAVA_HOME"]
-          ?? ProcessInfo.processInfo.environment["JAVA_HOME"])
+          ?? environmentOfTheGate["JAVA_HOME"])
     }
     return startsDetekt(name, rest) ? .some(nil) : nil
   }
