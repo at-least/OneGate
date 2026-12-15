@@ -1,11 +1,32 @@
 import Foundation
 
+/// A system a gate runs on.
+public enum GateSystem: String, Sendable {
+  case linux = "Linux"
+  case macOS
+
+  static var current: GateSystem {
+    #if os(macOS)
+      .macOS
+    #else
+      .linux
+    #endif
+  }
+}
+
 public struct Part: Sendable {
   public let name: String
+  let system: GateSystem?
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
-  public init(_ name: String, work: @escaping @Sendable (Steps) throws(PartStopped) -> Void) {
+  /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
+  /// where a part left out by `#if os(…)` is missed by nobody.
+  public init(
+    _ name: String, on system: GateSystem? = nil,
+    work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
+  ) {
     self.name = name
+    self.system = system
     self.work = work
   }
 }
@@ -34,6 +55,7 @@ public final class Steps: ~Sendable {
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
+  fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
 
   fileprivate init(
     of part: String, running: StepsRun, files: [String], say: @escaping (Line) -> Void
@@ -94,9 +116,10 @@ public final class Steps: ~Sendable {
   }
 
   @discardableResult
-  public func step<Made>(_ name: String, reads: [String]? = nil, _ work: () throws -> Made)
-    throws(PartStopped) -> Made?
-  {
+  public func step<Made>(
+    _ name: String, on system: GateSystem? = nil, reads: [String]? = nil,
+    _ work: () throws -> Made
+  ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     if let reads {
       if reads.isEmpty {
@@ -111,6 +134,11 @@ public final class Steps: ~Sendable {
           "the test step \(name) reads \(path), which names no file of the repository: name a file or folder "
             + "from its root, as git ls-files prints them", at: name)
       }
+    }
+    if let system, system != .current {
+      sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
+      elsewhere.append((name, system))
+      return nil
     }
     if case .changed(let paths, let since) = running, let reads,
       !paths.contains(where: { readsHold(reads, $0) })
@@ -186,13 +214,19 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], say: @escaping (Line) -> Void
 ) throws(Refused) -> (
-  ends: [String], skipped: [String]
+  ends: [String], skipped: [String], elsewhere: [(name: String, system: GateSystem)]
 ) {
   var failed: [String] = []
   var skipped: [String] = []
+  var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
   var ends: [String] = []
   for part in parts {
+    if let system = part.system, system != .current {
+      say(.passed("\(part.name): not run here, as it is left to \(system.rawValue)"))
+      elsewhere.append((part.name, system))
+      continue
+    }
     let steps = Steps(of: part.name, running: running, files: files, say: say)
     var stopped: PartStopped?
     do {
@@ -216,6 +250,7 @@ func runParts(
       break
     }
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
+    elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
     if steps.failed.isEmpty, unremoved == nil {
       say(.passed("\(part.name): \(summary(passed: steps.passed, skipped: steps.skipped))"))
     }
@@ -224,7 +259,13 @@ func runParts(
     ends.append("failed at \(failed.joined(separator: " "))")
   }
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, skipped)
+  return (ends, skipped, elsewhere)
+}
+
+/// The end of a gate's last line: what it did not run, by the system it is left to; empty when it left nothing.
+func leftToAnother(_ elsewhere: [(name: String, system: GateSystem)]) -> String {
+  guard let system = elsewhere.first?.system else { return "" }
+  return "; left to \(system.rawValue): \(elsewhere.map(\.name).joined(separator: " "))"
 }
 
 func summary(passed: [String], skipped: [String]) -> String {

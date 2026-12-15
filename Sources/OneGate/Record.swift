@@ -281,7 +281,11 @@ private func passed(
     say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
     return false
   }
-  say(.passed("gate: every part passed, none of its steps skipped: \(names)"))
+  let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
+  say(
+    .passed(
+      "gate: every part run here passed, none of its steps skipped: \(here.joined(separator: " "))"
+        + leftToAnother(ran.elsewhere)))
   return true
 }
 
@@ -431,6 +435,6 @@ private func runChanged(
   } else {
     last = "no commit of the last 1000 has every step passed for it on this system"
   }
-  say(.passed("gate: passed, \(skipped); \(last)"))
+  say(.passed("gate: passed, \(skipped)\(leftToAnother(ran.elsewhere)); \(last)"))
   return 0
 }

@@ -22,6 +22,30 @@ private func ranUnit(in folder: String) -> Bool {
   gateIn([unit], in: folder, .all).said.contains(unitRan)
 }
 
+/// A step no run on this system makes is never read as one that passed.
+@Test func whatIsLeftToTheOtherSystemIsNamedInTheLastLineOfEachRun() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  let app = Part("app", on: other) { _ in Issue.record("the part ran") }
+  let here = Part("here", on: .current) { (steps) throws(PartStopped) in
+    try steps.step("unit", on: .current) {}
+    try steps.step("screens", on: other, reads: ["a"]) { Issue.record("the step ran") }
+  }
+  try inRepository(["a/x": "1", "Gate/b": "1"]) { folder in
+    let left = "; left to \(other.rawValue): here/screens app"
+    let changed = gateIn([here, app], in: folder, .changed(gate: "Gate"))
+    #expect(changed.status == 0)
+    #expect(
+      changed.said.contains(
+        .passed("here: screens not run here, as it is left to \(other.rawValue)")))
+    #expect(changed.said.contains(.passed("app: not run here, as it is left to \(other.rawValue)")))
+    #expect(changed.said.last.map { "\($0)".contains("every test step ran\(left); ") } == true)
+    let all = gateIn([here, app], in: folder, .all)
+    #expect(
+      all.said.contains(
+        .passed("gate: every part run here passed, none of its steps skipped: here\(left)")))
+  }
+}
+
 @Test func aTreeThatPassedIsNotGatedAgainUntilAFileChanges() throws {
   try inRepository(["a/x": "1"]) { folder in
     let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
@@ -29,7 +53,8 @@ private func ranUnit(in folder: String) -> Bool {
     #expect(first.status == 0)
     #expect(first.said.contains(unitRan))
     #expect(
-      first.said.contains(.passed("gate: every part passed, none of its steps skipped: clean")))
+      first.said.contains(
+        .passed("gate: every part run here passed, none of its steps skipped: clean")))
     #expect(first.said.last == .passed("gate: recorded for the tree \(tree)"))
     let again = gateIn([unit], in: folder, .all)
     #expect(again.status == 0)

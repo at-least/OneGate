@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.21.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.22.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -252,6 +252,12 @@ keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
 command `format`, `simulator` or `test`, which are OneGate's.
 
+A part or a test step that one system alone can run says so, `Part("app", on: .macOS) { … }` and
+`try steps.step("screens", on: .macOS, reads: [ … ]) { … }`: it is built on both, so that either's compiler holds it,
+and the other system says that it did not run it, on its line and by its name at the end of the gate's last line
+(`; left to macOS: app site/screens`). One left out by `#if os(macOS)` is in no line, so that is kept for code the other
+system cannot build.
+
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
 is skipped when what it tests changed. So a gate has two runs, `gate test` and `gate test --all`:
 
@@ -419,14 +425,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.21.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.22.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.21.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.22.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
