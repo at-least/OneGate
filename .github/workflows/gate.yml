@@ -1,0 +1,184 @@
+# gate test --all --note on GitHub's machines, for the repository whose workflow calls this one: its pass is a note on
+# the commit, refs/notes/gate/<system>, which gate passed reads, and a run that failed, hung or never began is a note in
+# refs/notes/gate-failed, which the machine that tells the sessions reads. It needs no key: the run's own token pushes
+# both, so the caller gives it `contents: write`. It is called on main alone and never on a pull request, whose code is a
+# stranger's.
+name: gate
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: The systems gateMain(on:) names, as a JSON list of linux and macOS
+        type: string
+        required: true
+      apt:
+        description: Debian packages the gate needs beside the machine's own, with spaces between
+        type: string
+        default: ""
+      brew:
+        description: Homebrew packages the gate needs beside the machine's own, with spaces between
+        type: string
+        default: ""
+      xcode:
+        description: The Xcode of the macOS machine
+        type: string
+        default: "27.2"
+      minutes:
+        description: How long one system's run may take before it is ended as hung
+        type: number
+        default: 60
+
+# one run of a repository at a time; of those that wait GitHub keeps the newest
+concurrency:
+  group: gate-${{ github.repository }}-${{ github.ref }}
+
+jobs:
+  due:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      systems: ${{ steps.due.outputs.systems }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: due
+        name: the systems with no pass noted on this commit
+        env:
+          SYSTEMS: ${{ inputs.systems }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/notes/*:refs/notes/*'
+          left=()
+          for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
+            case $system in
+              linux | macOS) ;;
+              *)
+                echo "::error::systems names $system: give linux and macOS alone, as gateMain(on:) does"
+                exit 1
+                ;;
+            esac
+            ref=gate/$(tr '[:upper:]' '[:lower:]' <<<"$system")
+            if note=$(git notes --ref="$ref" show HEAD 2>/dev/null); then
+              echo "$system: passed already, so it is not run: $note"
+            else
+              echo "$system: to be run"
+              left+=("$system")
+            fi
+          done
+          echo "systems=$(jq -cn '$ARGS.positional' --args "${left[@]}")" >>"$GITHUB_OUTPUT"
+
+  gate:
+    needs: due
+    if: needs.due.outputs.systems != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.due.outputs.systems) }}
+    name: gate (${{ matrix.system }})
+    runs-on: ${{ matrix.system == 'macOS' && 'xcode-27' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.minutes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: the machine is made ready
+        env:
+          APT: ${{ inputs.apt }}
+          BREW: ${{ inputs.brew }}
+          XCODE: ${{ inputs.xcode }}
+        run: |
+          set -euo pipefail
+          if [[ $RUNNER_OS == macOS ]]; then
+            developer=/Applications/Xcode_$XCODE.app/Contents/Developer
+            [[ -d $developer ]] || {
+              echo "::error::this machine has no Xcode $XCODE: give one of these as xcode: $(echo /Applications/Xcode_*.app)"
+              exit 1
+            }
+            echo "DEVELOPER_DIR=$developer" >>"$GITHUB_ENV"
+            if [[ -n $BREW ]]; then
+              read -ra packages <<<"$BREW"
+              brew install --quiet "${packages[@]}"
+              # coreutils puts its programs there under their own names, as timeout
+              echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >>"$GITHUB_PATH"
+            fi
+          elif [[ -n $APT ]]; then
+            read -ra packages <<<"$APT"
+            sudo apt-get update --quiet
+            sudo apt-get install --quiet --yes --no-install-recommends "${packages[@]}"
+          fi
+          version=$(jq -er '.pins[] | select(.identity == "onegate").state.version' Gate/Package.resolved) || {
+            echo "::error::Gate/Package.resolved pins no released OneGate: pin a version in Gate/Package.swift"
+            exit 1
+          }
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://raw.githubusercontent.com/at-least/OneGate/$version/bin/gate" -o "$HOME/.local/bin/gate" ||
+            curl -fsSL "https://raw.githubusercontent.com/at-least/OneGate/v$version/bin/gate" -o "$HOME/.local/bin/gate"
+          chmod +x "$HOME/.local/bin/gate"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "OneGate $version"
+      - name: gate test --all --note
+        run: |
+          set -euo pipefail
+          # tests that open many databases at once need more than a Mac's 256
+          ulimit -n 65536
+          gate test --all --note 2>&1 | tee "$RUNNER_TEMP/gate.txt"
+      - name: the end of what a failed run printed is kept
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/failed"
+          { tail -n 60 "$RUNNER_TEMP/gate.txt" 2>/dev/null || echo "it ended before its gate began"; } |
+            sed $'s/\x1b\\[[0-9;]*m//g' | cut -c 1-400 >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-${{ matrix.system }}
+          path: ${{ runner.temp }}/failed
+
+  failed:
+    needs: [due, gate]
+    # a run that is ended as hung is cancelled, and leaves nothing but its result
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: failed-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/failed
+      - name: the failure is noted on the commit
+        env:
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          text=$RUNNER_TEMP/note.txt
+          {
+            echo "$RUN"
+            shopt -s nullglob
+            files=("$RUNNER_TEMP"/failed/*.txt)
+            if ((${#files[@]} == 0)); then
+              echo "no system's run left its output: it was ended as hung, or its machine was lost"
+            fi
+            for file in "${files[@]}"; do
+              echo "-- $(basename "$file" .txt)"
+              cat "$file"
+            done
+          } >"$text"
+          for attempt in 1 2 3; do
+            git fetch --quiet origin '+refs/notes/gate-failed:refs/notes/gate-failed' || echo "origin has no refs/notes/gate-failed yet"
+            git notes --ref=gate-failed add --force --file="$text" HEAD
+            if git push --quiet origin refs/notes/gate-failed; then
+              echo "noted on $(git rev-parse HEAD), refs/notes/gate-failed, at attempt $attempt"
+              exit 0
+            fi
+          done
+          echo "::error::the failure could not be noted on origin, so no session is told of it"
+          exit 1
