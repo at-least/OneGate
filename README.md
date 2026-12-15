@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.1")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.17.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -279,6 +279,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   the gate ends with 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
   starts runs to its end. A second signal kills every program started and not waited for, with its group, and ends the
   process at once, its cleanup undone.
+- On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
+  (`oom_score_adj` 900), and all it starts with it, so that a test dies and not the session the gate was run from. A check
+  or a step that fails says how many processes the kernel killed for memory meanwhile.
 - A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
   opened without close-on-exec is not the program's.
 - `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
@@ -349,14 +352,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.17.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.16.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.17.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

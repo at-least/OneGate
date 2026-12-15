@@ -161,7 +161,9 @@ public struct Running: ~Copyable {
           "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
       }
       var started = pid_t()
-      let status = unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
+      let status = scoredToDieFirst {
+        unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
+      }
       guard status == 0 else {
         let place = folder.map { " in \($0)" } ?? ""
         // the files it is given are opened as it starts, and one that cannot be is reported as the program

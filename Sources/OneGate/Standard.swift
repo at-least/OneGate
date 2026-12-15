@@ -121,11 +121,15 @@ private let configurationsOfTheStandardByStart = [
 /// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
 /// (`.min.js`, `.min.css`).
-func filesWrittenByHand(endingIn suffixes: [String], repository: String) throws -> [String] {
+func filesWrittenByHand(
+  endingIn suffixes: [String], repository: String, inHiddenFoldersToo: Bool = false
+) throws -> [String] {
   try suffixes.flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
     .filter { path in
       let folders = path.split(separator: "/").dropLast()
-      return !folders.contains { $0.hasPrefix(".") || $0 == "testdata" }
+      return !folders.contains {
+        ($0.hasPrefix(".") && !inHiddenFoldersToo) || $0 == "testdata"
+      }
         && !path.hasSuffix(".min.js") && !path.hasSuffix(".min.css")
         && !isGenerated("\(repository)/\(path)")
     }
@@ -203,9 +207,8 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
       options: .caseInsensitive)
   else { return }
   // a hidden folder's too, as it holds rules an agent reads
-  let texts = try files(under: ["."], endingIn: "", repository: repository).filter {
-    !isGenerated("\(repository)/\($0)")
-  }
+  let texts = try filesWrittenByHand(
+    endingIn: [""], repository: repository, inHiddenFoldersToo: true)
   let found = texts.flatMap { file -> [String] in
     // what is no text holds no words: a picture, a database
     guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
@@ -471,7 +474,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.16.1"
+let oneGateVersion = "0.17.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

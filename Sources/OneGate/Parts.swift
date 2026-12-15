@@ -76,6 +76,7 @@ public final class Steps {
   public func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
     if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
     let began = ContinuousClock.now
+    let killed = killedForMemory()
     let made: Made
     do {
       try refuseIfInterrupted()
@@ -83,7 +84,9 @@ public final class Steps {
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      throw PartStopped("\(name) failed after \(seconds(since: began))s: \(error)", at: name)
+      let memory = memoryKillsSaid(before: killed, after: killedForMemory())
+      throw PartStopped(
+        "\(name) failed after \(seconds(since: began))s: \(error)\(memory)", at: name)
     }
     sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
     passed.append(name)
@@ -117,6 +120,7 @@ public final class Steps {
       return nil
     }
     let began = ContinuousClock.now
+    let killed = killedForMemory()
     do {
       try refuseIfInterrupted()
       let made = try work()
@@ -126,7 +130,9 @@ public final class Steps {
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      sayLine(.failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)"))
+      let memory = memoryKillsSaid(before: killed, after: killedForMemory())
+      sayLine(
+        .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
       if case .all(let since?) = running, let reads,
         !since.paths.contains(where: { readsHold(reads, $0) })
       {
