@@ -296,7 +296,9 @@ let oxlintFixes = [
   "no-undef":
     "spell it as it is defined or import it; one another script defines is read as globalThis.name",
   "promise-function-async": "write async before the function",
-  "require-array-sort-compare": "give the order: (a, b) => a - b, or a.localeCompare(b)",
+  "require-array-sort-compare":
+    "give the order: of numbers (a, b) => a - b; of strings as they are sorted now, by code unit, "
+    + "(a, b) => Number(a > b) - Number(a < b); of text shown to a person a.localeCompare(b), another order",
   "restrict-template-expressions":
     "write the text it is to have: String(n) of a number, a field of an object, the case where it is null",
   "strict-boolean-expressions":

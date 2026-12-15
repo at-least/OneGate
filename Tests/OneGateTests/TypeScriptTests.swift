@@ -513,3 +513,58 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
   }
   #expect(off.map { "\($0.scope)/\($0.value)" }.sorted() == [])
 }
+
+/// With no types of what a file imports, oxlint passes a promise not awaited and says nothing.
+@Test func javaScriptWhoseImportsHaveNoTypesIsRefused() throws {
+  let script = """
+    import { go } from "p";
+
+    go();
+
+    """
+  let alone = try #require(try refusal(of: ["a.mjs": script]))
+  #expect(
+    alone.hasPrefix("a.mjs\nno tsconfig.json's program holds the JavaScript above"), "\(alone)")
+  let files = [
+    ".gitignore": "node_modules/\n", "a.mjs": script,
+    "tsconfig.json": tsconfig(and: ", \"allowJs\": true"),
+  ]
+  try inRepository(files) { folder in
+    func refused() -> String {
+      do { try refuseWhatIsNotTheStandard(repository: folder) } catch { return "\(error)" }
+      return "taken"
+    }
+    #expect(
+      refused().hasPrefix("a.mjs(1,20): error TS2307: Cannot find module 'p'"), "\(refused())")
+    try write(
+      [
+        "node_modules/p/package.json": #"{ "name": "p", "version": "1.0.0", "main": "i.js" }"#,
+        "node_modules/p/i.js": "exports.go = async () => {};\n",
+      ], in: folder)
+    #expect(refused().hasPrefix("a.mjs(1,20): error TS7016:"), "\(refused())")
+    try write(
+      ["node_modules/p/i.d.ts": "export declare function go(): Promise<void>;\n"], in: folder)
+    #expect(refused().hasPrefix("a.mjs:3: Promises must be awaited"), "\(refused())")
+    try write(["a.mjs": script.replacingOccurrences(of: "go();", with: "await go();")], in: folder)
+    #expect(refused() == "taken")
+  }
+}
+
+@Test(arguments: [
+  ("import { a } from \"a\";\n", true), ("import \"./a.js\";\n", true),
+  ("import {\n  a,\n} from \"a\";\n", true), ("export { a } from \"a\";\n", true),
+  ("const a = await import(\"a\");\n", true), ("const a = require(\"a\");\n", true),
+  ("console.log(import.meta.url);\n", false), ("importAll();\n", false),
+  ("const from = \"a\";\n", false),
+])
+func anImportIsSeenAsItIsWritten(text: String, imports: Bool) {
+  #expect(importsAModule(text) == imports)
+}
+
+/// The comparison given for strings sorts as `sort()` with none does, where localeCompare sorts by a language.
+@Test func theFixOfASortWithNoOrderKeepsTheOrderAndIsTaken() throws {
+  let order = "(a, b) => Number(a > b) - Number(a < b)"
+  #expect(oxlintFixes["require-array-sort-compare"]?.contains(order) == true)
+  #expect(
+    try refusal(of: ["a.js": "export const sorted = [\"b\", \"A\"].toSorted(\(order));\n"]) == nil)
+}

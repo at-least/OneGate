@@ -65,7 +65,13 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
   try installPackages(for: all, repository: repository)
   let stylesheets = all.filter { $0.hasSuffix(".css") }
   if !stylesheets.isEmpty { try refuseWhatStylelintReports(stylesheets, repository: repository) }
-  if !typed.isEmpty { try refuseWhatTscReports(typed, repository: repository) }
+  let importingModules = try scripts.filter { file in
+    guard javaScript.contains(where: file.hasSuffix) else { return false }
+    return importsAModule(try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+  }
+  if !typed.isEmpty || !importingModules.isEmpty {
+    try refuseWhatTscReports(typed, javaScriptThatImports: importingModules, repository: repository)
+  }
   // a value tsc refuses has no type, which the rules that read types report
   let linted = scripts.filter { !$0.hasSuffix(refusedByTsc) }
   if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
@@ -275,7 +281,9 @@ private struct BiomeReport: Decodable {
 
 /// tsc over each tsconfig.json, which must write the standard's options; a TypeScript file in none's program is
 /// refused, as nothing would check it.
-private func refuseWhatTscReports(_ typed: [String], repository: String) throws {
+private func refuseWhatTscReports(
+  _ typed: [String], javaScriptThatImports importing: [String], repository: String
+) throws {
   let projects = try filesWrittenByHand(endingIn: ["tsconfig.json"], repository: repository)
     .filter { ($0 as NSString).lastPathComponent == "tsconfig.json" }
   let tsc = try PinnedTool.tsc.fetched()
@@ -331,12 +339,50 @@ private func refuseWhatTscReports(_ typed: [String], repository: String) throws 
   if !reported.isEmpty {
     throw Refused("\(reported.joined(separator: "\n"))\ntsc reports the above: mend the code")
   }
+  let unreadImporting = importing.filter { !read.contains(resolved("\(repository)/\($0)")) }
+  if !unreadImporting.isEmpty {
+    throw Refused(
+      "\(unreadImporting.joined(separator: "\n"))\nno tsconfig.json's program holds the JavaScript above, so oxlint "
+        + "knows no type of what it imports and passes a promise not awaited: include it in one that writes "
+        + "\"allowJs\": true, and \"types\": [\"node\"] where node runs it")
+  }
+  if !importing.isEmpty {
+    let untyped = try projects.flatMap {
+      try importsWithNoTypes(of: importing, project: $0, tsc: tsc, repository: repository)
+    }
+    if !untyped.isEmpty {
+      throw Refused(
+        "\(Set(untyped).sorted().joined(separator: "\n"))\noxlint knows no type of what is imported above, so it passes "
+          + "a promise not awaited: name the package in the package.json beside the file, with its package-lock.json "
+          + "(@types/node for node's own modules), or mend the path")
+    }
+  }
   let unread = typed.filter { !read.contains(resolved("\(repository)/\($0)")) }
   if !unread.isEmpty {
     throw Refused(
       "\(unread.joined(separator: "\n"))\nno tsconfig.json's program holds the TypeScript above, so nothing checks "
         + "its types: include it in one")
   }
+}
+
+/// What tsc reports, reading the JavaScript too, of an import it finds no module or no types for; the rest it says of
+/// JavaScript asks for types, which that has none of. A URL is the browser's to resolve.
+private func importsWithNoTypes(
+  of importing: [String], project: String, tsc: String, repository: String
+) throws -> [String] {
+  let (_, output) = try attempt(
+    [tsc, "--project", project, "--checkJs", "--pretty", "false"], in: repository)
+  return output.split(separator: "\n").map(String.init).filter { line in
+    importing.contains { line.hasPrefix("\($0)(") }
+      && line.contains(/: error TS(2307|2580|2591|2792|2882|7016):/)
+      && !line.contains(/^[^']*'(https?:\/|\/)/)
+  }
+}
+
+/// Whether JavaScript imports a module, at its head or as it runs.
+func importsAModule(_ text: String) -> Bool {
+  text.contains(
+    /(?m)^\s*import\b\s*["'{*\w]|\bfrom\s+["'][^"']+["'];?$|\bimport\(|\brequire\(/)
 }
 
 /// Each finding with the lines that go on with it, which are indented.

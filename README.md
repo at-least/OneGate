@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.1")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.2")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -123,7 +123,9 @@ ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
   typescript-eslint's strictTypeChecked and ESLint's recommended rules, oxlint's correctness rules, and those that leave
   one way to write a thing or have what is implicit written out (a return type, a comparison with null in a condition,
   every case of a switch). No `as` (but `as const`) and no default export (but in a tool's `*.config.ts`) is taken. The
-  rules that read types see the packages' too, so a Playwright call not awaited is named; `node:test`'s `test` is awaited
+  rules that read types see the packages' too, so a Playwright call not awaited is named: JavaScript that imports a
+  module is therefore refused unless it is in a `tsconfig.json`'s program (`"allowJs": true`) and every import of it
+  has types, from a package its `package.json` names (`@types/node` for node's own); `node:test`'s `test` is awaited
   by its runner. In JavaScript, which has no types to write, the rules that ask for one are off, and a name nothing
   defines is found (one another script defines is read as `globalThis.htmx`). A finding stands with its rule and, on the
   next line, what mends it.
@@ -327,14 +329,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.1")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.2")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
