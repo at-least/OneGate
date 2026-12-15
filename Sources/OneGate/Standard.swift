@@ -73,6 +73,10 @@ private let manifestSpelling = [
     #".enableUpcomingFeature("InternalImportsByDefault")"#,
   #"{"strictMemorySafety":{}}"#: ".strictMemorySafety()",
   #"{"unsafeFlags":{"_0":["-O"]}}"#: #".unsafeFlags(["-O"])"#,
+  #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#:
+    #".treatWarning("ExplicitSendable", as: .error)"#,
+  #"{"unsafeFlags":{"_0":["-Xfrontend","-warn-long-expression-type-checking=500"]}}"#:
+    #".unsafeFlags(["-Xfrontend", "-warn-long-expression-type-checking=500"])"#,
 ]
 
 private func spelled(_ settings: [String]) -> String {
@@ -91,7 +95,14 @@ let standardSwiftSettingsWritten = """
 
 /// The settings a target may add to the standard: each adds to what the compiler does and takes no check away. `-O`
 /// builds a target optimized in every configuration, for code whose depth fits the stack only optimized.
-let settingsBeyondTheStandard = [#"{"unsafeFlags":{"_0":["-O"]}}"#]
+/// `ExplicitSendable` has a library say of each public type whether it is Sendable. The long expression is one the
+/// compiler takes half a second to type-check, as nested markup may; a package taken by URL may have no such flag on
+/// a target its products hold, as SwiftPM refuses unsafe flags there.
+let settingsBeyondTheStandard = [
+  #"{"unsafeFlags":{"_0":["-O"]}}"#,
+  #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#,
+  #"{"unsafeFlags":{"_0":["-Xfrontend","-warn-long-expression-type-checking=500"]}}"#,
+]
 
 /// A configuration a repository would keep beside OneGate's, which is the one.
 private let configurationsOfTheStandard = [
@@ -385,7 +396,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.15.0"
+let oneGateVersion = "0.15.1"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

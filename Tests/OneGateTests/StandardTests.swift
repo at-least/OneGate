@@ -122,6 +122,13 @@ private let strictManifest = """
           .target(name: "Loose", swiftSettings: [.treatAllWarnings(as: .error)]),
           .target(name: "Wider", swiftSettings: strict + [.swiftLanguageMode(.v5)]),
           .target(name: "Optimized", swiftSettings: strict + [.unsafeFlags(["-O"])]),
+          .target(name: "Library", swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
+          .target(
+            name: "Markup",
+            swiftSettings: strict + [
+              .unsafeFlags(["-Xfrontend", "-warn-long-expression-type-checking=500"])
+            ]),
+          .target(name: "Looser", swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .warning)]),
           .target(
             name: "Conditioned",
             swiftSettings: strict.dropFirst() + [.treatAllWarnings(as: .error, .when(configuration: .debug))]),
@@ -134,6 +141,9 @@ private let strictManifest = """
     "Sources/Loose/a.swift": "let a = 1\n",
     "Sources/Wider/a.swift": "let a = 1\n",
     "Sources/Optimized/a.swift": "let a = 1\n",
+    "Sources/Library/a.swift": "let a = 1\n",
+    "Sources/Markup/a.swift": "let a = 1\n",
+    "Sources/Looser/a.swift": "let a = 1\n",
     "Sources/Conditioned/a.swift": "let a = 1\n",
     "Sources/COnly/a.c": "int a = 1;\n",
     "Sources/COnly/include/a.h": "extern int a;\n",
@@ -141,13 +151,16 @@ private let strictManifest = """
     "Tests/StrictTests/a.swift": "let a = 1\n",
   ]) { folder in
     let off = try swiftTargetsOffTheStandard(package: folder)
+    let alone =
+      "delete it, as .unsafeFlags([\"-O\"]), .treatWarning(\"ExplicitSendable\", as: .error), "
+      + ".unsafeFlags([\"-Xfrontend\", \"-warn-long-expression-type-checking=500\"]) alone may be added"
     #expect(
       off == [
         "target Loose lacks .enableUpcomingFeature(\"ExistentialAny\"), "
           + ".enableUpcomingFeature(\"MemberImportVisibility\"), .enableUpcomingFeature(\"InternalImportsByDefault\"), "
           + ".strictMemorySafety(): give it swiftSettings: strict",
-        "target Wider adds {\"swiftLanguageMode\":{\"_0\":\"5\"}}: delete it, as .unsafeFlags([\"-O\"]) alone may "
-          + "be added",
+        "target Wider adds {\"swiftLanguageMode\":{\"_0\":\"5\"}}: \(alone)",
+        "target Looser adds {\"treatWarning\":{\"_0\":\"ExplicitSendable\",\"_1\":\"warning\"}}: \(alone)",
         "target Conditioned gives a setting under .when(…): drop the condition",
       ])
   }

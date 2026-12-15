@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -146,8 +146,11 @@ ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
 - A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
   other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
   cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
-  dump-package` describes them. One setting may be added, `.unsafeFlags(["-O"])`, which takes no check away, for code
-  whose depth fits the stack only optimized; a target of C alone takes none, and a target in no folder is refused.
+  dump-package` describes them. Three settings may be added, as none takes a check away: `.unsafeFlags(["-O"])`, for
+  code whose depth fits the stack only optimized; `.treatWarning("ExplicitSendable", as: .error)`, for a library, whose
+  public types then each say whether they are Sendable; and
+  `.unsafeFlags(["-Xfrontend", "-warn-long-expression-type-checking=500"])`, for code that nests long expressions. A
+  target of C alone takes none, and a target in no folder is refused.
 - An Xcode project written any way but as XcodeGen's `project.yml`: a `.xcodeproj` or `.xcworkspace` git holds, and a
   spec named otherwise, are refused on every system, and the generated project is left to `.gitignore`. The spec
   holds the settings itself, so on every system it is refused when it includes another spec, names an xcconfig
@@ -324,14 +327,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.15.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.15.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
