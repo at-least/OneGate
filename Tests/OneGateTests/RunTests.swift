@@ -73,7 +73,9 @@ private let usage =
   #expect(
     said.lines == [
       .failed("gate: \(usage)"),
-      .failed("gate: the gate has no command fomat: \(usage)"),
+      .failed(
+        "gate: the gate has no command fomat with the OneGate it pins, \(oneGateVersion); one a later OneGate has needs that "
+          + "version in Gate/Package.swift: \(usage)"),
       .failed("gate: gate generate takes no word: \(usage)"),
       .failed("gate: gate format takes no x: \(usage)"),
       .failed("gate: gate server-test takes <filter>: \(usage)"),

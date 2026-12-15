@@ -105,7 +105,9 @@ func gateRun(
       }
     }
     guard let command = commands.first(where: { $0.name == name }) else {
-      throw Refused("the gate has no command \(name): \(usage)")
+      throw Refused(
+        "the gate has no command \(name) with the OneGate it pins, \(oneGateVersion); one a later OneGate has needs that "
+          + "version in Gate/Package.swift: \(usage)")
     }
     let words = rest.prefix { !$0.hasPrefix("--") }
     let flags = rest.dropFirst(words.count)

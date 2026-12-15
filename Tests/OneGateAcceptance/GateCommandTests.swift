@@ -61,9 +61,11 @@ private let link = "onegate"
     #expect(smoke.text.hasSuffix("smoke true"))
     let usage = try attempt([gate, "smok"], in: folder)
     #expect(usage.end == .exited(1))
+    // its version is told in RunTests
+    #expect(usage.text.contains("gate: the gate has no command smok with the OneGate it pins, "))
     #expect(
       usage.text.hasSuffix(
-        "gate: the gate has no command smok: the gate's commands are gate test [--all], gate format, "
+        "that version in Gate/Package.swift: the gate's commands are gate test [--all], gate format, "
           + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate smoke "
           + "[--in-debian]"
       ))
