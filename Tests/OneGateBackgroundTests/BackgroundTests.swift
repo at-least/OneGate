@@ -6,27 +6,32 @@ import Testing
 @testable import OneGateBackground
 
 private let resolved = """
-  {"pins": [{"identity": "onegate", "state": {"revision": "x", "version": "0.24.0"}}], "version": 3}
+  {"pins": [{"identity": "onegate", "state": {"revision": "x", "version": "0.25.0"}}], "version": 3}
   """
 
 /// A repository `app` in a folder of repositories, cloned from an origin, whose `gate` is a script: it writes its words
 /// and its folder's `state` to `ran`, and exits as the script says. `tell` and `alert` write what they are given.
 private func withApp(
-  gate script: String, resolved: String = resolved,
+  gate script: String, resolved: String = resolved, systems: String = "Linux macOS",
+  watching: String? = nil,
   _ work: (_ folder: String, _ background: Background) throws -> Void
 ) throws {
   try inRepository(["state": "1", "Gate/Package.resolved": resolved]) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
     try git(["clone", "--quiet", origin, "\(folder)/projects/app"], in: folder)
-    try program("echo \"$* on $(cat state)\" >> '\(folder)/ran'\n\(script)", at: "\(folder)/gate")
+    let systems = "if [ \"$1\" = systems ]; then echo \(systems); exit 0; fi"
+    try program(
+      "\(systems)\necho \"$* on $(cat state)\" >> '\(folder)/ran'\n\(script)", at: "\(folder)/gate")
     try program("echo \"$*\" >> '\(folder)/told'", at: "\(folder)/tell")
     try program("echo \"$*\" >> '\(folder)/alerted'", at: "\(folder)/alert")
     var background = try Background(
       words: [
         "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert",
         "--words", "app=mini",
-      ], folder: "\(folder)/background")
+      ] + (watching.map { ["--watch", $0] } ?? []), folder: "\(folder)/background")
     background.gate = "\(folder)/gate"
+    try program("echo \"$*\" >> '\(folder)/asked'; date +%s", at: "\(folder)/ssh")
+    background.ssh = "\(folder)/ssh"
     try work(folder, background)
   }
 }
@@ -59,7 +64,7 @@ private func text(_ path: String) -> String {
     let seenByAgents = try gitAnswer(["rev-parse", "origin/main"], in: clone)
 
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all mini on 2\n")
+    #expect(text("\(folder)/ran") == "test --all --note mini on 2\n")
     #expect(text("\(clone)/state") == "an agent's work")
     #expect(try gitAnswer(["rev-parse", "origin/main"], in: clone) == seenByAgents)
     let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
@@ -80,7 +85,7 @@ private func text(_ path: String) -> String {
 @Test func aFailureIsTriedOnceMoreAndToldWithItsStepsCommitsAndOutput() throws {
   try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all mini on 1\ntest mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest mini on 1\n")
     let told = text("\(folder)/told")
     #expect(told.hasPrefix("--from OneGate app The background's gate test --all on app's main at "))
     #expect(told.contains("did not pass: failed at p/a; run once more, it ended so: failed at p/a"))
@@ -106,7 +111,7 @@ private func text(_ path: String) -> String {
     try withApp(gate: script) { folder, background in
       try runLate(background)
       try background.run()
-      #expect(text("\(folder)/ran") == "test --all mini on 1\ntest --all mini on 1\n")
+      #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
       #expect(text("\(folder)/told").contains("no step it names, as it ended with"))
     }
   }
@@ -123,7 +128,7 @@ private func text(_ path: String) -> String {
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try background.run("app", tip: tip, givesWay: true, &known)
-    #expect(text("\(folder)/ran") == "test --all --give-way mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note --give-way mini on 1\n")
     #expect(known == before)
   }
 }
@@ -134,7 +139,7 @@ private func text(_ path: String) -> String {
     "if [ -e again ]; then exit 0; fi; touch again; echo 'gate: stopped at p/build'; exit 1"
   try withApp(gate: script) { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all mini on 1\ntest --all mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
   }
 }
 
@@ -216,10 +221,84 @@ private func text(_ path: String) -> String {
 }
 
 @Test func aRepositoryWhoseGateGivesNoWayIsLeftOut() throws {
-  let old = resolved.replacing("0.24.0", with: "0.23.0")
+  let old = resolved.replacing("0.25.0", with: "0.24.0")
   try withApp(gate: "exit 0", resolved: old) { folder, background in
     try runLate(background)
     #expect(text("\(folder)/ran").isEmpty)
+  }
+}
+
+@Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  try withApp(gate: "exit 1", systems: other.rawValue) { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/ran").isEmpty)
+    #expect(try background.read("app").ran?.end == .notForThisSystem)
+    #expect(text("\(folder)/told").isEmpty)
+  }
+}
+
+@Test func aScheduleOfTheOtherMachineThatStoppedIsToldTheUserOnceUntilItIsBack() throws {
+  try inFolder { folder in
+    var background = try Background(
+      words: ["/p", "--tell", "x", "--alert", "\(folder)/alert", "--watch", "mini"], folder: folder)
+    background.ssh = "\(folder)/ssh"
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/known", withIntermediateDirectories: true)
+    try program("echo \"$*\" >> '\(folder)/alerted'", at: "\(folder)/alert")
+    let alerts = { text("\(folder)/alerted").split(separator: "\n").count }
+    let now = Date()
+    func watch(after seconds: TimeInterval, _ script: String) throws {
+      try program(script, at: "\(folder)/ssh")
+      background.watch(at: now.addingTimeInterval(seconds))
+    }
+    let sign = { (seconds: TimeInterval) in "echo \(Int(now.timeIntervalSince1970 + seconds))" }
+    // what ssh warns of beside it is no part of the sign
+    try watch(after: 0, "echo 'a warning' >&2; \(sign(0))")
+    #expect(alerts() == 0)
+    // one failed read long after the last good one is no silence of that machine
+    try watch(after: 3 * silentAtMost, "exit 255")
+    #expect(alerts() == 0)
+    for minute in [1.0, 2, 3] {
+      try watch(after: 4 * silentAtMost + minute * 60, "exit 255")
+    }
+    #expect(alerts() == 1)
+    // reached, and its sign is old; then back, and old again
+    try watch(after: 5 * silentAtMost, sign(0))
+    #expect(alerts() == 1)
+    try watch(after: 5 * silentAtMost, sign(5 * silentAtMost))
+    try watch(after: 7 * silentAtMost, sign(5 * silentAtMost))
+    #expect(alerts() == 2)
+    // no time, and no ssh at all: said, and no end of the look
+    try watch(after: 7 * silentAtMost, "echo inf")
+    background.ssh = "\(folder)/nothing"
+    background.watch()
+  }
+}
+
+@Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
+  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/asked").contains("mini cat .cache/onegate/background/sign"))
+    let sign = try #require(Int(text("\(background.folder)/sign")))
+    #expect(abs(Date().timeIntervalSince1970 - Double(sign)) < 120)
+  }
+}
+
+/// No step failed, so nobody is told to mend one, and the commit is not run again.
+@Test func aPassWhoseNoteWasNotPushedIsAPassAndItsNoteIsTriedAgain() throws {
+  let script = "[ -e ../../noted ] || exit \(passedWithNoNote)"
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    #expect(try background.read("app").lastPassed == tip)
+    #expect(try background.read("app").owedNote == tip)
+    try write(["noted": ""], in: background.folder)
+    try background.run()
+    try background.run()
+    #expect(try background.read("app").owedNote == nil)
+    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
+    #expect(text("\(folder)/told").isEmpty)
   }
 }
 

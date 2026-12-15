@@ -1,11 +1,12 @@
 import Foundation
 
 /// A system a gate runs on.
-public enum GateSystem: String, Sendable {
+public enum GateSystem: String, Sendable, CaseIterable {
   case linux = "Linux"
   case macOS
 
-  static var current: GateSystem {
+  /// The one this process runs on.
+  public static var current: GateSystem {
     #if os(macOS)
       .macOS
     #else
@@ -48,6 +49,7 @@ public enum Line: Equatable, Sendable {
 
 public final class Steps: ~Sendable {
   private let part: String
+  private let system: GateSystem?
   private let running: StepsRun
   private let files: [String]
   private let root: String
@@ -60,10 +62,11 @@ public final class Steps: ~Sendable {
   fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
 
   fileprivate init(
-    of part: String, running: StepsRun, files: [String], root: String, passes: StepPasses?,
+    of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
     say: @escaping (Line) -> Void
   ) {
-    self.part = part
+    self.part = part.name
+    system = part.system
     self.running = running
     self.files = files
     self.root = root
@@ -146,6 +149,11 @@ public final class Steps: ~Sendable {
       throw PartStopped(
         "the test step \(name) runs in gate test --all alone and declares no reads, which its last end is kept for: "
           + "name the paths it reads", at: name)
+    }
+    if let system, let partSystem = self.system, system != partSystem {
+      throw PartStopped(
+        "the test step \(name) is for \(system.rawValue) in a part for \(partSystem.rawValue) alone, so it runs on "
+          + "none: give the part no system, or the step none", at: name)
     }
     if let system, system != .current {
       sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
@@ -257,7 +265,7 @@ func runParts(
       continue
     }
     let steps = Steps(
-      of: part.name, running: running, files: files, root: root, passes: passes, say: say)
+      of: part, running: running, files: files, root: root, passes: passes, say: say)
     var stopped: PartStopped?
     do {
       try part.work(steps)

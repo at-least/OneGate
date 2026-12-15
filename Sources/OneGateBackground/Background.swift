@@ -1,8 +1,8 @@
 import Foundation
 import OneGate
 
-/// The first OneGate whose gate takes `--give-way` and runs a step again that failed last.
-private let oldestPin = "0.24.0"
+/// The first OneGate whose gate takes `--note` and names its systems.
+private let oldestPin = "0.25.0"
 private let refOfMain = "refs/onegate/background"
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
 private let longestRun = 3 * 3600
@@ -20,16 +20,17 @@ public struct Background: Sendable {
   let tell: String
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
-  /// The one session told in place of each repository's own, while the schedule is on trial.
-  let toldInstead: String?
+  /// The ssh name of the machine whose schedule this one watches.
+  let watched: String?
   /// The words a repository's `gate test` takes on this machine.
   let words: [String: [String]]
   /// bin/gate.
   var gate = "gate"
+  var ssh = "ssh"
 
   public static let usage =
     "onegate-background <folder of the repositories> --tell <program> --alert <program> "
-    + "[--tell-instead <repository>] [--words <repository>=<word>]…"
+    + "[--watch <ssh host>] [--words <repository>=<word>]…"
 
   /// Reads the program's words.
   public init(words arguments: [String], folder: String) throws {
@@ -39,14 +40,16 @@ public struct Background: Sendable {
       throw Refused("the folder of the repositories is given first, from the root: \(Self.usage)")
     }
     while let name = left.popFirst() {
-      guard ["--tell", "--alert", "--tell-instead", "--words"].contains(name),
+      guard ["--tell", "--alert", "--watch", "--words"].contains(name),
         let value = left.popFirst()
       else { throw Refused("no such word, or no value after it: \(name): \(Self.usage)") }
       given[name, default: []].append(value)
     }
     guard let tell = given["--tell"], tell.count == 1, let alert = given["--alert"],
-      alert.count == 1, given["--tell-instead", default: []].count <= 1
-    else { throw Refused("--tell and --alert are each given once: \(Self.usage)") }
+      alert.count == 1, given["--watch", default: []].count <= 1
+    else {
+      throw Refused("--tell and --alert are each given once, --watch at most once: \(Self.usage)")
+    }
     var words: [String: [String]] = [:]
     for pair in given["--words", default: []] {
       let halves = pair.split(separator: "=", maxSplits: 1).map(String.init)
@@ -59,7 +62,7 @@ public struct Background: Sendable {
     self.folder = folder
     self.tell = tell[0]
     self.alert = alert[0]
-    toldInstead = given["--tell-instead"]?.first
+    watched = given["--watch"]?.first
     self.words = words
   }
 
@@ -70,6 +73,15 @@ public struct Background: Sendable {
         atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
     }
     try removeOldLogs(now: Date())
+    giveSigns()
+    watch()
+    // a look may take hours
+    Thread.detachNewThread {
+      while true {
+        sleep(300)
+        watch()
+      }
+    }
     var ranNow: Set<String> = []
     while let repository = try next(passingOver: ranNow) {
       ranNow.insert(repository)
@@ -134,6 +146,16 @@ public struct Background: Sendable {
       return false
     }
     known.see(tip, at: Date())
+    if known.owedNote == tip {
+      // the steps are recorded, so this runs none
+      let again = try test(
+        [gate, "test", "--all", "--note"] + words[name, default: []], of: name,
+        in: try worktree(of: name, at: tip))
+      if again.end == .exited(0) { known.owedNote = nil }
+      log(
+        "\(name): \(known.owedNote == nil ? "its pass is noted now" : "its pass is still not noted")"
+      )
+    }
     switch decision(for: known, busy: try busy(), at: Date()) {
     case .leave(let why):
       log("\(name): \(why)")
@@ -150,13 +172,26 @@ public struct Background: Sendable {
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
     let own = words[name, default: []]
-    let all = [gate, "test", "--all"] + (givesWay ? ["--give-way"] : []) + own
+    let (asked, systems) = try attempt([gate, "systems"], in: worktree)
+    // one that does not answer fails as the run does, and is told so
+    if asked == .exited(0),
+      !systems.split(whereSeparator: \.isWhitespace).contains(where: {
+        $0 == GateSystem.current.rawValue
+      })
+    {
+      log("\(name): its gate runs on \(systems) alone")
+      _ = known.note(.notForThisSystem, of: tip, at: Date())
+      return
+    }
+    let all = [gate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : []) + own
     let first = try test(all, of: name, in: worktree)
     if first.gaveWay { return }
     let end: RunEnd
     var logs = [first.log]
-    if first.end == .exited(0) {
+    known.owedNote = first.end == .exited(passedWithNoNote) ? tip : nil
+    if first.end == .exited(0) || known.owedNote != nil {
       end = .passed
+      if known.owedNote != nil { log("\(name): it passed, and is noted at a later look") }
     } else if case .stopped(let seconds) = first.end {
       end = .failed(at: "its bound of \(seconds)s, where it was ended", first: nil)
     } else {
@@ -249,12 +284,13 @@ public struct Background: Sendable {
     let what: String
     let wanted: String
     switch end {
-    case .passed: return ""
+    case .passed, .notForThisSystem: return ""
     case .passedAtTheSecondRun(let failed):
       what = "\(failed), and the same files passed when those steps ran once more"
       wanted =
         "So a step's end is left to chance, the machine's load or another run beside it: find which from the output, "
-        + "and mend the test or what it waits for."
+        + "and mend the test or what it waits for. The commit has no note of a pass, which a release of it needs: gate test "
+        + "--all --note gives it one."
     case .failed(let at, let first):
       what = first.map { "\($0); run once more, it ended so: \(at)" } ?? at
       wanted =
@@ -273,10 +309,8 @@ public struct Background: Sendable {
   /// Sends what is not sent yet, and tells the user of what nobody took in three hours.
   private func deliver(_ known: inout Known, of name: String) {
     if let message = known.undelivered {
-      let to = toldInstead ?? name
-      let sent = tried([tell, "--from", "OneGate", to, message.text])
-      if sent {
-        log("\(name): its failure was told to the session of \(to)")
+      if tried([tell, "--from", "OneGate", name, message.text]) {
+        log("\(name): its failure was told to its session")
         known.undelivered = nil
       } else {
         known.undelivered?.alerted = alerted(
@@ -304,6 +338,60 @@ public struct Background: Sendable {
       log("\(error)")
     }
     return false
+  }
+
+  /// A file with the time, written each minute while this runs: a look may take hours.
+  private func giveSigns() {
+    let path = "\(folder)/sign"
+    Thread.detachNewThread {
+      while true {
+        do {
+          try Data("\(Int(Date().timeIntervalSince1970))".utf8).write(
+            to: URL(fileURLWithPath: path), options: .atomic)
+        } catch {
+          say(.failed("the sign of life is not written: \(error)"))
+        }
+        sleep(60)
+      }
+    }
+  }
+
+  /// Tells the user once when the other machine's schedule gave no sign for two hours, or was not reached for as long,
+  /// and again only after it was back. What goes wrong here is said, and keeps no repository from its run.
+  func watch(at now: Date = Date()) {
+    guard let watched else { return }
+    let path = "\(folder)/known/.watched.json"
+    var known = Watched()
+    if let kept = FileManager.default.contents(atPath: path) {
+      known = (try? JSONDecoder().decode(Watched.self, from: kept)) ?? Watched()
+    }
+    var sign: Date?
+    do {
+      // the same place in that machine's home; its output alone, as ssh may warn beside it
+      let said = try answer(
+        [
+          ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", watched,
+          "cat .cache/onegate/background/sign",
+        ], stoppingAfter: 60)
+      guard let seconds = Int(said) else { throw Refused("its sign of life is no time: \(said)") }
+      sign = Date(timeIntervalSince1970: TimeInterval(seconds))
+    } catch {
+      log("\(watched): its sign of life was not read: \(error)")
+    }
+    if let why = known.whyStopped(sign: sign, at: now) {
+      log("\(watched): its schedule is taken for stopped: \(why)")
+      if !known.alerted {
+        known.alerted = tried([alert, "\(watched) 的背景完整 gate 排程超過兩小時沒有動靜，可能停了或連不上"])
+      }
+    } else if sign != nil {
+      log("\(watched): its schedule is at work")
+      known.alerted = false
+    }
+    do {
+      try JSONEncoder().encode(known).write(to: URL(fileURLWithPath: path), options: .atomic)
+    } catch {
+      log("\(path) is not written, so an alert may come twice: \(error)")
+    }
   }
 
   private func busy() throws -> String? {

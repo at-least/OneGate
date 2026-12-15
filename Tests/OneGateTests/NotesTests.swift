@@ -1,0 +1,165 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+private let server = Part("server") { (steps) throws(PartStopped) in try steps.step("unit") {} }
+
+/// A clone, as one machine has it, of an origin whose one commit every part passed for there.
+private func withPassedClone(
+  of parts: [Part], _ work: (_ clone: Repository, _ folder: String) throws -> Void
+) throws {
+  try inRepository(["a": "1"]) { origin in
+    let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
+    let clone = try cloned(origin, as: "clone", in: folder)
+    guard runGate(parts, repository: clone.root, run: .all, say: { _ in }) == 0 else {
+      throw Refused("the parts given failed")
+    }
+    try work(clone, folder)
+  }
+}
+
+private func cloned(_ origin: String, as name: String, in folder: String) throws -> Repository {
+  try git(["clone", "--quiet", origin, "\(folder)/\(name)"], in: folder)
+  for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+    try git(["config", key, value], in: "\(folder)/\(name)")
+  }
+  return try Repository(holding: "\(folder)/\(name)")
+}
+
+private func refusal(_ work: () throws -> Void) -> String? {
+  do {
+    try work()
+    return nil
+  } catch {
+    return "\(error)"
+  }
+}
+
+/// What one machine's record cannot say: each has its own, and neither runs the other's parts.
+@Test func aCommitPassedOnceEachSystemOfTheGateHasANoteOfIt() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    let systems = GateSystem.allCases
+    let none = refusal { try refuseUnlessPassed("HEAD", on: systems, in: clone) { _ in } }
+    #expect(none?.contains("has no pass of every step on Linux and macOS") == true)
+
+    try notePass(of: ["server"], for: systems, in: clone) { _ in }
+    // read in another clone, as on another machine
+    let there = try cloned("\(folder)/repository", as: "there", in: folder)
+    let half = refusal { try refuseUnlessPassed("HEAD", on: systems, in: there) { _ in } }
+    #expect(half?.contains("has no pass of every step on \(other.rawValue): ") == true)
+    try refuseUnlessPassed("HEAD", on: [.current], in: there) { _ in }
+
+    // the other system's, pushed by its own machine
+    let passed = try gitAnswer(["rev-parse", "HEAD"], in: there.root)
+    try there.pushNote("\(other.rawValue), Swift 1: app", of: passed, to: noteRef(of: other))
+    var said: [Line] = []
+    try refuseUnlessPassed("HEAD", on: systems, in: clone) { said.append($0) }
+    #expect(said.count == 2)
+    #expect(
+      said.contains(.passed("gate: \(passed.prefix(12)) passed: \(other.rawValue), Swift 1: app")))
+
+    // a commit after it has none
+    try write(["a": "2"], in: clone.root)
+    try commit("second", in: clone.root)
+    #expect(refusal { try refuseUnlessPassed("HEAD", on: systems, in: clone) { _ in } } != nil)
+    #expect(refusal { try refuseUnlessPassed("HEAD~1", on: systems, in: clone) { _ in } } == nil)
+  }
+}
+
+@Test func aNoteIsAddedToThoseAnotherCloneOfTheSystemPushed() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    // a clone made anew, whose refs know nothing of the note, passes a later commit
+    let anew = try cloned("\(folder)/repository", as: "anew", in: folder)
+    let first = try gitAnswer(["rev-parse", "HEAD"], in: anew.root)
+    try write(["a": "2"], in: anew.root)
+    try commit("second", in: anew.root)
+    #expect(runGate([server], repository: anew.root, run: .all) { _ in } == 0)
+    try notePass(of: ["server"], for: [.current], in: anew) { _ in }
+    for name in [first, "HEAD"] {
+      try refuseUnlessPassed(name, on: [.current], in: anew) { _ in }
+    }
+    var said: [Line] = []
+    try notePass(of: ["server"], for: [.current], in: anew) { said.append($0) }
+    #expect(said.map { "\($0)".contains("origin has the note") } == [true])
+  }
+}
+
+@Test func aPassOfFilesHEADDoesNotHoldIsNotNoted() throws {
+  try withPassedClone(of: [server]) { clone, _ in
+    try write(["a": "2"], in: clone.root)
+    try commit("not run", in: clone.root)
+    let why = refusal { try notePass(of: ["server"], for: [.current], in: clone) { _ in } }
+    #expect(why?.contains("the pass is recorded for no files HEAD holds") == true)
+  }
+}
+
+/// The clone's own ref holds a note the push did not bring: it was taken for origin's.
+@Test func aNoteOriginRefusedIsNeverSaidToBeThere() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    try hook("update", "exit 1", in: "\(folder)/repository")
+    let why = refusal { try notePass(of: ["server"], for: [.current], in: clone) { _ in } }
+    #expect(
+      why?.hasPrefix("every step passed and is recorded here, but origin has no note") == true)
+    #expect(refusal { try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in } } != nil)
+    // and nothing of the tries is left in the clone
+    #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: clone.root).isEmpty)
+  }
+}
+
+@Test func aPushRefusedOnceIsTriedAgain() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    try hook("update", "[ -e again ] || { touch again; exit 1; }", in: "\(folder)/repository")
+    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in }
+  }
+}
+
+private func hook(_ name: String, _ script: String, in repository: String) throws {
+  try write([".git/hooks/\(name)": "#!/bin/sh\n\(script)\n"], in: repository)
+  try run(["chmod", "+x", "\(repository)/.git/hooks/\(name)"])
+}
+
+@Test func whatEachSystemLeftToTheOtherIsNoPass() throws {
+  try withPassedClone(of: [server]) { clone, _ in
+    let head = try gitAnswer(["rev-parse", "HEAD"], in: clone.root)
+    for (linux, macOS, nowhere) in [
+      ("a b; left to macOS: b", "a b; left to Linux: a", nil),
+      // hidden by an #if os
+      ("a b; left to macOS: b", "a", "b"),
+      ("a; left to macOS: a/x", "a; left to Linux: a/x", "a/x"),
+      ("a; left to macOS: a/x", "a", nil),
+    ] as [(String, String, String?)] {
+      try clone.fetchNotes()
+      try clone.pushNote("Linux, Swift 1: \(linux)", of: head, to: noteRef(of: .linux))
+      try clone.pushNote("macOS, Swift 1: \(macOS)", of: head, to: noteRef(of: .macOS))
+      let why = refusal {
+        try refuseUnlessPassed("HEAD", on: GateSystem.allCases, in: clone) { _ in }
+      }
+      #expect(why?.contains("but \(nowhere ?? "") ran on none") == nowhere.map { _ in true })
+    }
+  }
+}
+
+@Test func aStepForAnotherSystemThanItsPartsIsRefused() throws {
+  let part = Part("p", on: .current) { (steps) throws(PartStopped) in
+    try steps.step("screens", on: other) {}
+  }
+  try inRepository(["a": "1"]) { folder in
+    var said: [Line] = []
+    #expect(runGate([part], repository: folder, run: .all) { said.append($0) } == 1)
+    #expect(said.contains { "\($0)".contains("so it runs on none") })
+  }
+}
+
+/// Else the step would be run nowhere, and the commit taken as passed.
+@Test func aStepLeftToASystemTheGateDoesNotNameIsRefused() throws {
+  let site = Part("site") { (steps) throws(PartStopped) in try steps.step("screens", on: other) {} }
+  try withPassedClone(of: [site]) { clone, _ in
+    let why = refusal { try notePass(of: ["site"], for: [.current], in: clone) { _ in } }
+    #expect(why?.contains("add .\(other) to gateMain(on:)") == true)
+  }
+}

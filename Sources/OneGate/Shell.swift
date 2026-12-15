@@ -8,9 +8,10 @@ private let shellcheckOptional = [
   "quote-safe-variables", "require-double-brackets", "require-double-equals", "useless-use-of-cat",
 ]
 
-/// Two of its checks name what is as often meant: a `$` in single quotes for another program to read (awk, perl, jq),
-/// and a variable this shell fills in a command for ssh.
-private let shellcheckLeftOut = ["SC2016", "SC2029"]
+/// Three of its checks name what is as often meant: a `$` in single quotes for another program to read (awk, perl, jq),
+/// a variable this shell fills in a command for ssh, and a function never called by its name, as one given to a function
+/// that runs it (`step "gzip" gzip_tools`).
+private let shellcheckLeftOut = ["SC2016", "SC2029", "SC2329"]
 
 /// Two spaces, the cases of a `case` in by one more. Given as flags, so shfmt reads no `.editorconfig`.
 private let shfmtStyle = ["--indent=2", "--case-indent"]
@@ -86,7 +87,10 @@ private func refuseShellThatGoesOnAfterAFailure(_ shell: [String], repository: S
       let line = $0.trimmingCharacters(in: .whitespaces)
       return !line.isEmpty && !line.hasPrefix("#")
     }
-    if command == Substring(stops) { return goingOn }
+    // with -E too, a trap on ERR runs in functions
+    if command == Substring(stops) || program == "bash" && command == "set -Eeuo pipefail" {
+      return goingOn
+    }
     return goingOn + [
       "\(file):1: its first command is no \(stops), so it goes on after one fails\n  fix: the line \(stops) before every "
         + "other command, and what may fail said where it may (if ! a; then …, a || b)"

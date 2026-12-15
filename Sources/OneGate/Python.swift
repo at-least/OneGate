@@ -31,6 +31,8 @@ private let ruffConfiguration = """
     "ERA001",
     # where a raise's message and a return of a try stand
     "EM", "TRY003", "TRY300", "TRY301",
+    # an import in a function is there for what it costs: a model loaded at its first use, a package one system alone has
+    "PLC0415",
     # pytest's way for a test of unittest's
     "PT009", "PT027",
   ]

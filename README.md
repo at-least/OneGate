@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.24.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.25.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -46,6 +46,8 @@ let server = Part("server") { (steps) throws(PartStopped) in
   try steps.step("unit", reads: ["server"]) { try run(["swift", "test"], in: "server") }
 }
 gateMain(
+  // every system the test runs on
+  on: [.linux],
   test: TestCommand { _ in [server] },
   commands: [
     Command("generate") { _, _ in try run(["swift", "run", "GenerateAPI"], in: "server") }
@@ -66,6 +68,14 @@ named, with its fix.
   them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
   `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
   goes there.
+- `gate passed [<commit>]` (HEAD unless given) asks whether the whole gate passed for a commit, on every system
+  `gateMain(on:)` names: it says each system's pass and refuses when one is missing, naming it, so a release or a
+  library's tag asks it. It reads what `gate test --all --note` wrote on each system: a git note on the commit, the
+  record's line (`Linux, Swift 6.4.3: server; left to macOS: app`), in a ref of that system's own
+  (`refs/notes/gate/linux`), pushed to origin. `--note` takes a run of every part, so no word that picks among them (one
+  whose usage starts with `[`), and files that are committed. `gate systems` prints the systems. A `gate test` on
+  another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
+  system left to the other, as a part an `#if os` hides from one of them.
 - `gate <command> <words> [flags]` runs one of `commands`: a `Command` names its words, each given once and in order
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
@@ -186,9 +196,9 @@ layout or for tsc):
   one that lacks what `uv.lock` names is refused. A package with no types, or of another system's alone, has those of the names used written in `typings/<package>/__init__.pyi`.
   basedpyright runs on node.
 - Shell (`.sh`, `.bash`, and any file whose first line names a shell, but Gradle's `gradlew`) that shellcheck
-  reports, its optional checks on but two, listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as
+  reports, its optional checks on but those listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as
   shfmt does, two spaces, which `gate format` rewrites; or whose first line is another shell's than `sh`'s and not `#!/usr/bin/env bash`. A
-  script that is run has `set -euo pipefail` as its first command, one of `sh` `set -eu`, and none turns these off.
+  script that is run has `set -euo pipefail` (or `set -Eeuo pipefail`) as its first command, one of `sh` `set -eu`, and none turns these off.
 - `# noqa`, `# type: ignore`, `# pyright:`, `# ruff:`, `# fmt:`, another Python checker's such comment,
   `@no_type_check`, `if not TYPE_CHECKING`, or `# shellcheck disable=`, as an exception a file writes for itself. `# shellcheck shell=` and `source=` tell shellcheck
   what it cannot see, and are taken.
@@ -250,7 +260,7 @@ protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one publi
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `simulator` or `test`, which are OneGate's.
+command `format`, `passed`, `simulator`, `systems` or `test`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
@@ -436,14 +446,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.24.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.25.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.24.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.25.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `onegate-background` runs `gate test --all` for every repository of a machine, so that nobody waits for it: started by a
@@ -451,7 +461,7 @@ timer, it looks at each clone in a folder, says in a line what it runs or why it
 to run.
 
 ```sh
-onegate-background ~/projects --tell ask-lab --alert tg-notify --words OneRPC=mini
+onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --words OneRPC=mini
 ```
 
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
@@ -467,7 +477,14 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --words OneRPC=mi
   last full pass and the files all was printed to go to the repository's session by `<tell> --from OneGate <repository>
   <text>`, once for the same steps in a day. What `<tell>` did not deliver (an exit status but 0) is sent again at each
   look, and after 3 hours goes to the user by `<alert> <text>`, as does a repository that could not be run for as long.
-- A clone whose main has no `Gate/`, or pins a OneGate before 0.24.0, is left out, and said so.
+- A commit that passes at the first run is noted and the note pushed (`--note`), where `gate passed` reads it on any
+  machine; a push that fails (exit status 75) is tried again at each look, with no step run. One that passes only the
+  second time has no note: `gate test --all --note` by hand gives it one.
+- A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
+  out, and said so.
+- `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes each minute it
+  runs, at each look and every 5 minutes of a long one, and tells the user once when it is 2 hours old or could not be read
+  for as long.
 
 A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that
 got two would end at once, its cleanup undone.
@@ -475,9 +492,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.24.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.24.0
-swift build --package-path ~/.cache/onegate/source-0.24.0 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.24.0/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.25.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.25.0
+swift build --package-path ~/.cache/onegate/source-0.25.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.25.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

@@ -26,7 +26,7 @@ private func ranUnit(in folder: String) -> Bool {
 @Test func whatIsLeftToTheOtherSystemIsNamedInTheLastLineOfEachRun() throws {
   let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   let app = Part("app", on: other) { _ in Issue.record("the part ran") }
-  let here = Part("here", on: .current) { (steps) throws(PartStopped) in
+  let here = Part("here") { (steps) throws(PartStopped) in
     try steps.step("unit", on: .current) {}
     try steps.step("screens", on: other, reads: ["a"]) { Issue.record("the step ran") }
   }

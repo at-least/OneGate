@@ -136,6 +136,16 @@ func aConfigurationOfThePythonOrShellToolsIsRefusedAndNotRead(
 
 private let bash = "#!/usr/bin/env bash\nset -euo pipefail\n"
 
+/// Each was refused once where the code is right and no other form of it is better (muse's report).
+@Test func whatIsMeantIsNotRefused() throws {
+  let why = try refusal(of: [
+    "a.sh":
+      "#!/usr/bin/env bash\nset -Eeuo pipefail\nstep() { \"$2\"; }\npack() { echo \"packed\"; }\nstep \"pack\" pack\n",
+    "a.py": "def read() -> str:\n    import json\n\n    return json.dumps(1)\n\n\nprint(read())\n",
+  ])
+  #expect(why == nil)
+}
+
 /// Each was passed over once, by a name, a place or a first line the check did not read.
 @Test(arguments: [
   ("t/ab.py", "x: int = \"a\"\n", "t/ab.py:1: "), ("v", "#!/usr/bin/env python3\nx = y\n", "v:2: "),

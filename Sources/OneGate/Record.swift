@@ -1,29 +1,37 @@
 import Foundation
 
+/// What `gate test` was asked by its words that start with `--`.
+struct Asked: Equatable {
+  var run: Run
+  var givesWay = false
+  var notes = false
+}
+
 enum Run: Sendable, Equatable {
   case all
   case changed(gate: String)
 
-  /// The run `gate test`'s words ask for, `--all` for all, and the test's own words in their order, `--all` taken out
-  /// wherever it stood, and `--give-way` beside it. Another word that starts with `--` is refused, as a mistyped one
-  /// would run the changed steps unseen.
+  /// What `gate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it, and the test's
+  /// own words in their order, those taken out wherever they stood. Another word that starts with `--` is refused, as a
+  /// mistyped one would run the changed steps unseen.
   static func askedWithWords(by arguments: [String], gate: String) throws -> (
-    run: Run, givesWay: Bool, words: [String]
+    asked: Asked, words: [String]
   ) {
-    if let unknown = arguments.first(where: {
-      $0.hasPrefix("--") && $0 != "--all" && $0 != "--give-way"
-    }) {
+    let flags = arguments.filter { $0.hasPrefix("--") }
+    if let unknown = flags.first(where: { !["--all", "--give-way", "--note"].contains($0) }) {
       throw noSuchWord(unknown)
     }
-    let all = arguments.contains("--all")
-    let givesWay = arguments.contains("--give-way")
-    if givesWay, !all {
+    let all = flags.contains("--all")
+    if !all, let alone = flags.first {
       throw Refused(
-        "gate test --give-way is the background's run of every step, ended when another run waits for its lock: "
-          + "gate test --all --give-way, or gate test alone")
+        "gate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
+          + "--note tells of its pass: gate test --all \(alone), or gate test alone")
     }
     return (
-      all ? .all : .changed(gate: gate), givesWay, arguments.filter { !$0.hasPrefix("--") }
+      Asked(
+        run: all ? .all : .changed(gate: gate), givesWay: flags.contains("--give-way"),
+        notes: flags.contains("--note")),
+      arguments.filter { !$0.hasPrefix("--") }
     )
   }
 
@@ -32,15 +40,6 @@ enum Run: Sendable, Equatable {
       "gate test takes no \(word): --all runs every step (gate test --all), and with none the steps that read a "
         + "change run (gate test)")
   }
-}
-
-/// A pass on one says nothing of the other, whose parts differ.
-private var system: String {
-  #if os(macOS)
-    "macOS"
-  #else
-    "Linux"
-  #endif
 }
 
 func swiftVersion(in printed: String) -> String? {
@@ -57,8 +56,12 @@ func toolchain() throws -> String {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
-  return "\(system), Swift \(version)"
+  // a pass on one system says nothing of the other, whose parts differ
+  return "\(GateSystem.current.rawValue), Swift \(version)"
 }
+
+/// The seconds git has to fetch or push a note.
+private let networkBound = 120
 
 struct Repository {
   let root: String
@@ -148,6 +151,37 @@ struct Repository {
     paths(try read(["diff-tree", "-r", "--name-only", "-z", "--no-renames", tree, other]))
   }
 
+  /// The commit's whole id, nil when `name` names none.
+  func commit(_ name: String) -> String? {
+    try? read(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
+  }
+
+  /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone. They are named by a
+  /// pattern, as a fetch of one ref that origin does not hold is refused.
+  func fetchNotes() throws {
+    try read(
+      [
+        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
+        "+\(notesFolder)*:\(notesFolder)*",
+      ], stoppingAfter: networkBound)
+  }
+
+  func note(of commit: String, in ref: String) -> String? {
+    try? read(["notes", "--ref=\(ref)", "show", commit])
+  }
+
+  /// Adds the note to those of origin's `ref` as last fetched, and pushes them: built in a ref of this run's own, as any
+  /// fetch of the notes in this clone sets `ref` back meanwhile. Refused when origin's has moved.
+  func pushNote(_ text: String, of commit: String, to ref: String) throws {
+    let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
+    if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
+      try read(["update-ref", own, fetched])
+    }
+    defer { _ = try? read(["update-ref", "-d", own]) }
+    try read(["notes", "--ref=\(own)", "add", "--force", "--message", text, commit])
+    try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
+  }
+
   /// Every path a step may read is one of them or a folder of them.
   func files() throws -> [String] {
     paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
@@ -168,9 +202,11 @@ struct Repository {
 
   /// A failure is named by its git words, not by what runs git.
   @discardableResult
-  private func read(_ words: [String], index: String? = nil) throws -> String {
+  private func read(
+    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound
+  ) throws -> String {
     do {
-      return try answer(git(words, index: index), in: root)
+      return try answer(git(words, index: index), in: root, stoppingAfter: seconds)
     } catch {
       throw Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
     }
@@ -330,7 +366,7 @@ private func keep(_ passes: StepPasses, say: (Line) -> Void) {
   }
 }
 
-private func entry(of names: [String], on toolchain: String) -> String {
+func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
 }
 
@@ -342,7 +378,7 @@ func recordHolds(_ record: String, entry: String) throws -> Bool {
 
 /// The newest line of a run of all for `entry`, which ends with what that run left to the other system; nil when there is
 /// none.
-private func passRecorded(in record: String, for entry: String) throws -> String? {
+func passRecorded(in record: String, for entry: String) throws -> String? {
   guard FileManager.default.fileExists(atPath: record) else { return nil }
   return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").last {
     $0 == entry || $0.hasPrefix("\(entry)\(leftMark)")

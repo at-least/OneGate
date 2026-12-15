@@ -40,6 +40,7 @@ private let link = "onegate"
 
     let unit = Part("src") { (steps) throws(PartStopped) in try steps.step("unit", reads: ["src"]) {} }
     gateMain(
+      on: [.linux, .macOS],
       test: TestCommand { _ in [unit] },
       commands: [
         Command("smoke", flags: ["--in-debian"]) { _, flags in
@@ -65,8 +66,8 @@ private let link = "onegate"
     #expect(usage.text.contains("gate: the gate has no command smok with the OneGate it pins, "))
     #expect(
       usage.text.hasSuffix(
-        "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way]], gate format, "
-          + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate smoke "
+        "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way] [--note]], gate format, "
+          + "gate passed [<commit>], gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate smoke "
           + "[--in-debian]"
       ))
     let all = try attempt([gate, "test", "--all"], in: folder)

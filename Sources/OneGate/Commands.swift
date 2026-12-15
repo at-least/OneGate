@@ -52,18 +52,27 @@ public struct Command: ~Sendable {
 }
 
 /// The gate's program, run by `gate <command> <words>` from the repository's root: `test [--all]`, after the gate's
-/// own tests, or one of `commands`. Any other word is refused with every command's usage.
-public func gateMain(test: TestCommand, commands: [Command] = []) -> Never {
-  exit(gateRun(Array(CommandLine.arguments.dropFirst()), test: test, commands: commands))
+/// own tests, or one of `commands`. Any other word is refused with every command's usage. `on` is every system the
+/// gate's test runs on: a commit passed once each of them has a pass of it (`gate passed`), and no other runs it.
+public func gateMain(
+  on systems: [GateSystem], test: TestCommand, commands: [Command] = []
+) -> Never {
+  exit(
+    gateRun(
+      Array(CommandLine.arguments.dropFirst()), on: systems, test: test, commands: commands))
 }
 
 /// `repository` is the root, `.` as `gate` starts the program there.
 func gateRun(
-  _ arguments: [String], test: TestCommand, commands: [Command], repository: String = ".",
+  _ arguments: [String], on systems: [GateSystem], test: TestCommand, commands: [Command],
+  repository: String = ".",
   say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
     if let refusal = commandRefusal(commands) { throw Refused(refusal) }
+    if systems.isEmpty {
+      throw Refused("gateMain(on:) names no system: name each the gate's test runs on, as .linux")
+    }
     let usage = usage(test, commands)
     guard let name = arguments.first else { throw Refused(usage) }
     let rest = Array(arguments.dropFirst())
@@ -72,20 +81,61 @@ func gateRun(
       throw Refused("gate \(name) takes no empty word: \(usage)")
     }
     if name == "test" {
-      let (run, givesWay, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
+      let systemsSaid = systems.map(\.rawValue).joined(separator: " and ")
+      guard systems.contains(.current) else {
+        throw Refused(
+          "the gate runs on \(systemsSaid) alone, as its gateMain(on:) says, and this is "
+            + "\(GateSystem.current.rawValue): run gate test there")
+      }
+      let (asked, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
       if test.words.isEmpty, let word = words.first {
         throw Refused("gate test takes no \(word): \(usage)")
       }
-      if givesWay { giveWayToOtherRuns() }
+      // a word the test may do without picks among its parts, and a note is of them all
+      let needed = test.words.filter { $0.hasPrefix("<") }.count
+      if asked.notes, words.count > needed {
+        throw Refused(
+          "gate test --all --note tells of a pass of every part, so it takes no \(words.last ?? "")"
+        )
+      }
+      if asked.givesWay { giveWayToOtherRuns() }
       let parts: [Part]
       do {
         parts = try test.parts(words)
       } catch let refused as Refused {
         throw Refused("\(refused): \(usage)")
       }
+      if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
+        throw Refused(
+          "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
+            + "add that system to gateMain(on:), which names \(systemsSaid)")
+      }
       try refuseWhatIsNotTheStandardOnce(repository: repository, say: say)
       try refuseGateTestsThatFail(repository: repository, say: say)
-      return runGate(parts, repository: repository, run: run, say: say)
+      let status = runGate(parts, repository: repository, run: asked.run, say: say)
+      if asked.notes, status == 0 {
+        do {
+          try notePass(
+            of: parts.map(\.name), for: systems, in: try Repository(holding: repository), say: say)
+        } catch let error as NotNoted {
+          say(.failed("gate: \(error)"))
+          return passedWithNoNote
+        }
+      }
+      return status
+    }
+    if name == "passed" {
+      guard rest.count <= 1 else {
+        throw Refused("gate passed takes one commit, HEAD when none is given: \(usage)")
+      }
+      try refuseUnlessPassed(
+        rest.first ?? "HEAD", on: systems, in: try Repository(holding: repository), say: say)
+      return 0
+    }
+    if name == "systems" {
+      if let word = rest.first { throw Refused("gate systems takes no \(word): \(usage)") }
+      say(.passed(systems.map(\.rawValue).joined(separator: " ")))
+      return 0
     }
     if name == "format" {
       if let word = rest.first { throw Refused("gate format takes no \(word): \(usage)") }
@@ -201,11 +251,13 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
   if let taken = names.first(where: {
-    ["test", "format", "simulator"].contains($0) || $0.hasPrefix("-") || $0.isEmpty
+    ["test", "format", "passed", "simulator", "systems"].contains($0) || $0.hasPrefix("-")
+      || $0.isEmpty
   }) {
     return
-      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate simulator), a flag's or "
-      + "none: name it another way; gate format lays out every language the standard checks, so a command that did that "
+      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate simulator, "
+      + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+      + "passIsRecorded whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
   }
   if let twice = names.first(where: { name in names.filter { $0 == name }.count > 1 }) {
@@ -223,10 +275,11 @@ private func shape(_ command: Command) -> String {
 }
 
 private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
-  let testUsage = (["test", "[--all [--give-way]]"] + test.words).joined(separator: " ")
+  let testUsage = (["test", "[--all [--give-way] [--note]]"] + test.words).joined(separator: " ")
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
   return "the gate's commands are gate "
-    + ([testUsage, "format", simulatorUsage] + others).joined(separator: ", gate ")
+    + ([testUsage, "format", "passed [<commit>]", simulatorUsage, "systems"] + others).joined(
+      separator: ", gate ")
 }

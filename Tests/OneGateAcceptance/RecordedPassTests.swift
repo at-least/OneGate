@@ -34,11 +34,7 @@ private let android = Part("android") { (steps) throws(PartStopped) in
 
 /// Else a release asked on Linux would take the app, which only macOS runs, as passed.
 @Test func aPassThatLeftAPartOrAStepToTheOtherSystemIsNoPassOfTheWholeGate() throws {
-  #if os(macOS)
-    let other = GateSystem.linux
-  #else
-    let other = GateSystem.macOS
-  #endif
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   let app = Part("app", on: other) { _ in }
   let site = Part("site") { (steps) throws(PartStopped) in try steps.step("screens", on: other) {} }
   for (parts, left) in [([unit, app], "app"), ([unit, site], "site/screens")] {

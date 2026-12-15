@@ -12,10 +12,36 @@ let alertAfter: TimeInterval = 3 * 3600
 
 enum RunEnd: Codable, Equatable {
   case passed
+  /// The gate says that it runs on other systems alone.
+  case notForThisSystem
   /// The steps that failed passed when they ran once more.
   case passedAtTheSecondRun(failed: String)
   /// `first` is what the first run failed at; nil when there was one run alone.
   case failed(at: String, first: String?)
+}
+
+/// How old the sign of life of the other machine's schedule may be, or how long it may not be reached.
+let silentAtMost: TimeInterval = 2 * 3600
+
+/// What is known of the other machine's schedule between two reads of its sign of life.
+struct Watched: Codable, Equatable {
+  /// The first of the reads that failed, with none since that did not.
+  var unreadSince: Date?
+  var alerted = false
+
+  /// Why the schedule is taken for stopped, from the sign just read, nil when it could not be; nil when it may be at
+  /// work.
+  mutating func whyStopped(sign: Date?, at now: Date) -> String? {
+    if let sign {
+      unreadSince = nil
+      let age = now.timeIntervalSince(sign)
+      return age > silentAtMost ? "its last sign is \(minutes(age)) min old" : nil
+    }
+    let since = unreadSince ?? now
+    unreadSince = since
+    let silent = now.timeIntervalSince(since)
+    return silent > silentAtMost ? "its sign was not read for \(minutes(silent)) min" : nil
+  }
 }
 
 /// What is known of a repository between two looks, kept in a file.
@@ -40,6 +66,8 @@ struct Known: Codable, Equatable {
   var waitingSince: Date?
   var ran: Ran?
   var lastPassed: String?
+  /// The commit that passed and has no note of it on origin yet.
+  var owedNote: String?
   var told: Told?
   var undelivered: Undelivered?
   /// What keeps the repository from being run at all.
@@ -63,6 +91,7 @@ struct Known: Codable, Equatable {
     waitingSince = nil
     let what: String
     switch end {
+    case .notForThisSystem: return false
     case .passed:
       lastPassed = commit
       told = nil
@@ -90,6 +119,7 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
     let ended =
       switch known.ran?.end {
       case .passed?: "passed"
+      case .notForThisSystem?: "its gate does not run on this system"
       case .passedAtTheSecondRun(let failed)?: "passed at the second run (\(failed))"
       case .failed(let steps, _)?: steps
       case nil: "never ran"

@@ -6,13 +6,13 @@ import Testing
 
 @Test func theRunIsAllWhenAskedForAndTheTestsOwnWordsAreGivenBackInTheirOrder() throws {
   let changed = try Run.askedWithWords(by: [], gate: "Gate")
-  #expect(changed.run == .changed(gate: "Gate"))
+  #expect(changed.asked.run == .changed(gate: "Gate"))
   #expect(changed.words == [])
   let all = try Run.askedWithWords(by: ["android", "--all", "server"], gate: "Gate")
-  #expect(all.run == .all)
+  #expect(all.asked.run == .all)
   #expect(all.words == ["android", "server"])
-  #expect(!all.givesWay)
-  #expect(try Run.askedWithWords(by: ["--all", "--give-way"], gate: "Gate").givesWay)
+  #expect(all.asked == Asked(run: .all))
+  #expect(try Run.askedWithWords(by: ["--all", "--give-way"], gate: "Gate").asked.givesWay)
   // a run of the changed steps is an agent's, who waits for it
   #expect(throws: Refused.self) { try Run.askedWithWords(by: ["--give-way"], gate: "Gate") }
   let refused = #expect(throws: Refused.self) { try Run.askedWithWords(by: ["--al"], gate: "Gate") }
@@ -40,12 +40,14 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
     },
     Command("broken") { _, _ in throw Refused("it broke") },
   ]
-  return gateRun(arguments, test: test, commands: commands) { said.lines.append($0) }
+  return gateRun(arguments, on: [.linux, .macOS], test: test, commands: commands) {
+    said.lines.append($0)
+  }
 }
 
 private let usage =
-  "the gate's commands are gate test [--all [--give-way]], gate format, "
-  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], "
+  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -93,6 +95,36 @@ private let usage =
     ])
 }
 
+private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+
+@Test func aTestOnASystemTheGateDoesNotNameIsRefused() {
+  for (systems, part, says) in [
+    ([], Part("p") { _ in }, "gateMain(on:) names no system"),
+    ([other], Part("p") { _ in }, "the gate runs on \(other.rawValue) alone"),
+    // else a commit would pass with the part run nowhere
+    ([.current], Part("p", on: other) { _ in }, "the part p is left to \(other.rawValue), where"),
+  ] {
+    var said: [Line] = []
+    let test = TestCommand { _ in [part] }
+    #expect(gateRun(["test"], on: systems, test: test, commands: []) { said.append($0) } == 1)
+    #expect(said.last.map { "\($0)".contains(says) } == true, "\(said)")
+  }
+}
+
+/// A note tells of the whole gate, so a word that picks among its parts has no place beside it; one it needs has.
+@Test func aNoteOfPickedPartsIsRefused() {
+  let picks = TestCommand(words: ["<mac host>", "[server|android]…"]) { _ in
+    throw Refused("the parts were asked")
+  }
+  for (words, says) in [
+    (["mini"], "the parts were asked"), (["mini", "server"], "takes no server"),
+  ] {
+    let said = Said()
+    #expect(gate(["test", "--all", "--note"] + words, test: picks, said) == 1)
+    #expect(said.lines.last.map { "\($0)".contains(says) } == true, "\(said.lines)")
+  }
+}
+
 @Test func aTestWithWordsOfItsOwnIsGivenThemAndItsUsageNamesThem() {
   let said = Said()
   let test = TestCommand(words: ["<mac host>"]) { words in
@@ -104,8 +136,8 @@ private let usage =
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "the gate's commands are gate test [--all [--give-way]] <mac host>, gate format, "
-    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], "
+    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [
@@ -122,7 +154,9 @@ private let usage =
 
 @Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
   let reserved =
-    "which is OneGate's own (gate test, gate format, gate simulator), a flag's or none: name it another way; gate format lays out "
+    "which is OneGate's own (gate test, gate format, gate passed, gate simulator, "
+    + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+    + "passIsRecorded whether parts passed on this one; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
     (
@@ -152,7 +186,9 @@ private let usage =
   ] {
     var lines: [Line] = []
     #expect(
-      gateRun(["a"], test: TestCommand { _ in [] }, commands: commands) { lines.append($0) } == 1)
+      gateRun(["a"], on: [.linux], test: TestCommand { _ in [] }, commands: commands) {
+        lines.append($0)
+      } == 1)
     #expect(lines == [.failed("gate: \(refusal)")])
   }
 }
@@ -178,10 +214,13 @@ private let usage =
     ".gitignore": ".build/\n",
   ]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in try steps.step("a", reads: ["Gate"]) {} }
-    func gate(_ words: [String]) -> (status: Int32, lines: [Line]) {
+    func gate(
+      _ words: [String], on systems: [GateSystem] = [.linux, .macOS]
+    ) -> (status: Int32, lines: [Line]) {
       var lines: [Line] = []
       let status = gateRun(
-        words, test: TestCommand { _ in [part] }, commands: [], repository: folder
+        words, on: systems, test: TestCommand { _ in [part] }, commands: [],
+        repository: folder
       ) {
         lines.append($0)
       }
@@ -206,6 +245,22 @@ private let usage =
         .passed("gate: the files met the standard as they are, so it was not checked again"),
         .passed("gate: its own tests passed for Gate/ as it is, so they did not run again"),
       ])
+
+    // noted on origin, which gate passed asks
+    let origin = "\(folder)/../origin"
+    try git(["init", "--quiet", "--bare", origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+      try git(["config", key, value], in: folder)
+    }
+    #expect(gate(["passed"], on: [.current]).status == 1)
+    let noted = gate(["test", "--all", "--note"], on: [.current])
+    #expect(noted.status == 0, "\(noted.lines)")
+    #expect(gate(["passed"], on: [.current]).status == 0)
+    #expect(gate(["passed", "HEAD"]).status == 1)
+    #expect(gate(["systems"]).lines == [.passed("Linux macOS")])
+    try FileManager.default.removeItem(atPath: origin)
+    #expect(gate(["test", "--all", "--note"], on: [.current]).status == passedWithNoNote)
 
     // a test changed since the last build is built again, not run as it was
     try write(

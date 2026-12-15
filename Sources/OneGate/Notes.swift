@@ -1,0 +1,121 @@
+import Foundation
+
+let notesFolder = "refs/notes/gate/"
+
+/// Each system writes a ref of its own, so that neither's push meets the other's.
+func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
+
+/// `gate test --all --note`'s exit status when every step passed and origin has no note of it: the push is what to try
+/// again, and no step failed.
+public let passedWithNoNote: Int32 = 75
+
+struct NotNoted: Error, CustomStringConvertible {
+  let description: String
+}
+
+/// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
+/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `gate passed` reads it on any machine.
+func notePass(
+  of names: [String], for systems: [GateSystem], in repository: Repository, say: (Line) -> Void
+) throws {
+  guard let commit = repository.commit("HEAD"), let tree = repository.tree(of: "HEAD"),
+    let line = try passRecorded(
+      in: try repository.recordFile(of: tree), for: entry(of: names, on: try toolchain()))
+  else {
+    throw Refused(
+      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run gate test "
+        + "--all --note again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
+    )
+  }
+  for system in GateSystem.allCases
+  where !systems.contains(system) && line.contains(leftMark + system.rawValue) {
+    throw Refused(
+      "\(line): yet the gate does not say that it runs on \(system.rawValue): add .\(system) to gateMain(on:)"
+    )
+  }
+  let ref = noteRef(of: .current)
+  let short = commit.prefix(12)
+  var refusal = ""
+  // another run of this system may push its own between the fetch and the push
+  for _ in 0..<3 {
+    do {
+      try repository.fetchNotes()
+      if repository.note(of: commit, in: ref) == line {
+        say(.passed("gate: origin has the note of this pass on \(short): \(line)"))
+        return
+      }
+      try repository.pushNote(line, of: commit, to: ref)
+      try repository.fetchNotes()
+      if repository.note(of: commit, in: ref) == line {
+        say(.passed("gate: noted on \(short) and pushed, \(ref): \(line)"))
+        return
+      }
+      refusal = "origin does not give back the note pushed"
+    } catch {
+      try refuseIfInterrupted()
+      refusal = "\(error)"
+    }
+  }
+  throw NotNoted(
+    description:
+      "every step passed and is recorded here, but origin has no note of it, so gate passed does not know: run gate "
+      + "test --all --note again, which runs no step: \(refusal)")
+}
+
+/// The parts a note's line names, and what its system left to each other one (`app`, `site/screens`).
+private func read(_ note: String) -> (parts: Set<String>, left: Set<String>) {
+  let whole = note.components(separatedBy: leftMark)
+  func names(_ text: String) -> Set<String> {
+    Set((text.components(separatedBy: ": ").last ?? "").split(separator: " ").map(String.init))
+  }
+  return (names(whole[0]), whole.count > 1 ? names(whole[1]) : [])
+}
+
+/// What one system left to the other that the other did not run either: it has no such part, as where an `#if os` hides
+/// it, or left it in its turn.
+private func ranNowhere(_ notes: [String]) -> [String] {
+  let read = notes.map(read)
+  return read.indices.flatMap { one in
+    read[one].left.filter { name in
+      let part = name.split(separator: "/").first.map(String.init) ?? name
+      return !read.indices.contains {
+        $0 != one && read[$0].parts.contains(part) && !read[$0].left.contains(name)
+          && !read[$0].left.contains(part)
+      }
+    }
+  }.sorted()
+}
+
+/// Refuses a commit without a pass noted of each system the gate runs on, naming those that miss, and says each that
+/// has one.
+func refuseUnlessPassed(
+  _ name: String, on systems: [GateSystem], in repository: Repository, say: (Line) -> Void
+) throws {
+  guard let commit = repository.commit(name) else {
+    throw Refused("\(name) names no commit of \(repository.root): give a commit's name or hash")
+  }
+  try repository.fetchNotes()
+  var missing: [GateSystem] = []
+  var notes: [String] = []
+  for system in systems {
+    if let note = repository.note(of: commit, in: noteRef(of: system)) {
+      say(.passed("gate: \(commit.prefix(12)) passed: \(note)"))
+      notes.append(note)
+    } else {
+      missing.append(system)
+    }
+  }
+  if missing.isEmpty {
+    let nowhere = Set(ranNowhere(notes)).sorted()
+    if nowhere.isEmpty { return }
+    throw Refused(
+      "each system passed, but \(nowhere.joined(separator: " ")) ran on none: the one that left it says the other runs "
+        + "it, and the other has no such part or left it too: give the part to both, with on: where one alone runs it"
+    )
+  }
+  let names = missing.map(\.rawValue).joined(separator: " and ")
+  throw Refused(
+    "\(commit.prefix(12)) has no pass of every step on \(names): its background runs main's newest commit once main is "
+      + "quiet, and notes one that passed at the first run; else run gate test --all --note there on this commit"
+  )
+}
