@@ -172,7 +172,9 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
     let modules = try files(under: ["."], endingIn: "", repository: repository).filter { file in
       [".py", ".pyi", ".pyw"].contains { file.lowercased().hasSuffix($0) }
     }
-    for file in Set(modules + python) {
+    // a secret of git-crypt's is copied nowhere
+    let secrets = try secretsOfGitCrypt(among: modules, repository: repository)
+    for file in Set(modules + python).subtracting(secrets) {
       let to = URL(fileURLWithPath: "\(copy)/\(file)")
       try FileManager.default.createDirectory(
         at: to.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -27,6 +27,8 @@ public struct Background: Sendable {
   /// bin/gate.
   var gate = "gate"
   var ssh = "ssh"
+  /// False in a test, which the load of its machine has no say in.
+  var isEverBusy = true
 
   public static let usage =
     "onegate-background <folder of the repositories> --tell <program> --alert <program> "
@@ -156,7 +158,7 @@ public struct Background: Sendable {
         "\(name): \(known.owedNote == nil ? "its pass is noted now" : "its pass is still not noted")"
       )
     }
-    let busy = try busy()
+    let busy = isEverBusy ? try busy() : nil
     switch decision(for: known, busy: busy, at: Date()) {
     case .leave(let why):
       log("\(name): \(why)")
@@ -228,21 +230,28 @@ public struct Background: Sendable {
       [gate, "reads", "--give-way"] + words[name, default: []], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
-    known.reads = Known.Reads(gate: tree, at: Date())
-    if run.end == .exited(0) { return }
     let said = text(run.log)
     // from the first step's line on
     let found = said.range(
       of: #"(?m)^\S+ reads files its reads do not name"#, options: .regularExpression
     )
     .map { said[$0.lowerBound...] }
+    let judged = run.end == .exited(0) || found != nil
+    known.reads = Known.Reads(gate: tree, at: Date(), judged: judged)
+    if run.end == .exited(0) {
+      known.undeliveredReads = nil
+      return
+    }
     let told = """
-      gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). No step failed and the commit's pass \
-      stands; a path missing from a step's reads lets gate test skip the step when that file changes.
+      gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
+        ? "A path missing from a step's reads lets gate test skip the step when that file changes: add it."
+        : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in a day.")
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
-    if known.undelivered == nil { known.undelivered = Known.Undelivered(text: told, since: Date()) }
+    known.undeliveredReads = Known.Undelivered(
+      text: told, since: known.undeliveredReads?.since ?? Date(),
+      alerted: known.undeliveredReads?.alerted ?? false)
   }
 
   private struct Tested {
@@ -339,12 +348,13 @@ public struct Background: Sendable {
 
   /// Sends what is not sent yet, and tells the user of what nobody took in three hours.
   private func deliver(_ known: inout Known, of name: String) {
-    if let message = known.undelivered {
+    for kept in [\Known.undelivered, \Known.undeliveredReads] {
+      guard let message = known[keyPath: kept] else { continue }
       if tried([tell, "--from", "OneGate", name, message.text]) {
         log("\(name): what is to be mended was told to its session")
-        known.undelivered = nil
+        known[keyPath: kept] = nil
       } else {
-        known.undelivered?.alerted = alerted(
+        known[keyPath: kept]?.alerted = alerted(
           message, "\(name) 的背景 gate 有事要修，三小時內沒有 session 收下通知：\n\(message.text)")
       }
     }

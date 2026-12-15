@@ -12,6 +12,8 @@ let alertAfter: TimeInterval = 3 * 3600
 
 /// How long the reads of a gate that did not change are taken to be whole: a test may come to open another file.
 let readsHoldFor: TimeInterval = 7 * 24 * 3600
+/// How long until reads that could not be judged are tried, and told of, once more.
+let readsTriedAgainAfter: TimeInterval = 24 * 3600
 
 enum RunEnd: Codable, Equatable {
   case passed
@@ -58,6 +60,8 @@ struct Known: Codable, Equatable {
     /// The tree of Gate/, where the steps declare them.
     var gate: String
     var at: Date
+    /// False where the run ended before it held every step.
+    var judged: Bool
   }
   struct Told: Codable, Equatable {
     var what: String
@@ -80,6 +84,8 @@ struct Known: Codable, Equatable {
   var reads: Reads?
   var told: Told?
   var undelivered: Undelivered?
+  /// What gate reads found, of its own: a later pass ends a failure and mends no reads.
+  var undeliveredReads: Undelivered?
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
 
@@ -122,7 +128,7 @@ struct Known: Codable, Equatable {
 func readsAreDue(for known: Known, gate: String, at now: Date) -> Bool {
   guard let ran = known.ran, ran.commit == known.tip, ran.end == .passed else { return false }
   guard let reads = known.reads, reads.gate == gate else { return true }
-  return now.timeIntervalSince(reads.at) >= readsHoldFor
+  return now.timeIntervalSince(reads.at) >= (reads.judged ? readsHoldFor : readsTriedAgainAfter)
 }
 
 enum Decision: Equatable {

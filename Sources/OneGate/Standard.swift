@@ -155,8 +155,9 @@ func filesWrittenByHand(
     .sorted()
 }
 
-/// Asked of git for each path, as its pathspec of an attribute lists no file that is not added yet.
-private func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
+/// Asked of git for each path, as its pathspec of an attribute lists no file that is not added yet. The filter of a key
+/// with a name (`git-crypt init -k me`) is `git-crypt-me`.
+func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
   var secrets: Set<String> = []
   // a command takes 2 MB of words on Linux, and 1 MB on macOS
   for start in stride(from: 0, to: paths.count, by: 2000) {
@@ -164,7 +165,8 @@ private func secretsOfGitCrypt(among paths: [String], repository: String) throws
     // path, attribute, value, each ended by a NUL
     let said = try answer(git(["check-attr", "-z", "filter", "--"] + some), in: repository)
       .split(separator: "\0", omittingEmptySubsequences: false)
-    for at in stride(from: 0, to: said.count - 2, by: 3) where said[at + 2] == "git-crypt" {
+    for at in stride(from: 0, to: said.count - 2, by: 3)
+    where said[at + 2] == "git-crypt" || said[at + 2].hasPrefix("git-crypt-") {
       secrets.insert(String(said[at]))
     }
   }

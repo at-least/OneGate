@@ -140,6 +140,27 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
         """)
 }
 
+/// tsc reads what tsconfig.json includes, whatever the standard leaves.
+@Test func tscPrintsNoSecretAndAsksNothingOfAFrozenFile() throws {
+  let wrong = "export const key: number = \"PLANTED\";\n"
+  let shown = try refusal(
+    of: project.merging([
+      ".gitattributes": "secrets/** filter=git-crypt-me\n", "secrets/key.ts": wrong,
+      "a.ts": "export const a = 1;\n",
+    ]) { $1 })
+  #expect(
+    shown?.contains("secrets/key.ts\ntsconfig.json's program holds the secrets above") == true)
+  #expect(shown?.contains("PLANTED") == false)
+
+  try inRepository(
+    project.merging(["migrations/1.ts": wrong, "a.ts": "export const a = 1;\n"]) { $1 }
+  ) { folder in
+    let sum = try answer(["sha256sum", "migrations/1.ts"], in: folder).prefix { $0 != " " }
+    try refuseWhatIsNotTheStandard(
+      repository: folder, frozen: ["migrations/1.ts": String(sum)])
+  }
+}
+
 @Test func typeScriptInNoTsconfigsProgramIsRefused() throws {
   #expect(
     try refusal(of: [

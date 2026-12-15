@@ -381,6 +381,13 @@ private func refuseWhatTscReports(
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
+  // tsc reads what a tsconfig.json includes, whatever the standard leaves
+  let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
+    [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".json"].contains {
+      file.hasSuffix($0)
+    }
+  }
+  let secrets = try secretsOfGitCrypt(among: scripts, repository: repository)
   var read: Set<String> = []
   var reported: [String] = []
   for project in projects {
@@ -390,11 +397,22 @@ private func refuseWhatTscReports(
     let lines = output.split(separator: "\n").map(String.init)
     let listed = lines.filter { $0.hasPrefix("/") }
     read.formUnion(listed.map(resolved))
+    // told before any finding, as one prints a value it found wrong, of a file that imports the secret too
+    let shown = secrets.filter { read.contains(resolved("\(repository)/\($0)")) }.sorted()
+    if !shown.isEmpty {
+      throw Refused(
+        "\(shown.joined(separator: "\n"))\n\(project)'s program holds the secrets above, which git-crypt keeps, and "
+          + "tsc prints the values of what it reports: leave them out of it (exclude, and no import), and have the "
+          + "program read them as it runs")
+    }
     if end != .exited(0) {
       let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
       if findings.isEmpty { reported.append("tsc --project \(project) ended with \(end)") }
       // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
-      reported += findings.filter { !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0) }
+      reported += findings.filter {
+        !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
+          && !frozen.contains(String($0.prefix { $0 != "(" }))
+      }
     }
   }
   if !reported.isEmpty {

@@ -21,6 +21,28 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   #expect(what("\(begun)O_RDONLY <unfinished ...>") == nil)
 }
 
+/// 1 is the gate and 2 a thread of it; 3 is a program the first step started and left running, and 4 what 3 started.
+@Test func whatAProcessOpensIsChargedToTheStepThatStartedIt() {
+  let log = """
+    1 1.0 execve("/r/Gate/gate", ["gate"], 0x7f) = 0
+    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
+    1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
+    1 3.0 vfork( <unfinished ...>
+    3 3.1 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/a>
+    1 3.2 <... vfork resumed>) = 3
+    3 12.0 clone(child_stack=NULL, flags=SIGCHLD) = 4
+    4 12.1 openat(AT_FDCWD</r>, "b", O_RDONLY) = 3</r/b>
+    2 13.0 openat(AT_FDCWD</r>, "c", O_RDONLY) = 3</r/c>
+    2 14.0 openat(AT_FDCWD</r>, "d", O_WRONLY|O_CREAT <unfinished ...>
+    2 14.1 <... openat resumed>) = 3</r/d>
+    """
+  #expect(
+    opened(inLog: log) == [
+      Opened(at: 3.2, what: .file("/r/a")), Opened(at: 3.2, what: .file("/r/b")),
+      Opened(at: 13.0, what: .file("/r/c")),
+    ])
+}
+
 @Test func aRunnerTellsTheTestTargetOnlyWhereItRanItsTests() {
   for (words, ran) in [
     ([], true), (["--skip-build", "--filter", #"^AppTests\\."#], true),
@@ -104,5 +126,6 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     let records = try gitAnswer(
       ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
     #expect(!FileManager.default.fileExists(atPath: records))
+    #expect(try TracedEnd.read(beside: noted)?.ends == ["failed at p/two"])
   }
 }

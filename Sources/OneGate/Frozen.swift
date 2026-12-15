@@ -5,10 +5,13 @@ import Foundation
 /// there byte for byte, as a database's migration. The standard asks nothing else of such a file, as the mend of any
 /// finding would change it.
 func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) throws {
+  let listed = Set(try files(under: ["."], endingIn: "", repository: repository))
   try refuseTogether(
     frozen.sorted { $0.key < $1.key }.map { path, sum in
       {
-        guard FileManager.default.fileExists(atPath: "\(repository)/\(path)") else {
+        // as git lists it: the rules leave the file by that name, and by ./a would not know it
+        guard listed.contains(path), FileManager.default.fileExists(atPath: "\(repository)/\(path)")
+        else {
           throw Refused(
             "\(path) is frozen by gateMain(frozen:) and is not in the repository: put it back, as git log "
               + "--diff-filter=D -- \(path) names the commit that deleted it; a path written wrong is mended in "

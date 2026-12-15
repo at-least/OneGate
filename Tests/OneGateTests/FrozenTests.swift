@@ -43,6 +43,9 @@ private func sum(_ file: String, in folder: String) throws -> String {
       said(["gone.sql": kept])?.contains("gone.sql is frozen by gateMain(frozen:) and is not")
         == true)
     try write(["a.sql": "select 3;\n"], in: folder)
+    #expect(
+      said(["./a.sql": kept])?.contains("./a.sql is frozen by gateMain(frozen:) and is not") == true
+    )
     let both = said(["a.sql": kept, "b.sql": kept])
     #expect(both?.contains("a.sql is frozen by gateMain(frozen:) and was changed") == true)
     #expect(both?.contains("wanted \(kept)") == true)

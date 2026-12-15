@@ -10,31 +10,33 @@ private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent
 /// would make the manifest's line longer than the standard's layout takes.
 private let link = "onegate"
 
+private let manifest = """
+  // swift-tools-version: 6.2
+  import PackageDescription
+
+  let strict: [SwiftSetting] = [
+    .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("InternalImportsByDefault"), .strictMemorySafety(),
+  ]
+
+  let package = Package(
+    name: "Gate", platforms: [.macOS(.v26)],
+    dependencies: [.package(path: "../\(link)")],
+    targets: [
+      .executableTarget(
+        name: "gate", dependencies: [.product(name: "OneGate", package: "\(link)")],
+        swiftSettings: strict),
+      .testTarget(name: "GateTests", swiftSettings: strict),
+    ])
+
+  """
+
 @Test func gateBuildsTheRepositorysGateAndRunsItFromItsRootWithTheWordsGiven() throws {
   try inRepository([
     ".gitignore": ".build/\n/\(link)\n",
     "src/a": "1",
-    "Gate/Package.swift": """
-    // swift-tools-version: 6.2
-    import PackageDescription
-
-    let strict: [SwiftSetting] = [
-      .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
-      .enableUpcomingFeature("MemberImportVisibility"),
-      .enableUpcomingFeature("InternalImportsByDefault"), .strictMemorySafety(),
-    ]
-
-    let package = Package(
-      name: "Gate", platforms: [.macOS(.v26)],
-      dependencies: [.package(path: "../\(link)")],
-      targets: [
-        .executableTarget(
-          name: "gate", dependencies: [.product(name: "OneGate", package: "\(link)")],
-          swiftSettings: strict),
-        .testTarget(name: "GateTests", swiftSettings: strict),
-      ])
-
-    """,
+    "Gate/Package.swift": manifest,
     "Gate/Sources/gate/main.swift": """
     import OneGate
 
@@ -100,3 +102,56 @@ private let link = "onegate"
         + "repository's gate is a Swift package on OneGate at Gate/")
   }
 }
+
+#if os(Linux)
+  /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
+  /// running that opens a file once the next step runs, and `made` reads what it wrote itself.
+  @Test func gateReadsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
+    try inRepository([
+      ".gitignore": ".build/\n/\(link)\n", ".build/a": "", "a": "1", "b": "1", "c": "1",
+      "late": "1",
+      "Gate/Package.swift": manifest,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+      "Gate/Sources/gate/main.swift": """
+      import OneGate
+
+      func sh(_ script: String) throws {
+        let (end, text) = try attempt(["sh", "-c", script])
+        if end != .exited(0) { throw Refused(text) }
+      }
+
+      let part = Part("p") { (steps) throws(PartStopped) in
+        steps.step("whole", reads: ["a"]) { try sh("cat a") }
+        steps.step("misses", reads: ["a"]) { try sh("cat a b") }
+        steps.step("left", reads: ["a"]) {
+          try sh("setsid sh -c 'sleep 1; cat late; sleep 100; echo 1 >.build/outlived' >/dev/null 2>&1 &")
+        }
+        steps.step("made", reads: ["a"]) { try sh("echo 1 >made; cat made; echo 1 >c; sleep 2") }
+      }
+      gateMain(on: [.linux], test: TestCommand { _ in [part] })
+
+      """.replacingOccurrences(of: "  steps.step", with: "  try steps.step"),
+    ]) { made in
+      let folder = "\(made)-é 'q"
+      try FileManager.default.moveItem(atPath: made, toPath: folder)
+      defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: checkout)
+      let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: folder)
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("p/misses reads files its reads do not name:\n  b, which it opened\n"),
+        "\(text)")
+      #expect(
+        text.contains("p/left reads files its reads do not name:\n  late, which it opened\n"),
+        "\(text)")
+      #expect(!text.contains("p/whole reads"))
+      #expect(!text.contains("p/made reads"))
+      // the program left running is not waited for
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build/outlived"))
+      let records = try gitAnswer(
+        ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
+      #expect(!FileManager.default.fileExists(atPath: records))
+    }
+  }
+#endif

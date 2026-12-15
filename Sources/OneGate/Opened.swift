@@ -33,6 +33,31 @@ final class StepsNoted: Sendable {
   }
 }
 
+/// How a traced run ended, in a file beside the steps' own once its last part did: what `runParts` says ended it.
+struct TracedEnd: Codable {
+  let ends: [String]
+
+  private static func file(beside steps: String) -> String { "\(steps).end" }
+
+  func write(beside steps: String) throws {
+    try JSONEncoder().encode(self).write(
+      to: URL(fileURLWithPath: Self.file(beside: steps)), options: .atomic)
+  }
+
+  static func read(beside steps: String) throws -> TracedEnd? {
+    guard let data = FileManager.default.contents(atPath: file(beside: steps)) else { return nil }
+    return try JSONDecoder().decode(TracedEnd.self, from: data)
+  }
+}
+
+/// `gate reads`' exit status when it found no path missing and did not hold every step: no strace, or a run that ended
+/// before its last step.
+public let readsNotJudged: Int32 = 69
+
+struct NotJudged: Error, CustomStringConvertible {
+  let description: String
+}
+
 /// What a traced run's log says was done at a time: a file opened to be read, or a program of Swift's tests started.
 struct Opened: Equatable {
   enum What: Equatable {
@@ -42,6 +67,56 @@ struct Opened: Equatable {
   }
   let at: Double
   let what: What
+}
+
+/// What a log's lines tell, each with when it is charged: a process a step started, and those it starts, are that
+/// step's though they outlive it, so what one opens later is charged to when the step started it. The gate's own
+/// process is the one that wrote the first line.
+func opened(inLog text: String) -> [Opened] {
+  let lines = text.split(separator: "\n")
+  guard let gate = lines.first?.split(separator: " ").first else { return [] }
+  var started: [Substring: (by: Substring, at: Double)] = [:]
+  // the gate's own process is its threads too, which work for whichever step runs
+  var gates: Set<Substring> = [gate]
+  var startingThreads: Set<Substring> = []
+  // a process's line may stand before the one that tells of its start
+  for line in lines {
+    let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+    guard fields.count == 3, let at = Double(fields[1]) else { continue }
+    if fields[2].contains("CLONE_THREAD") { startingThreads.insert(fields[0]) }
+    guard
+      let child = fields[2].firstMatch(
+        of: /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.*\) += ([0-9]+)(?:<[^>]*>)?$/)
+    else { continue }
+    if startingThreads.remove(fields[0]) != nil, gates.contains(fields[0]) {
+      gates.insert(child.output.1)
+    } else {
+      started[child.output.1] = (fields[0], at)
+    }
+  }
+  func charged(_ process: Substring, at time: Double) -> Double {
+    var process = process
+    var at = time
+    var seen: Set<Substring> = []
+    while !gates.contains(process), let start = started[process], seen.insert(process).inserted {
+      at = start.at
+      process = start.by
+    }
+    return at
+  }
+  // of a call another process came between, the first half alone says that it only writes
+  var writing: Set<Substring> = []
+  return lines.compactMap { line in
+    let process = line.prefix { $0 != " " }
+    if line.hasSuffix("<unfinished ...>") {
+      if line.contains("O_WRONLY") { writing.insert(process) }
+      return nil
+    }
+    if line.contains(" resumed>"), writing.remove(process) != nil { return nil }
+    return opened(inLine: line).map {
+      Opened(at: charged(process, at: $0.at), what: $0.what)
+    }
+  }
 }
 
 /// A line of `strace -f -ttt -y`: `<pid> <time> openat(…) = 3</path>`, its end alone where another process came
@@ -112,6 +187,17 @@ func unescaped(_ text: Substring) -> String {
     }
   }
   return String(decoding: bytes, as: UTF8.self)
+}
+
+/// A path as strace writes it.
+func asStraceWrites(_ path: String) -> String {
+  path.utf8.map { byte in
+    byte < 0x80 ? String(UnicodeScalar(byte)) : "\\" + String(byte, radix: 8)
+  }.joined()
+}
+
+private func quotedForTheShell(_ text: String) -> String {
+  "'" + text.replacing("'", with: "'\\''") + "'"
 }
 
 /// The files each step opened, or ran the tests built of, that its reads do not name: by step, each with the test
@@ -245,45 +331,64 @@ func refuseReadsThatMissAFile(
         + "held by gate test --all")
   #else
     guard (try? answer(["strace", "--version"])) != nil else {
-      throw Refused("gate reads needs strace on the PATH: sudo apt-get install strace")
+      throw NotJudged(
+        description: "gate reads needs strace on the PATH: sudo apt-get install strace")
     }
     let repository = try Repository(holding: folder)
     let root = try answer(["realpath", repository.root])
+    if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
+      throw NotJudged(
+        description:
+          "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
+          + "end: run gate reads in a clone at another path")
+    }
+    // before the run, as what a step writes is no file its reads could name
+    let files = try repository.files()
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"
       _ = try createIfMissing(noted)
-      // of the log, the lines that name a file of the repository, as each library a program loads has one too
-      try Data("#!/bin/sh\ngrep -aF -- \"$1\" >\"$2\" || [ $? = 1 ]\n".utf8).write(
-        to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
-      let end = try Running(
+      // of the log, the lines that name a file of the repository, as each library a program loads has one too, those
+      // that tell who started a process, and the first halves of calls that write. A signal to the group leaves
+      // it, as it ends with strace, whose last lines it is to write
+      try Data(
+        """
+        trap '' TERM
+        grep -aF -e "$1" -e 'clone' -e 'fork' -e 'O_WRONLY' >"$2" || [ $? = 1 ]
+
+        """.utf8
+      ).write(to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
+      let keep = ["\(scratch)/keep.sh", "\(asStraceWrites(root))/", log].map(quotedForTheShell)
+      let (end, ended) = try endOfTheTraced(
         [
           "strace", "-f", "--seccomp-bpf", "--kill-on-exit", "-qq", "-ttt", "-y", "-s", "4096",
-          "-e", "trace=open,openat,openat2,execve", "-e", "signal=none", "-o",
-          "|sh '\(scratch)/keep.sh' '\(root)/' '\(log)'", program, "test", "--all",
+          "-e", "trace=open,openat,openat2,execve,clone,clone3,fork,vfork", "-e", "signal=none",
+          "-o", "|sh \(keep.joined(separator: " "))", program, "test", "--all",
           "\(Run.stepsTo)\(noted)",
-        ] + words, in: repository.root
-      ).wait(stoppingAfter: 3 * programBound)
+        ] + words, in: repository.root, noted: noted)
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
-        throw Refused(
-          "the run ended with \(end) before any test step ran, so no reads are judged: the lines above say why, and gate "
+        throw NotJudged(
+          description:
+            "the run ended with \(end) before any test step ran, so no reads are judged: the lines above say why, and gate "
             + "test --all says whether it ends so untraced")
       }
-      let files = try repository.files()
-      let text = String(decoding: try Data(contentsOf: URL(fileURLWithPath: log)), as: UTF8.self)
-      let opened = text.split(separator: "\n").compactMap { OneGate.opened(inLine: $0) }
+      let opened = OneGate.opened(
+        inLog: String(decoding: try Data(contentsOf: URL(fileURLWithPath: log)), as: UTF8.self))
       let built = BuiltOf(root: root, files: files)
       let found = try filesNotInReads(steps, opened: opened, files: Set(files), root: root) {
         try built.files(ofTests: $0, inPackage: $1)
       }
       let judged = steps.filter { $0.reads != nil }.count
-      if end != .exited(0) {
+      let stopped =
+        ended.map { $0.ends.filter { $0.hasPrefix("stopped at ") } } ?? ["ended with \(end)"]
+      if let ended, !ended.ends.isEmpty {
         say(
           .passed(
-            "gate: the traced run ended with \(end), which is no failure of the gate, as some programs end otherwise when "
-              + "they are traced: a step that failed or never ran may open more than is told here"))
+            "gate: the traced run \(ended.ends.joined(separator: "; ")), which is no failure of the gate, as some programs "
+              + "end otherwise when they are traced: a step that failed may open more than is told here"
+          ))
       }
       for (step, missed) in found {
         let shown = missed.sorted { $0.key < $1.key }.prefix(20).map { file, target in
@@ -301,8 +406,41 @@ func refuseReadsThatMissAFile(
           "gate test skips each step above when only such a file changed: add the file, or the folder it is in, to the "
             + "step's reads; its reads now are in its steps.step(_:reads:) in \(gateFolder)/")
       }
+      if !stopped.isEmpty {
+        throw NotJudged(
+          description:
+            "the traced run \(stopped.joined(separator: "; ")), so no step after it ran or is judged; the \(judged) before "
+            + "it opened no file that their reads do not name: the lines above say why it ended")
+      }
       say(.passed("gate: \(judged) test steps opened no file that their reads do not name"))
       return 0
     }
   #endif
 }
+
+#if !os(macOS)
+  /// The end of strace, or the traced gate's own once it is written: strace waits for every process, one a step left
+  /// running for hours too (Gradle's daemon), and ends it when it is ended itself.
+  private func endOfTheTraced(
+    _ words: [String], in folder: String, noted: String
+  ) throws -> (End, TracedEnd?) {
+    // the gate asks its own programs to end and gives them ten seconds, then removes its folders
+    var running = try Running(starting: words, in: folder, endingWithin: 30)
+    let limit = ContinuousClock.now + .seconds(3 * programBound)
+    while true {
+      let ended = try TracedEnd.read(beside: noted)
+      // the gate itself has only to exit then
+      switch try running.wait(upTo: ended == nil ? 0.5 : 5) {
+      case .ended(let end): return (end, try TracedEnd.read(beside: noted))
+      case .running(let still):
+        if let ended {
+          // which holds a signal back until every process it traces is gone, and takes them with it (--kill-on-exit)
+          still.killAlone()
+          return (.exited(ended.ends.isEmpty ? 0 : 1), ended)
+        }
+        if ContinuousClock.now > limit { return (.stopped(after: 3 * programBound), nil) }
+        running = still
+      }
+    }
+  }
+#endif

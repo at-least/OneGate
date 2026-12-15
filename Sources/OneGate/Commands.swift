@@ -120,10 +120,17 @@ func gateRun(
           "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
             + "add that system to gateMain(on:), which names \(systemsSaid)")
       }
-      try refuseWhatIsNotTheStandardOnce(
-        repository: repository, systems: systems, frozen: frozen,
-        simulatorKeepers: simulatorKeepers, say: say)
-      try refuseGateTestsThatFail(repository: repository, say: say)
+      if case .traced = asked.run {
+        say(
+          .passed(
+            "gate: neither the standard nor the gate's own tests are checked, as this run is for the steps' reads alone"
+          ))
+      } else {
+        try refuseWhatIsNotTheStandardOnce(
+          repository: repository, systems: systems, frozen: frozen,
+          simulatorKeepers: simulatorKeepers, say: say)
+        try refuseGateTestsThatFail(repository: repository, say: say)
+      }
       let status = runGate(parts, repository: repository, run: asked.run, say: say)
       if asked.notes, status == 0 {
         do {
@@ -197,7 +204,7 @@ func gateRun(
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))
-    return 1
+    return error is NotJudged ? readsNotJudged : 1
   }
 }
 

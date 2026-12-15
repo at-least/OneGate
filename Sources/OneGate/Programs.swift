@@ -252,6 +252,16 @@ public struct Running: ~Copyable, Sendable {
     }
   }
 
+  /// Ends the program alone, at once, and waits for the rest of its group to end by itself: a filter it writes to
+  /// meets the end of its input and writes what it holds.
+  consuming func killAlone() {
+    let pid = self.pid
+    let grace = self.grace
+    discard self
+    kill(pid, SIGKILL)
+    endGroup(of: pid, reaped: false, within: grace)
+  }
+
   static func ended(_ pid: pid_t, options: Int32) throws -> End? {
     var raw: Int32 = 0
     let waited = unsafe waitpid(pid, &raw, options)

@@ -14,7 +14,7 @@ private let resolved = """
 private func withApp(
   gate script: String, resolved: String = resolved, systems: String = "Linux macOS",
   watching: String? = nil,
-  _ work: (_ folder: String, _ background: Background) throws -> Void
+  _ work: (_ folder: String, _ background: inout Background) throws -> Void
 ) throws {
   try inRepository(["state": "1", "Gate/Package.resolved": resolved]) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
@@ -32,7 +32,7 @@ private func withApp(
     background.gate = "\(folder)/gate"
     try program("echo \"$*\" >> '\(folder)/asked'; date +%s", at: "\(folder)/ssh")
     background.ssh = "\(folder)/ssh"
-    try work(folder, background)
+    try work(folder, &background)
   }
 }
 
@@ -294,7 +294,10 @@ private func text(_ path: String) -> String {
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   _ = known.note(.passed, of: "c1", at: now)
   #expect(readsAreDue(for: known, gate: "g1", at: now))
-  known.reads = Known.Reads(gate: "g1", at: now)
+  known.reads = Known.Reads(gate: "g1", at: now, judged: false)
+  #expect(!readsAreDue(for: known, gate: "g1", at: now))
+  #expect(readsAreDue(for: known, gate: "g1", at: now.addingTimeInterval(readsTriedAgainAfter)))
+  known.reads = Known.Reads(gate: "g1", at: now, judged: true)
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   #expect(readsAreDue(for: known, gate: "g2", at: now))
   #expect(readsAreDue(for: known, gate: "g1", at: now.addingTimeInterval(readsHoldFor)))
@@ -316,10 +319,13 @@ private func text(_ path: String) -> String {
     #expect(text("\(folder)/ran").hasSuffix("reads --give-way mini on 1\n"))
     #expect(known.lastPassed == tip)
     #expect(known.reads?.gate == "g1")
-    let told = try #require(known.undelivered?.text)
+    let told = try #require(known.undeliveredReads?.text)
     #expect(
       told.contains("\np/s reads files its reads do not name:\n  README.md, which it opened\n"))
     #expect(!told.contains("s passed (1s)"))
+    // a later commit's pass mends no reads, so what nobody took yet is still to be told
+    _ = known.note(.passed, of: "later", at: Date())
+    #expect(known.undeliveredReads?.text == told)
   }
 }
 
@@ -330,9 +336,37 @@ private func text(_ path: String) -> String {
     var known = try background.read("app")
     try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
     #expect(known.reads == nil)
-    #expect(known.undelivered == nil)
+    #expect(known.undeliveredReads == nil)
   }
 }
+
+@Test func readsThatWereNotJudgedAreToldAsThat() throws {
+  let script = "[ \"$1\" = reads ] || exit 0; echo 'gate: gate reads needs strace'; exit 69"
+  try withApp(gate: script) { _, background in
+    try runLate(background)
+    var known = try background.read("app")
+    try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
+    #expect(known.reads?.judged == false)
+    let told = try #require(known.undeliveredReads?.text)
+    #expect(told.contains("It did not hold every step's reads"))
+    #expect(told.contains("gate reads needs strace"))
+  }
+}
+
+#if os(Linux)
+  /// At the look after the pass, where the gate pins a OneGate that has the command, and once.
+  @Test(arguments: [("0.25.0", false), ("0.26.0", true)])
+  func theReadsAreJudgedAtTheLookAfterAPass(pin: String, judged: Bool) throws {
+    let pinned = resolved.replacingOccurrences(of: "0.25.0", with: pin)
+    try withApp(gate: "exit 0", resolved: pinned) { folder, background in
+      background.isEverBusy = false
+      try runLate(background)
+      for _ in 1...2 { try background.run() }
+      let ran = text("\(folder)/ran").split(separator: "\n").filter { $0.hasPrefix("reads") }
+      #expect(ran == (judged ? ["reads --give-way mini on 1"] : []))
+    }
+  }
+#endif
 
 /// No step failed, so nobody is told to mend one, and the commit is not run again.
 @Test func aPassWhoseNoteWasNotPushedIsAPassAndItsNoteIsTriedAgain() throws {
