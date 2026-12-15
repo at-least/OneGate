@@ -272,8 +272,8 @@ the last commit's files, so that its mend is tried.
 
 A part or a test step that one system alone can run says so, `Part("app", on: .macOS) { … }` and
 `try steps.step("screens", on: .macOS, reads: [ … ]) { … }`: it is built on both, so that either's compiler holds it,
-and the other system says that it did not run it, on its line and by its name at the end of the gate's last line
-(`; left to macOS: app site/screens`). One left out by `#if os(macOS)` is in no line, so that is kept for code the other
+and the other system says that it did not run it, on its line and by its name at the end of the line that tells
+how the gate ended (`; left to macOS: app site/screens`). One left out by `#if os(macOS)` is in no line, so that is kept for code the other
 system cannot build.
 
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few

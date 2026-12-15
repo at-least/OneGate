@@ -32,8 +32,8 @@ private func systemRefusal(of device: String) -> String? {
   #if os(macOS)
     nil
   #else
-    "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and leave the part that needs it "
-      + "out on Linux (#if os(macOS))"
+    "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and give the part or the test "
+      + "step that needs it on: .macOS"
   #endif
 }
 
