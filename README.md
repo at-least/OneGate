@@ -81,6 +81,8 @@ ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
 `gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
 layout or for tsc):
 
+- A text of any kind that tells a decision by who made it and when, the word user and a date (`user <date>`): it states
+  the design, and the reason beside it.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
   a finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an

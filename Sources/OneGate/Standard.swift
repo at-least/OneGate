@@ -154,6 +154,7 @@ private func isGenerated(_ file: String) -> Bool {
 package func refuseWhatIsNotTheStandard(repository: String) throws {
   try refuseTogether([
     { try refuseConfigurationsOfItsOwn(repository: repository) },
+    { try refuseDecisionsToldByWhoMadeThem(repository: repository) },
     { try refuseSwiftOffTheStandard(repository: repository) },
     { try refuseKotlinOffTheStandard(repository: repository) },
     { try refuseTypeScriptAndCSSOffTheStandard(repository: repository) },
@@ -190,6 +191,37 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
       "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, which "
         + "gate test, gate format, gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line "
         + "that names one")
+  }
+}
+
+/// A text states a decision as the design it made: who said it and when, "user" and a date, is no reason a reader can
+/// weigh. Read in every text git lists, its words on one line or broken over two, a comment's marks between them.
+private func refuseDecisionsToldByWhoMadeThem(repository: String) throws {
+  guard
+    let tag = try? NSRegularExpression(
+      pattern: #"\buser,?\s+(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
+      options: .caseInsensitive)
+  else { return }
+  // a hidden folder's too, as it holds rules an agent reads
+  let texts = try files(under: ["."], endingIn: "", repository: repository).filter {
+    !isGenerated("\(repository)/\($0)")
+  }
+  let found = texts.flatMap { file -> [String] in
+    // what is no text holds no words: a picture, a database
+    guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
+      return []
+    }
+    return tag.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+      Range($0.range, in: text).map { place in
+        "\(file):\(line(of: place.lowerBound, in: text)): "
+          + text[place].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      }
+    }
+  }
+  if !found.isEmpty {
+    throw Refused(
+      "\(found.joined(separator: "\n"))\neach place above gives who decided and when as the authority: delete it and keep "
+        + "the rule, and a reason beside it stays, as \"(user <date>: why)\" becomes \"(why)\"")
   }
 }
 

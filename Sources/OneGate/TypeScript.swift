@@ -560,6 +560,6 @@ private func namesOfRefused(in text: String) -> [String] {
   }
 }
 
-private func line(of place: String.Index, in text: String) -> Int {
+func line(of place: String.Index, in text: String) -> Int {
   text.utf8[..<place].filter { $0 == UInt8(ascii: "\n") }.count + 1
 }

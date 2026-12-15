@@ -293,3 +293,21 @@ private let strictManifest = """
     #expect(said.contains(part), "\(part) is not in: \(said)")
   }
 }
+
+@Test func aDecisionToldByWhoMadeItIsRefusedInEveryText() throws {
+  // written apart, as this file is held to the rule too
+  let day = "2026-11-28"
+  let tag = "user \(day)"
+  let refused = try inRepository([
+    ".claude/rules/a.md": "Kept (\(tag): it is faster).\n",
+    "b.yml": "# as the\n# user,\n# \(day)\na: 1\n",
+    "c.md": "A user signed in on 2026-11-28; the user's 2026-11-28 entry; superuser-2026-11-28.\n",
+  ]) { folder in
+    try Data([0xff, 0xfe]).write(to: URL(fileURLWithPath: "\(folder)/d.bin"))
+    return #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+  #expect(
+    "\(try #require(refused))".hasPrefix(
+      ".claude/rules/a.md:1: \(tag)\nb.yml:2: user, # \(day)\neach place above gives who decided"
+    ))
+}
