@@ -95,7 +95,7 @@ import Testing
         (.exited(1), "BUILD FAILED")
       }
     } throws: {
-      "\($0)"
+      afterTheFileNamed(in: "\($0)")
         == "BUILD FAILED\ndetekt ended with exit status 1 without reporting both plants in "
         + "\(folder)/DetektPlant.kt, the println as ForbiddenMethodCall at 4:5 and the Java platform type as "
         + "HasPlatformType at 7:1: mend what the lines above say"

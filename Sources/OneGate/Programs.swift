@@ -479,9 +479,10 @@ public func passing(
   let (end, output) = try attempt(
     words, in: folder, environment: environment, stoppingAfter: seconds)
   guard end == .exited(0), passed(output) else {
-    let lines = why(output, marks: marks)
     let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"
-    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end == .exited(0) ? nil : end)
+    throw Refused(
+      failure(output, why: why(output, marks: marks), said: said),
+      end: end == .exited(0) ? nil : end)
   }
   return output
 }
@@ -503,7 +504,7 @@ public func why(_ output: String, marks: [String] = failureMarks) -> String {
   let markedLeft = marked.filter { !shown.contains($0) }.count
   let left =
     "(\(lines.count - said.count) of the \(lines.count) lines printed are left out, \(markedLeft) of them marked as a "
-    + "failure's; run it by hand for all)"
+    + "failure's)"
   return ([left] + said).joined(separator: "\n")
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OneGate
+import OneGateFixtures
 import Testing
 
 @Test func aPassingProgramAnswersItsOutputAndItsErrors() throws {
@@ -30,7 +31,7 @@ import Testing
       !$0.contains("with 0 tests")
     }
   } throws: {
-    "\($0)" == "Test run with 0 tests passed\nwrite a test"
+    afterTheFileNamed(in: "\($0)") == "Test run with 0 tests passed\nwrite a test"
   }
   #expect(
     try passing(["echo", "Test run with 2 tests passed"], fix: "write a test") {
@@ -46,13 +47,13 @@ import Testing
   let others = Array(repeating: "c", count: 10)
   #expect(
     why((["a"] + failures + others).joined(separator: "\n"))
-      .hasSuffix(" for all)\n" + (failures + others).joined(separator: "\n")))
+      .hasSuffix(" failure's)\n" + (failures + others).joined(separator: "\n")))
 }
 
 @Test func whyKeepsTheLastThirtyLinesWhenNoneIsMarkedAndSaysWhatItLeftOut() {
   let lines = (1...40).map(String.init)
   let left =
-    "(10 of the 40 lines printed are left out, 0 of them marked as a failure's; run it by hand for all)"
+    "(10 of the 40 lines printed are left out, 0 of them marked as a failure's)"
   #expect(
     why(lines.joined(separator: "\n")) == ([left] + lines.suffix(30)).joined(separator: "\n"))
 }
@@ -61,7 +62,7 @@ import Testing
 @Test func whyKeepsTheStartAndTheEndOfManyMarkedLinesAndSaysWhatItLeftOut() {
   let lines = (1...100).map { "error: \($0)" }
   let left =
-    "(20 of the 100 lines printed are left out, 20 of them marked as a failure's; run it by hand for all)"
+    "(20 of the 100 lines printed are left out, 20 of them marked as a failure's)"
   #expect(
     why(lines.joined(separator: "\n"))
       == ([left] + lines.prefix(60) + lines.suffix(20)).joined(separator: "\n"))
@@ -79,7 +80,7 @@ import Testing
   let others = Array(repeating: "c", count: 10)
   #expect(
     why((["error: a", "FAILED b"] + others).joined(separator: "\n"), marks: ["FAILED"])
-      .hasSuffix(" for all)\nFAILED b\n" + others.joined(separator: "\n")))
+      .hasSuffix(" failure's)\nFAILED b\n" + others.joined(separator: "\n")))
 }
 
 @Test func aScriptsOwnMarkPicksItsLinesBesideTheCompilers() {

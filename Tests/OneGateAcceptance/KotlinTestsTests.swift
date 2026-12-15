@@ -1,4 +1,5 @@
 import OneGate
+import OneGateFixtures
 import Testing
 
 @Test func eachLineThatStartsWithTestIsOneKotlinTest() {
@@ -48,7 +49,7 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
     try refuseKotlinTestsOtherThan(
       3, end: .exited(1), output: "> Task :test\nT2 > b FAILED\nBUILD FAILED", reports: [failed])
   } throws: {
-    "\($0)"
+    afterTheFileNamed(in: "\($0)")
       == "> Task :test\nT2 > b FAILED\nBUILD FAILED\n<failure message=\"expected:&lt;1&gt; but was:&lt;2&gt;\">\n"
       + "<testsuite name=\"app.T2\" tests=\"2\" skipped=\"0\" failures=\"1\" errors=\"0\" time=\"1\">\n"
       + "Gradle ended with exit status 1; the test files declare 3 tests (a line that starts with @Test each), "
@@ -61,7 +62,7 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
   #expect {
     try refuseKotlinTestsOtherThan(1, end: .exited(1), output: "e: A.kt:1:1 no b", reports: [])
   } throws: {
-    "\($0)"
+    afterTheFileNamed(in: "\($0)")
       == "e: A.kt:1:1 no b\nGradle ended with exit status 1 and wrote no JUnit report: the tests did not build "
       + "or run; mend what the lines above say"
   }

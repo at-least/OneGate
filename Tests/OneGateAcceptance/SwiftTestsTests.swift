@@ -154,7 +154,7 @@ import Testing
       ["CountedTests": 2, "OtherTests": 1], end: .exited(1), output: output)
   }
   #expect(
-    refused?.description == """
+    refused.flatMap { afterTheFileNamed(in: $0.description) } == """
       ✔ Test run with 2 tests in 1 suite passed after 0.2 seconds.
       ✘ Test one() recorded an issue at OtherTests.swift:3:2: Expectation failed
       ✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue.

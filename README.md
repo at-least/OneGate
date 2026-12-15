@@ -334,7 +334,9 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
   lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` keeps the lines that say why a build or a test
   run failed, Swift's and Go's or those holding the marks given, the first 60 and the last 20 of them, with the output's
-  last 10 lines whatever they hold, or its last 30 when none is marked, and says first how many it left out.
+  last 10 lines whatever they hold, or its last 30 when none is marked, and says first how many it left out. All the
+  program printed is kept in a file of `~/.cache/onegate/failures` for 14 days, named in the refusal's first line, so a
+  failure is read after a run that passed; so are the outputs given to the Swift, Gradle and detekt refusals.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
   program no folder of it holds, as a start does; a name holding a slash is answered as it is, refused when it names
   no file that runs. A start reads such a path in the folder the program starts in, as the system does.

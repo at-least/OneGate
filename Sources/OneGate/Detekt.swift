@@ -43,8 +43,7 @@ public func refuseADetektThatMissesThePlant(
     let said =
       "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
       + "4:5 and the Java platform type as HasPlatformType at 7:1: mend what the lines above say"
-    let lines = why(text)
-    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)")
+    throw Refused(failure(text, why: why(text), said: said))
   }
   // the run reads the sources beside the plant, so what it reports of them is refused as a run of their own is
   let found = findingsBesideThePlant(text)
@@ -123,8 +122,9 @@ func detektRunRefusal(end: End, text: String) -> String? {
     // every finding, as one round mends them all; with none, the end of what detekt said
     let found = detektFindings(text)
     let lines = found.isEmpty ? why(text) : found.joined(separator: "\n")
-    return
-      "\(lines)\ndetekt ended with \(end), reporting the lines above: mend each as its rule asks"
+    return failure(
+      text, why: lines,
+      said: "detekt ended with \(end), reporting the lines above: mend each as its rule asks")
   }
   return nil
 }

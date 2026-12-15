@@ -97,13 +97,12 @@ public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output:
         + "every target's, \(counts.values.reduce(0, +)), in one: build the tests again (swift build --build-tests) "
         + "when they changed after they were counted, or the run was another build's"
   }
-  let lines = why(output)
   // the last lines of hundreds run side by side seldom hold the start of the one that hung or crashed the run
   let unended = end == .exited(0) ? [] : testsStartedAndNotEnded(output)
   let named =
     unended.isEmpty ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))"
   throw Refused(
-    (lines.isEmpty ? said : "\(lines)\n\(said)") + named, end: end == .exited(0) ? nil : end)
+    failure(output, why: why(output), said: said + named), end: end == .exited(0) ? nil : end)
 }
 
 /// Swift Testing's and XCTest's, in the order they started; a name started twice, as two targets may hold it, is

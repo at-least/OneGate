@@ -50,7 +50,7 @@ public func refuseKotlinTestsOtherThan(
     why(output, marks: ["FAILED", "AssertionError", "e: ", "What went wrong"]),
     kotlinWhy(reports: reports),
   ].filter { !$0.isEmpty }
-  throw Refused((lines + [said]).joined(separator: "\n"))
+  throw Refused(failure(output, why: lines.joined(separator: "\n"), said: said))
 }
 
 func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
