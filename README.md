@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.26.0")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.26.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -304,7 +304,7 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
   put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
   those, `gate test --all` tells once one fails.
-- `gate test --all`, run by the machine's schedule (`onegate-background`, below), and by hand before a release (which `passIsRecorded` refuses without it) and
+- `gate test --all`, run on GitHub's machines (below) or by a machine's schedule (`onegate-background`, below), and by hand before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
@@ -464,22 +464,50 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.26.0")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.26.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.26.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.26.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
-`onegate-background` runs `gate test --all` for every repository of a machine, so that nobody waits for it: started by a
+`gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
+file as `.github/workflows/gate.yml`, its systems those `gateMain(on:)` names:
+
+```yaml
+name: gate
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  gate:
+    uses: at-least/OneGate/.github/workflows/gate.yml@v0.26.0
+    with:
+      systems: '["Linux", "macOS"]'
+```
+
+- It needs no key: the run's own token pushes the pass as the note `gate passed` reads, and a failure, with the run's
+  address and the end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
+- A repository's runs are one at a time, and of those that wait GitHub keeps the newest. A system whose pass is noted on
+  the commit is not run again, so a private repository, whose minutes are paid for, may have `schedule: [{cron: "17 */4 *
+  * *"}]` in place of `push`, and an hour with no new commit costs a minute.
+- It is called on main alone, never on `pull_request`: a stranger's code would run with a token that writes.
+- `brew` and `apt` name the packages the gate needs beside GitHub's machine, `xcode` the Mac's Xcode and `minutes` the
+  bound of one system's run; `.github/workflows/gate.yml` here says each one's default.
+- A gate that needs a service, another machine or a checkout beside its own gets none of them there.
+
+`onegate-background` tells the sessions what GitHub's runs came to, and runs `gate test --all` itself for the repositories
+of a machine that have no such file, so that nobody waits for it: started by a
 timer, it looks at each clone in a folder, says in a line what it runs or why it runs nothing, and ends when none is left
 to run.
 
 ```sh
-onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --words OneRPC=mini
+onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --words OneRPC=mini --ci all
 ```
 
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
@@ -500,6 +528,10 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --wo
   second time has no note: `gate test --all --note` by hand gives it one.
 - After a pass on Linux, `gate reads` (above) runs when `Gate/` changed since it last did, or a week ago: a path missing
   from a step's reads is told to the repository's session, and the pass stands.
+- For a repository with `.github/workflows/gate.yml` it runs no `gate test`: where `--ci all` or `--ci <repository>` gives
+  the machine the telling, it reads the notes of GitHub's run on main's tip and tells the repository's session a failure,
+  or that no run ended in 12 hours, as it does one of its own. Each repository is given to one machine, the one its
+  session is open on.
 - A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
   out, and said so.
 - `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes each minute it
@@ -512,7 +544,7 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.26.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.26.0
+git clone --quiet --depth 1 --branch v0.26.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.26.0
 swift build --package-path ~/.cache/onegate/source-0.26.0 --configuration release --product onegate-background
 install ~/.cache/onegate/source-0.26.0/.build/release/onegate-background ~/.local/bin/
 ```

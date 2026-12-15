@@ -112,8 +112,7 @@ jobs:
             exit 1
           }
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://raw.githubusercontent.com/at-least/OneGate/$version/bin/gate" -o "$HOME/.local/bin/gate" ||
-            curl -fsSL "https://raw.githubusercontent.com/at-least/OneGate/v$version/bin/gate" -o "$HOME/.local/bin/gate"
+          curl -fsSL "https://raw.githubusercontent.com/at-least/OneGate/v$version/bin/gate" -o "$HOME/.local/bin/gate"
           chmod +x "$HOME/.local/bin/gate"
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
           git config user.name "github-actions[bot]"

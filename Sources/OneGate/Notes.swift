@@ -115,7 +115,8 @@ func refuseUnlessPassed(
   }
   let names = missing.map(\.rawValue).joined(separator: " and ")
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): its background runs main's newest commit once main is "
-      + "quiet, and notes one that passed at the first run; else run gate test --all --note there on this commit"
+    "\(commit.prefix(12)) has no pass of every step on \(names): GitHub's run of .github/workflows/gate.yml, or where the "
+      + "repository has none the machine's background, notes main's newest commit once it passed: wait for it, or run gate "
+      + "test --all --note there on this commit"
   )
 }
