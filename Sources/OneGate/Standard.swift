@@ -152,13 +152,30 @@ private func isGenerated(_ file: String) -> Bool {
 /// JavaScript or CSS that tsc, oxlint, ast-grep, Stylelint or Biome reports, a package or a Swift target built without the standard settings, an Xcode project held but as a
 /// project.yml, and on macOS an Xcode target that resolves to other settings.
 package func refuseWhatIsNotTheStandard(repository: String) throws {
-  let projects = try xcodeProjectsHeld(repository: repository)
-  if !projects.isEmpty {
-    throw Refused(
-      "\(projects.joined(separator: " ")): an Xcode project is written as XcodeGen's project.yml alone, which OneGate "
-        + "generates to read and a build generates to build: write its targets and settings there, delete these, "
-        + "and leave the generated project to .gitignore")
+  try refuseTogether([
+    { try refuseConfigurationsOfItsOwn(repository: repository) },
+    { try refuseSwiftOffTheStandard(repository: repository) },
+    { try refuseKotlinOffTheStandard(repository: repository) },
+    { try refuseTypeScriptAndCSSOffTheStandard(repository: repository) },
+    { try refusePackagesOffTheStandard(repository: repository) },
+    { try refuseXcodeProjectsOffTheStandard(repository: repository) },
+  ])
+}
+
+/// Every check runs whatever another refused, and one refusal holds what each said, so that one run shows all there
+/// is to mend.
+func refuseTogether(_ checks: [() throws -> Void]) throws {
+  var refused: [Refused] = []
+  for check in checks {
+    do { try check() } catch let refusal as Refused { refused.append(refusal) }
   }
+  if refused.count == 1, let only = refused.first { throw only }
+  if !refused.isEmpty {
+    throw Refused(refused.map(\.description).joined(separator: "\n\n"))
+  }
+}
+
+private func refuseConfigurationsOfItsOwn(repository: String) throws {
   // the root's are read from the folder too, as one git ignores configures a tool all the same
   let own =
     try
@@ -174,6 +191,9 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
         + "gate test, gate format, gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line "
         + "that names one")
   }
+}
+
+private func refuseSwiftOffTheStandard(repository: String) throws {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository)
   let ignoring = try swift.flatMap { file in
     try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)
@@ -188,6 +208,13 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
       "\(ignoring.joined(separator: "\n"))\nthe standard takes no exception written in a file: delete each "
         + "swift-format-ignore and mend what swift-format then reports")
   }
+  try refuseTogether([
+    { try refuseWhatSwiftFormatReports(swift, repository: repository) },
+    { try refuseWhatTheSwiftRulesFind(swift, repository: repository) },
+  ])
+}
+
+private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
   try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
     if !swift.isEmpty {
       let (end, output) = try attempt(
@@ -201,7 +228,9 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
       }
     }
   }
-  try refuseWhatTheSwiftRulesFind(swift, repository: repository)
+}
+
+private func refuseKotlinOffTheStandard(repository: String) throws {
   let handKotlin = try filesWrittenByHand(endingIn: [".kt", ".kts"], repository: repository)
   // detekt's configuration leaves a file of that name out, as generated
   let misnamed = handKotlin.filter { $0.hasSuffix(".generated.kt") }
@@ -229,7 +258,9 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
       throw Refused("\(changed)\nktfmt would change the files above: gate format rewrites them")
     }
   }
-  try refuseTypeScriptAndCSSOffTheStandard(repository: repository)
+}
+
+private func refusePackagesOffTheStandard(repository: String) throws {
   let off = try filesWrittenByHand(endingIn: ["Package.swift"], repository: repository)
     .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
     .flatMap { manifest in
@@ -242,6 +273,16 @@ package func refuseWhatIsNotTheStandard(repository: String) throws {
     throw Refused(
       "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
         + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
+  }
+}
+
+private func refuseXcodeProjectsOffTheStandard(repository: String) throws {
+  let projects = try xcodeProjectsHeld(repository: repository)
+  if !projects.isEmpty {
+    throw Refused(
+      "\(projects.joined(separator: " ")): an Xcode project is written as XcodeGen's project.yml alone, which OneGate "
+        + "generates to read and a build generates to build: write its targets and settings there, delete these, "
+        + "and leave the generated project to .gitignore")
   }
   let misnamedSpecs = try xcodeSpecsMisnamed(repository: repository)
   if !misnamedSpecs.isEmpty {
@@ -398,7 +439,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.16.0"
+let oneGateVersion = "0.16.1"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

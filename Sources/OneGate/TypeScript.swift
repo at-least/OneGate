@@ -64,20 +64,28 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
   }
   try installPackages(for: all, repository: repository)
   let stylesheets = all.filter { $0.hasSuffix(".css") }
-  if !stylesheets.isEmpty { try refuseWhatStylelintReports(stylesheets, repository: repository) }
-  let importingModules = try scripts.filter { file in
-    guard javaScript.contains(where: file.hasSuffix) else { return false }
-    return importsAModule(try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
-  }
-  if !typed.isEmpty || !importingModules.isEmpty {
-    try refuseWhatTscReports(typed, javaScriptThatImports: importingModules, repository: repository)
-  }
-  // a value tsc refuses has no type, which the rules that read types report
   let linted = scripts.filter { !$0.hasSuffix(refusedByTsc) }
-  if !linted.isEmpty {
-    try refuseWhatOxlintReports(linted, repository: repository)
-    try refuseWhatAstGrepReports(linted, repository: repository)
-  }
+  try refuseTogether([
+    {
+      if !stylesheets.isEmpty {
+        try refuseWhatStylelintReports(stylesheets, repository: repository)
+      }
+    },
+    {
+      let importingModules = try scripts.filter { file in
+        guard javaScript.contains(where: file.hasSuffix) else { return false }
+        return importsAModule(
+          try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+      }
+      if !typed.isEmpty || !importingModules.isEmpty {
+        try refuseWhatTscReports(
+          typed, javaScriptThatImports: importingModules, repository: repository)
+      }
+      // after tsc alone: a value it refuses has no type, which the rules that read types would report too
+      if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
+    },
+    { if !linted.isEmpty { try refuseWhatAstGrepReports(linted, repository: repository) } },
+  ])
 }
 
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.

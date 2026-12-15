@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -78,7 +78,8 @@ named, with its fix.
 Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
 `.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml`, or one of Biome's, oxlint's,
 ESLint's, Prettier's or Stylelint's, anywhere in it is refused.
-`gate test` refuses, before anything is built:
+`gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
+layout or for tsc):
 
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout
   and every rule on but the two that ask a doc comment for a human reader's shape. `gate format` rewrites the layout;
@@ -346,14 +347,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.16.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.16.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.16.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

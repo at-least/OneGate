@@ -273,3 +273,23 @@ private let strictManifest = """
   let written = standardCompilerOptions.map { "  \"\($0.key)\": \($0.value)" }
   #expect(readme.contains("```json\n\(written.joined(separator: ",\n"))\n  ```"))
 }
+
+/// One run shows what every language's check refuses, so mending takes one round and not one for each.
+@Test func oneRunNamesWhatEachCheckRefuses() throws {
+  let refused = try inRepository([
+    "biome.json": "{}\n",
+    "a.swift": "let a=1\n",
+    "b.swift": "import XCTest\n",
+    "c.css": ".a {\n  colr: red;\n}\n",
+    "d.js": "debugger;\n",
+  ]) { folder in
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+  let said = "\(try #require(refused))"
+  for part in [
+    "biome.json: OneGate holds", "a.swift:1:6: error: [Spacing]", "b.swift:1: XCTest is imported",
+    "c.css:2:3:", "d.js:1:",
+  ] {
+    #expect(said.contains(part), "\(part) is not in: \(said)")
+  }
+}
