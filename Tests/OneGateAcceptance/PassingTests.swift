@@ -11,7 +11,7 @@ import Testing
     try passing(["sh", "-c", "echo a; echo 'error: b' >&2; echo c; exit 3"], fix: "mend b")
   } throws: {
     "\($0)".hasSuffix(
-      "error: b\nsh -c echo a; echo 'error: b' >&2; echo c; exit 3 ended with exit status 3: mend b"
+      "error: b\nc\nsh -c echo a; echo 'error: b' >&2; echo c; exit 3 ended with exit status 3: mend b"
     )
   }
 }
@@ -43,30 +43,51 @@ import Testing
     "✘ Test b() failed", "↳ expected 1", "a.swift:3:1: error: no b", "Test run with 2 tests failed",
     "--- FAIL: TestB (0.00s)", "FAIL\texample.com/b\t0.01s", "panic: b",
   ]
+  let others = Array(repeating: "c", count: 10)
   #expect(
-    why((["a"] + failures + ["c"]).joined(separator: "\n")) == failures.joined(separator: "\n"))
+    why((["a"] + failures + others).joined(separator: "\n"))
+      .hasSuffix(" for all)\n" + (failures + others).joined(separator: "\n")))
 }
 
-@Test func whyKeepsTheLastThirtyLinesWhenNoneIsMarked() {
+@Test func whyKeepsTheLastThirtyLinesWhenNoneIsMarkedAndSaysWhatItLeftOut() {
   let lines = (1...40).map(String.init)
-  #expect(why(lines.joined(separator: "\n")) == lines.suffix(30).joined(separator: "\n"))
+  let left =
+    "(10 of the 40 lines printed are left out, 0 of them marked as a failure's; run it by hand for all)"
+  #expect(
+    why(lines.joined(separator: "\n")) == ([left] + lines.suffix(30)).joined(separator: "\n"))
 }
 
-@Test func whyKeepsTheFirstSixtyMarkedLines() {
-  let lines = (1...70).map { "error: \($0)" }
-  #expect(why(lines.joined(separator: "\n")) == lines.prefix(60).joined(separator: "\n"))
+/// A check's last line counts what the others name, so the end of the marked lines is kept with their start.
+@Test func whyKeepsTheStartAndTheEndOfManyMarkedLinesAndSaysWhatItLeftOut() {
+  let lines = (1...100).map { "error: \($0)" }
+  let left =
+    "(20 of the 100 lines printed are left out, 20 of them marked as a failure's; run it by hand for all)"
+  #expect(
+    why(lines.joined(separator: "\n"))
+      == ([left] + lines.prefix(60) + lines.suffix(20)).joined(separator: "\n"))
+}
+
+/// A mark that a script's progress holds too does not hide a cause that has none.
+@Test func whyKeepsTheLastLinesBesideTheMarkedOnes() {
+  let lines = ["linux: begins"] + (1...20).map(String.init) + ["no space left on device"]
+  let said = why(lines.joined(separator: "\n"), marks: ["linux:"])
+  #expect(said.contains("\nlinux: begins\n12\n"))
+  #expect(said.hasSuffix("\nno space left on device"))
 }
 
 @Test func whyKeepsTheLinesOfTheMarksGiven() {
-  #expect(why("a\nFAILED b\nerror: c", marks: ["FAILED"]) == "FAILED b")
+  let others = Array(repeating: "c", count: 10)
+  #expect(
+    why((["error: a", "FAILED b"] + others).joined(separator: "\n"), marks: ["FAILED"])
+      .hasSuffix(" for all)\nFAILED b\n" + others.joined(separator: "\n")))
 }
 
 @Test func aScriptsOwnMarkPicksItsLinesBesideTheCompilers() {
   #expect {
     try passing(
-      ["sh", "-c", "echo 'a gone: x'; echo b; echo 'error: c'; exit 1"],
+      ["sh", "-c", "echo b; echo 'a gone: x'; echo d; echo 'error: c'; seq 10; exit 1"],
       marks: failureMarks + ["gone:"], fix: "mend c")
   } throws: {
-    "\($0)".hasPrefix("a gone: x\nerror: c\nsh ")
+    "\($0)".contains("\na gone: x\nerror: c\n1\n")
   }
 }

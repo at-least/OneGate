@@ -491,11 +491,20 @@ public let failureMarks = [
   "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
 ]
 
+/// The lines that hold a mark, the first 60 and the last 20 of them, and the last lines whatever they hold, as a cause
+/// no mark names is printed last: 10 beside marked ones, 30 when none is marked. What is left out is said first.
 public func why(_ output: String, marks: [String] = failureMarks) -> String {
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
-  let marked = lines.filter { line in marks.contains { line.contains($0) } }
-  return (marked.isEmpty ? Array(lines.suffix(30)) : Array(marked.prefix(60))).joined(
-    separator: "\n")
+  let marked = lines.indices.filter { at in marks.contains { lines[at].contains($0) } }
+  let shown = Set(
+    marked.prefix(60) + marked.suffix(20) + lines.indices.suffix(marked.isEmpty ? 30 : 10))
+  let said = shown.sorted().map { String(lines[$0]) }
+  if said.count == lines.count { return output }
+  let markedLeft = marked.filter { !shown.contains($0) }.count
+  let left =
+    "(\(lines.count - said.count) of the \(lines.count) lines printed are left out, \(markedLeft) of them marked as a "
+    + "failure's; run it by hand for all)"
+  return ([left] + said).joined(separator: "\n")
 }
 
 public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {

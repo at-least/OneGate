@@ -333,8 +333,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
   but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
   lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` keeps the lines that say why a build or a test
-  run failed, Swift's and Go's or those holding the marks given, the first 60 of them, or the last 30 lines when none
-  is marked.
+  run failed, Swift's and Go's or those holding the marks given, the first 60 and the last 20 of them, with the output's
+  last 10 lines whatever they hold, or its last 30 when none is marked, and says first how many it left out.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
   program no folder of it holds, as a start does; a name holding a slash is answered as it is, refused when it names
   no file that runs. A start reads such a path in the folder the program starts in, as the system does.
