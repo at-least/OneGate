@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       systems:
-        description: The systems gateMain(on:) names, as a JSON list of linux and macOS
+        description: The systems gateMain(on:) names, as a JSON list of Linux and macOS
         type: string
         required: true
       apt:
@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   due:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       systems: ${{ steps.due.outputs.systems }}
@@ -52,9 +52,9 @@ jobs:
           left=()
           for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
             case $system in
-              linux | macOS) ;;
+              Linux | macOS) ;;
               *)
-                echo "::error::systems names $system: give linux and macOS alone, as gateMain(on:) does"
+                echo "::error::systems names $system: give Linux and macOS alone, as gateMain(on:) does"
                 exit 1
                 ;;
             esac
@@ -141,7 +141,7 @@ jobs:
     needs: [due, gate]
     # a run that is ended as hung is cancelled, and leaves nothing but its result
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5

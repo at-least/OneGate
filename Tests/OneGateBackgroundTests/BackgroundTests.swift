@@ -13,7 +13,7 @@ private let resolved = """
 /// and its folder's `state` to `ran`, and exits as the script says. `tell` and `alert` write what they are given.
 private func withApp(
   gate script: String, resolved: String = resolved, systems: String = "Linux macOS",
-  watching: String? = nil,
+  watching: String? = nil, ci: [String] = [],
   _ work: (_ folder: String, _ background: inout Background) throws -> Void
 ) throws {
   try inRepository(["state": "1", "Gate/Package.resolved": resolved]) { origin in
@@ -28,7 +28,8 @@ private func withApp(
       words: [
         "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert",
         "--words", "app=mini",
-      ] + (watching.map { ["--watch", $0] } ?? []), folder: "\(folder)/background")
+      ] + (watching.map { ["--watch", $0] } ?? []) + ci.flatMap { ["--ci", $0] },
+      folder: "\(folder)/background")
     background.gate = "\(folder)/gate"
     try program("echo \"$*\" >> '\(folder)/asked'; date +%s", at: "\(folder)/ssh")
     background.ssh = "\(folder)/ssh"
@@ -383,6 +384,77 @@ private func text(_ path: String) -> String {
     #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
     #expect(text("\(folder)/told").isEmpty)
   }
+}
+
+private let workflow = """
+  jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate.yml@v1, with: {systems: '["Linux", "macOS"]'}}}
+  """
+
+/// Gives origin's main the workflow, and answers the commit.
+private func commitTheWorkflow(in folder: String) throws -> String {
+  let origin = "\(folder)/repository"
+  try write([".github/workflows/gate.yml": workflow], in: origin)
+  try commit("GitHub runs the gate", in: origin)
+  return try gitAnswer(["rev-parse", "main"], in: origin)
+}
+
+/// As a job of GitHub's leaves it on origin.
+private func note(_ text: String, _ ref: String, on commit: String, in folder: String) throws {
+  try git(
+    ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: "\(folder)/repository")
+}
+
+@Test func aRepositoryWithTheWorkflowIsRunByGitHubAloneAndItsFailureToldOnce() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    let tip = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    #expect(text("\(folder)/told").isEmpty, "nothing ended yet")
+
+    let said = "https://github.com/o/app/actions/runs/7\n-- macOS\ngate: failed at p/a"
+    try note(said, "gate-failed", on: tip, in: folder)
+    try note("Linux: p", "gate/linux", on: tip, in: folder)
+    for _ in 1...2 { try background.run() }
+    let told = text("\(folder)/told")
+    #expect(told.components(separatedBy: "GitHub's gate test --all on app's main").count == 2)
+    #expect(told.contains("at \(tip.prefix(12)) did not pass: failed at p/a."))
+    #expect(told.contains(said))
+
+    // a run begun again passed: the failure's note stays and is no more the commit's end
+    try note("macOS: p", "gate/macos", on: tip, in: folder)
+    try background.run()
+    #expect(try background.read("app").lastPassed == tip)
+    #expect(text("\(folder)/told") == told)
+    #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+  }
+}
+
+@Test(arguments: [("Linux", "macOS"), ("macOS", "Linux")])
+func aCommitGitHubNeverRanIsToldAfterTwelveHours(ran: String, left: String) throws {
+  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+    let tip = try commitTheWorkflow(in: folder)
+    try note("\(ran): p", "gate/\(ran.lowercased())", on: tip, in: folder)
+    try background.run()
+    var known = try background.read("app")
+    known.waitingSince = Date().addingTimeInterval(-longestWaitForCI)
+    try background.write(known, of: "app")
+    try background.run()
+    #expect(text("\(folder)/told").contains("did not pass: GitHub ended no run of it on \(left)."))
+  }
+}
+
+@Test func gitHubsRunsAreToldByTheMachineGivenThem() throws {
+  try withApp(gate: "exit 1", ci: ["other"]) { folder, background in
+    let tip = try commitTheWorkflow(in: folder)
+    try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+    try runLate(background)
+    #expect(text("\(folder)/told").isEmpty)
+    #expect(text("\(folder)/ran").isEmpty)
+  }
+}
+
+@Test func aFailureWithNoStepNamedSaysSo() {
+  let state = stateOfCI(systems: ["Linux"], passed: [], failure: "https://x\nit was ended as hung")
+  #expect(state == .failed(at: "no step it names", text: "https://x\nit was ended as hung"))
 }
 
 @Test func aWordTheProgramDoesNotTakeIsRefused() {

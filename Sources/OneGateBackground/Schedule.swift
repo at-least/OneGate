@@ -16,6 +16,32 @@ let readsHoldFor: TimeInterval = 7 * 24 * 3600
 /// How long until reads that could not be judged are tried, and told of, once more.
 let readsTriedAgainAfter: TimeInterval = 24 * 3600
 
+/// How long a commit may be without an end of GitHub's run: a schedule of some hours, its machines' queue and the run.
+let longestWaitForCI: TimeInterval = 12 * 3600
+
+/// What GitHub's runs of a commit came to, by their notes on it.
+enum StateOfCI: Equatable {
+  case passed
+  case failed(at: String, text: String)
+  case waiting(for: [String])
+}
+
+/// A pass noted after a failure, as of a run begun again, stands over it.
+func stateOfCI(systems: [String], passed: [String], failure: String?) -> StateOfCI {
+  let left = systems.filter { !passed.contains($0) }
+  if left.isEmpty, !systems.isEmpty { return .passed }
+  guard let failure else {
+    return .waiting(for: left.isEmpty ? ["any system: its workflow names none"] : left)
+  }
+  let ends = failure.split(separator: "\n").filter {
+    $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ")
+  }
+  .map { String($0.dropFirst("gate: ".count)) }
+  return .failed(
+    at: ends.isEmpty ? "no step it names" : Set(ends).sorted().joined(separator: "; "),
+    text: failure)
+}
+
 enum RunEnd: Codable, Equatable {
   case passed
   /// The gate says that it runs on other systems alone.
