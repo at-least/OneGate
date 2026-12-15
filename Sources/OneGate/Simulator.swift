@@ -682,12 +682,12 @@ private func isInAComment(_ place: String.Index, of text: String) -> Bool {
 
 /// A simulator a project makes itself is left on, left behind or shared with another checkout, whose run then erases it
 /// or ends its tests: every one is OneGate's. Read in all git lists but documents, whose words run nothing, unless an
-/// agent is to follow them.
-func refuseSimulatorsOfItsOwn(repository: String, frozen: Set<String>) throws {
-  let found = try filesWrittenByHand(
-    endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true
-  )
-  .flatMap { file -> [String] in
+/// agent is to follow them. `keepers` are the files that keep the machine's own simulators; one that holds nothing this
+/// refuses is refused, as the list would hide what is written into it later.
+func refuseSimulatorsOfItsOwn(
+  repository: String, frozen: Set<String>, keepers: [String] = []
+) throws {
+  func simulators(in file: String) throws -> [String] {
     let name = (file as NSString).lastPathComponent
     let isDocument = ["md", "markdown", "rst", "txt", "adoc"].contains(
       (name as NSString).pathExtension.lowercased())
@@ -698,6 +698,16 @@ func refuseSimulatorsOfItsOwn(repository: String, frozen: Set<String>) throws {
     return simulatorsOfItsOwn(in: String(decoding: bytes, as: UTF8.self), isDocument: isDocument)
       .map { "\(file):\($0)" }
   }
+  let files = try filesWrittenByHand(
+    endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true)
+  let idle = try keepers.filter { try !files.contains($0) || simulators(in: $0).isEmpty }
+  if !idle.isEmpty {
+    throw Refused(
+      "gateMain(simulatorKeepers:) names \(idle.joined(separator: ", ")), which is no file of the repository or makes, "
+        + "boots, ends or picks no simulator: delete it from the list, or write its path from the root"
+    )
+  }
+  let found = try files.filter { !keepers.contains($0) }.flatMap(simulators)
   if !found.isEmpty {
     throw Refused(
       "\(found.joined(separator: "\n"))\neach place above makes, boots, ends or picks a simulator itself. \(simulatorFix)"

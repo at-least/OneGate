@@ -80,6 +80,9 @@ named, with its fix.
   (`["server/sql/001.sql": "<sha256sum's>"]`): a migration that ran in production, whose database compares its bytes.
   `gate test` refuses one that changed or is gone, and holds it to nothing else of the standard, as the mend of a
   finding would change it; `gate format` leaves it alone.
+- `gateMain(on:simulatorKeepers:…)` names the files of the one repository that keeps a Mac's own simulators
+  (`["bin/simulators-clean"]`), which the rule on simulators, below, leaves; a file in which that rule finds nothing is
+  refused there. A project's tests take OneGate's simulators and need it not.
 - `gate <command> <words> [flags]` runs one of `commands`: a `Command` names its words, each given once and in order
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
@@ -217,7 +220,7 @@ layout or for tsc):
   - `.unsafeFlags(["-Xfrontend", "-warn-long-expression-type-checking=500"])`, for code that nests long expressions.
 
   A target of C alone takes none, and a target in no folder is refused.
-- A `Package.swift` whose `platforms` name no macOS, macOS before 15 or iOS before 18, or no iOS where a file of its
+- A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), macOS before 15 or iOS before 18, or no iOS where a file of its
   targets has `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those
   two on. Any newer one may be asked for, but a library's is the lowest that any app taking it can have. A spec writes
   the versions under `options: deploymentTarget:`, by system, and a target that alone needs a newer one in its

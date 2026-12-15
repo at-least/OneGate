@@ -396,6 +396,21 @@ func aPackageIsForTheLowestSystemsOrNewer(platforms: String, says: String?) thro
   #expect(off == (says.map { [$0] } ?? []))
 }
 
+@Test func aProgramWhoseGateRunsOnLinuxAloneNeedNameNoMacOS() throws {
+  for (product, systems, refused) in [
+    ("", [.linux], false), ("", [.linux, .macOS], true),
+    // an app on a Mac may take the library
+    (".library(name: \"A\", targets: [\"A\"])", [.linux], true),
+  ] as [(String, [GateSystem], Bool)] {
+    let off = try inRepository([
+      "Package.swift": "// swift-tools-version: 6.2\nimport PackageDescription\n"
+        + "let package = Package(name: \"P\", products: [\(product)], targets: [.target(name: \"A\")])\n",
+      "Sources/A/a.swift": "let a = 1\n",
+    ]) { try swiftTargetsOffTheStandard(package: $0, systems: systems) }
+    #expect(off.contains { $0.contains("names no macOS") } == refused)
+  }
+}
+
 @Test(
   arguments: [
     ("#if os(iOS)\n  let a = 1\n#endif\n", true), ("#if DEBUG && os(iOS)\n#endif\n", true),

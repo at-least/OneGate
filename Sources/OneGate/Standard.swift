@@ -198,9 +198,11 @@ func firstLines(ofFile file: String) -> [Substring] {
 /// target built without the standard settings, an Xcode project held but as a project.yml, and on macOS an Xcode target
 /// that resolves to other settings. README's section on the standard lists them.
 ///
-/// `frozen` is `gateMain(frozen:)`'s: those files are held to their SHA-256 and to nothing else.
+/// `frozen` is `gateMain(frozen:)`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
+/// `gateMain(simulatorKeepers:)`'s, which the rule on simulators leaves, and `systems` `gateMain(on:)`'s.
 package func refuseWhatIsNotTheStandard(
-  repository: String, frozen sums: [String: String] = [:]
+  repository: String, systems: [GateSystem] = GateSystem.allCases,
+  frozen sums: [String: String] = [:], simulatorKeepers: [String] = []
 ) throws {
   let frozen = Set(sums.keys)
   try refuseTogether([
@@ -213,9 +215,12 @@ package func refuseWhatIsNotTheStandard(
     { try refusePythonToolsConfigured(repository: repository) },
     { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
     { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
-    { try refusePackagesOffTheStandard(repository: repository, frozen: frozen) },
+    { try refusePackagesOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
     { try refuseXcodeProjectsOffTheStandard(repository: repository) },
-    { try refuseSimulatorsOfItsOwn(repository: repository, frozen: frozen) },
+    {
+      try refuseSimulatorsOfItsOwn(
+        repository: repository, frozen: frozen, keepers: simulatorKeepers)
+    },
   ])
 }
 
@@ -360,14 +365,17 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
   }
 }
 
-private func refusePackagesOffTheStandard(repository: String, frozen: Set<String>) throws {
+private func refusePackagesOffTheStandard(
+  repository: String, frozen: Set<String>, systems: [GateSystem]
+) throws {
   let off = try filesWrittenByHand(
     endingIn: ["Package.swift"], repository: repository, frozen: frozen
   )
   .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
   .flatMap { manifest in
     try swiftTargetsOffTheStandard(
-      package: "\(repository)/\((manifest as NSString).deletingLastPathComponent)"
+      package: "\(repository)/\((manifest as NSString).deletingLastPathComponent)",
+      systems: systems
     )
     .map { "\(manifest): \($0)" }
   }
@@ -476,8 +484,10 @@ private func ktfmtWords(_ files: [String], options: [String]) throws -> [String]
 
 /// Each Swift target of the package in `package` built with other settings than the standard's, as why: one missing,
 /// one under a condition, or one beyond them and not in `settingsBeyondTheStandard`. A target of C alone (no Swift file
-/// in its folder) takes no Swift setting, nor does a plugin, which SwiftPM gives none.
-func swiftTargetsOffTheStandard(package: String) throws -> [String] {
+/// in its folder) takes no Swift setting, nor does a plugin, which SwiftPM gives none. `systems` are the gate's.
+func swiftTargetsOffTheStandard(
+  package: String, systems: [GateSystem] = GateSystem.allCases
+) throws -> [String] {
   let dump = try answer(["swift", "package", "dump-package"], in: package)
   guard let described = try JSONSerialization.jsonObject(with: Data(dump.utf8)) as? [String: Any],
     let targets = described["targets"] as? [[String: Any]]
@@ -491,9 +501,10 @@ func swiftTargetsOffTheStandard(package: String) throws -> [String] {
       "the package sets swiftLanguageModes [\(modes.joined(separator: ", "))]: delete it, as a tools 6 package "
         + "builds in Swift 6")
   }
-  off += try systemsOffTheStandard(
-    described["platforms"] as? [[String: Any]] ?? [], targets: targets, package: package)
   let shared = targetsOfLibraries(described["products"] as? [[String: Any]] ?? [], targets: targets)
+  off += try systemsOffTheStandard(
+    described["platforms"] as? [[String: Any]] ?? [], targets: targets, package: package,
+    isForLinuxAlone: systems == [.linux] && shared.isEmpty)
   return try off
     + targets.compactMap { target -> String? in
       let name = target["name"] as? String ?? "?"
@@ -564,9 +575,10 @@ private func targetsOfLibraries(_ products: [[String: Any]], targets: [[String: 
 let lowestSystems: KeyValuePairs = ["macOS": 15, "iOS": 18]
 
 /// Why a package's `platforms` are off the standard. One not written is the oldest system the toolchain knows, so macOS,
-/// which every package is built on, is always written, and iOS where a target's Swift is written for it.
+/// which every package is built on, is always written, but of a program whose gate runs on Linux alone, which may not
+/// build there; and iOS where a target's Swift is written for it.
 private func systemsOffTheStandard(
-  _ platforms: [[String: Any]], targets: [[String: Any]], package: String
+  _ platforms: [[String: Any]], targets: [[String: Any]], package: String, isForLinuxAlone: Bool
 ) throws -> [String] {
   try lowestSystems.compactMap { system, lowest in
     let written = platforms.first {
@@ -578,7 +590,9 @@ private func systemsOffTheStandard(
         : "the package is for \(system) \(version): write .\(system)(.v\(lowest)) or newer in its place in platforms"
     }
     let fix = "add .\(system)(.v\(lowest)) or newer to its platforms: [ … ]"
-    if system == "macOS" { return "the package names no macOS it is for: \(fix)" }
+    if system == "macOS" {
+      return isForLinuxAlone ? nil : "the package names no macOS it is for: \(fix)"
+    }
     guard let file = try firstFileForIOS(targets, package: package) else { return nil }
     return "the package names no iOS it is for, and \(file) is written for it: \(fix)"
   }

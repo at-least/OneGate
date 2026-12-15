@@ -121,6 +121,25 @@ func aProgramThatWouldMakeOrPickASimulatorIsRefusedAsItStarts(words: [String], s
   if let says { #expect(why?.contains(": \(says)") == true) }
 }
 
+@Test func whatKeepsTheMachinesSimulatorsIsNamedAndAloneMayEndOne() throws {
+  let words = "xcrun \(tool) delete unavailable\n"
+  try inRepository(["bin/clean": words, "bin/idle": "ls\n"]) { folder in
+    func refusal(_ keepers: [String]) -> String? {
+      do {
+        try refuseSimulatorsOfItsOwn(repository: folder, frozen: [], keepers: keepers)
+      } catch { return "\(error)" }
+      return nil
+    }
+    #expect(refusal([])?.contains("bin/clean:1") == true)
+    #expect(refusal(["bin/clean"]) == nil)
+    // a name that hides nothing now would hide what is written there later
+    #expect(
+      refusal(["bin/clean", "bin/idle", "gone"])?.contains("names bin/idle, gone, which") == true)
+    try write(["test.sh": words], in: folder)
+    #expect(refusal(["bin/clean"])?.contains("test.sh:1") == true)
+  }
+}
+
 @Test func aSimulatorAProjectMakesItselfIsRefusedButInADocument() throws {
   let words = "xcrun \(tool) create a b c\n"
   try inRepository(["README.md": words, "notes.txt": words]) {
