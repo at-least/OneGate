@@ -5,7 +5,6 @@ import Testing
 @testable import OneGate
 
 /// A Gradle started by its own words would build with the project's own detekt configuration and compiler options.
-/// A Gradle started by its own words would build with the project's own detekt configuration and compiler options.
 @Test func gradleIsStartedByGradleAlone() throws {
   let ours = gradle([":app:detektDebug"])
   for words in [
@@ -93,7 +92,7 @@ import Testing
       "hold(options.suppressWarnings, false)", "hold(task.ignoreFailures, false)",
       "hold(task.disableDefaultRuleSets, false)", "hold(task.buildUponDefaultConfig, true)",
       "task.baseline.disallowChanges()", "task.config.disallowChanges()", "task.setExcludes([])",
-      "it.name() == \"Error\"", "-Xsuppress-warning",
+      "it.name() == \"Error\"", "-Xsuppress-warning", "-Xsuppress-version-warnings",
     ] {
       #expect(script.contains(held), "\(held)")
     }
@@ -176,12 +175,121 @@ import Testing
 @Test func gradleWhereNoJavaRunsIsRefusedNamingIt() {
   let none = "The operation couldn't be completed. Unable to locate a Java Runtime."
   #expect(
-    javaRefusal(gradle(["lintDebug"]), java: none)?.contains(
+    javaRefusal(gradle(["lintDebug"]), java: { _ in none })?.contains(
       "needs a Java runtime, and none runs here (The operation couldn't be completed. Unable to locate a Java Runtime.)"
     )
       == true)
-  #expect(javaRefusal(["java", "-jar", "/j/detekt-cli-2.0.0-alpha.8-all.jar"], java: none) != nil)
-  #expect(javaRefusal(gradle(["lintDebug"]), java: nil) == nil)
-  #expect(javaRefusal(["java", "-version"], java: none) == nil)
-  #expect(javaRefusal(["swift", "build"], java: none) == nil)
+  #expect(
+    javaRefusal(["java", "-jar", "/j/detekt-cli-2.0.0-alpha.8-all.jar"], java: { _ in none }) != nil
+  )
+  #expect(javaRefusal(gradle(["lintDebug"]), java: { _ in nil }) == nil)
+  #expect(javaRefusal(["java", "-version"], java: { _ in none }) == nil)
+  #expect(javaRefusal(["swift", "build"], java: { _ in none }) == nil)
+}
+
+/// gradle(_:)'s words started by `env` start Gradle as they do alone, which needs Java as much.
+@Test func gradleStartedByEnvWhereNoJavaRunsIsRefused() {
+  #expect(
+    javaRefusal(
+      ["env", "-u", "GIT_DIR"] + gradle(["build"]), java: { _ in "no java is on the PATH" }) != nil
+  )
+}
+
+/// A shell given the wrapper as its script starts Gradle with the project's own settings.
+@Test func gradleRunAsAShellsScriptIsRefused() {
+  #expect(gradleRefusal(["sh", "./gradlew", "build"])?.contains("start it by gradle(_:)") == true)
+  #expect(
+    gradleRefusal(["bash", "android/gradlew", "build"])?.contains("start it by gradle(_:)") == true)
+}
+
+/// `-lc` and `-ec` give a shell its command as `-c` does.
+@Test func gradleInAShellGivenItsCommandByCombinedFlagsIsRefused() {
+  #expect(
+    gradleRefusal(["bash", "-lc", "./gradlew build"])?.contains("start it by gradle(_:)") == true)
+  #expect(
+    gradleRefusal(["sh", "-ec", "./gradlew build"])?.contains("start it by gradle(_:)") == true)
+}
+
+/// A shell command that ends in `gradle` starts it as one that goes on does.
+@Test func gradleAtTheEndOfAShellCommandIsRefused() {
+  #expect(
+    gradleRefusal(["sh", "-c", "cd android && gradle"])?.contains("start it by gradle(_:)") == true)
+}
+
+/// env's `-C` takes a folder, as `-u` takes a name: the program comes after it.
+@Test func gradleStartedByEnvInAnotherFolderIsRefused() {
+  #expect(
+    gradleRefusal(["env", "-C", "android", "./gradlew", "build"])?.contains(
+      "start it by gradle(_:)") == true)
+}
+
+/// detekt's program started by its main class reads the words after it as it does by `-jar`.
+@Test func detektStartedByItsMainClassIsRunWithOneGatesConfigurationAlone() {
+  let jar = "/home/x/.cache/onegate/jars/detekt-cli-2.0.0-alpha.8-all.jar"
+  #expect(
+    gradleRefusal([
+      "java", "-cp", jar, "dev.detekt.cli.Main", "--input", "src", "--baseline", "baseline.xml",
+    ])?.contains("detekt(reading:classpath:jdkHome:jvmTarget:)") == true)
+}
+
+/// The plant is one file, DetektPlant.kt: a source whose name ends so is a source beside it.
+@Test func aFindingInAFileWhoseNameEndsInDetektPlantIsBesideThePlant() {
+  let line =
+    "e: /src/app/NoDetektPlant.kt:3:1 This expression contains a magic number. [MagicNumber]"
+  #expect(findingsBesideThePlant(line) == [line])
+}
+
+/// A refused run names every finding it reports, as `refuseADetektThatMissesThePlant`'s run does, so one round mends
+/// them all.
+@Test func aDetektRunsRefusalNamesEveryFinding() {
+  let findings = (1...40).map {
+    "e: /src/A.kt:\($0):1 The method is forbidden. [ForbiddenMethodCall]"
+  }
+  let text = (findings + ["", "Analysis failed with 40 issues."]).joined(separator: "\n")
+  #expect(
+    detektRunRefusal(end: .exited(2), text: text)?.contains("e: /src/A.kt:1:1 ") == true)
+}
+
+/// A wrapper that runs the words after its line (`exec "$@"`) starts them: Gradle there is refused, another program
+/// is not, and neither is a shell given a script of the gate's.
+@Test func wordsAShellRunsAfterItsLineAreReadAsStarted() {
+  let wrapper = ["sh", "-c", #"ulimit -v 4194304 && exec "$@""#, "sh"]
+  #expect(gradleRefusal(wrapper + gradle(["build"])) == nil)
+  #expect(
+    gradleRefusal(wrapper + ["./gradlew", "build"])?.contains("start it by gradle(_:)") == true)
+  #expect(gradleRefusal(wrapper + ["./fuzz", "5"]) == nil)
+  #expect(
+    gradleRefusal(["sh", "-c", #"exec ${*}"#, "sh", "./gradlew"])?.contains(
+      "start it by gradle(_:)")
+      == true)
+  #expect(gradleRefusal(["bash", "-s", "./gradlew"]) == nil)
+  #expect(gradleRefusal(["env", "-u", "ONERPC_UPDATE", "sh", "-e", "commands.sh"]) == nil)
+  #expect(
+    gradleRefusal(["sh", "-c", "java -jar detekt-cli-2.0.0-alpha.8-all.jar --input src"])?.contains(
+      "runs detekt in a shell") == true)
+}
+
+/// Gradle's wrapper runs the JAVA_HOME given to its start, or set by `env`, and detekt's words the java on the PATH:
+/// each is the Java asked.
+@Test func eachStartAsksTheJavaItRuns() {
+  var asked: [String?] = []
+  let ask = { (home: String?) -> String? in
+    asked.append(home)
+    return nil
+  }
+  _ = javaRefusal(gradle(["build"]), environment: ["JAVA_HOME": "/given"], java: ask)
+  _ = javaRefusal(["env", "JAVA_HOME=/set"] + gradle(["build"]), java: ask)
+  _ = javaRefusal(
+    ["java", "-jar", "/j/detekt-cli-2.0.0-alpha.8-all.jar"], environment: ["JAVA_HOME": "/given"],
+    java: ask)
+  #expect(asked == ["/given", "/set", nil])
+  #expect(javaAnswer(home: "/nowhere") == "JAVA_HOME /nowhere holds no bin/java")
+}
+
+/// detekt's main class starts detekt's program whatever its jar is named.
+@Test func detektsMainClassFromARenamedJarIsRefused() {
+  #expect(
+    gradleRefusal(["java", "-cp", "/j/lint.jar", "dev.detekt.cli.Main", "--input", "src"])?
+      .contains(
+        "detekt(reading:classpath:jdkHome:jvmTarget:)") == true)
 }

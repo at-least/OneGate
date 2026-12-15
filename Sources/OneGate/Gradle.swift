@@ -127,7 +127,8 @@ private let gradleInitScript = #"""
   def isDetekt = { t -> t.class.name.startsWith("dev.detekt.gradle.Detekt") && !t.class.name.contains("Baseline") }
   def hold = { property, value -> property.set(value); property.disallowChanges() }
   def silencing = { arg ->
-    arg == "-nowarn" || arg.startsWith("-Xsuppress-warning") || arg.startsWith("-Xwarning-level")
+    arg == "-nowarn" || arg.startsWith("-Xsuppress-warning") || arg.startsWith("-Xwarning-level") ||
+      arg == "-Xsuppress-version-warnings"
   }
   gradle.projectsEvaluated {
     gradle.rootProject.allprojects { project ->
@@ -208,84 +209,92 @@ private func initScriptGiven(_ word: String) -> Bool {
     || (word.hasPrefix("-I") && word.count > 2)
 }
 
-/// The program the words start, past `env` and what it is given (`NAME=value`, `-u NAME`), with its index.
-private func program(of words: [String]) -> Int? {
-  guard var at = words.indices.first else { return nil }
-  if (words[at] as NSString).lastPathComponent == "env" {
-    at += 1
-    while at < words.count, words[at].contains("=") || words[at].hasPrefix("-") {
-      at += words[at] == "-u" ? 2 : 1
-    }
-  }
-  return at < words.count ? at : nil
-}
-
 /// A Gradle started by its own words would take the project's settings, and detekt's program its own configuration:
 /// refused, naming `gradle(_:)` and `detekt(reading:classpath:jdkHome:jvmTarget:)`.
 func gradleRefusal(_ words: [String]) -> String? {
-  guard let at = program(of: words) else { return nil }
-  let name = (words[at] as NSString).lastPathComponent
-  let rest = Array(words[(at + 1)...])
   let shown = words.joined(separator: " ")
   let byGradle =
     "start it by gradle(_:), which gives every project OneGate's detekt configuration and compiler options, as "
     + "passing(gradle([\":app:detektDebug\"]), in: \"android\", fix: …)"
-  if ["sh", "bash", "zsh", "dash"].contains(name), rest.contains("-c"),
-    rest.contains(where: { $0.contains("gradlew") || $0.contains("gradle ") })
-  {
-    return "\(shown) starts Gradle in a shell, with the project's own settings: \(byGradle)"
-  }
-  if ["gradlew", "gradle"].contains(name) {
-    guard rest.count >= 2, rest[0] == "--init-script", rest[1] == initScriptFile else {
-      return "\(shown) starts Gradle with the project's own settings: \(byGradle)"
-    }
-    if let other = rest.dropFirst(2).first(where: initScriptGiven) {
-      return
-        "\(shown) gives Gradle an init script of the gate's own (\(other)) after OneGate's, which could set the "
-        + "project's settings back: leave it out of gradle(_:)'s arguments"
-    }
-    return nil
-  }
-  if name == "java", let jar = rest.firstIndex(of: "-jar").map({ $0 + 1 }), jar < rest.count,
-    (rest[jar] as NSString).lastPathComponent.hasPrefix("detekt-cli")
-  {
-    // detekt(reading:…)'s words, each value in its place; any other word (--excludes, --baseline, a second
-    // --config, --all-rules, a compiler argument) changes what detekt checks
-    let shape = [
-      "-jar", nil, "--input", nil, "--analysis-mode", "full", "--config", detektFile,
-      "--build-upon-default-config",
-      "--classpath", nil, "--jdk-home", nil, "--jvm-target", nil,
-    ]
-    guard rest.count == shape.count, zip(rest, shape).allSatisfy({ $1 == nil || $0 == $1 }) else {
-      return
-        "\(shown) runs detekt otherwise than OneGate's configuration alone has it: run it by "
-        + "detekt(reading:classpath:jdkHome:jvmTarget:), adding nothing to its words"
+  let byDetekt =
+    "run it by detekt(reading:classpath:jdkHome:jvmTarget:), adding nothing to its words"
+  for each in started(words) {
+    switch each {
+    case .command(let line):
+      let named = programsNamed(in: line)
+      if named.contains(where: { ["gradlew", "gradle"].contains($0) }) {
+        return "\(shown) starts Gradle in a shell, with the project's own settings: \(byGradle)"
+      }
+      if line.contains("detekt-cli") {
+        return "\(shown) runs detekt in a shell, whose words OneGate does not read: \(byDetekt)"
+      }
+    case .program(let name, let rest, _) where ["gradlew", "gradle"].contains(name):
+      guard rest.count >= 2, rest[0] == "--init-script", rest[1] == initScriptFile else {
+        return "\(shown) starts Gradle with the project's own settings: \(byGradle)"
+      }
+      if let other = rest.dropFirst(2).first(where: initScriptGiven) {
+        return
+          "\(shown) gives Gradle an init script of the gate's own (\(other)) after OneGate's, which could set the "
+          + "project's settings back: leave it out of gradle(_:)'s arguments"
+      }
+    case .program(let name, let rest, _) where startsDetekt(name, rest):
+      // detekt(reading:…)'s words, each value in its place; any other word (--excludes, --baseline, a second
+      // --config, --all-rules, a compiler argument, a main class) changes what detekt checks
+      let shape = [
+        "-jar", nil, "--input", nil, "--analysis-mode", "full", "--config", detektFile,
+        "--build-upon-default-config",
+        "--classpath", nil, "--jdk-home", nil, "--jvm-target", nil,
+      ]
+      guard rest.count == shape.count, zip(rest, shape).allSatisfy({ $1 == nil || $0 == $1 }) else {
+        return
+          "\(shown) runs detekt otherwise than OneGate's configuration alone has it: \(byDetekt)"
+      }
+    case .program:
+      continue
     }
   }
   return nil
 }
 
-/// What a Java runtime here answers when asked, once for the process: nil when one runs. Gradle and detekt's program
-/// need one, and a Mac with none has a `java` that only says so, which a task's failure would otherwise stand for.
-private let javaHere: String? = {
-  if let home = ProcessInfo.processInfo.environment["JAVA_HOME"] {
-    return FileManager.default.isExecutableFile(atPath: "\(home)/bin/java")
-      ? nil : "JAVA_HOME \(home) holds no bin/java"
-  }
+/// Whether a program and its words start detekt's: java given detekt's jar, by `-jar` or on a classpath, or its main
+/// class.
+private func startsDetekt(_ name: String, _ rest: [String]) -> Bool {
+  name == "java" && rest.contains { $0.contains("detekt-cli") || $0.hasPrefix("dev.detekt.cli.") }
+}
+
+/// What the Java a program would run answers, nil when it runs: the one in `home` (a `JAVA_HOME`), or with none
+/// the one on the PATH, asked once for the process. A Mac with no Java has a `java` that only says so, which a
+/// task's failure would otherwise stand for.
+func javaAnswer(home: String?) -> String? {
+  guard let home else { return javaOnThePath }
+  return FileManager.default.isExecutableFile(atPath: "\(home)/bin/java")
+    ? nil : "JAVA_HOME \(home) holds no bin/java"
+}
+
+private let javaOnThePath: String? = {
   guard let (end, text) = try? attempt(["java", "-version"]) else {
     return "no java is on the PATH"
   }
   return end == .exited(0) ? nil : text
 }()
 
-/// Gradle or detekt's program started where no Java runtime runs: refused before it starts, as the gate's fix for a
-/// failed task would point the wrong way.
-func javaRefusal(_ words: [String], java: @autoclosure () -> String? = javaHere) -> String? {
-  guard let first = words.first else { return nil }
-  let name = (first as NSString).lastPathComponent
-  let detekt =
-    name == "java" && words.contains { ($0 as NSString).lastPathComponent.hasPrefix("detekt-cli") }
-  guard name == "gradlew" || detekt, let answer = java() else { return nil }
+/// Gradle or detekt's program started where its Java does not run: refused before it starts, as the gate's fix for a
+/// failed task would point the wrong way. Gradle's wrapper runs the `JAVA_HOME` given to the start, set by `env`, or
+/// the gate's own, and detekt's words the `java` on the PATH.
+func javaRefusal(
+  _ words: [String], environment: [String: String] = [:],
+  java: (_ home: String?) -> String? = javaAnswer
+) -> String? {
+  let homes: [String?] = started(words).compactMap { each in
+    guard case .program(let name, let rest, let setting) = each else { return nil }
+    if name == "gradlew" {
+      return .some(
+        setting["JAVA_HOME"] ?? environment["JAVA_HOME"]
+          ?? ProcessInfo.processInfo.environment["JAVA_HOME"])
+    }
+    return startsDetekt(name, rest) ? .some(nil) : nil
+  }
+  guard let answer = homes.compactMap({ java($0) }).first else { return nil }
   return
     "\(words.joined(separator: " ")) needs a Java runtime, and none runs here (\(answer)): run this part where Java "
     + "is (Android and Kotlin build on lab), or skip it on this system"

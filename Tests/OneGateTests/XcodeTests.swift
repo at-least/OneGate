@@ -184,3 +184,145 @@ private let meeting = Dictionary(
     xcodebuildRefusal(["xcodebuild", "build", "CODE_SIGNING_ALLOWED=NO"], environment: [:]) == nil)
   #expect(xcodebuildRefusal(["echo", "SWIFT_EXEC=x"], environment: [:]) == nil)
 }
+
+/// A guarded setting given another setting's value (`$(STRICT)`) is decided by that setting, so a condition on it
+/// takes the guarded one off the standard on the platforms it names, which `-showBuildSettings` does not resolve.
+@Test func aGuardedSettingThatReadsAConditionedSettingIsRefused() {
+  let text = """
+    settings:
+      base:
+        STRICT: YES
+        STRICT[sdk=iphonesimulator*]: NO
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: $(STRICT)
+    """
+  #expect(!xcodeSpecOffTheStandard(text).isEmpty)
+}
+
+/// YAML quotes a key in single quotes as it does in double ones, and the condition is the same.
+@Test func aConditionedSettingInSingleQuotesIsRefused() {
+  let text = """
+    settings:
+      base:
+        'SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]': NO
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 3 sets SWIFT_TREAT_WARNINGS_AS_ERRORS under a condition: set it once, unconditioned"
+    ])
+}
+
+/// A quoted key is the same key to XcodeGen: an include or an xcconfig named so sets the settings elsewhere too.
+@Test func anIncludeOrAnXcconfigUnderAQuotedKeyIsRefused() {
+  let text = """
+    name: App
+    "include": [base.yml]
+    targets:
+      App:
+        'configFiles':
+          Release: loose.xcconfig
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 2 includes another spec: write its settings here",
+      "line 5 names an xcconfig: write its settings here",
+    ])
+}
+
+/// A YAML flow mapping writes the same settings on one line.
+@Test func aConditionedSettingInAFlowMappingIsRefused() {
+  let text = """
+    settings:
+      base: {"SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]": NO}
+    """
+  #expect(!xcodeSpecOffTheStandard(text).isEmpty)
+}
+
+/// xcodebuild takes a conditioned setting on its words (`NAME[sdk=…]=value`) as it takes a plain one.
+@Test func aConditionedSettingGivenToXcodebuildIsRefused() {
+  #expect(
+    xcodebuildRefusal(
+      ["xcodebuild", "build", "SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]=NO"],
+      environment: [:]) != nil)
+}
+
+/// xcodebuild started by `env` or `xcrun` builds apart from the spec as xcodebuild started alone does; gradleRefusal
+/// reads past `env` already.
+@Test func xcodebuildStartedByEnvOrXcrunIsGivenNoSettingApartFromTheSpec() {
+  #expect(
+    xcodebuildRefusal(["env", "XCODE_XCCONFIG_FILE=/x", "xcodebuild", "build"], environment: [:])
+      != nil)
+  #expect(
+    xcodebuildRefusal(
+      ["xcrun", "xcodebuild", "build", "SWIFT_TREAT_WARNINGS_AS_ERRORS=NO"], environment: [:])
+      != nil
+  )
+}
+
+/// A tab separates two flags as a space does, so a flag after `-DDEBUG` and a tab is a flag of its own.
+@Test func aFlagAfterATabInOtherSwiftFlagsIsRefused() {
+  var settings = Dictionary(
+    uniqueKeysWithValues: standardXcodeSettings.map { ($0.key, $0.value) })
+  settings["OTHER_SWIFT_FLAGS"] = "-DDEBUG\t-suppress-warnings"
+  #expect(
+    !xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: settings)
+    ]).isEmpty)
+}
+
+/// xcodebuild in a shell's line is started by words OneGate does not read; xcrun asked where a tool is starts none.
+@Test func xcodebuildInAShellIsStartedByItsOwnWords() {
+  #expect(
+    xcodebuildRefusal(["sh", "-c", "xcodebuild build | tee log"], environment: [:])?.contains(
+      "start it by its own words") == true)
+  #expect(xcodebuildRefusal(["xcrun", "--find", "xcodebuild"], environment: [:]) == nil)
+  #expect(
+    xcodebuildRefusal(["xcrun", "simctl", "list", "devices", "booted"], environment: [:]) == nil)
+}
+
+/// SWIFT_SUPPRESS_WARNINGS is off the standard in every spelling but Xcode's default NO.
+@Test func aSuppressedWarningInAnySpellingIsRefused() {
+  var settings = Dictionary(
+    uniqueKeysWithValues: standardXcodeSettings.map { ($0.key, $0.value) })
+  settings["SWIFT_SUPPRESS_WARNINGS"] = "NO"
+  #expect(
+    xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: settings)
+    ]).isEmpty)
+  settings["SWIFT_SUPPRESS_WARNINGS"] = "yes"
+  #expect(
+    xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: settings)
+    ]) == ["target App (Debug) sets SWIFT_SUPPRESS_WARNINGS: delete it"])
+}
+
+/// A guarded setting that inherits (`$(inherited)`) takes no other setting's value, and a flow mapping of other keys
+/// passes.
+@Test func aSpecsInheritedFlagsAndFlowMappingsOfOtherKeysPass() {
+  let text = """
+    settings:
+      base:
+        OTHER_SWIFT_FLAGS: $(inherited) -DDEBUG
+    targets:
+      App:
+        dependencies: [{target: Core}, {package: Kit}]
+        settings: {base: {PRODUCT_NAME: $(TARGET_NAME)}}
+        info: {properties: {SWIFT_VERSION: "6.0", PRODUCT_NAME: $(TARGET_NAME)}}
+    """
+  #expect(xcodeSpecOffTheStandard(text) == [])
+}
+
+/// A JSON-style flow key (`"KEY":value`, no blank) and a value in brackets are read as YAML reads them.
+@Test func aJSONStyleKeyAndABracketedValueAreRead() {
+  let text = """
+    settings:
+      base: {"SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]":NO}
+      configs:
+        Debug:
+          SWIFT_STRICT_MEMORY_SAFETY: [YES, $(STRICT)]
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 2 sets SWIFT_TREAT_WARNINGS_AS_ERRORS under a condition: set it once, unconditioned",
+      "line 5 gives SWIFT_STRICT_MEMORY_SAFETY another setting's value ([YES, $(STRICT)]): write the value",
+    ])
+}

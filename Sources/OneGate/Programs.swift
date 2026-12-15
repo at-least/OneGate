@@ -60,7 +60,7 @@ public struct Running: ~Copyable {
       throw Refused("no program to start: the words given are empty")
     }
     if let why = gradleRefusal(words) ?? xcodebuildRefusal(words, environment: environment)
-      ?? javaRefusal(words)
+      ?? javaRefusal(words, environment: environment)
     {
       throw Refused(why)
     }

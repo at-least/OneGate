@@ -28,7 +28,7 @@ let guardedXcodeSettings =
 /// `-module-alias`) and compilation conditions (`-D NAME`) alone, as a flag may take back what the settings give.
 private func flagsOffTheStandard(_ flags: String) -> [String] {
   var off: [String] = []
-  var words = flags.split(separator: " ").map(String.init)[...]
+  var words = flags.split(whereSeparator: \.isWhitespace).map(String.init)[...]
   while let word = words.popFirst() {
     if word == "$(inherited)" || (word.hasPrefix("-D") && word.count > 2) { continue }
     if ["-plugin-path", "-module-alias", "-D"].contains(word) {
@@ -58,7 +58,8 @@ func xcodeTargetsOffTheStandard(_ targets: [ResolvedXcodeTarget]) -> [String] {
       return meets
         ? nil : "\(named) resolves \(setting.key) to \(value ?? "nothing"), not \(setting.value)"
     }
-    if resolved.settings["SWIFT_SUPPRESS_WARNINGS"] == "YES" {
+    // any value but Xcode's default NO, as no spelling of it is the standard's
+    if let suppress = resolved.settings["SWIFT_SUPPRESS_WARNINGS"], !["", "NO"].contains(suppress) {
       reasons.append("\(named) sets SWIFT_SUPPRESS_WARNINGS: delete it")
     }
     let off = flagsOffTheStandard(resolved.settings["OTHER_SWIFT_FLAGS"] ?? "")
@@ -188,32 +189,83 @@ func packagesFoundFrom(_ folder: String, in pbxproj: String) throws -> String {
 
 /// Why a spec's text is off the standard, on every system and before xcodegen runs it: the settings are this one
 /// file's, so it includes no other, names no xcconfig, runs no command and reads no environment (`${…}`), compiles
-/// Swift by no build rule, and sets no guarded setting under a condition (`[sdk=…]`), which `xcodebuild
-/// -showBuildSettings` resolves for the default platform alone.
+/// Swift by no build rule, and sets no guarded setting under a condition (`[sdk=…]`) or to another setting's value
+/// (`$(…)`), which `xcodebuild -showBuildSettings` resolves for the default platform alone.
 func xcodeSpecOffTheStandard(_ text: String) -> [String] {
   let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
   var reasons: [String] = []
   for (number, line) in lines.enumerated() {
     let code = String(line.prefix { $0 != "#" })
-    let trimmed = code.trimmingCharacters(in: .whitespaces)
+    let keys = yamlKeys(in: code)
     let at = "line \(number + 1)"
-    if code.hasPrefix("include:") {
+    if keys.contains(where: { $0.key == "include" && $0.atLineStart && $0.indent == 0 }) {
       reasons.append("\(at) includes another spec: write its settings here")
     }
-    if trimmed.hasPrefix("configFiles:") {
+    if keys.contains(where: { $0.key == "configFiles" }) {
       reasons.append("\(at) names an xcconfig: write its settings here")
     }
-    if trimmed.hasPrefix("preGenCommand:") || trimmed.hasPrefix("postGenCommand:") {
+    if keys.contains(where: { ["preGenCommand", "postGenCommand"].contains($0.key) }) {
       reasons.append("\(at) runs a command as the project is generated: delete it")
     }
-    if trimmed.hasPrefix("buildRules:") { reasons.append("\(at) gives a build rule: delete it") }
+    if keys.contains(where: { $0.key == "buildRules" }) {
+      reasons.append("\(at) gives a build rule: delete it")
+    }
     if code.contains("${") { reasons.append("\(at) reads the environment (${…}): write the value") }
-    for setting in guardedXcodeSettings
-    where trimmed.hasPrefix("\(setting)[") || trimmed.hasPrefix("\"\(setting)[") {
-      reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
+    for key in keys {
+      for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
+        reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
+      }
+      if guardedXcodeSettings.contains(key.key),
+        key.value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
+      {
+        reasons.append(
+          "\(at) gives \(key.key) another setting's value (\(key.value)): write the value")
+      }
     }
   }
   return reasons
+}
+
+/// A key a line of YAML writes, its quotes taken off, with the value after it on that line: one at the line's start
+/// (past its indent and a list's `- `), and each in a flow mapping (`{key: value, …}`).
+private struct YAMLKey {
+  let key: String
+  let value: String
+  let atLineStart: Bool
+  let indent: Int
+}
+
+private func yamlKeys(in code: String) -> [YAMLKey] {
+  let indent = code.prefix { $0 == " " }.count
+  // a key at the line's start or after { or ,: quoted, then a colon; or plain, then a colon and a blank or the end
+  let key =
+    #/(?<lead>^\s*(?:-\s+)?|[{,]\s*)(?:"(?<double>[^"]*)"\s*:|'(?<single>[^']*)'\s*:|(?<plain>[^\s"'{},:#][^{},:#]*?)\s*:(?=\s|$))/#
+  return code.matches(of: key).compactMap { match in
+    guard let name = match.output.double ?? match.output.single ?? match.output.plain else {
+      return nil
+    }
+    return YAMLKey(
+      key: String(name), value: valueOf(code[match.range.upperBound...]),
+      atLineStart: match.range.lowerBound == code.startIndex && !match.output.lead.contains("{")
+        && !match.output.lead.contains(","),
+      indent: indent)
+  }
+}
+
+/// The value at the start of `text`: up to a `,`, `{` or `}` outside brackets, or the line's end.
+private func valueOf(_ text: Substring) -> String {
+  var depth = 0
+  let end =
+    text.firstIndex { character in
+      switch character {
+      case "[": depth += 1
+      case "]": depth -= 1
+      case ",", "{", "}": return depth <= 0
+      default: break
+      }
+      return false
+    } ?? text.endIndex
+  return text[..<end].trimmingCharacters(in: .whitespaces)
 }
 
 /// Why the Xcode projects of the repository are off the standard: each spec's text, and on macOS its targets as
@@ -263,21 +315,32 @@ func xcodeSpecs(repository: String) throws -> [String] {
 }
 
 /// An xcodebuild given a setting, an xcconfig or `XCODE_XCCONFIG_FILE` would build apart from the spec the standard
-/// read: refused.
+/// read, and one in a shell's line by words OneGate does not read: refused.
 func xcodebuildRefusal(_ words: [String], environment: [String: String]) -> String? {
-  guard let first = words.first, (first as NSString).lastPathComponent == "xcodebuild" else {
-    return nil
-  }
-  let given = words.dropFirst().filter { word in
-    word == "-xcconfig" || guardedXcodeSettings.contains { word.hasPrefix("\($0)=") }
-  }
-  let environed = ["XCODE_XCCONFIG_FILE"].filter {
-    environment[$0] != nil || ProcessInfo.processInfo.environment[$0] != nil
-  }
-  guard given.isEmpty, environed.isEmpty else {
-    return
-      "\(words.joined(separator: " ")) builds with \((given + environed).joined(separator: " ")), apart from the "
-      + "project.yml the standard reads: delete it, and give a setting in the project.yml, where it is held"
+  let shown = words.joined(separator: " ")
+  for each in started(words) {
+    switch each {
+    case .command(let line) where programsNamed(in: line).contains("xcodebuild"):
+      return
+        "\(shown) starts xcodebuild in a shell, whose words OneGate does not read: start it by its own words, as "
+        + "[\"xcodebuild\", …]"
+    case .program("xcodebuild", let rest, let setting):
+      let given = rest.filter { word in
+        word == "-xcconfig"
+          || guardedXcodeSettings.contains { word.hasPrefix("\($0)=") || word.hasPrefix("\($0)[") }
+      }
+      let environed = ["XCODE_XCCONFIG_FILE"].filter {
+        environment[$0] != nil || ProcessInfo.processInfo.environment[$0] != nil
+          || setting[$0] != nil
+      }
+      guard given.isEmpty, environed.isEmpty else {
+        return
+          "\(shown) builds with \((given + environed).joined(separator: " ")), apart from the project.yml the "
+          + "standard reads: delete it, and give a setting in the project.yml, where it is held"
+      }
+    default:
+      continue
+    }
   }
   return nil
 }

@@ -55,13 +55,26 @@ public func refuseADetektThatMissesThePlant(
   }
 }
 
-/// The lines of detekt's output that report a finding (`path:line:column message [Rule]`) in a file but the plant.
-func findingsBesideThePlant(_ output: String) -> [String] {
+/// The lines of detekt's output that report a finding: `path:line:column message [Rule]`.
+func detektFindings(_ output: String) -> [String] {
   output.split(separator: "\n").map(String.init).filter { line in
-    line.contains(".kt") && line.hasSuffix("]")
-      && line.range(of: #"\.kts?:\d+:\d+ "#, options: .regularExpression) != nil
-      && !line.contains("\(detektPlantFile):")
+    line.hasSuffix("]") && line.range(of: #"\.kts?:\d+:\d+ "#, options: .regularExpression) != nil
   }
+}
+
+/// The findings in a file but the plant.
+func findingsBesideThePlant(_ output: String) -> [String] {
+  detektFindings(output).filter { plantPlace(of: $0) == nil }
+}
+
+/// Where a finding is in the plant, as `line:column`: nil for a finding in another file, one whose name only ends
+/// in the plant's included.
+private func plantPlace(of line: some StringProtocol) -> String? {
+  let pattern =
+    #"(?:^|[\s/])"# + NSRegularExpression.escapedPattern(for: detektPlantFile) + #":(\d+:\d+) "#
+  guard let match = line.range(of: pattern, options: .regularExpression) else { return nil }
+  return line[match].split(separator: ":").dropFirst().joined(separator: ":")
+    .trimmingCharacters(in: .whitespaces)
 }
 
 let detektPlantFile = "DetektPlant.kt"
@@ -69,7 +82,7 @@ let detektPlantFile = "DetektPlant.kt"
 func detektReportsThePlant(_ output: String) -> Bool {
   let lines = output.split(separator: "\n")
   func reported(_ place: String, _ rule: String) -> Bool {
-    lines.contains { $0.contains("\(detektPlantFile):\(place) ") && $0.hasSuffix("[\(rule)]") }
+    lines.contains { plantPlace(of: $0) == place && $0.hasSuffix("[\(rule)]") }
   }
   // the println needs the Kotlin library on the classpath, the platform type the JDK
   return reported("4:5", "ForbiddenMethodCall") && reported("7:1", "HasPlatformType")
@@ -107,8 +120,11 @@ public func refuseWhatDetektReports(
 func detektRunRefusal(end: End, text: String) -> String? {
   if let blind = analysisRefusal(text) { return blind }
   guard end == .exited(0) else {
+    // every finding, as one round mends them all; with none, the end of what detekt said
+    let found = detektFindings(text)
+    let lines = found.isEmpty ? why(text) : found.joined(separator: "\n")
     return
-      "\(why(text))\ndetekt ended with \(end), reporting the lines above: mend each as its rule asks"
+      "\(lines)\ndetekt ended with \(end), reporting the lines above: mend each as its rule asks"
   }
   return nil
 }
