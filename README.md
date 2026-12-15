@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.20.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.21.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -394,7 +394,12 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   has that runs it (`.newest`) or the one asked for (`.version("18")`), made and booted for that work alone and deleted
   once it has ended, passed, failed or ended by a signal, so no run meets what another left or shares one with it: `try
   withSimulator("iPhone 17 Pro", iOS: .newest) { simulator in try passing(["xcodebuild", "test", "-destination",
-  "id=\(simulator.udid)", …], fix: …) }`. A first boot takes some 20 s more than that of one kept. It is named
+  "id=\(simulator.udid)", …], fix: …) }`. It is a copy of the one
+  simulator the Mac keeps for that device and iOS, `onegate-settled-<device> <version>`, which is off and which nothing
+  else boots: a new simulator is at work of its own for some two minutes, its first touches seconds late, and a copy of
+  one that has done that work is not. The first run to need it makes it, which takes some minutes, once, and the others wait;
+  one booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. A run's
+  own is named
   `onegate-<project>-<checkout folder>-<eight digits>`, and held by a lock of that name in `~/.cache/onegate/simulators`,
   which the kernel lets go when the gate ends, however it ends: one a killed gate left is deleted by the next
   `withSimulator` of any gate on the Mac, and no simulator without such a file ever is. One that cannot be deleted is
@@ -412,14 +417,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.20.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.21.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.20.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.21.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

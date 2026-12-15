@@ -53,7 +53,7 @@ if place == "simulator" {
   let words = Array(CommandLine.arguments.dropFirst(2))
   do {
     let status = try runOnASimulator(
-      "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], say: say)
+      "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], pause: 0, say: say)
     exit(status)
   } catch {
     if let status = interruptedStatus { exit(status) }

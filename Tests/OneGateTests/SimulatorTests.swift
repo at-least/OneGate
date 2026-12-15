@@ -167,3 +167,15 @@ func gateSimulatorRefusesWordsItCannotTakeBeforeItMakesOne(words: [String], says
     "\($0)".hasPrefix(says)
   }
 }
+
+@Test func aSimulatorsCPUSecondsAreThoseOfAllItStarted() {
+  let listed = """
+        1     0   9:00.00 /sbin/launchd
+       70     1   1:02.50 launchd_sim /Devices/AB-1/data/var/run/launchd_bootstrap.plist
+       71    70   0:01.25 SpringBoard
+      712    71   0:00.25 a widget
+       80     1   5:00.00 launchd_sim /Devices/AB-2/data/var/run/launchd_bootstrap.plist
+    """
+  #expect(cpuSecondsUsed(by: "AB-1", listed: listed) == 64)
+  #expect(cpuSecondsUsed(by: "AB-3", listed: listed) == nil)
+}

@@ -69,10 +69,20 @@ private let standIn = """
       comma=
       for one in "$state"/devices/*; do
         [ -e "$one" ] || continue
-        echo "$comma{\\"udid\\": \\"${one##*/}\\", \\"name\\": \\"$(cat "$one")\\"}"
+        echo "$comma{\\"udid\\": \\"${one##*/}\\", \\"name\\": \\"$(cat "$one")\\",
+          \\"deviceTypeIdentifier\\": \\"t\\", \\"isAvailable\\": true, \\"dataPath\\": \\"$state\\",
+          \\"state\\": \\"Shutdown\\", \\"lastUsedAt\\": \\"$(cat "$state/booted" 2>/dev/null || echo today)\\"}"
         comma=,
       done
       echo ']}}' ;;
+    clone*)
+      echo "$4" >"$state/devices/id-$$"
+      signals
+      [ ! -e "$state/no-clone" ] || { echo "remained in Creating state" >&2; exit 22; }
+      echo "id-$$" ;;
+    rename*)
+      signals
+      echo "$4" >"$state/devices/$3" ;;
     create*)
       echo "$3" >"$state/devices/id-$$"
       signals
@@ -84,11 +94,24 @@ private let standIn = """
   esac
   """
 
+/// A ps that lists each simulator's launchd_sim, its CPU time a second more on each look until `busy` looks are over.
+private let standInForPs = """
+  #!/bin/sh
+  state=${0%/*}
+  echo "ps" >>"$state/log"
+  looks=$(grep -c '^ps$' "$state/log")
+  busy=$(cat "$state/busy" 2>/dev/null || echo 0)
+  [ "$looks" -lt "$busy" ] || looks=$busy
+  for one in "$state"/devices/*; do echo "7 1 0:$looks.00 launchd_sim ${one##*/}"; done
+  """
+
+private let settled = "onegate-settled-iPhone 17 Pro 27.2"
+
 private struct Ran {
   let end: End
   let text: String
   let log: String
-  /// The names of the simulators left.
+  /// The names of the simulators left, the settled one apart.
   let left: [String]
 }
 
@@ -98,10 +121,14 @@ private func onTheStandIn(_ words: [String], plant: (String) throws -> Void = { 
 {
   try inRepository(["a": "a"]) { folder in
     let state = "\(folder)/state"
-    try write(["xcrun": standIn, "log": "", "devices/.keep": "", "holds/.keep": ""], in: state)
+    try write(
+      ["xcrun": standIn, "ps": standInForPs, "log": "", "devices/.keep": "", "holds/.keep": ""],
+      in: state)
     try FileManager.default.removeItem(atPath: "\(state)/holds/.keep")
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: "\(state)/xcrun")
+    for program in ["xcrun", "ps"] {
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(state)/\(program)")
+    }
     try plant(state)
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     let (end, text) = try attempt(
@@ -110,6 +137,7 @@ private func onTheStandIn(_ words: [String], plant: (String) throws -> Void = { 
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
+      .filter { $0 != "\(settled)\n" }
     return Ran(
       end: end, text: text, log: try String(contentsOfFile: "\(state)/log", encoding: .utf8),
       left: left)
@@ -126,7 +154,7 @@ private func onTheStandIn(_ words: [String], plant: (String) throws -> Void = { 
 }
 
 /// A signal at each act on the simulator, and in the work: the work does not go on, and none is left.
-@Test(arguments: ["list", "create", "delete", "work", "abandoned"])
+@Test(arguments: ["list", "create", "rename", "clone", "delete", "work", "abandoned"])
 func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   let work = at == "work" ? "kill -TERM $PPID; sleep 20" : "echo worked"
   let ran = try onTheStandIn(["sh", "-c", "\(work)", "{udid}"]) { state in
@@ -139,7 +167,84 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
-  #expect(ran.text.contains("worked") == ["delete", "list"].contains(at), "\(ran.text)")
+  #expect(ran.text.contains("worked") == (at == "delete"), "\(ran.text)")
+}
+
+/// The first run makes the one kept, waits until it is quiet, and copies it, deleting what a killed gate left half made;
+/// a later run makes none and copies.
+@Test func aSimulatorIsACopyOfTheSettledOneMadeOnce() throws {
+  let first = try onTheStandIn(["true", "{udid}"]) { state in
+    try write(["busy": "5", "devices/half": "\(settled) being made\n"], in: state)
+  }
+  #expect(first.end == .exited(0), "\(first.text)")
+  let acts = first.log.split(separator: "\n").map {
+    $0.split(separator: " ").dropFirst().first ?? $0
+  }
+  .filter { $0 != "list" && $0 != "simctl" }
+  #expect(
+    acts == ["shutdown", "delete", "create", "bootstatus"] + Array(repeating: "ps", count: 7)
+      + ["shutdown", "rename", "clone", "bootstatus", "shutdown", "delete"], "\(first.log)")
+  #expect(first.text.contains("quiet by then"))
+
+  let later = try onTheStandIn(["true", "{udid}"], plant: plantASettled)
+  #expect(later.end == .exited(0), "\(later.text)")
+  #expect(later.log.contains("simctl clone kept onegate-repository-"))
+  #expect(!later.log.contains("simctl create"))
+}
+
+private func plantASettled(in state: String) throws {
+  try write(["devices/kept": "\(settled)\n", "holds-settled/\(settled)": "today"], in: state)
+}
+
+/// What a person did on it would be in every copy.
+@Test func aSettledSimulatorThatAnotherBootedIsMadeAgain() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) { state in
+    try plantASettled(in: state)
+    try write(["booted": "since"], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      "is not as it was left: 1 of that name, the first Shutdown, available, last booted since, and by OneGate today"
+    ))
+  #expect(ran.log.contains("simctl delete kept"))
+  #expect(ran.log.contains("simctl create \(settled) being made"))
+}
+
+@Test func aRunWhoseSettledSimulatorIsNotCopiedHasANewOneAndSaysSo() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) { state in
+    try plantASettled(in: state)
+    try write(["no-clone": ""], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.text.contains("is not copied, so it is tried once more: remained in Creating state"))
+  #expect(ran.text.contains("this run has a new one, slow for its first minutes"))
+  #expect(ran.log.contains("simctl create onegate-repository-"))
+  #expect(ran.log.contains("simctl delete kept"))
+  #expect(ran.left.isEmpty)
+}
+
+/// Of another device or iOS too, which no later run may ask for.
+@Test func aSimulatorLeftHalfMadeIsDeletedByTheNextRunOfAnyDevice() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) { state in
+    try plantASettled(in: state)
+    try write(["devices/half": "onegate-settled-iPad Air 18.4 being made\n"], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+}
+
+/// After a signal only the cleanup's programs start: none that makes, copies or boots one.
+@Test(arguments: ["list", "create", "rename", "clone"])
+func nothingIsMadeOrBootedAfterASignal(at: String) throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) { try write(["\(at)-signals": ""], in: $0) }
+  let acts = ran.log.split(separator: "\n").map(String.init)
+  let signalled = try #require(
+    acts.firstIndex { $0.hasPrefix("simctl \(at == "list" ? "list devices" : at)") })
+  let after = acts[(signalled + 1)...].filter { act in
+    ["create", "clone", "bootstatus", "rename"].contains { act.hasPrefix("simctl \($0)") }
+  }
+  #expect(after.isEmpty, "\(ran.log)")
 }
 
 /// The reader of a gate's lines that ends first (`| head`) leaves no simulator either.
