@@ -10,6 +10,11 @@ struct Asked: Equatable {
 enum Run: Sendable, Equatable {
   case all
   case changed(gate: String)
+  /// Every step under strace, when each ran noted in the file.
+  case traced(to: String)
+
+  /// The flag by which `gate reads` starts its own traced run, before the file.
+  static let stepsTo = "--steps-to="
 
   /// What `gate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it, and the test's
   /// own words in their order, those taken out wherever they stood. Another word that starts with `--` is refused, as a
@@ -18,7 +23,10 @@ enum Run: Sendable, Equatable {
     asked: Asked, words: [String]
   ) {
     let flags = arguments.filter { $0.hasPrefix("--") }
-    if let unknown = flags.first(where: { !["--all", "--give-way", "--note"].contains($0) }) {
+    let noted = flags.first { $0.hasPrefix(stepsTo) }.map { String($0.dropFirst(stepsTo.count)) }
+    if let unknown = flags.first(where: {
+      !["--all", "--give-way", "--note"].contains($0) && !$0.hasPrefix(stepsTo)
+    }) {
       throw noSuchWord(unknown)
     }
     let all = flags.contains("--all")
@@ -29,7 +37,8 @@ enum Run: Sendable, Equatable {
     }
     return (
       Asked(
-        run: all ? .all : .changed(gate: gate), givesWay: flags.contains("--give-way"),
+        run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed(gate: gate)),
+        givesWay: flags.contains("--give-way"),
         notes: flags.contains("--note")),
       arguments.filter { !$0.hasPrefix("--") }
     )
@@ -255,6 +264,7 @@ func runGate(
       switch run {
       case .all: try runAll(parts, in: repository, say: say)
       case .changed(let gate): try runChanged(parts, in: repository, gate: gate, say: say)
+      case .traced(let file): try runTraced(parts, in: repository, notedIn: file, say: say)
       }
     // a signal while the pass was recorded is an end of the run too
     try refuseIfInterrupted()
@@ -264,6 +274,15 @@ func runGate(
     say(.failed("gate: \(error)"))
     return 1
   }
+}
+
+private func runTraced(
+  _ parts: [Part], in repository: Repository, notedIn file: String, say: @escaping (Line) -> Void
+) throws -> Int32 {
+  let files = try repository.files()
+  let ran = try runParts(
+    parts, running: .traced(StepsNoted(file: file)), files: files, root: repository.root, say: say)
+  return ran.ends.isEmpty ? 0 : 1
 }
 
 private func runAll(

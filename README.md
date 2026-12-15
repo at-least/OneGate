@@ -265,7 +265,7 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `passed`, `simulator`, `systems` or `test`, which are OneGate's.
+command `format`, `passed`, `reads`, `simulator`, `systems` or `test`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
@@ -291,6 +291,14 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
   steps share is made by a check, or by whichever of them needs it first. Its `Untested:` names the steps it skipped. Its last
   line says how many commits came since that last pass of every step.
+- `gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests: it runs every step once
+  more under `strace` and refuses one that opened a file of the repository its reads do not name, or ran the tests of a
+  Swift target built of one (the target, what it links, and the packages taken by a path), each file named. The
+  schedule runs it after a pass, where `Gate/` changed since it last did and once a week. It is no part of a pass: a program may end otherwise when it is
+  traced, so a step that fails there is said and judged by what it opened till then. It does not see a file read by a
+  container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
+  put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
+  those, `gate test --all` tells once one fails.
 - `gate test --all`, run by the machine's schedule (`onegate-background`, below), and by hand before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
@@ -485,6 +493,8 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --wo
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `gate passed` reads it on any
   machine; a push that fails (exit status 75) is tried again at each look, with no step run. One that passes only the
   second time has no note: `gate test --all --note` by hand gives it one.
+- After a pass on Linux, `gate reads` (above) runs when `Gate/` changed since it last did, or a week ago: a path missing
+  from a step's reads is told to the repository's session, and the pass stands.
 - A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
   out, and said so.
 - `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes each minute it

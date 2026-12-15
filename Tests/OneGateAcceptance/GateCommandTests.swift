@@ -67,7 +67,7 @@ private let link = "onegate"
     #expect(
       usage.text.hasSuffix(
         "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way] [--note]], gate format, "
-          + "gate passed [<commit>], gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate smoke "
+          + "gate passed [<commit>], gate reads [--give-way], gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate smoke "
           + "[--in-debian]"
       ))
     let all = try attempt([gate, "test", "--all"], in: folder)

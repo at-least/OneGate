@@ -183,6 +183,17 @@ public final class Steps: ~Sendable {
     }
     let began = ContinuousClock.now
     let killed = killedForMemory()
+    let beganAt = Date().timeIntervalSince1970
+    defer {
+      if case .traced(let noted) = running {
+        do {
+          try noted.note(
+            StepRan(
+              part: part, step: name, reads: read, began: beganAt,
+              ended: Date().timeIntervalSince1970))
+        } catch { sayLine(.failed("\(part): \(name) is not noted for gate reads: \(error)")) }
+      }
+    }
     do {
       try refuseIfInterrupted()
       let made = try work()
@@ -241,6 +252,8 @@ enum StepsRun: Sendable {
   case all(sinceLastPass: (commit: String, paths: [String])?)
   /// `since` names what the paths changed since, for the lines that say a step was skipped.
   case changed(paths: [String], since: String)
+  /// Every step, its time noted for `gate reads`.
+  case traced(StepsNoted)
 }
 
 private func readsHold(_ reads: [String], _ path: String) -> Bool {

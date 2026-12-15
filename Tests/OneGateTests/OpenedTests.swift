@@ -1,0 +1,108 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.what }
+
+@Test func aLineOfStraceTellsTheFileOpenedToBeRead() {
+  let begun = #"12 1.5 openat(AT_FDCWD</r>, "a", "#
+  #expect(
+    opened(inLine: "\(begun)O_RDONLY) = 3</r/a.txt>"[...])
+      == Opened(at: 1.5, what: .file("/r/a.txt")))
+  // its end alone, where another process came between
+  #expect(what("12 1.5 <... openat resumed>) = 14</r/a.txt>") == .file("/r/a.txt"))
+  #expect(
+    what(#"12 1.5 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/\345\255\227 \"q\">"#)
+      == .file("/r/字 \"q\""))
+  #expect(what("\(begun)O_WRONLY|O_CREAT, 0644) = 3</r/a.txt>") == nil)
+  #expect(what("\(begun)O_RDONLY) = -1 ENOENT (No such file or directory)") == nil)
+  #expect(what("\(begun)O_RDONLY <unfinished ...>") == nil)
+}
+
+@Test func aRunnerTellsTheTestTargetOnlyWhereItRanItsTests() {
+  for (words, ran) in [
+    ([], true), (["--skip-build", "--filter", #"^AppTests\\."#], true),
+    (["--filter", #"^OtherTests\\."#], false), (["--filter", "^AppTests"], true),
+    (["--skip", #"^AppTests\\."#], false), (["--skip", #"^OtherTests\\."#], true),
+    // tests of a target it cannot tell
+    (["--filter", "aTest"], false), (["--filter", ".*"], false),
+    (["--dump-tests-json"], false), (["--list-tests", "list"], false),
+  ] {
+    let program = "/r/server/.build/out/Debug/AppTests-test-runner"
+    let all = ([program] + words).map { "\"\($0)\"" }.joined(separator: ", ")
+    let line = "12 1.5 execve(\"\(program)\", [\(all)], 0x7f /* 9 vars */) = 0"
+    #expect(what(line) == (ran ? .tests(of: "AppTests", package: "/r/server") : nil), "\(words)")
+  }
+  #expect(
+    what(#"12 1.5 execve("/usr/bin/ld", ["ld", "/r/.build/A-test-runner"], 0x7f) = 0"#) == nil)
+}
+
+@Test func aFileAStepOpenedWithinItsTimeAndDoesNotNameIsFound() {
+  let step = StepRan(part: "p", step: "s", reads: ["Sources", "a.txt"], began: 10, ended: 20)
+  let always = StepRan(part: "p", step: "always", reads: nil, began: 10, ended: 20)
+  func open(_ path: String, at time: Double) -> Opened { Opened(at: time, what: .file(path)) }
+  let found = filesNotInReads(
+    [step, always],
+    opened: [
+      open("/r/a.txt", at: 11), open("/r/Sources/x", at: 11), open("/r/README.md", at: 12),
+      open("/r/early", at: 9), open("/r/late", at: 21), open("/r/.build/product", at: 12),
+      open("/r/.gitignore", at: 12), open("/other/README.md", at: 12),
+      Opened(at: 13, what: .tests(of: "T", package: "/r")),
+    ],
+    files: ["a.txt", "Sources/x", "README.md", "early", "late", ".gitignore", "Lib/l.swift"],
+    root: "/r"
+  ) { _, _ in ["Sources/x", "Lib/l.swift"] }
+  #expect(found.map(\.step) == [step])
+  #expect(found.first?.files == ["README.md": nil, "Lib/l.swift": "T"])
+}
+
+@Test func aTestTargetIsBuiltOfWhatItLinksInAPackageTakenByAPathToo() throws {
+  let settings = "// swift-tools-version: 6.2\nimport PackageDescription\n"
+  try inRepository([
+    "app/Package.swift": settings + """
+      let package = Package(name: "app", dependencies: [.package(path: "../kit")], targets: [
+        .target(name: "App", dependencies: [.product(name: "Kit", package: "kit")]),
+        .target(name: "Unused"),
+        .testTarget(name: "AppTests", dependencies: ["App"]),
+      ])
+      """,
+    "app/Sources/App/a.swift": "", "app/Sources/Unused/u.swift": "",
+    "app/Tests/AppTests/t.swift": "",
+    "kit/Package.swift": settings + """
+      let package = Package(name: "kit", products: [.library(name: "Kit", targets: ["Kit"])],
+        targets: [.target(name: "Core"), .target(name: "Kit", dependencies: ["Core"])])
+      """,
+    "kit/Sources/Kit/k.swift": "", "kit/Sources/Core/c.swift": "",
+  ]) { folder in
+    let root = try answer(["realpath", folder])
+    let files = try Repository(holding: folder).files()
+    let built = try BuiltOf(root: root, files: files)
+      .files(ofTests: "AppTests", inPackage: "\(root)/app")
+    #expect(
+      built == [
+        "app/Package.swift", "app/Sources/App/a.swift", "app/Tests/AppTests/t.swift",
+        "kit/Package.swift", "kit/Sources/Core/c.swift", "kit/Sources/Kit/k.swift",
+      ])
+  }
+}
+
+@Test func aTracedRunNotesEachStepAndRecordsNothing() throws {
+  try inRepository(["a": "1", "Gate/g": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("one", reads: ["a"]) {}
+      try steps.step("two") { throw Refused("it ends otherwise when traced") }
+    }
+    let noted = "\(folder)/../steps"
+    #expect(runGate([part], repository: folder, run: .traced(to: noted)) { _ in } == 1)
+    let ran = try StepsNoted.read(noted)
+    #expect(ran.map(\.step) == ["one", "two"])
+    #expect(ran.map(\.reads) == [["a", "Gate"], nil])
+    #expect(ran.allSatisfy { $0.began <= $0.ended })
+    // neither a pass nor a failure: gate test asks nothing of it
+    let records = try gitAnswer(
+      ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
+    #expect(!FileManager.default.fileExists(atPath: records))
+  }
+}

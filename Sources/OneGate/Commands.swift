@@ -137,6 +137,19 @@ func gateRun(
         rest.first ?? "HEAD", on: systems, in: try Repository(holding: repository), say: say)
       return 0
     }
+    if name == "reads" {
+      guard systems.contains(.linux) else {
+        throw Refused(
+          "gate reads runs the steps under strace on Linux, and gateMain(on:) names \(systems.map(\.rawValue).joined(separator: " and ")) alone"
+        )
+      }
+      if let flag = rest.first(where: { $0.hasPrefix("--") && $0 != "--give-way" }) {
+        throw Refused("gate reads takes no \(flag): \(usage)")
+      }
+      return try refuseReadsThatMissAFile(
+        words: rest, program: try answer(["readlink", "-f", CommandLine.arguments[0]]),
+        repository: repository, say: say)
+    }
     if name == "systems" {
       if let word = rest.first { throw Refused("gate systems takes no \(word): \(usage)") }
       say(.passed(systems.map(\.rawValue).joined(separator: " ")))
@@ -258,11 +271,11 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
   if let taken = names.first(where: {
-    ["test", "format", "passed", "simulator", "systems"].contains($0) || $0.hasPrefix("-")
+    ["test", "format", "passed", "reads", "simulator", "systems"].contains($0) || $0.hasPrefix("-")
       || $0.isEmpty
   }) {
     return
-      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate simulator, "
+      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
       + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
       + "passIsRecorded whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
@@ -287,6 +300,10 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
   return "the gate's commands are gate "
-    + ([testUsage, "format", "passed [<commit>]", simulatorUsage, "systems"] + others).joined(
+    + ([
+      testUsage, "format", "passed [<commit>]",
+      (["reads", "[--give-way]"] + test.words).joined(separator: " "),
+      simulatorUsage, "systems",
+    ] + others).joined(
       separator: ", gate ")
 }

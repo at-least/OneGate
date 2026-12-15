@@ -285,6 +285,55 @@ private func text(_ path: String) -> String {
   }
 }
 
+@Test func theReadsAreHeldOnceForAGateAndEachWeekAfterAPass() {
+  let now = Date()
+  var known = Known()
+  known.see("c1", at: now)
+  #expect(!readsAreDue(for: known, gate: "g1", at: now))
+  _ = known.note(.failed(at: "stopped at p/s", first: nil), of: "c1", at: now)
+  #expect(!readsAreDue(for: known, gate: "g1", at: now))
+  _ = known.note(.passed, of: "c1", at: now)
+  #expect(readsAreDue(for: known, gate: "g1", at: now))
+  known.reads = Known.Reads(gate: "g1", at: now)
+  #expect(!readsAreDue(for: known, gate: "g1", at: now))
+  #expect(readsAreDue(for: known, gate: "g2", at: now))
+  #expect(readsAreDue(for: known, gate: "g1", at: now.addingTimeInterval(readsHoldFor)))
+}
+
+@Test func aFileMissingFromTheReadsIsToldAndThePassStands() throws {
+  let script = """
+    [ "$1" = reads ] || exit 0
+    echo 'p: s passed (1s)'
+    echo 'p/s reads files its reads do not name:'
+    echo '  README.md, which it opened'
+    exit 1
+    """
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    var known = try background.read("app")
+    let tip = known.tip
+    try background.judgeReads("app", tip: tip, gate: "g1", &known)
+    #expect(text("\(folder)/ran").hasSuffix("reads --give-way mini on 1\n"))
+    #expect(known.lastPassed == tip)
+    #expect(known.reads?.gate == "g1")
+    let told = try #require(known.undelivered?.text)
+    #expect(
+      told.contains("\np/s reads files its reads do not name:\n  README.md, which it opened\n"))
+    #expect(!told.contains("s passed (1s)"))
+  }
+}
+
+/// It is begun again at a later look, so nothing is known of the reads yet.
+@Test func aRunOfTheReadsThatGaveWayIsNotDone() throws {
+  try withApp(gate: "[ \"$1\" = reads ] || exit 0; exit 143") { _, background in
+    try runLate(background)
+    var known = try background.read("app")
+    try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
+    #expect(known.reads == nil)
+    #expect(known.undelivered == nil)
+  }
+}
+
 /// No step failed, so nobody is told to mend one, and the commit is not run again.
 @Test func aPassWhoseNoteWasNotPushedIsAPassAndItsNoteIsTriedAgain() throws {
   let script = "[ -e ../../noted ] || exit \(passedWithNoNote)"

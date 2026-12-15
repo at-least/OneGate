@@ -156,10 +156,17 @@ public struct Background: Sendable {
         "\(name): \(known.owedNote == nil ? "its pass is noted now" : "its pass is still not noted")"
       )
     }
-    switch decision(for: known, busy: try busy(), at: Date()) {
+    let busy = try busy()
+    switch decision(for: known, busy: busy, at: Date()) {
     case .leave(let why):
       log("\(name): \(why)")
-      return false
+      let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone)
+      // strace is Linux's, and an older gate has no such command
+      guard GateSystem.current == .linux, !isOlder(pinned, than: "0.26.0"), busy == nil,
+        readsAreDue(for: known, gate: gate, at: Date())
+      else { return false }
+      try judgeReads(name, tip: tip, gate: gate, &known)
+      return true
     case .run(let why, let givesWay):
       log("\(name): \(why)")
       try run(name, tip: tip, givesWay: givesWay, &known)
@@ -215,6 +222,29 @@ public struct Background: Sendable {
     }
   }
 
+  func judgeReads(_ name: String, tip: String, gate tree: String, _ known: inout Known) throws {
+    log("\(name): the reads of its steps are held against the files they open")
+    let run = try test(
+      [gate, "reads", "--give-way"] + words[name, default: []], of: name,
+      in: try worktree(of: name, at: tip))
+    if run.gaveWay { return }
+    known.reads = Known.Reads(gate: tree, at: Date())
+    if run.end == .exited(0) { return }
+    let said = text(run.log)
+    // from the first step's line on
+    let found = said.range(
+      of: #"(?m)^\S+ reads files its reads do not name"#, options: .regularExpression
+    )
+    .map { said[$0.lowerBound...] }
+    let told = """
+      gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). No step failed and the commit's pass \
+      stands; a path missing from a step's reads lets gate test skip the step when that file changes.
+      \(String(found ?? said.suffix(3000)).prefix(6000))
+      All it printed: \(run.log)
+      """
+    if known.undelivered == nil { known.undelivered = Known.Undelivered(text: told, since: Date()) }
+  }
+
   private struct Tested {
     let end: End
     let log: String
@@ -231,7 +261,8 @@ public struct Background: Sendable {
 
   private func test(_ words: [String], of name: String, in worktree: String) throws -> Tested {
     let at = Date().formatted(.iso8601.timeSeparator(.omitted))
-    let path = "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : "again").txt"
+    let path =
+      "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again").txt"
     log("\(name): \(words.joined(separator: " ")) began, its output in \(path)")
     let began = ContinuousClock.now
     let end = try Running(words, in: worktree, output: path, endingWithin: graceOfAGate).wait(
@@ -310,11 +341,11 @@ public struct Background: Sendable {
   private func deliver(_ known: inout Known, of name: String) {
     if let message = known.undelivered {
       if tried([tell, "--from", "OneGate", name, message.text]) {
-        log("\(name): its failure was told to its session")
+        log("\(name): what is to be mended was told to its session")
         known.undelivered = nil
       } else {
         known.undelivered?.alerted = alerted(
-          message, "\(name) 的背景完整 gate 失敗，三小時內沒有 session 收下通知：\n\(message.text)")
+          message, "\(name) 的背景 gate 有事要修，三小時內沒有 session 收下通知：\n\(message.text)")
       }
     }
     if let fault = known.fault {

@@ -10,6 +10,9 @@ let toldAgainAfter: TimeInterval = 24 * 3600
 /// How long a failure told to nobody, or a repository that cannot be run, waits before the user is told.
 let alertAfter: TimeInterval = 3 * 3600
 
+/// How long the reads of a gate that did not change are taken to be whole: a test may come to open another file.
+let readsHoldFor: TimeInterval = 7 * 24 * 3600
+
 enum RunEnd: Codable, Equatable {
   case passed
   /// The gate says that it runs on other systems alone.
@@ -50,6 +53,12 @@ struct Known: Codable, Equatable {
     var commit: String
     var end: RunEnd
   }
+  /// The last run of gate reads that came to its end.
+  struct Reads: Codable, Equatable {
+    /// The tree of Gate/, where the steps declare them.
+    var gate: String
+    var at: Date
+  }
   struct Told: Codable, Equatable {
     var what: String
     var at: Date
@@ -68,6 +77,7 @@ struct Known: Codable, Equatable {
   var lastPassed: String?
   /// The commit that passed and has no note of it on origin yet.
   var owedNote: String?
+  var reads: Reads?
   var told: Told?
   var undelivered: Undelivered?
   /// What keeps the repository from being run at all.
@@ -105,6 +115,14 @@ struct Known: Codable, Equatable {
     told = Told(what: what, at: now)
     return true
   }
+}
+
+/// Whether the steps' reads are to be held against what they open: of a commit that passed, where the gate changed
+/// since they were, or a week went by. Beside the pass and never in it, as a program may end otherwise when traced.
+func readsAreDue(for known: Known, gate: String, at now: Date) -> Bool {
+  guard let ran = known.ran, ran.commit == known.tip, ran.end == .passed else { return false }
+  guard let reads = known.reads, reads.gate == gate else { return true }
+  return now.timeIntervalSince(reads.at) >= readsHoldFor
 }
 
 enum Decision: Equatable {
