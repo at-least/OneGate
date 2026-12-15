@@ -12,7 +12,10 @@ let strict: [SwiftSetting] = [
 let package = Package(
   name: "OneGate",
   platforms: [.macOS(.v26)],
-  products: [.library(name: "OneGate", targets: ["OneGate"])],
+  products: [
+    .library(name: "OneGate", targets: ["OneGate"]),
+    .executable(name: "onegate-background", targets: ["onegate-background"]),
+  ],
   dependencies: [
     // reads the Swift its own rules check, in the toolchain's version
     .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")
@@ -26,6 +29,11 @@ let package = Package(
       ], swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
+    // what runs gate test --all for every repository of a machine, started by its timer
+    .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
+    .executableTarget(
+      name: "onegate-background", dependencies: ["OneGate", "OneGateBackground"],
+      swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
@@ -36,6 +44,9 @@ let package = Package(
     .testTarget(
       name: "OneGateAcceptance", dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate"],
       swiftSettings: strict),
+    .testTarget(
+      name: "OneGateBackgroundTests",
+      dependencies: ["OneGate", "OneGateBackground", "OneGateFixtures"], swiftSettings: strict),
     .testTarget(
       name: "OneGateTests", dependencies: ["OneGate", "OneGateFixtures"], swiftSettings: strict),
   ]

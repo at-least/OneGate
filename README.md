@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.23.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.24.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -252,6 +252,10 @@ keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
 command `format`, `simulator` or `test`, which are OneGate's.
 
+A test step too slow for each commit, or one that takes another machine, is left to the full run by
+`try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
+the last commit's files, so that its mend is tried.
+
 A part or a test step that one system alone can run says so, `Part("app", on: .macOS) { … }` and
 `try steps.step("screens", on: .macOS, reads: [ … ]) { … }`: it is built on both, so that either's compiler holds it,
 and the other system says that it did not run it, on its line and by its name at the end of the gate's last line
@@ -266,10 +270,12 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   clone, and after a run that another step failed: once that is mended, only what the mend touches runs. A step also
   reads the file of `Gate/` it is written in, and nothing else of `Gate/`: OneGate's pin raised, or another step's file
   changed, runs none, and code a step calls in another file of `Gate/` is tried by the next run of all. A step with no
-  pass kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, or,
-  with none among HEAD's last 1000, since the branch left main. Its `Untested:` names the steps it skipped. Its last
+  end kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, or,
+  with none among HEAD's last 1000, since the branch left main; one that failed when it last ran for the files it reads
+  runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
+  steps share is made by a check, or by whichever of them needs it first. Its `Untested:` names the steps it skipped. Its last
   line says how many commits came since that last pass of every step.
-- `gate test --all`, after several commits, before a release (which `passIsRecorded` refuses without it) and
+- `gate test --all`, run by the machine's schedule (`onegate-background`, below), and by hand before a release (which `passIsRecorded` refuses without it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
@@ -428,14 +434,48 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.23.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.24.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.23.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.24.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+```
+
+`onegate-background` runs `gate test --all` for every repository of a machine, so that nobody waits for it: started by a
+timer, it looks at each clone in a folder, says in a line what it runs or why it runs nothing, and ends when none is left
+to run.
+
+```sh
+onegate-background ~/projects --tell ask-lab --alert tg-notify --words OneRPC=mini
+```
+
+- It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
+  minutes, no other `gate test` is under way and the machine's load is at most twice its cores, or 6 hours after the first commit that
+  waits, whatever the machine does. The commits between are passed over. `Schedule.swift` holds these times.
+- It runs in a worktree of its own (`~/.cache/onegate/background/worktrees`) of the clone, so `passIsRecorded` finds
+  its passes in the clone's other checkouts, and it moves none of the clone's branches: what it fetched is
+  `refs/onegate/background`.
+- A run begun on a quiet main gives way: `gate test --all --give-way` ends, recording no pass, once another run waits for
+  the lock that `holdTheGateLock` gave it. It is begun again at a later look. A gate that takes no lock runs beside an
+  agent's, at the priority the timer's unit gives the background.
+- After a failure the failed steps run once more, by `gate test`, or every step when a check stopped the first run. What failed, whether it passed then, the commits since the
+  last full pass and the files all was printed to go to the repository's session by `<tell> --from OneGate <repository>
+  <text>`, once for the same steps in a day. What `<tell>` did not deliver (an exit status but 0) is sent again at each
+  look, and after 3 hours goes to the user by `<alert> <text>`, as does a repository that could not be run for as long.
+- A clone whose main has no `Gate/`, or pins a OneGate before 0.24.0, is left out, and said so.
+
+A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that
+got two would end at once, its cleanup undone.
+
+It is built from a version's tag, on each machine:
+
+```sh
+git clone --quiet --depth 1 --branch v0.24.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.24.0
+swift build --package-path ~/.cache/onegate/source-0.24.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.24.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

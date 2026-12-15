@@ -253,7 +253,7 @@ private func ran(_ said: [Line]) -> [String] {
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, skipped p/a, as each passed for the files it reads or none of them changed since main; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, skipped p/a, each for the reason on its line; no commit of the last 1000 has every step passed for it on this system"
         ))
 
     // from a subfolder, the paths are still from the root
@@ -340,6 +340,66 @@ private let twoStepsFiles = [
     #expect(ran(gateIn([part], in: folder, .changed(gate: "Gate")).said) == ["a"])
     try write(["a/x": "2"], in: folder)
     #expect(ran(gateIn([part], in: folder, .changed(gate: "Gate")).said) == ["a"])
+  }
+}
+
+/// The run of all that failed it may be the only one it ran in since, so no change of its files tells of it.
+@Test func aStepThatFailedForTheFilesItReadsRunsUntilItPassed() throws {
+  try inRepository(twoStepsFiles) { folder in
+    #expect(gateIn([twoSteps(of: folder)], in: folder, .all).status == 0)
+    // what b's failure comes from is not in its reads
+    try write(["other": "1"], in: folder)
+    #expect(gateIn([twoSteps(of: folder, failing: ["b"])], in: folder, .all).status == 1)
+    let again = { fails in
+      gateIn([twoSteps(of: folder, failing: fails)], in: folder, .changed(gate: "Gate"))
+    }
+    let failed = again(["b"])
+    #expect(failed.status == 1)
+    #expect(failed.said.contains(.passed("p: a skipped: it passed for the files it reads")))
+    #expect(ran(again([]).said) == ["b"])
+    #expect(ran(again([]).said) == [])
+  }
+}
+
+@Test func aStepOfTheRunOfAllAloneIsSkippedByGateTestUnlessItFailedLast() throws {
+  try inRepository(twoStepsFiles) { folder in
+    func slow(_ run: Run, fails: Bool = false) -> [Line] {
+      let part = Part("p") { (steps) throws(PartStopped) in
+        try steps.step("slow", reads: ["a"], onlyInAll: true) {
+          if fails { throw Refused("broke") }
+        }
+      }
+      return gateIn([part], in: folder, run).said
+    }
+    let skipped = slow(.changed(gate: "Gate"))
+    #expect(skipped.contains(.passed("p: slow skipped: it runs in gate test --all alone")))
+    #expect(ran(slow(.all)) == ["slow"])
+    try write(["a/x": "2"], in: folder)
+    try commit("the fault", in: folder)
+    #expect(ran(slow(.changed(gate: "Gate"))) == [])
+    #expect(ran(slow(.all, fails: true)) == [])
+    // a pass for other files, as another branch's, says nothing of these
+    try write(["a/x": "0"], in: folder)
+    #expect(ran(slow(.all)) == ["slow"])
+    // the mend is tried, and once it passed the step is left to the runs of all again
+    try write(["a/x": "3"], in: folder)
+    #expect(ran(slow(.changed(gate: "Gate"))) == ["slow"])
+    try commit("the mend", in: folder)
+    try write(["a/x": "4"], in: folder)
+    #expect(ran(slow(.changed(gate: "Gate"))) == [])
+  }
+}
+
+@Test func aStepOfTheRunOfAllAloneWithNoReadsIsRefused() throws {
+  try inRepository(twoStepsFiles) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("slow", onlyInAll: true) {}
+    }
+    #expect(
+      gateIn([part], in: folder, .all).said.contains(
+        .failed(
+          "p: the test step slow runs in gate test --all alone and declares no reads, which its last end is kept "
+            + "for: name the paths it reads")))
   }
 }
 
@@ -485,7 +545,7 @@ private let twoStepsFiles = [
         .passed("p: passed build b; skipped a"),
         .passed("q: passed, with no check or test step"),
         .passed(
-          "gate: passed, skipped p/a, as each passed for the files it reads or none of them changed since main; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, skipped p/a, each for the reason on its line; no commit of the last 1000 has every step passed for it on this system"
         ),
       ])
   }
@@ -506,7 +566,7 @@ private let twoStepsFiles = [
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, skipped p/b, as each passed for the files it reads or none of them changed since that pass; 1 commits since \(passed), the "
+          "gate: passed, skipped p/b, each for the reason on its line; 1 commits since \(passed), the "
             + "last one every step passed for"))
   }
 }

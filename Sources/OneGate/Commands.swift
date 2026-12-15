@@ -72,10 +72,11 @@ func gateRun(
       throw Refused("gate \(name) takes no empty word: \(usage)")
     }
     if name == "test" {
-      let (run, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
+      let (run, givesWay, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
       if test.words.isEmpty, let word = words.first {
         throw Refused("gate test takes no \(word): \(usage)")
       }
+      if givesWay { giveWayToOtherRuns() }
       let parts: [Part]
       do {
         parts = try test.parts(words)
@@ -222,7 +223,7 @@ private func shape(_ command: Command) -> String {
 }
 
 private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
-  let testUsage = (["test", "[--all]"] + test.words).joined(separator: " ")
+  let testUsage = (["test", "[--all [--give-way]]"] + test.words).joined(separator: " ")
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }

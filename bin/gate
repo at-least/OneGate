@@ -4,8 +4,8 @@
 # moves to a new version on its own: this script knows no version. It builds the package's program and runs it from the
 # root with the words given; the program builds and runs the gate's own tests before a test.
 #
-#   gate test           before each commit: every check, and the test steps whose reads hold a change
-#   gate test --all     after several commits, before a release or a tag: every step, and the tree recorded
+#   gate test           before each commit: every check, and the test steps that have not passed for the files they read
+#   gate test --all     every step, and the tree recorded: run by the machine's schedule, by hand before a release or a tag
 #   gate simulator <device> <newest|version> -- <program> …
 #                       on a Mac: the program, {udid} in its words the id of a simulator made for it and deleted after
 #   gate <command> …    the gate's own commands (format, …); gate alone lists them
@@ -32,7 +32,11 @@ cd "$root"
 # the native build system, as the gate's tests are built with it too: one build, done in a second when nothing changed
 built=$(swift build --package-path Gate --product gate --build-system native --quiet 2>&1) || {
   status=$?
-  printf '%s\n' "$built" >&2
+  if [ -n "$built" ]; then
+    printf '%s\n' "$built" >&2
+  else
+    echo "gate: swift build ended with $status and said nothing (a signal, when over 128), so no gate ran: to see more, run swift build --package-path Gate --product gate --build-system native in $root" >&2
+  fi
   case $built in
     *"was compiled with module cache path"*)
       echo "gate: Gate/.build was built in another folder (a gate moved to Gate/): remove Gate/.build and run gate again" >&2

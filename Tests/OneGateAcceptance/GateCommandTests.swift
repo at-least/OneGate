@@ -65,7 +65,7 @@ private let link = "onegate"
     #expect(usage.text.contains("gate: the gate has no command smok with the OneGate it pins, "))
     #expect(
       usage.text.hasSuffix(
-        "that version in Gate/Package.swift: the gate's commands are gate test [--all], gate format, "
+        "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way]], gate format, "
           + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate smoke "
           + "[--in-debian]"
       ))
@@ -74,6 +74,17 @@ private let link = "onegate"
     #expect(all.text.contains("gate: the files meet the standard"))
     #expect(all.text.contains("gate: its own tests passed"))
     #expect(all.text.contains("src: unit passed"))
+  }
+}
+
+@Test func aBuildThatFailsAndSaysNothingIsSaid() throws {
+  try inRepository(["Gate/Package.swift": "", "bin/swift": "#!/bin/sh\nexit 137\n"]) { folder in
+    try run(["chmod", "+x", "\(folder)/bin/swift"])
+    let path = "\(folder)/bin:/usr/bin:/bin"
+    let (end, text) = try attempt(
+      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
+    #expect(end == .exited(137))
+    #expect(text.contains("gate: swift build ended with 137 and said nothing"))
   }
 }
 

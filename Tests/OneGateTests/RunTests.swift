@@ -11,6 +11,10 @@ import Testing
   let all = try Run.askedWithWords(by: ["android", "--all", "server"], gate: "Gate")
   #expect(all.run == .all)
   #expect(all.words == ["android", "server"])
+  #expect(!all.givesWay)
+  #expect(try Run.askedWithWords(by: ["--all", "--give-way"], gate: "Gate").givesWay)
+  // a run of the changed steps is an agent's, who waits for it
+  #expect(throws: Refused.self) { try Run.askedWithWords(by: ["--give-way"], gate: "Gate") }
   let refused = #expect(throws: Refused.self) { try Run.askedWithWords(by: ["--al"], gate: "Gate") }
   #expect(
     refused?.description
@@ -40,7 +44,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 }
 
 private let usage =
-  "the gate's commands are gate test [--all], gate format, "
+  "the gate's commands are gate test [--all [--give-way]], gate format, "
   + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
@@ -100,7 +104,7 @@ private let usage =
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "the gate's commands are gate test [--all] <mac host>, gate format, "
+    "the gate's commands are gate test [--all [--give-way]] <mac host>, gate format, "
     + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(

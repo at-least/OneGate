@@ -1,0 +1,355 @@
+import Foundation
+import OneGate
+
+/// The first OneGate whose gate takes `--give-way` and runs a step again that failed last.
+private let oldestPin = "0.24.0"
+private let refOfMain = "refs/onegate/background"
+/// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
+private let longestRun = 3 * 3600
+/// A gate that is ended gives its own programs 10 seconds, kills them, and cleans up.
+private let graceOfAGate = 60
+private let logsKept: TimeInterval = 14 * 24 * 3600
+
+/// Runs `gate test --all` on the tip of origin's main of each repository of a folder that has a gate, one at a time,
+/// in a worktree of its own, whose records the repository's other checkouts read.
+public struct Background: Sendable {
+  let projects: String
+  /// Where the worktrees, the logs and what is known of each repository are kept.
+  let folder: String
+  /// Delivers a text to a repository's session: `<tell> --from OneGate <repository> <text>`.
+  let tell: String
+  /// Delivers a text to the user: `<alert> <text>`.
+  let alert: String
+  /// The one session told in place of each repository's own, while the schedule is on trial.
+  let toldInstead: String?
+  /// The words a repository's `gate test` takes on this machine.
+  let words: [String: [String]]
+  /// bin/gate.
+  var gate = "gate"
+
+  public static let usage =
+    "onegate-background <folder of the repositories> --tell <program> --alert <program> "
+    + "[--tell-instead <repository>] [--words <repository>=<word>]…"
+
+  /// Reads the program's words.
+  public init(words arguments: [String], folder: String) throws {
+    var left = arguments[...]
+    var given: [String: [String]] = [:]
+    guard let projects = left.popFirst(), projects.hasPrefix("/") else {
+      throw Refused("the folder of the repositories is given first, from the root: \(Self.usage)")
+    }
+    while let name = left.popFirst() {
+      guard ["--tell", "--alert", "--tell-instead", "--words"].contains(name),
+        let value = left.popFirst()
+      else { throw Refused("no such word, or no value after it: \(name): \(Self.usage)") }
+      given[name, default: []].append(value)
+    }
+    guard let tell = given["--tell"], tell.count == 1, let alert = given["--alert"],
+      alert.count == 1, given["--tell-instead", default: []].count <= 1
+    else { throw Refused("--tell and --alert are each given once: \(Self.usage)") }
+    var words: [String: [String]] = [:]
+    for pair in given["--words", default: []] {
+      let halves = pair.split(separator: "=", maxSplits: 1).map(String.init)
+      guard halves.count == 2 else {
+        throw Refused("--words takes <repository>=<word>, not \(pair): \(Self.usage)")
+      }
+      words[halves[0], default: []].append(halves[1])
+    }
+    self.projects = projects
+    self.folder = folder
+    self.tell = tell[0]
+    self.alert = alert[0]
+    toldInstead = given["--tell-instead"]?.first
+    self.words = words
+  }
+
+  /// Looks at every repository, and again after each run, until none is to be run now.
+  public func run() throws {
+    for name in ["worktrees", "logs", "known"] {
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
+    }
+    try removeOldLogs(now: Date())
+    var ranNow: Set<String> = []
+    while let repository = try next(passingOver: ranNow) {
+      ranNow.insert(repository)
+    }
+  }
+
+  /// Runs the first repository that is to be run and answers it; nil when there is none. One that ran in this look is
+  /// passed over, as one that gave way would be run again at once.
+  private func next(passingOver ran: Set<String>) throws -> String? {
+    let names = try FileManager.default.contentsOfDirectory(atPath: projects).sorted()
+    for name in names where !ran.contains(name) {
+      try refuseIfInterrupted()
+      // a worktree's .git is a file, and its clone is looked at itself
+      var isFolder: ObjCBool = false
+      guard
+        unsafe FileManager.default.fileExists(
+          atPath: "\(projects)/\(name)/.git", isDirectory: &isFolder), isFolder.boolValue
+      else { continue }
+      var known = Known()
+      let ranIt: Bool
+      do {
+        known = try read(name)
+        ranIt = try look(at: name, &known)
+        known.fault = nil
+      } catch {
+        // as it was, so that the run is begun again
+        try refuseIfInterrupted()
+        log("\(name): not looked at: \(error)")
+        known.fault = known.fault ?? Known.Undelivered(text: "\(error)", since: Date())
+        ranIt = false
+      }
+      // before what may take minutes, so that a run that ended is not run again
+      try write(known, of: name)
+      deliver(&known, of: name)
+      try write(known, of: name)
+      if ranIt { return name }
+    }
+    return nil
+  }
+
+  private func look(at name: String, _ known: inout Known) throws -> Bool {
+    let clone = "\(projects)/\(name)"
+    if (try? answer(git(["remote", "get-url", "origin"]), in: clone)) == nil {
+      log("\(name): left out, as it has no origin")
+      return false
+    }
+    // into a ref of its own, with no refmap, as origin/main is the agents' to move
+    _ = try answer(
+      git([
+        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
+        "+refs/heads/main:\(refOfMain)",
+      ]), in: clone, stoppingAfter: 120)
+    let tip = try answer(git(["rev-parse", refOfMain]), in: clone)
+    guard let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone),
+      let pinned = oneGatePinned(in: resolved)
+    else {
+      log("\(name): left out, as its main has no Gate/ that pins OneGate")
+      return false
+    }
+    if isOlder(pinned, than: oldestPin) {
+      log("\(name): left out, as it pins OneGate \(pinned) and the background needs \(oldestPin)")
+      return false
+    }
+    known.see(tip, at: Date())
+    switch decision(for: known, busy: try busy(), at: Date()) {
+    case .leave(let why):
+      log("\(name): \(why)")
+      return false
+    case .run(let why, let givesWay):
+      log("\(name): \(why)")
+      try run(name, tip: tip, givesWay: givesWay, &known)
+      return true
+    }
+  }
+
+  func run(_ name: String, tip: String, givesWay: Bool, _ known: inout Known) throws {
+    // kept though this run is ended by a signal
+    try write(known, of: name)
+    let worktree = try worktree(of: name, at: tip)
+    let own = words[name, default: []]
+    let all = [gate, "test", "--all"] + (givesWay ? ["--give-way"] : []) + own
+    let first = try test(all, of: name, in: worktree)
+    if first.gaveWay { return }
+    let end: RunEnd
+    var logs = [first.log]
+    if first.end == .exited(0) {
+      end = .passed
+    } else if case .stopped(let seconds) = first.end {
+      end = .failed(at: "its bound of \(seconds)s, where it was ended", first: nil)
+    } else {
+      let failed = whatFailed(first)
+      // gate test runs the steps that failed, and no other that passed; after a check, no step has run
+      let again = failed.hasPrefix("failed at ") ? [gate, "test"] + own : all
+      let second = try test(again, of: name, in: worktree)
+      if second.gaveWay { return }
+      logs.append(second.log)
+      end =
+        second.end == .exited(0)
+        ? .passedAtTheSecondRun(failed: failed) : .failed(at: whatFailed(second), first: failed)
+    }
+    let text = message(of: end, name, tip: tip, since: known.lastPassed, logs: logs)
+    if known.note(end, of: tip, at: Date()) {
+      // one that nobody took yet goes with this one, and has waited since its own time
+      known.undelivered = Known.Undelivered(
+        text: text, since: known.undelivered?.since ?? Date())
+    } else {
+      log("\(name): \(end == .passed ? "passed" : "failed as it did before, so nobody is told")")
+    }
+  }
+
+  private struct Tested {
+    let end: End
+    let log: String
+    /// It ended for another run, or with the machine's SIGTERM, and is begun again at a later look.
+    let gaveWay: Bool
+  }
+
+  private func whatFailed(_ run: Tested) -> String {
+    switch run.end {
+    case .exited(let status) where status <= 128: steps(inEndOf: text(run.log))
+    case .exited, .signaled, .stopped: "no step it names, as it ended with \(run.end)"
+    }
+  }
+
+  private func test(_ words: [String], of name: String, in worktree: String) throws -> Tested {
+    let at = Date().formatted(.iso8601.timeSeparator(.omitted))
+    let path = "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : "again").txt"
+    log("\(name): \(words.joined(separator: " ")) began, its output in \(path)")
+    let began = ContinuousClock.now
+    let end = try Running(words, in: worktree, output: path, endingWithin: graceOfAGate).wait(
+      stoppingAfter: longestRun)
+    log("\(name): it ended with \(end) after \((ContinuousClock.now - began).components.seconds)s")
+    let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
+    if gaveWay { log("\(name): it gave way, and is begun again at a later look") }
+    return Tested(end: end, log: path, gaveWay: gaveWay)
+  }
+
+  /// The worktree at the commit, with nothing in it but the commit's files and what git ignores, the builds.
+  func worktree(of name: String, at commit: String) throws -> String {
+    let path = "\(folder)/worktrees/\(name)"
+    let clone = "\(projects)/\(name)"
+    do {
+      // without it git would look for a repository above
+      guard FileManager.default.fileExists(atPath: "\(path)/.git") else {
+        throw Refused("there is none")
+      }
+      _ = try answer(git(["reset", "--quiet", "--hard", commit]), in: path)
+    } catch {
+      try refuseIfInterrupted()
+      // none yet, one a cleaner took away, one a killed git left locked, or one of a clone that was made again. git
+      // worktree prune would forget the agents' worktrees on a drive that is away
+      log("\(name): its worktree is made anew: \(error)")
+      if FileManager.default.fileExists(atPath: path) {
+        try FileManager.default.removeItem(atPath: path)
+      }
+      _ = try answer(
+        git(["worktree", "add", "--quiet", "--force", "--detach", path, commit]), in: clone)
+    }
+    _ = try answer(git(["clean", "--quiet", "-ffd"]), in: path)
+    return path
+  }
+
+  func message(
+    of end: RunEnd, _ name: String, tip: String, since passed: String?, logs: [String]
+  ) -> String {
+    let commits: String
+    if let passed {
+      // a commit main left behind may be gone from the clone
+      let list =
+        (try? answer(
+          git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]),
+          in: "\(projects)/\(name)")) ?? "git cannot list them"
+      commits = "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
+    } else {
+      commits = "No full pass was seen by the background runs before, so no commit can be named."
+    }
+    let what: String
+    let wanted: String
+    switch end {
+    case .passed: return ""
+    case .passedAtTheSecondRun(let failed):
+      what = "\(failed), and the same files passed when those steps ran once more"
+      wanted =
+        "So a step's end is left to chance, the machine's load or another run beside it: find which from the output, "
+        + "and mend the test or what it waits for."
+    case .failed(let at, let first):
+      what = first.map { "\($0); run once more, it ended so: \(at)" } ?? at
+      wanted =
+        "Mend it before new work: gate test runs those steps until they pass. Once the mend is on main, the "
+        + "background tries main again by itself."
+    }
+    return """
+      The background's gate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
+      \(wanted)
+      The same failure is told again only after a day.
+      All it printed: \(logs.joined(separator: " and "))
+      \(commits)
+      """
+  }
+
+  /// Sends what is not sent yet, and tells the user of what nobody took in three hours.
+  private func deliver(_ known: inout Known, of name: String) {
+    if let message = known.undelivered {
+      let to = toldInstead ?? name
+      let sent = tried([tell, "--from", "OneGate", to, message.text])
+      if sent {
+        log("\(name): its failure was told to the session of \(to)")
+        known.undelivered = nil
+      } else {
+        known.undelivered?.alerted = alerted(
+          message, "\(name) 的背景完整 gate 失敗，三小時內沒有 session 收下通知：\n\(message.text)")
+      }
+    }
+    if let fault = known.fault {
+      known.fault?.alerted = alerted(fault, "\(name) 的背景完整 gate 已經三小時無法執行：\n\(fault.text)")
+    }
+  }
+
+  private func alerted(_ message: Known.Undelivered, _ text: String) -> Bool {
+    if message.alerted || Date().timeIntervalSince(message.since) < alertAfter {
+      return message.alerted
+    }
+    return tried([alert, text])
+  }
+
+  private func tried(_ program: [String]) -> Bool {
+    do {
+      let (end, text) = try attempt(program, stoppingAfter: 300)
+      if end == .exited(0) { return true }
+      log("\(program[0]) ended with \(end): \(text)")
+    } catch {
+      log("\(error)")
+    }
+    return false
+  }
+
+  private func busy() throws -> String? {
+    // as bin/gate starts each gate, from its repository's root
+    let (end, found) = try attempt(["pgrep", "-f", #"^Gate/\.build/debug/gate test"#])
+    let running = end == .exited(0) ? found.split(separator: "\n").count : 0
+    var load = [0.0, 0.0]
+    guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }
+    return whyBusy(
+      gatesRunning: running, load: load[1], cores: ProcessInfo.processInfo.activeProcessorCount)
+  }
+
+  func read(_ name: String) throws -> Known {
+    let path = "\(folder)/known/\(name).json"
+    guard FileManager.default.fileExists(atPath: path) else { return Known() }
+    do {
+      return try JSONDecoder().decode(
+        Known.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+    } catch {
+      throw Refused("\(path) cannot be read, so delete it: \(error)")
+    }
+  }
+
+  func write(_ known: Known, of name: String) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(known).write(
+      to: URL(fileURLWithPath: "\(folder)/known/\(name).json"), options: .atomic)
+  }
+
+  private func removeOldLogs(now: Date) throws {
+    for name in try FileManager.default.contentsOfDirectory(atPath: "\(folder)/logs") {
+      let path = "\(folder)/logs/\(name)"
+      let made = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+      if let made, now.timeIntervalSince(made) > logsKept {
+        try FileManager.default.removeItem(atPath: path)
+      }
+    }
+  }
+
+  /// What is not UTF-8 in a gate's output reads as marks.
+  private func text(_ path: String) -> String {
+    String(decoding: FileManager.default.contents(atPath: path) ?? Data(), as: UTF8.self)
+  }
+
+  private func log(_ text: String) { say(.passed(text)) }
+
+  private func git(_ words: [String]) -> [String] { ["git"] + words }
+}

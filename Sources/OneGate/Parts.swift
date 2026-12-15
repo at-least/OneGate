@@ -120,9 +120,11 @@ public final class Steps: ~Sendable {
     return made
   }
 
+  /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `gate test` skips it, but
+  /// where it failed for the last commit, so that its mend is tried.
   @discardableResult
   public func step<Made>(
-    _ name: String, on system: GateSystem? = nil, reads: [String]? = nil,
+    _ name: String, on system: GateSystem? = nil, reads: [String]? = nil, onlyInAll: Bool = false,
     writtenIn file: String = #filePath, _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
@@ -140,6 +142,11 @@ public final class Steps: ~Sendable {
             + "from its root, as git ls-files prints them", at: name)
       }
     }
+    if onlyInAll, reads == nil {
+      throw PartStopped(
+        "the test step \(name) runs in gate test --all alone and declares no reads, which its last end is kept for: "
+          + "name the paths it reads", at: name)
+    }
     if let system, system != .current {
       sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
       elsewhere.append((name, system))
@@ -149,10 +156,17 @@ public final class Steps: ~Sendable {
     let read = reads.map { $0 + [placeOfAStep(writtenIn: file, files: files, root: root)] }
       .map { paths in paths.filter { path in files.contains { isInside($0, folder: path) } } }
     if case .changed(let paths, let since) = running, let read {
-      let why =
-        passes?.holds(name, of: part, reading: read) == true
-        ? "it passed for the files it reads"
-        : paths.contains { readsHold(read, $0) } ? nil : "nothing it reads changed since \(since)"
+      let why: String? =
+        switch passes?.passed(name, of: part, reading: read) {
+        case true?: "it passed for the files it reads"
+        // whatever changed since the last pass of all: that run may have been the one it failed
+        case false?: nil
+        case nil where onlyInAll:
+          passes?.failedForTheLastCommit(name, of: part, reading: read) == true
+            ? nil : "it runs in gate test --all alone"
+        case nil:
+          paths.contains { readsHold(read, $0) } ? nil : "nothing it reads changed since \(since)"
+        }
       if let why {
         sayLine(.passed("\(part): \(name) skipped: \(why)"))
         skipped.append(name)
@@ -167,7 +181,7 @@ public final class Steps: ~Sendable {
       try refuseIfInterrupted()
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
       passed.append(name)
-      if let read { passes?.note(name, of: part, reading: read) }
+      if let read { passes?.note(name, of: part, reading: read, passed: true) }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -184,6 +198,7 @@ public final class Steps: ~Sendable {
               + "of those, add the path its test reads to its reads"))
       }
       failed.append("\(part)/\(name)")
+      if let read { passes?.note(name, of: part, reading: read, passed: false) }
       return nil
     }
   }

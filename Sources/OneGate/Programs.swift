@@ -52,10 +52,12 @@ public enum Waited: ~Copyable, Sendable {
 public struct Running: ~Copyable, Sendable {
   private let pid: pid_t
   private let signalsBefore: Int32
+  /// The seconds its group has to end by itself once asked to.
+  private let grace: Int
 
   deinit {
     kill(-pid, SIGTERM)
-    endGroup(of: pid, reaped: false)
+    endGroup(of: pid, reaped: false, within: grace)
   }
 
   public init(
@@ -68,10 +70,20 @@ public struct Running: ~Copyable, Sendable {
       errors: errors)
   }
 
+  /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
+  /// `output`, and once asked to end it has `grace` seconds.
+  package init(
+    _ words: [String], in folder: String, output: String, endingWithin grace: Int
+  ) throws {
+    try self.init(
+      starting: words, in: folder, output: output, errors: output, endingWithin: grace)
+  }
+
   /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl.
   init(
     starting words: [String], in folder: String? = nil, environment: [String: String] = [:],
-    input: String = "/dev/null", output: String? = nil, errors: String? = nil
+    input: String = "/dev/null", output: String? = nil, errors: String? = nil,
+    endingWithin grace: Int = groupEndSeconds
   ) throws {
     guard let first = words.first else {
       throw Refused("no program to start: the words given are empty")
@@ -189,6 +201,7 @@ public struct Running: ~Copyable, Sendable {
       return started
     }
     pid = started
+    self.grace = grace
     signalsBefore = interruptions.load(ordering: .sequentiallyConsistent)
   }
 
@@ -206,6 +219,7 @@ public struct Running: ~Copyable, Sendable {
 
   public consuming func wait(upTo seconds: Double) throws -> Waited {
     let pid = self.pid
+    let grace = self.grace
     let limit = ContinuousClock.now + .seconds(seconds)
     // short at first, as most programs a gate runs (git, a version) end in a few milliseconds
     var pause: useconds_t = 1_000
@@ -213,7 +227,7 @@ public struct Running: ~Copyable, Sendable {
       // a poll sees no EINTR: a signal is told by the count
       if wasInterrupted(since: signalsBefore) {
         discard self
-        endGroup(of: pid, reaped: false)
+        endGroup(of: pid, reaped: false, within: grace)
         throw interruptedRefusal()
       }
       let end: End?
@@ -227,7 +241,7 @@ public struct Running: ~Copyable, Sendable {
       if let end {
         discard self
         // the gate, asked to end, ends the group too, so the cleanup after finds no process writing
-        if isInterrupted { endGroup(of: pid, reaped: true) } else { forget(pid) }
+        if isInterrupted { endGroup(of: pid, reaped: true, within: grace) } else { forget(pid) }
         return .ended(end)
       }
       // polled once more after the time, so a program that ended within it is not given back
@@ -254,9 +268,9 @@ public struct Running: ~Copyable, Sendable {
 }
 
 /// So that the cleanup after a signal finds no process still writing in what it removes.
-private func endGroup(of pid: pid_t, reaped: Bool) {
+private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
   var reaped = reaped
-  var limit = ContinuousClock.now + .seconds(groupEndSeconds)
+  var limit = ContinuousClock.now + .seconds(seconds)
   var killed = false
   while true {
     if !reaped {
@@ -271,7 +285,7 @@ private func endGroup(of pid: pid_t, reaped: Bool) {
       kill(-pid, SIGKILL)
       killed = true
       // a busy machine takes a while to end what was killed, and a cleanup would meet it still writing
-      limit = ContinuousClock.now + .seconds(groupEndSeconds)
+      limit = ContinuousClock.now + .seconds(seconds)
     }
     usleep(2_000)
   }

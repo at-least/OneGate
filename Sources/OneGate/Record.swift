@@ -5,16 +5,26 @@ enum Run: Sendable, Equatable {
   case changed(gate: String)
 
   /// The run `gate test`'s words ask for, `--all` for all, and the test's own words in their order, `--all` taken out
-  /// wherever it stood. Another word that starts with `--` is refused, as a mistyped one would run the changed steps
-  /// unseen.
+  /// wherever it stood, and `--give-way` beside it. Another word that starts with `--` is refused, as a mistyped one
+  /// would run the changed steps unseen.
   static func askedWithWords(by arguments: [String], gate: String) throws -> (
-    run: Run, words: [String]
+    run: Run, givesWay: Bool, words: [String]
   ) {
-    if let unknown = arguments.first(where: { $0.hasPrefix("--") && $0 != "--all" }) {
+    if let unknown = arguments.first(where: {
+      $0.hasPrefix("--") && $0 != "--all" && $0 != "--give-way"
+    }) {
       throw noSuchWord(unknown)
     }
-    let words = arguments.filter { $0 != "--all" }
-    return (words.count < arguments.count ? .all : .changed(gate: gate), words)
+    let all = arguments.contains("--all")
+    let givesWay = arguments.contains("--give-way")
+    if givesWay, !all {
+      throw Refused(
+        "gate test --give-way is the background's run of every step, ended when another run waits for its lock: "
+          + "gate test --all --give-way, or gate test alone")
+    }
+    return (
+      all ? .all : .changed(gate: gate), givesWay, arguments.filter { !$0.hasPrefix("--") }
+    )
   }
 
   private static func noSuchWord(_ word: String) -> Refused {
@@ -454,8 +464,7 @@ private func runChanged(
   let skipped =
     ran.skipped.isEmpty
     ? "every test step ran"
-    : "skipped \(ran.skipped.joined(separator: " ")), as each passed for the files it reads or none of them changed "
-      + "since " + (pass == nil ? "main" : "that pass")
+    : "skipped \(ran.skipped.joined(separator: " ")), each for the reason on its line"
   let last: String
   if let pass {
     let commit = pass.commit.prefix(12)

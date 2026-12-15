@@ -1,0 +1,234 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+@testable import OneGateBackground
+
+private let resolved = """
+  {"pins": [{"identity": "onegate", "state": {"revision": "x", "version": "0.24.0"}}], "version": 3}
+  """
+
+/// A repository `app` in a folder of repositories, cloned from an origin, whose `gate` is a script: it writes its words
+/// and its folder's `state` to `ran`, and exits as the script says. `tell` and `alert` write what they are given.
+private func withApp(
+  gate script: String, resolved: String = resolved,
+  _ work: (_ folder: String, _ background: Background) throws -> Void
+) throws {
+  try inRepository(["state": "1", "Gate/Package.resolved": resolved]) { origin in
+    let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
+    try git(["clone", "--quiet", origin, "\(folder)/projects/app"], in: folder)
+    try program("echo \"$* on $(cat state)\" >> '\(folder)/ran'\n\(script)", at: "\(folder)/gate")
+    try program("echo \"$*\" >> '\(folder)/told'", at: "\(folder)/tell")
+    try program("echo \"$*\" >> '\(folder)/alerted'", at: "\(folder)/alert")
+    var background = try Background(
+      words: [
+        "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert",
+        "--words", "app=mini",
+      ], folder: "\(folder)/background")
+    background.gate = "\(folder)/gate"
+    try work(folder, background)
+  }
+}
+
+private func program(_ text: String, at path: String) throws {
+  try Data("#!/bin/sh\n\(text)\n".utf8).write(to: URL(fileURLWithPath: path))
+  try run(["chmod", "+x", path])
+}
+
+/// As it is six hours after the commit came, so that the machine's load has no say in a test.
+private func runLate(_ background: Background) throws {
+  try FileManager.default.createDirectory(
+    atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+  var known = try background.read("app")
+  known.waitingSince = Date().addingTimeInterval(-longestWait)
+  try background.write(known, of: "app")
+  try background.run()
+}
+
+private func text(_ path: String) -> String {
+  (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+}
+
+@Test func theTipOfOriginsMainIsRunInAWorktreeOfItsOwn() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let clone = "\(folder)/projects/app"
+    try write(["state": "an agent's work"], in: clone)
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("second", in: "\(folder)/repository")
+    let seenByAgents = try gitAnswer(["rev-parse", "origin/main"], in: clone)
+
+    try runLate(background)
+    #expect(text("\(folder)/ran") == "test --all mini on 2\n")
+    #expect(text("\(clone)/state") == "an agent's work")
+    #expect(try gitAnswer(["rev-parse", "origin/main"], in: clone) == seenByAgents)
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    #expect(try background.read("app").ran == Known.Ran(commit: tip, end: .passed))
+    #expect(text("\(folder)/told").isEmpty)
+
+    // what a run left there, and a worktree a cleaner deleted, keep no later one from its commit
+    let worktree = "\(background.folder)/worktrees/app"
+    try write(["state": "left", "new": "left"], in: worktree)
+    #expect(try background.worktree(of: "app", at: tip) == worktree)
+    #expect(try gitAnswer(["status", "--porcelain"], in: worktree).isEmpty)
+    try FileManager.default.removeItem(atPath: worktree)
+    _ = try background.worktree(of: "app", at: tip)
+    #expect(text("\(worktree)/state") == "2")
+  }
+}
+
+@Test func aFailureIsTriedOnceMoreAndToldWithItsStepsCommitsAndOutput() throws {
+  try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/ran") == "test --all mini on 1\ntest mini on 1\n")
+    let told = text("\(folder)/told")
+    #expect(told.hasPrefix("--from OneGate app The background's gate test --all on app's main at "))
+    #expect(told.contains("did not pass: failed at p/a; run once more, it ended so: failed at p/a"))
+    #expect(told.contains("\(background.folder)/logs/app-"))
+    try runLate(background)
+    #expect(text("\(folder)/told") == told)
+  }
+}
+
+@Test func aFailureThatPassesTheSecondTimeIsToldAsLeftToChance() throws {
+  let script = "case $* in *--all*) echo 'gate: failed at p/a'; exit 1;; esac"
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/told").contains("passed when those steps ran once more"))
+    #expect(try background.read("app").lastPassed == nil)
+  }
+}
+
+/// Only an end asked for is no end: a run the kernel kills for its memory would be begun again at every look, and
+/// nobody told.
+@Test func aRunThatIsKilledIsAFailureThatIsTold() throws {
+  for script in ["kill -9 $$", "exit 137", "exit 143"] {
+    try withApp(gate: script) { folder, background in
+      try runLate(background)
+      try background.run()
+      #expect(text("\(folder)/ran") == "test --all mini on 1\ntest --all mini on 1\n")
+      #expect(text("\(folder)/told").contains("no step it names, as it ended with"))
+    }
+  }
+}
+
+@Test func aRunThatGaveWayIsNoEnd() throws {
+  try withApp(gate: "exit 143") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/logs", withIntermediateDirectories: true)
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    var known = Known()
+    known.see(tip, at: Date())
+    let before = known
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try background.run("app", tip: tip, givesWay: true, &known)
+    #expect(text("\(folder)/ran") == "test --all --give-way mini on 1\n")
+    #expect(known == before)
+  }
+}
+
+/// Else the steps after the check would not run for the commit, and it would be taken as run.
+@Test func afterAFailedCheckEveryStepIsRunTheSecondTime() throws {
+  let script =
+    "if [ -e again ]; then exit 0; fi; touch again; echo 'gate: stopped at p/build'; exit 1"
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/ran") == "test --all mini on 1\ntest --all mini on 1\n")
+  }
+}
+
+@Test func aFailureIsToldWhateverTheOutputsBytesAndThoughTheLastPassIsGone() throws {
+  try withApp(gate: "printf '\\377\\ngate: failed at p/a\\n'; exit 1") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    var known = Known()
+    known.lastPassed = String(repeating: "1", count: 40)
+    try background.write(known, of: "app")
+    try runLate(background)
+    #expect(text("\(folder)/told").contains("failed at p/a"))
+    #expect(text("\(folder)/told").contains("git cannot list them"))
+  }
+}
+
+@Test func anAgentsWorktreeOnADriveThatIsAwayIsKept() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try git(
+      ["worktree", "add", "--quiet", "--detach", "\(folder)/agents"], in: "\(folder)/projects/app")
+    try FileManager.default.moveItem(atPath: "\(folder)/agents", toPath: "\(folder)/away")
+    try runLate(background)
+    try FileManager.default.moveItem(atPath: "\(folder)/away", toPath: "\(folder)/agents")
+    #expect(try gitAnswer(["status", "--porcelain"], in: "\(folder)/agents").isEmpty)
+  }
+}
+
+@Test func aWorktreeAKilledGitLeftLockedIsMadeAnew() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try runLate(background)
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    let worktree = "\(background.folder)/worktrees/app"
+    let index = try gitAnswer(
+      ["rev-parse", "--path-format=absolute", "--git-path", "index"], in: worktree)
+    try Data().write(to: URL(fileURLWithPath: "\(index).lock"))
+    _ = try background.worktree(of: "app", at: tip)
+    #expect(try gitAnswer(["rev-parse", "HEAD"], in: worktree) == tip)
+    // and one of a clone that was made again
+    try FileManager.default.removeItem(atPath: "\(folder)/projects/app")
+    try git(["clone", "--quiet", "\(folder)/repository", "\(folder)/projects/app"], in: folder)
+    _ = try background.worktree(of: "app", at: tip)
+    #expect(try gitAnswer(["rev-parse", "HEAD"], in: worktree) == tip)
+  }
+}
+
+@Test func aFailureNoSessionTakesIsKeptAndToldTheUserOnceAfterThreeHours() throws {
+  try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    try runLate(background)
+    var known = try background.read("app")
+    #expect(known.undelivered != nil)
+    #expect(text("\(folder)/alerted").isEmpty)
+    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    // another failure by then has waited as long
+    try program(
+      "echo 'gate: failed at p/b'; exit 1", at: "\(folder)/gate")
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("second", in: "\(folder)/repository")
+    try runLate(background)
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("failed at p/b"))
+    try background.run()
+    #expect(text("\(folder)/alerted") == alerted)
+  }
+}
+
+@Test func aRepositoryThatCannotBeFetchedIsToldTheUserAfterThreeHours() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try FileManager.default.removeItem(atPath: "\(folder)/repository")
+    try background.run()
+    var known = try background.read("app")
+    #expect(known.fault != nil)
+    known.fault?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    try background.run()
+    #expect(text("\(folder)/alerted").contains("app 的背景完整 gate 已經三小時無法執行"))
+  }
+}
+
+@Test func aRepositoryWhoseGateGivesNoWayIsLeftOut() throws {
+  let old = resolved.replacing("0.24.0", with: "0.23.0")
+  try withApp(gate: "exit 0", resolved: old) { folder, background in
+    try runLate(background)
+    #expect(text("\(folder)/ran").isEmpty)
+  }
+}
+
+@Test func aWordTheProgramDoesNotTakeIsRefused() {
+  for words in [
+    [], ["projects", "--tell", "a", "--alert", "b"], ["/p", "--tell", "a"],
+    ["/p", "--tell", "a", "--alert", "b", "--word", "c=d"],
+    ["/p", "--tell", "a", "--alert", "b", "--words", "c"],
+  ] {
+    #expect(throws: Refused.self) { try Background(words: words, folder: "/f") }
+  }
+}

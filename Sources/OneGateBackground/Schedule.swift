@@ -1,0 +1,151 @@
+import Foundation
+
+/// How long main has no new commit before its full run begins, so that the commits of one piece of work share a run.
+let quiet: TimeInterval = 30 * 60
+/// How long a commit may wait for a full run: past it the run begins though main still moves or the machine is busy,
+/// and gives way to nobody.
+let longestWait: TimeInterval = 6 * 3600
+/// How long the same steps may fail before their session is told once more.
+let toldAgainAfter: TimeInterval = 24 * 3600
+/// How long a failure told to nobody, or a repository that cannot be run, waits before the user is told.
+let alertAfter: TimeInterval = 3 * 3600
+
+enum RunEnd: Codable, Equatable {
+  case passed
+  /// The steps that failed passed when they ran once more.
+  case passedAtTheSecondRun(failed: String)
+  /// `first` is what the first run failed at; nil when there was one run alone.
+  case failed(at: String, first: String?)
+}
+
+/// What is known of a repository between two looks, kept in a file.
+struct Known: Codable, Equatable {
+  struct Ran: Codable, Equatable {
+    var commit: String
+    var end: RunEnd
+  }
+  struct Told: Codable, Equatable {
+    var what: String
+    var at: Date
+  }
+  struct Undelivered: Codable, Equatable {
+    var text: String
+    var since: Date
+    var alerted = false
+  }
+
+  var tip = ""
+  var tipSince = Date.distantPast
+  /// When the first commit no full run has ended for was seen.
+  var waitingSince: Date?
+  var ran: Ran?
+  var lastPassed: String?
+  var told: Told?
+  var undelivered: Undelivered?
+  /// What keeps the repository from being run at all.
+  var fault: Undelivered?
+
+  mutating func see(_ commit: String, at now: Date) {
+    if commit != tip {
+      tip = commit
+      tipSince = now
+    }
+    if ran?.commit == tip {
+      waitingSince = nil
+    } else if waitingSince == nil {
+      waitingSince = now
+    }
+  }
+
+  /// Answers whether the end is to be told: a pass is not, nor the same failure twice in a day.
+  mutating func note(_ end: RunEnd, of commit: String, at now: Date) -> Bool {
+    ran = Ran(commit: commit, end: end)
+    waitingSince = nil
+    let what: String
+    switch end {
+    case .passed:
+      lastPassed = commit
+      told = nil
+      // a failure nobody was told of is over
+      undelivered = nil
+      return false
+    case .passedAtTheSecondRun(let failed): what = "once: \(failed)"
+    case .failed(let steps, _): what = steps
+    }
+    if let told, told.what == what, now.timeIntervalSince(told.at) < toldAgainAfter { return false }
+    told = Told(what: what, at: now)
+    return true
+  }
+}
+
+enum Decision: Equatable {
+  case run(why: String, givesWay: Bool)
+  case leave(why: String)
+}
+
+/// `busy` says why the machine is not to be given a run now, nil when it may.
+func decision(for known: Known, busy: String?, at now: Date) -> Decision {
+  let commit = known.tip.prefix(12)
+  guard let waitingSince = known.waitingSince else {
+    let ended =
+      switch known.ran?.end {
+      case .passed?: "passed"
+      case .passedAtTheSecondRun(let failed)?: "passed at the second run (\(failed))"
+      case .failed(let steps, _)?: steps
+      case nil: "never ran"
+      }
+    return .leave(why: "\(commit) was run already: \(ended)")
+  }
+  let waited = now.timeIntervalSince(waitingSince)
+  if waited >= longestWait {
+    return .run(
+      why: "\(commit) is run now, as main has waited \(minutes(waited)) min", givesWay: false)
+  }
+  let still = now.timeIntervalSince(known.tipSince)
+  if still < quiet {
+    return .leave(why: "\(commit) came \(minutes(still)) min ago, and main is to be quiet 30 min")
+  }
+  if let busy { return .leave(why: "\(commit) waits: \(busy)") }
+  return .run(
+    why: "\(commit) is run now, as main has been quiet \(minutes(still)) min", givesWay: true)
+}
+
+private func minutes(_ seconds: TimeInterval) -> Int { Int(seconds / 60) }
+
+/// Why the machine is busy: an agent's gate is under way, or twice as much waits for its cores as they take.
+func whyBusy(gatesRunning: Int, load: Double, cores: Int) -> String? {
+  if gatesRunning > 0 { return "\(gatesRunning) other gate test runs are under way" }
+  if load > Double(2 * cores) {
+    return "the machine's load is \(Int(load)), over twice its \(cores) cores"
+  }
+  return nil
+}
+
+/// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`.
+func steps(inEndOf log: String) -> String {
+  let lines = log.split(separator: "\n")
+  for line in lines.reversed() where line.contains("gate: ") {
+    if line.contains("failed at ") || line.contains("stopped at ") {
+      return String(line.split(separator: "gate: ", maxSplits: 1).last ?? line)
+    }
+  }
+  return "before any step, saying: \(lines.last ?? "nothing")"
+}
+
+/// The OneGate a repository's gate pins, from its Package.resolved.
+func oneGatePinned(in resolved: String) -> String? {
+  struct Resolved: Decodable {
+    struct Pin: Decodable {
+      struct State: Decodable { let version: String? }
+      let identity: String
+      let state: State
+    }
+    let pins: [Pin]
+  }
+  let read = try? JSONDecoder().decode(Resolved.self, from: Data(resolved.utf8))
+  return read?.pins.first { $0.identity == "onegate" }?.state.version
+}
+
+func isOlder(_ version: String, than other: String) -> Bool {
+  version.compare(other, options: .numeric) == .orderedAscending
+}

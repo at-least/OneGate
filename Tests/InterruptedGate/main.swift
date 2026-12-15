@@ -21,6 +21,19 @@ if place == "holds-lock" {
   sleep(1)
   exit(0)
 }
+if place == "gives-way" {
+  // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
+  let words = CommandLine.arguments.dropFirst(2)
+  giveWayToOtherRuns()
+  let part = Part("held") { (steps) throws(PartStopped) in
+    try steps.step("waits") {
+      try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? ""))
+      try run(["sleep", "60"])
+    }
+  }
+  exitOnError { try holdTheGateLock(named: words.first ?? "") }
+  exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
+}
 if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
   exit(0)
