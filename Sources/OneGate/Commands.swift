@@ -109,6 +109,7 @@ func gateRun(
         )
       }
       if asked.givesWay { giveWayToOtherRuns() }
+      try waitForMemory(say: say)
       let parts: [Part]
       do {
         parts = try test.parts(words)

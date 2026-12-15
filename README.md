@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.25.0")],
+  dependencies: [.package(url: "https://github.com/newlix/OneGate.git", exact: "0.26.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -294,9 +294,11 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
   steps share is made by a check, or by whichever of them needs it first. Its `Untested:` names the steps it skipped. Its last
   line says how many commits came since that last pass of every step.
+- `gate test` begins once the machine has 4 GB of free memory, and waits for it itself, saying so, for an hour at most.
+  The check is at the start alone: a run takes more later, and several begun together each see the same 4 GB.
 - `gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests: it runs every step once
   more under `strace` and refuses one that opened a file of the repository its reads do not name, or ran the tests of a
-  Swift target built of one (the target, what it links, and the packages taken by a path), each file named. The
+  Swift target built of one, as swift test's own build system names its programs (the target, what it links, and the packages taken by a path), each file named. The
   schedule runs it after a pass, where `Gate/` changed since it last did and once a week. It is no part of a pass: a program may end otherwise when it is
   traced, so a step that fails there is said and judged by what it opened till then. It does not see a file read by a
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
@@ -462,14 +464,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/newlix/OneGate.git", exact: "0.25.0")
+.package(url: "https://github.com/newlix/OneGate.git", exact: "0.26.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.25.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/newlix/OneGate/v0.26.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `onegate-background` runs `gate test --all` for every repository of a machine, so that nobody waits for it: started by a
@@ -510,9 +512,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.25.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.25.0
-swift build --package-path ~/.cache/onegate/source-0.25.0 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.25.0/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.26.0 https://github.com/newlix/OneGate.git ~/.cache/onegate/source-0.26.0
+swift build --package-path ~/.cache/onegate/source-0.26.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.26.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

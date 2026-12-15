@@ -33,3 +33,24 @@ import Testing
     memoryKillsSaid(before: 2, after: 5).hasPrefix(
       "\nthe kernel killed 3 processes for memory meanwhile"))
 }
+
+/// The run waits itself and says so once, as an agent told to come back would ask again and again.
+@Test func aRunWaitsForFourGigabytesOfFreeMemory() throws {
+  #expect(memoryForARun == 4 * 1024 * 1024 * 1024)
+  var free = [memoryForARun - 1, 1 << 30, memoryForARun]
+  var lines: [Line] = []
+  try waitForMemory(free: { free.removeFirst() }, pause: 0, say: { lines.append($0) })
+  #expect(free.isEmpty)
+  #expect(lines.count == 2)
+  let first = "\(lines[0])"
+  #expect(first.contains("waits, as 3.9 GB of the machine"))
+  #expect(first.contains("memory is free and a run begins with 4.0 GB"))
+
+  lines = []
+  try waitForMemory(free: { memoryForARun }, pause: 0, say: { lines.append($0) })
+  #expect(lines.isEmpty)
+  #expect(throws: Refused.self) {
+    try waitForMemory(free: { 0 }, pause: 0, longest: 0, say: { _ in })
+  }
+  #expect(try freeMemory() > 0)
+}

@@ -1,4 +1,5 @@
 import Foundation
+import OneGate
 
 /// How long main has no new commit before its full run begins, so that the commits of one piece of work share a run.
 let quiet: TimeInterval = 30 * 60
@@ -166,11 +167,16 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
 
 private func minutes(_ seconds: TimeInterval) -> Int { Int(seconds / 60) }
 
-/// Why the machine is busy: an agent's gate is under way, or twice as much waits for its cores as they take.
-func whyBusy(gatesRunning: Int, load: Double, cores: Int) -> String? {
+/// Why the machine is busy: an agent's gate is under way, twice as much waits for its cores as they take, or it has not
+/// the memory a run begins with, which the gate would wait for itself.
+func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> String? {
   if gatesRunning > 0 { return "\(gatesRunning) other gate test runs are under way" }
   if load > Double(2 * cores) {
     return "the machine's load is \(Int(load)), over twice its \(cores) cores"
+  }
+  if freeMemory < memoryForARun {
+    return
+      "\(gigabytes(freeMemory)) of memory is free, under the \(gigabytes(memoryForARun)) a run begins with"
   }
   return nil
 }

@@ -442,7 +442,8 @@ public struct Background: Sendable {
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }
     return whyBusy(
-      gatesRunning: running, load: load[1], cores: ProcessInfo.processInfo.activeProcessorCount)
+      gatesRunning: running, load: load[1], cores: ProcessInfo.processInfo.activeProcessorCount,
+      freeMemory: try freeMemory())
   }
 
   func read(_ name: String) throws -> Known {

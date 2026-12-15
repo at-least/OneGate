@@ -31,9 +31,10 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   var known = Known()
   known.see("a", at: noon)
   #expect(left(decision(for: known, busy: "it is busy", at: after(40)), saying: "it is busy"))
-  #expect(whyBusy(gatesRunning: 0, load: 32, cores: 16) == nil)
-  #expect(whyBusy(gatesRunning: 0, load: 33, cores: 16) != nil)
-  #expect(whyBusy(gatesRunning: 1, load: 0, cores: 16) != nil)
+  #expect(whyBusy(gatesRunning: 0, load: 32, cores: 16, freeMemory: memoryForARun) == nil)
+  #expect(whyBusy(gatesRunning: 0, load: 33, cores: 16, freeMemory: memoryForARun) != nil)
+  #expect(whyBusy(gatesRunning: 0, load: 0, cores: 16, freeMemory: memoryForARun - 1) != nil)
+  #expect(whyBusy(gatesRunning: 1, load: 0, cores: 16, freeMemory: memoryForARun) != nil)
 }
 
 /// Else a repository with a commit every few minutes, or a machine never at rest, would never have one.
