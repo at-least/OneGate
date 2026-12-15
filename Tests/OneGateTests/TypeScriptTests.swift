@@ -256,7 +256,7 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
 
 @Test func anExceptionWrittenInAFileIsRefused() throws {
   #expect(
-    try refusal(of: ["site.css": "/* biome-ignore lint: x */\n.a {\n  colr: red;\n}\n"])
+    try refusal(of: ["site.css": "/* biome-ignore lint: x */\n.a {\n  color: red;\n}\n"])
       == "site.css:1: biome-ignore\nthe standard takes no exception written in a file: delete each comment above and "
       + "mend what tsc, oxlint or Stylelint then reports; a rule that fights the design is OneGate's configuration to "
       + "change, and a test that tsc refuses a line is written in a file named *.refused.ts")

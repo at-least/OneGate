@@ -95,6 +95,18 @@ private final class SwiftRules: SyntaxVisitor {
           "write the tests with Swift Testing (import Testing, @Test, #expect); XCTest is for an app's UI tests, "
           + "which XCUIApplication needs, in a folder whose name ends in UITests")
     }
+    let isPreconcurrency = node.attributes.contains {
+      $0.as(AttributeSyntax.self).map(Self.name) == "preconcurrency"
+    }
+    if isPreconcurrency {
+      refuse(
+        node,
+        "@preconcurrency import has the compiler only warn of what threads share of the module's",
+        rule: "sharing-is-checked",
+        fix:
+          "delete the attribute, and hold what the compiler then names in a Mutex (import Synchronization), or use it on "
+          + "one actor alone")
+    }
     return .skipChildren
   }
 
@@ -118,6 +130,76 @@ private final class SwiftRules: SyntaxVisitor {
     }
     return .visitChildren
   }
+
+  // MARK: What turns the compiler's check of sharing off
+
+  override func visit(_ node: AttributeSyntax) -> SyntaxVisitorContinueKind {
+    if Self.name(of: node) == "unchecked" {
+      refuse(
+        node, "@unchecked Sendable has the compiler check none of what threads share",
+        rule: "sharing-is-checked",
+        fix:
+          "a final class: Sendable whose state is one private let state = Mutex(State()) (import Synchronization), "
+          + "read and written in state.withLock { … }; a @safe final class: Sendable for a C pointer, held in a "
+          + "private nonisolated(unsafe) let db: OpaquePointer; no Sendable for what one thread uses, given to it "
+          + "through a Mutex<Value?>; and where the system's class itself makes a subclass say it (JSONDecoder, "
+          + "Operation), no subclass but a type that holds the system's object")
+    }
+    return .visitChildren
+  }
+
+  private static func name(of attribute: AttributeSyntax) -> String {
+    attribute.attributeName.trimmedDescription.filter { $0 != "`" }
+  }
+
+  override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+    let isUnsafe = node.modifiers.contains {
+      $0.name.text == "nonisolated" && $0.detail?.detail.text == "unsafe"
+    }
+    let holdsPointersAlone =
+      node.bindingSpecifier.text == "let"
+      && node.bindings.allSatisfy { $0.typeAnnotation.map { Self.isPointer($0.type) } ?? false }
+    if isUnsafe, !holdsPointersAlone {
+      refuse(
+        node, "nonisolated(unsafe) has the compiler check none of what threads share",
+        rule: "sharing-is-checked",
+        fix:
+          "let state = Mutex(…), or Atomic(0) of a number (import Synchronization), a class that is no Sendable in it "
+          + "too; a C pointer alone stays, as a let with its type written: nonisolated(unsafe) let db: OpaquePointer, "
+          + "or UnsafeMutablePointer<…>?, in a @safe final class where it is stored in one")
+    }
+    return .visitChildren
+  }
+
+  /// A pointer of the standard library's, optional or not, as the type is written. What it points to is C's to
+  /// share: the compiler has no checked form of it.
+  private static func isPointer(_ type: TypeSyntax) -> Bool {
+    if let optional = type.as(OptionalTypeSyntax.self) { return isPointer(optional.wrappedType) }
+    if let unwrapped = type.as(ImplicitlyUnwrappedOptionalTypeSyntax.self) {
+      return isPointer(unwrapped.wrappedType)
+    }
+    if let tuple = type.as(TupleTypeSyntax.self), tuple.elements.count == 1,
+      let only = tuple.elements.first
+    {
+      return isPointer(only.type)
+    }
+    if let member = type.as(MemberTypeSyntax.self) {
+      return member.baseType.trimmedDescription == "Swift" && pointers.contains(member.name.text)
+    }
+    guard let named = type.as(IdentifierTypeSyntax.self) else { return false }
+    if named.name.text == "Optional",
+      let wrapped = named.genericArgumentClause?.arguments.first?.argument.as(TypeSyntax.self)
+    {
+      return isPointer(wrapped)
+    }
+    return pointers.contains(named.name.text)
+  }
+
+  private static let pointers: Set = [
+    "OpaquePointer", "UnsafePointer", "UnsafeMutablePointer", "UnsafeRawPointer",
+    "UnsafeMutableRawPointer", "UnsafeBufferPointer", "UnsafeMutableBufferPointer",
+    "UnsafeRawBufferPointer", "UnsafeMutableRawBufferPointer",
+  ]
 
   // MARK: Calls
 

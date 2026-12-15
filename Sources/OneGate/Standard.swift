@@ -93,14 +93,18 @@ let standardSwiftSettingsWritten = """
   ]
   """
 
+/// Has the compiler ask of each public type whether it is Sendable. A type that does not say so compiles in its own
+/// package and is refused where another first shares it, which its author never sees.
+private let explicitSendable = #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#
+
 /// The settings a target may add to the standard: each adds to what the compiler does and takes no check away. `-O`
 /// builds a target optimized in every configuration, for code whose depth fits the stack only optimized.
-/// `ExplicitSendable` has a library say of each public type whether it is Sendable. The long expression is one the
+/// `ExplicitSendable`, which a library's targets must have (`targetsOfLibraries`), any may. The long expression is one the
 /// compiler takes half a second to type-check, as nested markup may; a package taken by URL may have no such flag on
 /// a target its products hold, as SwiftPM refuses unsafe flags there.
 let settingsBeyondTheStandard = [
   #"{"unsafeFlags":{"_0":["-O"]}}"#,
-  #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#,
+  explicitSendable,
   #"{"unsafeFlags":{"_0":["-Xfrontend","-warn-long-expression-type-checking=500"]}}"#,
 ]
 
@@ -262,12 +266,14 @@ private func refuseSwiftOffTheStandard(repository: String) throws {
         $0.element.trimmingCharacters(in: .whitespaces).hasPrefix("// swift-format-ignore")
       }.map { "\(file):\($0.offset + 1)" }
   }
-  if !ignoring.isEmpty {
-    throw Refused(
-      "\(ignoring.joined(separator: "\n"))\nthe standard takes no exception written in a file: delete each "
-        + "swift-format-ignore and mend what swift-format then reports")
-  }
   try refuseTogether([
+    {
+      if !ignoring.isEmpty {
+        throw Refused(
+          "\(ignoring.joined(separator: "\n"))\nthe standard takes no exception written in a file: delete each "
+            + "swift-format-ignore and mend what swift-format then reports")
+      }
+    },
     { try refuseWhatSwiftFormatReports(swift, repository: repository) },
     { try refuseWhatTheSwiftRulesFind(swift, repository: repository) },
   ])
@@ -446,16 +452,15 @@ func swiftTargetsOffTheStandard(package: String) throws -> [String] {
       "the package sets swiftLanguageModes [\(modes.joined(separator: ", "))]: delete it, as a tools 6 package "
         + "builds in Swift 6")
   }
+  off += try systemsOffTheStandard(
+    described["platforms"] as? [[String: Any]] ?? [], targets: targets, package: package)
+  let shared = targetsOfLibraries(described["products"] as? [[String: Any]] ?? [], targets: targets)
   return try off
     + targets.compactMap { target -> String? in
       let name = target["name"] as? String ?? "?"
       let type = target["type"] as? String ?? ""
       guard ["regular", "executable", "test", "macro"].contains(type) else { return nil }
-      guard
-        try holdsSwift(target: name, of: type, path: target["path"] as? String, package: package)
-      else {
-        return nil
-      }
+      if try swiftFiles(of: target, package: package).isEmpty { return nil }
       let given = (target["settings"] as? [[String: Any]] ?? []).filter {
         $0["tool"] as? String == "swift"
       }
@@ -469,6 +474,12 @@ func swiftTargetsOffTheStandard(package: String) throws -> [String] {
       let missing = standardSwiftSettings.filter { !written.contains($0) }
       if !missing.isEmpty {
         why.append("lacks \(spelled(missing)): give it swiftSettings: strict")
+      }
+      if shared.contains(name), !written.contains(explicitSendable) {
+        why.append(
+          "is a library's and lacks \(spelled([explicitSendable])): give it swiftSettings: strict + "
+            + "[\(spelled([explicitSendable]))], and each public type the compiler then names : Sendable, or : ~Sendable "
+            + "where it is not to cross threads")
       }
       let beyond = written.filter {
         !standardSwiftSettings.contains($0) && !settingsBeyondTheStandard.contains($0)
@@ -485,25 +496,93 @@ func swiftTargetsOffTheStandard(package: String) throws -> [String] {
     }
 }
 
-/// Whether the target's folder holds Swift: its `path`, else the first of the folders SwiftPM looks in that exists. A
-/// target in no folder is refused, as reading it as one of C would let it pass unchecked.
-private func holdsSwift(target name: String, of type: String, path: String?, package: String) throws
-  -> Bool
-{
+/// The targets another package may take: those a `.library` product names, and the package's own that these depend on.
+/// A macro's types are the compiler's plugin's, which no package takes.
+private func targetsOfLibraries(_ products: [[String: Any]], targets: [[String: Any]]) -> Set<
+  String
+> {
+  var left = products.filter { ($0["type"] as? [String: Any])?["library"] != nil }
+    .flatMap { $0["targets"] as? [String] ?? [] }
+  var reached: Set<String> = []
+  while let name = left.popLast() {
+    guard reached.insert(name).inserted,
+      let target = targets.first(where: { $0["name"] as? String == name }),
+      target["type"] as? String != "macro"
+    else {
+      reached.remove(name)
+      continue
+    }
+    left += (target["dependencies"] as? [[String: Any]] ?? []).compactMap {
+      // [name, condition]
+      (($0["byName"] ?? $0["target"]) as? [Any])?.first as? String
+    }
+  }
+  return reached
+}
+
+/// The lowest system each may be written for, the first that has Synchronization's Mutex, without which what threads
+/// share could not be held to the compiler's check.
+let lowestSystems: KeyValuePairs = ["macOS": 15, "iOS": 18]
+
+/// Why a package's `platforms` are off the standard. One not written is the oldest system the toolchain knows, so macOS,
+/// which every package is built on, is always written, and iOS where a target's Swift is written for it.
+private func systemsOffTheStandard(
+  _ platforms: [[String: Any]], targets: [[String: Any]], package: String
+) throws -> [String] {
+  try lowestSystems.compactMap { system, lowest in
+    let written = platforms.first {
+      ($0["platformName"] as? String)?.lowercased() == system.lowercased()
+    }
+    if let version = written?["version"] as? String {
+      return isAtLeast(lowest, version)
+        ? nil
+        : "the package is for \(system) \(version): write .\(system)(.v\(lowest)) or newer in its place in platforms"
+    }
+    let fix = "add .\(system)(.v\(lowest)) or newer to its platforms: [ … ]"
+    if system == "macOS" { return "the package names no macOS it is for: \(fix)" }
+    guard let file = try firstFileForIOS(targets, package: package) else { return nil }
+    return "the package names no iOS it is for, and \(file) is written for it: \(fix)"
+  }
+}
+
+/// The first file of a target that asks whether it is compiled for iOS, or imports what iOS alone has.
+private func firstFileForIOS(_ targets: [[String: Any]], package: String) throws -> String? {
+  for target in targets
+  where ["regular", "executable"].contains(target["type"] as? String ?? "") {
+    let file = try swiftFiles(of: target, package: package).first { file in
+      try String(contentsOfFile: "\(package)/\(file)", encoding: .utf8)
+        .split(whereSeparator: \.isNewline).contains {
+          $0.contains(/^\s*(?:#(?:if|elseif)\s.*\bos\(iOS\)|(?:\w+\s+)?import\s+UIKit\b)/)
+        }
+    }
+    if let file { return file }
+  }
+  return nil
+}
+
+func isAtLeast(_ lowest: Int, _ version: String?) -> Bool {
+  (version?.split(separator: ".").first).flatMap { Int($0) }.map { $0 >= lowest } ?? false
+}
+
+/// The Swift files of a target, from the package's folder: in its `path`, else in the first of the folders SwiftPM looks
+/// in that exists. A target in no folder is refused, as reading it as one of C would let it pass unchecked.
+private func swiftFiles(of target: [String: Any], package: String) throws -> [String] {
+  let name = target["name"] as? String ?? "?"
   let roots =
-    type == "test"
+    target["type"] as? String == "test"
     ? ["Tests", "Sources", "Source", "src", "srcs"] : ["Sources", "Source", "src", "srcs"]
-  let candidates = path.map { [$0] } ?? roots.map { "\($0)/\(name)" }
-  guard let folder = candidates.map({ "\(package)/\($0)" }).first(where: isFolder) else {
+  let candidates = (target["path"] as? String).map { [$0] } ?? roots.map { "\($0)/\(name)" }
+  guard let folder = candidates.first(where: { isFolder("\(package)/\($0)") }) else {
     throw Refused(
       "target \(name) of \(package)/Package.swift is in none of \(candidates.joined(separator: ", ")): give it the "
         + "path its files are in")
   }
-  let walk = FileManager.default.enumerator(atPath: folder)
+  let walk = FileManager.default.enumerator(atPath: "\(package)/\(folder)")
+  var found: [String] = []
   while let file = walk?.nextObject() as? String {
-    if file.hasSuffix(".swift") { return true }
+    if file.hasSuffix(".swift") { found.append("\(folder)/\(file)") }
   }
-  return false
+  return found.sorted()
 }
 
 private func isFolder(_ path: String) -> Bool {
@@ -514,7 +593,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.18.0"
+let oneGateVersion = "0.19.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

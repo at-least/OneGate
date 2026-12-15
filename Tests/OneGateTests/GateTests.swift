@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -572,11 +573,27 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
-/// Written inside the parts, read after the gate returned: hence @unchecked Sendable.
-private final class Asked: @unchecked Sendable {
-  var folders: [String] = []
-  var entries: [String]?
-  var wroteInDefer = false
+/// Written inside the parts, read after the gate returned.
+private final class Asked: Sendable {
+  private struct State {
+    var folders: [String] = []
+    var entries: [String]?
+    var wroteInDefer = false
+  }
+
+  private let state = Mutex(State())
+  var folders: [String] {
+    get { state.withLock { $0.folders } }
+    set { state.withLock { $0.folders = newValue } }
+  }
+  var entries: [String]? {
+    get { state.withLock { $0.entries } }
+    set { state.withLock { $0.entries = newValue } }
+  }
+  var wroteInDefer: Bool {
+    get { state.withLock { $0.wroteInDefer } }
+    set { state.withLock { $0.wroteInDefer = newValue } }
+  }
 }
 
 @Test func aPartsFolderIsGoneWhenACheckStoppedThePart() throws {

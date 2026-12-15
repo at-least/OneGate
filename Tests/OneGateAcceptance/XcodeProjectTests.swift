@@ -20,12 +20,13 @@
     name: Fixture
     options:
       bundleIdPrefix: app.fixture
+      deploymentTarget:
+        macOS: "26.0"
     \(standardSettings)
     targets:
       Tool:
         type: tool
         platform: macOS
-        deploymentTarget: "26.0"
     \(extra)
     """
   }
@@ -43,8 +44,12 @@
     ]
 
     let package = Package(
-      name: "Lib", products: [.library(name: "Lib", targets: ["Lib"])],
-      targets: [.target(name: "Lib", swiftSettings: strict)])
+      name: "Lib", platforms: [.macOS(.v26)],
+      products: [.library(name: "Lib", targets: ["Lib"])],
+      targets: [
+        .target(
+          name: "Lib", swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)])
+      ])
 
     """
 

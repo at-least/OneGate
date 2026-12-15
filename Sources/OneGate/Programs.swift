@@ -38,12 +38,12 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
 /// step known to take longer, or one whose hang should end sooner, is given its own.
 public let programBound = 3600
 
-public enum Waited: ~Copyable {
+public enum Waited: ~Copyable, Sendable {
   case ended(End)
   case running(Running)
 }
 
-public struct Running: ~Copyable {
+public struct Running: ~Copyable, Sendable {
   private let pid: pid_t
   private let signalsBefore: Int32
 
@@ -177,7 +177,7 @@ public struct Running: ~Copyable {
       return started
     }
     pid = started
-    signalsBefore = unsafe interruptions
+    signalsBefore = interruptions.load(ordering: .sequentiallyConsistent)
   }
 
   /// One that ignores the signal is not waited for to its own end. One past its bound is given up, which ends it with
@@ -274,13 +274,13 @@ private func forget(_ pid: pid_t) {
   }
 }
 
-/// Written by a signal handler and read between programs: one whole word, set once for good.
-@exclusivity(unchecked) private nonisolated(unsafe) var interruption: Int32 = 0
+/// Written by a signal handler and read between programs: the first signal, set once for good, and how many came.
+private let interruption = Atomic<Int32>(0)
 
-@exclusivity(unchecked) private nonisolated(unsafe) var interruptions: Int32 = 0
+private let interruptions = Atomic<Int32>(0)
 
 private func wasInterrupted(since before: Int32) -> Bool {
-  unsafe interruptions != before
+  interruptions.load(ordering: .sequentiallyConsistent) != before
 }
 
 private let programSlots = 256
@@ -308,15 +308,19 @@ private func signalsHandled() -> sigset_t {
 /// A second signal ends this process at once, its cleanup undone, as it would with no handler: a test process that
 /// starts programs stops on it.
 let handlersInstalled: Void = {
-  // made here, as making it in the handler would allocate
+  // made here, as making one in the handler would allocate or wait for the thread that makes it
   _ = unsafe programs
+  _ = isInterrupted
+  _ = wasInterrupted(since: 0)
   var action = sigaction()
   let handler: @convention(c) (Int32) -> Void = { signal in
     for slot in 0..<programSlots {
       let pid = unsafe programs[slot]
       if pid > 0 { kill(-pid, signal) }
     }
-    if unsafe interruption != 0 {
+    let (isFirst, _) = interruption.compareExchange(
+      expected: 0, desired: signal, ordering: .sequentiallyConsistent)
+    if !isFirst {
       for slot in 0..<programSlots {
         let pid = unsafe programs[slot]
         if pid > 0 { kill(-pid, SIGKILL) }
@@ -326,8 +330,7 @@ let handlersInstalled: Void = {
       raise(signal)
       return
     }
-    unsafe interruption = signal
-    unsafe interruptions &+= 1
+    interruptions.wrappingAdd(1, ordering: .sequentiallyConsistent)
   }
   #if canImport(Darwin)
     unsafe action.__sigaction_u.__sa_handler = handler
@@ -340,16 +343,18 @@ let handlersInstalled: Void = {
   }
 }()
 
-var isInterrupted: Bool { unsafe interruption != 0 }
+var isInterrupted: Bool { interruption.load(ordering: .sequentiallyConsistent) != 0 }
 
-var interruptedStatus: Int32? { isInterrupted ? unsafe 128 + interruption : nil }
+var interruptedStatus: Int32? {
+  isInterrupted ? 128 + interruption.load(ordering: .sequentiallyConsistent) : nil
+}
 
 public func refuseIfInterrupted() throws {
   if isInterrupted { throw interruptedRefusal() }
 }
 
 func interruptedRefusal() -> Refused {
-  Refused(unsafe "ended by signal \(interruption)")
+  Refused("ended by signal \(interruption.load(ordering: .sequentiallyConsistent))")
 }
 
 func candidates(_ program: String, on path: String?, in folder: String?, from here: String)

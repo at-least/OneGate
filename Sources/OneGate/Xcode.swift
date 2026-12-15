@@ -23,6 +23,22 @@ let standardXcodeSettingsWritten =
 /// sets apart from the spec.
 let guardedXcodeSettings =
   standardXcodeSettings.map(\.key) + ["SWIFT_SUPPRESS_WARNINGS", "OTHER_SWIFT_FLAGS", "SWIFT_EXEC"]
+  + lowestSystemSettings.map(\.setting)
+
+/// The setting that holds the lowest system a target runs on, and the platform whose targets it is of.
+private let lowestSystemSettings = [
+  (system: "macOS", setting: "MACOSX_DEPLOYMENT_TARGET", platform: "macosx"),
+  (system: "iOS", setting: "IPHONEOS_DEPLOYMENT_TARGET", platform: "iphoneos"),
+]
+
+private func lowest(_ system: String) -> Int {
+  lowestSystems.first { $0.key == system }?.value ?? 0
+}
+
+private func deploymentFix(_ system: String) -> String {
+  "delete it there, and write the version once, at the top of the project.yml, this one or newer:\n"
+    + "options:\n  deploymentTarget:\n    \(system): \"\(lowest(system)).0\""
+}
 
 /// Why OTHER_SWIFT_FLAGS is off the standard: it holds Xcode's own flags (a test bundle's `-plugin-path` and
 /// `-module-alias`) and compilation conditions (`-D NAME`) alone, as a flag may take back what the settings give.
@@ -67,6 +83,15 @@ func xcodeTargetsOffTheStandard(_ targets: [ResolvedXcodeTarget]) -> [String] {
       reasons.append(
         "\(named) gives OTHER_SWIFT_FLAGS \(off.joined(separator: " ")): delete them, as it holds compilation "
           + "conditions (-D NAME) alone")
+    }
+    let platforms = (resolved.settings["SUPPORTED_PLATFORMS"] ?? "").split(separator: " ")
+    for (system, setting, platform) in lowestSystemSettings
+    where platforms.contains(Substring(platform)) {
+      let version = resolved.settings[setting]
+      if !isAtLeast(lowest(system), version) {
+        reasons.append(
+          "\(named) is for \(system) \(version ?? "of no version"): \(deploymentFix(system))")
+      }
     }
     if let exec = resolved.settings["SWIFT_EXEC"], !exec.isEmpty {
       reasons.append("\(named) compiles Swift by SWIFT_EXEC \(exec): delete it")
@@ -212,6 +237,26 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
     }
     if code.contains("${") { reasons.append("\(at) reads the environment (${…}): write the value") }
     for key in keys {
+      if key.key == "deploymentTarget", !key.value.isEmpty, !keys.contains(where: isSystem) {
+        reasons.append(
+          "\(at) gives a target a deploymentTarget of its own, whose system it does not name: write its system's "
+            + "version once, under options, or where this target alone needs a newer one, settings: "
+            + "IPHONEOS_DEPLOYMENT_TARGET (MACOSX_… for a Mac's)")
+      }
+      let system = lowestSystemSettings.first {
+        $0.setting == key.key
+          || $0.system == key.key && isUnderDeploymentTarget(number, key, lines: lines, keys: keys)
+      }?.system
+      let version = key.value.trimmingCharacters(in: ["\"", "'"])
+      if let system, !version.contains("$(") {
+        if !version.contains(/^\d+(?:\.\d+)*$/) {
+          reasons.append(
+            "\(at) gives \(key.key) no version on its line (\(key.value)): write it there, as \(key.key): "
+              + "\"\(lowest(system)).0\"")
+        } else if !isAtLeast(lowest(system), version) {
+          reasons.append("\(at) is for \(system) \(version): \(deploymentFix(system))")
+        }
+      }
       for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
         reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
       }
@@ -224,6 +269,22 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
     }
   }
   return reasons
+}
+
+private func isSystem(_ key: YAMLKey) -> Bool {
+  lowestSystemSettings.contains { $0.system == key.key }
+}
+
+/// Whether the key is an entry of a `deploymentTarget`: in its flow mapping on the line, or the line's parent.
+private func isUnderDeploymentTarget(
+  _ number: Int, _ key: YAMLKey, lines: [String], keys: [YAMLKey]
+) -> Bool {
+  if !key.atLineStart { return keys.contains { $0.key == "deploymentTarget" } }
+  let parent = lines[..<number].last { line in
+    let code = line.prefix { $0 != "#" }
+    return !code.allSatisfy(\.isWhitespace) && code.prefix { $0 == " " }.count < key.indent
+  }
+  return yamlKeys(in: parent ?? "").first?.key == "deploymentTarget"
 }
 
 /// A key a line of YAML writes, its quotes taken off, with the value after it on that line: one at the line's start

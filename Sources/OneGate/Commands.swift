@@ -7,7 +7,7 @@ let gateFolder = "Gate"
 /// `["[server|android]…"]`), none when it takes none. `parts` makes the parts from them, refusing what it does not
 /// take; it runs before the gate's own tests and the run, so what holds the machine for the run (a lock, a probe of
 /// another machine) goes there too.
-public struct TestCommand {
+public struct TestCommand: ~Sendable {
   let words: [String]
   let parts: ([String]) throws -> [Part]
 
@@ -19,7 +19,7 @@ public struct TestCommand {
 
 /// The flags given to a command, read by name: a name the command does not declare stops the gate there, as a
 /// misspelled one would read as never given.
-public struct Flags {
+public struct Flags: Sendable {
   let given: Set<String>
   let declared: [String]
 
@@ -34,7 +34,7 @@ public struct Flags {
 
 /// A command of the gate beside `test`: its words, each given once, in order, none empty and none starting with `--`
 /// (`["<filter>"]`), and the flags it may take after them (`["--in-debian"]`).
-public struct Command {
+public struct Command: ~Sendable {
   let name: String
   let words: [String]
   let flags: [String]

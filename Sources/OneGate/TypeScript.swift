@@ -45,46 +45,57 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String) throws {
     excepted += written.map { "\(file):\($0)" }
     importing += namesOfRefused(in: text).map { "\(file):\($0)" }
   }
-  if !excepted.isEmpty {
-    throw Refused(
-      "\(excepted.joined(separator: "\n"))\nthe standard takes no exception written in a file: delete each comment "
-        + "above and mend what tsc, oxlint or Stylelint then reports; a rule that fights the design is OneGate's "
-        + "configuration to change, and a test that tsc refuses a line is written in a file named *\(refusedByTsc)"
-    )
-  }
-  if !importing.isEmpty {
-    throw Refused(
-      "\(importing.joined(separator: "\n"))\na \(refusedByTsc) file holds only what tsc is to refuse, which oxlint does "
-        + "not read, so no other file names one: move what is used to another file")
-  }
-  let laidOut = try biome(all, in: repository, words: ["check", "--max-diagnostics=none"])
-  if !laidOut.isEmpty {
-    throw Refused(
-      "\(laidOut.joined(separator: "\n"))\ngate format rewrites the layout and sorts the imports")
-  }
-  try installPackages(for: all, repository: repository)
   let stylesheets = all.filter { $0.hasSuffix(".css") }
   let linted = scripts.filter { !$0.hasSuffix(refusedByTsc) }
   try refuseTogether([
     {
-      if !stylesheets.isEmpty {
-        try refuseWhatStylelintReports(stylesheets, repository: repository)
+      if !excepted.isEmpty {
+        throw Refused(
+          "\(excepted.joined(separator: "\n"))\nthe standard takes no exception written in a file: delete each comment "
+            + "above and mend what tsc, oxlint or Stylelint then reports; a rule that fights the design is OneGate's "
+            + "configuration to change, and a test that tsc refuses a line is written in a file named *\(refusedByTsc)"
+        )
       }
     },
     {
-      let importingModules = try scripts.filter { file in
-        guard javaScript.contains(where: file.hasSuffix) else { return false }
-        return importsAModule(
-          try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+      if !importing.isEmpty {
+        throw Refused(
+          "\(importing.joined(separator: "\n"))\na \(refusedByTsc) file holds only what tsc is to refuse, which oxlint does "
+            + "not read, so no other file names one: move what is used to another file")
       }
-      if !typed.isEmpty || !importingModules.isEmpty {
-        try refuseWhatTscReports(
-          typed, javaScriptThatImports: importingModules, repository: repository)
-      }
-      // after tsc alone: a value it refuses has no type, which the rules that read types would report too
-      if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
     },
-    { if !linted.isEmpty { try refuseWhatAstGrepReports(linted, repository: repository) } },
+    {
+      let laidOut = try biome(all, in: repository, words: ["check", "--max-diagnostics=none"])
+      if !laidOut.isEmpty {
+        throw Refused(
+          "\(laidOut.joined(separator: "\n"))\ngate format rewrites the layout and sorts the imports"
+        )
+      }
+    },
+    {
+      try installPackages(for: all, repository: repository)
+      try refuseTogether([
+        {
+          if !stylesheets.isEmpty {
+            try refuseWhatStylelintReports(stylesheets, repository: repository)
+          }
+        },
+        {
+          let importingModules = try scripts.filter { file in
+            guard javaScript.contains(where: file.hasSuffix) else { return false }
+            return importsAModule(
+              try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+          }
+          if !typed.isEmpty || !importingModules.isEmpty {
+            try refuseWhatTscReports(
+              typed, javaScriptThatImports: importingModules, repository: repository)
+          }
+          // after tsc alone: a value it refuses has no type, which the rules that read types would report too
+          if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
+        },
+        { if !linted.isEmpty { try refuseWhatAstGrepReports(linted, repository: repository) } },
+      ])
+    },
   ])
 }
 

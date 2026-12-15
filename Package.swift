@@ -23,7 +23,7 @@ let package = Package(
       dependencies: [
         .product(name: "SwiftParser", package: "swift-syntax"),
         .product(name: "SwiftSyntax", package: "swift-syntax"),
-      ], swiftSettings: strict),
+      ], swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way

@@ -116,7 +116,7 @@ private let strictManifest = """
   try inRepository([
     "Package.swift": strictManifest + """
       let package = Package(
-        name: "P",
+        name: "P", platforms: [.macOS(.v26)],
         targets: [
           .target(name: "Strict", swiftSettings: strict),
           .target(name: "Loose", swiftSettings: [.treatAllWarnings(as: .error)]),
@@ -170,7 +170,7 @@ private let strictManifest = """
 @Test func aTargetInNoFolderIsRefused() throws {
   _ = try inRepository([
     "Package.swift": strictManifest + """
-      let package = Package(name: "P", targets: [.target(name: "Gone", swiftSettings: strict)])
+      let package = Package(name: "P", platforms: [.macOS(.v26)], targets: [.target(name: "Gone", swiftSettings: strict)])
       """,
     "Sources/Other/a.swift": "let a = 1\n",
   ]) { folder in
@@ -187,7 +187,7 @@ private let strictManifest = """
 @Test func aManifestOffTheStandardIsRefusedWithTheSettingsToWrite() throws {
   _ = try inRepository([
     "Package.swift": strictManifest + """
-      let package = Package(name: "P", targets: [.target(name: "Loose")])
+      let package = Package(name: "P", platforms: [.macOS(.v26)], targets: [.target(name: "Loose")])
 
       """,
     "Sources/Loose/a.swift": "let a = 1\n",
@@ -240,7 +240,7 @@ private let strictManifest = """
   try inRepository([
     "Package.swift": strictManifest + """
       let package = Package(
-        name: "P", targets: [.target(name: "A", swiftSettings: strict)], swiftLanguageModes: [.v5])
+        name: "P", platforms: [.macOS(.v26)], targets: [.target(name: "A", swiftSettings: strict)], swiftLanguageModes: [.v5])
 
       """,
     "Sources/A/a.swift": "let a = 1\n",
@@ -280,6 +280,8 @@ private let strictManifest = """
     "biome.json": "{}\n",
     "a.swift": "let a=1\n",
     "b.swift": "import XCTest\n",
+    "e.swift": "// swift-format-ignore-file\nfinal class E: @unchecked Sendable {}\n",
+    "f.js": "// biome-ignore lint: x\nlet  f = 1;\ndebugger;\n",
     "c.css": ".a {\n  colr: red;\n}\n",
     "d.js": "debugger;\n",
   ]) { folder in
@@ -288,7 +290,8 @@ private let strictManifest = """
   let said = "\(try #require(refused))"
   for part in [
     "biome.json: OneGate holds", "a.swift:1:6: error: [Spacing]", "b.swift:1: XCTest is imported",
-    "c.css:2:3:", "d.js:1:",
+    "c.css:2:3:", "d.js:1:", "e.swift:1\n", "e.swift:2: @unchecked Sendable",
+    "f.js:1: biome-ignore", "f.js:3:",
   ] {
     #expect(said.contains(part), "\(part) is not in: \(said)")
   }
@@ -310,4 +313,83 @@ private let strictManifest = """
     "\(try #require(refused))".hasPrefix(
       ".claude/rules/a.md:1: \(tag)\nb.yml:2: user, # \(day)\neach place above gives who decided"
     ))
+}
+
+/// What another package may take says of each public type whether threads may share it; what stays in its own need not.
+@Test func aLibrarysTargetsWriteSendableOut() throws {
+  try inRepository([
+    "Package.swift": strictManifest.replacingOccurrences(
+      of: "import PackageDescription",
+      with: "import CompilerPluginSupport\nimport PackageDescription")
+        + """
+        let package = Package(
+          name: "P", platforms: [.macOS(.v15)],
+          products: [.library(name: "P", targets: ["A"]), .executable(name: "T", targets: ["T"])],
+          targets: [
+            .target(
+              name: "A", dependencies: ["B", "M"],
+              swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
+            .target(name: "B", swiftSettings: strict),
+            .macro(name: "M", swiftSettings: strict),
+            .target(name: "C", swiftSettings: strict),
+            .executableTarget(name: "T", dependencies: ["C"], swiftSettings: strict),
+          ])
+        """,
+    "Sources/A/a.swift": "let a = 1\n", "Sources/B/a.swift": "let a = 1\n",
+    "Sources/C/a.swift": "let a = 1\n", "Sources/M/a.swift": "let a = 1\n",
+    "Sources/T/main.swift": "print(1)\n",
+  ]) { folder in
+    let off = try swiftTargetsOffTheStandard(package: folder)
+    // B, as A depends on it: no product names it
+    #expect(
+      off.map { $0.prefix(79) } == [
+        "target B is a library's and lacks .treatWarning(\"ExplicitSendable\", as: .error)"
+      ])
+  }
+}
+
+/// No system older than Mutex's first; one not written is the oldest there is.
+@Test(
+  arguments: [
+    ("", "the package names no macOS it is for: add .macOS(.v15) or newer to its platforms: [ … ]"),
+    (
+      "platforms: [.macOS(.v14)],",
+      "the package is for macOS 14.0: write .macOS(.v15) or newer in its place in platforms"
+    ),
+    (
+      "platforms: [.macOS(.v26), .iOS(.v17)],",
+      "the package is for iOS 17.0: write .iOS(.v18) or newer in its place in platforms"
+    ),
+    ("platforms: [.macOS(.v15), .iOS(.v18)],", nil),
+    ("platforms: [.macOS(.v27), .iOS(.v26)],", nil), ("platforms: [.macOS(\"26.1\")],", nil),
+  ] as [(String, String?)])
+func aPackageIsForTheLowestSystemsOrNewer(platforms: String, says: String?) throws {
+  let off = try inRepository([
+    "Package.swift": "// swift-tools-version: 6.4\nimport PackageDescription\n"
+      + "let package = Package(name: \"P\", \(platforms) targets: [])\n"
+  ]) { try swiftTargetsOffTheStandard(package: $0) }
+  #expect(off == (says.map { [$0] } ?? []))
+}
+
+@Test(
+  arguments: [
+    ("#if os(iOS)\n  let a = 1\n#endif\n", true), ("#if DEBUG && os(iOS)\n#endif\n", true),
+    ("public import UIKit\n", true), ("#if os(macOS)\n#endif\n", false),
+    ("// #if os(iOS)\n", false),
+  ])
+func aPackageWrittenForIOSNamesIt(swift: String, refused: Bool) throws {
+  let off = try inRepository([
+    "Package.swift": strictManifest + """
+      let package = Package(
+        name: "P", platforms: [.macOS(.v15)], targets: [.target(name: "A", swiftSettings: strict)])
+      """,
+    "Sources/A/a.swift": swift,
+  ]) { try swiftTargetsOffTheStandard(package: $0) }
+  #expect(
+    off
+      == (refused
+        ? [
+          "the package names no iOS it is for, and Sources/A/a.swift is written for it: add .iOS(.v18) or newer to its "
+            + "platforms: [ … ]"
+        ] : []))
 }

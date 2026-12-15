@@ -118,3 +118,26 @@ func aJoinedConditionIsMendedToWhatItMeant(condition: String, fix: String) throw
     in: "import Testing\n@Test func c() { #expect(\(condition)) }\n", of: "Tests/ATests/A.swift")
   #expect(try #require(found.first).contains(fix))
 }
+
+/// Each hides from the compiler what threads share; a C pointer, which has no checked form, is named alone.
+@Test(arguments: [
+  ("final class A: @unchecked Sendable {}", true), ("extension A: @unchecked Sendable {}", true),
+  ("nonisolated(unsafe) var a = 0", true), ("nonisolated(unsafe) let a = DateFormatter()", true),
+  ("nonisolated(unsafe) let a: DateFormatter", true),
+  ("private nonisolated(unsafe) let a: OpaquePointer", false),
+  ("nonisolated(unsafe) let a: UnsafeMutablePointer<pid_t>", false),
+  ("nonisolated(unsafe) let a: UnsafeRawPointer?", false),
+  ("nonisolated(unsafe) var a: OpaquePointer", true), ("final class A: Sendable {}", false),
+  ("nonisolated let a = 0", false),
+  ("final class A: @`unchecked` Sendable {}", true),
+  ("@preconcurrency import Bags", true), ("@unsafe @preconcurrency import Bags", true),
+  ("extension A: @preconcurrency B {}", false),
+  ("nonisolated(unsafe) let a: UnsafeBagPointer", true),
+  ("nonisolated(unsafe) let a: UnsafePointer<CChar>!", false),
+  ("nonisolated(unsafe) let a: Swift.UnsafeRawPointer?", false),
+  ("nonisolated(unsafe) let a: Optional<OpaquePointer>", false),
+  ("nonisolated(unsafe) let a: (OpaquePointer)?", false),
+])
+func whatThreadsShareIsCheckedByTheCompiler(line: String, refused: Bool) {
+  #expect(rules("import Foundation\n\(line)\n") == (refused ? ["2 sharing-is-checked"] : []))
+}

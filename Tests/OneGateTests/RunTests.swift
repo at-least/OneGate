@@ -18,7 +18,7 @@ import Testing
       + "change run (gate test)")
 }
 
-private final class Said: @unchecked Sendable {
+private final class Said {
   var lines: [Line] = []
   var ran: [String] = []
 }
@@ -162,7 +162,8 @@ private let usage =
     ]
 
     let package = Package(
-      name: "Gate", targets: [.testTarget(name: "GateTests", swiftSettings: strict)])
+      name: "Gate", platforms: [.macOS(.v26)],
+      targets: [.testTarget(name: "GateTests", swiftSettings: strict)])
 
     """,
     "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",

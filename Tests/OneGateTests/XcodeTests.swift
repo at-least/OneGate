@@ -326,3 +326,64 @@ private let meeting = Dictionary(
       "line 5 gives SWIFT_STRICT_MEMORY_SAFETY another setting's value ([YES, $(STRICT)]): write the value",
     ])
 }
+
+@Test func anXcodeTargetIsForTheLowestSystemsOrNewer() {
+  func off(_ platforms: String, _ systems: [String: String]) -> [String] {
+    let settings = meeting.merging(["SUPPORTED_PLATFORMS": platforms]) { $1 }
+      .merging(systems) { $1 }
+    return xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: settings)
+    ])
+  }
+  func fix(_ system: String) -> String {
+    "delete it there, and write the version once, at the top of the project.yml, this one or newer:\n"
+      + "options:\n  deploymentTarget:\n    \(system)"
+  }
+  // Xcode gives every target both settings, of which its platform's alone is its own
+  let oldMac = ["MACOSX_DEPLOYMENT_TARGET": "14.0", "IPHONEOS_DEPLOYMENT_TARGET": "18.0"]
+  #expect(off("iphoneos iphonesimulator", oldMac) == [])
+  #expect(
+    off("macosx", oldMac) == ["target App (Debug) is for macOS 14.0: \(fix("macOS: \"15.0\""))"])
+  let oldPhone = ["MACOSX_DEPLOYMENT_TARGET": "15.0", "IPHONEOS_DEPLOYMENT_TARGET": "17.0"]
+  #expect(off("macosx", oldPhone) == [])
+  #expect(
+    off("iphoneos iphonesimulator", oldPhone) == [
+      "target App (Debug) is for iOS 17.0: \(fix("iOS: \"18.0\""))"
+    ])
+}
+
+/// Read in the spec itself too, so that Linux, which resolves no target, refuses it as macOS does.
+@Test func aSpecIsForTheLowestSystemsOrNewer() {
+  let spec = """
+    options:
+      deploymentTarget:
+        iOS: "17.0"
+        macOS: &mac 14.0
+    settings:
+      IPHONEOS_DEPLOYMENT_TARGET: 17.5
+    targets:
+      iOS:
+        platform: iOS
+        deploymentTarget: "17.0"
+      Flow: { platform: iOS, deploymentTarget: { iOS: 16.0 } }
+    """
+  #expect(
+    xcodeSpecOffTheStandard(spec).map { $0.split(separator: ":")[0] } == [
+      "line 3 is for iOS 17.0", "line 4 gives macOS no version on its line (&mac 14.0)",
+      "line 6 is for iOS 17.5",
+      "line 10 gives a target a deploymentTarget of its own, whose system it does not name",
+      "line 11 is for iOS 16.0",
+    ])
+  #expect(
+    xcodeSpecOffTheStandard(
+      "options:\n  deploymentTarget:\n    iOS: \"18.0\" # the first with Mutex\n    macOS: 26.0\n")
+      == [])
+}
+
+/// What the spec says a target is for is what is built: no word of xcodebuild's says otherwise.
+@Test(arguments: [
+  "IPHONEOS_DEPLOYMENT_TARGET=17.0", "MACOSX_DEPLOYMENT_TARGET[sdk=macosx*]=14.0",
+])
+func aLowestSystemGivenToXcodebuildIsRefused(word: String) {
+  #expect(xcodebuildRefusal(["xcodebuild", "build", word], environment: [:]) != nil)
+}

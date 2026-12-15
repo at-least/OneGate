@@ -25,7 +25,7 @@ public enum Line: Equatable, Sendable {
   case failed(String)
 }
 
-public final class Steps {
+public final class Steps: ~Sendable {
   private let part: String
   private let running: StepsRun
   private let files: [String]
