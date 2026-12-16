@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.27.1")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -447,7 +447,10 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   simulator the Mac keeps for that device and iOS, `onegate-settled-<device> <version>`, which is off and which nothing
   else boots: a new simulator is at work of its own for some two minutes, its first touches seconds late, and a copy of
   one that has done that work is not. The first run to need it makes it, which takes some minutes, once, and the others wait;
-  one booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. A run's
+  one booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. On
+  GitHub's machines (`GITHUB_ACTIONS` is `true`) none is kept nor waited for, as it would go with the machine: a run has a
+  new one there, at work of its own for its first quarter of an hour on the Mac's 3 cores, so a test that bounds how long
+  a touch takes is given more there. A `simctl` that has run for half a minute is said, and one that hangs is ended. A run's
   own is named
   `onegate-<project>-<checkout folder>-<eight digits>`, and held by a lock of that name in `~/.cache/onegate/simulators`,
   which the kernel lets go when the gate ends, however it ends: one a killed gate left is deleted by the next
@@ -466,14 +469,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.27.1")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.27.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.28.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -488,7 +491,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.27.1
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.28.0
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -553,9 +556,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.27.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.27.1
-swift build --package-path ~/.cache/onegate/source-0.27.1 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.27.1/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.28.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.28.0
+swift build --package-path ~/.cache/onegate/source-0.28.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.28.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

@@ -63,10 +63,13 @@ func withSimulator<Result>(
   defer { hold.release() }
   let result: Result
   do {
-    let udid = try copyOfASettled(
-      device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say)
-    // it answers once the system is up, so the work's first launch meets no boot
-    try unlessInterrupted(["bootstatus", udid, "-b"])
+    // a machine of GitHub's goes with its simulators, so one kept there serves nobody
+    let udid =
+      ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+      ? try newOne(chosen, named: name, say: say)
+      : try booted(
+        copyOfASettled(
+          device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say))
     say(
       .passed(
         "simulator: made \(name), \(device) on iOS \(chosen.version) (\(udid)), on after \(seconds(since: began))s"
@@ -81,6 +84,34 @@ func withSimulator<Result>(
   if let left = delete(name, hold: hold, say: say) { throw Refused(left) }
   try refuseIfInterrupted()
   return result
+}
+
+/// Boots it and answers its id once the system is up, so that the work's first launch meets no boot.
+private func booted(_ udid: String) throws -> String {
+  try unlessInterrupted(["bootstatus", udid, "-b"])
+  return udid
+}
+
+/// One with no settled one behind it. On a Mac of GitHub's, with 3 cores, one is at work of its own for a quarter of an
+/// hour after its first boot, and a copy of it as long again, so waiting for it first is time lost. One there that did
+/// not come up in its first boot is made anew, once.
+private func newOne(
+  _ chosen: (device: String, runtime: String, version: String), named name: String,
+  say: (Line) -> Void
+) throws -> String {
+  let create = ["create", name, chosen.device, chosen.runtime]
+  say(
+    .passed(
+      "simulator: a new one is made, as this machine of GitHub's keeps none: its first minutes are slow, the tests' "
+        + "touches with them"))
+  do {
+    return try booted(try unlessInterrupted(create))
+  } catch {
+    try refuseIfInterrupted()
+    say(.failed("simulator: \(name) did not come up, so it is made anew, once: \(error)"))
+    try deleteOrRefuse(name)
+    return try booted(try unlessInterrupted(create))
+  }
 }
 
 /// Copies the one simulator of its device and iOS that is kept, off: a new one does some 400 CPU seconds of work of its
@@ -280,17 +311,41 @@ let simulatorHolds = "\(NSHomeDirectory())/.cache/onegate/simulators"
 /// Longer than a first boot on a busy Mac, 24 s, and shorter than the hour a program is given.
 private let deviceToolBound = 600
 
+/// A copy of one that is off takes seconds; one that Apple's service is deadlocked over never ends.
+private let cloneBound = 180
+
+/// After which a wait for simctl is said, as a service that answers no more was waited for without a word.
+private let secondsUnsaid = 30
+
 @discardableResult
 private func deviceTool(_ words: [String]) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
     let all = ["xcrun", "simctl"] + words
-    let end = try Running(starting: all, output: output, errors: errors)
-      .wait(stoppingAfter: deviceToolBound)
+    let bound = words.first == "clone" ? cloneBound : deviceToolBound
+    let end: End
+    switch try Running(starting: all, output: output, errors: errors)
+      .wait(upTo: Double(secondsUnsaid))
+    {
+    case .ended(let ended): end = ended
+    case .running(let still):
+      say(
+        .passed(
+          "simulator: \(all.joined(separator: " ")) has run for \(secondsUnsaid)s and is waited for, at most \(bound)s"
+        ))
+      end = try still.wait(stoppingAfter: bound - secondsUnsaid)
+    }
     guard end == .exited(0) else {
+      let hung =
+        if case .stopped = end {
+          ": Apple's CoreSimulatorService may answer nobody any more: xcrun simctl list devices shows whether it does, and "
+            + "where it does not, it starts anew once launchctl kickstart -k "
+            + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
+        } else { "" }
       throw Refused(
-        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)")
+        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)"
+      )
     }
     return try trimmedText(ofFile: output)
   }

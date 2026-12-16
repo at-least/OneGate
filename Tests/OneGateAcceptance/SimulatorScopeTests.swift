@@ -60,6 +60,8 @@ private let standIn = """
     sleep 20
   }
   case "$verb $3" in
+    bootstatus*)
+      [ ! -e "$state/no-boot" ] || { rm "$state/no-boot"; echo "it went off" >&2; exit 4; } ;;
     "list runtimes")
       echo '{"runtimes": [{"identifier": "r", "version": "27.2", "platform": "iOS", "isAvailable": true,
         "supportedDeviceTypes": [{"name": "iPhone 17 Pro", "identifier": "t"}]}]}' ;;
@@ -116,9 +118,9 @@ private struct Ran {
 }
 
 /// Runs the words as `gate simulator` does, on the stand-in, after what is planted in its folder.
-private func onTheStandIn(_ words: [String], plant: (String) throws -> Void = { _ in }) throws
-  -> Ran
-{
+private func onTheStandIn(
+  _ words: [String], onGitHub: Bool = false, plant: (String) throws -> Void = { _ in }
+) throws -> Ran {
   try inRepository(["a": "a"]) { folder in
     let state = "\(folder)/state"
     try write(
@@ -133,7 +135,7 @@ private func onTheStandIn(_ words: [String], plant: (String) throws -> Void = { 
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds"] + words, in: folder,
-      environment: ["PATH": "\(state):\(path)"])
+      environment: ["PATH": "\(state):\(path)", "GITHUB_ACTIONS": onGitHub ? "true" : ""])
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
@@ -221,6 +223,19 @@ private func plantASettled(in state: String) throws {
   #expect(ran.text.contains("this run has a new one, slow for its first minutes"))
   #expect(ran.log.contains("simctl create onegate-repository-"))
   #expect(ran.log.contains("simctl delete kept"))
+  #expect(ran.left.isEmpty)
+}
+
+/// 12 paid minutes of a run went to a settled one that went with the machine.
+@Test func aMachineOfGitHubsHasANewSimulatorMadeAnewOnceWhereItsBootFailed() throws {
+  let ran = try onTheStandIn(["true", "{udid}"], onGitHub: true) { state in
+    try write(["no-boot": ""], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.text.contains("did not come up, so it is made anew, once: it went off"))
+  #expect(ran.log.components(separatedBy: "simctl create onegate-repository-").count == 3)
+  #expect(!ran.log.contains("clone"))
+  #expect(!ran.log.contains("ps\n"))
   #expect(ran.left.isEmpty)
 }
 
