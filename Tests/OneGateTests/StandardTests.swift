@@ -323,6 +323,12 @@ private func gateWorkflow(
   (gateWorkflow(on: "pull_request_target"), "names pull_request"),
   (gateWorkflow(with: "# the JDK\n      jdk: 21"), "gives jdk under with:"),
   (gateWorkflow(with: "apt: >-\n        one: two"), nil),
+  (gateWorkflow(with: "apt: jq\n    secrets:\n      package-key: ${{ secrets.TIMELINE }}"), nil),
+  (
+    gateWorkflow(with: "apt: jq\n    secrets:\n      key: ${{ secrets.KEY }}"),
+    "gives key under secrets:"
+  ),
+  (gateWorkflow(with: "apt: jq\n    secrets: inherit"), "name the one that is needed"),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
 ])
 func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
@@ -339,16 +345,16 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
   }
 }
 
-@Test func theInputsAGateMayGiveAreThoseTheWorkflowTakes() throws {
+@Test(arguments: [("inputs", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)])
+func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws {
   let workflow = try String(
     contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .appending(path: "../../.github/workflows/gate-on-github.yml"), encoding: .utf8)
-  let inputs = try #require(workflow.components(separatedBy: "    inputs:\n").last)
-    .components(separatedBy: "\n\n")[0]
-  let names = inputs.split(separator: "\n")
-    .filter { $0.hasPrefix("      ") && !$0.hasPrefix("       ") }
+  let declared = try #require(workflow.components(separatedBy: "    \(key):\n").dropFirst().first)
+  let names = declared.split(separator: "\n").prefix { $0.hasPrefix("      ") }
+    .filter { !$0.hasPrefix("       ") }
     .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " :")) }
-  #expect(names == inputsOfGateOnGitHub)
+  #expect(names == taken)
 }
 
 /// GitHub's run fetches bin/gate of the version pinned, and the README's caller names the one it is of.
@@ -356,8 +362,9 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
   let readme = try String(
     contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .appending(path: "../../README.md"), encoding: .utf8)
-  let example = try #require(readme.components(separatedBy: "```yaml\n").last)
-    .components(separatedBy: "```")[0]
+  let blocks = readme.components(separatedBy: "```yaml\n").dropFirst()
+    .compactMap { $0.components(separatedBy: "```").first }
+  let example = try #require(blocks.first { $0.contains("gate-on-github.yml") })
   try inRepository([".github/workflows/gate.yml": example]) { folder in
     try refuseAGateWorkflowOffTheStandard(repository: folder, systems: GateSystem.allCases)
   }

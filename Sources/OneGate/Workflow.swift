@@ -8,10 +8,13 @@ package let gateWorkflow = ".github/workflows/gate.yml"
 /// note of a failure is left either.
 let inputsOfGateOnGitHub = ["systems", "apt", "brew", "xcode", "java", "node", "logs", "minutes"]
 
-/// The names directly under each `with:` of a workflow.
-func namesGivenToTheWorkflow(_ text: String) -> [String] {
+/// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
+let secretsOfGateOnGitHub = ["package-key"]
+
+/// The names directly under each `key:` of a workflow, its `with:` or its `secrets:`.
+func namesGivenToTheWorkflow(under key: String, _ text: String) -> [String] {
   var names: [String] = []
-  /// How deep the `with:` stands that is being read, and the first name under it.
+  /// How deep the `key:` stands that is being read, and the first name under it.
   var with: Int?
   var first: Int?
   for line in text.split(separator: "\n") {
@@ -25,7 +28,7 @@ func namesGivenToTheWorkflow(_ text: String) -> [String] {
       }
       continue
     }
-    with = written == "with:" ? depth : nil
+    with = written == "\(key):" ? depth : nil
     first = nil
   }
   return names
@@ -58,12 +61,18 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
       "\(gateWorkflow) names pull_request, so a stranger's code would run with a token that writes to the repository: "
         + "start it by push to main or by a schedule alone")
   }
-  let unknown = namesGivenToTheWorkflow(text).filter { !inputsOfGateOnGitHub.contains($0) }
-  if !unknown.isEmpty {
+  for (key, taken) in [("with", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)] {
+    let unknown = namesGivenToTheWorkflow(under: key, text).filter { !taken.contains($0) }
+    if unknown.isEmpty { continue }
     refused.append(
-      "\(gateWorkflow) gives \(unknown.joined(separator: ", ")) under with:, which gate-on-github.yml of OneGate "
+      "\(gateWorkflow) gives \(unknown.joined(separator: ", ")) under \(key):, which gate-on-github.yml of OneGate "
         + "\(oneGateVersion) does not take, so GitHub would begin no run: it takes "
-        + inputsOfGateOnGitHub.joined(separator: ", "))
+        + taken.joined(separator: ", "))
+  }
+  if lines.contains("secrets: inherit") {
+    refused.append(
+      "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, as "
+        + "secrets: and under it package-key: ${{ secrets.<its name in the repository> }}")
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }

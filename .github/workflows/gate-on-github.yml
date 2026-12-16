@@ -1,8 +1,8 @@
 # gate test --all --note on GitHub's machines, for the repository whose workflow calls this one: its pass is a note on
 # the commit, refs/notes/gate/<system>, which gate passed reads, and a run that failed, hung or never began is a note in
-# refs/notes/gate-failed, which the machine that tells the sessions reads. It needs no key: the run's own token pushes
-# both, so the caller gives it `contents: write`. It is called by a push or a schedule and never on a pull request, whose
-# code is a stranger's.
+# refs/notes/gate-failed, which the machine that tells the sessions reads. The run's own token pushes both, so the caller
+# gives it `contents: write`; a key is needed for a private package alone (package-key). It is called by a push or a
+# schedule and never on a pull request, whose code is a stranger's.
 name: gate
 on:
   workflow_call:
@@ -39,6 +39,10 @@ on:
         description: How long one system's run may take before it is ended as hung
         type: number
         default: 60
+    secrets:
+      package-key:
+        description: The private half of the read-only deploy key of the one private repository the gate's packages come from
+        required: false
 
 # one run of a repository at a time; of those that wait GitHub keeps the newest
 concurrency:
@@ -110,6 +114,31 @@ jobs:
         with:
           node-version: ${{ inputs.node }}
           package-manager-cache: false
+      - name: the key of the private package
+        env:
+          KEY: ${{ secrets.package-key }}
+        run: |
+          set -euo pipefail
+          if [[ -z $KEY ]]; then
+            echo "no package-key is given, so a package is read from a public repository alone, by its https:// address"
+            exit 0
+          fi
+          mkdir -p "$HOME/.ssh"
+          (umask 077 && printf '%s\n' "$KEY" >"$HOME/.ssh/package-key")
+          public=$(ssh-keygen -y -P '' -f "$HOME/.ssh/package-key" 2>/dev/null) || {
+            echo "::error::package-key is no private key without a passphrase: store the file ssh-keygen -t ed25519 -N '' wrote, whole"
+            exit 1
+          }
+          # GitHub's own key, as https://api.github.com/meta gives it
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >>"$HOME/.ssh/known_hosts"
+          printf 'Host github.com\n  IdentityFile ~/.ssh/package-key\n  IdentitiesOnly yes\n' >>"$HOME/.ssh/config"
+          # GitHub greets the repository a deploy key is of, and ends with 1
+          greeting=$(ssh -T git@github.com 2>&1 || true)
+          [[ $greeting == *"successfully authenticated"* ]] || {
+            echo "::error::GitHub refuses package-key ($(ssh-keygen -lf - <<<"$public")): add its public half to the private repository as a deploy key. ssh said: $greeting"
+            exit 1
+          }
+          echo "git@github.com: is read with package-key: $greeting"
       - name: the machine is made ready
         env:
           JAVA: ${{ inputs.java }}
