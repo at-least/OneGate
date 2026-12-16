@@ -77,6 +77,15 @@
             guard let score = Int(score), score < 1000 else {
               throw Refused("a unit has the score \\(score), so a step can mark none to be killed first")
             }
+            // a unit of the user's manager is held to the limits it is given, as a wall round a program is
+            let held = try answer([
+              "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
+              "-p", "MemoryMax=1073741824", "-p", "TasksMax=30", "sh", "-c",
+              "c=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); cat $c/memory.max $c/pids.max",
+            ])
+            guard held == "1073741824\\n30" else {
+              throw Refused("a unit given 1 GiB and 30 tasks has \\(held)")
+            }
           }
         }
         // the label gives it, for an emulator
