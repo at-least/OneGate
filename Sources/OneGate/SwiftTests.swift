@@ -165,10 +165,45 @@ public func swiftTestsPassedInAll(_ output: String) -> Int {
 }
 
 private func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool)] {
-  output.split(separator: "\n").compactMap { line in
+  linesOfRunsMended(output.split(separator: "\n")).compactMap { line in
     guard let start = line.range(of: "Test run with "),
       let tests = Int(line[start.upperBound...].prefix { $0.isNumber })
     else { return nil }
     return (tests, line.contains(" passed"))
   }
+}
+
+/// The lines, each run's last line made whole where lines of errors were written in its middle: a program writes its
+/// output to a file in blocks, and what it writes to its errors at once falls between two, as SwiftPM's warning of a
+/// deprecated flag once did. The rest of the line then starts a line of its own after them, with no sign of Swift
+/// Testing's, which are none of ASCII's and start each line of its own; it is joined to the start of the cut line
+/// before it where the two make a run's last line whole.
+func linesOfRunsMended(_ lines: [Substring]) -> [Substring] {
+  let wholeRun =
+    /[^\w\s] Test run with [0-9]+ tests?(?: in [0-9]+ suites?)? (?:passed|failed) after [0-9]+\.[0-9]+ seconds(?: with [0-9]+ issues?)?\./
+  let head = " Test run with "
+  var mended = lines
+  for (at, rest) in lines.enumerated() {
+    guard let first = rest.first, first.isASCII, rest.hasSuffix("."),
+      rest.firstMatch(of: wholeRun) == nil
+    else { continue }
+    // the lines of errors between are few
+    for start in stride(from: at - 1, through: max(0, at - 8), by: -1) {
+      let cut = lines[start]
+      guard let sign = cut.first, !sign.isASCII else { continue }
+      // a line of a test, as most are, is cut no further in than the run's own words
+      let isARun = cut.dropFirst().hasPrefix(head)
+      let found = (1...(isARun ? cut.count : min(cut.count, head.count))).reversed().lazy
+        .map { cut.prefix($0) }
+        .filter { isARun || head.hasPrefix($0.dropFirst()) }
+        .map { $0 + rest }
+        .first { $0.wholeMatch(of: wholeRun) != nil }
+      if let found {
+        mended[start] = Substring(found)
+        mended[at] = ""
+        break
+      }
+    }
+  }
+  return mended
 }
