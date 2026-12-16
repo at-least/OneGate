@@ -163,3 +163,41 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     #expect(why?.contains("add .\(other) to gateMain(on:)") == true)
   }
 }
+
+/// The runs of all are GitHub's, whose passes are in no clone's record: without them each clone's last pass grows old.
+@Test func aChangedRunGoesByThePassAnotherMachineNoted() throws {
+  let steps = Part("server") { (steps) throws(PartStopped) in
+    try steps.step("a", reads: ["a"]) {}
+    try steps.step("any") {}
+  }
+  try withPassedClone(of: [steps]) { clone, folder in
+    try write(["Gate/x": "1"], in: clone.root)
+    try commit("a gate", in: clone.root)
+    try git(["config", "receive.denyCurrentBranch", "ignore"], in: "\(folder)/repository")
+    try git(["push", "--quiet", "origin", "HEAD:refs/heads/main"], in: clone.root)
+    #expect(runGate([steps], repository: clone.root, run: .all) { _ in } == 0)
+    let there = try cloned("\(folder)/repository", as: "there", in: folder)
+    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    try write(["c": "1"], in: there.root)
+    var said: [Line] = []
+    #expect(
+      runGate([steps], repository: there.root, run: .changed(gate: "Gate")) { said.append($0) } == 0
+    )
+    let lines = said.map { "\($0)" }
+    #expect(lines.contains { $0.contains("server: a skipped: nothing it reads changed since") })
+    #expect(lines.contains { $0.contains("server: any passed") })
+
+    // origin gone, as with no network: what was fetched before still counts
+    try git(["remote", "set-url", "origin", "\(folder)/gone"], in: there.root)
+    #expect(try there.lastPass(entry: entry(of: ["server"], on: try toolchain()))?.after == 0)
+  }
+}
+
+@Test func aPassIsAskedOfTheCheckoutAClonesOriginIs() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    let why = refusal { try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in } }
+    #expect(
+      why?.contains(
+        "this clone's origin is \(folder)/repository, a checkout on this machine") == true)
+  }
+}

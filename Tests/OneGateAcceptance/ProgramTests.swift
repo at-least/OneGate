@@ -488,7 +488,7 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
         [try besideTheTests("interrupted-gate"), "passes"], in: folder,
         environment: ["GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index"])
       #expect(end == .exited(0), "\(text)")
-      #expect(try passIsRecorded(["held", "next"], repository: folder))
+      #expect(try recordedPass(of: ["held", "next"], repository: folder) != nil)
     }
   }
 }

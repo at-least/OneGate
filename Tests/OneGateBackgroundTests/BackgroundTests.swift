@@ -27,7 +27,6 @@ private func withApp(
     var background = try Background(
       words: [
         "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert",
-        "--words", "app=mini",
       ] + (watching.map { ["--watch", $0] } ?? []) + ci.flatMap { ["--ci", $0] },
       folder: "\(folder)/background")
     background.gate = "\(folder)/gate"
@@ -65,7 +64,7 @@ private func text(_ path: String) -> String {
     let seenByAgents = try gitAnswer(["rev-parse", "origin/main"], in: clone)
 
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note mini on 2\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 2\n")
     #expect(text("\(clone)/state") == "an agent's work")
     #expect(try gitAnswer(["rev-parse", "origin/main"], in: clone) == seenByAgents)
     let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
@@ -86,7 +85,7 @@ private func text(_ path: String) -> String {
 @Test func aFailureIsTriedOnceMoreAndToldWithItsStepsCommitsAndOutput() throws {
   try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest on 1\n")
     let told = text("\(folder)/told")
     #expect(told.hasPrefix("--from OneGate app The background's gate test --all on app's main at "))
     #expect(told.contains("did not pass: failed at p/a; run once more, it ended so: failed at p/a"))
@@ -112,7 +111,7 @@ private func text(_ path: String) -> String {
     try withApp(gate: script) { folder, background in
       try runLate(background)
       try background.run()
-      #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
+      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all --note on 1\n")
       #expect(text("\(folder)/told").contains("no step it names, as it ended with"))
     }
   }
@@ -129,7 +128,7 @@ private func text(_ path: String) -> String {
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try background.run("app", tip: tip, givesWay: true, &known)
-    #expect(text("\(folder)/ran") == "test --all --note --give-way mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note --give-way on 1\n")
     #expect(known == before)
   }
 }
@@ -140,7 +139,7 @@ private func text(_ path: String) -> String {
     "if [ -e again ]; then exit 0; fi; touch again; echo 'gate: stopped at p/build'; exit 1"
   try withApp(gate: script) { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all --note on 1\n")
   }
 }
 
@@ -317,7 +316,7 @@ private func text(_ path: String) -> String {
     var known = try background.read("app")
     let tip = known.tip
     try background.judgeReads("app", tip: tip, gate: "g1", &known)
-    #expect(text("\(folder)/ran").hasSuffix("reads --give-way mini on 1\n"))
+    #expect(text("\(folder)/ran").hasSuffix("reads --give-way on 1\n"))
     #expect(known.lastPassed == tip)
     #expect(known.reads?.gate == "g1")
     let told = try #require(known.undeliveredReads?.text)
@@ -364,7 +363,7 @@ private func text(_ path: String) -> String {
       try runLate(background)
       for _ in 1...2 { try background.run() }
       let ran = text("\(folder)/ran").split(separator: "\n").filter { $0.hasPrefix("reads") }
-      #expect(ran == (judged ? ["reads --give-way mini on 1"] : []))
+      #expect(ran == (judged ? ["reads --give-way on 1"] : []))
     }
   }
 #endif
@@ -381,7 +380,7 @@ private func text(_ path: String) -> String {
     try background.run()
     try background.run()
     #expect(try background.read("app").owedNote == nil)
-    #expect(text("\(folder)/ran") == "test --all --note mini on 1\ntest --all --note mini on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all --note on 1\n")
     #expect(text("\(folder)/told").isEmpty)
   }
 }
@@ -538,8 +537,47 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
   for words in [
     [], ["projects", "--tell", "a", "--alert", "b"], ["/p", "--tell", "a"],
     ["/p", "--tell", "a", "--alert", "b", "--word", "c=d"],
-    ["/p", "--tell", "a", "--alert", "b", "--words", "c"],
+    ["/p", "--tell", "a", "--alert", "b", "--repository", "/is/no/clone"],
   ] {
     #expect(throws: Refused.self) { try Background(words: words, folder: "/f") }
   }
 }
+
+/// dotfiles stands in the home folder: nobody was told that its run on GitHub's machines failed.
+@Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
+  try withApp(gate: "exit 1") { folder, _ in
+    let tip = try commitTheWorkflow(in: folder)
+    try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+    try run(["mv", "\(folder)/projects/app", "\(folder)/home-files"])
+    let words = [
+      "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert", "--ci", "all",
+      "--repository", "\(folder)/home-files",
+    ]
+    var background = try Background(words: words, folder: "\(folder)/background")
+    background.gate = "\(folder)/gate"
+    try background.run()
+    #expect(
+      text("\(folder)/told").hasPrefix(
+        "--from OneGate home-files GitHub's gate test --all on home-files's main"))
+
+    // two of one name would share what is known of them
+    try git(
+      ["clone", "--quiet", "\(folder)/repository", "\(folder)/projects/home-files"], in: folder)
+    #expect(throws: Refused.self) { try Background(words: words, folder: "\(folder)/background") }
+  }
+}
+
+#if os(Linux)
+  @Test func aCloneGitCryptUnlockedHasNoReadsJudged() throws {
+    let pinned = resolved.replacingOccurrences(of: "0.25.0", with: "0.27.0")
+    try withApp(gate: "exit 0", resolved: pinned) { folder, background in
+      background.isEverBusy = false
+      _ = try commitTheWorkflow(in: folder)
+      for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: "main", in: folder) }
+      try git(
+        ["config", "filter.git-crypt.smudge", "git-crypt smudge"], in: "\(folder)/projects/app")
+      try background.run()
+      #expect(text("\(folder)/ran").isEmpty)
+    }
+  }
+#endif

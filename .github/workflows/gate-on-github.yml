@@ -31,6 +31,10 @@ on:
         description: The Node on the PATH, as 26; the machine's own, an older one on Linux, where none is given
         type: string
         default: ""
+      logs:
+        description: Files a step writes its own log to, one a line, kept with a failed run as its artifact for 14 days
+        type: string
+        default: ""
       minutes:
         description: How long one system's run may take before it is ended as hung
         type: number
@@ -172,7 +176,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/failed"
           if [[ -s $RUNNER_TEMP/gate.txt ]]; then
-            sed $'s/\x1b\\[[0-9;]*m//g' "$RUNNER_TEMP/gate.txt" | cut -c 1-400 | tail -c 4000
+            sed $'s/\x1b\\[[0-9;]*m//g' "$RUNNER_TEMP/gate.txt" | cut -c 1-400 >"$RUNNER_TEMP/plain.txt"
+            # what failed early is no longer among the last lines once the other steps have run
+            grep -E '^[^ ]+: .+ failed after [0-9]+s: ' "$RUNNER_TEMP/plain.txt" | head -c 3000 || true
+            echo "-- its last lines"
+            tail -c 4000 "$RUNNER_TEMP/plain.txt"
             grep -qE '^gate: (failed|stopped) at |^gate: every part' "$RUNNER_TEMP/gate.txt" ||
               echo "it came to no end of its own: it was ended after ${{ inputs.minutes }} minutes, or failed before its steps"
           else
@@ -183,6 +191,13 @@ jobs:
         with:
           name: failed-${{ matrix.system }}
           path: ${{ runner.temp }}/failed
+      - if: failure() && inputs.logs != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.system }}
+          path: ${{ inputs.logs }}
+          if-no-files-found: ignore
+          retention-days: 14
 
   failed:
     needs: [due, gate]

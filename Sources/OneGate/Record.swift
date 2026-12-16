@@ -72,6 +72,13 @@ func toolchain() throws -> String {
 /// The seconds git has to fetch or push a note.
 private let networkBound = 120
 
+/// A commit every step passed for, and how many commits of HEAD came after it.
+struct Pass {
+  let commit: String
+  let tree: String
+  let after: Int
+}
+
 struct Repository {
   let root: String
 
@@ -141,19 +148,41 @@ struct Repository {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
   }
 
-  /// The newest of HEAD's last 1000 commits whose tree has `entry` recorded, and how many commits came after it; nil
-  /// when none has, or there is no commit.
-  func lastPass(entry: String) throws -> (commit: String, tree: String, after: Int)? {
-    guard (try? read(["rev-parse", "--verify", "--quiet", "HEAD"])) != nil else { return nil }
+  /// The newest of HEAD's last 1000 commits that `entry` passed for, by the record of its tree or by the note of it, as
+  /// GitHub's run leaves one, that this clone holds; and how many commits came after it. Nil when none has, or there is
+  /// no commit.
+  func lastPass(entry: String) throws -> Pass? {
+    guard commit("HEAD") != nil else { return nil }
     let folder = try recordFolder()
-    let commits = try read(["log", "--format=%H %T", "-n", "1000", "HEAD"]).split(separator: "\n")
+    // a commit's note follows its ids, and a NUL each commit
+    let commits = paths(
+      try read(
+        [
+          "log", "-z", "--format=%H %T %N", "--notes=\(noteRef(of: .current))", "-n", "1000",
+          "HEAD",
+        ]))
     for (after, line) in commits.enumerated() {
-      let ids = line.split(separator: " ").map(String.init)
-      if ids.count == 2, try passRecorded(in: "\(folder)/\(ids[1])", for: entry) != nil {
-        return (ids[0], ids[1], after)
+      let words = line.split(separator: " ", maxSplits: 2).map(String.init)
+      guard words.count >= 2 else { continue }
+      let note = words.count == 3 ? words[2].split(separator: "\n").map(String.init) : []
+      if note.contains(where: { isPass($0, of: entry) }) {
+        return Pass(commit: words[0], tree: words[1], after: after)
+      }
+      if try passRecorded(in: "\(folder)/\(words[1])", for: entry) != nil {
+        return Pass(commit: words[0], tree: words[1], after: after)
       }
     }
     return nil
+  }
+
+  /// Whether `pass` is older than the newest commit of origin's main that HEAD holds, of which origin may have a note.
+  func mayHaveANewerPass(than pass: Pass?) -> Bool {
+    guard let shared = try? read(["merge-base", "refs/remotes/origin/main", "HEAD"]) else {
+      return false
+    }
+    guard let pass else { return true }
+    return shared != pass.commit
+      && (try? read(["merge-base", "--is-ancestor", pass.commit, shared])) != nil
   }
 
   func changed(from tree: String, to other: String) throws -> [String] {
@@ -167,12 +196,22 @@ struct Repository {
 
   /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone. They are named by a
   /// pattern, as a fetch of one ref that origin does not hold is refused.
-  func fetchNotes() throws {
+  func fetchNotes(stoppingAfter seconds: Int = networkBound) throws {
     try read(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
         "+\(notesFolder)*:\(notesFolder)*",
-      ], stoppingAfter: networkBound)
+      ], stoppingAfter: seconds)
+  }
+
+  /// Origin's folder, where it is one of this machine and no address.
+  func originThatIsAFolder() -> String? {
+    guard let origin = try? read(["remote", "get-url", "origin"]) else { return nil }
+    let path = origin.hasPrefix("file://") ? String(origin.dropFirst("file://".count)) : origin
+    var isFolder: ObjCBool = false
+    let whole = path.hasPrefix("/") ? path : "\(root)/\(path)"
+    return unsafe FileManager.default.fileExists(atPath: whole, isDirectory: &isFolder)
+      && isFolder.boolValue ? path : nil
   }
 
   func note(of commit: String, in ref: String) -> String? {
@@ -194,19 +233,6 @@ struct Repository {
   /// Every path a step may read is one of them or a folder of them.
   func files() throws -> [String] {
     paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
-  }
-
-  func changedSinceMain() throws -> [String] {
-    let base: String
-    do {
-      base = try read(["merge-base", "main", "HEAD"])
-    } catch {
-      throw Refused(
-        "a run of the changed steps takes the files changed since the branch left main, and \(root) has no main it "
-          + "shares a commit with: run all steps")
-    }
-    return paths(try read(["diff", "--name-only", "-z", "--no-renames", base]))
-      + paths(try read(["ls-files", "--others", "--exclude-standard", "-z"]))
   }
 
   /// A failure is named by its git words, not by what runs git.
@@ -401,17 +427,27 @@ func recordHolds(_ record: String, entry: String) throws -> Bool {
 /// none.
 func passRecorded(in record: String, for entry: String) throws -> String? {
   guard FileManager.default.fileExists(atPath: record) else { return nil }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").last {
-    $0 == entry || $0.hasPrefix("\(entry)\(leftMark)")
-  }.map(String.init)
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n")
+    .map(String.init).last { isPass($0, of: entry) }
 }
 
-/// Whether a run of all recorded a pass of the parts named, on this system, for the files as they are, or with
-/// `commit` for that commit's tree, as a release that builds a commit asks. A pass that left one of them, or a step, to
-/// the other system is refused with their names, as it is no pass of the whole gate.
-public func passIsRecorded(
-  _ names: [String], repository: String, commit: String? = nil
-) throws -> Bool {
+/// Whether a line of a record, or a note, is of a run of all for `entry`, whatever it left to the other system.
+func isPass(_ line: String, of entry: String) -> Bool {
+  line == entry || line.hasPrefix("\(entry)\(leftMark)")
+}
+
+/// What a run of all recorded of the parts asked for.
+public struct RecordedPass: Equatable, Sendable {
+  /// What that run left to the other system and nobody ran here: a part by its name, a step as `<part>/<step>`.
+  public let leftToTheOtherSystem: [String]
+}
+
+/// The pass of the parts named that a run of all recorded on this system for the files as they are, or with `commit` for
+/// that commit's tree, as a release that builds a commit asks; nil when there is none. What it left to the other system
+/// did not pass here: a release of it asks there, or `gate passed`.
+public func recordedPass(
+  of names: [String], repository: String, commit: String? = nil
+) throws -> RecordedPass? {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
   let tree: String
@@ -431,14 +467,9 @@ public func passIsRecorded(
   }
   let entry = entry(of: names, on: try toolchain())
   guard let pass = try passRecorded(in: try repository.recordFile(of: tree), for: entry) else {
-    return false
+    return nil
   }
-  if pass != entry {
-    throw Refused(
-      "the parts passed on this system but for what it left to another\(pass.dropFirst(entry.count)): ask there, where "
-        + "gate test --all runs them")
-  }
-  return true
+  return RecordedPass(leftToTheOtherSystem: leftToTheOther(in: pass))
 }
 
 /// For a gate's own test of what reads the record (a release's check): runs the parts as `gate test --all` does, in a
@@ -493,6 +524,27 @@ func createIfMissing(_ path: String) throws -> URL {
   return file
 }
 
+private let noPass = "no commit of the last 1000 has every step passed for it on this system"
+
+/// Origin's notes are fetched where they may tell of a newer pass than this clone knows, some two seconds: a pass of
+/// GitHub's run is in no clone's record.
+private func lastPass(
+  entry: String, in repository: Repository, say: (Line) -> Void
+) throws -> Pass? {
+  let known = try repository.lastPass(entry: entry)
+  guard repository.mayHaveANewerPass(than: known) else { return known }
+  do {
+    try repository.fetchNotes(stoppingAfter: 20)
+  } catch {
+    try refuseIfInterrupted()
+    say(
+      .passed(
+        "gate: origin's notes of passes are not fetched, so those fetched before count: \(error)"))
+    return known
+  }
+  return try repository.lastPass(entry: entry)
+}
+
 private func runChanged(
   _ parts: [Part], in repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
@@ -505,16 +557,12 @@ private func runChanged(
   let (tree, untrusted) = try repository.writeTree()
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
-  let pass = try repository.lastPass(entry: entry)
+  let pass = try lastPass(entry: entry, in: repository, say: say)
   // from the last pass, so commits made after it with no run of their own (a merge, a stage committed on main) are
-  // changed too; with none, from where the branch left main
-  let (changed, since) =
-    try pass.map {
-      (
-        try repository.changed(from: $0.tree, to: tree),
-        "\($0.commit.prefix(12)), the last commit every step passed for"
-      )
-    } ?? (try repository.changedSinceMain(), "main")
+  // changed too
+  let since = try pass.map {
+    (commit: String($0.commit.prefix(12)), paths: try repository.changed(from: $0.tree, to: tree))
+  }
   if untrusted == nil,
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
@@ -525,12 +573,17 @@ private func runChanged(
   // a file git does not read, or a repository inside the files, may have changed unseen
   if let untrusted {
     say(.passed("gate: \(untrusted), so every test step runs"))
+  } else if pass == nil {
+    say(
+      .passed(
+        "gate: \(noPass), so each test step runs that has not passed for the files it reads, whatever changed"
+      ))
   }
   let passes =
     untrusted == nil ? try StepPasses(of: tree, in: repository, on: on) : nil
   let ran = try runParts(
     parts,
-    running: untrusted == nil ? .changed(paths: changed, since: since) : .all(sinceLastPass: nil),
+    running: untrusted == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
   if let passes { keep(passes, say: say) }
   guard ran.ends.isEmpty else {
@@ -549,7 +602,7 @@ private func runChanged(
       ? "\(commit), HEAD, is the last commit every step passed for"
       : "\(pass.after) commits since \(commit), the last one every step passed for"
   } else {
-    last = "no commit of the last 1000 has every step passed for it on this system"
+    last = noPass
   }
   say(.passed("gate: passed, \(skipped)\(leftToAnother(ran.elsewhere)); \(last)"))
   return 0

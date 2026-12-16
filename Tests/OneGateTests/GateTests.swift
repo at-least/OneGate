@@ -244,8 +244,17 @@ private func ran(_ said: [Line]) -> [String] {
   }
 }
 
+/// Notes that every step passed for HEAD, as another machine does, and answers the commit: no step's own pass is kept.
+private func noteThePass(of names: [String], in folder: String) throws -> String {
+  let ref = noteRef(of: .current)
+  try git(
+    ["notes", "--ref=\(ref)", "add", "-m", entry(of: names, on: try toolchain())], in: folder)
+  return String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+}
+
 @Test func aChangedRunSkipsOnlyTheStepsThatReadNothingChanged() throws {
   try inRepository(["a/x": "1", "ab/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    let passed = try noteThePass(of: ["p"], in: folder)
     #expect(ran(gateIn([declared], in: folder, .changed(gate: "Gate")).said) == ["any"])
 
     // ab/ is not inside a/
@@ -253,12 +262,13 @@ private func ran(_ said: [Line]) -> [String] {
     let changed = gateIn([declared], in: folder, .changed(gate: "Gate"))
     #expect(changed.status == 0)
     #expect(ran(changed.said) == ["b", "any"])
-    #expect(changed.said.contains(.passed("p: a skipped: nothing it reads changed since main")))
+    let reason = "nothing it reads changed since \(passed), the last commit every step passed for"
+    #expect(changed.said.contains(.passed("p: a skipped: \(reason)")))
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, skipped p/a, each for the reason on its line; no commit of the last 1000 has every step passed for it on this system"
-        ))
+          "gate: passed, skipped p/a, each for the reason on its line; \(passed), HEAD, is the last commit every step "
+            + "passed for"))
 
     // from a subfolder, the paths are still from the root
     try write(["b/new": "2"], in: folder)
@@ -319,7 +329,7 @@ private let twoStepsFiles = [
     try write(["b/x": "3"], in: folder)
     try commit("mended", in: folder)
     let mended = gateIn([twoSteps(of: folder)], in: folder, .changed(gate: "Gate"))
-    #expect(ran(mended.said) == [])
+    #expect(ran(mended.said) == ["b"])
     #expect(mended.said.contains(.passed("p: a skipped: it passed for the files it reads")))
 
     let worktree = "\(folder)/../work"
@@ -493,15 +503,15 @@ private let twoStepsFiles = [
 
 @Test func aReleaseAsksWhetherThePartsPassedOnTheFilesAsTheyAre() throws {
   try inRepository(["a/x": "1"]) { folder in
-    #expect(try !passIsRecorded(["clean"], repository: folder))
+    #expect(try recordedPass(of: ["clean"], repository: folder) == nil)
     #expect(ranUnit(in: folder))
-    #expect(try passIsRecorded(["clean"], repository: folder))
-    #expect(try !passIsRecorded(["clean", "more"], repository: folder))
-    #expect(throws: Refused.self) { try passIsRecorded(["clean more"], repository: folder) }
+    #expect(try recordedPass(of: ["clean"], repository: folder) != nil)
+    #expect(try recordedPass(of: ["clean", "more"], repository: folder) == nil)
+    #expect(throws: Refused.self) { try recordedPass(of: ["clean more"], repository: folder) }
     // the same tree, once git is told not to read a file, may not be the files, and no run records it
     try git(["update-index", "--assume-unchanged", "a/x"], in: folder)
     #expect {
-      try passIsRecorded(["clean"], repository: folder)
+      try recordedPass(of: ["clean"], repository: folder)
     } throws: {
       "\($0)".hasSuffix(
         "as git is told to take a/x as unchanged (assume-unchanged or skip-worktree): no run "
@@ -533,6 +543,7 @@ private let twoStepsFiles = [
 
 @Test func aPartsLastLineNamesWhatPassedAndWhatAChangedRunSkipped() throws {
   try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    let passed = try noteThePass(of: ["p", "q"], in: folder)
     try write(["b/x": "22"], in: folder)
     let part = Part("p") { (steps) throws(PartStopped) in
       try steps.check("build") {}
@@ -544,13 +555,15 @@ private let twoStepsFiles = [
     #expect(
       said == [
         .passed("p: build passed (0s)"),
-        .passed("p: a skipped: nothing it reads changed since main"),
+        .passed(
+          "p: a skipped: nothing it reads changed since \(passed), the last commit every step passed for"
+        ),
         .passed("p: b passed (0s)"),
         .passed("p: passed build b; skipped a"),
         .passed("q: passed, with no check or test step"),
         .passed(
-          "gate: passed, skipped p/a, each for the reason on its line; no commit of the last 1000 has every step passed for it on this system"
-        ),
+          "gate: passed, skipped p/a, each for the reason on its line; \(passed), HEAD, is the last commit every step "
+            + "passed for"),
       ])
   }
 }
@@ -586,22 +599,24 @@ private let twoStepsFiles = [
   }
 }
 
-@Test func aChangedRunOnABranchThatSharesNoCommitWithMainIsRefused() throws {
-  try inRepository(["a/x": "1", "Gate/x": "1"]) { folder in
+/// Local main holds the very commit, as on a system the gate was just given: nothing changed since main, and nothing ran
+/// there yet.
+@Test func aChangedRunWithNoPassOfEveryStepRunsEachStep() throws {
+  try inRepository(["a/x": "1", "b/x": "1", "Gate/x": "1"]) { folder in
+    let first = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(ran(first.said) == ["a", "b", "any"])
+    #expect(first.said.map { "\($0)" }.contains { $0.contains("whatever changed") })
+    // and a clone of one branch, as a CI's, has no main at all
     try git(["branch", "--move", "main", "work"], in: folder)
-    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
-    let (status, said) = gateIn([unit], in: folder, .changed(gate: "Gate"))
-    #expect(status == 1)
-    #expect(
-      said.last
-        == .failed(
-          "gate: a run of the changed steps takes the files changed since the branch left main, and \(root) has "
-            + "no main it shares a commit with: run all steps"))
+    let second = gateIn([declared], in: folder, .changed(gate: "Gate"))
+    #expect(second.status == 0)
+    #expect(ran(second.said) == ["any"])
   }
 }
 
 @Test func aStepCanReadOneFile() throws {
   try inRepository(["a/x": "1", "a/y": "1", "Gate/x": "1"]) { folder in
+    _ = try noteThePass(of: ["p"], in: folder)
     let part = Part("p") { (steps) throws(PartStopped) in
       try steps.step("x", reads: ["a/x"]) {}
       try steps.step("y", reads: ["a/y"]) {}
@@ -659,10 +674,10 @@ private let twoStepsFiles = [
   try inRepository(["a/x": "1"]) { (folder) throws in
     let more = Part("more") { _ in }
     #expect(gateIn([unit, more], in: folder, .all).status == 0)
-    #expect(try !passIsRecorded(["clean"], repository: folder))
+    #expect(try recordedPass(of: ["clean"], repository: folder) == nil)
     #expect(ranUnit(in: folder))
-    #expect(try passIsRecorded(["clean", "more"], repository: folder))
-    #expect(try passIsRecorded(["clean"], repository: folder))
+    #expect(try recordedPass(of: ["clean", "more"], repository: folder) != nil)
+    #expect(try recordedPass(of: ["clean"], repository: folder) != nil)
   }
 }
 
@@ -695,7 +710,7 @@ private let twoStepsFiles = [
     #expect(first.said.last.map { "\($0)".contains("recorded for no tree") } == true)
     try git(["update-index", "--no-assume-unchanged", "a/x"], in: folder)
     try write(["a/x": "1"], in: folder)
-    #expect(try !passIsRecorded(["clean"], repository: folder))
+    #expect(try recordedPass(of: ["clean"], repository: folder) == nil)
   }
 }
 

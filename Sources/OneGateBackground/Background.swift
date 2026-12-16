@@ -24,8 +24,8 @@ public struct Background: Sendable {
   let alert: String
   /// The ssh name of the machine whose schedule this one watches.
   let watched: String?
-  /// The words a repository's `gate test` takes on this machine.
-  let words: [String: [String]]
+  /// The clones that are not in the folder, each by its own folder's name.
+  let outside: [String: String]
   /// The repositories whose runs on GitHub's machines this machine tells of, by name, or `all` that it has.
   let ci: Set<String>
   /// bin/gate.
@@ -36,7 +36,7 @@ public struct Background: Sendable {
 
   public static let usage =
     "onegate-background <folder of the repositories> --tell <program> --alert <program> "
-    + "[--watch <ssh host>] [--words <repository>=<word>]… [--ci all|<repository>]…"
+    + "[--watch <ssh host>] [--repository <folder of one elsewhere>]… [--ci all|<repository>]…"
 
   /// Reads the program's words.
   public init(words arguments: [String], folder: String) throws {
@@ -46,7 +46,7 @@ public struct Background: Sendable {
       throw Refused("the folder of the repositories is given first, from the root: \(Self.usage)")
     }
     while let name = left.popFirst() {
-      guard ["--tell", "--alert", "--watch", "--words", "--ci"].contains(name),
+      guard ["--tell", "--alert", "--watch", "--repository", "--ci"].contains(name),
         let value = left.popFirst()
       else { throw Refused("no such word, or no value after it: \(name): \(Self.usage)") }
       given[name, default: []].append(value)
@@ -56,22 +56,38 @@ public struct Background: Sendable {
     else {
       throw Refused("--tell and --alert are each given once, --watch at most once: \(Self.usage)")
     }
-    var words: [String: [String]] = [:]
-    for pair in given["--words", default: []] {
-      let halves = pair.split(separator: "=", maxSplits: 1).map(String.init)
-      guard halves.count == 2 else {
-        throw Refused("--words takes <repository>=<word>, not \(pair): \(Self.usage)")
+    var outside: [String: String] = [:]
+    for path in given["--repository", default: []] {
+      let name = (path as NSString).lastPathComponent
+      guard path.hasPrefix("/"), Self.isClone(path) else {
+        throw Refused(
+          "--repository takes a clone's folder, from the root, and \(path) is none: \(Self.usage)")
       }
-      words[halves[0], default: []].append(halves[1])
+      // it is told of, and kept, by its name alone
+      guard outside[name] == nil, !Self.isClone("\(projects)/\(name)") else {
+        throw Refused(
+          "--repository \(path) has the name of another repository, \(name): give one of them alone"
+        )
+      }
+      outside[name] = path
     }
     self.projects = projects
     self.folder = folder
     self.tell = tell[0]
     self.alert = alert[0]
     watched = given["--watch"]?.first
-    self.words = words
+    self.outside = outside
     ci = Set(given["--ci", default: []])
   }
+
+  /// A worktree's .git is a file, and its clone is looked at itself.
+  private static func isClone(_ path: String) -> Bool {
+    var isFolder: ObjCBool = false
+    return unsafe FileManager.default.fileExists(atPath: "\(path)/.git", isDirectory: &isFolder)
+      && isFolder.boolValue
+  }
+
+  private func clone(of name: String) -> String { outside[name] ?? "\(projects)/\(name)" }
 
   /// Looks at every repository, and again after each run, until none is to be run now.
   public func run() throws {
@@ -98,15 +114,9 @@ public struct Background: Sendable {
   /// Runs the first repository that is to be run and answers it; nil when there is none. One that ran in this look is
   /// passed over, as one that gave way would be run again at once.
   private func next(passingOver ran: Set<String>) throws -> String? {
-    let names = try FileManager.default.contentsOfDirectory(atPath: projects).sorted()
-    for name in names where !ran.contains(name) {
+    let names = try FileManager.default.contentsOfDirectory(atPath: projects) + outside.keys
+    for name in names.sorted() where !ran.contains(name) && Self.isClone(clone(of: name)) {
       try refuseIfInterrupted()
-      // a worktree's .git is a file, and its clone is looked at itself
-      var isFolder: ObjCBool = false
-      guard
-        unsafe FileManager.default.fileExists(
-          atPath: "\(projects)/\(name)/.git", isDirectory: &isFolder), isFolder.boolValue
-      else { continue }
       var known = Known()
       let ranIt: Bool
       do {
@@ -130,7 +140,7 @@ public struct Background: Sendable {
   }
 
   private func look(at name: String, _ known: inout Known) throws -> Bool {
-    let clone = "\(projects)/\(name)"
+    let clone = self.clone(of: name)
     if (try? answer(git(["remote", "get-url", "origin"]), in: clone)) == nil {
       log("\(name): left out, as it has no origin")
       return false
@@ -163,7 +173,7 @@ public struct Background: Sendable {
     if known.owedNote == tip {
       // the steps are recorded, so this runs none
       let again = try test(
-        [gate, "test", "--all", "--note"] + words[name, default: []], of: name,
+        [gate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))
       if again.end == .exited(0) { known.owedNote = nil }
       log(
@@ -186,7 +196,7 @@ public struct Background: Sendable {
   private func lookAtCI(
     of name: String, tip: String, workflow: String, _ known: inout Known
   ) throws {
-    let clone = "\(projects)/\(name)"
+    let clone = self.clone(of: name)
     _ = try answer(
       git([
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
@@ -259,7 +269,12 @@ public struct Background: Sendable {
   private func judgeReadsWhenDue(
     _ name: String, tip: String, pinned: String, busy: String?, _ known: inout Known
   ) throws -> Bool {
-    let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: "\(projects)/\(name)")
+    let clone = self.clone(of: name)
+    if (try? answer(git(["config", "--get-regexp", "^filter\\.git-crypt\\."]), in: clone)) != nil {
+      log("\(name): no gate reads here, as git-crypt gives a worktree of this clone no file")
+      return false
+    }
+    let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone)
     // strace is Linux's, and an older gate has no such command
     guard GateSystem.current == .linux, !isOlder(pinned, than: "0.26.0"), busy == nil,
       readsAreDue(for: known, gate: gate, at: Date())
@@ -272,7 +287,6 @@ public struct Background: Sendable {
     // kept though this run is ended by a signal
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
-    let own = words[name, default: []]
     let (asked, systems) = try attempt([gate, "systems"], in: worktree)
     // one that does not answer fails as the run does, and is told so
     if asked == .exited(0),
@@ -284,7 +298,7 @@ public struct Background: Sendable {
       _ = known.note(.notForThisSystem, of: tip, at: Date())
       return
     }
-    let all = [gate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : []) + own
+    let all = [gate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : [])
     let first = try test(all, of: name, in: worktree)
     if first.gaveWay { return }
     let end: RunEnd
@@ -298,7 +312,7 @@ public struct Background: Sendable {
     } else {
       let failed = whatFailed(first)
       // gate test runs the steps that failed, and no other that passed; after a check, no step has run
-      let again = failed.hasPrefix("failed at ") ? [gate, "test"] + own : all
+      let again = failed.hasPrefix("failed at ") ? [gate, "test"] : all
       let second = try test(again, of: name, in: worktree)
       if second.gaveWay { return }
       logs.append(second.log)
@@ -319,7 +333,7 @@ public struct Background: Sendable {
   func judgeReads(_ name: String, tip: String, gate tree: String, _ known: inout Known) throws {
     log("\(name): the reads of its steps are held against the files they open")
     let run = try test(
-      [gate, "reads", "--give-way"] + words[name, default: []], of: name,
+      [gate, "reads", "--give-way"], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
     let said = text(run.log)
@@ -377,7 +391,7 @@ public struct Background: Sendable {
   /// The worktree at the commit, with nothing in it but the commit's files and what git ignores, the builds.
   func worktree(of name: String, at commit: String) throws -> String {
     let path = "\(folder)/worktrees/\(name)"
-    let clone = "\(projects)/\(name)"
+    let clone = self.clone(of: name)
     do {
       // without it git would look for a repository above
       guard FileManager.default.fileExists(atPath: "\(path)/.git") else {
@@ -434,7 +448,7 @@ public struct Background: Sendable {
     // a commit main left behind may be gone from the clone
     let list =
       (try? answer(
-        git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]), in: "\(projects)/\(name)"))
+        git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]), in: clone(of: name)))
       ?? "git cannot list them"
     return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
   }

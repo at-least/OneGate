@@ -289,9 +289,10 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   reads the file of `Gate/` it is written in (`writtenIn:`, the caller's `#filePath` unless given: a helper that calls
   `step` for others takes theirs and hands it on), and nothing else of `Gate/`: OneGate's pin raised, or another step's file
   changed, runs none, and code a step calls in another file of `Gate/` is tried by the next run of all. A step with no
-  end kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, or,
-  with none among HEAD's last 1000, since the branch left main; one that failed when it last ran for the files it reads
-  runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
+  end kept is skipped too when nothing it reads changed since the last commit every step passed for on this system: the
+  newest of HEAD's last 1000 whose pass this clone recorded or origin has a note of, its notes being fetched, for some two
+  seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step runs that has
+  no pass of its own. One that failed when it last ran for the files it reads runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
   steps share is made by a check, or by whichever of them needs it first. Its `Untested:` names the steps it skipped. Its last
   line says how many commits came since that last pass of every step.
 - `gate test` begins once the machine has 4 GB of free memory, and waits for it itself, saying so, for an hour at most.
@@ -304,7 +305,7 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
   put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
   those, `gate test --all` tells once one fails.
-- `gate test --all`, run on GitHub's machines (below) or by a machine's schedule (`onegate-background`, below), and by hand before a release (which `passIsRecorded` refuses without it) and
+- `gate test --all`, run on GitHub's machines (below) or by a machine's schedule (`onegate-background`, below), and by hand before a release (whose program asks `recordedPass` for it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
@@ -332,10 +333,11 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   share, with the system and the Swift on the PATH (`Linux, Swift 6.4.3: server`), so another Swift runs the parts
   again; a pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may
   not be the files (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one
-  it cannot add) has no record read or written. `passIsRecorded(_:repository:commit:)`, given the parts' names
-  (`Part.name`), asks the record for the files as they are, or with `commit` for that commit's tree, as a release that
-  builds a commit asks, and refuses a tree no run records, and a pass that left a part or a step to the other system,
-  which it names, as the whole gate passed only where that system ran them too. A gate's own test of what reads the record runs its parts in
+  it cannot add) has no record read or written. `recordedPass(of:repository:commit:)`, given the parts' names
+  (`Part.name`), answers the pass recorded for the files as they are, or with `commit` for that commit's tree, as a release
+  that builds a commit asks, and nil where no run recorded one. Its `leftToTheOtherSystem` names each part and step
+  (`app`, `site/screens`) that run left to the other system: an app's release takes a pass that left none, a server's
+  compares it with what it knows not to be its own. A gate's own test of what reads the record runs its parts in
   `withRecordedPass(of:files:_:)`: they run as `gate test --all` runs them, in a repository it makes for the test and
   removes after, holding the files given, and its work is given that repository once the pass is recorded, so no pass
   is written for a repository's own files but by its gate.
@@ -503,8 +505,8 @@ jobs:
   With `branches: [main, "mac/**"]` a change is pushed to `mac/<subject>` first where it needs the other system's word
   before main; main fast-forwarded to the same commit finds its passes noted, and its run ends in seconds.
 - `brew` and `apt` name the packages the gate needs beside GitHub's machine, `java` and `node` the versions on its PATH,
-  `xcode` the Mac's Xcode and `minutes` the
-  bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
+  `xcode` the Mac's Xcode, `logs` the files a step writes its own log to (kept for 14 days where the run failed) and
+  `minutes` the bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
 
 `onegate-background` tells the sessions what GitHub's runs came to, and runs `gate test --all` itself for the repositories
@@ -519,7 +521,8 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
   minutes, no other `gate test` is under way and the machine's load is at most twice its cores, or 6 hours after the first commit that
   waits, whatever the machine does. The commits between are passed over. `Schedule.swift` holds these times.
-- It runs in a worktree of its own (`~/.cache/onegate/background/worktrees`) of the clone, so `passIsRecorded` finds
+- `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
+- It runs in a worktree of its own (`~/.cache/onegate/background/worktrees`) of the clone, so `recordedPass` finds
   its passes in the clone's other checkouts, and it moves none of the clone's branches: what it fetched is
   `refs/onegate/background`.
 - A run begun on a quiet main gives way: `gate test --all --give-way` ends, recording no pass, once another run waits for

@@ -156,7 +156,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   let reserved =
     "which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
     + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
-    + "passIsRecorded whether parts passed on this one; gate format lays out "
+    + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
     (

@@ -6,7 +6,7 @@ package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
 /// note of a failure is left either.
-let inputsOfGateOnGitHub = ["systems", "apt", "brew", "xcode", "java", "node", "minutes"]
+let inputsOfGateOnGitHub = ["systems", "apt", "brew", "xcode", "java", "node", "logs", "minutes"]
 
 /// The names directly under each `with:` of a workflow.
 func namesGivenToTheWorkflow(_ text: String) -> [String] {

@@ -68,7 +68,14 @@ private func read(_ note: String) -> (parts: Set<String>, left: Set<String>) {
   func names(_ text: String) -> Set<String> {
     Set((text.components(separatedBy: ": ").last ?? "").split(separator: " ").map(String.init))
   }
-  return (names(whole[0]), whole.count > 1 ? names(whole[1]) : [])
+  return (names(whole[0]), Set(leftToTheOther(in: note)))
+}
+
+/// What a line of a record or a note says was left to the other system, in the line's order.
+func leftToTheOther(in line: String) -> [String] {
+  let halves = line.components(separatedBy: leftMark)
+  guard halves.count == 2 else { return [] }
+  return (halves[1].components(separatedBy: ": ").last ?? "").split(separator: " ").map(String.init)
 }
 
 /// What one system left to the other that the other did not run either: it has no such part, as where an `#if os` hides
@@ -114,6 +121,13 @@ func refuseUnlessPassed(
     )
   }
   let names = missing.map(\.rawValue).joined(separator: " and ")
+  // a clone of a checkout asks that checkout, which has the notes its own last fetch brought
+  if let folder = repository.originThatIsAFolder() {
+    throw Refused(
+      "\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
+        + "this machine, and GitHub's runs note theirs on that one's origin: ask there, gate passed "
+        + "\(commit.prefix(12)) in \(folder)")
+  }
   throw Refused(
     "\(commit.prefix(12)) has no pass of every step on \(names): GitHub's run of .github/workflows/gate.yml, or where the "
       + "repository has none the machine's background, notes main's newest commit once it passed: wait for it, or run gate "

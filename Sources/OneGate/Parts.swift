@@ -163,7 +163,7 @@ public final class Steps: ~Sendable {
     // the step's own code is read too: what it runs, and with which words
     let read = reads.map { $0 + [placeOfAStep(writtenIn: file, files: files, root: root)] }
       .map { paths in paths.filter { path in files.contains { isInside($0, folder: path) } } }
-    if case .changed(let paths, let since) = running, let read {
+    if case .changed(let since) = running, let read {
       let why: String? =
         switch passes?.passed(name, of: part, reading: read) {
         case true?: "it passed for the files it reads"
@@ -173,7 +173,11 @@ public final class Steps: ~Sendable {
           passes?.failedForTheLastCommit(name, of: part, reading: read) == true
             ? nil : "it runs in gate test --all alone"
         case nil:
-          paths.contains { readsHold(read, $0) } ? nil : "nothing it reads changed since \(since)"
+          since.flatMap { since in
+            since.paths.contains { readsHold(read, $0) }
+              ? nil
+              : "nothing it reads changed since \(since.commit), the last commit every step passed for"
+          }
         }
       if let why {
         sayLine(.passed("\(part): \(name) skipped: \(why)"))
@@ -247,11 +251,12 @@ func isInside(_ path: String, folder: String) -> Bool {
     || (bytes.starts(with: folder) && bytes.dropFirst(folder.count).first == UInt8(ascii: "/"))
 }
 
-/// `all` knows the files changed since the last commit every step passed for, when one is recorded.
+/// The last commit every step passed for and the files changed since, nil when none is known.
+typealias LastPass = (commit: String, paths: [String])?
+
 enum StepsRun: Sendable {
-  case all(sinceLastPass: (commit: String, paths: [String])?)
-  /// `since` names what the paths changed since, for the lines that say a step was skipped.
-  case changed(paths: [String], since: String)
+  case all(sinceLastPass: LastPass)
+  case changed(sinceLastPass: LastPass)
   /// Every step, its time noted for `gate reads`.
   case traced(StepsNoted)
 }

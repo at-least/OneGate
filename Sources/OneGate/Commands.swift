@@ -294,7 +294,7 @@ private func commandRefusal(_ commands: [Command]) -> String? {
     return
       "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
       + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
-      + "passIsRecorded whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
+      + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
   }
   if let twice = names.first(where: { name in names.filter { $0 == name }.count > 1 }) {
