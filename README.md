@@ -357,8 +357,11 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write them. Such a run shows less than one without: a file missing from
   the repository is named there and not refused.
   - A worktree git added holds none of the main checkout's ignored files, as `onegate-background`'s does not: a path it
-    lacks is read from the clone's main checkout, and the run says so. `gate reads`, which runs the steps on the
-    machine, links each such path to the main checkout's for its run, and deletes the links after.
+    lacks is read from the clone's main checkout, and the run says so. A run that runs the steps on the machine (`gate
+    test`, `gate test --all` on macOS, `gate reads`) links each such path to the main checkout's for its run, and
+    deletes the links after. git ignores no link by a folder's pattern (`data/`), and one it does not ignore would go
+    into the tree the run records, so such a run in a worktree asks `/data` in `.gitignore`. A link to the same path
+    of the main checkout is read as the main checkout's, whichever run left it.
   - A path that is a symbolic link, or lies under one, is refused: it would show the container a path of the machine
     that the repository does not name. A tool the steps run is installed by `Gate/Dockerfile`, by its release's address
     and checksum where Debian has no package of it, so that its version is the repository's; data no commit may hold

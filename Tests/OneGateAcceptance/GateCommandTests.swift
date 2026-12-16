@@ -216,6 +216,54 @@ private let manifest = """
     }
   }
 
+  /// onegate-background runs gate reads in a worktree git added, which holds none of the main checkout's ignored files:
+  /// they are linked there for a run on the machine, are no file of the repository its reads could miss, and go after it.
+  @Test func gateReadsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
+    try inRepository([
+      ".gitignore": ".build/\n/\(link)\n/data\n*.bin\n", "a": "1",
+      "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
+      "Gate/Package.swift": manifest,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+      "Gate/Sources/gate/main.swift": """
+      import OneGate
+
+      let part = Part("p") { (steps) throws(PartStopped) in
+        try steps.step("data", reads: ["a"]) { try run(["sh", "-c", "ls data && cat data/x rom.bin"]) }
+      }
+      gateMain(on: [.linux], test: TestCommand { _ in [part] })
+
+      """,
+    ]) { folder in
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/data", withIntermediateDirectories: true)
+      try "1".write(toFile: "\(folder)/data/x", atomically: true, encoding: .utf8)
+      try "1".write(toFile: "\(folder)/rom.bin", atomically: true, encoding: .utf8)
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(worktree)/\(link)", withDestinationPath: checkout)
+      let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: worktree)
+      #expect(end == .exited(0), "\(text)")
+      let here = try answer(["realpath", worktree])
+      #expect(
+        text.contains("gate: \(here)/data \(here)/rom.bin linked to the clone's main checkout "),
+        "\(text)")
+      #expect(
+        text.contains("gate: 1 test steps opened no file that their reads do not name"), "\(text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
+      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/rom.bin"))
+      // and a gate test there, on the machine itself
+      let tested = try attempt(["\(checkout)/bin/gate", "test"], in: worktree)
+      #expect(tested.end == .exited(0), "\(tested.text)")
+      #expect(tested.text.contains("p: data passed"), "\(tested.text)")
+      let status = try gitAnswer(["status", "--porcelain"], in: worktree)
+      // the build's Package.resolved is there, and nothing of the links
+      #expect(status == "?? Gate/Package.resolved", "\(status)")
+      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
+    }
+  }
+
   private func withFakeDocker(
     _ script: String, _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
   ) throws {

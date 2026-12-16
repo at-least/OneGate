@@ -382,16 +382,10 @@ func refuseReadsThatMissAFile(
           "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
           + "end: run gate reads in a clone at another path")
     }
-    let linked = try linkReadsTheWorktreeLacks(repository: repository, say: say)
-    defer {
-      for link in linked {
-        do { try FileManager.default.removeItem(atPath: link) } catch {
-          say(.failed("gate: the link \(link) is not deleted: \(error): delete it, rm \(link)"))
-        }
-      }
-    }
     // before the run, as what a step writes is no file its reads could name
     let files = try repository.files()
+    // listed before the traced gate links the paths of LABEL onegate.reads a worktree lacks (withReadsLinked), as a
+    // link is a file to git where a folder's pattern (data/) ignores the folder alone
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"

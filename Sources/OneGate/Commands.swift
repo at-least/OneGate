@@ -138,7 +138,9 @@ private func gateAnswer(
           .passed(
             "gate: neither the standard nor the gate's own tests are checked, as this run is for the steps' reads alone"
           ))
-        return runGate(parts, repository: repository, run: asked.run, say: say)
+        return try withReadsLinked(repository: repository, say: say) {
+          runGate(parts, repository: repository, run: asked.run, say: say)
+        }
       }
       func checked() throws -> Int32 {
         try during("the check of the standard") {
@@ -149,7 +151,9 @@ private func gateAnswer(
         try during("the gate's own tests") {
           try refuseGateTestsThatFail(repository: repository, say: say)
         }
-        return runGate(parts, repository: repository, run: asked.run, say: say)
+        return try withReadsLinked(repository: repository, say: say) {
+          runGate(parts, repository: repository, run: asked.run, say: say)
+        }
       }
       guard asked.run == .all else { return try checked() }
       let holding = try Repository(holding: repository)

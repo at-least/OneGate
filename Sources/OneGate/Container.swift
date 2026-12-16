@@ -208,18 +208,25 @@ private struct ContainerLabels {
 let labelOfReads = "onegate.reads"
 
 /// The paths `containerFile` names by `LABEL onegate.reads="…"` on a line of its own, the one way it is read without
-/// docker; a full run refuses a file whose image says otherwise.
+/// docker; a full run refuses a file whose image says otherwise. A path is one from the repository's root.
 func readsNamed(repository root: String) throws -> [String] {
   let file = "\(root)/\(containerFile)"
   guard FileManager.default.fileExists(atPath: file) else { return [] }
   let start = "LABEL \(labelOfReads)="
-  return try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n")
+  let paths = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n")
     .map { $0.trimmingCharacters(in: .whitespaces) }
     .filter { $0.hasPrefix(start) }
     .flatMap { line in
       line.dropFirst(start.count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         .split(separator: " ").map(String.init)
     }
+  if let path = paths.first(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") })
+  {
+    throw Refused(
+      "\(containerFile) has \(path) in LABEL \(labelOfReads), which is no path from the repository's root: write it as "
+        + "git has it, as data/rom.bin")
+  }
+  return paths
 }
 
 /// A path `LABEL onegate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
@@ -230,9 +237,11 @@ struct ReadPlace: Equatable {
   let from: String
 }
 
-/// Where each path is read from. Refused: one that names no file there; one a commit may hold; one that a file other
-/// than the repository's `.gitignore` ignores, as the container has no such file; and one a link leads to or through,
-/// as that would hand the container a path of the machine. `onGitHub` says why a run there finds none.
+/// Where each path is read from. A link to the same path of the main checkout, which a run on the machine makes
+/// (`linkReadsTheWorktreeLacks`), is read as the main checkout's. Refused: a path that names no file there; one a commit
+/// may hold; one that a file other than the repository's `.gitignore` ignores, as the container has no such file; and
+/// one any other link leads to or through, as that would hand the container a path of the machine. `onGitHub` says why
+/// a run there finds none.
 func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) throws
   -> [ReadPlace]
 {
@@ -244,9 +253,12 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
         "\(place), which is no path from the repository's root: write it as git has it, as data/rom.bin"
       )
     }
-    // a link that leads nowhere is there too, and refused below
     func holds(_ root: String) throws -> Bool {
-      try FileManager.default.fileExists(atPath: "\(root)/\(path)") || isLink("\(root)/\(path)")
+      let here = "\(root)/\(path)"
+      // a link that leads nowhere is there too, and refused below
+      guard try isLink(here) else { return FileManager.default.fileExists(atPath: here) }
+      guard let main, root != main else { return true }
+      return try FileManager.default.destinationOfSymbolicLink(atPath: here) != "\(main)/\(path)"
     }
     let from: String
     if try holds(repository.root) {
@@ -268,11 +280,6 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
       walked += "/\(name)"
       guard try isLink(walked) else { continue }
       let target = try FileManager.default.destinationOfSymbolicLink(atPath: walked)
-      if let main, target == "\(main)/\(path)" {
-        throw Refused(
-          "\(place), and \(walked) is a link to the main checkout's, which a gate reads ended before its cleanup left: "
-            + "delete it, rm \(walked)")
-      }
       throw Refused(
         "\(place), and \(walked) is a link to \(target), which would give the container a path of the machine: "
           + "put the files themselves at \(from)/\(path)")
@@ -280,8 +287,11 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
     var isFolder: ObjCBool = false
     _ = unsafe FileManager.default.fileExists(atPath: "\(from)/\(path)", isDirectory: &isFolder)
     // asked in the checkout of the run, whose .gitignore is the tree's; a folder's own pattern (data/) takes a path
-    // that ends in a slash alone where the folder is not there
-    let asked = isFolder.boolValue ? "\(path)/" : path
+    // that ends in a slash alone where the folder is not there, and git reads no path through a link
+    let isThere =
+      try FileManager.default.fileExists(atPath: "\(repository.root)/\(path)")
+      || isLink("\(repository.root)/\(path)")
+    let asked = isFolder.boolValue && !isThere ? "\(path)/" : path
     // <the file that ignores it>:<its line>:<its pattern><a tab><the path>
     let (end, said) = try attempt(git(["check-ignore", "--verbose", asked]), in: repository.root)
     if end == .exited(1) {
@@ -301,26 +311,37 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
   }
 }
 
-/// gate reads runs the steps on the machine, in the checkout, where a worktree git added holds none of the main
-/// checkout's ignored files: each path of `LABEL onegate.reads` it lacks is linked to the main checkout's, and the links
-/// answered, for the run to delete once it ends.
+/// A run on the machine (gate test, gate test --all on macOS, gate reads) runs the steps in the checkout, where a
+/// worktree git added holds none of the main checkout's ignored files: each path of `LABEL onegate.reads` it lacks is
+/// linked to the main checkout's, and the links answered, for the run to delete once it ends. A link git does not ignore
+/// would go into the tree the run records, so it is refused, with the pattern that ignores it. A link that is there
+/// already is another run's, or one an ended run left, and is left as it is.
 func linkReadsTheWorktreeLacks(repository: Repository, say: (Line) -> Void) throws -> [String] {
   guard let main = try mainCheckout(of: repository) else { return [] }
   var linked: [String] = []
-  for path in try readsNamed(repository: repository.root) {
-    let here = "\(repository.root)/\(path)"
-    let there = "\(main)/\(path)"
-    // one an ended run left is made again, and deleted after
-    if try isLink(here), try FileManager.default.destinationOfSymbolicLink(atPath: here) == there {
-      try FileManager.default.removeItem(atPath: here)
+  do {
+    for path in try readsNamed(repository: repository.root) {
+      let here = "\(repository.root)/\(path)"
+      let there = "\(main)/\(path)"
+      guard try !FileManager.default.fileExists(atPath: here) && !isLink(here),
+        FileManager.default.fileExists(atPath: there)
+      else { continue }
+      try FileManager.default.createDirectory(
+        atPath: (here as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(atPath: here, withDestinationPath: there)
+      linked.append(here)
+      let (end, said) = try attempt(git(["check-ignore", "--quiet", path]), in: repository.root)
+      guard end == .exited(0) else {
+        throw Refused(
+          "\(containerFile) has \(path) in LABEL \(labelOfReads), which this worktree lacks, and git does not ignore the "
+            + "link to the main checkout's that a run here makes, as a folder's pattern (\(path)/) ignores a folder "
+            + "alone: write /\(path) in .gitignore, without the last slash\(said.isEmpty ? "" : " (\(said))")"
+        )
+      }
     }
-    guard try !FileManager.default.fileExists(atPath: here) && !isLink(here),
-      FileManager.default.fileExists(atPath: there)
-    else { continue }
-    try FileManager.default.createDirectory(
-      atPath: (here as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    try FileManager.default.createSymbolicLink(atPath: here, withDestinationPath: there)
-    linked.append(here)
+  } catch {
+    removeLinks(linked, say: say)
+    throw error
   }
   if !linked.isEmpty {
     say(
@@ -329,6 +350,24 @@ func linkReadsTheWorktreeLacks(repository: Repository, say: (Line) -> Void) thro
           + "worktree has none of its ignored files; the links are deleted once it ends"))
   }
   return linked
+}
+
+/// Runs the work with each path of `LABEL onegate.reads` that a worktree git added lacks linked to the clone's main
+/// checkout's, and the links deleted after, as the steps of a run on the machine read them there.
+func withReadsLinked<Result>(
+  repository folder: String, say: (Line) -> Void, _ work: () throws -> Result
+) throws -> Result {
+  let linked = try linkReadsTheWorktreeLacks(repository: try Repository(holding: folder), say: say)
+  defer { removeLinks(linked, say: say) }
+  return try work()
+}
+
+private func removeLinks(_ links: [String], say: (Line) -> Void) {
+  for link in links {
+    do { try FileManager.default.removeItem(atPath: link) } catch {
+      say(.failed("gate: the link \(link) is not deleted: \(error): delete it, rm \(link)"))
+    }
+  }
 }
 
 /// Whether the path is a symbolic link itself, whatever it leads to; false where there is nothing.

@@ -122,10 +122,10 @@ private func refusal(_ work: () throws -> Void) -> String {
   }
 }
 
-/// gate reads runs the steps on the machine, so a worktree git added is given the main checkout's files for the run.
-@Test func gateReadsLinksWhatTheWorktreeLacksToTheMainCheckout() throws {
+/// A run on the machine runs the steps in the checkout, so a worktree git added is given the main checkout's files.
+@Test func aRunOnTheMachineLinksWhatTheWorktreeLacksToTheMainCheckout() throws {
   try inRepository([
-    ".gitignore": "/data/\n/rom.bin\n", "a": "1",
+    ".gitignore": "/data\n/rom.bin\n", "a": "1",
     "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
   ]) { folder in
     let main = try real(folder)
@@ -136,25 +136,59 @@ private func refusal(_ work: () throws -> Void) -> String {
     try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
     defer { try? FileManager.default.removeItem(atPath: worktree) }
     let added = try Repository(holding: worktree)
+    let here = try real(worktree)
     var said: [Line] = []
     // rom.bin the main checkout has not either
-    let linked = try linkReadsTheWorktreeLacks(repository: added) { said.append($0) }
-    let here = try real(worktree)
-    #expect(linked == ["\(here)/data"])
-    #expect(
-      try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
+    let linked = try withReadsLinked(repository: worktree, say: { said.append($0) }) {
+      #expect(
+        try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
+      // no file of the tree the run records
+      #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
+      // the full run reads a link the run made as the main checkout's
+      #expect(
+        try placesOfReads(["data"], repository: added, onGitHub: false) == [
+          ReadPlace(path: "data", from: main)
+        ])
+      // another run's link is not this one's to make or delete
+      #expect(try linkReadsTheWorktreeLacks(repository: added) { _ in } == [])
+      return try linkReadsTheWorktreeLacks(repository: added) { _ in }
+    }
+    #expect(linked == [])
     #expect(said.count == 1)
-    // one a run ended before its cleanup left is told by the full run, with its fix
-    let left = refusal { _ = try placesOfReads(["data"], repository: added, onGitHub: false) }
-    #expect(
-      left.contains(
-        "\(here)/data is a link to the main checkout's, which a gate reads ended before its cleanup left: "
-          + "delete it, rm \(here)/data"), "\(left)")
-    // and gate reads makes it again, as its own
-    #expect(try linkReadsTheWorktreeLacks(repository: added) { _ in } == ["\(here)/data"])
+    #expect(!FileManager.default.fileExists(atPath: "\(here)/data"))
     // the main checkout is given nothing
     #expect(
       try linkReadsTheWorktreeLacks(repository: try Repository(holding: folder)) { _ in } == [])
+  }
+}
+
+/// A folder's own pattern ignores no link, which would go into the tree a run records: refused, with its pattern.
+@Test func aLinkGitWouldNotIgnoreIsRefusedWithThePatternThatDoes() throws {
+  try inRepository([
+    ".gitignore": "/data/\n", "a": "1",
+    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+  ]) { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/data", withIntermediateDirectories: true)
+    let worktree = "\(folder)-worktree"
+    try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+    defer { try? FileManager.default.removeItem(atPath: worktree) }
+    let said = refusal {
+      _ = try linkReadsTheWorktreeLacks(repository: try Repository(holding: worktree)) { _ in }
+    }
+    #expect(said.contains("write /data in .gitignore, without the last slash"), "\(said)")
+    #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
+    #expect(try !isLink("\(worktree)/data"))
+  }
+}
+
+@Test func aPathOutsideTheRepositoryIsRefusedWhereverTheLabelIsRead() throws {
+  try inRepository([
+    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data ../x\"\n"
+  ]) { folder in
+    #expect(
+      refusal { _ = try readsNamed(repository: folder) }.contains(
+        "../x in LABEL onegate.reads, which is no path"))
   }
 }
 
