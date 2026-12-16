@@ -4,8 +4,6 @@ import OneGate
 /// The first OneGate whose gate takes `--note` and names its systems.
 private let oldestPin = "0.25.0"
 private let refOfMain = "refs/onegate/background"
-/// A repository with this file has its full runs on GitHub's machines, by OneGate's workflow, and none here.
-private let ciWorkflow = ".github/workflows/gate.yml"
 /// Origin's refs/notes/gate/<system> and refs/notes/gate-failed, in refs of this program's own.
 private let notesOfCI = "refs/notes/onegate-ci"
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
@@ -155,7 +153,7 @@ public struct Background: Sendable {
       return false
     }
     known.see(tip, at: Date())
-    if let workflow = try? answer(git(["show", "\(tip):\(ciWorkflow)"]), in: clone) {
+    if let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone) {
       guard ci.contains("all") || ci.contains(name) else {
         log("\(name): its full run is GitHub's, which the machine whose schedule has --ci tells of")
         return false
@@ -225,7 +223,7 @@ public struct Background: Sendable {
         .failed(at: at, first: nil), name, tip: tip,
         said:
           "None began, or one was lost: gh run list --workflow gate.yml in the repository shows which, and why is in "
-          + "\(ciWorkflow), in the organization's Actions settings or in what it has left to spend.",
+          + "\(gateWorkflow), in the organization's Actions settings or in what it has left to spend.",
         &known)
     }
   }

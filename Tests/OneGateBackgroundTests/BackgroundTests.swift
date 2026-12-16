@@ -387,7 +387,7 @@ private func text(_ path: String) -> String {
 }
 
 private let workflow = """
-  jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate.yml@v1, with: {systems: '["Linux", "macOS"]'}}}
+  jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v1, with: {systems: '["Linux", "macOS"]'}}}
   """
 
 /// Gives origin's main the workflow, and answers the commit.

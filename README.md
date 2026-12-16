@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.26.0")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.27.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -464,14 +464,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.26.0")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.27.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.26.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.27.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -486,11 +486,13 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate.yml@v0.26.0
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.27.0
     with:
       systems: '["Linux", "macOS"]'
 ```
 
+- `gate test` refuses such a file that calls another version than the gate pins, names other systems than
+  `gateMain(on:)`, or is started by a pull request.
 - It needs no key: the run's own token pushes the pass as the note `gate passed` reads, and a failure, with the run's
   address and the end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
 - A repository's runs are one at a time, and of those that wait GitHub keeps the newest. A system whose pass is noted on
@@ -498,7 +500,7 @@ jobs:
   * *"}]` in place of `push`, and an hour with no new commit costs a minute.
 - It is called on main alone, never on `pull_request`: a stranger's code would run with a token that writes.
 - `brew` and `apt` name the packages the gate needs beside GitHub's machine, `xcode` the Mac's Xcode and `minutes` the
-  bound of one system's run; `.github/workflows/gate.yml` here says each one's default.
+  bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
 
 `onegate-background` tells the sessions what GitHub's runs came to, and runs `gate test --all` itself for the repositories
@@ -544,9 +546,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.26.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.26.0
-swift build --package-path ~/.cache/onegate/source-0.26.0 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.26.0/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.27.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.27.0
+swift build --package-path ~/.cache/onegate/source-0.27.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.27.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

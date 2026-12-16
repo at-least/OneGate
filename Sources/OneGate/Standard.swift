@@ -219,6 +219,7 @@ package func refuseWhatIsNotTheStandard(
     { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
     { try refusePackagesOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
     { try refuseXcodeProjectsOffTheStandard(repository: repository) },
+    { try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems) },
     {
       try refuseSimulatorsOfItsOwn(
         repository: repository, frozen: frozen, keepers: simulatorKeepers)
@@ -648,7 +649,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.26.0"
+let oneGateVersion = "0.27.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

@@ -298,6 +298,55 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   #expect(readme.contains("```json\n\(written.joined(separator: ",\n"))\n  ```"))
 }
 
+private func gateWorkflow(
+  version: String = oneGateVersion, systems: String = "\"Linux\", \"macOS\"", on: String = "push"
+) -> String {
+  """
+  on:
+    \(on):
+      branches: [main]
+  permissions:
+    contents: write
+  jobs:
+    gate:
+      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(version)
+      with:
+        systems: '[\(systems)]'
+  """
+}
+
+@Test(arguments: [
+  (gateWorkflow(), nil), (gateWorkflow(version: "0.1.0"), "gate-on-github.yml@v\(oneGateVersion)"),
+  (gateWorkflow(systems: "\"Linux\""), "systems: '[\"Linux\", \"macOS\"]'"),
+  (gateWorkflow(on: "pull_request_target"), "names pull_request"),
+  ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
+])
+func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
+  try inRepository([".github/workflows/gate.yml": workflow]) { folder in
+    func check() throws {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.macOS, .linux])
+    }
+    if let refusal {
+      let refused = #expect(throws: Refused.self) { try check() }
+      #expect(refused?.description.contains(refusal) == true)
+    } else {
+      try check()
+    }
+  }
+}
+
+/// GitHub's run fetches bin/gate of the version pinned, and the README's caller names the one it is of.
+@Test func theREADMEsWorkflowIsTheOneAGateTakes() throws {
+  let readme = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appending(path: "../../README.md"), encoding: .utf8)
+  let example = try #require(readme.components(separatedBy: "```yaml\n").last)
+    .components(separatedBy: "```")[0]
+  try inRepository([".github/workflows/gate.yml": example]) { folder in
+    try refuseAGateWorkflowOffTheStandard(repository: folder, systems: GateSystem.allCases)
+  }
+}
+
 /// One run shows what every language's check refuses, so mending takes one round and not one for each.
 @Test func oneRunNamesWhatEachCheckRefuses() throws {
   let refused = try inRepository([
