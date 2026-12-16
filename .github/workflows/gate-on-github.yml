@@ -46,11 +46,17 @@ jobs:
         name: the systems with no pass noted on this commit
         env:
           SYSTEMS: ${{ inputs.systems }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # read by itself, as a for's own list hides a jq that fails, and the run would pass with nothing tested
+          names=$(jq -er 'if length > 0 then .[] else error("it is empty") end' <<<"$SYSTEMS") || {
+            echo "::error::systems is $SYSTEMS: write a JSON list, as '[\"Linux\", \"macOS\"]'"
+            exit 1
+          }
           git fetch --quiet origin '+refs/notes/*:refs/notes/*'
           left=()
-          for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
+          for system in $names; do
             case $system in
               Linux | macOS) ;;
               *)
@@ -66,6 +72,10 @@ jobs:
               left+=("$system")
             fi
           done
+          if [[ $EVENT == schedule ]] && git notes --ref=gate-failed show HEAD >/dev/null 2>&1; then
+            echo "this commit failed already, and nothing changed since: gh run rerun --failed, or gh workflow run, runs it again"
+            left=()
+          fi
           echo "systems=$(jq -cn '$ARGS.positional' --args "${left[@]}")" >>"$GITHUB_OUTPUT"
 
   gate:
@@ -77,7 +87,8 @@ jobs:
         system: ${{ fromJSON(needs.due.outputs.systems) }}
     name: gate (${{ matrix.system }})
     runs-on: ${{ matrix.system == 'macOS' && 'xcode-27' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.minutes }}
+    # the gate's own step is ended first, as a failure that keeps its output
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
         with:
@@ -119,17 +130,30 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           echo "OneGate $version"
       - name: gate test --all --note
+        timeout-minutes: ${{ inputs.minutes }}
         run: |
           set -euo pipefail
           # tests that open many databases at once need more than a Mac's 256
           ulimit -n 65536
-          gate test --all --note 2>&1 | tee "$RUNNER_TEMP/gate.txt"
+          for attempt in 1 2 3; do
+            status=0
+            gate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
+            # every step passed and the note alone was not pushed: again, which runs no step
+            if ((status != 75)); then break; fi
+            echo "attempt $attempt passed and could not push its note"
+          done
+          exit "$status"
       - name: the end of what a failed run printed is kept
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/failed"
-          { tail -n 60 "$RUNNER_TEMP/gate.txt" 2>/dev/null || echo "it ended before its gate began"; } |
-            sed $'s/\x1b\\[[0-9;]*m//g' | cut -c 1-400 >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
+          if [[ -s $RUNNER_TEMP/gate.txt ]]; then
+            sed $'s/\x1b\\[[0-9;]*m//g' "$RUNNER_TEMP/gate.txt" | cut -c 1-400 | tail -c 4000
+            grep -qE '^gate: (failed|stopped) at |^gate: every part' "$RUNNER_TEMP/gate.txt" ||
+              echo "it came to no end of its own: it was ended after ${{ inputs.minutes }} minutes, or failed before its steps"
+          else
+            echo "its machine was not made ready, so no gate began: the run's page says why"
+          fi >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -138,8 +162,8 @@ jobs:
 
   failed:
     needs: [due, gate]
-    # a run that is ended as hung is cancelled, and leaves nothing but its result
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    # one a person cancelled is no failure
+    if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -153,6 +177,8 @@ jobs:
           path: ${{ runner.temp }}/failed
       - name: the failure is noted on the commit
         env:
+          DUE: ${{ needs.due.result }}
+          SYSTEMS: ${{ needs.due.outputs.systems }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -161,15 +187,22 @@ jobs:
           text=$RUNNER_TEMP/note.txt
           {
             echo "$RUN"
-            shopt -s nullglob
-            files=("$RUNNER_TEMP"/failed/*.txt)
-            if ((${#files[@]} == 0)); then
-              echo "no system's run left its output: it was ended as hung, or its machine was lost"
+            if [[ $DUE != success ]]; then
+              echo "its first job, which reads what is to be run, ended with $DUE, so no gate began: the run's page says why"
+            else
+              git fetch --quiet origin '+refs/notes/*:refs/notes/*'
+              for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
+                echo "-- $system"
+                ref=gate/$(tr '[:upper:]' '[:lower:]' <<<"$system")
+                if [[ -f $RUNNER_TEMP/failed/$system.txt ]]; then
+                  cat "$RUNNER_TEMP/failed/$system.txt"
+                elif git notes --ref="$ref" show HEAD 2>/dev/null; then
+                  echo "it passed"
+                else
+                  echo "it left no output: its machine was lost, or it was cancelled"
+                fi
+              done
             fi
-            for file in "${files[@]}"; do
-              echo "-- $(basename "$file" .txt)"
-              cat "$file"
-            done
           } >"$text"
           for attempt in 1 2 3; do
             git fetch --quiet origin '+refs/notes/gate-failed:refs/notes/gate-failed' || echo "origin has no refs/notes/gate-failed yet"

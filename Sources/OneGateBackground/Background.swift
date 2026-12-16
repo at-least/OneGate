@@ -142,24 +142,23 @@ public struct Background: Sendable {
         "+refs/heads/main:\(refOfMain)",
       ]), in: clone, stoppingAfter: 120)
     let tip = try answer(git(["rev-parse", refOfMain]), in: clone)
-    guard let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone),
-      let pinned = oneGatePinned(in: resolved)
-    else {
+    known.see(tip, at: Date())
+    let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)
+    let pinned = resolved.flatMap(oneGatePinned(in:))
+    // before the pin is asked for, as a gate with none fails there and is to be told
+    if let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone) {
+      try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
+      // a gate that names macOS alone has no gate reads
+      guard let pinned, workflow.contains("\"\(GateSystem.linux.rawValue)\"") else { return false }
+      return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy(), &known)
+    }
+    guard let pinned else {
       log("\(name): left out, as its main has no Gate/ that pins OneGate")
       return false
     }
     if isOlder(pinned, than: oldestPin) {
       log("\(name): left out, as it pins OneGate \(pinned) and the background needs \(oldestPin)")
       return false
-    }
-    known.see(tip, at: Date())
-    if let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone) {
-      guard ci.contains("all") || ci.contains(name) else {
-        log("\(name): its full run is GitHub's, which the machine whose schedule has --ci tells of")
-        return false
-      }
-      try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
-      return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy(), &known)
     }
     if known.owedNote == tip {
       // the steps are recorded, so this runs none
@@ -183,7 +182,7 @@ public struct Background: Sendable {
     }
   }
 
-  /// Reads what GitHub's run of OneGate's workflow noted on the commit, and runs nothing.
+  /// Reads what GitHub's runs of OneGate's workflow noted on main's commits, and runs nothing.
   private func lookAtCI(
     of name: String, tip: String, workflow: String, _ known: inout Known
   ) throws {
@@ -193,56 +192,68 @@ public struct Background: Sendable {
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
         "+refs/notes/gate*:\(notesOfCI)*",
       ]), in: clone, stoppingAfter: 120)
-    func note(_ ref: String) -> String? {
-      try? answer(git(["notes", "--ref=\(notesOfCI)\(ref)", "show", tip]), in: clone)
+    /// The commits a ref has a note on; none where origin has no such ref yet.
+    func noted(_ ref: String) -> Set<String> {
+      let list = (try? answer(git(["notes", "--ref=\(notesOfCI)\(ref)", "list"]), in: clone)) ?? ""
+      return Set(
+        list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
     }
     let systems = GateSystem.allCases.filter { workflow.contains("\"\($0.rawValue)\"") }
-    let state = stateOfCI(
-      systems: systems.map(\.rawValue),
-      passed: systems.filter { note("/\($0.rawValue.lowercased())") != nil }.map(\.rawValue),
-      failure: note("-failed"))
-    switch state {
-    case .passed:
-      log("\(name): \(tip.prefix(12)) passed on GitHub's machines")
-      _ = known.note(.passed, of: tip, at: Date())
-    case .failed(let at, let text):
-      log("\(name): \(tip.prefix(12)) failed on GitHub's machines: \(at)")
-      try tellOfCI(.failed(at: at, first: nil), name, tip: tip, said: text, &known)
-    case .waiting(let left):
-      guard let since = known.waitingSince,
-        Date().timeIntervalSince(since) >= longestWaitForCI
-      else {
-        log(
-          "\(name): \(tip.prefix(12)) has no end yet on GitHub's \(left.joined(separator: " and "))"
-        )
-        return
+    let passes = systems.map { noted("/\($0.rawValue.lowercased())") }
+    let failures = noted("-failed")
+    // back to the last that passed, so that a failure main left behind before this look is met too
+    let commits = try answer(
+      git(["rev-list", "--first-parent", "-n", "200", tip]), in: clone
+    ).split(separator: "\n").map(String.init)
+    let ended = newestEnd(
+      of: commits,
+      passed: { commit in !passes.isEmpty && passes.allSatisfy { $0.contains(commit) } },
+      failed: failures.contains)
+    let before = known.lastPassed
+    known.seeCI(ended, tip: tip, at: Date())
+    let told = ci.contains("all") || ci.contains(name)
+    let teller = told ? "" : ", which the machine whose schedule has --ci for it tells of"
+    switch ended {
+    case .passed(let commit)?:
+      log("\(name): \(commit.prefix(12)) passed on GitHub's machines")
+    case .failed(let commit)?:
+      let text =
+        (try? answer(git(["notes", "--ref=\(notesOfCI)-failed", "show", commit]), in: clone))
+        ?? "its note cannot be read"
+      let at = whatFailedOnCI(text)
+      log("\(name): \(commit.prefix(12)) failed on GitHub's machines\(teller): \(at)")
+      if told, known.isToTell(failureOnCI: at, at: Date()) {
+        tell(
+          """
+          GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
+          Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
+          machine lacks, is mended in \(gateWorkflow). Once the mend is on main, GitHub runs main again.
+          The same failure is told again only after a day.
+          \(self.commits(of: name, since: before, to: commit))
+          \(text)
+          """, &known)
       }
-      let at = "GitHub ended no run of it on \(left.joined(separator: " and "))"
-      log("\(name): \(tip.prefix(12)): \(at)")
-      try tellOfCI(
-        .failed(at: at, first: nil), name, tip: tip,
-        said:
-          "None began, or one was lost: gh run list --workflow gate.yml in the repository shows which, and why is in "
-          + "\(gateWorkflow), in the organization's Actions settings or in what it has left to spend.",
-        &known)
+    case nil: break
+    }
+    guard let since = known.unendedOnCI else { return }
+    log("\(name): \(tip.prefix(12)) has no end yet on GitHub's machines\(teller)")
+    if told, known.isToTellOfNoEnd(at: Date()) {
+      tell(
+        """
+        GitHub ended no run of gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
+        \(tip.prefix(12)), so nobody knows whether main passes.
+        gh run list --workflow gate.yml in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
+        organization's Actions settings, or in what it has left to spend, which the user alone can change.
+        This is told again each day until a run ends.
+        """, &known)
     }
   }
 
-  private func tellOfCI(
-    _ end: RunEnd, _ name: String, tip: String, said: String, _ known: inout Known
-  ) throws {
-    let since = known.lastPassed
-    guard known.note(end, of: tip, at: Date()) else { return }
-    guard case .failed(let at, _) = end else { return }
+  private func tell(_ text: String, _ known: inout Known) {
+    // one that nobody took yet goes with this one, and has waited since its own time
     known.undelivered = Known.Undelivered(
-      text: """
-        GitHub's gate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(at).
-        Mend it before new work: gate test runs the steps that failed here. Once the mend is on main, GitHub runs main again.
-        The same failure is told again only after a day.
-        \(commits(of: name, since: since, to: tip))
-        \(said.prefix(9000))
-        """,
-      since: known.undelivered?.since ?? Date())
+      text: text, since: known.undelivered?.since ?? Date(),
+      alerted: known.undelivered?.alerted ?? false)
   }
 
   private func judgeReadsWhenDue(

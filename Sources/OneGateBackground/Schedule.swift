@@ -19,27 +19,32 @@ let readsTriedAgainAfter: TimeInterval = 24 * 3600
 /// How long a commit may be without an end of GitHub's run: a schedule of some hours, its machines' queue and the run.
 let longestWaitForCI: TimeInterval = 12 * 3600
 
-/// What GitHub's runs of a commit came to, by their notes on it.
-enum StateOfCI: Equatable {
-  case passed
-  case failed(at: String, text: String)
-  case waiting(for: [String])
+/// What GitHub's runs of a commit came to, by the notes on it.
+enum EndOnCI: Equatable {
+  case passed(String)
+  case failed(String)
 }
 
-/// A pass noted after a failure, as of a run begun again, stands over it.
-func stateOfCI(systems: [String], passed: [String], failure: String?) -> StateOfCI {
-  let left = systems.filter { !passed.contains($0) }
-  if left.isEmpty, !systems.isEmpty { return .passed }
-  guard let failure else {
-    return .waiting(for: left.isEmpty ? ["any system: its workflow names none"] : left)
+/// The end of the newest of the commits that has one, the newest given first. A pass noted after a failure, as of a run
+/// begun again, stands over it.
+func newestEnd(
+  of commits: [String], passed: (String) -> Bool, failed: (String) -> Bool
+) -> EndOnCI? {
+  for commit in commits {
+    if passed(commit) { return .passed(commit) }
+    if failed(commit) { return .failed(commit) }
   }
-  let ends = failure.split(separator: "\n").filter {
-    $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ")
-  }
-  .map { String($0.dropFirst("gate: ".count)) }
-  return .failed(
-    at: ends.isEmpty ? "no step it names" : Set(ends).sorted().joined(separator: "; "),
-    text: failure)
+  return nil
+}
+
+/// The steps the gate's last lines name, or where it came to none, the last line printed, so that two failures of no
+/// step are not taken for one.
+func whatFailedOnCI(_ note: String) -> String {
+  let lines = note.split(separator: "\n").map(String.init)
+  let ends = lines.filter { $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ") }
+    .map { String($0.dropFirst("gate: ".count)) }
+  if ends.isEmpty { return "no step it names, its last line: \(lines.last ?? "none")" }
+  return Set(ends).sorted().joined(separator: "; ")
 }
 
 enum RunEnd: Codable, Equatable {
@@ -115,6 +120,11 @@ struct Known: Codable, Equatable {
   var undeliveredReads: Undelivered?
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
+  /// The newest commit GitHub's runs ended for.
+  var endedOnCI: String?
+  /// Since when main has moved on with no run of GitHub's ending.
+  var unendedOnCI: Date?
+  var toldOfNoEnd: Date?
 
   mutating func see(_ commit: String, at now: Date) {
     if commit != tip {
@@ -126,6 +136,51 @@ struct Known: Codable, Equatable {
     } else if waitingSince == nil {
       waitingSince = now
     }
+  }
+
+  mutating func seeCI(_ ended: EndOnCI?, tip: String, at now: Date) {
+    let commit: String?
+    switch ended {
+    case .passed(let passed)?:
+      commit = passed
+      if endedOnCI != passed || lastPassed != passed {
+        told = nil
+        // a failure nobody was told of is over
+        undelivered = nil
+      }
+      lastPassed = passed
+      ran = Ran(commit: passed, end: .passed)
+    case .failed(let failed)?:
+      commit = failed
+      ran = Ran(commit: failed, end: .failed(at: "GitHub's run", first: nil))
+    case nil: commit = nil
+    }
+    if commit == tip {
+      unendedOnCI = nil
+      toldOfNoEnd = nil
+    } else if unendedOnCI == nil || commit != endedOnCI {
+      // a run that ended shows that GitHub is at work, though main has moved on
+      unendedOnCI = now
+      toldOfNoEnd = nil
+    }
+    endedOnCI = commit
+    waitingSince = nil
+  }
+
+  /// The same failure is told once in a day.
+  mutating func isToTell(failureOnCI what: String, at now: Date) -> Bool {
+    if let told, told.what == what, now.timeIntervalSince(told.at) < toldAgainAfter { return false }
+    told = Told(what: what, at: now)
+    return true
+  }
+
+  mutating func isToTellOfNoEnd(at now: Date) -> Bool {
+    guard let unendedOnCI, now.timeIntervalSince(unendedOnCI) >= longestWaitForCI else {
+      return false
+    }
+    if let toldOfNoEnd, now.timeIntervalSince(toldOfNoEnd) < toldAgainAfter { return false }
+    toldOfNoEnd = now
+    return true
   }
 
   /// Answers whether the end is to be told: a pass is not, nor the same failure twice in a day.

@@ -496,8 +496,9 @@ jobs:
 - It needs no key: the run's own token pushes the pass as the note `gate passed` reads, and a failure, with the run's
   address and the end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
 - A repository's runs are one at a time, and of those that wait GitHub keeps the newest. A system whose pass is noted on
-  the commit is not run again, so a private repository, whose minutes are paid for, may have `schedule: [{cron: "17 */4 *
-  * *"}]` in place of `push`, and an hour with no new commit costs a minute.
+  the commit is not run again, nor by a schedule a commit that failed, so a private repository, whose minutes are paid
+  for, may have `schedule: [{cron: "17 */4 * * *"}]` beside `workflow_dispatch:` in place of `push`: a look that finds no
+  new commit costs a minute.
 - It is called on main alone, never on `pull_request`: a stranger's code would run with a token that writes.
 - `brew` and `apt` name the packages the gate needs beside GitHub's machine, `xcode` the Mac's Xcode and `minutes` the
   bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
@@ -531,8 +532,8 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --wo
 - After a pass on Linux, `gate reads` (above) runs when `Gate/` changed since it last did, or a week ago: a path missing
   from a step's reads is told to the repository's session, and the pass stands.
 - For a repository with `.github/workflows/gate.yml` it runs no `gate test`: where `--ci all` or `--ci <repository>` gives
-  the machine the telling, it reads the notes of GitHub's run on main's tip and tells the repository's session a failure,
-  or that no run ended in 12 hours, as it does one of its own. Each repository is given to one machine, the one its
+  the machine the telling, it reads the notes of GitHub's runs on main's commits and tells the repository's session a failure,
+  though main has moved on since, once in a day for the same one, and each day that no run ended in 12 hours. Each repository is given to one machine, the one its
   session is open on.
 - A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
   out, and said so.
