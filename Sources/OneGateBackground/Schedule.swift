@@ -16,8 +16,9 @@ let readsHoldFor: TimeInterval = 7 * 24 * 3600
 /// How long until reads that could not be judged are tried, and told of, once more.
 let readsTriedAgainAfter: TimeInterval = 24 * 3600
 
-/// How long a commit may be without an end of GitHub's run: a schedule of some hours, its machines' queue and the run.
-let longestWaitForCI: TimeInterval = 12 * 3600
+/// How long a commit may be without an end of GitHub's run: a schedule of once a day, which GitHub may begin late, its
+/// machines' queue and the run.
+let longestWaitForCI: TimeInterval = 30 * 3600
 
 /// What GitHub's runs of a commit came to, by the notes on it.
 enum EndOnCI: Equatable {

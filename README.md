@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.1")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.2")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -470,14 +470,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.1")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.2")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.28.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.28.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -492,7 +492,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.28.1
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.28.2
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -503,7 +503,7 @@ jobs:
   address and the end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
 - A repository's runs are one at a time, and of those that wait GitHub keeps the newest. A system whose pass is noted on
   the commit is not run again, nor by a schedule a commit that failed, so a private repository, whose minutes are paid
-  for, may have `schedule: [{cron: "17 */4 * * *"}]` beside `workflow_dispatch:` in place of `push`: a look that finds no
+  for, may have `schedule: [{cron: "17 20 * * *"}]` (once a day) beside `workflow_dispatch:` in place of `push`: a look that finds no
   new commit costs a minute.
 - It is called by a push or a schedule, never on `pull_request`: a stranger's code would run with a token that writes.
   With `branches: [main, "mac/**"]` a change is pushed to `mac/<subject>` first where it needs the other system's word
@@ -553,7 +553,7 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci
   from a step's reads is told to the repository's session, and the pass stands.
 - For a repository with `.github/workflows/gate.yml` it runs no `gate test`: where `--ci all` or `--ci <repository>` gives
   the machine the telling, it reads the notes of GitHub's runs on main's commits and tells the repository's session a failure,
-  though main has moved on since, once in a day for the same one, and each day that no run ended in 12 hours. Each repository is given to one machine, the one its
+  though main has moved on since, once in a day for the same one, and each day that no run ended in 30 hours, as a schedule may be of once a day. Each repository is given to one machine, the one its
   session is open on.
 - A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
   out, and said so.
@@ -567,9 +567,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.28.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.28.1
-swift build --package-path ~/.cache/onegate/source-0.28.1 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.28.1/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.28.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.28.2
+swift build --package-path ~/.cache/onegate/source-0.28.2 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.28.2/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

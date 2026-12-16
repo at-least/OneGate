@@ -450,7 +450,8 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
     try note("\(ran): p", "gate/\(ran.lowercased())", on: tip, in: folder)
     let told = { tellings(folder, "GitHub ended no run") }
     try background.run()
-    try wait(11, background)
+    // a commit just after the day's one run waits a day for the next, and then for its end
+    try wait(29, background)
     try background.run()
     #expect(told() == 0)
     try wait(1, background)
