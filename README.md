@@ -362,6 +362,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   unless given, with every process of its group: its end is `.stopped(after:)`, and what it printed is kept, as one
   waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running`, which empties the files given for its output and its errors first, starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
   program to wait for again. A `Running` given up unwaited is ended with every process of its group, and waited for.
+  Given up or past its bound, it is ended with the processes it started in groups of their own too, as `swift test` starts
+  the one that holds the tests; a signal (below) reaches its own group alone.
   A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or ignored,
   whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`) gets no signal, and is ended
   its own way.

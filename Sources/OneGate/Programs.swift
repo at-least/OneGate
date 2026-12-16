@@ -56,8 +56,10 @@ public struct Running: ~Copyable, Sendable {
   private let grace: Int
 
   deinit {
+    let others = otherGroups(startedBy: pid)
     kill(-pid, SIGTERM)
     endGroup(of: pid, reaped: false, within: grace)
+    end(others, within: grace)
   }
 
   public init(
@@ -258,8 +260,10 @@ public struct Running: ~Copyable, Sendable {
     let pid = self.pid
     let grace = self.grace
     discard self
+    let others = otherGroups(startedBy: pid)
     kill(pid, SIGKILL)
     endGroup(of: pid, reaped: false, within: grace)
+    end(others, within: grace)
   }
 
   static func ended(_ pid: pid_t, options: Int32) throws -> End? {
@@ -301,6 +305,21 @@ private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
     usleep(2_000)
   }
   forget(pid)
+}
+
+/// Ends the groups a program started beside its own, once its own has ended: a gate among its programs ends what it
+/// started itself, and a second signal would cut its cleanup short.
+private func end(_ groups: Set<pid_t>, within seconds: Int) {
+  for signal in [SIGTERM, SIGKILL] {
+    var left = groups.filter { kill(-$0, 0) == 0 }
+    for group in left { kill(-group, signal) }
+    let limit = ContinuousClock.now + .seconds(seconds)
+    while !left.isEmpty, ContinuousClock.now < limit {
+      usleep(2_000)
+      left = left.filter { kill(-$0, 0) == 0 }
+    }
+    if left.isEmpty { return }
+  }
 }
 
 private let groupEndSeconds = 10

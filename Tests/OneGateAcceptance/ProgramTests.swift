@@ -255,6 +255,27 @@ private final class Marker {}
   }
 }
 
+/// `swift test` starts the process that holds the tests in a group of its own, which no signal to the gate's reaches.
+@Test func aProgramGivenUpIsEndedWithWhatItStartedInAnotherGroup() throws {
+  try inFolder { folder in
+    let pidFile = "\(folder)/pid"
+    do {
+      // its output goes nowhere, so that one left running holds no pipe of the tests open
+      let child =
+        #"setpgrp(0, 0); open(F, ">$ARGV[0].part"); print F $$; close F; "#
+        + #"rename("$ARGV[0].part", $ARGV[0]); exec("sleep", "60")"#
+      let running = try Running(
+        ["sh", "-c", #"perl -e "$1" "$2" & wait"#, "sh", child, pidFile], output: "/dev/null",
+        errors: "/dev/null")
+      while !FileManager.default.fileExists(atPath: pidFile) { usleep(10_000) }
+      _ = consume running
+    }
+    let child = try #require(pid_t(String(contentsOfFile: pidFile, encoding: .utf8)))
+    defer { kill(child, SIGKILL) }
+    #expect(try !isRunning(child))
+  }
+}
+
 @Test func aProgramIsFoundOnThePathItIsGiven() throws {
   try inFolder { folder in
     // written by another process: a file this one wrote can be held open by a program another test starts, and is
