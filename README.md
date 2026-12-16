@@ -499,7 +499,9 @@ jobs:
   the commit is not run again, nor by a schedule a commit that failed, so a private repository, whose minutes are paid
   for, may have `schedule: [{cron: "17 */4 * * *"}]` beside `workflow_dispatch:` in place of `push`: a look that finds no
   new commit costs a minute.
-- It is called on main alone, never on `pull_request`: a stranger's code would run with a token that writes.
+- It is called by a push or a schedule, never on `pull_request`: a stranger's code would run with a token that writes.
+  With `branches: [main, "mac/**"]` a change is pushed to `mac/<subject>` first where it needs the other system's word
+  before main; main fast-forwarded to the same commit finds its passes noted, and its run ends in seconds.
 - `brew` and `apt` name the packages the gate needs beside GitHub's machine, `java` and `node` the versions on its PATH,
   `xcode` the Mac's Xcode and `minutes` the
   bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.

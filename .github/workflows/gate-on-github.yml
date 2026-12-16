@@ -1,8 +1,8 @@
 # gate test --all --note on GitHub's machines, for the repository whose workflow calls this one: its pass is a note on
 # the commit, refs/notes/gate/<system>, which gate passed reads, and a run that failed, hung or never began is a note in
 # refs/notes/gate-failed, which the machine that tells the sessions reads. It needs no key: the run's own token pushes
-# both, so the caller gives it `contents: write`. It is called on main alone and never on a pull request, whose code is a
-# stranger's.
+# both, so the caller gives it `contents: write`. It is called by a push or a schedule and never on a pull request, whose
+# code is a stranger's.
 name: gate
 on:
   workflow_call:
