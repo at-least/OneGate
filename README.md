@@ -500,7 +500,8 @@ jobs:
   for, may have `schedule: [{cron: "17 */4 * * *"}]` beside `workflow_dispatch:` in place of `push`: a look that finds no
   new commit costs a minute.
 - It is called on main alone, never on `pull_request`: a stranger's code would run with a token that writes.
-- `brew` and `apt` name the packages the gate needs beside GitHub's machine, `xcode` the Mac's Xcode and `minutes` the
+- `brew` and `apt` name the packages the gate needs beside GitHub's machine, `java` and `node` the versions on its PATH,
+  `xcode` the Mac's Xcode and `minutes` the
   bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
 
