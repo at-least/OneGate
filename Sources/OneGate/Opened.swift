@@ -374,6 +374,12 @@ func refuseReadsThatMissAFile(
             "the run ended with \(end) before any test step ran, so no reads are judged: the lines above say why, and gate "
             + "test --all says whether it ends so untraced")
       }
+      let size = try FileManager.default.attributesOfItem(atPath: log)[.size] as? Int ?? 0
+      let began = ContinuousClock.now
+      say(
+        .passed(
+          "gate: the steps have run, and strace's log of \(size / 1_000_000) MB is read now, some 6 minutes a 1000 MB"
+        ))
       let opened = OneGate.opened(
         inLog: String(decoding: try Data(contentsOf: URL(fileURLWithPath: log)), as: UTF8.self))
       let built = BuiltOf(root: root, files: files)
@@ -381,6 +387,7 @@ func refuseReadsThatMissAFile(
         try built.files(ofTests: $0, inPackage: $1)
       }
       let judged = steps.filter { $0.reads != nil }.count
+      say(.passed("gate: the log is read (\(seconds(since: began))s)"))
       let stopped =
         ended.map { $0.ends.filter { $0.hasPrefix("stopped at ") } } ?? ["ended with \(end)"]
       if let ended, !ended.ends.isEmpty {

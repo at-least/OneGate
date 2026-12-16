@@ -75,7 +75,8 @@ named, with its fix.
   (`refs/notes/gate/linux`), pushed to origin. `--note` takes a run of every part, so no word that picks among them (one
   whose usage starts with `[`), and files that are committed. `gate systems` prints the systems. A `gate test` on
   another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
-  system left to the other, as a part an `#if os` hides from one of them.
+  system left to the other, as a part an `#if os` hides from one of them. It speaks of the commit alone: a
+  release that builds the checkout's files as they lie asks `git status --porcelain` itself.
 - `gateMain(on:frozen:…)` names each file that may never change, by its path from the root, and the SHA-256 it must keep
   (`["server/sql/001.sql": "<sha256sum's>"]`): a migration that ran in production, whose database compares its bytes.
   `gate test` refuses one that changed or is gone, and holds it to nothing else of the standard, as the mend of a
