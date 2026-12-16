@@ -15,7 +15,10 @@ public func exitOnError<Made>(_ work: () throws -> Made) -> Made {
   do {
     return try work()
   } catch {
-    if let status = interruptedStatus { exit(status) }
+    if let status = interruptedStatus {
+      sayHowASignalEndedIt()
+      exit(status)
+    }
     say(.failed("gate: \(error)"))
     exit(1)
   }

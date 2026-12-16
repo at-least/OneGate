@@ -372,10 +372,8 @@ private func runAll(
             + files.joined(separator: " ")))
       return 0
     }
-    let handle = try FileHandle(forWritingTo: try createIfMissing(record))
-    defer { try? handle.close() }
-    try handle.seekToEnd()
-    try handle.write(contentsOf: Data((entry + leftToAnother(elsewhere) + "\n").utf8))
+    try add(entry + leftToAnother(elsewhere), toRecord: record)
+    tellOfTheRecord("every part, for the tree \(tree)")
   } catch {
     // a signal is no failure to record: the gate ends with it
     if isInterrupted { throw error }
@@ -433,6 +431,13 @@ private func keep(_ passes: StepPasses, say: (Line) -> Void) {
 
 func entry(of names: [String], on toolchain: String) -> String {
   "\(toolchain): \(names.joined(separator: " "))"
+}
+
+func add(_ line: String, toRecord file: String) throws {
+  let handle = try FileHandle(forWritingTo: try createIfMissing(file))
+  defer { try? handle.close() }
+  try handle.seekToEnd()
+  try handle.write(contentsOf: Data("\(line)\n".utf8))
 }
 
 func recordHolds(_ record: String, entry: String) throws -> Bool {

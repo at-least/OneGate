@@ -64,15 +64,12 @@ if place == "says-then-killed" {
 if place == "simulator" {
   // a simulator of what xcrun the PATH holds, whatever the system, its holds in the folder given, for the words after
   let words = Array(CommandLine.arguments.dropFirst(2))
-  do {
-    let status = try runOnASimulator(
-      "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], pause: 0, say: say)
-    exit(status)
-  } catch {
-    if let status = interruptedStatus { exit(status) }
-    say(.failed("gate: \(error)"))
-    exit(1)
-  }
+  exit(
+    exitOnError {
+      try runOnASimulator(
+        "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], pause: 0,
+        say: say)
+    })
 }
 if place == "says" {
   let part = Part("said") { (steps) throws(PartStopped) in
@@ -80,6 +77,32 @@ if place == "says" {
     try steps.step("fails") { throw Refused("planted") }
   }
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
+}
+/// What a signal's lines are read of: a step that waits for a program, sent the signal by its name, or by the gate itself.
+if place == "ended-by" {
+  let by = CommandLine.arguments.dropFirst(2).first ?? ""
+  let part = Part("held") { (steps) throws(PartStopped) in
+    let folder = try steps.folder
+    print("folder \(folder)")
+    try steps.step("first", reads: ["a"]) {}
+    try steps.step("waits") {
+      switch by {
+      case "itself":
+        try run(["true"])
+        kill(getpid(), SIGTERM)
+      case "told":
+        let script = #"echo "a program is given ${ONEGATE_PLACE:-no place}"; kill -TERM $PPID"#
+        try run(["sh", "-c", script])
+      case "twice":
+        try run(["sh", "-c", "trap '' INT; kill -INT $PPID; sleep 0.3; kill -TERM $PPID; sleep 60"])
+      default:
+        // a shell may start a program in the moment it holds a signal back, which that program then never gets
+        try run(["sh", "-c", "kill -\(by) $PPID; while :; do :; done"])
+      }
+    }
+  }
+  let repository = FileManager.default.currentDirectoryPath
+  exit(saidWhenSignalled { runGate([part], repository: repository, run: .all) })
 }
 let forwarded = CommandLine.arguments.dropFirst(2).first ?? "/dev/null"
 func program(asks: Bool) -> [String] {

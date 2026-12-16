@@ -86,6 +86,14 @@ private let standIn = """
       signals
       echo "$4" >"$state/devices/$3" ;;
     create*)
+      if [ -e "$state/create-late" ]; then
+        # as the service does, in a group no signal to simctl reaches
+        perl -e 'setpgrp(0, 0); exec @ARGV' sh -c ': >"$2"; sleep 2; echo "$0" >"$1"' "$3" \
+          "$state/devices/late" "$state/apart" &
+        until [ -e "$state/apart" ]; do sleep 0.01; done
+        kill -TERM $PPID
+        exit 1
+      fi
       echo "$3" >"$state/devices/id-$$"
       signals
       echo "id-$$" ;;
@@ -170,6 +178,24 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
   #expect(ran.text.contains("worked") == (at == "delete"), "\(ran.text)")
+  #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
+  let last = try #require(ran.text.split(separator: "\n").last)
+  #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
+  #expect(last.contains(" Left: nothing it knows of."), "\(last)")
+  if at == "work" {
+    #expect(last.contains(" s into the program sh -c kill -TERM $PPID; sleep 20 id-"), "\(last)")
+    #expect(last.contains("Deleted: the simulator onegate-repository-repository-"), "\(last)")
+  }
+}
+
+@Test func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo() throws {
+  let ran = try onTheStandIn(["true", "{udid}"], onGitHub: true) { state in
+    try write(["create-late": ""], in: state)
+  }
+  #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+  #expect(
+    ran.text.contains(" Deleted: the simulator onegate-repository-repository-"), "\(ran.text)")
 }
 
 /// The first run makes the one kept, waits until it is quiet, and copies it, deleting what a killed gate left half made;
@@ -275,6 +301,9 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
       ],
       environment: ["PATH": "\(state):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"])
     #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
+    // its reader wanted no more
+    #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
+    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices") == [".keep"])
   }
   #expect(ran.end == .exited(0), "\(ran.text)")

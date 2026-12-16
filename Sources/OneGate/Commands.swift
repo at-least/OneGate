@@ -78,6 +78,18 @@ func gateRun(
   repository: String = ".", inAContainer: Bool = isInTheContainer,
   say: @escaping (Line) -> Void = say
 ) -> Int32 {
+  saidWhenSignalled(say: say) {
+    gateAnswer(
+      arguments, on: systems, frozen: frozen, simulatorKeepers: simulatorKeepers, test: test,
+      commands: commands, repository: repository, inAContainer: inAContainer, say: say)
+  }
+}
+
+private func gateAnswer(
+  _ arguments: [String], on systems: [GateSystem], frozen: [String: String],
+  simulatorKeepers: [String], test: TestCommand, commands: [Command], repository: String,
+  inAContainer: Bool, say: @escaping (Line) -> Void
+) -> Int32 {
   do {
     if let refusal = commandRefusal(commands) { throw Refused(refusal) }
     if systems.isEmpty {
@@ -109,7 +121,7 @@ func gateRun(
         )
       }
       if asked.givesWay { giveWayToOtherRuns() }
-      try waitForMemory(say: say)
+      try during("the wait for memory") { try waitForMemory(say: say) }
       let parts: [Part]
       do {
         parts = try test.parts(words)
@@ -129,10 +141,14 @@ func gateRun(
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       func checked() throws -> Int32 {
-        try refuseWhatIsNotTheStandardOnce(
-          repository: repository, systems: systems, frozen: frozen,
-          simulatorKeepers: simulatorKeepers, say: say)
-        try refuseGateTestsThatFail(repository: repository, say: say)
+        try during("the check of the standard") {
+          try refuseWhatIsNotTheStandardOnce(
+            repository: repository, systems: systems, frozen: frozen,
+            simulatorKeepers: simulatorKeepers, say: say)
+        }
+        try during("the gate's own tests") {
+          try refuseGateTestsThatFail(repository: repository, say: say)
+        }
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       guard asked.run == .all else { return try checked() }
@@ -221,7 +237,9 @@ func gateRun(
     else {
       throw Refused("gate \(name) takes \(shape(command)): \(usage)")
     }
-    try command.work(Array(words), Flags(given: Set(flags), declared: command.flags))
+    try during("the command \(name)") {
+      try command.work(Array(words), Flags(given: Set(flags), declared: command.flags))
+    }
     return 0
   } catch {
     if let status = interruptedStatus { return status }
@@ -238,6 +256,7 @@ private func noted(
   do {
     try notePass(
       of: parts.map(\.name), on: toolchain, for: systems, in: repository, say: say)
+    tellOfTheRecord("the commit's pass, noted on origin")
     return 0
   } catch let error as NotNoted {
     say(.failed("gate: \(error)"))
@@ -272,11 +291,8 @@ private func refuseWhatIsNotTheStandardOnce(
     }
   #endif
   guard untrusted == nil, try repository.writeTree().id == tree else { return }
-  let handle = try FileHandle(
-    forWritingTo: try createIfMissing(try repository.recordFile(of: tree)))
-  defer { try? handle.close() }
-  try handle.seekToEnd()
-  try handle.write(contentsOf: Data((entry + "\n").utf8))
+  try add(entry, toRecord: try repository.recordFile(of: tree))
+  tellOfTheRecord("the standard", isOfTheGateItself: true)
 }
 
 /// The build system of a gate's package, for `gate`'s build and the gate's tests alike, which then share one build:
@@ -315,11 +331,8 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
   RunTimer.current?.step("\(ofTheGateItself)tests", since: began, passed: true)
   // what changed while they ran is not what passed
   if let before, try gateTree() == before {
-    let handle = try FileHandle(
-      forWritingTo: try createIfMissing(try repository.recordFile(of: before)))
-    defer { try? handle.close() }
-    try handle.seekToEnd()
-    try handle.write(contentsOf: Data((entry + "\n").utf8))
+    try add(entry, toRecord: try repository.recordFile(of: before))
+    tellOfTheRecord("the gate's own tests", isOfTheGateItself: true)
   }
 }
 

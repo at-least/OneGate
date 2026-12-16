@@ -46,9 +46,12 @@ private func gate(in place: String) throws -> (end: End, output: String, errors:
   #expect(!output.contains("after ran"))
 }
 
-@Test func exitOnErrorAfterASignalEndsWithTheSignalsEndAndSaysNothing() throws {
+@Test func exitOnErrorAfterASignalEndsWithTheSignalsEndAndSaysTheSignalAndNoOtherError() throws {
   let (end, output, errors) = try gate(in: "throws-signalled")
   #expect(end == .exited(128 + SIGINT))
-  #expect(errors.isEmpty)
+  let lines = errors.split(separator: "\n")
+  #expect(lines.count == 2, "\(errors)")
+  #expect(errors.hasPrefix("gate: SIGINT, which this gate sent itself, "), "\(errors)")
+  #expect(errors.contains("\ngate: ended by SIGINT, exit status 130, "), "\(errors)")
   #expect(!output.contains("after ran"))
 }

@@ -341,7 +341,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   clone for the Swift of the container. Everything is built anew.
 - It has the memory limit of the session that starts it, where one is set on its cgroup, and says so as it begins: a
   container is started by docker, outside that session.
-- A signal to the gate, as `--give-way` sends itself, ends the container with it.
+- A signal to the gate, as `--give-way` sends itself, ends the container with it. The gate outside says which step the one
+  inside was in; the one inside says its own lines too, but in a container systemd boots, where no signal reaches it.
 - What else the machine runs goes before it, in processor time and in memory. So a run on a busy machine may take many
   times as long as on an idle one, and a test that passes only when it is quick fails there.
 - The steps run as the user who started the gate, by number, named `gate`, with each `ENV` of the file.
@@ -356,7 +357,7 @@ The gate's lines go to `say`, which writes each at once, what passed to standard
 error, so a line said is in the log though the gate is killed after it. A
 gate's work outside a part runs in `exitOnError`, which answers what its work made, and when the
 work throws says `gate: <error>` and ends the process with 1, or with 128 and the signal's number when a signal asked it
-to end; a `Command`'s work is run so by `gateMain`.
+to end, which its last line then tells (below); a `Command`'s work is run so by `gateMain`.
 
 A part's work throws only `PartStopped`, which `Steps` alone makes, and states it, as Swift infers `any Error` for a
 closure that tries: a call that throws anything else does not compile there, and goes inside `steps.check`, so every
@@ -408,14 +409,23 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   A program starts in a process group of its own, which a signal to it reaches whole, with no signal blocked or ignored,
   whatever this process blocks or ignores; what it runs elsewhere (`docker exec`, `ssh`) gets no signal, and is ended
   its own way.
-- From the first program started, SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `gate test |
+- From the start of `gateMain`, or elsewhere from the first program started, SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `gate test |
   head`) are passed on to every program started and not waited
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
-  10 seconds), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
+  10 seconds, the run in a container after 30), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
   and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
   the gate ends with 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
   starts runs to its end. A second signal kills every program started and not waited for, with its group, and ends the
-  process at once, its cleanup undone.
+  process at once, its cleanup undone. Work that starts no program goes on after a first signal until it asks
+  `refuseIfInterrupted()`.
+- A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that sent
+  it and its command, where the system names one, and how long the gate had been in which step, check or other work. The
+  last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which simulators,
+  containers, images and parts' folders were deleted, and which are left, with why; and what had been recorded as passed before
+  it. After a second signal a line of that one takes the last one's place. SIGPIPE has no first line, as its reader is
+  gone. A signal while `gate` still builds the gate's program ends the build, and is told by `gate` without its sender.
+  SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so, or its
+  machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`oom_score_adj` 900), and all it starts with it, so that a test dies and not the session the gate was run from. A check
   or a step that fails says how many processes the kernel killed for memory meanwhile.

@@ -8,8 +8,8 @@ private let refOfMain = "refs/onegate/background"
 private let notesOfCI = "refs/notes/onegate-ci"
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
 private let longestRun = 3 * 3600
-/// A gate that is ended gives its own programs 10 seconds, kills them, and cleans up.
-private let graceOfAGate = 60
+/// A gate that is ended gives its own programs 10 seconds, the run in a container 30, kills them, and cleans up.
+private let graceOfAGate = 120
 private let logsKept: TimeInterval = 14 * 24 * 3600
 
 /// Runs `gate test --all` on the tip of origin's main of each repository of a folder that has a gate, one at a time,

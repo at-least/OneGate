@@ -24,8 +24,10 @@ public func holdTheGateLock(named name: String, say: (Line) -> Void = say) throw
     // one that gives way asks nobody to
     let waiting = gives ? nil : try opened(waitingPath)
     defer { if let waiting { close(waiting) } }
-    if let waiting { try take(waiting, LOCK_SH, waitingPath) }
-    try take(descriptor, LOCK_EX, path)
+    try during("the wait for the lock of the gate \(name)") {
+      if let waiting { try take(waiting, LOCK_SH, waitingPath) }
+      try take(descriptor, LOCK_EX, path)
+    }
   }
   if gives { try endOnceAnotherWaits(for: name, at: waitingPath) }
 }

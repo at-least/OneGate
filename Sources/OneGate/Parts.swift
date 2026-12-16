@@ -96,8 +96,10 @@ public final class Steps: ~Sendable {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
     do {
       try removeTemporary(ownFolder)
+      tellOfTheEnd(deleted: "the folder \(ownFolder)")
       return nil
     } catch {
+      tellOfTheEnd(left: "the folder \(ownFolder), which cannot be removed: \(error)")
       return (ownFolder, "\(error)")
     }
   }
@@ -110,7 +112,7 @@ public final class Steps: ~Sendable {
     let made: Made
     do {
       try refuseIfInterrupted()
-      made = try work()
+      made = try during("the check \(part)/\(name)", work)
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -202,7 +204,7 @@ public final class Steps: ~Sendable {
     }
     do {
       try refuseIfInterrupted()
-      let made = try work()
+      let made = try during("the step \(part)/\(name)", work)
       try refuseIfInterrupted()
       RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))

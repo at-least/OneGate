@@ -61,6 +61,7 @@ final class StepPasses: ~Sendable {
       let line = passed ? entry : failedMark + entry
       if lines(of: step).last == line { continue }
       try append(line, to: "\(folder)/\(step)")
+      if passed { tellOfTheRecord("the step \(step)") }
     }
   }
 

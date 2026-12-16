@@ -35,9 +35,30 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || {
   exit 1
 }
 cd "$root"
+# the build runs beside this shell, which a signal then reaches at once; from the exec on the program tells its own
+building=
+output=$(mktemp)
+ended() {
+  if [ -n "$building" ]; then
+    kill -TERM "$building" 2>/dev/null || :
+    wait "$building" || :
+  fi
+  rm -f "$output"
+  echo "gate: ended by SIG$1, exit status $2, while its program was built, and the build with it: no check and no step ran" >&2
+  exit "$2"
+}
+trap 'ended HUP 129' HUP
+trap 'ended INT 130' INT
+trap 'ended TERM 143' TERM
 # the native build system, as the gate's tests are built with it too: one build, done in a second when nothing changed
-built=$(swift build --package-path Gate --product gate --build-system native --quiet 2>&1) || {
-  status=$?
+swift build --package-path Gate --product gate --build-system native --quiet >"$output" 2>&1 &
+building=$!
+status=0
+wait "$building" || status=$?
+building=
+built=$(cat "$output")
+rm -f "$output"
+if [ "$status" -ne 0 ]; then
   if [ -n "$built" ]; then
     printf '%s\n' "$built" >&2
   else
@@ -50,6 +71,6 @@ built=$(swift build --package-path Gate --product gate --build-system native --q
     *) ;;
   esac
   exit "$status"
-}
+fi
 [ -n "$built" ] && printf '%s\n' "$built" >&2
 exec Gate/.build/debug/gate "$@"

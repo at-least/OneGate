@@ -149,7 +149,9 @@ public struct Running: ~Copyable, Sendable {
     if let failed = steps.first(where: { $0 != 0 }) {
       throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
     }
-    let variables = environmentOfTheGate.merging(environment) { $1 }
+    var variables = environmentOfTheGate.merging(environment) { $1 }
+    // this gate's own, which a gate among its programs would write over
+    variables[placeVariable] = nil
     if let folder {
       var isFolder: ObjCBool = false
       guard unsafe FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder),
@@ -182,7 +184,7 @@ public struct Running: ~Copyable, Sendable {
     unsafe pthread_sigmask(SIG_BLOCK, &handled, &before)
     defer { unsafe pthread_sigmask(SIG_SETMASK, &before, nil) }
     // a slot is picked and claimed by one thread at a time, so two programs started at once never take one
-    let started = try slotsTaken.withLock { _ throws(Refused) in
+    let started = try slotsTaken.withLock { known throws(Refused) in
       guard let slot = (0..<programSlots).first(where: { unsafe programs[$0] == 0 }) else {
         throw Refused(
           "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
@@ -201,11 +203,12 @@ public struct Running: ~Copyable, Sendable {
         )
       }
       unsafe programs[slot] = started
+      known[started] = ProgramOfASlot(words: named(words), afterTheSignal: isInterrupted)
       return started
     }
     pid = started
     self.grace = grace
-    signalsBefore = interruptions.load(ordering: .sequentiallyConsistent)
+    signalsBefore = signalsSoFar
   }
 
   /// One that ignores the signal is not waited for to its own end. One past its bound is given up, which ends it with
@@ -228,7 +231,7 @@ public struct Running: ~Copyable, Sendable {
     var pause: useconds_t = 1_000
     while true {
       // a poll sees no EINTR: a signal is told by the count
-      if wasInterrupted(since: signalsBefore) {
+      if signalsSoFar != signalsBefore {
         discard self
         endGroup(of: pid, reaped: false, within: grace)
         throw interruptedRefusal()
@@ -237,8 +240,10 @@ public struct Running: ~Copyable, Sendable {
       do {
         end = try Self.ended(pid, options: WNOHANG)
       } catch {
-        // a refused wait is of no child of this process, none to end
+        // a refused wait is of no child of this process, none to end; its number may be given to another's, which a
+        // signal passed on would reach
         discard self
+        forget(pid)
         throw error
       }
       if let end {
@@ -287,6 +292,7 @@ private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
   var reaped = reaped
   var limit = ContinuousClock.now + .seconds(seconds)
   var killed = false
+  var stillRuns = false
   while true {
     if !reaped {
       var raw: Int32 = 0
@@ -296,7 +302,10 @@ private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
     // a process of the group not yet waited for still counts, so the program is waited for first
     if reaped, kill(-pid, 0) == -1, errno == ESRCH { break }
     if ContinuousClock.now > limit {
-      if killed { break }
+      if killed {
+        stillRuns = true
+        break
+      }
       kill(-pid, SIGKILL)
       killed = true
       // a busy machine takes a while to end what was killed, and a cleanup would meet it still writing
@@ -304,7 +313,15 @@ private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
     }
     usleep(2_000)
   }
-  forget(pid)
+  if let program = forget(pid), isInterrupted, !program.afterTheSignal {
+    let name = "\(program.words) (process \(pid)"
+    if stillRuns {
+      tellOfTheEnd(left: "\(name), which still runs \(seconds) s after it was killed)")
+    } else {
+      tellOfTheEnd(
+        ended: name + (killed ? ", killed as it still ran \(seconds) s after)" : ")"))
+    }
+  }
 }
 
 /// Ends the groups a program started beside its own, once its own has ended: a gate among its programs ends what it
@@ -322,23 +339,16 @@ private func end(_ groups: Set<pid_t>, within seconds: Int) {
   }
 }
 
-private let groupEndSeconds = 10
+let groupEndSeconds = 10
 
-private func forget(_ pid: pid_t) {
-  slotsTaken.withLock { _ in
+@discardableResult
+private func forget(_ pid: pid_t) -> ProgramOfASlot? {
+  slotsTaken.withLock { known in
     for slot in 0..<programSlots where unsafe programs[slot] == pid {
       unsafe programs[slot] = 0
     }
+    return known.removeValue(forKey: pid)
   }
-}
-
-/// Written by a signal handler and read between programs: the first signal, set once for good, and how many came.
-private let interruption = Atomic<Int32>(0)
-
-private let interruptions = Atomic<Int32>(0)
-
-private func wasInterrupted(since before: Int32) -> Bool {
-  interruptions.load(ordering: .sequentiallyConsistent) != before
 }
 
 private let programSlots = 256
@@ -352,72 +362,23 @@ private nonisolated(unsafe) let programs: UnsafeMutablePointer<pid_t> = {
   return unsafe block
 }()
 
-private let slotsTaken = Mutex(())
-
-/// SIGPIPE too, as a gate whose reader is gone ends with its cleanup done.
-private let signalsThatEnd = [SIGINT, SIGTERM, SIGHUP, SIGPIPE]
-
-private func signalsHandled() -> sigset_t {
-  var set = sigset_t()
-  unsafe sigemptyset(&set)
-  for signal in signalsThatEnd {
-    unsafe sigaddset(&set, signal)
-  }
-  return set
+/// A program that holds a slot, as the gate's end by a signal names it.
+private struct ProgramOfASlot {
+  let words: String
+  /// Begun after the signal, by the cleanup, so none the signal ended.
+  let afterTheSignal: Bool
 }
 
-/// A second signal ends this process at once, its cleanup undone, as it would with no handler: a test process that
-/// starts programs stops on it.
-let handlersInstalled: Void = {
-  // made here, as making one in the handler would allocate or wait for the thread that makes it
-  _ = unsafe programs
-  _ = isInterrupted
-  _ = wasInterrupted(since: 0)
-  var action = sigaction()
-  let handler: @convention(c) (Int32) -> Void = { signal in
-    for slot in 0..<programSlots {
-      let pid = unsafe programs[slot]
-      if pid > 0 { kill(-pid, signal) }
-    }
-    let (isFirst, _) = interruption.compareExchange(
-      expected: 0, desired: signal, ordering: .sequentiallyConsistent)
-    // each line the cleanup says after its reader is gone raises one more, which asks for nothing new
-    if !isFirst, signal == SIGPIPE { return }
-    if !isFirst {
-      for slot in 0..<programSlots {
-        let pid = unsafe programs[slot]
-        if pid > 0 { kill(-pid, SIGKILL) }
-      }
-      var none = sigaction()
-      unsafe sigaction(signal, &none, nil)
-      raise(signal)
-      return
-    }
-    interruptions.wrappingAdd(1, ordering: .sequentiallyConsistent)
+private let slotsTaken = Mutex<[pid_t: ProgramOfASlot]>([:])
+
+func makeProgramSlots() { _ = unsafe programs }
+
+/// From a signal handler: a word read of each slot, and a call to the system.
+func signalPrograms(_ signal: Int32) {
+  for slot in 0..<programSlots {
+    let pid = unsafe programs[slot]
+    if pid > 0 { kill(-pid, signal) }
   }
-  #if canImport(Darwin)
-    unsafe action.__sigaction_u.__sa_handler = handler
-  #else
-    unsafe action.__sigaction_handler.sa_handler = handler
-  #endif
-  for signal in signalsThatEnd {
-    // without SA_RESTART: a wait under way ends with EINTR
-    unsafe sigaction(signal, &action, nil)
-  }
-}()
-
-var isInterrupted: Bool { interruption.load(ordering: .sequentiallyConsistent) != 0 }
-
-var interruptedStatus: Int32? {
-  isInterrupted ? 128 + interruption.load(ordering: .sequentiallyConsistent) : nil
-}
-
-public func refuseIfInterrupted() throws {
-  if isInterrupted { throw interruptedRefusal() }
-}
-
-func interruptedRefusal() -> Refused {
-  Refused("ended by signal \(interruption.load(ordering: .sequentiallyConsistent))")
 }
 
 func candidates(_ program: String, on path: String?, in folder: String?, from here: String)
@@ -468,7 +429,7 @@ public func programOnPath(_ program: String, path: String? = nil) throws -> Stri
   try found(program, on: path ?? environmentOfTheGate["PATH"], startingIn: nil)
 }
 
-private func named(_ words: [String]) -> String {
+func named(_ words: [String]) -> String {
   let shown = 12
   let more = words.count > shown ? " and \(words.count - shown) more words" : ""
   return words.prefix(shown).joined(separator: " ") + more
@@ -578,6 +539,7 @@ public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result
     do {
       try removeTemporary(folder.path)
     } catch let removal {
+      tellOfTheEnd(left: "the folder \(folder.path), which cannot be removed: \(removal)")
       throw Refused("\(error); and \(folder.path) cannot be removed: \(removal)")
     }
     throw error

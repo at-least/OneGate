@@ -40,7 +40,12 @@ private let manifest = """
     "Gate/Sources/gate/main.swift": """
     import OneGate
 
-    let unit = Part("src") { (steps) throws(PartStopped) in try steps.step("unit", reads: ["src"]) {} }
+    let unit = Part("src") { (steps) throws(PartStopped) in
+      try steps.step("unit", reads: ["src"]) {}
+      try steps.step("held", reads: ["src"]) {
+        try run(["sh", "-c", "grep -q 1 src/a || { echo held; sleep 60; }"])
+      }
+    }
     gateMain(
       on: [.linux, .macOS],
       test: TestCommand { _ in [unit] },
@@ -79,6 +84,46 @@ private let manifest = """
     #expect(all.text.contains("gate: the files meet the standard"))
     #expect(all.text.contains("gate: its own tests passed"))
     #expect(all.text.contains("src: unit passed"))
+
+    // a whole gate ended in a step by another program, its output in a file
+    try write(["src/a": "2"], in: folder)
+    let sender = try attempt(
+      [
+        "bash", "-c",
+        """
+        "$0" test >../said 2>&1 & gate=$!
+        until grep -qs ^held ../said || ! kill -0 $gate; do sleep 0.05; done
+        kill -INT $gate
+        status=0; wait $gate || status=$?
+        echo "process $$: $status"
+        """, gate,
+      ], in: folder)
+    let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    let sent = try #require(sender.text.firstMatch(of: /^(process \d+): 130$/), "\(sender)")
+    #expect(said.contains("gate: SIGINT, sent by \(sent.output.1) (bash -c "), "\(said)")
+    let last = try #require(said.split(separator: "\n").last)
+    #expect(last.hasPrefix("gate: ended by SIGINT, exit status 130, "), "\(last)")
+    #expect(last.contains(" s into the step src/held. "), "\(last)")
+    // the step unit passed before it, and runs again
+    let recorded = " Recorded as passed: no step and no part, but before the signal the standard."
+    #expect(last.hasSuffix(recorded), "\(last)")
+  }
+}
+
+@Test func aSignalWhileTheGateIsBuiltIsSaid() throws {
+  // a build that goes on, until it is ended itself
+  let build =
+    "#!/bin/sh\ntrap 'echo ended >build; exit' TERM\nkill -TERM $PPID\nwhile :; do :; done\n"
+  try inRepository(["Gate/Package.swift": "", "bin/swift": build]) { folder in
+    try run(["chmod", "+x", "\(folder)/bin/swift"])
+    let path = "\(folder)/bin:/usr/bin:/bin"
+    let (end, text) = try attempt(
+      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
+    #expect(end == .exited(128 + SIGTERM))
+    #expect(
+      text.hasPrefix("gate: ended by SIGTERM, exit status 143, while its program was built"),
+      "\(text)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/build"))
   }
 }
 

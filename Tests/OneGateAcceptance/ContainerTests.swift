@@ -59,6 +59,9 @@
           try run(["bash", "-c", "mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod"])
         }
         try steps.step("tool", reads: ["src"]) { try run(["tree", "--version"]) }
+        try steps.step("held", reads: ["src"]) {
+          try run(["sh", "-c", "grep -q 1 src/a || { echo held; sleep 600; }"])
+        }
         if FileManager.default.fileExists(atPath: "/run/systemd/system") {
           try steps.step("broken", reads: ["src"]) {
             try passing(["sh", "-c", "echo why it failed; exit 1"], fix: "mend it")
@@ -154,30 +157,54 @@
       #expect(times.contains(" s before: src/home"), "\(times)")
       #expect(times.contains(": gate/image"), "\(times)")
 
-      // given up as a run that gives way is
+      // given up as a run that gives way is: as its container starts, in a step, and in one of a container that systemd
+      // boots, where no signal reaches the gate inside
       try "2".write(toFile: "\(folder)/src/a", atomically: true, encoding: .utf8)
-      // by a shell, as a program Foundation starts from a test's thread has every signal blocked
-      let given = try attempt(
-        [
-          "bash", "-c",
-          """
-          "$0" test --all >said 2>&1 & pid=$!
-          until grep -q "every step runs in a container" said || ! kill -0 $pid; do sleep 0.05; done
-          kill -TERM $pid
-          SECONDS=0; status=0; wait $pid || status=$?
-          echo "ended with $status"
-          ((SECONDS < 30)) || echo "after $SECONDS s"
-          """, gate,
-        ], in: folder)
-      let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
-      #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
-      let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
-      #expect(
-        try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
-      let left = try answer([
-        "docker", "ps", "--all", "--filter", "label=onegate.gate", "--format", "{{.Mounts}}",
-      ])
-      #expect(!left.contains(folder))
+      for (line, step, boots) in [
+        ("every step runs in a container", "", false), ("^held", "src/held", false),
+        ("^held", "src/held", true),
+      ] {
+        if boots {
+          try dockerfile(
+            "curl tree systemd systemd-sysv dbus-user-session",
+            labels: "LABEL onegate.boots=systemd\nENV SET_BY=dockerfile\n")
+        }
+        // by a shell, as a program Foundation starts from a test's thread has every signal blocked
+        let given = try attempt(
+          [
+            "bash", "-c",
+            """
+            "$0" test --all >said 2>&1 & pid=$!
+            until grep -qs "$1" said || ! kill -0 $pid; do sleep 0.05; done
+            kill -TERM $pid
+            SECONDS=0; status=0; wait $pid || status=$?
+            echo "ended with $status"
+            ((SECONDS < 30)) || echo "after $SECONDS s"
+            """, gate, line,
+          ], in: folder)
+        let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+        #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
+        let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+        #expect(
+          try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
+        let left = try answer([
+          "docker", "ps", "--all", "--filter", "label=onegate.gate", "--format", "{{.Mounts}}",
+        ])
+        #expect(!left.contains(folder))
+        let last = try #require(said.split(separator: "\n").last)
+        #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(said)")
+        #expect(last.contains(" s into the run in the container \(name)"), "\(said)")
+        for deleted in ["the container \(name)", "the image sha256:", "/containers/\(name)"] {
+          #expect(last.contains(deleted), "\(said)")
+        }
+        #expect(last.contains(" Left: nothing it knows of."), "\(said)")
+        // the gate in the container says its own, and the one outside where that was
+        if !step.isEmpty {
+          let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c ")
+          #expect(isSaidInside == !boots, "\(said)")
+          #expect(last.contains("container \(name) (which was in the step \(step))."), "\(said)")
+        }
+      }
     }
   }
 #endif

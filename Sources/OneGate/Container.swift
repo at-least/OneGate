@@ -45,13 +45,13 @@ func runInAContainer(
   defer { removeRunsFolder(folder, say: say) }
   let inside = try Inside(of: repository, tree: tree, in: folder)
   // its container is gone by then, as what is deferred last is done first
-  var made: String?
-  defer { if let made { _ = try? attempt(["docker", "rmi", made]) } }
+  defer { if let made = imageMade(in: folder) { removeImage(made) } }
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
-  let image = try builtImage(of: inside.checkout, in: folder, say: say)
-  made = image
+  let image = try during("the build of the container's image") {
+    try builtImage(of: inside.checkout, in: folder, say: say)
+  }
   let imageStep = RunTimes.Step(
     name: "\(ofTheGateItself)image", seconds: seconds(since: building), passed: true)
   // the Swift the steps are built with, which may be another than this machine's
@@ -78,12 +78,14 @@ func runInAContainer(
         + (asked.reads.isEmpty
           ? "" : "; it reads this machine's \(asked.reads.joined(separator: " "))")
     ))
-  let running = try started(
-    ["\(NSHomeDirectory())/.local/bin/gate", "test", "--all"] + words, in: name, of: image,
-    inside: inside, asked: asked, repository: repository)
-  // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
-  try refuseIfInterrupted()
-  let end = try running.wait(stoppingAfter: containerBound)
+  let end = try during("the run in the container \(name)", inside: inside.place) {
+    let running = try started(
+      ["\(NSHomeDirectory())/.local/bin/gate", "test", "--all"] + words, in: name, of: image,
+      inside: inside, asked: asked, repository: repository)
+    // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
+    try refuseIfInterrupted()
+    return try running.wait(stoppingAfter: containerBound)
+  }
   let copy = try Repository(holding: inside.checkout)
   var times = RunTimes.read(
     (try? String(contentsOfFile: try RunTimes.file(in: copy), encoding: .utf8)) ?? ""
@@ -99,10 +101,8 @@ func runInAContainer(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )
   }
-  let handle = try FileHandle(forWritingTo: try createIfMissing(record))
-  defer { try? handle.close() }
-  try handle.seekToEnd()
-  try handle.write(contentsOf: Data("\(line)\n".utf8))
+  try add(line, toRecord: record)
+  tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)
 }
@@ -124,10 +124,39 @@ private func removeContainer(_ name: String) {
   while true {
     let said = try? attempt(["docker", "rm", "--force", "--volumes", name]).text
     // it prints the name of what it removed, and else an error
-    if said?.split(separator: "\n").contains(name[...]) == true { return }
-    if !isInterrupted || ContinuousClock.now > limit { return }
+    if said?.split(separator: "\n").contains(name[...]) == true {
+      tellOfTheEnd(deleted: "the container \(name)")
+      return
+    }
+    if !isInterrupted { return }
+    if ContinuousClock.now > limit { break }
     usleep(200_000)
   }
+  // one that never came to be is none left
+  let seen = try? attempt(["docker", "container", "inspect", name])
+  if seen?.text.contains("No such container") != true {
+    tellOfTheEnd(
+      left: "the container \(name), or docker does not answer: docker rm --force --volumes \(name)")
+  }
+}
+
+private func removeImage(_ image: String) {
+  func removed() -> (end: End, text: String)? { try? attempt(["docker", "rmi", image]) }
+  // a signal that comes while it is removed ends that try alone
+  let end = removed() ?? removed()
+  if end?.end == .exited(0) || end?.text.contains("No such image") == true {
+    tellOfTheEnd(deleted: "the image \(image)")
+  } else {
+    tellOfTheEnd(left: "the image \(image): docker rmi \(image)")
+  }
+}
+
+/// Where docker writes the id of the image it made, so that a signal at any moment after leaves it known.
+private func imageFile(in folder: String) -> String { "\(folder)/image" }
+
+private func imageMade(in folder: String) -> String? {
+  (try? String(contentsOfFile: imageFile(in: folder), encoding: .utf8))?
+    .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// What `containerFile` asks of the machine beside its packages, each by a LABEL of it.
@@ -208,6 +237,7 @@ private func started(
   let user = "\(getuid()):\(getgid())"
   var variables = [
     "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
+    placeVariable: "\(home)/\(Inside.placeInHome)",
   ]
   // what tells a program that no person is there to answer it
   for variable in ["CI", "GITHUB_ACTIONS"] {
@@ -237,9 +267,11 @@ private func started(
     + volumes.flatMap { ["--volume", $0] }
   if !asked.boots {
     return try Running(
-      run + ["--init", "--user", user, "--workdir", repository.root]
+      starting: run + ["--init", "--user", user, "--workdir", repository.root]
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
-        + [image] + program)
+        + [image] + program,
+      // the gate in it gives its own programs as long as any has, kills them, and cleans up
+      endingWithin: 3 * groupEndSeconds)
   }
   _ = try answer(
     run + [
@@ -294,6 +326,9 @@ private struct Inside {
   /// This repository's alone, as another's may be of a private package.
   let downloads: String
   let failures: String
+  /// Where the gate in the container says what it is doing.
+  static let placeInHome = ".cache/onegate/place"
+  var place: String { "\(home)/\(Self.placeInHome)" }
   let passwd: String
   let group: String
 
@@ -396,18 +431,19 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   -> String
 {
   let began = ContinuousClock.now
-  let idFile = "\(folder)/image"
   try passing(
     [
       "docker", "build", "--quiet", "--pull", "--no-cache", "--label",
-      "\(ownerLabel)=\(getpid())", "--iidfile", idFile, "--file", "\(checkout)/\(containerFile)",
+      "\(ownerLabel)=\(getpid())", "--iidfile", imageFile(in: folder), "--file",
+      "\(checkout)/\(containerFile)",
       "\(checkout)/\(gateFolder)",
     ],
     fix:
       "the image of the gate's container is not built from \(containerFile), so no step ran: mend that file"
   )
-  let image = try String(contentsOfFile: idFile, encoding: .utf8).trimmingCharacters(
-    in: .whitespacesAndNewlines)
+  guard let image = imageMade(in: folder) else {
+    throw Refused("docker build ended with 0 and wrote no image's id to \(imageFile(in: folder))")
+  }
   say(
     .passed(
       "gate: the container's image is built from \(containerFile) (\(seconds(since: began))s)"))
@@ -422,8 +458,10 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
   _ = try? attempt(["chmod", "-R", "u+rwX", folder])
   do {
     try FileManager.default.removeItem(atPath: folder)
+    tellOfTheEnd(deleted: "the folder \(folder)")
     return true
   } catch {
+    tellOfTheEnd(left: "the folder \(folder), which cannot be deleted: \(error)")
     say(.failed("gate: \(folder) of a container's run cannot be deleted: \(error): delete it"))
     return false
   }

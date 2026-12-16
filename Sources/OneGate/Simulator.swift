@@ -64,12 +64,13 @@ func withSimulator<Result>(
   let result: Result
   do {
     // a machine of GitHub's goes with its simulators, so one kept there serves nobody
-    let udid =
+    let udid = try during("the making of a simulator of \(device)") {
       environmentOfTheGate["GITHUB_ACTIONS"] == "true"
-      ? try newOne(chosen, named: name, say: say)
-      : try booted(
-        copyOfASettled(
-          device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say))
+        ? try newOne(chosen, named: name, say: say)
+        : try booted(
+          copyOfASettled(
+            device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say))
+    }
     say(
       .passed(
         "simulator: made \(name), \(device) on iOS \(chosen.version) (\(udid)), on after \(seconds(since: began))s"
@@ -431,15 +432,24 @@ private func deleteOrRefuse(_ name: String) throws {
 private func delete(
   _ name: String, hold: SimulatorHold? = nil, why abandoned: String = "", say: (Line) -> Void
 ) -> String? {
-  let (wasThere, left) = deleteAll(named: name)
+  var (wasThere, left) = deleteAll(named: name)
+  // the service may end the making that a signal took simctl from
+  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && hold != nil {
+    sleep(1)
+    (wasThere, left) = deleteAll(named: name)
+  }
   if let left {
     say(.failed("simulator: \(left)"))
+    tellOfTheEnd(left: left)
     return left
   }
   // simctl asks a service to make one, which may end it after a signal ended simctl: a hold whose simulator was not seen
   // stays for the next gates to look again, until none can come any more
   if let hold, wasThere || hold.age > Double(deviceToolBound) { hold.forget() }
-  if wasThere { say(.passed("simulator: deleted \(name)\(abandoned)")) }
+  if wasThere {
+    say(.passed("simulator: deleted \(name)\(abandoned)"))
+    tellOfTheEnd(deleted: "the simulator \(name)")
+  }
   return nil
 }
 
@@ -593,7 +603,8 @@ func runOnASimulator(
 ) throws -> Int32 {
   let end = try withSimulator(device, iOS: iOS, heldIn: holds, pause: pause, say: say) {
     simulator in
-    try Running(program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }).wait()
+    let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
+    return try during("the program \(named(words))") { try Running(words).wait() }
   }
   switch end {
   case .exited(let status): return status
