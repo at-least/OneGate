@@ -45,8 +45,9 @@ import Testing
   }
 #endif
 
-/// An xcrun whose simulators are files of a folder, each named by its id and holding its name. A file `<verb>-signals`
-/// has that verb signal the gate, once, and do no more: a create after the simulator is made.
+/// An xcrun whose simulators are files of a folder, each named by its id and holding its name, and listed as booted while
+/// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once, and do no more: a create after
+/// the simulator is made. A file `boots-nothing` has the next bootstatus answer that it is up and boot nothing.
 private let standIn = """
   #!/bin/sh
   state=${0%/*}
@@ -61,7 +62,11 @@ private let standIn = """
   }
   case "$verb $3" in
     bootstatus*)
-      [ ! -e "$state/no-boot" ] || { rm "$state/no-boot"; echo "it went off" >&2; exit 4; } ;;
+      [ ! -e "$state/no-boot" ] || { rm "$state/no-boot"; echo "it went off" >&2; exit 4; }
+      [ ! -e "$state/boots-nothing" ] || { rm "$state/boots-nothing"; exit 0; }
+      : >"$state/on-$3" ;;
+    shutdown*)
+      rm -f "$state/on-$3" ;;
     "list runtimes")
       echo '{"runtimes": [{"identifier": "r", "version": "27.2", "platform": "iOS", "isAvailable": true,
         "supportedDeviceTypes": [{"name": "iPhone 17 Pro", "identifier": "t"}]}]}' ;;
@@ -71,9 +76,11 @@ private let standIn = """
       comma=
       for one in "$state"/devices/*; do
         [ -e "$one" ] || continue
+        on=Shutdown
+        [ ! -e "$state/on-${one##*/}" ] || on=Booted
         echo "$comma{\\"udid\\": \\"${one##*/}\\", \\"name\\": \\"$(cat "$one")\\",
           \\"deviceTypeIdentifier\\": \\"t\\", \\"isAvailable\\": true, \\"dataPath\\": \\"$state\\",
-          \\"state\\": \\"Shutdown\\", \\"lastUsedAt\\": \\"$(cat "$state/booted" 2>/dev/null || echo today)\\"}"
+          \\"state\\": \\"$on\\", \\"lastUsedAt\\": \\"$(cat "$state/booted" 2>/dev/null || echo today)\\"}"
         comma=,
       done
       echo ']}}' ;;
@@ -92,6 +99,7 @@ private let standIn = """
     delete*)
       signals
       [ ! -e "$state/stuck-$3" ] || { echo "stuck" >&2; exit 5; }
+      rm -f "$state/on-$3"
       rm "$state/devices/$3" ;;
   esac
   """
@@ -237,6 +245,39 @@ private func plantASettled(in state: String) throws {
   #expect(!ran.log.contains("clone"))
   #expect(!ran.log.contains("ps\n"))
   #expect(ran.left.isEmpty)
+}
+
+/// `simctl bootstatus -b` once answered on a machine of GitHub's that a new one was up, which simctl then held as off: the
+/// work is given one that simctl lists as booted, made anew once there, and on a Mac that keeps a settled one the run is
+/// refused, naming what simctl listed.
+@Test(arguments: [true, false])
+func aSimulatorBootstatusAnsweredForButListedOffIsNotGivenToTheWork(onGitHub: Bool) throws {
+  // the stand-in's folder is the first of the PATH
+  let work = "test -e \"${PATH%%:*}/on-$0\" || { echo given off; exit 9; }"
+  let ran = try onTheStandIn(["sh", "-c", work, "{udid}"], onGitHub: onGitHub) { state in
+    if !onGitHub { try plantASettled(in: state) }
+    try write(["boots-nothing": ""], in: state)
+  }
+  let said = /simctl bootstatus -b answered that id-[0-9]+ is up, and simctl lists it as Shutdown/
+  #expect(ran.text.contains(said), "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+  if onGitHub {
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains("did not come up, so it is made anew, once: simctl bootstatus"))
+  } else {
+    #expect(ran.end != .exited(0), "\(ran.text)")
+    #expect(!ran.text.contains("given off"), "\(ran.text)")
+  }
+}
+
+/// One the work leaves off, or that went off in it, is said once the work has ended, as what failed in the work may be that.
+@Test func aSimulatorTheWorkEndedWithOffIsSaid() throws {
+  let ran = try onTheStandIn(["sh", "-c", "rm \"${PATH%%:*}/on-$0\"", "{udid}"], onGitHub: true)
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      /simulator: onegate-repository-repository-[0-9A-F]+ was Shutdown when the work ended/),
+    "\(ran.text)")
 }
 
 /// Of another device or iOS too, which no later run may ask for.

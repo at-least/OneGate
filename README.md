@@ -452,8 +452,10 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   one booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. On
   GitHub's machines (`GITHUB_ACTIONS` is `true`) none is kept nor waited for, as it would go with the machine: a run has a
   new one there, at work of its own for its first quarter of an hour on the Mac's 3 cores, so a test that bounds how long
-  a touch takes is given more there. A `simctl` that has run for half a minute is said, and one that hangs is ended. A run's
-  own is named
+  a touch takes is given more there. The work is given one once `simctl bootstatus -b` has answered and `simctl list`
+  shows it booted: one it shows off is made anew once on GitHub's machines and refused where a settled one is kept,
+  and one the work ended with off is said. A `simctl` that has run for half a minute is said, and one that hangs is
+  ended. A run's own is named
   `onegate-<project>-<checkout folder>-<eight digits>`, and held by a lock of that name in `~/.cache/onegate/simulators`,
   which the kernel lets go when the gate ends, however it ends: one a killed gate left is deleted by the next
   `withSimulator` of any gate on the Mac, and no simulator without such a file ever is. One that cannot be deleted is
