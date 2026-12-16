@@ -299,7 +299,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 }
 
 private func gateWorkflow(
-  version: String = oneGateVersion, systems: String = "\"Linux\", \"macOS\"", on: String = "push"
+  version: String = oneGateVersion, systems: String = "\"Linux\", \"macOS\"", on: String = "push",
+  with: String = "brew: coreutils"
 ) -> String {
   """
   on:
@@ -312,6 +313,7 @@ private func gateWorkflow(
       uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(version)
       with:
         systems: '[\(systems)]'
+        \(with)
   """
 }
 
@@ -319,6 +321,8 @@ private func gateWorkflow(
   (gateWorkflow(), nil), (gateWorkflow(version: "0.1.0"), "gate-on-github.yml@v\(oneGateVersion)"),
   (gateWorkflow(systems: "\"Linux\""), "systems: '[\"Linux\", \"macOS\"]'"),
   (gateWorkflow(on: "pull_request_target"), "names pull_request"),
+  (gateWorkflow(with: "# the JDK\n      jdk: 21"), "gives jdk under with:"),
+  (gateWorkflow(with: "apt: >-\n        one: two"), nil),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
 ])
 func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
@@ -333,6 +337,18 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
       try check()
     }
   }
+}
+
+@Test func theInputsAGateMayGiveAreThoseTheWorkflowTakes() throws {
+  let workflow = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appending(path: "../../.github/workflows/gate-on-github.yml"), encoding: .utf8)
+  let inputs = try #require(workflow.components(separatedBy: "    inputs:\n").last)
+    .components(separatedBy: "\n\n")[0]
+  let names = inputs.split(separator: "\n")
+    .filter { $0.hasPrefix("      ") && !$0.hasPrefix("       ") }
+    .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " :")) }
+  #expect(names == inputsOfGateOnGitHub)
 }
 
 /// GitHub's run fetches bin/gate of the version pinned, and the README's caller names the one it is of.
