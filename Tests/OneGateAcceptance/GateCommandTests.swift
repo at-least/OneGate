@@ -217,7 +217,7 @@ private let manifest = """
   }
 
   /// onegate-background runs gate reads in a worktree git added, which holds none of the main checkout's ignored files:
-  /// they are linked there for a run on the machine, are no file of the repository its reads could miss, and go after it.
+  /// they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay after it.
   @Test func gateReadsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([
       ".gitignore": ".build/\n/\(link)\n/data\n*.bin\n", "a": "1",
@@ -251,8 +251,11 @@ private let manifest = """
         "\(text)")
       #expect(
         text.contains("gate: 1 test steps opened no file that their reads do not name"), "\(text)")
-      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
-      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/rom.bin"))
+      // the links stay, for the later runs here
+      let main = try answer(["realpath", folder])
+      #expect(
+        try FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")
+          == "\(main)/data")
       // and a gate test there, on the machine itself
       let tested = try attempt(["\(checkout)/bin/gate", "test"], in: worktree)
       #expect(tested.end == .exited(0), "\(tested.text)")
@@ -260,7 +263,68 @@ private let manifest = """
       let status = try gitAnswer(["status", "--porcelain"], in: worktree)
       // the build's Package.resolved is there, and nothing of the links
       #expect(status == "?? Gate/Package.resolved", "\(status)")
-      #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
+      #expect(!tested.text.contains(" linked to the clone's main checkout "), "\(tested.text)")
+    }
+  }
+
+  /// Two runs in one worktree: the first links what it lacks, the second reads through the link, and the first ends
+  /// while the second still reads. The links stay after a run, so no run takes away what another reads.
+  @Test func aRunInAWorktreeReadsTheLinkAnotherRunThereMadeAfterThatRunEnded() throws {
+    let order = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "order-\(UUID().uuidString)"
+    ).path
+    try FileManager.default.createDirectory(atPath: order, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: order) }
+    try inRepository([
+      ".gitignore": ".build/\n/\(link)\n/data\n", "a": "1",
+      "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+      "Gate/Package.swift": manifest,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+      "Gate/Sources/gate/main.swift": """
+      import OneGate
+
+      // the first run's step waits until the second's is in its step; the second's until the first has ended
+      let script = \"""
+        wait() { SECONDS=0; until [ -e "$ORDER/$1" ]; do ((SECONDS < 300)) || exit 3; sleep 0.05; done; }
+        if [ "$ROLE" = first ]; then : >"$ORDER/first-linked"; wait second-reading
+        else : >"$ORDER/second-reading"; wait first-ended; fi
+        cat data/x
+        \"""
+      let part = Part("p") { (steps) throws(PartStopped) in
+        try steps.step("data", reads: ["a"]) { try run(["bash", "-c", script]) }
+      }
+      gateMain(on: [.linux], test: TestCommand { _ in [part] })
+
+      """,
+    ]) { folder in
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/data", withIntermediateDirectories: true)
+      try "1".write(toFile: "\(folder)/data/x", atomically: true, encoding: .utf8)
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(worktree)/\(link)", withDestinationPath: checkout)
+      // built once before, so the two runs do not wait for each other's build
+      _ = try attempt(["\(checkout)/bin/gate", "standard"], in: worktree)
+      let (end, text) = try attempt(
+        [
+          "bash", "-c",
+          """
+          ROLE=first "$0" test >"$ORDER/first.txt" 2>&1 & one=$!
+          SECONDS=0; until [ -e "$ORDER/first-linked" ]; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
+          ROLE=second "$0" test >"$ORDER/second.txt" 2>&1 & two=$!
+          status=0; wait $one || status=$?; echo "first ended with $status"
+          : >"$ORDER/first-ended"
+          status=0; wait $two || status=$?; echo "second ended with $status"
+          """, "\(checkout)/bin/gate",
+        ], in: worktree, environment: ["ORDER": order])
+      let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
+      let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
+      #expect(end == .exited(0), "\(text)")
+      #expect(text == "first ended with 0\nsecond ended with 0", "\(text)\n\(first)\n\(second)")
+      #expect(
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")) != nil)
     }
   }
 

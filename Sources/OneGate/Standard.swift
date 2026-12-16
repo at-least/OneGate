@@ -102,6 +102,9 @@ private let lacksExplicitSendable = "is a library's and lacks \(spelled([explici
 
 /// The words that build the package in `package` with every public type that does not say whether it is Sendable named
 /// as a warning, so in every target at once: the native build system gives `-Xswiftc` after the target's own settings.
+/// The default one gives it before them, so the target's error stands, and stops at the first target that fails: with
+/// Swift 6.4.3, of two targets with three such types each, it named the first one's three, and native named all six.
+/// So native stays here, though SwiftPM 6.4 says it is deprecated, until the default one can name them all.
 func typesThatDoNotSaySendable(package: String) -> [String] {
   [
     "swift", "build", "--package-path", package, "--build-system", "native", "-Xswiftc",

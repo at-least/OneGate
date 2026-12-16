@@ -384,8 +384,8 @@ func refuseReadsThatMissAFile(
     }
     // before the run, as what a step writes is no file its reads could name
     let files = try repository.files()
-    // listed before the traced gate links the paths of LABEL onegate.reads a worktree lacks (withReadsLinked), as a
-    // link is a file to git where a folder's pattern (data/) ignores the folder alone
+    // listed before the traced gate links the paths of LABEL onegate.reads a worktree lacks
+    // (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's pattern (data/) ignores the folder alone
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"

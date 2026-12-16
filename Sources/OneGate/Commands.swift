@@ -138,9 +138,8 @@ private func gateAnswer(
           .passed(
             "gate: neither the standard nor the gate's own tests are checked, as this run is for the steps' reads alone"
           ))
-        return try withReadsLinked(repository: repository, say: say) {
-          runGate(parts, repository: repository, run: asked.run, say: say)
-        }
+        try linkReadsTheWorktreeLacks(repository: repository, say: say)
+        return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       func checked() throws -> Int32 {
         try during("the check of the standard") {
@@ -151,9 +150,8 @@ private func gateAnswer(
         try during("the gate's own tests") {
           try refuseGateTestsThatFail(repository: repository, say: say)
         }
-        return try withReadsLinked(repository: repository, say: say) {
-          runGate(parts, repository: repository, run: asked.run, say: say)
-        }
+        try linkReadsTheWorktreeLacks(repository: repository, say: say)
+        return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       guard asked.run == .all else { return try checked() }
       let holding = try Repository(holding: repository)
@@ -310,6 +308,9 @@ private func refuseWhatIsNotTheStandardOnce(
 
 /// The build system of a gate's package, for `gate`'s build and the gate's tests alike, which then share one build:
 /// the native one does nothing in a second when nothing changed, where the default takes five (crashcart's, 2026-12-15).
+/// With Swift 6.4.3 on Linux, of a gate of 22 files, a build that found nothing to do took 0.9 s for `gate` and 0.8 s
+/// for its tests by native, and 2.5 to 3.0 s and 2.7 s by the default one; each `gate` builds once. So native stays,
+/// though SwiftPM 6.4 says it is deprecated and prints so to the errors of each `swift test` with it.
 let gateBuild = ["--build-system", "native"]
 
 /// What runs the steps is tested before it is trusted with them, in every run, before the record is read: its parts

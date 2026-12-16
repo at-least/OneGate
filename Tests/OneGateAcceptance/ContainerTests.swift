@@ -79,6 +79,12 @@
             }
           }
         }
+        // the label gives it, for an emulator
+        try steps.step("device", reads: ["src"]) {
+          guard FileHandle(forUpdatingAtPath: "/dev/kvm") != nil else {
+            throw Refused("/dev/kvm cannot be opened to read and write")
+          }
+        }
         if FileManager.default.fileExists(atPath: "kept") {
           try steps.step("kept", reads: ["src"]) {
             guard try String(contentsOfFile: "kept/file", encoding: .utf8) == "of no commit" else {
@@ -119,8 +125,10 @@
         \(labels)
         """.write(toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
       }
+      let device = "LABEL onegate.devices=\"/dev/kvm\"\n"
       let labels =
         "LABEL onegate.boots=systemd\nLABEL onegate.reads=\"kept/file\"\nENV SET_BY=dockerfile\n"
+        + device
       try FileManager.default.createDirectory(
         atPath: "\(folder)/kept", withIntermediateDirectories: true)
       try "of no commit".write(
@@ -128,7 +136,8 @@
       try dockerfile("curl systemd systemd-sysv dbus-user-session", labels: labels)
       let booted = try all()
       #expect(booted.end == .exited(1))
-      for step in ["home", "unit", "kept"] {
+      #expect(booted.text.contains("; it is given this machine's /dev/kvm"), "\(booted.text)")
+      for step in ["home", "unit", "kept", "device"] {
         #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
       }
       #expect(
@@ -140,7 +149,7 @@
         try String(contentsOfFile: String(printed), encoding: .utf8).contains("why it failed"))
 
       try FileManager.default.removeItem(atPath: "\(folder)/kept")
-      try dockerfile("curl tree")
+      try dockerfile("curl tree", labels: device)
       let passed = try all()
       #expect(passed.end == .exited(0), "\(passed.text)")
       let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
@@ -215,7 +224,7 @@
         atPath: "\(folder)/kept", withIntermediateDirectories: true)
       try "of no commit".write(
         toFile: "\(folder)/kept/file", atomically: true, encoding: .utf8)
-      try dockerfile("curl tree", labels: "LABEL onegate.reads=\"kept/file\"\n")
+      try dockerfile("curl tree", labels: "LABEL onegate.reads=\"kept/file\"\n" + device)
       for path in ["onegate", "Gate/Dockerfile"] {
         try FileManager.default.copyItem(
           atPath: "\(folder)/\(path)", toPath: "\(worktree)/\(path)")

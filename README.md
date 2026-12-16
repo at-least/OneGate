@@ -358,16 +358,23 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the repository is named there and not refused.
   - A worktree git added holds none of the main checkout's ignored files, as `onegate-background`'s does not: a path it
     lacks is read from the clone's main checkout, and the run says so. A run that runs the steps on the machine (`gate
-    test`, `gate test --all` on macOS, `gate reads`) links each such path to the main checkout's for its run, and
-    deletes the links after. git ignores no link by a folder's pattern (`data/`), and one it does not ignore would go
-    into the tree the run records, so such a run in a worktree asks `/data` in `.gitignore`. A link to the same path
-    of the main checkout is read as the main checkout's, whichever run left it.
+    test`, `gate test --all` on macOS, `gate reads`) links each such path to the main checkout's, and the links stay,
+    as another run in the worktree may be reading through them. git ignores no link by a folder's pattern (`data/`),
+    and one it does not ignore would go into the tree the run records, so such a run in a worktree asks `/data` in
+    `.gitignore`. A link to the same path of the main checkout is read as the main checkout's, whichever run left it.
   - A path that is a symbolic link, or lies under one, is refused: it would show the container a path of the machine
     that the repository does not name. A tool the steps run is installed by `Gate/Dockerfile`, by its release's address
     and checksum where Debian has no package of it, so that its version is the repository's; data no commit may hold
     is put in the checkout itself.
   - GitHub's machines have no ignored file, so such a gate has its full run on Linux on a machine that holds them, by
     `onegate-background`: `gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
+- `LABEL onegate.devices="/dev/kvm"` gives the container those devices of the machine, as an Android emulator needs
+  KVM, and puts the steps' user in the group of the machine that may open each, by its number. A run on a machine that
+  lacks one is refused before a step runs. GitHub's Linux machines have `/dev/kvm`, and lab has it.
+- A program no Debian package holds, as the Android SDK, is installed by the file from its release's address and
+  checksum, as any tool is: its command-line tools' zip, checked by `sha256sum -c`, then their `sdkmanager`, which checks
+  each package it fetches against the repository it reads, with `ENV ANDROID_HOME` naming where. Java is Debian's
+  `openjdk-21-jdk-headless`. As every line runs anew in every run, what it downloads is downloaded each full run.
 
 The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
 error, so a line said is in the log though the gate is killed after it. A

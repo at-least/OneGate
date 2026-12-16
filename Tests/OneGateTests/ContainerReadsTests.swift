@@ -139,26 +139,24 @@ private func refusal(_ work: () throws -> Void) -> String {
     let here = try real(worktree)
     var said: [Line] = []
     // rom.bin the main checkout has not either
-    let linked = try withReadsLinked(repository: worktree, say: { said.append($0) }) {
-      #expect(
-        try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
-      // no file of the tree the run records
-      #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
-      // the full run reads a link the run made as the main checkout's
-      #expect(
-        try placesOfReads(["data"], repository: added, onGitHub: false) == [
-          ReadPlace(path: "data", from: main)
-        ])
-      // another run's link is not this one's to make or delete
-      #expect(try linkReadsTheWorktreeLacks(repository: added) { _ in } == [])
-      return try linkReadsTheWorktreeLacks(repository: added) { _ in }
-    }
-    #expect(linked == [])
-    #expect(said.count == 1)
-    #expect(!FileManager.default.fileExists(atPath: "\(here)/data"))
-    // the main checkout is given nothing
+    try linkReadsTheWorktreeLacks(repository: worktree) { said.append($0) }
     #expect(
-      try linkReadsTheWorktreeLacks(repository: try Repository(holding: folder)) { _ in } == [])
+      try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
+    // no file of the tree the run records
+    #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
+    // the full run reads a link the run made as the main checkout's
+    #expect(
+      try placesOfReads(["data"], repository: added, onGitHub: false) == [
+        ReadPlace(path: "data", from: main)
+      ])
+    // a link that is there, of this run or another, is left as it is, and said no more
+    try linkReadsTheWorktreeLacks(repository: worktree) { said.append($0) }
+    #expect(said.count == 1)
+    #expect(
+      try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
+    // the main checkout is given nothing
+    try linkReadsTheWorktreeLacks(repository: folder) { said.append($0) }
+    #expect(said.count == 1)
   }
 }
 
@@ -174,7 +172,7 @@ private func refusal(_ work: () throws -> Void) -> String {
     try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
     defer { try? FileManager.default.removeItem(atPath: worktree) }
     let said = refusal {
-      _ = try linkReadsTheWorktreeLacks(repository: try Repository(holding: worktree)) { _ in }
+      try linkReadsTheWorktreeLacks(repository: worktree) { _ in }
     }
     #expect(said.contains("write /data in .gitignore, without the last slash"), "\(said)")
     #expect(!FileManager.default.fileExists(atPath: "\(worktree)/data"))
@@ -219,5 +217,25 @@ private func refusal(_ work: () throws -> Void) -> String {
     try "FROM swift:6.4.3-trixie\n".write(
       toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
     try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+  }
+}
+
+/// An emulator opens /dev/kvm, which docker gives no container unless asked: the label asks, and the group that may open
+/// it is the user's too; one the machine does not have, and a path that is no device, are refused before a step runs.
+@Test func aDeviceTheLabelNamesIsGivenWithItsGroupAndOneTheMachineLacksIsRefused() throws {
+  let machine: [String: UInt32] = ["/dev/kvm": 993, "/dev/fuse": 0]
+  #expect(
+    try devicesGiven("/dev/kvm /dev/fuse") { machine[$0] }
+      == [GivenDevice(path: "/dev/kvm", group: 993), GivenDevice(path: "/dev/fuse", group: 0)])
+  #expect(try devicesGiven("") { machine[$0] }.isEmpty)
+  #expect(
+    refusal { _ = try devicesGiven("/dev/kvm") { _ in nil } }.hasPrefix(
+      "Gate/Dockerfile has LABEL onegate.devices with /dev/kvm, which this machine does not have, so no step ran: run "
+        + "it on a machine that has it, KVM's: its processor's virtualization turned on in the firmware"
+    ))
+  for path in ["kvm", "/home/a", "/dev/../etc/shadow"] {
+    #expect(
+      refusal { _ = try devicesGiven(path) { machine[$0] } }.hasSuffix(
+        "which is no device: write a path under /dev, as LABEL onegate.devices=\"/dev/kvm\""))
   }
 }

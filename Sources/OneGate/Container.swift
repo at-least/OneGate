@@ -66,9 +66,9 @@ func runInAContainer(
           + "\(record) to run them again"))
     return (0, on, nil)
   }
-  try inside.writeUsers(of: image)
-  try inside.fetchPackagesReadWithAKey(say: say)
   let asked = try ContainerLabels(of: image, repository: repository)
+  try inside.writeUsers(of: image, devices: asked.devices)
+  try inside.fetchPackagesReadWithAKey(say: say)
   // ended docker's way, as ending docker run ends nothing in the container when it is killed
   defer { removeContainer(name) }
   say(
@@ -76,6 +76,8 @@ func runInAContainer(
       "gate: every step runs in a container of its own, \(name), made from \(containerFile) and gone once it ends"
         + (memoryLimit().map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
         + (asked.boots ? "; it is booted by systemd, with the rights that needs" : "")
+        + (asked.devices.isEmpty
+          ? "" : "; it is given this machine's \(asked.devices.map(\.path).joined(separator: " "))")
         + (asked.reads.isEmpty
           ? ""
           : "; it reads this machine's "
@@ -174,9 +176,12 @@ private struct ContainerLabels {
   /// Files and folders that git ignores, as the repository may not hold them, for the steps to read: the checkout's, or
   /// the clone's main checkout's where a worktree git added lacks them.
   static let readsLabel = labelOfReads
+  /// Devices of the machine the steps open, as `/dev/kvm` for an emulator, each given with its group.
+  static let devicesLabel = "onegate.devices"
 
   let boots: Bool
   let reads: [ReadPlace]
+  let devices: [GivenDevice]
 
   init(of image: String, repository: Repository) throws {
     func label(_ name: String) throws -> String {
@@ -201,6 +206,38 @@ private struct ContainerLabels {
           + "line of its own, as LABEL \(Self.readsLabel)=\"data rom.bin\"")
     }
     reads = try placesOfReads(named, repository: repository, onGitHub: isOnGitHub)
+    devices = try devicesGiven(label(Self.devicesLabel)) {
+      (try? FileManager.default.attributesOfItem(atPath: $0)[.groupOwnerAccountID] as? NSNumber)?
+        .uint32Value
+    }
+  }
+}
+
+/// A device of the machine the container is given, and the group of the machine that may open it, which the container's
+/// user is put in.
+struct GivenDevice: Equatable {
+  let path: String
+  let group: UInt32
+}
+
+/// The devices `LABEL onegate.devices="/dev/kvm"` names, each with its group as `group(of:)` answers it, nil for one this
+/// machine does not have.
+func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenDevice] {
+  let place = "\(containerFile) has LABEL \(ContainerLabels.devicesLabel)"
+  return try label.split(separator: " ").map(String.init).map { path in
+    guard path.hasPrefix("/dev/"), !path.split(separator: "/").contains("..") else {
+      throw Refused(
+        "\(place) with \(path), which is no device: write a path under /dev, as LABEL "
+          + "\(ContainerLabels.devicesLabel)=\"/dev/kvm\"")
+    }
+    guard let owner = group(path) else {
+      throw Refused(
+        "\(place) with \(path), which this machine does not have, so no step ran: run it on a machine that has it"
+          + (path == "/dev/kvm"
+            ? ", KVM's: its processor's virtualization turned on in the firmware and the module kvm_intel or "
+              + "kvm_amd loaded" : ""))
+    }
+    return GivenDevice(path: path, group: owner)
   }
 }
 
@@ -313,11 +350,12 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
 
 /// A run on the machine (gate test, gate test --all on macOS, gate reads) runs the steps in the checkout, where a
 /// worktree git added holds none of the main checkout's ignored files: each path of `LABEL onegate.reads` it lacks is
-/// linked to the main checkout's, and the links answered, for the run to delete once it ends. A link git does not ignore
-/// would go into the tree the run records, so it is refused, with the pattern that ignores it. A link that is there
-/// already is another run's, or one an ended run left, and is left as it is.
-func linkReadsTheWorktreeLacks(repository: Repository, say: (Line) -> Void) throws -> [String] {
-  guard let main = try mainCheckout(of: repository) else { return [] }
+/// linked to the main checkout's. The links stay after the run, as another run in the worktree may read through them,
+/// and are read as the main checkout's by every later one. A link git does not ignore would go into the tree the run
+/// records, so it is refused, with the pattern that ignores it. A link that is there already is left as it is.
+func linkReadsTheWorktreeLacks(repository folder: String, say: (Line) -> Void) throws {
+  let repository = try Repository(holding: folder)
+  guard let main = try mainCheckout(of: repository) else { return }
   var linked: [String] = []
   do {
     for path in try readsNamed(repository: repository.root) {
@@ -346,20 +384,9 @@ func linkReadsTheWorktreeLacks(repository: Repository, say: (Line) -> Void) thro
   if !linked.isEmpty {
     say(
       .passed(
-        "gate: \(linked.joined(separator: " ")) linked to the clone's main checkout \(main) for this run, as this "
-          + "worktree has none of its ignored files; the links are deleted once it ends"))
+        "gate: \(linked.joined(separator: " ")) linked to the clone's main checkout \(main), as this worktree has "
+          + "none of its ignored files; the links stay, for every run here, as git ignores them"))
   }
-  return linked
-}
-
-/// Runs the work with each path of `LABEL onegate.reads` that a worktree git added lacks linked to the clone's main
-/// checkout's, and the links deleted after, as the steps of a run on the machine read them there.
-func withReadsLinked<Result>(
-  repository folder: String, say: (Line) -> Void, _ work: () throws -> Result
-) throws -> Result {
-  let linked = try linkReadsTheWorktreeLacks(repository: try Repository(holding: folder), say: say)
-  defer { removeLinks(linked, say: say) }
-  return try work()
 }
 
 private func removeLinks(_ links: [String], say: (Line) -> Void) {
@@ -440,6 +467,7 @@ private func started(
     // docker starts it outside this session, whose limit would hold it no more
     + (memoryLimit().map { ["--memory", "\($0)", "--memory-swap", "\($0)"] } ?? [])
     + volumes.flatMap { ["--volume", $0] }
+    + asked.devices.flatMap { ["--device", $0.path, "--group-add", "\($0.group)"] }
   if !asked.boots {
     return try Running(
       starting: run + ["--init", "--user", user, "--workdir", repository.root]
@@ -549,7 +577,9 @@ private struct Inside {
 
   /// The image's own users and groups with this one, by whose number the files are owned: git and ssh refuse a user
   /// with no name. It has no password, said here, as PAM would look for one in /etc/shadow and refuse it a session.
-  func writeUsers(of image: String) throws {
+  /// The user is a member of each device's group too, as a step that systemd starts has the groups these files give.
+  func writeUsers(of image: String, devices: [GivenDevice]) throws {
+    let groups = Set(devices.map(\.group)).subtracting([getgid()]).sorted()
     for (file, name, line) in [
       (passwd, "passwd", "gate:*:\(getuid()):\(getgid())::\(NSHomeDirectory()):/bin/bash"),
       (group, "group", "gate:*:\(getgid()):"),
@@ -558,9 +588,23 @@ private struct Inside {
       let number = name == "passwd" ? "\(getuid())" : "\(getgid())"
       let others = own.split(separator: "\n").filter {
         let fields = $0.split(separator: ":", omittingEmptySubsequences: false)
-        return fields.count < 3 || fields[2] != number
+        guard fields.count >= 3 else { return true }
+        // a group of a device is written again below, with the user a member of it
+        return fields[2] != number
+          && (name == "passwd" || !groups.contains { "\($0)" == fields[2] })
+      }.map(String.init)
+      // the image's own group of that number, with the user among its members, or one named for the device
+      let joined = groups.map { number in
+        let theirs = own.split(separator: "\n").map {
+          $0.split(separator: ":", omittingEmptySubsequences: false)
+        }
+        .first { $0.count == 4 && $0[2] == "\(number)" }
+        guard let theirs else { return "onegate-device-\(number):*:\(number):gate" }
+        return "\(theirs[0]):\(theirs[1]):\(number):"
+          + (theirs[3].isEmpty ? "gate" : "\(theirs[3]),gate")
       }
-      try (others.joined(separator: "\n") + "\n\(line)\n").write(
+      let lines = others + [line] + (name == "group" ? joined : [])
+      try (lines.joined(separator: "\n") + "\n").write(
         toFile: file, atomically: true, encoding: .utf8)
     }
   }
