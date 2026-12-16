@@ -513,7 +513,7 @@ timer, it looks at each clone in a folder, says in a line what it runs or why it
 to run.
 
 ```sh
-onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --words OneRPC=mini --ci all
+onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci all
 ```
 
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
