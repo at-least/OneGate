@@ -121,3 +121,43 @@ import Testing
     testTime("✘ Suite \"A - Test Suite\" failed after 0.500 seconds with 1 issue."[...]) == nil)
   #expect(testsStartedAndNotEnded("◇ Suite \"API: Test Suite\" started.") == [])
 }
+
+/// A program writes its output to a file in blocks, which its errors, written at once, fall between, as attempt keeps
+/// both in the order written: SwiftPM's warning once stood in the middle of Swift Testing's last line, and a run of 403
+/// passed tests was refused.
+@Test func aRunsLastLineIsReadThoughLinesOfErrorsWereWrittenInItsMiddle() throws {
+  let (end, text) = try attempt([
+    "sh", "-c",
+    "printf '✔ Test run with 1 test in 0 suites'; echo 'warning: deprecated, see the build system.' >&2; "
+      + "echo 'warning: a second' >&2; printf ' passed after 0.1 seconds.\\n'",
+  ])
+  #expect(end == .exited(0))
+  #expect(swiftTestsPassed(text, counts: [1]), "\(text)")
+  #expect(swiftTestsPassedInAll(text) == 1, "\(text)")
+  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text)
+}
+
+/// Cut at any point after its first sign, as a block ends where it ends.
+@Test(arguments: [1, 2, 7, 20, 38, 45, 60])
+func aRunsLastLineCutAnywhereIsReadWhole(at cut: Int) {
+  func cutting(_ line: String) -> String {
+    """
+    ✔ Test a() passed after 0.001 seconds.
+    \(line.prefix(cut))warning: '--build-system native' has been deprecated.
+    \(line.dropFirst(cut))
+    """
+  }
+  let failed = cutting(
+    "✘ Test run with 12 tests in 3 suites failed after 4.5 seconds with 2 issues.")
+  #expect(!swiftTestsPassed(failed, counts: [12]))
+  #expect(swiftTestsPassedInAll(failed) == 0)
+  let refused = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(["ATests": 12], end: .exited(0), output: failed)
+  }
+  #expect(
+    refused.map { "\($0)".contains("swift test ended with exit status 0 and a run failed") } == true
+  )
+  let passed = cutting("✔ Test run with 12 tests in 3 suites passed after 4.5 seconds.")
+  #expect(swiftTestsPassed(passed, counts: [12]), "\(passed)")
+  #expect(swiftTestsPassedInAll(passed) == 12, "\(passed)")
+}
