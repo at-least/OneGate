@@ -300,12 +300,13 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
 
 private func refuseSwiftOffTheStandard(repository: String, frozen: Set<String>) throws {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
-  let ignoring = try swift.flatMap { file in
-    try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)
+  let ignoring = swift.flatMap { file in
+    // one that cannot be read is told by the rules on Swift's syntax
+    ((try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)) ?? "")
       .split(separator: "\n", omittingEmptySubsequences: false).enumerated()
       .filter {
-        // the directive swift-format obeys, a line comment of its own
-        $0.element.trimmingCharacters(in: .whitespaces).hasPrefix("// swift-format-ignore")
+        // the directive swift-format obeys, a line comment of its own, with any space in it
+        $0.element.prefixMatch(of: /\s*\/\/\/?\s*swift-format-ignore/) != nil
       }.map { "\(file):\($0.offset + 1)" }
   }
   try refuseTogether([
@@ -558,13 +559,9 @@ private func targetsOfLibraries(_ products: [[String: Any]], targets: [[String: 
     .flatMap { $0["targets"] as? [String] ?? [] }
   var reached: Set<String> = []
   while let name = left.popLast() {
-    guard reached.insert(name).inserted,
-      let target = targets.first(where: { $0["name"] as? String == name }),
-      target["type"] as? String != "macro"
-    else {
-      reached.remove(name)
-      continue
-    }
+    guard let target = targets.first(where: { $0["name"] as? String == name }),
+      target["type"] as? String != "macro", reached.insert(name).inserted
+    else { continue }
     left += (target["dependencies"] as? [[String: Any]] ?? []).compactMap {
       // [name, condition]
       (($0["byName"] ?? $0["target"]) as? [Any])?.first as? String
@@ -649,7 +646,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.28.2"
+let oneGateVersion = "0.29.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

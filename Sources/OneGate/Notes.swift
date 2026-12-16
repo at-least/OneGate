@@ -16,11 +16,12 @@ struct NotNoted: Error, CustomStringConvertible {
 /// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
 /// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `gate passed` reads it on any machine.
 func notePass(
-  of names: [String], for systems: [GateSystem], in repository: Repository, say: (Line) -> Void
+  of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
+  say: (Line) -> Void
 ) throws {
   guard let commit = repository.commit("HEAD"), let tree = repository.tree(of: "HEAD"),
     let line = try passRecorded(
-      in: try repository.recordFile(of: tree), for: entry(of: names, on: try toolchain()))
+      in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
   else {
     throw Refused(
       "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run gate test "
@@ -35,31 +36,46 @@ func notePass(
   }
   let ref = noteRef(of: .current)
   let short = commit.prefix(12)
+  var wasThere = false
+  let refusal = try pushed(commit, to: ref, in: repository) {
+    wasThere = $0 == line
+    return wasThere ? nil : line
+  }
+  if let refusal {
+    throw NotNoted(
+      description:
+        "every step passed and is recorded here, but origin has no note of it, so gate passed does not know: run gate "
+        + "test --all --note again, which runs no step: \(refusal)")
+  }
+  say(
+    .passed(
+      wasThere
+        ? "gate: origin has the note of this pass on \(short): \(line)"
+        : "gate: noted on \(short) and pushed, \(ref): \(line)"))
+}
+
+/// Gives the commit the note that `text` makes of what origin's has, nil where that is to stay, and answers why origin
+/// does not have it, nil once it has.
+func pushed(
+  _ commit: String, to ref: String, in repository: Repository, _ text: (_ noted: String?) -> String?
+) throws -> String? {
   var refusal = ""
   // another run of this system may push its own between the fetch and the push
   for _ in 0..<3 {
     do {
-      try repository.fetchNotes()
-      if repository.note(of: commit, in: ref) == line {
-        say(.passed("gate: origin has the note of this pass on \(short): \(line)"))
-        return
-      }
-      try repository.pushNote(line, of: commit, to: ref)
-      try repository.fetchNotes()
-      if repository.note(of: commit, in: ref) == line {
-        say(.passed("gate: noted on \(short) and pushed, \(ref): \(line)"))
-        return
-      }
+      let folder = (ref as NSString).deletingLastPathComponent + "/"
+      try repository.fetchNotes(folder)
+      guard let wanted = text(repository.note(of: commit, in: ref)) else { return nil }
+      try repository.pushNote(wanted, of: commit, to: ref)
+      try repository.fetchNotes(folder)
+      if repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
     } catch {
       try refuseIfInterrupted()
       refusal = "\(error)"
     }
   }
-  throw NotNoted(
-    description:
-      "every step passed and is recorded here, but origin has no note of it, so gate passed does not know: run gate "
-      + "test --all --note again, which runs no step: \(refusal)")
+  return refusal
 }
 
 /// The parts a note's line names, and what its system left to each other one (`app`, `site/screens`).

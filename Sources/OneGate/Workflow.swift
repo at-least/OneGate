@@ -6,10 +6,32 @@ package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
 /// note of a failure is left either.
-let inputsOfGateOnGitHub = ["systems", "apt", "brew", "xcode", "java", "node", "logs", "minutes"]
+let inputsOfGateOnGitHub = [
+  "systems", "linux-machine", "brew", "xcode", "java", "node", "logs", "minutes",
+]
 
 /// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
 let secretsOfGateOnGitHub = ["package-key"]
+
+/// A line of YAML as it counts: its comment, from a # at its start or after a space and in no quotes, and the spaces
+/// around it left out.
+private func withoutComment(_ line: Substring) -> String {
+  var quote: Character?
+  var before: Character = " "
+  var kept = ""
+  for character in line {
+    if let open = quote {
+      if character == open { quote = nil }
+    } else if character == "#", before.isWhitespace {
+      break
+    } else if character == "'" || character == "\"", !before.isLetter {
+      quote = character
+    }
+    kept.append(character)
+    before = character
+  }
+  return kept.trimmingCharacters(in: .whitespaces)
+}
 
 /// The names directly under each `key:` of a workflow, its `with:` or its `secrets:`.
 func namesGivenToTheWorkflow(under key: String, _ text: String) -> [String] {
@@ -18,8 +40,8 @@ func namesGivenToTheWorkflow(under key: String, _ text: String) -> [String] {
   var with: Int?
   var first: Int?
   for line in text.split(separator: "\n") {
-    let written = line.trimmingCharacters(in: .whitespaces)
-    if written.isEmpty || written.hasPrefix("#") { continue }
+    let written = withoutComment(line)
+    if written.isEmpty { continue }
     let depth = line.prefix { $0 == " " }.count
     if let above = with, depth > above {
       if depth == first ?? depth, let colon = written.firstIndex(of: ":") {
@@ -46,8 +68,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
     "systems: '[\(named)]'",
     "contents: write",
   ]
-  let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-    .filter { !$0.hasPrefix("#") }
+  let lines = text.split(separator: "\n").map(withoutComment)
   let missing = wanted.filter { !lines.contains($0) }
   var refused =
     missing.isEmpty

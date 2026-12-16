@@ -6,7 +6,13 @@ func failure(_ output: String, why lines: String, said: String) -> String {
   [kept(output), lines, said].filter { !$0.isEmpty }.joined(separator: "\n")
 }
 
-let failuresFolder = "\(NSHomeDirectory())/.cache/onegate/failures"
+/// In a container a folder of its run's own, mounted at the same path as on the machine: the file a line names is there
+/// at once, and no other run's are seen.
+let failuresFolder = failuresKept(ofContainer: environmentOfTheGate[insideVariable])
+
+func failuresKept(ofContainer name: String?) -> String {
+  "\(NSHomeDirectory())/.cache/onegate/failures" + (name.map { "/\($0)" } ?? "")
+}
 
 private let failuresKeptDays = 14.0
 

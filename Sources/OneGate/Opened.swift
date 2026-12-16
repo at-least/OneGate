@@ -52,7 +52,7 @@ struct TracedEnd: Codable {
 
 /// `gate reads`' exit status when it found no path missing and did not hold every step: no strace, or a run that ended
 /// before its last step.
-public let readsNotJudged: Int32 = 69
+let readsNotJudged: Int32 = 69
 
 struct NotJudged: Error, CustomStringConvertible {
   let description: String
@@ -64,6 +64,9 @@ struct Opened: Equatable {
     case file(String)
     /// The test target whose tests it ran, and the folder of its package.
     case tests(of: String, package: String)
+    /// The one program the native build system makes of every test target of the package in a folder, and the words it
+    /// was given, which choose among them.
+    case bundle(package: String, words: [String])
   }
   let at: Double
   let what: What
@@ -106,11 +109,23 @@ func opened(inLog text: String) -> [Opened] {
   }
   // of a call another process came between, the first half alone says that it only writes
   var writing: Set<Substring> = []
+  // and the second half of a start of a program names none
+  var starting: [Substring: Substring] = [:]
   return lines.compactMap { line in
     let process = line.prefix { $0 != " " }
     if line.hasSuffix("<unfinished ...>") {
+      // a process is in one call at a time, so this one ends what was known of the last
+      writing.remove(process)
+      starting[process] = nil
       if line.contains("O_WRONLY") { writing.insert(process) }
+      if line.contains(" execve(") { starting[process] = line }
       return nil
+    }
+    if line.contains("<... execve resumed>"), let first = starting.removeValue(forKey: process) {
+      guard line.hasSuffix(" = 0") else { return nil }
+      return opened(inLine: first).map {
+        Opened(at: charged(process, at: $0.at), what: $0.what)
+      }
     }
     if line.contains(" resumed>"), writing.remove(process) != nil { return nil }
     return opened(inLine: line).map {
@@ -127,7 +142,8 @@ func opened(inLine line: Substring) -> Opened? {
   let call = fields[2]
   if call.hasPrefix("execve(") {
     let words = quoted(in: call)
-    guard let program = words.first, let tests = testsRun(by: program, with: words.dropFirst(2))
+    guard !call.contains(") = -1 "), let program = words.first,
+      let tests = testsRun(by: program, with: words.dropFirst(2))
     else { return nil }
     return Opened(at: at, what: tests)
   }
@@ -141,26 +157,39 @@ func opened(inLine line: Substring) -> Opened? {
 }
 
 /// swift test starts the runner of every test target, to list its tests and to run them, with the words it was given
-/// itself: the target's tests ran where no `--filter` chose others. A filter that names no target chooses tests this
-/// cannot tell the target of, and is left.
+/// itself: the target's tests ran where no `--filter` chose others. With `--build-system native` it starts one bundle of
+/// them all.
 private func testsRun(by program: String, with words: ArraySlice<String>) -> Opened.What? {
   let mark = "-test-runner"
-  guard let build = program.range(of: "/.build/"), program.hasSuffix(mark),
+  guard let build = program.range(of: "/.build/"),
     !words.contains("--dump-tests-json"), !words.contains("--list-tests")
   else { return nil }
+  let package = String(program[..<build.lowerBound])
+  if program.hasSuffix("PackageTests.xctest") {
+    return .bundle(package: package, words: Array(words))
+  }
+  guard program.hasSuffix(mark) else { return nil }
   let target = String((program as NSString).lastPathComponent.dropLast(mark.count))
+  return choose(target, Array(words)) ? .tests(of: target, package: package) : nil
+}
+
+/// Whether the words given to swift test leave the tests of `target` among those it runs. A filter that names no target
+/// chooses tests this cannot tell the target of, and is left.
+func choose(_ target: String, _ words: [String]) -> Bool {
   func names(_ flag: String) -> [Bool] {
-    zip(words, words.dropFirst()).filter { $0.0 == flag }.map { pair in
-      guard let pattern = try? Regex(pair.1) else { return false }
+    let after = zip(words, words.dropFirst()).filter { $0.0 == flag }.map(\.1)
+    let joined = words.filter { $0.hasPrefix("\(flag)=") }.map {
+      String($0.dropFirst(flag.count + 1))
+    }
+    return (after + joined).map { text in
+      guard let pattern = try? Regex(text) else { return false }
       // a pattern without the dot too, `^AppTests`, but not one an empty text matches
       return (try? pattern.firstMatch(in: "\(target).")) != nil
         && (try? pattern.firstMatch(in: "")) == nil
     }
   }
   let chosen = names("--filter")
-  if !chosen.isEmpty, !chosen.contains(true) { return nil }
-  if names("--skip").contains(true) { return nil }
-  return .tests(of: target, package: String(program[..<build.lowerBound]))
+  return (chosen.isEmpty || chosen.contains(true)) && !names("--skip").contains(true)
 }
 
 /// The texts between quotes, as strace writes them.
@@ -204,7 +233,8 @@ private func quotedForTheShell(_ text: String) -> String {
 /// target it is built into, nil for one opened.
 func filesNotInReads(
   _ steps: [StepRan], opened: [Opened], files: Set<String>, root: String,
-  built: (_ target: String, _ package: String) throws -> [String]
+  built: (_ target: String, _ package: String) throws -> [String],
+  testTargets: (_ package: String) throws -> [String]
 ) rethrows -> [(step: StepRan, files: [String: String?])] {
   var found: [(step: StepRan, files: [String: String?])] = []
   for step in steps {
@@ -224,6 +254,10 @@ func filesNotInReads(
         if path.hasPrefix("\(root)/") { see(String(path.dropFirst(root.count + 1)), in: nil) }
       case .tests(let target, let package):
         for file in try built(target, package) { see(file, in: target) }
+      case .bundle(let package, let words):
+        for target in try testTargets(package) where choose(target, words) {
+          for file in try built(target, package) { see(file, in: target) }
+        }
       }
     }
     if !missed.isEmpty { found.append((step, missed)) }
@@ -235,6 +269,8 @@ func filesNotInReads(
 private struct Described: Decodable {
   struct Target: Decodable {
     let name: String
+    let c99name: String
+    let type: String
     let path: String
     let targetDependencies: [String]?
     let productDependencies: [String]?
@@ -278,6 +314,10 @@ final class BuiltOf: ~Sendable {
     let found = files.filter { file in inside.contains { isInside(file, folder: $0) } }
     answers[key] = found
     return found
+  }
+
+  func testTargets(ofPackage folder: String) throws -> [String] {
+    try described(folder).targets.filter { $0.type == "test" }.map(\.c99name)
   }
 
   private func follow(
@@ -349,12 +389,12 @@ func refuseReadsThatMissAFile(
       let noted = "\(scratch)/steps"
       _ = try createIfMissing(noted)
       // of the log, the lines that name a file of the repository, as each library a program loads has one too, those
-      // that tell who started a process, and the first halves of calls that write. A signal to the group leaves
+      // that tell who started a process, and the first halves of calls, which say what the second, kept, does. A signal to the group leaves
       // it, as it ends with strace, whose last lines it is to write
       try Data(
         """
         trap '' TERM
-        grep -aF -e "$1" -e 'clone' -e 'fork' -e 'O_WRONLY' >"$2" || [ $? = 1 ]
+        grep -aF -e "$1" -e 'clone' -e 'fork' -e '<unfinished ...>' -e 'execve resumed' >"$2" || [ $? = 1 ]
 
         """.utf8
       ).write(to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
@@ -383,9 +423,10 @@ func refuseReadsThatMissAFile(
       let opened = OneGate.opened(
         inLog: String(decoding: try Data(contentsOf: URL(fileURLWithPath: log)), as: UTF8.self))
       let built = BuiltOf(root: root, files: files)
-      let found = try filesNotInReads(steps, opened: opened, files: Set(files), root: root) {
-        try built.files(ofTests: $0, inPackage: $1)
-      }
+      let found = try filesNotInReads(
+        steps, opened: opened, files: Set(files), root: root,
+        built: { try built.files(ofTests: $0, inPackage: $1) },
+        testTargets: { try built.testTargets(ofPackage: $0) })
       let judged = steps.filter { $0.reads != nil }.count
       say(.passed("gate: the log is read (\(seconds(since: began))s)"))
       let stopped =

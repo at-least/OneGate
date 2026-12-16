@@ -114,10 +114,12 @@ public final class Steps: ~Sendable {
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
+      RunTimer.current?.step("\(part)/\(name)", since: began, passed: false)
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       throw PartStopped(
         "\(name) failed after \(seconds(since: began))s: \(error)\(memory)", at: name)
     }
+    RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
     sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
     passed.append(name)
     return made
@@ -202,17 +204,19 @@ public final class Steps: ~Sendable {
       try refuseIfInterrupted()
       let made = try work()
       try refuseIfInterrupted()
+      RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
       passed.append(name)
       if let read { passes?.note(name, of: part, reading: read, passed: true) }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
+      RunTimer.current?.step("\(part)/\(name)", since: began, passed: false)
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
-      if case .all(let since?) = running, let reads,
-        !since.paths.contains(where: { readsHold(reads, $0) })
+      if case .all(let since?) = running, let read,
+        !since.paths.contains(where: { readsHold(read, $0) })
       {
         sayLine(
           .failed(

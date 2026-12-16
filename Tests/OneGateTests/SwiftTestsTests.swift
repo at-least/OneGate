@@ -106,3 +106,18 @@ import Testing
     """
   #expect(testsStartedAndNotEnded(ran + ended) == ["hangs(line:)"])
 }
+
+@Test func aParameterizedTestNamedWithItsFileIsCounted() {
+  let list = """
+    DemoTests.check(x:)/A.swift:2:2
+    DemoTests.check(x:)/B.swift:2:2
+    """
+  #expect(swiftTestsByTarget(list: list) == ["DemoTests": 2])
+}
+
+@Test func aSuiteWhoseDisplayNameHasPunctuationBeforeTestIsNoTestLine() {
+  #expect(testTime("✔ Suite \"API: Test Suite\" passed after 0.500 seconds."[...]) == nil)
+  #expect(
+    testTime("✘ Suite \"A - Test Suite\" failed after 0.500 seconds with 1 issue."[...]) == nil)
+  #expect(testsStartedAndNotEnded("◇ Suite \"API: Test Suite\" started.") == [])
+}

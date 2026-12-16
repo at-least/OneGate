@@ -69,10 +69,12 @@ private let manifest = """
     #expect(
       usage.text.hasSuffix(
         "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way] [--note]], gate format, "
-          + "gate passed [<commit>], gate reads [--give-way], gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate smoke "
+          + "gate passed [<commit>], gate reads [--give-way], gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate times, gate smoke "
           + "[--in-debian]"
       ))
-    let all = try attempt([gate, "test", "--all"], in: folder)
+    // as in the container, where this OneGate's folder is not
+    let all = try attempt(
+      [gate, "test", "--all"], in: folder, environment: ["ONEGATE_CONTAINER": "a test"])
     #expect(all.end == .exited(0), "\(all.text)")
     #expect(all.text.contains("gate: the files meet the standard"))
     #expect(all.text.contains("gate: its own tests passed"))
@@ -110,6 +112,14 @@ private let manifest = """
     try inRepository([
       ".gitignore": ".build/\n/\(link)\n", ".build/a": "", "a": "1", "b": "1", "c": "1",
       "late": "1",
+      "kit/Package.swift": """
+      // swift-tools-version: 6.2
+      import PackageDescription
+
+      let package = Package(name: "kit", targets: [.testTarget(name: "KitTests")])
+
+      """,
+      "kit/Tests/KitTests/KitTests.swift": "import Testing\n\n@Test func checks() {}\n",
       "Gate/Package.swift": manifest,
       "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
       "Gate/Sources/gate/main.swift": """
@@ -125,6 +135,9 @@ private let manifest = """
         steps.step("misses", reads: ["a"]) { try sh("cat a b") }
         steps.step("left", reads: ["a"]) {
           try sh("setsid sh -c 'sleep 1; cat late; sleep 100; echo 1 >.build/outlived' >/dev/null 2>&1 &")
+        }
+        steps.step("native", reads: ["a"]) {
+          try sh("cd kit && swift test --build-system native")
         }
         steps.step("made", reads: ["a"]) { try sh("echo 1 >made; cat made; echo 1 >c; sleep 2") }
       }
@@ -145,6 +158,9 @@ private let manifest = """
       #expect(
         text.contains("p/left reads files its reads do not name:\n  late, which it opened\n"),
         "\(text)")
+      let native = try #require(text.range(of: "p/native reads files its reads do not name:\n"))
+      #expect(
+        text[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "), "\(text)")
       #expect(!text.contains("p/whole reads"))
       #expect(!text.contains("p/made reads"))
       // the program left running is not waited for
@@ -152,6 +168,71 @@ private let manifest = """
       let records = try gitAnswer(
         ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
       #expect(!FileManager.default.fileExists(atPath: records))
+    }
+  }
+
+  private func withFakeDocker(
+    _ script: String, _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
+  ) throws {
+    try inRepository([
+      ".gitignore": ".build/\n/\(link)\n/fakebin/\n",
+      "src/a": "1",
+      "Gate/Dockerfile": "FROM swift:6.4.3-trixie\n",
+      "Gate/Package.swift": manifest,
+      "Gate/Sources/gate/main.swift": """
+      import OneGate
+
+      let unit = Part("src") { (steps) throws(PartStopped) in try steps.step("unit", reads: ["src"]) {} }
+      gateMain(on: [.linux], test: TestCommand { _ in [unit] })
+
+      """,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+    ]) { folder in
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: checkout)
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/fakebin", withIntermediateDirectories: true)
+      try "#!/bin/sh\n\(script)\n".write(
+        toFile: "\(folder)/fakebin/docker", atomically: true, encoding: .utf8)
+      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      let swiftFolder = URL(fileURLWithPath: try programOnPath("swift")).deletingLastPathComponent()
+        .path
+      let path = "\(folder)/fakebin:\(swiftFolder):/usr/local/bin:/usr/bin:/bin"
+      try work(folder, ["PATH": path])
+    }
+  }
+
+  @Test func aRefusedDockerNamesTheDockerGroupFix() throws {
+    try withFakeDocker(
+      "echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1"
+    ) { folder, environment in
+      let (end, text) = try attempt(
+        ["\(checkout)/bin/gate", "test", "--all"], in: folder, environment: environment)
+      #expect(end == .exited(1))
+      #expect(text.contains("this user needs to be in the group docker"), "\(text)")
+    }
+  }
+
+  /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first.
+  @Test func whatCannotBeDeletedOfADeadRunIsSaidAndStopsNoRun() throws {
+    let dead = try answer(["sh", "-c", "echo $$"])
+    let script = """
+      case "$1" in
+        ps) echo "gate-\(dead)-aaaaaaaa \(dead)" ;;
+        rm) echo "No such container" >&2; exit 1 ;;
+        images) echo "sha256:dead0000" ;;
+        image) echo "\(dead)" ;;
+        rmi) echo "image is being used" >&2; exit 1 ;;
+        build) echo "reached build" >&2; exit 1 ;;
+      esac
+      """
+    try withFakeDocker(script) { folder, environment in
+      let (_, text) = try attempt(
+        ["\(checkout)/bin/gate", "test", "--all"], in: folder, environment: environment)
+      #expect(text.contains("reached build"), "\(text)")
+      #expect(text.contains("is not deleted: No such container"), "\(text)")
+      #expect(text.contains("is not deleted: image is being used"), "\(text)")
+      #expect(!text.contains("gate: deleted"), "\(text)")
     }
   }
 #endif

@@ -18,16 +18,23 @@ func refuseWhatTheSwiftRulesFind(_ files: [String], repository: String) throws {
     if !findings.isEmpty { found.withLock { $0 += findings } }
   }
   let notRead = unread.withLock { $0.sorted() }
-  if !notRead.isEmpty {
-    throw Refused("\(notRead.joined(separator: " ")) cannot be read as UTF-8: write it in UTF-8")
-  }
   let findings = found.withLock {
     $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
   }
-  if !findings.isEmpty {
-    throw Refused(
-      "\(findings.joined(separator: "\n"))\nOneGate's rules on Swift's syntax report the above")
-  }
+  try refuseTogether([
+    {
+      if !notRead.isEmpty {
+        throw Refused(
+          "\(notRead.joined(separator: " ")) cannot be read as UTF-8: write it in UTF-8")
+      }
+    },
+    {
+      if !findings.isEmpty {
+        throw Refused(
+          "\(findings.joined(separator: "\n"))\nOneGate's rules on Swift's syntax report the above")
+      }
+    },
+  ])
 }
 
 /// The findings of one file, in its order.
@@ -50,8 +57,8 @@ private final class SwiftRules: SyntaxVisitor {
   init(file: String, tree: SourceFileSyntax) {
     self.file = file
     converter = SourceLocationConverter(fileName: file, tree: tree)
-    let imported = tree.statements.compactMap {
-      $0.item.as(ImportDeclSyntax.self)?.path.first?.name.text
+    let imported = Self.ofTheFile(tree.statements).compactMap {
+      $0.as(ImportDeclSyntax.self)?.path.first?.name.text
     }
     xcTest = imported.contains("XCTest")
     tests = xcTest || imported.contains("Testing")
@@ -63,9 +70,23 @@ private final class SwiftRules: SyntaxVisitor {
     super.init(viewMode: .sourceAccurate)
   }
 
+  /// What stands in no other declaration, that of each clause of an `#if` too.
+  private static func ofTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item]
+  {
+    statements.flatMap { statement -> [CodeBlockItemSyntax.Item] in
+      guard let condition = statement.item.as(IfConfigDeclSyntax.self) else {
+        return [statement.item]
+      }
+      return condition.clauses.flatMap { clause -> [CodeBlockItemSyntax.Item] in
+        guard case .statements(let inside)? = clause.elements else { return [] }
+        return ofTheFile(inside)
+      }
+    }
+  }
+
   private static func holdsAnEntry(_ tree: SourceFileSyntax) -> Bool {
-    tree.statements.contains { statement in
-      guard let attributes = statement.item.asProtocol((any WithAttributesSyntax).self)?.attributes
+    ofTheFile(tree.statements).contains { item in
+      guard let attributes = item.asProtocol((any WithAttributesSyntax).self)?.attributes
       else { return false }
       return named("main", in: attributes)
     }

@@ -28,7 +28,8 @@ public struct Jar: Sendable {
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let part = "\(kept).\(UUID().uuidString)"
     defer { try? FileManager.default.removeItem(atPath: part) }
-    let fetch = try attempt(["curl", "-fsSL", "-o", part, url])
+    // a server's passing refusal (a 504, a 429) is asked again, as a run in a new container fetches every tool anew
+    let fetch = try attempt(["curl", "-fsSL", "--retry", "5", "-o", part, url])
     guard fetch.end == .exited(0) else {
       throw Refused(
         "\(fetch.text)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "

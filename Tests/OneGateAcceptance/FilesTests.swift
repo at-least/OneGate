@@ -37,3 +37,10 @@ import Testing
     #expect(listed == ["Sources/A.swift"])
   }
 }
+
+@Test func noFoldersListsNoFiles() throws {
+  try inRepository(["Sources/A.swift": ""]) { repository in
+    let listed = try files(under: [], endingIn: ".swift", repository: repository)
+    #expect(listed == [])
+  }
+}

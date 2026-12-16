@@ -141,3 +141,29 @@ func aJoinedConditionIsMendedToWhatItMeant(condition: String, fix: String) throw
 func whatThreadsShareIsCheckedByTheCompiler(line: String, refused: Bool) {
   #expect(rules("import Foundation\n\(line)\n") == (refused ? ["2 sharing-is-checked"] : []))
 }
+
+@Test func aTestImportingItsFrameworkUnderIfStillRefusesCrashes() {
+  let text = """
+    #if os(Linux)
+      import Testing
+    #endif
+
+    @Test func t() {
+      let a = b!
+      fatalError()
+    }
+    """
+  #expect(rules(text) == ["6 no-crash-in-tests", "7 no-crash-in-tests"])
+}
+
+@Test func anEntryTypeUnderIfMayReadTheEnvironment() {
+  let text = """
+    #if os(macOS)
+      @main
+      struct App {
+        static func main() { _ = ProcessInfo.processInfo.environment }
+      }
+    #endif
+    """
+  #expect(rules(text, of: "Sources/A/App.swift") == [])
+}

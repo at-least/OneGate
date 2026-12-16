@@ -75,7 +75,7 @@ public func gateMain(
 func gateRun(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
   simulatorKeepers: [String] = [], test: TestCommand, commands: [Command],
-  repository: String = ".",
+  repository: String = ".", inAContainer: Bool = isInTheContainer,
   say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
@@ -126,23 +126,39 @@ func gateRun(
           .passed(
             "gate: neither the standard nor the gate's own tests are checked, as this run is for the steps' reads alone"
           ))
-      } else {
+        return runGate(parts, repository: repository, run: asked.run, say: say)
+      }
+      func checked() throws -> Int32 {
         try refuseWhatIsNotTheStandardOnce(
           repository: repository, systems: systems, frozen: frozen,
           simulatorKeepers: simulatorKeepers, say: say)
         try refuseGateTestsThatFail(repository: repository, say: say)
+        return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      let status = runGate(parts, repository: repository, run: asked.run, say: say)
-      if asked.notes, status == 0 {
-        do {
-          try notePass(
-            of: parts.map(\.name), for: systems, in: try Repository(holding: repository), say: say)
-        } catch let error as NotNoted {
-          say(.failed("gate: \(error)"))
-          return passedWithNoNote
-        }
+      guard asked.run == .all else { return try checked() }
+      let holding = try Repository(holding: repository)
+      let status: Int32
+      let on: String
+      let times: RunTimes?
+      if GateSystem.current == .linux, !inAContainer {
+        (status, on, times) = try runInAContainer(
+          words, repository: holding, names: parts.map(\.name), say: say)
+      } else {
+        let timer = RunTimer()
+        let commit = try holding.commitOfTheFiles()
+        status = try RunTimer.$current.withValue(timer) { try checked() }
+        on = try toolchain()
+        // of no commit when a file changed meanwhile, as the pass then is of none
+        let held = isInterrupted ? nil : try holding.commitOfTheFiles()
+        times =
+          isInterrupted
+          ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
       }
-      return status
+      if let interruptedStatus { return interruptedStatus }
+      if let times { try times.keep(in: holding) }
+      guard asked.notes else { return status }
+      if let times { try noteTimes(times, in: holding, say: say) }
+      return status == 0 ? try noted(parts, on: on, for: systems, in: holding, say: say) : status
     }
     if name == "passed" {
       guard rest.count <= 1 else {
@@ -164,6 +180,11 @@ func gateRun(
       return try refuseReadsThatMissAFile(
         words: rest, program: try answer(["readlink", "-f", CommandLine.arguments[0]]),
         repository: repository, say: say)
+    }
+    if name == "times" {
+      if let word = rest.first { throw Refused("gate times takes no \(word): \(usage)") }
+      try sayTimes(on: systems, in: try Repository(holding: repository), say: say)
+      return 0
     }
     if name == "systems" {
       if let word = rest.first { throw Refused("gate systems takes no \(word): \(usage)") }
@@ -209,6 +230,21 @@ func gateRun(
   }
 }
 
+/// The exit status of a run that passed, once its pass is told of on origin.
+private func noted(
+  _ parts: [Part], on toolchain: String, for systems: [GateSystem], in repository: Repository,
+  say: (Line) -> Void
+) throws -> Int32 {
+  do {
+    try notePass(
+      of: parts.map(\.name), on: toolchain, for: systems, in: repository, say: say)
+    return 0
+  } catch let error as NotNoted {
+    say(.failed("gate: \(error)"))
+    return passedWithNoNote
+  }
+}
+
 /// The standard is met by the whole tree, so its pass is recorded for the tree, as the gate's own tests' for Gate/'s:
 /// a run on a tree that met it checks nothing again.
 private func refuseWhatIsNotTheStandardOnce(
@@ -227,6 +263,7 @@ private func refuseWhatIsNotTheStandardOnce(
   try refuseWhatIsNotTheStandard(
     repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers)
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
+  RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
   #if !os(macOS)
     if !(try xcodeSpecs(repository: folder)).isEmpty {
       say(
@@ -275,6 +312,7 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
     throw Refused("\(refused)\nthe gate's own tests failed, so no part ran: mend the gate first")
   }
   say(.passed("gate: its own tests passed (\(seconds(since: began))s)"))
+  RunTimer.current?.step("\(ofTheGateItself)tests", since: began, passed: true)
   // what changed while they ran is not what passed
   if let before, try gateTree() == before {
     let handle = try FileHandle(
@@ -285,15 +323,19 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
   }
 }
 
+/// The commands every gate has from OneGate, which a gate's own are not named as.
+let ownCommands = ["format", "passed", "reads", "simulator", "systems", "test", "times"]
+
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
   if let taken = names.first(where: {
-    ["test", "format", "passed", "reads", "simulator", "systems"].contains($0) || $0.hasPrefix("-")
+    ownCommands.contains($0)
+      || $0.hasPrefix("-")
       || $0.isEmpty
   }) {
     return
       "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
-      + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+      + "gate systems, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
       + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
   }
@@ -320,7 +362,7 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     + ([
       testUsage, "format", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
-      simulatorUsage, "systems",
+      simulatorUsage, "systems", "times",
     ] + others).joined(
       separator: ", gate ")
 }

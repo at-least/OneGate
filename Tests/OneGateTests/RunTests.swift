@@ -47,7 +47,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 
 private let usage =
   "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], gate reads [--give-way], "
-  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -137,7 +137,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
     "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], gate reads [--give-way] <mac host>, "
-    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [
@@ -155,7 +155,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 @Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
   let reserved =
     "which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
-    + "gate systems), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+    + "gate systems, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
     + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
@@ -220,7 +220,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
       var lines: [Line] = []
       let status = gateRun(
         words, on: systems, test: TestCommand { _ in [part] }, commands: [],
-        repository: folder
+        repository: folder, inAContainer: true
       ) {
         lines.append($0)
       }

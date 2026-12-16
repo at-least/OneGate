@@ -26,6 +26,29 @@ func killedForMemory() -> Int? {
   return memoryKills(in: events)
 }
 
+/// The memory this process's cgroup may take, in bytes, as the lowest limit of it and those it is in; nil when none has.
+func memoryLimit() -> Int? {
+  guard let own = try? String(contentsOfFile: "/proc/self/cgroup", encoding: .utf8),
+    let group = own.split(separator: "\n").first(where: { $0.hasPrefix("0::") })?.dropFirst(3)
+  else { return nil }
+  return lowestLimit(of: String(group)) {
+    try? String(contentsOfFile: "/sys/fs/cgroup\($0)/memory.max", encoding: .utf8)
+  }
+}
+
+func lowestLimit(of group: String, reading limit: (_ group: String) -> String?) -> Int? {
+  var group = group
+  var limits: [Int] = []
+  while group.hasPrefix("/"), group != "/" {
+    // one without a limit says max
+    if let bytes = limit(group).flatMap({ Int($0.split(separator: "\n").first ?? "") }) {
+      limits.append(bytes)
+    }
+    group = (group as NSString).deletingLastPathComponent
+  }
+  return limits.min()
+}
+
 func memoryKills(in events: String) -> Int? {
   events.split(separator: "\n").first { $0.hasPrefix("oom_kill ") }
     .flatMap { $0.split(separator: " ").last }.flatMap { Int($0) }

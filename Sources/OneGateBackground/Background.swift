@@ -215,11 +215,12 @@ public struct Background: Sendable {
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "200", tip]), in: clone
     ).split(separator: "\n").map(String.init)
-    let ended = newestEnd(
-      of: commits,
-      passed: { commit in !passes.isEmpty && passes.allSatisfy { $0.contains(commit) } },
-      failed: failures.contains)
-    let before = known.lastPassed
+    func passed(_ commit: String) -> Bool {
+      !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
+    }
+    let ended = newestEnd(of: commits, passed: passed, failed: failures.contains)
+    // by the notes first, as a commit may pass and main move on between two looks
+    let before = commits.first(where: passed) ?? known.lastPassed
     known.seeCI(ended, tip: tip, at: Date())
     let told = ci.contains("all") || ci.contains(name)
     let teller = told ? "" : ", which the machine whose schedule has --ci for it tells of"

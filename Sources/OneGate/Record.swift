@@ -56,11 +56,13 @@ func swiftVersion(in printed: String) -> String? {
   return printed[start.upperBound...].split(separator: " ").first.map(String.init)
 }
 
-func toolchain() throws -> String {
+func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> String {
   // its errors with it: the Swift of macOS writes its driver's version there, with no newline, and the gate's own
   // output would carry it
-  let (end, printed) = try attempt(["swift", "--version"])
-  guard end == .exited(0) else { throw Refused("swift --version ended with \(end): \(printed)") }
+  let (end, printed) = try attempt(words)
+  guard end == .exited(0) else {
+    throw Refused("\(words.joined(separator: " ")) ended with \(end): \(printed)")
+  }
   guard let version = swiftVersion(in: printed) else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
@@ -127,13 +129,21 @@ struct Repository {
     try? read(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
   }
 
-  /// The id of each file and folder of the tree, by its path.
+  /// HEAD, nil when the files are not all as it has them.
+  func commitOfTheFiles() throws -> String? {
+    let (tree, untrusted) = try writeTree()
+    return untrusted == nil && tree == self.tree(of: "HEAD") ? commit("HEAD") : nil
+  }
+
+  /// The id of each file and folder of the tree, by its path; before one that can be run or is a link its mode, as a
+  /// script no longer to be run is another file, though it holds the same.
   func ids(in tree: String) throws -> [String: String] {
     var ids: [String: String] = [:]
     for line in paths(try read(["ls-tree", "-r", "-t", "-z", tree])) {
       let halves = line.split(separator: "\t", maxSplits: 1)
       if halves.count == 2, let id = halves[0].split(separator: " ").last {
-        ids[String(halves[1])] = String(id)
+        let mode = halves[0].prefix { $0 != " " }
+        ids[String(halves[1])] = ["100644", "040000"].contains(mode) ? String(id) : "\(mode) \(id)"
       }
     }
     return ids
@@ -196,11 +206,12 @@ struct Repository {
 
   /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone. They are named by a
   /// pattern, as a fetch of one ref that origin does not hold is refused.
-  func fetchNotes(stoppingAfter seconds: Int = networkBound) throws {
+  func fetchNotes(_ folder: String = notesFolder, stoppingAfter seconds: Int = networkBound) throws
+  {
     try read(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
-        "+\(notesFolder)*:\(notesFolder)*",
+        "+\(folder)*:\(folder)*",
       ], stoppingAfter: seconds)
   }
 
@@ -216,6 +227,13 @@ struct Repository {
 
   func note(of commit: String, in ref: String) -> String? {
     try? read(["notes", "--ref=\(ref)", "show", commit])
+  }
+
+  /// The notes in `ref` of HEAD's last 1000 commits that have one, the newest commit's first.
+  func notes(in ref: String) throws -> [String] {
+    if commit("HEAD") == nil { return [] }
+    return paths(try read(["log", "-z", "--format=%N", "--notes=\(ref)", "-n", "1000", "HEAD"]))
+      .filter { !$0.isEmpty }
   }
 
   /// Adds the note to those of origin's `ref` as last fetched, and pushes them: built in a ref of this run's own, as any

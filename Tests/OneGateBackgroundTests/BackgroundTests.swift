@@ -490,6 +490,33 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
   }
 }
 
+/// Else the commits it passed for are named among those the failure may come from.
+@Test func aPassBetweenTwoLooksIsTheOneAFailureIsToldFrom() throws {
+  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+    let origin = "\(folder)/repository"
+    func next(_ state: String) throws -> String {
+      try write(["state": state], in: origin)
+      try commit("state \(state)", in: origin)
+      return try gitAnswer(["rev-parse", "main"], in: origin)
+    }
+    func pass(_ commit: String) throws {
+      for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: commit, in: folder) }
+    }
+    try pass(try commitTheWorkflow(in: folder))
+    try background.run()
+    _ = try next("2")
+    let unseen = try next("3")
+    try pass(unseen)
+    let failed = try next("4")
+    try note("gate: failed at p/a", "gate-failed", on: failed, in: folder)
+    try background.run()
+    let told = text("\(folder)/told")
+    #expect(told.contains("since the last full pass, \(unseen.prefix(12)),"), "\(told)")
+    #expect(told.contains("state 4"))
+    #expect(!told.contains("state 2"), "\(told)")
+  }
+}
+
 /// A gate that pins no released OneGate fails on GitHub's machine before any step, which is to be told all the same.
 @Test func aFailureOfAGateWithNoPinIsTold() throws {
   try withApp(gate: "exit 1", resolved: "{}", ci: ["app"]) { folder, background in

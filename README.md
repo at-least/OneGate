@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.2")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.29.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -77,6 +77,13 @@ named, with its fix.
   another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
   system left to the other, as a part an `#if os` hides from one of them. It speaks of the commit alone: a
   release that builds the checkout's files as they lie asks `git status --porcelain` itself.
+- `gate times` says how long the last runs of `gate test --all` took, for each system and kind of machine (`GitHub's, 4
+  cores`): each run, the newest one's steps beside the middle of what they took before, and its 20 slowest tests, by the
+  lines Swift Testing and XCTest end a test with. Every such run that ran a step keeps its times in the clone, whether it
+  passed or failed, and `--note` adds them to its commit on origin (`refs/notes/gate-times/linux`), which changes nothing
+  of how the run ended. One that a signal or its bound ended keeps none: each step's seconds are in what it printed. Tests
+  run side by side, so a test's time holds what it waited for the others; and one GitHub machine may be twice as fast as
+  the next, so a trend of several runs is worth a look where a single one is not. No run fails for its times.
 - `gateMain(on:frozen:…)` names each file that may never change, by its path from the root, and the SHA-256 it must keep
   (`["server/sql/001.sql": "<sha256sum's>"]`): a migration that ran in production, whose database compares its bytes.
   `gate test` refuses one that changed or is gone, and holds it to nothing else of the standard, as the mend of a
@@ -269,7 +276,7 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `passed`, `reads`, `simulator`, `systems` or `test`, which are OneGate's.
+command `format`, `passed`, `reads`, `simulator`, `systems`, `test` or `times`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
@@ -310,6 +317,40 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
+
+### The container of a full run
+
+On Linux `gate test --all` runs the standard, the gate's own tests and every step in a container made for that run and
+gone after it, so that a package no file of the repository names is missing there, whatever the machine has. `gate test`
+runs on the machine itself. The repository names the system and the packages in `Gate/Dockerfile`, a Dockerfile as Docker
+has it, with nothing of OneGate's in it. Every line of it is run anew in every run, and the image is deleted with the
+container, so a package is of the day it runs, as on GitHub's machines:
+
+```dockerfile
+FROM swift:6.4.3-trixie
+RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python3 && rm -rf /var/lib/apt/lists/*
+```
+
+- It needs `curl`, by which OneGate fetches its pinned tools. A run with no such file is refused with the text to write,
+  and a program that is not there with the line its package belongs in.
+- It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
+  the machine. Of the machine it sees nothing else: not the home folder, no key, no service. A package read by ssh is
+  fetched before it starts, with the user's own key, which stays outside.
+- What stays on the machine after it: Swift packages as fetched (in the clone's git folder, so no other repository's run
+  reads them), what failed programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
+  clone for the Swift of the container. Everything is built anew.
+- It has the memory limit of the session that starts it, where one is set on its cgroup, and says so as it begins: a
+  container is started by docker, outside that session.
+- A signal to the gate, as `--give-way` sends itself, ends the container with it.
+- What else the machine runs goes before it, in processor time and in memory. So a run on a busy machine may take many
+  times as long as on an idle one, and a test that passes only when it is quick fails there.
+- The steps run as the user who started the gate, by number, named `gate`, with each `ENV` of the file.
+- `LABEL onegate.boots=systemd` boots it by its own systemd, for a step that starts units: the file then installs
+  `systemd`, `systemd-sysv` and `dbus-user-session`. That takes rights near the machine's own, so it is for the
+  repository's own code alone.
+- `LABEL onegate.reads="data rom.bin"` names files and folders of the checkout that git ignores, as no commit may hold
+  them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write them. Such a run shows less than one without: a file missing from
+  the repository is named there and not refused.
 
 The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
 error, so a line said is in the log though the gate is killed after it. A
@@ -472,14 +513,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.28.2")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.29.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.28.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.29.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -494,7 +535,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.28.2
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.29.0
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -510,8 +551,9 @@ jobs:
 - It is called by a push or a schedule, never on `pull_request`: a stranger's code would run with a token that writes.
   With `branches: [main, "mac/**"]` a change is pushed to `mac/<subject>` first where it needs the other system's word
   before main; main fast-forwarded to the same commit finds its passes noted, and its run ends in seconds.
-- `brew` and `apt` name the packages the gate needs beside GitHub's machine, `java` and `node` the versions on its PATH,
-  `xcode` the Mac's Xcode, `logs` the files a step writes its own log to (kept for 14 days where the run failed) and
+- On Linux the steps run in the container `Gate/Dockerfile` makes (above), which names their packages; `linux-machine` is
+  the label of the machine that holds it, as of a larger one. On macOS `brew` names the packages the gate needs beside
+  GitHub's machine, `java` and `node` the versions on its PATH, `xcode` the Mac's Xcode. `logs` names the files a step writes its own log to on macOS (kept for 14 days where the run failed) and
   `minutes` the bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
 - A package from a private repository needs a key, as the run's token reads its own repository alone; only one such
   repository can be read. Its address in the manifest is `git@github.com:<owner>/<repository>.git`, and a public
@@ -569,9 +611,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.28.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.28.2
-swift build --package-path ~/.cache/onegate/source-0.28.2 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.28.2/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.29.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.29.0
+swift build --package-path ~/.cache/onegate/source-0.29.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.29.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

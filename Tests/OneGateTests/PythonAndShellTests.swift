@@ -207,3 +207,11 @@ func noFormOfAFaultIsPassedOver(name: String, text: String, says: String) throws
   }
   #expect(sh == "#!/bin/sh\nset -eu\necho a\n")
 }
+
+@Test(arguments: [
+  "set -x +e\nfalse\n", "if true; then set +e; fi\nfalse\n", "set -x +o pipefail\nfalse | true\n",
+])
+func aScriptMayNotTurnStrictOptionsOffInAnyForm(body: String) throws {
+  let refused = try #require(try refusal(of: ["a.sh": bash + body]))
+  #expect(refused.contains("a.sh:3: "))
+}

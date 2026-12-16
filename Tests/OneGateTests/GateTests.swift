@@ -980,3 +980,30 @@ private func folders(of part: String) -> [String] {
     #expect(last?.contains(", so nothing ran: delete ") == true)
   }
 }
+
+@Test func aStepRunsAgainWhenAFileItReadsChangesItsMode() throws {
+  try inRepository(["a/run.sh": "#!/bin/sh\necho ok\n", "Gate/a.swift": "1"]) { folder in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/a/run.sh")
+    try commit("executable", in: folder)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("run", reads: ["a/run.sh"], writtenIn: "\(folder)/Gate/a.swift") {}
+    }
+    #expect(gateIn([part], in: folder, .all).status == 0)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/a/run.sh")
+    let changed = gateIn([part], in: folder, .changed(gate: "Gate"))
+    #expect(ran(changed.said) == ["run"])
+  }
+}
+
+@Test func aStepWhoseOwnGateFileChangedIsNotSaidToHaveBeenSkippedInAll() throws {
+  try inRepository(twoStepsFiles) { folder in
+    #expect(gateIn([twoSteps(of: folder)], in: folder, .all).status == 0)
+    try write(["Gate/b.swift": "2"], in: folder)
+    try commit("gate b", in: folder)
+    let (status, said) = gateIn([twoSteps(of: folder, failing: ["b"])], in: folder, .all)
+    #expect(status == 1)
+    #expect(!said.contains { "\($0)".contains("reads none of the files changed since") })
+  }
+}

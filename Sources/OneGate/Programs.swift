@@ -456,7 +456,11 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
         + "folder, or from the root")
   }
   throw Refused(
-    "no folder of the PATH holds \(program) (\(folders)): install it, or add its folder to the PATH"
+    "no folder of the PATH holds \(program) (\(folders)): "
+      + (isInTheContainer
+        ? "every step of gate test --all runs in a container, which has what \(containerFile) puts there: add the Debian "
+          + "package of \(program) to its apt-get install"
+        : "install it, or add its folder to the PATH")
   )
 }
 
@@ -510,7 +514,10 @@ public func attempt(
     let end = try Running(
       words, in: folder, environment: environment, output: output, errors: output
     ).wait(stoppingAfter: seconds)
-    return (end, try trimmedText(ofFile: output))
+    let text = try trimmedText(ofFile: output)
+    // an XCTest's alone has no reader of its own, as Swift Testing's counts have
+    RunTimer.current?.tests(in: text)
+    return (end, text)
   }
 }
 

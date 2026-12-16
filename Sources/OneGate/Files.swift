@@ -10,6 +10,8 @@ public func files(under folders: [String], endingIn suffix: String, repository: 
   for folder in folders where !FileManager.default.fileExists(atPath: "\(repository)/\(folder)") {
     throw Refused("\(folder) is not in \(repository): give the gate the path it moved to")
   }
+  // git lists every file where it is given no folder
+  if folders.isEmpty { return [] }
   let listed = try answer(
     git(
       ["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]

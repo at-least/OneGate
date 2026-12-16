@@ -10,6 +10,7 @@
 #                       the same, and its pass told on origin, as a git note on the commit, for gate passed
 #   gate passed [<commit>]
 #                       before a release or a tag: whether the commit passed on every system its gate runs on
+#   gate times          how long the last runs of every step took, step by step, and their slowest tests
 #   gate reads          on Linux: every step once more under strace, refusing one that opens a file its reads do not name
 #   gate simulator <device> <newest|version> -- <program> …
 #                       on a Mac: the program, {udid} in its words the id of a simulator made for it and deleted after

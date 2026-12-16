@@ -1,0 +1,183 @@
+#if os(Linux)
+  import Foundation
+  import OneGate
+  import OneGateFixtures
+  import Testing
+
+  private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().path
+
+  private let manifest = """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let strict: [SwiftSetting] = [
+      .treatAllWarnings(as: .error),
+      .enableUpcomingFeature("ExistentialAny"),
+      .enableUpcomingFeature("MemberImportVisibility"),
+      .enableUpcomingFeature("InternalImportsByDefault"),
+      .strictMemorySafety(),
+    ]
+
+    let package = Package(
+      name: "trial-gate",
+      platforms: [.macOS(.v26)],
+      dependencies: [.package(path: "../onegate")],
+      targets: [
+        .executableTarget(
+          name: "gate", dependencies: [.product(name: "OneGate", package: "onegate")],
+          swiftSettings: strict),
+        .testTarget(name: "GateTests", swiftSettings: strict),
+      ])
+
+    """
+
+  /// The whole way of a full run, from no Dockerfile to its pass recorded in the clone.
+  @Test func aFullRunSeesWhatItsDockerfileNamesAndNothingElseOfTheMachine() throws {
+    let name = "a-test-\(UUID().uuidString)"
+    let mark = "\(NSHomeDirectory())/.cache/\(name)"
+    try "of this machine".write(toFile: mark, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(atPath: mark) }
+    try inRepository([
+      ".gitignore": ".build/\n/kept/\n",
+      "src/a": "1",
+      "Gate/Package.swift": manifest,
+      "Gate/Sources/gate/main.swift": """
+      import Foundation
+      import OneGate
+
+      let unit = Part("src") { (steps) throws(PartStopped) in
+        try steps.step("home", reads: ["src"]) {
+          let mark = "\\(NSHomeDirectory())/.cache/\(name)"
+          guard !FileManager.default.fileExists(atPath: mark) else {
+            throw Refused("the machine's home folder is here")
+          }
+          try "x".write(
+            toFile: "\\(NSHomeDirectory())/written", atomically: true, encoding: .utf8)
+          if getuid() == 0 { throw Refused("a step runs as root") }
+          // as Go leaves its modules
+          try run(["bash", "-c", "mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod"])
+        }
+        try steps.step("tool", reads: ["src"]) { try run(["tree", "--version"]) }
+        if FileManager.default.fileExists(atPath: "/run/systemd/system") {
+          try steps.step("broken", reads: ["src"]) {
+            try passing(["sh", "-c", "echo why it failed; exit 1"], fix: "mend it")
+          }
+          try steps.step("unit", reads: ["src"]) {
+            guard ProcessInfo.processInfo.environment["SET_BY"] == "dockerfile" else {
+              throw Refused("the Dockerfile's ENV is not a step's")
+            }
+            let score = try answer([
+              "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect", "cat",
+              "/proc/self/oom_score_adj",
+            ])
+            guard let score = Int(score), score < 1000 else {
+              throw Refused("a unit has the score \\(score), so a step can mark none to be killed first")
+            }
+          }
+        }
+        if FileManager.default.fileExists(atPath: "kept") {
+          try steps.step("kept", reads: ["src"]) {
+            guard try String(contentsOfFile: "kept/file", encoding: .utf8) == "of no commit" else {
+              throw Refused("kept/file is another")
+            }
+            if FileManager.default.isWritableFile(atPath: "kept/file") {
+              throw Refused("kept/file can be written")
+            }
+          }
+        }
+      }
+      gateMain(on: [.linux], test: TestCommand { _ in [unit] })
+
+      """,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+    ]) { folder in
+      for path in ["Package.swift", "Package.resolved", "Sources", "Tests", "bin"] {
+        try FileManager.default.createDirectory(
+          atPath: "\(folder)/onegate", withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+          atPath: "\(checkout)/\(path)", toPath: "\(folder)/onegate/\(path)")
+      }
+      let gate = "\(checkout)/bin/gate"
+      func all() throws -> (end: End, text: String) {
+        try attempt([gate, "test", "--all"], in: folder)
+      }
+      let none = try all()
+      #expect(none.end == .exited(1))
+      #expect(none.text.contains("Gate/Dockerfile is not there"), "\(none.text)")
+      #expect(none.text.contains("\nFROM swift:"), "\(none.text)")
+
+      func dockerfile(_ packages: String, labels: String = "") throws {
+        let swift = try answer(["swift", "--version"]).split(separator: " ")
+          .first { $0.first?.isNumber == true }
+        try """
+        FROM swift:\(try #require(swift))-trixie
+        RUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages)
+        \(labels)
+        """.write(toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
+      }
+      let labels =
+        "LABEL onegate.boots=systemd\nLABEL onegate.reads=\"kept/file\"\nENV SET_BY=dockerfile\n"
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/kept", withIntermediateDirectories: true)
+      try "of no commit".write(
+        toFile: "\(folder)/kept/file", atomically: true, encoding: .utf8)
+      try dockerfile("curl systemd systemd-sysv dbus-user-session", labels: labels)
+      let booted = try all()
+      #expect(booted.end == .exited(1))
+      for step in ["home", "unit", "kept"] {
+        #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
+      }
+      #expect(
+        booted.text.contains("add the Debian package of tree to its apt-get install"),
+        "\(booted.text)")
+
+      let printed = try #require(booted.text.firstMatch(of: /all it printed: (\S+)/)).output.1
+      #expect(
+        try String(contentsOfFile: String(printed), encoding: .utf8).contains("why it failed"))
+
+      try FileManager.default.removeItem(atPath: "\(folder)/kept")
+      try dockerfile("curl tree")
+      let passed = try all()
+      #expect(passed.end == .exited(0), "\(passed.text)")
+      let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+      #expect(
+        !FileManager.default.fileExists(
+          atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
+      let again = try all()
+      #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
+
+      // the third run ran no step, and has no times
+      let (_, times) = try attempt([gate, "times"], in: folder)
+      #expect(times.contains("the last 2 runs of every step"), "\(times)")
+      #expect(times.contains(" s, none before: src/tool"), "\(times)")
+      #expect(times.contains(" s before: src/home"), "\(times)")
+      #expect(times.contains(": gate/image"), "\(times)")
+
+      // given up as a run that gives way is
+      try "2".write(toFile: "\(folder)/src/a", atomically: true, encoding: .utf8)
+      // by a shell, as a program Foundation starts from a test's thread has every signal blocked
+      let given = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$0" test --all >said 2>&1 & pid=$!
+          until grep -q "every step runs in a container" said || ! kill -0 $pid; do sleep 0.05; done
+          kill -TERM $pid
+          SECONDS=0; status=0; wait $pid || status=$?
+          echo "ended with $status"
+          ((SECONDS < 30)) || echo "after $SECONDS s"
+          """, gate,
+        ], in: folder)
+      let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+      #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
+      let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+      #expect(
+        try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
+      let left = try answer([
+        "docker", "ps", "--all", "--filter", "label=onegate.gate", "--format", "{{.Mounts}}",
+      ])
+      #expect(!left.contains(folder))
+    }
+  }
+#endif

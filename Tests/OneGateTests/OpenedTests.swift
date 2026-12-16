@@ -47,6 +47,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   for (words, ran) in [
     ([], true), (["--skip-build", "--filter", #"^AppTests\\."#], true),
     (["--filter", #"^OtherTests\\."#], false), (["--filter", "^AppTests"], true),
+    ([#"--filter=^OtherTests\\."#], false), ([#"--skip=^AppTests\\."#], false),
     (["--skip", #"^AppTests\\."#], false), (["--skip", #"^OtherTests\\."#], true),
     // tests of a target it cannot tell
     (["--filter", "aTest"], false), (["--filter", ".*"], false),
@@ -72,12 +73,18 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
       open("/r/early", at: 9), open("/r/late", at: 21), open("/r/.build/product", at: 12),
       open("/r/.gitignore", at: 12), open("/other/README.md", at: 12),
       Opened(at: 13, what: .tests(of: "T", package: "/r")),
+      Opened(at: 14, what: .bundle(package: "/r", words: ["--filter", #"^U\."#])),
     ],
-    files: ["a.txt", "Sources/x", "README.md", "early", "late", ".gitignore", "Lib/l.swift"],
-    root: "/r"
-  ) { _, _ in ["Sources/x", "Lib/l.swift"] }
+    files: [
+      "U.swift", "V.swift", "a.txt", "Sources/x", "README.md", "early", "late", ".gitignore",
+      "Lib/l.swift",
+    ],
+    root: "/r",
+    built: { target, _ in target == "T" ? ["Sources/x", "Lib/l.swift"] : ["\(target).swift"] },
+    testTargets: { _ in ["U", "V"] })
   #expect(found.map(\.step) == [step])
-  #expect(found.first?.files == ["README.md": nil, "Lib/l.swift": "T"])
+  #expect(
+    found.first?.files == ["README.md": nil, "Lib/l.swift": "T", "U.swift": "U"])
 }
 
 @Test func aTestTargetIsBuiltOfWhatItLinksInAPackageTakenByAPathToo() throws {
@@ -128,4 +135,33 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     #expect(!FileManager.default.fileExists(atPath: records))
     #expect(try TracedEnd.read(beside: noted)?.ends == ["failed at p/two"])
   }
+}
+
+@Test func aNativeBuildTestBundleIsReadAsRunningThePackagesTests() {
+  let line =
+    #"12 1.5 execve("/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", ["/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", "--skip-build", "--build-system", "native", "--testing-library", "swift-testing"], 0x7f /* 9 vars */) = 0"#
+  #expect(what(line) != nil)
+}
+
+@Test func aTestRunnerWhoseExecveWasInterruptedByAnotherProcessIsStillRead() {
+  let log = """
+    1 1.0 execve("/r/Gate/gate", ["gate"], 0x7f) = 0
+    1 2.0 vfork() = 3
+    3 2.1 execve("/r/server/.build/out/Debug/AppTests-test-runner", ["/r/server/.build/out/Debug/AppTests-test-runner"], 0x7f /* 9 vars */ <unfinished ...>
+    1 2.2 openat(AT_FDCWD</r>, "a", O_RDONLY) = 4</r/a>
+    3 2.3 <... execve resumed>) = 0
+    """
+  #expect(
+    opened(inLog: log).contains(
+      Opened(at: 2.0, what: .tests(of: "AppTests", package: "/r/server"))))
+}
+
+@Test func anUnfinishedWriteOutsideTheRepositoryDoesNotDropALaterResumedRead() {
+  let log = """
+    1 1.0 execve("/r/Gate/gate", ["gate"], 0x7f) = 0
+    1 2.0 openat(AT_FDCWD</tmp>, "out", O_WRONLY|O_CREAT <unfinished ...>
+    1 3.0 openat(AT_FDCWD</r>, "a", O_RDONLY <unfinished ...>
+    1 3.1 <... openat resumed>) = 5</r/a>
+    """
+  #expect(opened(inLog: log) == [Opened(at: 3.1, what: .file("/r/a"))])
 }

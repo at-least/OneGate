@@ -45,7 +45,7 @@ private func refusal(_ work: () throws -> Void) -> String? {
     let none = refusal { try refuseUnlessPassed("HEAD", on: systems, in: clone) { _ in } }
     #expect(none?.contains("has no pass of every step on Linux and macOS") == true)
 
-    try notePass(of: ["server"], for: systems, in: clone) { _ in }
+    try notePass(of: ["server"], on: try toolchain(), for: systems, in: clone) { _ in }
     // read in another clone, as on another machine
     let there = try cloned("\(folder)/repository", as: "there", in: folder)
     let half = refusal { try refuseUnlessPassed("HEAD", on: systems, in: there) { _ in } }
@@ -71,19 +71,19 @@ private func refusal(_ work: () throws -> Void) -> String? {
 
 @Test func aNoteIsAddedToThoseAnotherCloneOfTheSystemPushed() throws {
   try withPassedClone(of: [server]) { clone, folder in
-    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
     // a clone made anew, whose refs know nothing of the note, passes a later commit
     let anew = try cloned("\(folder)/repository", as: "anew", in: folder)
     let first = try gitAnswer(["rev-parse", "HEAD"], in: anew.root)
     try write(["a": "2"], in: anew.root)
     try commit("second", in: anew.root)
     #expect(runGate([server], repository: anew.root, run: .all) { _ in } == 0)
-    try notePass(of: ["server"], for: [.current], in: anew) { _ in }
+    try notePass(of: ["server"], on: try toolchain(), for: [.current], in: anew) { _ in }
     for name in [first, "HEAD"] {
       try refuseUnlessPassed(name, on: [.current], in: anew) { _ in }
     }
     var said: [Line] = []
-    try notePass(of: ["server"], for: [.current], in: anew) { said.append($0) }
+    try notePass(of: ["server"], on: try toolchain(), for: [.current], in: anew) { said.append($0) }
     #expect(said.map { "\($0)".contains("origin has the note") } == [true])
   }
 }
@@ -92,7 +92,9 @@ private func refusal(_ work: () throws -> Void) -> String? {
   try withPassedClone(of: [server]) { clone, _ in
     try write(["a": "2"], in: clone.root)
     try commit("not run", in: clone.root)
-    let why = refusal { try notePass(of: ["server"], for: [.current], in: clone) { _ in } }
+    let why = refusal {
+      try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
+    }
     #expect(why?.contains("the pass is recorded for no files HEAD holds") == true)
   }
 }
@@ -101,7 +103,9 @@ private func refusal(_ work: () throws -> Void) -> String? {
 @Test func aNoteOriginRefusedIsNeverSaidToBeThere() throws {
   try withPassedClone(of: [server]) { clone, folder in
     try hook("update", "exit 1", in: "\(folder)/repository")
-    let why = refusal { try notePass(of: ["server"], for: [.current], in: clone) { _ in } }
+    let why = refusal {
+      try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
+    }
     #expect(
       why?.hasPrefix("every step passed and is recorded here, but origin has no note") == true)
     #expect(refusal { try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in } } != nil)
@@ -113,7 +117,7 @@ private func refusal(_ work: () throws -> Void) -> String? {
 @Test func aPushRefusedOnceIsTriedAgain() throws {
   try withPassedClone(of: [server]) { clone, folder in
     try hook("update", "[ -e again ] || { touch again; exit 1; }", in: "\(folder)/repository")
-    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
     try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in }
   }
 }
@@ -159,7 +163,9 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
 @Test func aStepLeftToASystemTheGateDoesNotNameIsRefused() throws {
   let site = Part("site") { (steps) throws(PartStopped) in try steps.step("screens", on: other) {} }
   try withPassedClone(of: [site]) { clone, _ in
-    let why = refusal { try notePass(of: ["site"], for: [.current], in: clone) { _ in } }
+    let why = refusal {
+      try notePass(of: ["site"], on: try toolchain(), for: [.current], in: clone) { _ in }
+    }
     #expect(why?.contains("add .\(other) to gateMain(on:)") == true)
   }
 }
@@ -177,7 +183,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     try git(["push", "--quiet", "origin", "HEAD:refs/heads/main"], in: clone.root)
     #expect(runGate([steps], repository: clone.root, run: .all) { _ in } == 0)
     let there = try cloned("\(folder)/repository", as: "there", in: folder)
-    try notePass(of: ["server"], for: [.current], in: clone) { _ in }
+    try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
     try write(["c": "1"], in: there.root)
     var said: [Line] = []
     #expect(

@@ -322,13 +322,13 @@ private func gateWorkflow(
   (gateWorkflow(systems: "\"Linux\""), "systems: '[\"Linux\", \"macOS\"]'"),
   (gateWorkflow(on: "pull_request_target"), "names pull_request"),
   (gateWorkflow(with: "# the JDK\n      jdk: 21"), "gives jdk under with:"),
-  (gateWorkflow(with: "apt: >-\n        one: two"), nil),
-  (gateWorkflow(with: "apt: jq\n    secrets:\n      package-key: ${{ secrets.TIMELINE }}"), nil),
+  (gateWorkflow(with: "brew: >-\n        one: two"), nil),
+  (gateWorkflow(with: "brew: jq\n    secrets:\n      package-key: ${{ secrets.TIMELINE }}"), nil),
   (
-    gateWorkflow(with: "apt: jq\n    secrets:\n      key: ${{ secrets.KEY }}"),
+    gateWorkflow(with: "brew: jq\n    secrets:\n      key: ${{ secrets.KEY }}"),
     "gives key under secrets:"
   ),
-  (gateWorkflow(with: "apt: jq\n    secrets: inherit"), "name the one that is needed"),
+  (gateWorkflow(with: "brew: jq\n    secrets: inherit"), "name the one that is needed"),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
 ])
 func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
@@ -342,6 +342,65 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
     } else {
       try check()
     }
+  }
+}
+
+@Test(arguments: [
+  (
+    """
+    on:
+      push:
+        branches: [main]
+    permissions:
+      contents: write
+    jobs:
+      gate:
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        with: # options
+          systems: '["Linux", "macOS"]'
+          apt: curl
+    """, "gives apt under with:"
+  ),
+  (
+    """
+    on:
+      push:
+        branches: [main]
+    permissions:
+      contents: write
+    jobs:
+      gate:
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        with:
+          systems: '["Linux", "macOS"]'
+        secrets: # deploy key
+          key: ${{ secrets.KEY }}
+    """, "gives key under secrets:"
+  ),
+  (
+    """
+    on:
+      push:
+        branches: [main]
+    permissions:
+      contents: write
+    jobs:
+      gate:
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        with:
+          systems: '["Linux", "macOS"]'
+        secrets: inherit # all
+    """, "name the one that is needed"
+  ),
+])
+func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
+  workflow: String, refusal: String
+) throws {
+  try inRepository([".github/workflows/gate.yml": workflow]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.macOS, .linux])
+    }
+    #expect(refused?.description.contains(refusal) == true)
   }
 }
 
@@ -506,4 +565,65 @@ func aPackageWrittenForIOSNamesIt(swift: String, refused: Bool) throws {
           "the package names no iOS it is for, and Sources/A/a.swift is written for it: add .iOS(.v18) or newer to its "
             + "platforms: [ … ]"
         ] : []))
+}
+
+@Test func theReadmeNamesEachCommandThatIsOneGates() throws {
+  let readme = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appending(path: "README.md"),
+    encoding: .utf8)
+  let names = ownCommands.map { "`\($0)`" }
+  let said = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
+  #expect(readme.contains("command \(said), which are OneGate's"))
+}
+
+@Test func aLibraryTargetReachedByTwoPathsStillWritesSendableOut() throws {
+  try inRepository([
+    "Package.swift": strictManifest + """
+      let sendable = strict + [.treatWarning("ExplicitSendable", as: .error)]
+      let package = Package(
+        name: "P", platforms: [.macOS(.v15)],
+        products: [.library(name: "P", targets: ["A"])],
+        targets: [
+          .target(name: "A", dependencies: ["B", "C"], swiftSettings: sendable),
+          .target(name: "B", dependencies: ["Core"], swiftSettings: sendable),
+          .target(name: "C", dependencies: ["Core"], swiftSettings: sendable),
+          .target(name: "Core", swiftSettings: strict),
+        ])
+      """,
+    "Sources/A/a.swift": "let a = 1\n", "Sources/B/b.swift": "let b = 1\n",
+    "Sources/C/c.swift": "let c = 1\n", "Sources/Core/core.swift": "let core = 1\n",
+  ]) { folder in
+    let off = try swiftTargetsOffTheStandard(package: folder)
+    #expect(
+      off.map { $0.prefix(82) } == [
+        "target Core is a library's and lacks .treatWarning(\"ExplicitSendable\", as: .error)"
+      ])
+  }
+}
+
+@Test(arguments: [
+  "//swift-format-ignore-file", "//  swift-format-ignore-file",
+  "//swift-format-ignore: ReplaceForEachWithForLoop", "//swift-format-ignore",
+])
+func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: String) throws {
+  _ = try inRepository([
+    "Sources/A.swift":
+      "\(directive)\nfunc f(_ a: [Int]) {\n  a.forEach { print($0) }\n}\n"
+  ]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    #expect(refused?.description.contains("swift-format-ignore") == true)
+  }
+}
+
+@Test func aSwiftFileThatCannotBeReadAsUTF8DoesNotHideFindingsInOtherSwiftFiles() throws {
+  let refused = try inRepository(["b.swift": "import XCTest\n"]) { folder in
+    try Data([0xff, 0xfe]).write(to: URL(fileURLWithPath: "\(folder)/a.swift"))
+    return #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+  let said = "\(try #require(refused))"
+  #expect(said.contains("a.swift cannot be read as UTF-8"))
+  #expect(said.contains("b.swift:1: XCTest is imported"))
 }

@@ -57,12 +57,20 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
   ])
 }
 
+/// Whether a command of the line is a `set` with +e, +u or their like, after its other words too (`set -x +e`).
+private func turnsOffWhatStops(_ line: some StringProtocol) -> Bool {
+  let command = Substring(line).replacing(/(?:^|\s)#.*/, with: "")
+  return command.contains(
+    /(?:^|[;&|(\{]|\b(?:then|do|else)\s)\s*set\s+(?:[^\s;&|]+\s+)*?\+(?:[a-zA-Z]*[eu]|o\s+(?:errexit|nounset|pipefail))/
+  )
+}
+
 /// A script with a first line runs alone, so its first command is what stops it; one without is sourced by one that does.
 private func refuseShellThatGoesOnAfterAFailure(_ shell: [String], repository: String) throws {
   let found = try shell.flatMap { file -> [String] in
     let lines = try linesOfText(ofFile: file, repository: repository)
     let goingOn = lines.enumerated().filter {
-      $0.element.contains(/^\s*set \+(?:[a-zA-Z]*[eu]|o (?:errexit|nounset|pipefail))/)
+      turnsOffWhatStops($0.element)
     }.map {
       "\(file):\($0.offset + 1): \($0.element.trimmingCharacters(in: .whitespaces)): the script goes on after a command fails\n"
         + "  fix: say where one may fail: status=0; command || status=$?"
