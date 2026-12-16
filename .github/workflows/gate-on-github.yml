@@ -196,7 +196,9 @@ jobs:
         with:
           name: logs-${{ matrix.system }}
           path: ${{ inputs.logs }}
-          if-no-files-found: ignore
+          # a log may stand under ~/.cache
+          include-hidden-files: true
+          if-no-files-found: warn
           retention-days: 14
 
   failed:
