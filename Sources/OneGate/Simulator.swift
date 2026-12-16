@@ -65,7 +65,7 @@ func withSimulator<Result>(
   do {
     // a machine of GitHub's goes with its simulators, so one kept there serves nobody
     let udid =
-      ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+      environmentOfTheGate["GITHUB_ACTIONS"] == "true"
       ? try newOne(chosen, named: name, say: say)
       : try booted(
         copyOfASettled(
