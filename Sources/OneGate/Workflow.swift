@@ -90,6 +90,12 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
         + "\(oneGateVersion) does not take, so GitHub would begin no run: it takes "
         + taken.joined(separator: ", "))
   }
+  if systems.contains(.linux), !(try readsNamed(repository: repository)).isEmpty {
+    refused.append(
+      "\(gateWorkflow) runs the gate on Linux on GitHub's machines, which have no file git ignores, and \(containerFile) "
+        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so onegate-background runs it on "
+        + "the machine that holds them, or the label")
+  }
   if lines.contains("secrets: inherit") {
     refused.append(
       "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, as "

@@ -3,6 +3,9 @@ import Foundation
 /// The environment the gate was started in, which every program it starts inherits.
 var environmentOfTheGate: [String: String] { ProcessInfo.processInfo.environment }
 
+/// Whether the gate runs on a machine of GitHub's, which has no file git ignores and keeps nothing after the run.
+var isOnGitHub: Bool { environmentOfTheGate["GITHUB_ACTIONS"] == "true" }
+
 /// `env` with the words that take away each variable of the gate's environment that starts with a prefix, but those kept:
 /// a tool's own variables change what it reports, and the repository does not hold them.
 func withoutVariables(startingWith prefix: String, but kept: [String] = []) -> [String] {

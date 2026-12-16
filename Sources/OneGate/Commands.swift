@@ -207,6 +207,15 @@ private func gateAnswer(
       say(.passed(systems.map(\.rawValue).joined(separator: " ")))
       return 0
     }
+    if name == "standard" {
+      if let word = rest.first { throw Refused("gate standard takes no \(word): \(usage)") }
+      try during("the check of the standard") {
+        try refuseWhatIsNotTheStandardOnce(
+          repository: repository, systems: systems, frozen: frozen,
+          simulatorKeepers: simulatorKeepers, say: say)
+      }
+      return 0
+    }
     if name == "format" {
       if let word = rest.first { throw Refused("gate format takes no \(word): \(usage)") }
       let changed = try rewriteToTheStandard(repository: repository, frozen: Set(frozen.keys))
@@ -337,7 +346,9 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 }
 
 /// The commands every gate has from OneGate, which a gate's own are not named as.
-let ownCommands = ["format", "passed", "reads", "simulator", "systems", "test", "times"]
+let ownCommands = [
+  "format", "passed", "reads", "simulator", "standard", "systems", "test", "times",
+]
 
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
@@ -347,8 +358,9 @@ private func commandRefusal(_ commands: [Command]) -> String? {
       || $0.isEmpty
   }) {
     return
-      "a command of the gate is named \"\(taken)\", which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
-      + "gate systems, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+      "a command of the gate is named \"\(taken)\", which is OneGate's own ("
+      + ownCommands.map { "gate \($0)" }.joined(separator: ", ")
+      + "), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
       + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out every language the standard checks, so a command that did that "
       + "alone goes"
   }
@@ -375,7 +387,7 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     + ([
       testUsage, "format", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
-      simulatorUsage, "systems", "times",
+      simulatorUsage, "standard", "systems", "times",
     ] + others).joined(
       separator: ", gate ")
 }

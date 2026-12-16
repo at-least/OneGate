@@ -93,10 +93,10 @@ final class RunTimer: Sendable {
     if taken.steps.allSatisfy({ $0.name.hasPrefix(ofTheGateItself) }) { return nil }
     let slowest = taken.tests.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
       .prefix(slowestKept)
-    let github = environmentOfTheGate["GITHUB_ACTIONS"] == "true"
     return RunTimes(
       began: began, commit: commit, on: toolchain,
-      machine: "\(github ? "GitHub's" : "own"), \(ProcessInfo.processInfo.processorCount) cores",
+      machine:
+        "\(isOnGitHub ? "GitHub's" : "own"), \(ProcessInfo.processInfo.processorCount) cores",
       passed: passed, seconds: seconds(since: clock), steps: taken.steps,
       slowestTests: slowest.map { RunTimes.Test(name: $0.key, seconds: $0.value) })
   }

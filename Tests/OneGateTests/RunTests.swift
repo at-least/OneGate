@@ -47,7 +47,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 
 private let usage =
   "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], gate reads [--give-way], "
-  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -137,7 +137,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
     "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], gate reads [--give-way] <mac host>, "
-    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    + "gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [
@@ -154,8 +154,8 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 
 @Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
   let reserved =
-    "which is OneGate's own (gate test, gate format, gate passed, gate reads, gate simulator, "
-    + "gate systems, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
+    "which is OneGate's own (gate format, gate passed, gate reads, gate simulator, gate standard, "
+    + "gate systems, gate test, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
     + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
@@ -276,5 +276,48 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     }
     #expect(refusal.hasSuffix("the gate's own tests failed, so no part ran: mend the gate first"))
     #expect(lines.count == 2)
+  }
+}
+
+/// The files held to the standard with the gate's own settings, and nothing else run: a mend's next look in seconds.
+@Test func gateStandardHoldsTheFilesToTheStandardAloneWithTheGatesSettings() throws {
+  try inRepository(["old.sh": "echo  'laid out otherwise'\n"]) { folder in
+    let kept = String(try answer(["sha256sum", "old.sh"], in: folder).prefix { $0 != " " })
+    var partsMade = 0
+    func gate(_ words: [String], frozen: [String: String]) -> (status: Int32, lines: [Line]) {
+      var lines: [Line] = []
+      let status = gateRun(
+        words, on: [.linux, .macOS], frozen: frozen,
+        test: TestCommand { _ in
+          partsMade += 1
+          return []
+        }, commands: [], repository: folder
+      ) { lines.append($0) }
+      return (status, lines)
+    }
+    let off = gate(["standard"], frozen: [:])
+    #expect(off.status == 1)
+    guard case .failed(let refusal)? = off.lines.last else {
+      Issue.record("gate standard refused nothing: \(off.lines)")
+      return
+    }
+    #expect(refusal.contains("old.sh"), "\(refusal)")
+    // the file frozen, as gateMain(frozen:) gives it, the standard holds it to nothing else
+    let met = gate(["standard"], frozen: ["old.sh": kept])
+    #expect(met.status == 0, "\(met.lines)")
+    guard met.lines.count == 1, case .passed(let passed)? = met.lines.first else {
+      Issue.record("gate standard said other than its pass: \(met.lines)")
+      return
+    }
+    #expect(passed.hasPrefix("gate: the files meet the standard ("), "\(passed)")
+    #expect(partsMade == 0)
+    let word = gate(["standard", "old.sh"], frozen: [:])
+    #expect(word.status == 1)
+    guard case .failed(let usage)? = word.lines.first else {
+      Issue.record("gate standard took a word: \(word.lines)")
+      return
+    }
+    #expect(
+      usage.hasPrefix("gate: gate standard takes no old.sh: the gate's commands are"), "\(usage)")
   }
 }

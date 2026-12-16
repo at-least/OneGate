@@ -96,7 +96,8 @@ named, with its fix.
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
   as a misspelled flag would read as never given.
 - `gate format` lays out the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell the standard checks, as the
-  standard has them.
+  standard has them. `gate standard` holds the files to the standard as `gate test` does first, with the gate's own
+  `gateMain` settings, for a mend's next look in seconds, and runs neither the gate's own tests nor a step.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
@@ -276,7 +277,7 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `passed`, `reads`, `simulator`, `systems`, `test` or `times`, which are OneGate's.
+command `format`, `passed`, `reads`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
@@ -332,9 +333,12 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 ```
 
 - It needs `curl`, by which OneGate fetches its pinned tools. A run with no such file is refused with the text to write,
-  and a program that is not there with the line its package belongs in.
+  and a program that is not there with the line its package belongs in. That is a program the gate starts: one a test
+  starts itself (by `/usr/bin/env`, by `Process`) the gate never sees, so the step asks for it first,
+  `_ = try programOnPath("ffmpeg")`, and is refused with that line the same way.
 - It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
-  the machine. Of the machine it sees nothing else: not the home folder, no key, no service. A package read by ssh is
+  the machine, and the files git ignores that `LABEL onegate.reads` names (below). Of the machine it sees nothing else:
+  no other file of the home folder, no key, no service. A package read by ssh is
   fetched before it starts, with the user's own key, which stays outside.
 - What stays on the machine after it: Swift packages as fetched (in the clone's git folder, so no other repository's run
   reads them), what failed programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
@@ -349,9 +353,18 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - `LABEL onegate.boots=systemd` boots it by its own systemd, for a step that starts units: the file then installs
   `systemd`, `systemd-sysv` and `dbus-user-session`. That takes rights near the machine's own, so it is for the
   repository's own code alone.
-- `LABEL onegate.reads="data rom.bin"` names files and folders of the checkout that git ignores, as no commit may hold
+- `LABEL onegate.reads="data rom.bin"`, on a line of its own, names files and folders of the checkout that git ignores, as no commit may hold
   them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write them. Such a run shows less than one without: a file missing from
   the repository is named there and not refused.
+  - A worktree git added holds none of the main checkout's ignored files, as `onegate-background`'s does not: a path it
+    lacks is read from the clone's main checkout, and the run says so. `gate reads`, which runs the steps on the
+    machine, links each such path to the main checkout's for its run, and deletes the links after.
+  - A path that is a symbolic link, or lies under one, is refused: it would show the container a path of the machine
+    that the repository does not name. A tool the steps run is installed by `Gate/Dockerfile`, by its release's address
+    and checksum where Debian has no package of it, so that its version is the repository's; data no commit may hold
+    is put in the checkout itself.
+  - GitHub's machines have no ignored file, so such a gate has its full run on Linux on a machine that holds them, by
+    `onegate-background`: `gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
 
 The gate's lines go to `say`, which writes each at once, what passed to standard output and what did not to standard
 error, so a line said is in the log though the gate is killed after it. A

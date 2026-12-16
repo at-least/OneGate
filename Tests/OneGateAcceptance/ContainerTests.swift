@@ -205,6 +205,28 @@
           #expect(last.contains("container \(name) (which was in the step \(step))."), "\(said)")
         }
       }
+
+      // onegate-background runs in a worktree git added, which holds no file git ignores: there kept/file is the main
+      // checkout's. Its src/a is the commit's, so no step is held
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/kept", withIntermediateDirectories: true)
+      try "of no commit".write(
+        toFile: "\(folder)/kept/file", atomically: true, encoding: .utf8)
+      try dockerfile("curl tree", labels: "LABEL onegate.reads=\"kept/file\"\n")
+      for path in ["onegate", "Gate/Dockerfile"] {
+        try FileManager.default.copyItem(
+          atPath: "\(folder)/\(path)", toPath: "\(worktree)/\(path)")
+      }
+      let added = try attempt([gate, "test", "--all"], in: worktree)
+      #expect(added.end == .exited(0), "\(added.text)")
+      #expect(added.text.contains("src: kept passed"), "\(added.text)")
+      #expect(
+        added.text.contains(
+          "kept/file of the clone's main checkout \(folder), as this worktree has none"),
+        "\(added.text)")
     }
   }
 #endif

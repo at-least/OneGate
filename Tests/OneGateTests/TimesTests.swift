@@ -107,28 +107,6 @@ private func run(
   #expect(said.contains("    50 s, 20 s before: server/unit"), "\(said)")
 }
 
-@Test func aFileTheContainerIsToReadIsThereAndInNoCommit() throws {
-  try inRepository([".gitignore": "/kept\n", "a": "1"]) { folder in
-    let repository = try Repository(holding: folder)
-    func refusal(_ path: String) -> String {
-      do {
-        try refuseReadsTheCheckoutLacks([path], repository: repository)
-        return ""
-      } catch { return "\(error)" }
-    }
-    #expect(refusal("kept").contains("/kept is not there: put it there"))
-    #expect(refusal("a").contains("git does not ignore it"))
-    #expect(refusal("/kept").contains("no path from the repository's root"))
-    #expect(refusal("../a").contains("no path from the repository's root"))
-    try "/own\n".write(
-      toFile: "\(folder)/.git/info/exclude", atomically: true, encoding: .utf8)
-    try "1".write(toFile: "\(folder)/own", atomically: true, encoding: .utf8)
-    #expect(refusal("own").contains(".git/info/exclude alone ignores it"))
-    try "1".write(toFile: "\(folder)/kept", atomically: true, encoding: .utf8)
-    #expect(refusal("kept") == "")
-  }
-}
-
 /// Docker starts a container outside the session whose limit a run on the machine itself would have.
 @Test func theMemoryARunMayTakeIsTheLowestLimitOfTheGroupsItIsIn() {
   let limits = ["/a": "30\n", "/a/b": "max\n", "/a/b/c": "40\n"]

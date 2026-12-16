@@ -14,7 +14,10 @@
 #   gate reads          on Linux: every step once more under strace, refusing one that opens a file its reads do not name
 #   gate simulator <device> <newest|version> -- <program> …
 #                       on a Mac: the program, {udid} in its words the id of a simulator made for it and deleted after
-#   gate <command> …    the gate's own commands (format, …); gate alone lists them
+#   gate standard       the files held to the standard alone, as gate test does first: no test and no step runs
+#   gate format         the files laid out as the standard has them
+#   gate systems        the systems the gate runs on
+#   gate <command> …    a command of the repository's own gate; gate alone lists every command
 
 set -eu
 # a git hook's own repository would be found instead of the folder's

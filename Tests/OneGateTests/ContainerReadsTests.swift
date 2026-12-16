@@ -1,0 +1,189 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// git names a folder by its real path, which a temporary folder on macOS is not (/var is a link to /private/var).
+private func real(_ path: String) throws -> String { try answer(["realpath", path]) }
+
+private func refusal(_ work: () throws -> Void) -> String {
+  do {
+    try work()
+    return ""
+  } catch { return "\(error)" }
+}
+
+@Test func aFileTheContainerIsToReadIsThereAndInNoCommit() throws {
+  try inRepository([".gitignore": "/kept\n", "a": "1"]) { folder in
+    let repository = try Repository(holding: folder)
+    func refused(_ path: String, onGitHub: Bool = false) -> String {
+      refusal { _ = try placesOfReads([path], repository: repository, onGitHub: onGitHub) }
+    }
+    #expect(refused("kept").contains("/kept is not there: put it there"))
+    #expect(refused("kept", onGitHub: true).contains("GitHub's machines have no file git ignores"))
+    #expect(refused("a").contains("git does not ignore it"))
+    #expect(refused("/kept").contains("no path from the repository's root"))
+    #expect(refused("../a").contains("no path from the repository's root"))
+    try "/own\n".write(
+      toFile: "\(folder)/.git/info/exclude", atomically: true, encoding: .utf8)
+    try "1".write(toFile: "\(folder)/own", atomically: true, encoding: .utf8)
+    #expect(refused("own").contains(".git/info/exclude alone ignores it"))
+    try "1".write(toFile: "\(folder)/kept", atomically: true, encoding: .utf8)
+    #expect(
+      try placesOfReads(["kept"], repository: repository, onGitHub: false) == [
+        ReadPlace(path: "kept", from: try real(folder))
+      ])
+  }
+}
+
+/// onegate-background runs in a worktree git added, which holds none of the main checkout's ignored files.
+@Test func aFileAWorktreeLacksIsReadFromTheClonesMainCheckout() throws {
+  try inRepository([".gitignore": "/kept\n/data/\n", "a": "1"]) { folder in
+    let main = try real(folder)
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/data/captures", withIntermediateDirectories: true)
+    try "1".write(toFile: "\(folder)/data/captures/1.png", atomically: true, encoding: .utf8)
+    let worktree = "\(folder)-worktree"
+    try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+    defer { try? FileManager.default.removeItem(atPath: worktree) }
+    let added = try Repository(holding: worktree)
+    // a folder by its own pattern, /data/, which git takes for a path that is not there only as data/
+    #expect(
+      try placesOfReads(["data", "data/captures"], repository: added, onGitHub: false) == [
+        ReadPlace(path: "data", from: main), ReadPlace(path: "data/captures", from: main),
+      ])
+    // its own is read where it has one
+    try FileManager.default.createDirectory(
+      atPath: "\(worktree)/data", withIntermediateDirectories: true)
+    #expect(
+      try placesOfReads(["data"], repository: added, onGitHub: false) == [
+        ReadPlace(path: "data", from: try real(worktree))
+      ])
+    #expect(
+      refusal { _ = try placesOfReads(["kept"], repository: added, onGitHub: false) }.contains(
+        "is not there, nor in the clone's main checkout \(main): put it there"))
+  }
+}
+
+/// A bare clone has no checkout to read from, and a worktree of it reads its own alone.
+@Test func aWorktreeOfABareCloneReadsItsOwnAlone() throws {
+  try inRepository([".gitignore": "/kept\n", "a": "1"]) { folder in
+    let bare = "\(folder)-bare"
+    try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
+    defer { try? FileManager.default.removeItem(atPath: bare) }
+    let worktree = "\(folder)-of-bare"
+    try git(["worktree", "add", "--quiet", "--detach", worktree], in: bare)
+    defer { try? FileManager.default.removeItem(atPath: worktree) }
+    let said = refusal {
+      _ = try placesOfReads(
+        ["kept"], repository: try Repository(holding: worktree), onGitHub: false)
+    }
+    #expect(said.hasSuffix("/kept is not there: put it there"), "\(said)")
+  }
+}
+
+@Test func aLinkTheContainerIsToReadIsRefusedAsAPathOfTheMachine() throws {
+  try inRepository([".gitignore": "/kept\n/tools/\n", "a": "1"]) { folder in
+    let repository = try Repository(holding: folder)
+    let machine = "\(folder)-machine"
+    try FileManager.default.createDirectory(
+      atPath: "\(machine)/emulator", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: machine) }
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/kept", withDestinationPath: machine)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/tools", withDestinationPath: machine)
+    let root = try real(folder)
+    for (path, link) in [("kept", "kept"), ("tools/emulator", "tools")] {
+      let said = refusal { _ = try placesOfReads([path], repository: repository, onGitHub: false) }
+      #expect(
+        said.contains(
+          "\(root)/\(link) is a link to \(machine), which would give the container a path"),
+        "\(said)")
+    }
+    // one that leads nowhere is a link all the same
+    try FileManager.default.removeItem(atPath: machine)
+    let dangling = refusal {
+      _ = try placesOfReads(["kept"], repository: repository, onGitHub: false)
+    }
+    #expect(dangling.contains("\(root)/kept is a link to \(machine)"), "\(dangling)")
+  }
+}
+
+@Test func theLabelIsReadFromItsOwnLineOfTheDockerfile() throws {
+  try inRepository([
+    "Gate/Dockerfile":
+      "FROM swift:6.4.3-trixie\n  LABEL onegate.reads=\"data rom.bin\"\nLABEL onegate.boots=systemd\n"
+  ]) { folder in
+    #expect(try readsNamed(repository: folder) == ["data", "rom.bin"])
+    try FileManager.default.removeItem(atPath: "\(folder)/Gate/Dockerfile")
+    #expect(try readsNamed(repository: folder) == [])
+  }
+}
+
+/// gate reads runs the steps on the machine, so a worktree git added is given the main checkout's files for the run.
+@Test func gateReadsLinksWhatTheWorktreeLacksToTheMainCheckout() throws {
+  try inRepository([
+    ".gitignore": "/data/\n/rom.bin\n", "a": "1",
+    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
+  ]) { folder in
+    let main = try real(folder)
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/data", withIntermediateDirectories: true)
+    try "1".write(toFile: "\(folder)/data/1.png", atomically: true, encoding: .utf8)
+    let worktree = "\(folder)-worktree"
+    try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+    defer { try? FileManager.default.removeItem(atPath: worktree) }
+    let added = try Repository(holding: worktree)
+    var said: [Line] = []
+    // rom.bin the main checkout has not either
+    let linked = try linkReadsTheWorktreeLacks(repository: added) { said.append($0) }
+    let here = try real(worktree)
+    #expect(linked == ["\(here)/data"])
+    #expect(
+      try FileManager.default.destinationOfSymbolicLink(atPath: "\(here)/data") == "\(main)/data")
+    #expect(said.count == 1)
+    // one a run ended before its cleanup left is told by the full run, with its fix
+    let left = refusal { _ = try placesOfReads(["data"], repository: added, onGitHub: false) }
+    #expect(
+      left.contains(
+        "\(here)/data is a link to the main checkout's, which a gate reads ended before its cleanup left: "
+          + "delete it, rm \(here)/data"), "\(left)")
+    // and gate reads makes it again, as its own
+    #expect(try linkReadsTheWorktreeLacks(repository: added) { _ in } == ["\(here)/data"])
+    // the main checkout is given nothing
+    #expect(
+      try linkReadsTheWorktreeLacks(repository: try Repository(holding: folder)) { _ in } == [])
+  }
+}
+
+@Test func aWorkflowThatRunsOnLinuxIsRefusedBesideTheLabel() throws {
+  try inRepository([
+    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+    ".github/workflows/gate.yml": """
+    name: gate
+    on:
+      push:
+        branches: [main]
+    permissions:
+      contents: write
+    jobs:
+      gate:
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        with:
+          systems: '["Linux"]'
+
+    """,
+  ]) { folder in
+    let said = refusal {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+    }
+    #expect(
+      said.contains("has LABEL onegate.reads, whose files a full run needs: drop the workflow"),
+      "\(said)")
+    try "FROM swift:6.4.3-trixie\n".write(
+      toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
+    try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+  }
+}

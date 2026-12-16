@@ -19,8 +19,9 @@ private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/cont
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
 /// whatever the machine has.
 ///
-/// It holds a copy of the checkout's files as they are, with the history of its clone and origin's branches, and nothing
-/// else of the machine: no file of the home folder, no key, no service. Both stand at the paths they have on the machine,
+/// It holds a copy of the checkout's files as they are, with the history of its clone and origin's branches, the files
+/// git ignores that `LABEL onegate.reads` names (`placesOfReads`), and nothing else of the machine: no other file of the
+/// home folder, no key, no service. Both stand at the paths they have on the machine,
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is.
 func runInAContainer(
@@ -76,7 +77,13 @@ func runInAContainer(
         + (memoryLimit().map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
         + (asked.boots ? "; it is booted by systemd, with the rights that needs" : "")
         + (asked.reads.isEmpty
-          ? "" : "; it reads this machine's \(asked.reads.joined(separator: " "))")
+          ? ""
+          : "; it reads this machine's "
+            + asked.reads.map {
+              $0.from == repository.root
+                ? $0.path
+                : "\($0.path) of the clone's main checkout \($0.from), as this worktree has none"
+            }.joined(separator: "; "))
     ))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     let running = try started(
@@ -164,11 +171,12 @@ private struct ContainerLabels {
   /// The container is booted by its own systemd, as a step that starts units of systemd needs. It then has the rights
   /// systemd needs, which are near the machine's own: for the repository's own code alone.
   static let bootsLabel = "onegate.boots"
-  /// Files and folders of the checkout that git ignores, as the repository may not hold them, for the steps to read.
-  static let readsLabel = "onegate.reads"
+  /// Files and folders that git ignores, as the repository may not hold them, for the steps to read: the checkout's, or
+  /// the clone's main checkout's where a worktree git added lacks them.
+  static let readsLabel = labelOfReads
 
   let boots: Bool
-  let reads: [String]
+  let reads: [ReadPlace]
 
   init(of image: String, repository: Repository) throws {
     func label(_ name: String) throws -> String {
@@ -183,24 +191,99 @@ private struct ContainerLabels {
       )
     }
     boots = said == "systemd"
-    reads = try label(Self.readsLabel).split(separator: " ").map(String.init)
-    try refuseReadsTheCheckoutLacks(reads, repository: repository)
+    let named = try label(Self.readsLabel).split(separator: " ").map(String.init)
+    // the file is read without docker too, by gate reads and the standard
+    let written = try readsNamed(repository: repository.root)
+    guard named == written else {
+      throw Refused(
+        "the image of \(containerFile) has LABEL \(Self.readsLabel)=\"\(named.joined(separator: " "))\", and its own "
+          + "line reads \(written.isEmpty ? "as none" : "\"\(written.joined(separator: " "))\""): write the label on a "
+          + "line of its own, as LABEL \(Self.readsLabel)=\"data rom.bin\"")
+    }
+    reads = try placesOfReads(named, repository: repository, onGitHub: isOnGitHub)
   }
 }
 
-func refuseReadsTheCheckoutLacks(_ paths: [String], repository: Repository) throws {
-  for path in paths {
-    let place = "\(containerFile) has \(path) in LABEL \(ContainerLabels.readsLabel)"
+/// The label of `containerFile` that names the files git ignores for the steps to read.
+let labelOfReads = "onegate.reads"
+
+/// The paths `containerFile` names by `LABEL onegate.reads="…"` on a line of its own, the one way it is read without
+/// docker; a full run refuses a file whose image says otherwise.
+func readsNamed(repository root: String) throws -> [String] {
+  let file = "\(root)/\(containerFile)"
+  guard FileManager.default.fileExists(atPath: file) else { return [] }
+  let start = "LABEL \(labelOfReads)="
+  return try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n")
+    .map { $0.trimmingCharacters(in: .whitespaces) }
+    .filter { $0.hasPrefix(start) }
+    .flatMap { line in
+      line.dropFirst(start.count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        .split(separator: " ").map(String.init)
+    }
+}
+
+/// A path `LABEL onegate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
+/// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
+/// the main checkout's ignored files (onegate-background runs in one).
+struct ReadPlace: Equatable {
+  let path: String
+  let from: String
+}
+
+/// Where each path is read from. Refused: one that names no file there; one a commit may hold; one that a file other
+/// than the repository's `.gitignore` ignores, as the container has no such file; and one a link leads to or through,
+/// as that would hand the container a path of the machine. `onGitHub` says why a run there finds none.
+func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) throws
+  -> [ReadPlace]
+{
+  let main = try mainCheckout(of: repository)
+  return try paths.map { path in
+    let place = "\(containerFile) has \(path) in LABEL \(labelOfReads)"
     guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else {
       throw Refused(
         "\(place), which is no path from the repository's root: write it as git has it, as data/rom.bin"
       )
     }
-    guard FileManager.default.fileExists(atPath: "\(repository.root)/\(path)") else {
-      throw Refused("\(place), and \(repository.root)/\(path) is not there: put it there")
+    // a link that leads nowhere is there too, and refused below
+    func holds(_ root: String) throws -> Bool {
+      try FileManager.default.fileExists(atPath: "\(root)/\(path)") || isLink("\(root)/\(path)")
     }
+    let from: String
+    if try holds(repository.root) {
+      from = repository.root
+    } else if let main, try holds(main) {
+      from = main
+    } else {
+      throw Refused(
+        "\(place), and \(repository.root)/\(path) is not there"
+          + (main.map { ", nor in the clone's main checkout \($0)" } ?? "")
+          + (onGitHub
+            ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
+              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by onegate-background, and no "
+              + ".github/workflows/gate.yml"
+            : ": put it there"))
+    }
+    var walked = from
+    for name in path.split(separator: "/") {
+      walked += "/\(name)"
+      guard try isLink(walked) else { continue }
+      let target = try FileManager.default.destinationOfSymbolicLink(atPath: walked)
+      if let main, target == "\(main)/\(path)" {
+        throw Refused(
+          "\(place), and \(walked) is a link to the main checkout's, which a gate reads ended before its cleanup left: "
+            + "delete it, rm \(walked)")
+      }
+      throw Refused(
+        "\(place), and \(walked) is a link to \(target), which would give the container a path of the machine: "
+          + "put the files themselves at \(from)/\(path)")
+    }
+    var isFolder: ObjCBool = false
+    _ = unsafe FileManager.default.fileExists(atPath: "\(from)/\(path)", isDirectory: &isFolder)
+    // asked in the checkout of the run, whose .gitignore is the tree's; a folder's own pattern (data/) takes a path
+    // that ends in a slash alone where the folder is not there
+    let asked = isFolder.boolValue ? "\(path)/" : path
     // <the file that ignores it>:<its line>:<its pattern><a tab><the path>
-    let (end, said) = try attempt(git(["check-ignore", "--verbose", path]), in: repository.root)
+    let (end, said) = try attempt(git(["check-ignore", "--verbose", asked]), in: repository.root)
     if end == .exited(1) {
       throw Refused(
         "\(place), and git does not ignore it, so the container has it already: take it out")
@@ -214,7 +297,60 @@ func refuseReadsTheCheckoutLacks(_ paths: [String], repository: Repository) thro
         "\(place), and \(file) alone ignores it, which the container does not have, so it would be a file of the "
           + "repository there: name it in the repository's .gitignore")
     }
+    return ReadPlace(path: path, from: from)
   }
+}
+
+/// gate reads runs the steps on the machine, in the checkout, where a worktree git added holds none of the main
+/// checkout's ignored files: each path of `LABEL onegate.reads` it lacks is linked to the main checkout's, and the links
+/// answered, for the run to delete once it ends.
+func linkReadsTheWorktreeLacks(repository: Repository, say: (Line) -> Void) throws -> [String] {
+  guard let main = try mainCheckout(of: repository) else { return [] }
+  var linked: [String] = []
+  for path in try readsNamed(repository: repository.root) {
+    let here = "\(repository.root)/\(path)"
+    let there = "\(main)/\(path)"
+    // one an ended run left is made again, and deleted after
+    if try isLink(here), try FileManager.default.destinationOfSymbolicLink(atPath: here) == there {
+      try FileManager.default.removeItem(atPath: here)
+    }
+    guard try !FileManager.default.fileExists(atPath: here) && !isLink(here),
+      FileManager.default.fileExists(atPath: there)
+    else { continue }
+    try FileManager.default.createDirectory(
+      atPath: (here as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(atPath: here, withDestinationPath: there)
+    linked.append(here)
+  }
+  if !linked.isEmpty {
+    say(
+      .passed(
+        "gate: \(linked.joined(separator: " ")) linked to the clone's main checkout \(main) for this run, as this "
+          + "worktree has none of its ignored files; the links are deleted once it ends"))
+  }
+  return linked
+}
+
+/// Whether the path is a symbolic link itself, whatever it leads to; false where there is nothing.
+func isLink(_ path: String) throws -> Bool {
+  do {
+    return try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+      == .typeSymbolicLink
+  } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+    return false
+  }
+}
+
+/// The checkout of the clone whose worktree the repository is, by git's own list, where the first is the clone's: nil
+/// for that one itself and for a bare clone, which has none.
+private func mainCheckout(of repository: Repository) throws -> String? {
+  let listed = try answer(git(["worktree", "list", "--porcelain"]), in: repository.root)
+  let first = listed.components(separatedBy: "\n\n").first?.split(separator: "\n") ?? []
+  guard !first.contains("bare"), let line = first.first, line.hasPrefix("worktree ") else {
+    return nil
+  }
+  let main = String(line.dropFirst("worktree ".count))
+  return main == repository.root ? nil : main
 }
 
 /// The units a Debian boots with that a container has no use for: they would set the kernel it shares with the machine,
@@ -249,9 +385,9 @@ private func started(
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
     "\(inside.passwd):/etc/passwd:ro", "\(inside.group):/etc/group:ro",
   ]
-  for path in asked.reads {
-    try inside.makePlace(for: path, like: repository)
-    volumes.append("\(repository.root)/\(path):\(repository.root)/\(path):ro")
+  for read in asked.reads {
+    try inside.makePlace(for: read)
+    volumes.append("\(read.from)/\(read.path):\(repository.root)/\(read.path):ro")
   }
   let run =
     [
@@ -414,11 +550,11 @@ private struct Inside {
   }
 
   /// Docker would make the place it mounts at as root.
-  func makePlace(for path: String, like repository: Repository) throws {
-    let place = "\(checkout)/\(path)"
+  func makePlace(for read: ReadPlace) throws {
+    let place = "\(checkout)/\(read.path)"
     var isFolder: ObjCBool = false
     _ = unsafe FileManager.default.fileExists(
-      atPath: "\(repository.root)/\(path)", isDirectory: &isFolder)
+      atPath: "\(read.from)/\(read.path)", isDirectory: &isFolder)
     let folder = isFolder.boolValue ? place : (place as NSString).deletingLastPathComponent
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     if !isFolder.boolValue { try Data().write(to: URL(fileURLWithPath: place)) }

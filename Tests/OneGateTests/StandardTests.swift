@@ -577,6 +577,18 @@ func aPackageWrittenForIOSNamesIt(swift: String, refused: Bool) throws {
   #expect(readme.contains("command \(said), which are OneGate's"))
 }
 
+/// The script's own words list each command, as an agent reads them first.
+@Test func gatesHeaderNamesEachCommandThatIsOneGates() throws {
+  let script = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appending(path: "bin/gate"),
+    encoding: .utf8)
+  let header = script.split(separator: "\n").prefix { $0.hasPrefix("#") }.joined(separator: "\n")
+  for name in ownCommands {
+    #expect(header.contains("#   gate \(name)"), "bin/gate's first lines name no gate \(name)")
+  }
+}
+
 @Test func aLibraryTargetReachedByTwoPathsStillWritesSendableOut() throws {
   try inRepository([
     "Package.swift": strictManifest + """
@@ -626,4 +638,75 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
   let said = "\(try #require(refused))"
   #expect(said.contains("a.swift cannot be read as UTF-8"))
   #expect(said.contains("b.swift:1: XCTest is imported"))
+}
+
+/// A target is compiled once those it takes compile, so a build with ExplicitSendable an error names the types of the
+/// first target alone; the refusal names the build that names them all, which is held here on each system.
+@Test func theRefusalOfAMissingExplicitSendableNamesTheBuildThatListsEveryType() throws {
+  let lacking =
+    strictManifest + """
+      let package = Package(
+        name: "P", platforms: [.macOS(.v15)],
+        products: [.library(name: "P", targets: ["High"])],
+        targets: [
+          .target(name: "Low", swiftSettings: strict),
+          .target(name: "High", dependencies: ["Low"], swiftSettings: strict),
+        ])
+
+      """
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": lacking,
+    "Sources/Low/low.swift": "public struct LowType { public var a = 1 }\n",
+    "Sources/High/high.swift": "import Low\n\npublic struct HighType { public var a = 1 }\n",
+  ]) { folder in
+    #expect {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    } throws: {
+      "\($0)".contains(
+        "Package.swift: a target is compiled only once those it takes compile, so a build with "
+          + ".treatWarning(\"ExplicitSendable\", as: .error) names the types of the first target that fails alone: "
+          + "swift build --package-path . --build-system native -Xswiftc -Wwarning -Xswiftc ExplicitSendable names "
+          + "those of every target at once, as warnings")
+    }
+    try lacking.replacing(
+      "swiftSettings: strict)",
+      with: "swiftSettings: strict + [.treatWarning(\"ExplicitSendable\", as: .error)])"
+    ).write(toFile: "\(folder)/Package.swift", atomically: true, encoding: .utf8)
+    let failed = try attempt(["swift", "build", "--build-system", "native"], in: folder)
+    #expect(failed.end != .exited(0))
+    #expect(failed.text.contains("'LowType'"), "\(failed.text)")
+    #expect(!failed.text.contains("'HighType'"), "\(failed.text)")
+    // it passes, so each is a warning
+    let listed = try attempt(typesThatDoNotSaySendable(package: "."), in: folder)
+    #expect(listed.end == .exited(0), "\(listed.text)")
+    for type in ["LowType", "HighType"] {
+      #expect(
+        listed.text.contains("public struct '\(type)' does not specify whether it is 'Sendable'"),
+        "\(listed.text)")
+    }
+  }
+}
+
+/// The build is named where a library's target lacks ExplicitSendable alone, not where one adds another setting.
+@Test func aTargetThatAddsAnotherSettingIsGivenNoBuildToListTypes() throws {
+  try inRepository([
+    "Package.swift": strictManifest + """
+      let package = Package(
+        name: "P", platforms: [.macOS(.v15)],
+        products: [.library(name: "P", targets: ["Lib"])],
+        targets: [
+          .target(
+            name: "Lib",
+            swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error), .define("X")]),
+        ])
+
+      """,
+    "Sources/Lib/lib.swift": "let lib = 1\n",
+  ]) { folder in
+    let refused = try #require(
+      #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) })
+    #expect("\(refused)".contains("Package.swift: target Lib adds "), "\(refused)")
+    #expect(!"\(refused)".contains("-Wwarning"), "\(refused)")
+  }
 }

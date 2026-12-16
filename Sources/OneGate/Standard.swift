@@ -97,6 +97,19 @@ let standardSwiftSettingsWritten = """
 /// package and is refused where another first shares it, which its author never sees.
 private let explicitSendable = #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#
 
+/// What a target's refusal says where a library's lacks it, which the refusal of its package then follows with a build.
+private let lacksExplicitSendable = "is a library's and lacks \(spelled([explicitSendable]))"
+
+/// The words that build the package in `package` with every public type that does not say whether it is Sendable named
+/// as a warning, so in every target at once: the native build system gives `-Xswiftc` after the target's own settings.
+func typesThatDoNotSaySendable(package: String) -> [String] {
+  [
+    "swift", "build", "--package-path", package, "--build-system", "native", "-Xswiftc",
+    "-Wwarning",
+    "-Xswiftc", "ExplicitSendable",
+  ]
+}
+
 /// The settings a target may add to the standard: each adds to what the compiler does and takes no check away. `-O`
 /// builds a target optimized in every configuration, for code whose depth fits the stack only optimized.
 /// `ExplicitSendable`, which a library's targets must have (`targetsOfLibraries`), any may. The long expression is one the
@@ -377,11 +390,18 @@ private func refusePackagesOffTheStandard(
   )
   .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
   .flatMap { manifest in
-    try swiftTargetsOffTheStandard(
-      package: "\(repository)/\((manifest as NSString).deletingLastPathComponent)",
-      systems: systems
+    let folder = (manifest as NSString).deletingLastPathComponent
+    let off = try swiftTargetsOffTheStandard(
+      package: "\(repository)/\(folder)", systems: systems
     )
     .map { "\(manifest): \($0)" }
+    guard off.contains(where: { $0.contains(lacksExplicitSendable) }) else { return off }
+    return off + [
+      "\(manifest): a target is compiled only once those it takes compile, so a build with "
+        + "\(spelled([explicitSendable])) names the types of the first target that fails alone: "
+        + "\(typesThatDoNotSaySendable(package: folder.isEmpty ? "." : folder).joined(separator: " ")) names those "
+        + "of every target at once, as warnings"
+    ]
   }
   if !off.isEmpty {
     throw Refused(
@@ -531,7 +551,7 @@ func swiftTargetsOffTheStandard(
       }
       if shared.contains(name), !written.contains(explicitSendable) {
         why.append(
-          "is a library's and lacks \(spelled([explicitSendable])): give it swiftSettings: strict + "
+          "\(lacksExplicitSendable): give it swiftSettings: strict + "
             + "[\(spelled([explicitSendable]))], and each public type the compiler then names : Sendable, or : ~Sendable "
             + "where it is not to cross threads")
       }
