@@ -76,7 +76,13 @@ func withSimulator<Result>(
         "simulator: made \(name), \(device) on iOS \(chosen.version) (\(udid)), on after \(seconds(since: began))s"
       ))
     try refuseIfInterrupted()
-    result = try work(Simulator(udid: udid, device: device, iOS: chosen.version))
+    do {
+      result = try work(Simulator(udid: udid, device: device, iOS: chosen.version))
+    } catch {
+      sayWhetherItIsOff(udid, named: name, say: say)
+      throw error
+    }
+    sayWhetherItIsOff(udid, named: name, say: say)
   } catch {
     // said as it happens, as what a signal ended says no error
     if let left = delete(name, hold: hold, say: say) { throw Refused("\(error)\n\(left)") }
@@ -87,10 +93,39 @@ func withSimulator<Result>(
   return result
 }
 
-/// Boots it and answers its id once the system is up, so that the work's first launch meets no boot.
+/// Boots it and answers its id once the system is up, so that the work's first launch meets no boot, and simctl lists it
+/// as booted: `bootstatus -b` once answered after 10 s for a new one on a machine of GitHub's, where 111 s was usual,
+/// and simctl held it as off when the work came to install on it.
 private func booted(_ udid: String) throws -> String {
   try unlessInterrupted(["bootstatus", udid, "-b"])
+  let state = try stateOf(udid)
+  guard state == simulatorOn else {
+    throw Refused(
+      "simctl bootstatus -b answered that \(udid) is up, and simctl lists it as \(state)")
+  }
   return udid
+}
+
+private let simulatorOn = "Booted"
+
+private func stateOf(_ udid: String) throws -> String {
+  try refuseIfInterrupted()
+  return try listedSimulators().first { $0.udid == udid }?.state ?? "not there"
+}
+
+/// One the work ended with off is said, as what failed in the work may be that it was off.
+private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -> Void) {
+  guard !isInterrupted else { return }
+  do {
+    let state = try stateOf(udid)
+    if state != simulatorOn {
+      say(
+        .failed(
+          "simulator: \(name) was \(state) when the work ended, so the work may have met it off"))
+    }
+  } catch {
+    say(.failed("simulator: whether \(name) was on when the work ended is not known: \(error)"))
+  }
 }
 
 /// One with no settled one behind it. On a Mac of GitHub's, with 3 cores, one is at work of its own for a quarter of an
@@ -222,8 +257,7 @@ private func makeASettled(
       "simulator: makes \(settled), which this Mac keeps and each run copies: once, for some minutes"
     ))
   do {
-    let udid = try unlessInterrupted(["create", making, chosen.device, chosen.runtime])
-    try unlessInterrupted(["bootstatus", udid, "-b"])
+    let udid = try booted(unlessInterrupted(["create", making, chosen.device, chosen.runtime]))
     let quiet = try waitUntilQuiet(udid, pause: pause)
     try unlessInterrupted(["shutdown", udid])
     let off = try waitUntilOff(udid)
