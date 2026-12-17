@@ -446,7 +446,7 @@ private func shape(_ command: Command) -> String {
   return all.isEmpty ? "no word" : all.joined(separator: " ")
 }
 
-private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
+func usage(_ test: TestCommand, _ commands: [Command]) -> String {
   let testUsage = (["test", "[--all [--give-way] [--note]]"] + test.words).joined(separator: " ")
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")

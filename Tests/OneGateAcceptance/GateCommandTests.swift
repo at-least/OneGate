@@ -138,6 +138,42 @@ private let manifest = """
   }
 }
 
+/// What the build said is shown, and a last line of the gate's own names its status.
+@Test func aBuildThatFailsAndSaysWhyEndsWithItsStatus() throws {
+  let build = "#!/bin/sh\necho 'error: a.swift:1: no such module' >&2\nexit 1\n"
+  try inRepository(["Gate/Package.swift": "", "bin/swift": build]) { folder in
+    try run(["chmod", "+x", "\(folder)/bin/swift"])
+    let path = "\(folder)/bin:/usr/bin:/bin"
+    let (end, text) = try attempt(
+      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
+    #expect(end == .exited(1))
+    let lines = text.split(separator: "\n")
+    try #require(lines.count == 2, "\(text)")
+    #expect(lines[0] == "error: a.swift:1: no such module")
+    #expect(
+      lines[1]
+        == "gate: swift build --package-path Gate --product gate --build-system native ended with 1, saying the "
+        + "above, so no gate ran")
+  }
+}
+
+/// git's own words say why, as a worktree whose main checkout moved is a checkout git cannot read.
+@Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
+  let gate = "\(checkout)/bin/gate"
+  try inRepository(["a": "a"]) { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/moved", withIntermediateDirectories: false)
+    try Data("gitdir: /nowhere/x\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/moved/.git"))
+    let refused = try attempt([gate, "test"], in: "\(folder)/moved")
+    #expect(refused.end == .exited(128))
+    #expect(refused.text.contains("fatal: not a git repository: /nowhere/x"), "\(refused.text)")
+    #expect(
+      refused.text.hasSuffix(
+        "gate: git rev-parse --show-toplevel ended with 128 in \(folder)/moved, saying the above: run gate inside the "
+          + "repository's checkout"))
+  }
+}
+
 @Test func gateOutsideARepositoryWithAGateIsRefusedWithWhatAGateIs() throws {
   let gate = "\(checkout)/bin/gate"
   try inRepository(["a": "a"]) { folder in
