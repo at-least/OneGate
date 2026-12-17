@@ -5,7 +5,10 @@ import Synchronization
 
 /// What the syntax of a Swift file answers and neither the compiler nor swift-format asks, each finding as
 /// `file:line: what is there [rule]` with its fix on the next line.
-func refuseWhatTheSwiftRulesFind(_ files: [String], repository: String) throws {
+/// `builtOnMacOS` where the gate's systems hold macOS, whose SDK refuses what Linux's lets pass.
+func refuseWhatTheSwiftRulesFind(
+  _ files: [String], repository: String, builtOnMacOS: Bool
+) throws {
   let found = Mutex<[String]>([])
   let unread = Mutex<[String]>([])
   DispatchQueue.concurrentPerform(iterations: files.count) { index in
@@ -14,7 +17,7 @@ func refuseWhatTheSwiftRulesFind(_ files: [String], repository: String) throws {
       unread.withLock { $0.append(file) }
       return
     }
-    let findings = swiftFindings(in: text, of: file)
+    let findings = swiftFindings(in: text, of: file, builtOnMacOS: builtOnMacOS)
     if !findings.isEmpty { found.withLock { $0 += findings } }
   }
   let notRead = unread.withLock { $0.sorted() }
@@ -38,9 +41,9 @@ func refuseWhatTheSwiftRulesFind(_ files: [String], repository: String) throws {
 }
 
 /// The findings of one file, in its order.
-func swiftFindings(in text: String, of file: String) -> [String] {
+func swiftFindings(in text: String, of file: String, builtOnMacOS: Bool) -> [String] {
   let tree = Parser.parse(source: text)
-  let reader = SwiftRules(file: file, tree: tree)
+  let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS)
   reader.walk(tree)
   return reader.findings
 }
@@ -53,9 +56,11 @@ private final class SwiftRules: SyntaxVisitor {
   private let tests: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
+  private let builtOnMacOS: Bool
 
-  init(file: String, tree: SourceFileSyntax) {
+  init(file: String, tree: SourceFileSyntax, builtOnMacOS: Bool) {
     self.file = file
+    self.builtOnMacOS = builtOnMacOS
     converter = SourceLocationConverter(fileName: file, tree: tree)
     let imported = Self.ofTheFile(tree.statements).compactMap {
       $0.as(ImportDeclSyntax.self)?.path.first?.name.text
@@ -225,6 +230,20 @@ private final class SwiftRules: SyntaxVisitor {
   // MARK: Calls
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+    // one marked unsafe builds on macOS alone, as Linux refuses an unsafe that marks nothing unsafe: an app's localized
+    // format, String(format: string(key), arguments: args)
+    if builtOnMacOS, Self.isAStringOfCVarargs(node), node.parent?.is(UnsafeExprSyntax.self) != true
+    {
+      refuse(
+        node,
+        "String(format:…) takes C's varargs, which macOS's Foundation marks unsafe and Linux's does not, so under strict "
+          + "memory safety it fails the build on the Mac alone", rule: "no-c-varargs",
+        fix:
+          "build the text in Swift: for %016x, let hex = String(n, radix: 16), then String(repeating: \"0\", "
+          + "count: max(0, 16 - hex.count)) + hex; for %.2f, x.formatted(.number.precision(.fractionLength(2))); "
+          + "unsafe String(format:…) is the fix only in a file Linux does not build, as Linux refuses an unsafe that "
+          + "marks nothing unsafe")
+    }
     let called =
       node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
       ?? node.calledExpression.as(MemberAccessExprSyntax.self).flatMap {
@@ -246,6 +265,14 @@ private final class SwiftRules: SyntaxVisitor {
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
     return .visitChildren
+  }
+
+  /// `String(format:…)`, `String.init(format:…)`, `Foundation.String(format:…)`: each of Foundation's takes CVarArg.
+  private static func isAStringOfCVarargs(_ node: FunctionCallExprSyntax) -> Bool {
+    guard node.arguments.first?.label?.text == "format" else { return false }
+    var called = node.calledExpression.trimmedDescription
+    if called.hasSuffix(".init") { called.removeLast(".init".count) }
+    return ["String", "Foundation.String", "Swift.String"].contains(called)
   }
 
   // MARK: What ends the process

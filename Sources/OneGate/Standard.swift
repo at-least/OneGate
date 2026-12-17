@@ -227,7 +227,7 @@ package func refuseWhatIsNotTheStandard(
     { try refuseFrozenFilesChanged(sums, repository: repository) },
     { try refuseConfigurationsOfItsOwn(repository: repository) },
     { try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen) },
-    { try refuseSwiftOffTheStandard(repository: repository, frozen: frozen) },
+    { try refuseSwiftOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
     { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
     { try refuseTypeScriptAndCSSOffTheStandard(repository: repository, frozen: frozen) },
     { try refusePythonToolsConfigured(repository: repository) },
@@ -314,7 +314,9 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
   }
 }
 
-private func refuseSwiftOffTheStandard(repository: String, frozen: Set<String>) throws {
+private func refuseSwiftOffTheStandard(
+  repository: String, frozen: Set<String>, systems: [GateSystem]
+) throws {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let ignoring = swift.flatMap { file in
     // one that cannot be read is told by the rules on Swift's syntax
@@ -334,7 +336,10 @@ private func refuseSwiftOffTheStandard(repository: String, frozen: Set<String>) 
       }
     },
     { try refuseWhatSwiftFormatReports(swift, repository: repository) },
-    { try refuseWhatTheSwiftRulesFind(swift, repository: repository) },
+    {
+      try refuseWhatTheSwiftRulesFind(
+        swift, repository: repository, builtOnMacOS: systems.contains(.macOS))
+    },
   ])
 }
 
@@ -670,7 +675,7 @@ func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.33.5"
+let oneGateVersion = "0.33.6"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

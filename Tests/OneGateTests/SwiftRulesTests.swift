@@ -4,8 +4,10 @@ import Testing
 
 @testable import OneGate
 
-private func rules(_ text: String, of file: String = "Tests/ATests/A.swift") -> [String] {
-  swiftFindings(in: text, of: file).map { finding in
+private func rules(
+  _ text: String, of file: String = "Tests/ATests/A.swift", builtOnMacOS macOS: Bool = true
+) -> [String] {
+  swiftFindings(in: text, of: file, builtOnMacOS: macOS).map { finding in
     let place = finding.split(separator: ":")[1]
     let rule =
       finding.split(separator: "\n")[0].split(separator: "[").last?.split(separator: "]").first
@@ -62,13 +64,13 @@ func aTestDoesNotEndItsProcess(line: String, refused: Bool) {
 @Test func theFixOfACrashIsOfTheFrameworkTheFileImports() {
   let unwrap = "func t() {\n  let a = b!\n}\n"
   #expect(
-    swiftFindings(in: "import Testing\n\(unwrap)", of: "A.swift")
+    swiftFindings(in: "import Testing\n\(unwrap)", of: "A.swift", builtOnMacOS: true)
       == [
         "A.swift:3: b! ends the test process when it fails, and with it every other test's result "
           + "[no-crash-in-tests]\n  fix: try #require(b), in a test that throws"
       ])
   #expect(
-    swiftFindings(in: "import XCTest\n\(unwrap)", of: "AUITests/A.swift").first?
+    swiftFindings(in: "import XCTest\n\(unwrap)", of: "AUITests/A.swift", builtOnMacOS: true).first?
       .hasSuffix("fix: try XCTUnwrap(b), in a test that throws") == true)
 }
 
@@ -82,7 +84,7 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
     "ProcessInfo.processInfo.environment[\"A\"]", "ProcessInfo().environment",
     "Foundation.ProcessInfo().environment", "getenv(\"A\")", "Glibc.getenv(\"A\")",
   ] {
-    let found = swiftFindings(in: "\(entry)let a = \(read)\n", of: file)
+    let found = swiftFindings(in: "\(entry)let a = \(read)\n", of: file, builtOnMacOS: true)
     #expect(
       found.map { $0.contains("[environment-at-entry]") } == (refused ? [true] : []), "\(read)")
   }
@@ -115,7 +117,8 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
 ])
 func aJoinedConditionIsMendedToWhatItMeant(condition: String, fix: String) throws {
   let found = swiftFindings(
-    in: "import Testing\n@Test func c() { #expect(\(condition)) }\n", of: "Tests/ATests/A.swift")
+    in: "import Testing\n@Test func c() { #expect(\(condition)) }\n", of: "Tests/ATests/A.swift",
+    builtOnMacOS: true)
   #expect(try #require(found.first).contains(fix))
 }
 
@@ -166,4 +169,24 @@ func whatThreadsShareIsCheckedByTheCompiler(line: String, refused: Bool) {
     #endif
     """
   #expect(rules(text, of: "Sources/A/App.swift") == [])
+}
+
+/// macOS's Foundation marks String(format:) unsafe, as it takes C's varargs, and Linux's does not: under the strict
+/// memory safety every target has, it fails on the Mac alone, so a gate that builds there refuses it on either.
+@Test(arguments: [
+  ("let s = String(format: \"%016x\", n)", true),
+  ("let s = String(format: \"%d %@\", arguments: [n, s])", true),
+  ("let s = String.init(format: \"%.2f\", x)", true),
+  ("let s = Foundation.String(format: \"%d\", n)", true),
+  ("let s = String(n, radix: 16)", false), ("let s = Text(format: \"%d\")", false),
+  ("let s = NSString(format: \"%d\", n)", false),
+  // a file of an app, which Linux does not build
+  ("let s = unsafe String(format: string(key), arguments: args)", false),
+])
+func aStringOfCVarargsIsRefusedWhereTheGateBuildsOnMacOS(line: String, refused: Bool) {
+  #expect(
+    rules("import Foundation\n\(line)\n", of: "Sources/A/A.swift")
+      == (refused ? ["2 no-c-varargs"] : []))
+  #expect(
+    rules("import Foundation\n\(line)\n", of: "Sources/A/A.swift", builtOnMacOS: false).isEmpty)
 }

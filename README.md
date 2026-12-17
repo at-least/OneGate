@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.5")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.6")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -135,6 +135,11 @@ layout or for tsc):
     through a `Mutex<Value?>`. A system class whose subclass must say `@unchecked Sendable` again (`JSONDecoder`,
     `Operation`) is held by a type of one's own, and not subclassed. What a pointer points to is not checked.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
+  - `no-c-varargs`, in a gate whose `gateMain(on:)` names macOS: `String(format:…)` (`String.init(format:…)`,
+    `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
+    and Linux's does not, so under the strict memory safety every target has it fails the build on the Mac alone. The
+    text is built in Swift (`String(n, radix: 16)` padded, `x.formatted(.number.precision(.fractionLength(2)))`). One
+    marked `unsafe` stands, as only a file Linux does not build can mark it: an app's localized format.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file,
   `@Suppress`, `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is
@@ -585,14 +590,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.5")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.6")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.5/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.6/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -607,7 +612,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.5
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.6
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -683,9 +688,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.33.5 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.5
-swift build --package-path ~/.cache/onegate/source-0.33.5 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.33.5/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.6 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.6
+swift build --package-path ~/.cache/onegate/source-0.33.6 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.6/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
