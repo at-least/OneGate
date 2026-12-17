@@ -113,10 +113,22 @@ package func refuseWorkOnPlansNotReviewed(
       "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
     ])
     guard !ofAdded.isEmpty else {
+      // a commit that deletes the plan leaves the merge the commit that added it while origin does not hold it, so
+      // the plan is taken out of the merge itself, with the commits after it set aside and put back
+      let merge = String(short.prefix { $0 != " " })
+      let takenOut =
+        try answer(git(["rev-parse", "HEAD"]), in: repository) == added
+        ? "git rm --cached \(plan), then git commit --amend --no-edit"
+        : "git branch after-\(merge) HEAD, git reset --keep \(merge), git rm --cached \(plan), git commit --amend "
+          + "--no-edit, then git cherry-pick \(merge)..after-\(merge) and git branch -D after-\(merge)"
       off.append(
         "\(plan), added by commit \(short), a merge: commit-review reads no file of a merge, so it reviews no plan a "
-          + "merge adds, and plan-again refuses it: delete the plan in a commit, then add it again in a commit of its "
-          + "own and push that")
+          + "merge adds, and plan-again refuses it: "
+          + (commits.contains(added)
+            ? "take the plan out of the merge before it is pushed (\(takenOut)), so that it stands uncommitted, then "
+              + "commit it alone"
+            : "delete the plan in a commit, then add it again in a commit of its own and push that")
+      )
       continue
     }
     // a commit with files that are no documents beside the plan is reviewed as code, and plan-again refuses it;

@@ -169,6 +169,54 @@ private func adding(_ path: String, in folder: String) throws -> String {
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
     #expect(refusal.contains(", a merge: commit-review reads no file of a merge"), "\(refusal)")
+    // a commit that deletes the plan would leave the merge the commit that added it, so the fix takes it out of the
+    // merge itself, which origin does not hold yet
+    #expect(
+      refusal.contains(
+        "take the plan out of the merge before it is pushed (git rm --cached plans/20261218-a.md, then git commit "
+          + "--amend --no-edit), so that it stands uncommitted, then commit it alone"
+      ), "\(refusal)")
+    try git(["rm", "--quiet", "--cached", "plans/20261218-a.md"], in: folder)
+    try git(["commit", "--quiet", "--amend", "--no-edit"], in: folder)
+    let followed = try #require(looked(folder).refusal)
+    #expect(!followed.contains("a merge"), "\(followed)")
+    #expect(
+      followed.contains("plans/20261218-a.md is not committed: commit it alone"), "\(followed)")
+  }
+  // with a commit after the merge, which an amend would not reach, it is set aside and put back
+  try withOrigin { folder in
+    try git(["checkout", "--quiet", "-b", "side"], in: folder)
+    try write(["side.txt": "a\n"], in: folder)
+    try commit("Side", in: folder)
+    try git(["checkout", "--quiet", "-"], in: folder)
+    try git(["merge", "--quiet", "--no-commit", "--no-ff", "side"], in: folder)
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try git(["add", "plans/20261218-a.md"], in: folder)
+    try git(["commit", "--quiet", "--no-edit"], in: folder)
+    let merge = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    try write(["later.txt": "b\n"], in: folder)
+    try commit("Later", in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains(
+        "take the plan out of the merge before it is pushed (git branch after-\(merge) HEAD, git reset --keep "
+          + "\(merge), git rm --cached plans/20261218-a.md, git commit --amend --no-edit, then git cherry-pick "
+          + "\(merge)..after-\(merge) and git branch -D after-\(merge)), so that it stands uncommitted"
+      ),
+      "\(refusal)")
+    for words in [
+      ["branch", "after-\(merge)", "HEAD"], ["reset", "--quiet", "--keep", merge],
+      ["rm", "--quiet", "--cached", "plans/20261218-a.md"],
+      ["commit", "--quiet", "--amend", "--no-edit"],
+      ["cherry-pick", "\(merge)..after-\(merge)"], ["branch", "-D", "after-\(merge)"],
+    ] {
+      try git(words, in: folder)
+    }
+    let followed = try #require(looked(folder).refusal)
+    #expect(!followed.contains("a merge"), "\(followed)")
+    #expect(
+      followed.contains("plans/20261218-a.md is not committed: commit it alone"), "\(followed)")
+    #expect(try gitAnswer(["log", "-1", "--format=%s"], in: folder) == "Later")
   }
   try withOrigin { folder in
     try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
