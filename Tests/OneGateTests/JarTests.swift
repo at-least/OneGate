@@ -52,3 +52,18 @@ private func source(in folder: String) throws -> (url: String, sha256: String) {
     }
   }
 }
+
+/// Each lock is installed in a folder of its own: a lock made anew for the same Stylelint is installed, where the
+/// folder an older lock filled would be taken as it is on every machine that ran once.
+@Test func stylelintIsKeptInAFolderOfItsLock() throws {
+  try inFolder { folder in
+    #expect(try stylelintHome(in: folder, lock: "a") != stylelintHome(in: folder, lock: "b"))
+    #expect(try stylelintHome(in: folder, lock: "a") == stylelintHome(in: folder, lock: "a"))
+    #expect(try stylelintHome(in: folder, package: "a") != stylelintHome(in: folder, package: "b"))
+    let kept = "\(try stylelintHome(in: folder))/unpacked/node_modules/stylelint/bin/stylelint.mjs"
+    try FileManager.default.createDirectory(
+      atPath: (kept as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    try Data().write(to: URL(fileURLWithPath: kept))
+    #expect(try stylelintFetched(into: folder) == kept)
+  }
+}

@@ -148,7 +148,7 @@ struct PinnedTool {
 func stylelintFetched(
   into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools"
 ) throws -> String {
-  try kept("node_modules/stylelint/bin/stylelint.mjs", in: "\(folder)/stylelint-18.2.0") {
+  try kept("node_modules/stylelint/bin/stylelint.mjs", in: try stylelintHome(in: folder)) {
     unpacking in
     try Data(stylelintPackage.utf8).write(to: URL(fileURLWithPath: "\(unpacking)/package.json"))
     try Data(stylelintLock.utf8).write(
@@ -159,6 +159,19 @@ func stylelintFetched(
         "Stylelint, which checks the CSS, was not installed: the first run needs npm on the PATH and the network"
     )
   }
+}
+
+/// The folder Stylelint is installed in from `package` and `lock`, named for their hash: a lock made anew, for the same
+/// Stylelint too, is installed beside the folder an older one filled, which a machine that ran once holds.
+func stylelintHome(
+  in folder: String, package: String = stylelintPackage, lock: String = stylelintLock
+) throws -> String {
+  let hash = try inFolder { scratch in
+    let both = "\(scratch)/package-and-lock"
+    try Data((package + lock).utf8).write(to: URL(fileURLWithPath: both))
+    return try sha256(of: both)
+  }
+  return "\(folder)/stylelint-\(hash.prefix(16))"
 }
 
 /// npm's install of what the lock names and nothing else, no package's script run.
