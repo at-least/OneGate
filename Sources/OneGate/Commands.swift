@@ -168,8 +168,21 @@ private func gateAnswer(
         try during("the look at the commits' trailers") {
           try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
         }
+        if inAContainer {
+          say(
+            .passed(
+              "gate: the plans' reviews were looked for by the gate that started this container"))
+        } else {
+          try plansLookedAt()
+        }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
+      }
+      // origin's review notes are fetched with the machine's keys, which no container is given
+      func plansLookedAt() throws {
+        try during("the look for the plans' reviews") {
+          try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+        }
       }
       guard asked.run == .all else { return try checked() }
       let holding = try Repository(holding: repository)
@@ -177,6 +190,7 @@ private func gateAnswer(
       let on: String
       let times: RunTimes?
       if GateSystem.current == .linux, !inAContainer {
+        try plansLookedAt()
         (status, on, times) = try runInAContainer(
           words, repository: holding, names: parts.map(\.name), say: say)
       } else {

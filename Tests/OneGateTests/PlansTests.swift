@@ -1,0 +1,183 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// A repository whose origin holds its first commit and `pushed`, each file committed alone and pushed in turn.
+private func withOrigin(pushed: [String: String] = [:], _ work: (String) throws -> Void) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    for (path, text) in pushed.sorted(by: { $0.key < $1.key }) {
+      try write([path: text], in: folder)
+      try commit("Add \(path)", in: folder)
+    }
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try work(folder)
+  }
+}
+
+/// The note line `line` on `commit` in origin's ref of the reviewer kind `kind`, and none in the checkout.
+private func noteOnOrigin(_ line: String, kind: String, on commit: String, in folder: String) throws
+{
+  let ref = "refs/notes/commit-review/\(kind)"
+  try git(["notes", "--ref", ref, "append", "-m", line, commit], in: folder)
+  try git(["push", "--quiet", "origin", ref], in: folder)
+  try git(["update-ref", "-d", ref], in: folder)
+}
+
+private func looked(_ folder: String) -> (said: [Line], refusal: String?) {
+  var said: [Line] = []
+  do {
+    try refuseWorkOnPlansNotReviewed(repository: folder) { said.append($0) }
+    return (said, nil)
+  } catch {
+    return (said, "\(error)")
+  }
+}
+
+private func passed(_ folder: String) -> String? {
+  let (said, refusal) = looked(folder)
+  guard refusal == nil, said.count == 1, case .passed(let text) = said[0] else { return nil }
+  return text
+}
+
+/// The commit that added `path`, whole.
+private func adding(_ path: String, in folder: String) throws -> String {
+  try gitAnswer(["log", "-1", "--format=%H", "--diff-filter=A", "--", path], in: folder)
+}
+
+@Test func withNoPlanNoReviewIsLookedFor() throws {
+  try withOrigin { folder in
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    #expect(passed(folder)?.hasPrefix("gate: no plan stands in plans/") == true)
+  }
+}
+
+/// The plan's own commit is what is reviewed, so it waits for nothing.
+@Test func aChangeToPlansAloneIsNotHeld() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    #expect(
+      passed(folder)?.hasPrefix(
+        "gate: nothing a push would publish or the working tree holds is outside plans/")
+        == true)
+  }
+}
+
+@Test func workBesideAPlanNotCommittedIsRefused() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n", "src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.hasPrefix("plans/20261218-a.md is not committed: commit it alone and push it"),
+      "\(refusal)")
+    #expect(
+      refusal.contains("src/a.swift and the rest of the work outside plans/ wait"), "\(refusal)")
+  }
+}
+
+/// Notes are written for what origin holds alone.
+@Test func workAfterAPlanOriginDoesNotHoldIsRefused() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try commit("Plan\n\nGate: none\nUntested: none", in: folder)
+    let short = try gitAnswer(["log", "-1", "--format=%h"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.hasPrefix(
+        "plans/20261218-a.md is added by commit \(short) Plan, which origin does not hold: push it before the work"
+      ),
+      "\(refusal)")
+  }
+}
+
+/// A finished plan review of any reviewer kind, read from origin's notes alone, lets the work pass; before it the
+/// refusal names the plan, its commit and the command that reviews it again.
+@Test(arguments: ["agy", "glm", "another"])
+func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
+    #expect(
+      refusal.hasPrefix(
+        "plans/20261218-a.md, added by commit \(added.prefix(7)) Add plans/20261218-a.md, has no finished plan "
+          + "review noted on it in origin's refs/notes/commit-review/*: run its review again with commit-review "
+          + "plan-again \(root) \(added), on the machine"), "\(refusal)")
+    #expect(refusal.contains("commit a plan alone, in a commit of documents alone"), "\(refusal)")
+    try noteOnOrigin(
+      "\(kind) a-model plan \(added)^..\(added) 0", kind: kind, on: added, in: folder)
+    #expect(
+      passed(folder)?.hasPrefix(
+        "gate: each plan in plans/ has a finished plan review noted on the commit that added it: "
+          + "plans/20261218-a.md (\(added.prefix(7)))") == true, "\(looked(folder))")
+  }
+}
+
+/// A failed review, and a review of the commit as code or in a range, is no finished plan review; a failed one's why
+/// is said.
+@Test func aFailedOrNoPlanReviewHoldsTheWork() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try noteOnOrigin(
+      "agy m plan \(added)^..\(added) failed: the reviewer exited 3", kind: "agy", on: added,
+      in: folder)
+    try noteOnOrigin("glm m range none..\(added) 4", kind: "glm", on: added, in: folder)
+    try noteOnOrigin("other m commit \(added)^..\(added) 2", kind: "other", on: added, in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains("(agy m plan \(added)^..\(added) failed: the reviewer exited 3)"),
+      "\(refusal)")
+    #expect(!refusal.contains("range"), "\(refusal)")
+  }
+}
+
+/// The commit that builds a plan and deletes it is held as the work beside it is.
+@Test func theWorkThatDeletesAPlanIsHeld() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    try FileManager.default.removeItem(atPath: "\(folder)/plans/20261218-a.md")
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    try commit("Build\n\nGate: none\nUntested: none", in: folder)
+    #expect(looked(folder).refusal?.hasPrefix("plans/20261218-a.md, added by commit ") == true)
+  }
+}
+
+/// Where origin's notes cannot be fetched, git's words say why beside the plan.
+@Test func notesNotFetchedAreSaid() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains("; origin's notes were not fetched, git fetch ended with exit status 128: "),
+      "\(refusal)")
+  }
+}
+
+/// A run with nothing a push would publish, as on GitHub or onegate-background's, passes before any fetch.
+@Test func nothingUnpublishedFetchesNothing() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)
+    #expect(
+      passed(folder)?.hasPrefix(
+        "gate: nothing a push would publish or the working tree holds is outside plans/")
+        == true)
+  }
+}
+
+@Test(arguments: [
+  ("agy m plan a^..a 0", true), ("glm m plan none..a 12", true),
+  ("agy m plan a^..a failed: 3", false),
+  ("agy m range a..b 3", false), ("agy m commit a^..a 3", false), ("agy m plan a^..a", false),
+  ("agy m plan a^..a -1", false),
+])
+func aFinishedPlanReviewIsAPlansLineWithItsPoints(line: String, finished: Bool) {
+  #expect(isAFinishedPlanReview(line) == finished)
+}

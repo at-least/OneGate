@@ -243,12 +243,12 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   ]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in try steps.step("a", reads: ["Gate"]) {} }
     func gate(
-      _ words: [String], on systems: [GateSystem] = [.linux, .macOS]
+      _ words: [String], on systems: [GateSystem] = [.linux, .macOS], inAContainer: Bool = true
     ) -> (status: Int32, lines: [Line]) {
       var lines: [Line] = []
       let status = gateRun(
         words, on: systems, test: TestCommand { _ in [part] }, commands: [],
-        repository: folder, inAContainer: true
+        repository: folder, inAContainer: inAContainer
       ) {
         lines.append($0)
       }
@@ -303,6 +303,29 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
         guard case .failed(let said) = $0 else { return false }
         return said.contains("Notes: git reads no Gate: and Untested: trailer in its message")
       }, "\(untrailed.lines)")
+    try git(["reset", "--quiet", "--hard", "HEAD~1"], in: folder)
+
+    // work beside a plan not reviewed is refused outside a container, and looked for by the gate that starts one
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try commit("Plan\n\nGate: none\nUntested: none", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try write(["src.txt": "a\n"], in: folder)
+    let held = gate(["test"], inAContainer: false)
+    #expect(held.status == 1)
+    #expect(
+      held.lines.contains {
+        guard case .failed(let said) = $0 else { return false }
+        return said.contains("plans/20261218-a.md, added by commit ")
+      }, "\(held.lines)")
+    #expect(
+      gate(["test"]).lines.contains(
+        .passed("gate: the plans' reviews were looked for by the gate that started this container"))
+    )
+    try FileManager.default.removeItem(atPath: "\(folder)/src.txt")
+    try git(["rm", "--quiet", "plans/20261218-a.md"], in: folder)
+    try commit("Done\n\nGate: none\nUntested: none", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
     try git(["update-ref", "-d", "refs/remotes/origin/main"], in: folder)
     try FileManager.default.removeItem(atPath: origin)
 

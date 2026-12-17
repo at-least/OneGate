@@ -303,7 +303,7 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main.
-private func publishedBranch(of repository: String) throws -> String? {
+func publishedBranch(of repository: String) throws -> String? {
   for ref in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"] {
     let (end, _) = try attempt(git(["rev-parse", "--verify", "--quiet", ref]), in: repository)
     if end == .exited(0) { return ref }
