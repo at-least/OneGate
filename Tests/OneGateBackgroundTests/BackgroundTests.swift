@@ -354,6 +354,10 @@ private func text(_ path: String) -> String {
     #expect(try background.read("app").undeliveredReads?.alerted == true)
     try judgedAndLate("second.md")
     #expect(text("\(folder)/alerted").contains("second.md, which it opened"))
+    // the same failure judged again a week later is no new one: the user was told of it
+    let alerts = text("\(folder)/alerted")
+    try judgedAndLate("second.md")
+    #expect(text("\(folder)/alerted") == alerts)
   }
 }
 
@@ -454,6 +458,30 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     #expect(try background.read("app").lastPassed == tip)
     #expect(text("\(folder)/told") == told)
     #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+  }
+}
+
+/// A failure on GitHub's machines told again a day later, while nobody took it, is no new failure: the user, alerted
+/// of it once, is not alerted again.
+@Test func aFailureOnGitHubToldAgainIsNotAlertedAgain() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    let tip = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    try note(
+      "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: tip,
+      in: folder)
+    try background.run()
+    var known = try background.read("app")
+    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    try background.run()
+    #expect(text("\(folder)/alerted").contains("failed at p/a"))
+    let alerts = text("\(folder)/alerted")
+    try wait(25, background)
+    try background.run()
+    #expect(try background.read("app").undelivered?.text.contains("failed at p/a") == true)
+    #expect(text("\(folder)/alerted") == alerts)
   }
 }
 

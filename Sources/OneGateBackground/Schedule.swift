@@ -48,6 +48,17 @@ func whatFailedOnCI(_ note: String) -> String {
   return Set(ends).sorted().joined(separator: "; ")
 }
 
+extension RunEnd {
+  /// Which failure it is, the same for the same steps on a later commit; nil for an end that is none.
+  var failure: String? {
+    switch self {
+    case .passed, .notForThisSystem: nil
+    case .passedAtTheSecondRun(let failed): "once: \(failed)"
+    case .failed(let steps, _): steps
+    }
+  }
+}
+
 enum RunEnd: Codable, Equatable {
   case passed
   /// The gate says that it runs on other systems alone.
@@ -105,11 +116,16 @@ struct Known: Codable, Equatable {
     var since: Date
     /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
+    /// Which failure it tells, the same for a reminder of it a day later; nil in a file an older version wrote.
+    var failure: String?
 
-    /// A new failure's message, in place of `waiting`, one nobody took yet: it has waited since that one's time, and
-    /// is not yet alerted though that one was, as the user was told of that failure and not of this one.
-    init(_ text: String, replacing waiting: Undelivered?) {
+    /// A failure's message, in place of `waiting`, one nobody took yet: it has waited since that one's time. It is
+    /// alerted as that one was where it tells the same failure again (a reminder), and not yet where it tells another,
+    /// as the user was told of that failure and not of this one.
+    init(_ text: String, of failure: String, replacing waiting: Undelivered?) {
       self.init(text: text, since: waiting?.since ?? Date())
+      self.failure = failure
+      alerted = waiting?.failure == failure && waiting?.alerted == true
     }
 
     init(text: String, since: Date) {
@@ -195,25 +211,20 @@ struct Known: Codable, Equatable {
     return true
   }
 
-  /// Answers whether the end is to be told: a pass is not, nor the same failure twice in a day.
-  mutating func note(_ end: RunEnd, of commit: String, at now: Date) -> Bool {
+  /// The failure to be told, as `RunEnd.failure` names it: nil for a pass, and for the same failure twice in a day.
+  mutating func note(_ end: RunEnd, of commit: String, at now: Date) -> String? {
     ran = Ran(commit: commit, end: end)
     waitingSince = nil
-    let what: String
-    switch end {
-    case .notForThisSystem: return false
-    case .passed:
+    if end == .passed {
       lastPassed = commit
       told = nil
       // a failure nobody was told of is over
       undelivered = nil
-      return false
-    case .passedAtTheSecondRun(let failed): what = "once: \(failed)"
-    case .failed(let steps, _): what = steps
     }
-    if let told, told.what == what, now.timeIntervalSince(told.at) < toldAgainAfter { return false }
+    guard let what = end.failure else { return nil }
+    if let told, told.what == what, now.timeIntervalSince(told.at) < toldAgainAfter { return nil }
     told = Told(what: what, at: now)
-    return true
+    return what
   }
 }
 

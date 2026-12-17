@@ -66,19 +66,19 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   var known = Known()
   let failed = RunEnd.failed(at: "failed at a/b", first: nil)
   let first = known.note(failed, of: "a", at: noon)
-  #expect(first)
+  #expect(first == "failed at a/b")
   let same = known.note(failed, of: "b", at: after(60))
-  #expect(!same)
+  #expect(same == nil)
   let another = known.note(.failed(at: "failed at a/c", first: nil), of: "c", at: after(61))
-  #expect(another)
+  #expect(another == "failed at a/c")
   let aDayLater = known.note(
     .failed(at: "failed at a/c", first: nil), of: "d", at: after(61 + 24 * 60))
-  #expect(aDayLater)
+  #expect(aDayLater == "failed at a/c")
   let passed = known.note(.passed, of: "e", at: after(1600))
-  #expect(!passed)
+  #expect(passed == nil)
   #expect(known.lastPassed == "e")
   let back = known.note(.failed(at: "failed at a/c", first: nil), of: "f", at: after(1601))
-  #expect(back)
+  #expect(back == "failed at a/c")
 }
 
 @Test func aMainThatIsBackAtACommitThatWasRunWaitsForNothing() {

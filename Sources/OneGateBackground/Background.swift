@@ -237,6 +237,7 @@ public struct Background: Sendable {
       log("\(name): \(commit.prefix(12)) failed on GitHub's machines\(teller): \(at)")
       if told, known.isToTell(failureOnCI: at, at: Date()) {
         tell(
+          of: "GitHub's run: \(at)",
           """
           GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
           Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
@@ -252,6 +253,7 @@ public struct Background: Sendable {
     log("\(name): \(tip.prefix(12)) has no end yet on GitHub's machines\(teller)")
     if told, known.isToTellOfNoEnd(at: Date()) {
       tell(
+        of: "GitHub's run has no end",
         """
         GitHub ended no run of gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
         \(tip.prefix(12)), so nobody knows whether main passes.
@@ -262,8 +264,8 @@ public struct Background: Sendable {
     }
   }
 
-  private func tell(_ text: String, _ known: inout Known) {
-    known.undelivered = Known.Undelivered(text, replacing: known.undelivered)
+  private func tell(of failure: String, _ text: String, _ known: inout Known) {
+    known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
   }
 
   private func judgeReadsWhenDue(
@@ -321,8 +323,8 @@ public struct Background: Sendable {
         ? .passedAtTheSecondRun(failed: failed) : .failed(at: whatFailed(second), first: failed)
     }
     let text = message(of: end, name, tip: tip, since: known.lastPassed, logs: logs)
-    if known.note(end, of: tip, at: Date()) {
-      known.undelivered = Known.Undelivered(text, replacing: known.undelivered)
+    if let failure = known.note(end, of: tip, at: Date()) {
+      known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
     } else {
       log("\(name): \(end == .passed ? "passed" : "failed as it did before, so nobody is told")")
     }
@@ -353,7 +355,15 @@ public struct Background: Sendable {
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
-    known.undeliveredReads = Known.Undelivered(told, replacing: known.undeliveredReads)
+    // the steps and the paths they miss, without the times a run prints
+    let failure =
+      found.map { lines in
+        lines.split(separator: "\n").filter {
+          $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
+        }.joined(separator: "\n")
+      } ?? "not judged: \(run.end)"
+    known.undeliveredReads = Known.Undelivered(
+      told, of: "gate reads: \(failure)", replacing: known.undeliveredReads)
   }
 
   private struct Tested {
