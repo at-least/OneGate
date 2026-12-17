@@ -361,7 +361,9 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
         git(["check-ignore", "--verbose", "--stdin", "-z"]), in: repository.root,
         input: "\(scratch)/asked", output: "\(scratch)/said", errors: "\(scratch)/said"
       ).wait()
-      return (end, try String(contentsOfFile: "\(scratch)/said", encoding: .utf8))
+      // a pattern or a path may hold bytes that are no UTF-8, which git -z writes as they are
+      let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(scratch)/said"))
+      return (end, String(decoding: bytes, as: UTF8.self))
     }
     let fields = said.split(separator: "\0", omittingEmptySubsequences: false)
     // a pattern that takes the path back (!rom.bin) is named too, and git ends with 0 for it; its first byte is read,
@@ -375,7 +377,9 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
       throw Refused("\(place), and git cannot tell whether it ignores it: \(said)")
     }
     let file = fields[0]
-    guard file.split(separator: "/").last == ".gitignore", !file.hasPrefix("/") else {
+    // read by its bytes: a mark after a slash would make one character of the two
+    let names = file.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+    guard names.last?.elementsEqual(".gitignore".utf8) == true, names.first?.isEmpty == false else {
       throw Refused(
         "\(place), and \(file) alone ignores it, which the container does not have, so it would be a file of the "
           + "repository there: name it in the repository's .gitignore")

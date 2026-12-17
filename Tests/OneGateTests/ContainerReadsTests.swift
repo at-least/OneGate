@@ -42,6 +42,13 @@ private func refusal(_ work: () throws -> Void) -> String {
       try placesOfReads(["kept"], repository: repository, onGitHub: false) == [
         ReadPlace(path: "kept", from: try real(folder))
       ])
+    // a pattern of a byte that is no UTF-8, which git -z writes as it is
+    try (Data("/kept\n/[o".utf8) + Data([0xFF]) + Data("]wn\n".utf8)).write(
+      to: URL(fileURLWithPath: "\(folder)/.gitignore"))
+    #expect(
+      try placesOfReads(["own"], repository: repository, onGitHub: false) == [
+        ReadPlace(path: "own", from: try real(folder))
+      ])
   }
 }
 
