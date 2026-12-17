@@ -484,10 +484,7 @@ func entry(of names: [String], on toolchain: String) -> String {
 }
 
 func add(_ line: String, toRecord file: String) throws {
-  let handle = try FileHandle(forWritingTo: try createIfMissing(file))
-  defer { try? handle.close() }
-  try handle.seekToEnd()
-  try handle.write(contentsOf: Data("\(line)\n".utf8))
+  try append(line, to: file)
 }
 
 func recordHolds(_ record: String, entry: String) throws -> Bool {
@@ -602,14 +599,31 @@ public func withRecordedPass<Result>(
   }
 }
 
-func createIfMissing(_ path: String) throws -> URL {
-  let file = URL(fileURLWithPath: path)
-  if !FileManager.default.fileExists(atPath: path) {
-    try FileManager.default.createDirectory(
-      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data().write(to: file)
+/// The line and its newline in one write at the file's end (`O_APPEND`), as another gate, of this worktree or another,
+/// may write its own line at the same time: a seek to the end and a write after it would write over the other's line.
+func append(_ line: String, to path: String) throws {
+  try FileManager.default.createDirectory(
+    at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+  let descriptor = unsafe open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+  guard descriptor >= 0 else {
+    throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
   }
-  return file
+  defer { close(descriptor) }
+  let bytes = Array("\(line)\n".utf8)
+  guard unsafe write(descriptor, bytes, bytes.count) == bytes.count else {
+    throw Refused(unsafe "cannot write \(path): \(String(cString: strerror(errno)))")
+  }
+}
+
+/// Makes the file, empty, where none is; one another process made in the meantime is kept as it is.
+func createIfMissing(_ path: String) throws {
+  try FileManager.default.createDirectory(
+    at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+  let descriptor = unsafe open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644)
+  guard descriptor >= 0 else {
+    throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
+  }
+  close(descriptor)
 }
 
 /// How many of HEAD's commits are read for a pass of every step or a note, newest first: more than a clone sees between

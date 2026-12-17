@@ -48,10 +48,7 @@ struct RunTimes: Codable, Equatable {
   }
 
   func keep(in repository: Repository) throws {
-    let handle = try FileHandle(forWritingTo: try createIfMissing(try Self.file(in: repository)))
-    defer { try? handle.close() }
-    try handle.seekToEnd()
-    try handle.write(contentsOf: Data("\(try line())\n".utf8))
+    try append(try line(), to: try Self.file(in: repository))
   }
 }
 

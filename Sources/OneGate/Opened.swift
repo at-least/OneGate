@@ -20,10 +20,7 @@ final class StepsNoted: Sendable {
   }
 
   func note(_ ran: StepRan) throws {
-    let handle = try FileHandle(forWritingTo: try createIfMissing(file))
-    defer { try? handle.close() }
-    try handle.seekToEnd()
-    try handle.write(contentsOf: try JSONEncoder().encode(ran) + Data("\n".utf8))
+    try append(String(decoding: try JSONEncoder().encode(ran), as: UTF8.self), to: file)
   }
 
   static func read(_ file: String) throws -> [StepRan] {
@@ -415,7 +412,7 @@ func refuseReadsThatMissAFile(
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"
-      _ = try createIfMissing(noted)
+      try createIfMissing(noted)
       // of the log, the lines that name a file of the repository, as each library a program loads has one too, those
       // that tell who started a process, and the first halves of calls, which say what the second, kept, does. A signal to the group leaves
       // it, as it ends with strace, whose last lines it is to write

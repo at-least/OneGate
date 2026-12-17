@@ -92,18 +92,3 @@ func placeOfAStep(writtenIn file: String, files: [String], root: String) -> Stri
   let inside = String(path.dropFirst(root.count + 1))
   return files.contains(inside) ? inside : gateFolder
 }
-
-/// In one write at the file's end, as another worktree's gate may write its own line at the same time.
-private func append(_ line: String, to path: String) throws {
-  try FileManager.default.createDirectory(
-    at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
-  let descriptor = unsafe open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
-  guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
-  }
-  defer { close(descriptor) }
-  let bytes = Array("\(line)\n".utf8)
-  guard unsafe write(descriptor, bytes, bytes.count) == bytes.count else {
-    throw Refused(unsafe "cannot write \(path): \(String(cString: strerror(errno)))")
-  }
-}

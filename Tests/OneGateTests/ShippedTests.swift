@@ -217,9 +217,44 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
           "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for gate shipped: "
             + "\(root)/out/app is not the file that passed")
       }, "\(said)")
+    // the copy refused leaves no half-made folder behind
+    let left = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/.git/gate-shipped")
+    #expect(!left.contains { $0.contains(".making-") }, "\(left)")
     var again: [Line] = []
     _ = runGate([shipping(folder), later], repository: folder, run: .all) { again.append($0) }
     #expect(!text(again).contains { $0.contains("already passed") }, "\(again)")
+  }
+}
+
+/// A folder a killed gate left half made is deleted by the next run that keeps shipped files; one of a running gate is
+/// left.
+@Test func aShippedFolderAKilledGateLeftHalfMadeIsDeleted() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let ended = Process()
+    ended.executableURL = URL(fileURLWithPath: "/bin/sh")
+    ended.arguments = ["-c", "exit 0"]
+    try ended.run()
+    ended.waitUntilExit()
+    let system = GateSystem.current.rawValue
+    let shipped = "\(folder)/.git/gate-shipped"
+    let killed = "\(shipped)/0000-\(system).making-\(ended.processIdentifier)"
+    let running = "\(shipped)/1111-\(system).making-\(ProcessInfo.processInfo.processIdentifier)"
+    for each in [killed, running] {
+      try FileManager.default.createDirectory(atPath: each, withIntermediateDirectories: true)
+    }
+    var said: [Line] = []
+    #expect(
+      runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0, "\(said)"
+    )
+    #expect(!FileManager.default.fileExists(atPath: killed), "\(said)")
+    #expect(FileManager.default.fileExists(atPath: running))
+    // by git's path of the folder, which on macOS is the temporary folder's real one (/private/var)
+    let name = (killed as NSString).lastPathComponent
+    #expect(
+      text(said).contains {
+        $0.hasPrefix("gate: deleted ")
+          && $0.hasSuffix("/\(name), half made by a gate that was killed")
+      }, "\(said)")
   }
 }
 

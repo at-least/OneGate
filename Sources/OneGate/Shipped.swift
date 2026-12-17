@@ -114,35 +114,47 @@ private func store(
   }
   .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
   // a folder of its own, as another worktree of the clone may keep the same tree at once
-  let making = "\(place).making-\(ProcessInfo.processInfo.processIdentifier)"
+  let making = "\(place)\(makingInfix)\(ProcessInfo.processInfo.processIdentifier)"
   if FileManager.default.fileExists(atPath: making) {
     try FileManager.default.removeItem(atPath: making)
   }
-  for (file, from) in staying + files {
-    let into = "\(making)/\(filesName)/\(file.path)"
-    try FileManager.default.createDirectory(
-      atPath: (into as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    // with its mode, and a link's file rather than the link
-    try passing(["cp", "-pL", from, into], fix: "\(from) cannot be copied into \(into)")
-    guard try sha256(of: into) == file.sha256 else {
-      throw Refused(
-        "\(from) is not the file that passed, as its sha256 differs from the one it had when the step that ships it "
-          + "passed: a later step wrote it, so let no step after that one write it")
+  do {
+    return try fill(making, moveTo: place)
+  } catch {
+    // a copy refused or ended by a signal leaves no half-made folder, which no later run would delete
+    try? FileManager.default.removeItem(atPath: making)
+    throw error
+  }
+  func fill(_ making: String, moveTo place: String) throws -> ShippedManifest {
+    for (file, from) in staying + files {
+      let into = "\(making)/\(filesName)/\(file.path)"
+      try FileManager.default.createDirectory(
+        atPath: (into as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      // with its mode, and a link's file rather than the link
+      try passing(["cp", "-pL", from, into], fix: "\(from) cannot be copied into \(into)")
+      guard try sha256(of: into) == file.sha256 else {
+        throw Refused(
+          "\(from) is not the file that passed, as its sha256 differs from the one it had when the step that ships it "
+            + "passed: a later step wrote it, so let no step after that one write it")
+      }
     }
+    let entries =
+      (staying.isEmpty ? [] : (before?.entries ?? []).filter { $0 != entry }) + [entry]
+    let manifest = ShippedManifest(
+      worktree: worktree, builtFrom: commit, entries: entries,
+      files: staying.map(\.file) + files.map(\.file))
+    try manifest.text.write(
+      toFile: "\(making)/\(manifestName)", atomically: true, encoding: .utf8)
+    if FileManager.default.fileExists(atPath: place) {
+      try FileManager.default.removeItem(atPath: place)
+    }
+    try FileManager.default.moveItem(atPath: making, toPath: place)
+    return manifest
   }
-  let entries =
-    (staying.isEmpty ? [] : (before?.entries ?? []).filter { $0 != entry }) + [entry]
-  let manifest = ShippedManifest(
-    worktree: worktree, builtFrom: commit, entries: entries,
-    files: staying.map(\.file) + files.map(\.file))
-  try manifest.text.write(
-    toFile: "\(making)/\(manifestName)", atomically: true, encoding: .utf8)
-  if FileManager.default.fileExists(atPath: place) {
-    try FileManager.default.removeItem(atPath: place)
-  }
-  try FileManager.default.moveItem(atPath: making, toPath: place)
-  return manifest
 }
+
+/// What a tree's folder is named with, then the making process's id, while its files are copied.
+private let makingInfix = ".making-"
 
 /// Keeps the files a run of all shipped, before its pass is recorded: a keep that fails leaves no record, so the run
 /// runs again. They are the tree's, whichever commit has it.
@@ -220,7 +232,24 @@ private func forgetOlderShipped(
   in folder: String, of repository: Repository, say: (Line) -> Void
 ) throws {
   let suffix = "-\(GateSystem.current.rawValue)"
-  let kept = try FileManager.default.contentsOfDirectory(atPath: folder)
+  let names = try FileManager.default.contentsOfDirectory(atPath: folder)
+  // one whose gate was killed (SIGKILL, the memory's bound) while it copied, as its process runs no more
+  for name in names.sorted() {
+    guard let at = name.range(of: "\(suffix)\(makingInfix)"),
+      let pid = pid_t(name[at.upperBound...]),
+      kill(pid, 0) != 0, errno == ESRCH
+    else { continue }
+    do {
+      try FileManager.default.removeItem(atPath: "\(folder)/\(name)")
+      say(.passed("gate: deleted \(folder)/\(name), half made by a gate that was killed"))
+    } catch {
+      say(
+        .failed(
+          "gate: \(folder)/\(name) is not deleted: \(error): delete it, rm -r \(folder)/\(name)"))
+    }
+  }
+  let kept =
+    names
     .filter { $0.hasSuffix(suffix) }
     .map { name in
       let manifest = "\(folder)/\(name)/\(manifestName)"
