@@ -125,6 +125,10 @@ public final class Steps: ~Sendable {
     sayLine(.passed("\(part): \(text)"))
   }
 
+  /// The root of the checkout the parts run for: the folder a gate runs in, and the one `withRecordedPass` makes, which
+  /// its parts know only here.
+  public var repository: String { root }
+
   fileprivate func removeFolder() -> (folder: String, why: String)? {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
     do {

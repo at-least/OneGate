@@ -86,7 +86,8 @@ private func text(_ lines: [Line]) -> [String] {
       try giveShipped(into: target, repository: folder) { given.append($0) }
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app 1")
       #expect(FileManager.default.isExecutableFile(atPath: "\(target)/out/app"))
-      #expect(given.count == 1)
+      // the file's own line, then what was given
+      #expect(given.count == 2)
       #expect("\(given)".contains("of the tree \(tree) of \(commit.prefix(12))"), "\(given)")
 
       // a file changed where it is kept is not given
@@ -345,11 +346,13 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     }
     let left = try FileManager.default.contentsOfDirectory(atPath: shipped)
     #expect(left.sorted() == ["t0-\(other)", "t1-\(system)", "t2-\(system)", "t3-\(system)"])
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
     #expect(
       text(said).contains {
         $0.hasSuffix(
-          "gate-shipped/t4-\(system), the shipped files of the tree t4, as the newest 3 trees' are kept: to deploy "
-            + "that tree, delete \(records)/t4 and run gate test --all on a commit of it"
+          "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' that "
+            + "\(root) kept: to deploy that tree, delete "
+            + "\(records)/t4 and run gate test --all on a commit of it"
         )
       }, "\(said)")
   }
@@ -375,7 +378,8 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
 @Test func aManifestIsReadAsItIsWritten() throws {
   let hash = String(repeating: "a", count: 64)
   let manifest = ShippedManifest(
-    entries: ["6.4.3: p q"], files: [ShippedFile(path: "out/two  spaces", sha256: hash)])
+    worktree: "/w/the checkout", entries: ["6.4.3: p q"],
+    files: [ShippedFile(path: "out/two  spaces", sha256: hash)])
   #expect(try ShippedManifest(parsing: manifest.text, of: "/k/manifest") == manifest)
   let said = refusal {
     _ = try ShippedManifest(parsing: "entry e\nnot a file\n", of: "/k/manifest")
@@ -413,5 +417,72 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
         said.append($0)
       } == 0, "\(said)")
     #expect(text(said).contains { $0.hasPrefix("gate: kept .build/release/server for the tree ") })
+  }
+}
+
+/// A tree whose record holds the standard's pass alone had no run of all, so it is told to run one, and no record is
+/// to be deleted.
+@Test func aTreeThatMetTheStandardAloneIsToldThatNoFullRunPassed() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+    let record = "\(try gitFolder(of: folder))/gate-records/\(tree)"
+    try FileManager.default.createDirectory(
+      atPath: (record as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    try "\(try toolchain()): the standard of OneGate \(oneGateVersion)\n".write(
+      toFile: record, atomically: true, encoding: .utf8)
+    let said = refusal { try giveShipped(into: "/nowhere", repository: folder) { _ in } }
+    #expect(
+      said.hasPrefix("no run of gate test --all passed on this machine for the tree "), "\(said)")
+  }
+}
+
+/// A deploy reads the files given from the lines that name them whole, and is told what the run left to the other
+/// system, which did not pass here.
+@Test func gateShippedNamesEachFileGivenAndWhatTheRunLeftToTheOtherSystem() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    try inFolder { target in
+      let other = try #require(GateSystem.allCases.first { $0 != .current })
+      let app = Part("app", on: other) { _ in }
+      #expect(runGate([shipping(folder), app], repository: folder, run: .all) { _ in } == 0)
+      var said: [Line] = []
+      let given = try giveShipped(into: target, repository: folder) { said.append($0) }
+      #expect(given == ["\(target)/out/app"])
+      #expect(said.first == .passed("\(target)/out/app"), "\(said)")
+      #expect(
+        text(said).last?.hasSuffix(
+          "; the run left app to \(other.rawValue), which did not pass here: gate passed tells whether it passed "
+            + "there") == true, "\(said)")
+    }
+  }
+}
+
+/// Each worktree keeps its own newest trees, so another's runs do not delete a stack's tree before its deploy; the
+/// trees of a worktree that is gone are deleted.
+@Test func eachWorktreeKeepsItsOwnNewestTrees() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let other = "\(folder)-other"
+    try git(["worktree", "add", "--quiet", other], in: folder)
+    let system = GateSystem.current.rawValue
+    func keep(_ trees: [String], in checkout: String) throws {
+      let repository = try Repository(holding: checkout)
+      try write(["out/app": "x"], in: checkout)
+      let file = ShippedFile(path: "out/app", sha256: try sha256(of: "\(checkout)/out/app"))
+      for tree in trees {
+        try keepShipped(
+          [ShippedFiles(step: "build", files: [file])], of: repository, tree: tree, entry: "e"
+        ) { _ in }
+      }
+    }
+    try keep(["o1", "o2"], in: other)
+    try keep(["m1", "m2", "m3", "m4"], in: folder)
+    let shipped = "\(folder)/.git/gate-shipped"
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: shipped).sorted()
+        == ["m2", "m3", "m4", "o1", "o2"].map { "\($0)-\(system)" })
+    try git(["worktree", "remove", "--force", other], in: folder)
+    try keep(["m5"], in: folder)
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: shipped).sorted()
+        == ["m3", "m4", "m5"].map { "\($0)-\(system)" })
   }
 }

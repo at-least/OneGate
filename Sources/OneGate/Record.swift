@@ -492,6 +492,15 @@ func passRecorded(in record: String, for entry: String) throws -> String? {
     .map(String.init).last { isPass($0, of: entry) }
 }
 
+/// The lines of a tree's record that are passes of a run of all with the toolchain, the standard's pass left out.
+func runsOfAll(in record: String, on toolchain: String) throws -> [String] {
+  guard FileManager.default.fileExists(atPath: record) else { return [] }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
+    .filter {
+      $0.hasPrefix("\(toolchain): ") && !$0.hasPrefix("\(toolchain): the standard of OneGate ")
+    }
+}
+
 /// Whether a line of a record, or a note, is of a run of all for `entry`, whatever it left to the other system.
 func isPass(_ line: String, of entry: String) -> Bool {
   line == entry || line.hasPrefix("\(entry)\(leftMark)")

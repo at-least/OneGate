@@ -27,18 +27,22 @@ func sha256(of path: String) throws -> String {
   return String(hash)
 }
 
-/// `gate-shipped/<tree>-<system>/manifest`: the entry of each run of all whose files are kept there, as its record has
-/// it, then a line for each file, its sha256, two spaces and its path, as `sha256sum` prints them.
+/// `gate-shipped/<tree>-<system>/manifest`: the worktree whose run kept them last, the entry of each run of all whose
+/// files are kept there, as its record has it, then a line for each file, its sha256, two spaces and its path, as
+/// `sha256sum` prints them.
 struct ShippedManifest: Equatable {
+  var worktree: String?
   var entries: [String]
   var files: [ShippedFile]
 
-  init(entries: [String], files: [ShippedFile]) {
+  init(worktree: String?, entries: [String], files: [ShippedFile]) {
+    self.worktree = worktree
     self.entries = entries
     self.files = files
   }
 
   init(parsing text: String, of file: String) throws(Refused) {
+    worktree = nil
     entries = []
     files = []
     let fix =
@@ -46,6 +50,10 @@ struct ShippedManifest: Equatable {
     for line in text.split(separator: "\n").map(String.init) {
       if line.hasPrefix("entry ") {
         entries.append(String(line.dropFirst("entry ".count)))
+        continue
+      }
+      if line.hasPrefix("worktree ") {
+        worktree = String(line.dropFirst("worktree ".count))
         continue
       }
       let hash = line.prefix(64)
@@ -64,8 +72,8 @@ struct ShippedManifest: Equatable {
   }
 
   var text: String {
-    (entries.map { "entry \($0)" } + files.map { "\($0.sha256)  \($0.path)" }).joined(
-      separator: "\n") + "\n"
+    ((worktree.map { ["worktree \($0)"] } ?? []) + entries.map { "entry \($0)" }
+      + files.map { "\($0.sha256)  \($0.path)" }).joined(separator: "\n") + "\n"
   }
 }
 
@@ -73,7 +81,7 @@ struct ShippedManifest: Equatable {
 /// entries of their runs: a run of some parts adds to what a run of others kept for the same tree. Each file is copied
 /// and its copy's sha256 checked against the one it had when its step passed, before the folder is put in place whole.
 private func store(
-  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String
+  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String, of worktree: String
 ) throws -> ShippedManifest {
   let manifestFile = "\(place)/\(manifestName)"
   let before =
@@ -103,7 +111,8 @@ private func store(
   }
   let entries =
     (staying.isEmpty ? [] : (before?.entries ?? []).filter { $0 != entry }) + [entry]
-  let manifest = ShippedManifest(entries: entries, files: staying.map(\.file) + files.map(\.file))
+  let manifest = ShippedManifest(
+    worktree: worktree, entries: entries, files: staying.map(\.file) + files.map(\.file))
   try manifest.text.write(
     toFile: "\(making)/\(manifestName)", atomically: true, encoding: .utf8)
   if FileManager.default.fileExists(atPath: place) {
@@ -123,7 +132,7 @@ func keepShipped(
   let place = shippedPlace(in: folder, tree: tree)
   let manifest = try store(
     shipped.flatMap(\.files).map { ($0, from: "\(repository.root)/\($0.path)") }, entry: entry,
-    at: place)
+    at: place, of: repository.root)
   say(
     .passed(
       "gate: kept \(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) for the tree \(tree) in \(place)"
@@ -146,7 +155,8 @@ func takeShipped(
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
   let place = shippedPlace(in: folder, tree: tree)
   _ = try store(
-    kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place)
+    kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place,
+    of: repository.root)
   say(
     .passed(
       "gate: \(kept.files.map(\.path).joined(separator: " ")), shipped by the run in the container, are kept in "
@@ -154,8 +164,9 @@ func takeShipped(
   try forgetOlderShipped(in: folder, of: repository, say: say)
 }
 
-/// Deletes all but the newest `shippedTreesKept` trees' kept files of this system, saying each. A folder another
-/// worktree is still making is left, as it is not yet a tree's.
+/// Deletes all but the newest `shippedTreesKept` trees' kept files of this system that each worktree kept, saying each,
+/// so that the runs of one worktree do not delete what another's deploy is to take; and every tree a worktree that is
+/// gone kept. A folder another worktree is still making is left, as it is not yet a tree's.
 private func forgetOlderShipped(
   in folder: String, of repository: Repository, say: (Line) -> Void
 ) throws {
@@ -163,22 +174,37 @@ private func forgetOlderShipped(
   let kept = try FileManager.default.contentsOfDirectory(atPath: folder)
     .filter { $0.hasSuffix(suffix) }
     .map { name in
+      let manifest = "\(folder)/\(name)/\(manifestName)"
       let at =
-        (try? FileManager.default.attributesOfItem(atPath: "\(folder)/\(name)/\(manifestName)"))?[
-          .modificationDate] as? Date
+        (try? FileManager.default.attributesOfItem(atPath: manifest))?[.modificationDate] as? Date
+      // a manifest of 0.33.3 or before names no worktree, and one that cannot be read none either: they go together
+      let worktree = (try? String(contentsOfFile: manifest, encoding: .utf8)).flatMap {
+        try? ShippedManifest(parsing: $0, of: manifest).worktree
+      }
       // a folder with no manifest is no tree's kept files: the oldest
-      return (name, at ?? .distantPast)
+      return (name: name, at: at ?? .distantPast, worktree: worktree ?? "")
     }
-    .sorted { $0.1 > $1.1 }
-  for (name, _) in kept.dropFirst(shippedTreesKept) {
+    .sorted { $0.at > $1.at }
+  let older = Dictionary(grouping: kept, by: \.worktree).flatMap { worktree, trees in
+    let gone = !worktree.isEmpty && !FileManager.default.fileExists(atPath: worktree)
+    return trees.dropFirst(gone ? 0 : shippedTreesKept).map {
+      (
+        name: $0.name,
+        why: gone
+          ? "kept by the worktree \(worktree), which is gone"
+          : "older than the newest "
+            + "\(shippedTreesKept) trees' that \(worktree.isEmpty ? "a run of OneGate 0.33.3 or before" : worktree) kept"
+      )
+    }
+  }
+  for (name, why) in older.sorted(by: { $0.name < $1.name }) {
     let tree = String(name.dropLast(suffix.count))
     do {
       try FileManager.default.removeItem(atPath: "\(folder)/\(name)")
       say(
         .passed(
-          "gate: deleted \(folder)/\(name), the shipped files of the tree \(tree), as the newest "
-            + "\(shippedTreesKept) trees' are kept: to deploy that tree, delete \(try repository.recordFile(of: tree)) "
-            + "and run gate test --all on a commit of it"))
+          "gate: deleted \(folder)/\(name), the shipped files of the tree \(tree), \(why): to deploy that tree, delete "
+            + "\(try repository.recordFile(of: tree)) and run gate test --all on a commit of it"))
     } catch {
       say(
         .failed(
@@ -189,8 +215,14 @@ private func forgetOlderShipped(
 
 /// `gate shipped <folder>`: the files the runs of all kept for the tree of HEAD's commit on this system, copied into
 /// the folder, then the copies' hashes checked, for a deploy that builds nothing again. Refused where the checkout's
-/// files are not HEAD's, where no run of all passed for its tree here, and where the ones that passed kept none.
-func giveShipped(into target: String, repository folder: String, say: (Line) -> Void) throws {
+/// files are not HEAD's, where no run of all passed for its tree here, and where the ones that passed kept none. Each
+/// file given is said on a line of its own, its whole path and nothing else, then what the runs left to the other
+/// system; they are answered too. A deploy's own test runs it in the repository `withRecordedPass` makes, whose run
+/// keeps what its parts ship.
+@discardableResult
+public func giveShipped(
+  into target: String, repository folder: String, say: (Line) -> Void = say
+) throws -> [String] {
   let repository = try Repository(holding: folder)
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
@@ -213,7 +245,7 @@ func giveShipped(into target: String, repository folder: String, say: (Line) -> 
   let manifestFile = "\(place)/\(manifestName)"
   guard FileManager.default.fileExists(atPath: manifestFile) else {
     throw Refused(
-      FileManager.default.fileExists(atPath: record)
+      try !runsOfAll(in: record, on: try toolchain()).isEmpty
         ? "the tree \(tree) of \(commit.prefix(12)) has a pass recorded here (\(record)), and no shipped file is "
           + "kept for it on \(GateSystem.current.rawValue) (\(place)): its run shipped none, or its files were "
           + "deleted as older; delete \(record), then run gate test --all"
@@ -222,10 +254,14 @@ func giveShipped(into target: String, repository folder: String, say: (Line) -> 
   }
   let manifest = try ShippedManifest(
     parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
-  for entry in manifest.entries where try passRecorded(in: record, for: entry) == nil {
-    throw Refused(
-      "\(place) holds files shipped by the run \(entry), and \(record) records no pass of it: delete \(place), then "
-        + "run gate test --all")
+  var passes: [String] = []
+  for entry in manifest.entries {
+    guard let pass = try passRecorded(in: record, for: entry) else {
+      throw Refused(
+        "\(place) holds files shipped by the run \(entry), and \(record) records no pass of it: delete \(place), "
+          + "then run gate test --all")
+    }
+    passes.append(pass)
   }
   for file in manifest.files {
     let into = "\(target)/\(file.path)"
@@ -248,9 +284,24 @@ func giveShipped(into target: String, repository folder: String, say: (Line) -> 
       "\(target)/\(file.path) is not the file its run kept, as its sha256 differs from \(manifestFile)'s: delete "
         + "\(place) and \(record), then run gate test --all")
   }
+  let given = manifest.files.map { "\(target)/\($0.path)" }
+  for file in given { say(.passed(file)) }
+  let left = passes.compactMap { pass -> String? in
+    let parts = leftToTheOther(in: pass)
+    let system = pass.components(separatedBy: leftMark).dropFirst().first?.components(
+      separatedBy: ": "
+    ).first
+    guard !parts.isEmpty, let system else { return nil }
+    return "\(parts.joined(separator: " ")) to \(system)"
+  }
   say(
     .passed(
       "gate: \(manifest.files.map(\.path).joined(separator: " ")) of the tree \(tree) of \(commit.prefix(12)), built "
         + "and tested by the run of gate test --all that passed here (\(manifest.entries.joined(separator: "; "))), "
-        + "are in \(target)"))
+        + "are in \(target)"
+        + (left.isEmpty
+          ? ""
+          : "; the run left \(left.joined(separator: ", ")), which did not pass here: gate passed tells whether it "
+            + "passed there")))
+  return given
 }
