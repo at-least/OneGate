@@ -386,8 +386,15 @@ public struct Background: Sendable {
 
   private func test(_ words: [String], of name: String, in worktree: String) throws -> Tested {
     let at = Date().formatted(.iso8601.timeSeparator(.omitted))
-    let path =
-      "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again").txt"
+    let stem =
+      "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again")"
+    // a second run begun in the same second keeps the first one's log
+    var path = "\(stem).txt"
+    var count = 1
+    while FileManager.default.fileExists(atPath: path) {
+      count += 1
+      path = "\(stem)-\(count).txt"
+    }
     log("\(name): \(words.joined(separator: " ")) began, its output in \(path)")
     let began = ContinuousClock.now
     let end = try Running(words, in: worktree, output: path, endingWithin: graceOfAGate).wait(

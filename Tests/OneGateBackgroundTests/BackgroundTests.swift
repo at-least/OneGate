@@ -804,3 +804,14 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
       "\(text("\(folder)/alerted"))")
   }
 }
+
+/// A second run begun in the same second as the first keeps the first one's log, each told by its own path.
+@Test func twoRunsOfOneSecondKeepALogEach() throws {
+  try withApp(gate: "echo \"run $$\"; exit 1") { folder, background in
+    try runLate(background)
+    let logs = try FileManager.default.contentsOfDirectory(atPath: "\(background.folder)/logs")
+      .filter { $0.hasPrefix("app-") }
+    #expect(logs.count == 2, "\(logs)")
+    #expect(Set(logs.map { text("\(background.folder)/logs/\($0)") }).count == 2, "\(logs)")
+  }
+}
