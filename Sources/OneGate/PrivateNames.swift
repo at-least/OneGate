@@ -238,16 +238,51 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   places += try added(in: uncommitted).flatMap { line in
     found(line.text, at: "\(line.file):\(line.at), not committed")
   }
-  let untracked = try answer(
-    git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository
-  ).split(separator: "\0").map(String.init)
-  for path in untracked {
+  let untracked = try untrackedPublished(in: repository)
+  for path in untracked.paths {
     places += found(path, at: "\(path), not committed, its path")
-    try linesPublished(of: "\(repository)/\(path)") { number, line in
-      places += found(line, at: "\(path):\(number), not committed")
-    }
+  }
+  places += untracked.lines.flatMap { line in
+    found(line.text, at: "\(line.file):\(line.at), not committed")
   }
   return (places, ordinary.sorted())
+}
+
+/// What a push would publish of the files git does not track yet: each one's path, and the lines a patch gives of
+/// them, as `added(in:)` reads a commit's. git itself shows them, as new files of a scratch
+/// index of their own (`git add --intent-to-add`), so each is text or binary by `gitJudgesWhatIsText`, read through
+/// its attributes (working-tree-encoding) as git would commit it, and found by its path's bytes, which may be no UTF-8.
+/// A folder git lists with a / at its end is a repository of its own, whose path alone is read: git adds none that
+/// has no commit. A file removed between git's listing and its adding (an editor's swap file) ends the check with
+/// git's error naming it, and the check is run again.
+private func untrackedPublished(in repository: String) throws -> (
+  paths: [String], lines: [(file: String, at: Int, text: String)]
+) {
+  try inFolder { scratch in
+    let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
+    let end = try Running(
+      git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository,
+      output: listed, errors: "\(scratch)/errors"
+    ).wait()
+    guard end == .exited(0) else {
+      throw Refused(
+        "\(try trimmedText(ofFile: "\(scratch)/errors"))\ngit ls-files --others ended with \(end)")
+    }
+    let paths = try Data(contentsOf: URL(fileURLWithPath: listed)).split(separator: 0)
+    let named = paths.map { String(decoding: $0, as: UTF8.self) }
+    let files = paths.filter { $0.last != UInt8(ascii: "/") }
+    guard !files.isEmpty else { return (named, []) }
+    let pathspecs = "\(scratch)/pathspecs"
+    try Data(files.joined(separator: [0])).write(to: URL(fileURLWithPath: pathspecs))
+    // each path is the file's name, never a pattern (*.md, :x)
+    _ = try answer(
+      git(
+        [
+          "--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=\(pathspecs)",
+          "--pathspec-file-nul",
+        ], index: index), in: repository)
+    return (named, try added(in: answer(git(["diff"] + patchWords, index: index), in: repository)))
+  }
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main.
@@ -279,13 +314,23 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
     .union(end == .exited(0) ? privateNamesIn(lines, among: names) : [])
 }
 
-/// A patch as git prints it whatever the user's settings and the repository's attributes: a renamed file's lines as
-/// added, each path after a/ and b/, every file's lines as git commits them, of a file `.gitattributes` calls binary
-/// (or -diff) and of one that is no text alike.
-private let patchWords = [
-  "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--no-renames", "--src-prefix=a/",
-  "--dst-prefix=b/", "--unified=0",
-]
+/// A patch as git prints it whatever the user's settings: a renamed file's lines as added, each path after a/ and b/,
+/// a file's lines as git commits them, and none of a binary file's, by `gitJudgesWhatIsText`.
+private let patchWords =
+  [
+    "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+    "--unified=0",
+  ] + gitJudgesWhatIsText
+
+/// gitJudgesWhatIsText: a file is text or binary as git diff judges it, in each state alike (committed, staged,
+/// untracked): binary where `.gitattributes` says so (`binary`, `-diff`) or, with no attribute, where its first 8000
+/// bytes hold a zero; text where they hold none or `.gitattributes` says `diff`. A text file's added lines are read; a
+/// binary file's are not, as a chance word in compressed bytes would be refused with no fix to give, but its path is
+/// read all the same. A file is judged by git itself, in its patch ("Binary files … differ" and no line), and so are
+/// the words origin's tree holds (`git grep -I`), so a binary file origin holds and a change edits is read on neither
+/// side. The words keep git's judgment whatever the user's settings: no textconv driver shows a binary file as text;
+/// and no `--text` is ever given.
+private let gitJudgesWhatIsText = ["--no-textconv"]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
 /// and a file of no line (empty, or not text), which a patch gives no `+++` header, as any other.
@@ -297,87 +342,6 @@ private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only",
 /// where it turns a path a merge left in conflict into a combined diff of its stages.
 private let mergeWords = ["--diff-merges=dense-combined"]
 
-/// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
-/// which is its target's path; a file's lines, read `part` bytes at a time, none where its first `textProbe` bytes hold a
-/// zero, as git then takes it for no text (its lines are read once it is added or committed, as every file's are), a
-/// line longer than a part given in pieces cut between words, and a
-/// word longer than any name passed over, so neither a line nor the file is held whole; nothing of anything else (a pipe, a socket), which is never opened, nor
-/// of a path gone since git listed it.
-func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) -> Void) throws {
-  // one gone since git listed it publishes nothing
-  guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return }
-  let type = attributes[.type] as? FileAttributeType
-  if type == .typeSymbolicLink {
-    if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path) {
-      each(1, target)
-    }
-    return
-  }
-  guard type == .typeRegular, let file = FileHandle(forReadingAtPath: path) else { return }
-  defer { try? file.close() }
-  var number = 1
-  var rest = Data()
-  var first = Data()
-  // in a word longer than any name, whose bytes are dropped up to its end
-  var passingOver = false
-  while let read = try file.read(upToCount: part), !read.isEmpty {
-    if first.count < textProbe {
-      first += read.prefix(textProbe - first.count)
-      if first.contains(0) { return }
-    }
-    rest += read
-    if passingOver {
-      let (text, cut) = completeCharacters(of: rest)
-      if let end = text.firstIndex(where: { !isOfAWord($0) }) {
-        rest = Data(text[end...].utf8) + cut
-        passingOver = false
-      } else {
-        rest = cut
-      }
-    }
-    while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
-      each(number, String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
-      number += 1
-      rest = Data(rest[(end + 1)...])
-    }
-    // a line longer than a part is given up to its last word, which is kept for the next part, or passed over when
-    // longer than any name
-    guard rest.count > part, !passingOver else { continue }
-    let (text, cut) = completeCharacters(of: rest)
-    let word: Data
-    if let last = text.lastIndex(where: { !isOfAWord($0) }) {
-      each(number, String(text[...last]))
-      word = Data(text[text.index(after: last)...].utf8) + cut
-    } else {
-      word = rest
-    }
-    passingOver = word.count > longestName
-    rest = passingOver ? Data() : word
-  }
-  if !rest.isEmpty { each(number, String(decoding: rest, as: UTF8.self)) }
-}
-
-/// The longest name GitHub gives a repository: a longer word names none.
-private let longestName = 100
-
-/// The text of the bytes up to the last whole UTF-8 sequence, each byte that is no UTF-8 read as U+FFFD, and the bytes
-/// of the sequence a part cuts, so that its letter is read with the next. What is kept of a line is taken from the text,
-/// never by counting its UTF-8 in the bytes: a replaced byte is three bytes of the text.
-private func completeCharacters(of bytes: Data) -> (text: String, cut: Data) {
-  var start = bytes.endIndex
-  // back over the continuation bytes at the end, to the first byte of their sequence
-  while start > bytes.startIndex, bytes[start - 1] & 0xC0 == 0x80, bytes.endIndex - start < 3 {
-    start -= 1
-  }
-  guard start > bytes.startIndex else { return (String(decoding: bytes, as: UTF8.self), Data()) }
-  let lead = bytes[start - 1]
-  let length = lead < 0xC0 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2
-  let end = bytes.endIndex - (start - 1) >= length ? bytes.endIndex : start - 1
-  return (
-    String(decoding: bytes[bytes.startIndex..<end], as: UTF8.self), Data(bytes[end...])
-  )
-}
-
 /// Whether a character is of a word as a name is read: a letter or a digit of any script, `_` or `-`.
 func isOfAWord(_ character: Character) -> Bool {
   character.isLetter || character.isNumber || character == "_" || character == "-"
@@ -387,8 +351,7 @@ func isOfAWord(_ character: Character) -> Bool {
 /// file keeps its CR, which is of no word, and one that begins with a mark that joins the character before it still
 /// begins with `+`. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line,
 /// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
-/// quote, a tab) is read back as git has it. Each file's lines are given, whatever it holds: a name in a file git
-/// shows as no text is published all the same.
+/// quote, a tab) is read back as git has it. A binary file gives no line (`gitJudgesWhatIsText`).
 ///
 /// A merge's combined diff marks each line with a column a parent, after a hunk header of one `@` more than the
 /// parents (`@@@ -<old>,<count> -<old>,<count> +<new>,<count> @@@`): a line is added where every column is `+`, and is
@@ -440,9 +403,6 @@ func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
   }
   return lines
 }
-
-/// The bytes at the start of a file that git reads for a zero, as it takes a file that holds one there for no text.
-private let textProbe = 8000
 
 /// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.
 private func unquoted(_ path: String) -> String {

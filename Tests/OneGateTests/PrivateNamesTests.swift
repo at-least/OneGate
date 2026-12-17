@@ -181,23 +181,32 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
   }
 }
 
-/// An untracked file is read a part at a time and only as a file: one that is not text holds no words, and a link is
-/// read for its path alone, never followed, as one to a pipe would hold the run for good (git lists no pipe itself).
-@Test func anUntrackedFileIsReadAsAFileAndAPipeIsNotOpened() throws {
+/// An untracked file is read as git would commit it: a link for its own text, its target's path, never followed, as
+/// one to a pipe would hold the run for good (git lists no pipe itself); a line of bytes that are no UTF-8 (Latin-1)
+/// with each such byte replaced; and a repository inside, one with no commit too, for its path alone. Each path comes
+/// before the lines.
+@Test func anUntrackedFileIsReadAsGitWouldCommitIt() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-    try write(["a.txt": "one\ntwo\nof kite\n", "b.bin": "of pond\n\u{0}of pond\n"], in: folder)
+    try write(["a.txt": "one\ntwo\nof kite\n"], in: folder)
+    try (Data([0xE9, 0xE9]) + Data(" lens caf".utf8) + Data([0xE9, 0x0A])).write(
+      to: URL(fileURLWithPath: "\(folder)/b.txt"))
     try run(["mkfifo", "\(folder)/pipe"])
     try FileManager.default.createSymbolicLink(
       atPath: "\(folder)/reed.link", withDestinationPath: "\(folder)/pipe")
     // git publishes a link's own text, its target's path, and not what the target holds
     try FileManager.default.createSymbolicLink(
-      atPath: "\(folder)/b.link", withDestinationPath: "a.txt")
+      atPath: "\(folder)/c.link", withDestinationPath: "a.txt")
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/pond", withIntermediateDirectories: false)
+    try git(["init", "--quiet"], in: "\(folder)/pond")
+    try write(["pond/x.md": "of kite\n"], in: folder)
     let found = try privateNamesUnpublished(
-      repository: folder, names: ["kite", "pond", "reed"])
+      repository: folder, names: ["kite", "pond", "reed", "lens"])
     #expect(
       found?.found == [
-        "a.txt:3, not committed: kite", "reed.link, not committed, its path: reed",
+        "pond/, not committed, its path: pond", "reed.link, not committed, its path: reed",
+        "a.txt:3, not committed: kite", "b.txt:1, not committed: lens",
       ])
   }
 }
@@ -285,24 +294,6 @@ private func messageChecked(
       "as origin's branch is not fetched, so the words its tree holds are not known") == true)
 }
 
-/// An untracked file gone by the time it is read (an editor's swap file) publishes nothing; one is read a part at a
-/// time, its lines given one by one and a line longer than a part in pieces cut between words, so neither a line nor
-/// the file is held whole.
-@Test func anUntrackedFileIsReadInPartsAndOneGoneIsPassedOver() throws {
-  try inFolder { folder in
-    var lines: [(Int, String)] = []
-    try linesPublished(of: "\(folder)/gone", part: 4) { lines.append(($0, $1)) }
-    #expect(lines.isEmpty)
-    try Data("of kite\nab kite-pond cd\nlast".utf8).write(to: URL(fileURLWithPath: "\(folder)/a"))
-    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
-    let found = lines.flatMap { line in
-      privateNamesIn(line.1, among: ["kite", "kite-pond", "last"]).map { "\(line.0): \($0)" }
-    }
-    #expect(found == ["1: kite", "2: kite-pond", "3: last"])
-    #expect(lines.filter { $0.0 == 2 }.count > 1, "\(lines)")
-  }
-}
-
 /// `onegate-private-names --message <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
 /// nothing is found or none need be looked for, 65 for a name found, 1 for other words or no commit, and 69 where
 /// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
@@ -357,25 +348,6 @@ private func messageChecked(
   }
 }
 
-/// A line longer than a part is cut at any character that ends a word, inside ASCII or out of it; a word longer than
-/// GitHub's longest repository name is no name, so it is passed over and never held whole, nor read as a name it ends
-/// with.
-@Test func aLongLineIsCutBetweenWordsOfAnyScriptAndALongWordIsPassedOver() throws {
-  try inFolder { folder in
-    let long = String(repeating: "x", count: 300)
-    let text = "ab\u{3000}kite\u{3000}cd\n\(long)kite \(long) pond\n"
-    try Data(text.utf8).write(to: URL(fileURLWithPath: "\(folder)/a"))
-    var lines: [(Int, String)] = []
-    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
-    let found = lines.flatMap { line in
-      privateNamesIn(line.1, among: ["kite", "pond"]).map { "\(line.0): \($0)" }
-    }
-    #expect(found == ["1: kite", "2: pond"])
-    #expect(lines.filter { $0.0 == 1 }.count > 1, "\(lines)")
-    #expect(lines.allSatisfy { $0.1.utf8.count <= 110 }, "\(lines.map { ($0.0, $0.1.utf8.count) })")
-  }
-}
-
 /// A name another name extends across a dot (kite, kite.js) is still found as a word of origin's tree where the
 /// longer one runs on into a longer word: a single alternation with git grep -w took the longer at kite.json, found
 /// it no word, and left the line.
@@ -424,23 +396,6 @@ private func messageChecked(
   }
 }
 
-/// A long line of bytes that are no UTF-8 (a file in Latin-1) is read as text with each such byte replaced, and cut
-/// between words as any long line: those bytes never move the cut.
-@Test func aLongLineOfBytesThatAreNoUTF8IsReadAndCut() throws {
-  try inFolder { folder in
-    let bytes =
-      Data([0xE9, 0xE9, 0xE9, 0xE9, 0xE9]) + Data(" kite caf".utf8) + Data([0xE9])
-      + Data(" pond\n".utf8)
-    try bytes.write(to: URL(fileURLWithPath: "\(folder)/a"))
-    var lines: [(Int, String)] = []
-    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
-    let found = lines.flatMap { line in
-      privateNamesIn(line.1, among: ["kite", "pond"]).map { "\(line.0): \($0)" }
-    }
-    #expect(found == ["1: kite", "1: pond"])
-  }
-}
-
 /// A file whose lines end with CRLF is read line by line as any other, and the file after it keeps its own place.
 @Test func aFileOfCRLFLinesIsReadLineByLine() throws {
   // git keeps the CRs, whatever core.autocrlf the user has
@@ -472,44 +427,71 @@ private func messageChecked(
   }
 }
 
-/// Every line a commit or a change adds is read, whatever git shows of its file: one `.gitattributes` calls binary,
-/// one with a zero past its first 8000 bytes and one with a zero in them alike, as each is published all the same; a
-/// file whose bytes on disk are not what git commits (UTF-16 by working-tree-encoding) is read as git commits it.
-@Test func everyLineAddedIsReadWhateverGitShowsOfItsFile() throws {
-  let late = String(repeating: "x", count: 9000) + "\u{0}\n"
+/// gitJudgesWhatIsText, one rule in each state: a file is walked from untracked to staged to committed, and in each
+/// a binary file's lines are not read (a zero in its first 8000 bytes, or `binary` in `.gitattributes`) while its path
+/// is, and a file `.gitattributes` calls `diff` is read whatever its bytes; a binary file origin holds and a change
+/// edits is read on neither side, so a name in it is not refused.
+@Test func aBinaryFileIsReadForItsPathAloneInEachState() throws {
   try inRepository([
-    "README.md": "a tool\n",
-    ".gitattributes": "*.dat binary\n*.log -diff\n*.u16 working-tree-encoding=UTF-16LE\n",
-    "e.bin": "\u{0}\none\n",
+    "README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.txt diff\n",
+    "held.bin": "\u{0}\nof pond\n",
   ]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(
       [
-        "a.dat": "of kite\n", "b.log": "of pond\n", "c.bin": "\u{0}of reed\n",
-        "d.txt": late + "of lens\n",
-        "e.bin": "\u{0}\none\nof reed\n",
+        "lens/n.bin": "\u{0}of kite\n", "t.dat": "of pond\n", "forced.txt": "\u{0}of reed\n",
+        "held.bin": "\u{0}\nof pond\nof pond again\n",
       ], in: folder)
+    let names: Set = ["kite", "pond", "reed", "lens"]
+    let notCommitted = [
+      "lens/n.bin, not committed, its path: lens", "forced.txt:1, not committed: reed",
+    ]
+    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
+    try git(["add", "--all"], in: folder)
+    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    try write(["d.txt": late + "of lens\nof kite\n"], in: folder)
-    // UTF-16 on disk, which git commits as UTF-8
-    let utf16 = try #require("of pond\n".data(using: .utf16LittleEndian))
-    try utf16.write(to: URL(fileURLWithPath: "\(folder)/f.u16"))
-    try git(["add", "f.u16"], in: folder)
-    try (utf16 + #require("of lens\n".data(using: .utf16LittleEndian))).write(
-      to: URL(fileURLWithPath: "\(folder)/f.u16"))
-    let found = try privateNamesUnpublished(
-      repository: folder, names: ["kite", "pond", "reed", "lens"])
     #expect(
-      found?.found == [
-        "commit \(tip), a.dat:1: kite", "commit \(tip), b.log:1: pond",
-        "commit \(tip), c.bin:1: reed",
-        "commit \(tip), d.txt:2: lens", "commit \(tip), e.bin:3: reed",
-        "d.txt:3, not committed: kite",
-        "f.u16:1, not committed: pond", "f.u16:2, not committed: lens",
+      try privateNamesUnpublished(repository: folder, names: names)?.found == [
+        "commit \(tip), lens/n.bin, its path: lens", "commit \(tip), forced.txt:1: reed",
       ])
   }
 }
+
+/// A file whose bytes on disk are not what git commits (UTF-16 by working-tree-encoding) is read as git commits it,
+/// untracked and staged alike.
+@Test func aFileIsReadAsGitCommitsItsBytes() throws {
+  try inRepository([
+    "README.md": "a tool\n", ".gitattributes": "*.u16 working-tree-encoding=UTF-16LE\n",
+  ]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let utf16 = try #require("of pond\n".data(using: .utf16LittleEndian))
+    try utf16.write(to: URL(fileURLWithPath: "\(folder)/f.u16"))
+    try utf16.write(to: URL(fileURLWithPath: "\(folder)/g.u16"))
+    try git(["add", "f.u16"], in: folder)
+    try (utf16 + #require("of lens\n".data(using: .utf16LittleEndian))).write(
+      to: URL(fileURLWithPath: "\(folder)/f.u16"))
+    let found = try privateNamesUnpublished(repository: folder, names: ["pond", "lens"])
+    #expect(
+      found?.found == [
+        "f.u16:1, not committed: pond", "f.u16:2, not committed: lens",
+        "g.u16:1, not committed: pond",
+      ])
+  }
+}
+
+#if os(Linux)
+  /// An untracked file whose path holds a byte that is no UTF-8 is read, found by its bytes: the path is shown with
+  /// the byte replaced. (macOS refuses such a name.)
+  @Test func anUntrackedFileWhosePathIsNoUTF8IsRead() throws {
+    try inRepository(["README.md": "a tool\n"]) { folder in
+      try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+      try run(["sh", "-c", "printf 'of kite\\n' > \"$(printf 'n\\377ame.md')\""], in: folder)
+      let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+      #expect(found?.found == ["n\u{FFFD}ame.md:1, not committed: kite"])
+    }
+  }
+#endif
 
 /// A merge is read for what it adds to every parent, each line with its own place: a line or a file of one parent's
 /// is read in that parent's own commit, where it is not yet published.
