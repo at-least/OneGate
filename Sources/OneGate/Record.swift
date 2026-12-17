@@ -355,7 +355,11 @@ private func runAll(
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
   let record = try repository.recordFile(of: tree)
-  if try alreadyPassed(names, on: on, tree: tree, record: record, entry: entry, say: say) {
+  if let again = try shippedFromAnotherCommit(in: repository, tree: tree),
+    try passRecorded(in: record, for: entry) != nil
+  {
+    say(.passed("gate: \(names) passed on \(on) for the tree \(tree), and \(again)"))
+  } else if try alreadyPassed(names, on: on, tree: tree, record: record, entry: entry, say: say) {
     return 0
   }
   let since = try repository.lastPass(entry: entry).map { pass in

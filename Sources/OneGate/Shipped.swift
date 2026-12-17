@@ -27,22 +27,29 @@ func sha256(of path: String) throws -> String {
   return String(hash)
 }
 
-/// `gate-shipped/<tree>-<system>/manifest`: the worktree whose run kept them last, the entry of each run of all whose
-/// files are kept there, as its record has it, then a line for each file, its sha256, two spaces and its path, as
-/// `sha256sum` prints them.
+/// What a run's files were: a commit's, by its hash, or `noCommit`, files no commit held.
+let noCommit = "none"
+
+/// `gate-shipped/<tree>-<system>/manifest`: the worktree whose run kept them last, the commit whose files that run built
+/// them from (`noCommit` where none held them), the entry of each run of all whose files are kept there, as its record
+/// has it, then a line for each file, its sha256, two spaces and its path, as `sha256sum` prints them.
 struct ShippedManifest: Equatable {
   var worktree: String?
+  /// nil in a manifest of OneGate 0.33.4 or before, which named none.
+  var builtFrom: String?
   var entries: [String]
   var files: [ShippedFile]
 
-  init(worktree: String?, entries: [String], files: [ShippedFile]) {
+  init(worktree: String?, builtFrom: String?, entries: [String], files: [ShippedFile]) {
     self.worktree = worktree
+    self.builtFrom = builtFrom
     self.entries = entries
     self.files = files
   }
 
   init(parsing text: String, of file: String) throws(Refused) {
     worktree = nil
+    builtFrom = nil
     entries = []
     files = []
     let fix =
@@ -54,6 +61,10 @@ struct ShippedManifest: Equatable {
       }
       if line.hasPrefix("worktree ") {
         worktree = String(line.dropFirst("worktree ".count))
+        continue
+      }
+      if line.hasPrefix("commit ") {
+        builtFrom = String(line.dropFirst("commit ".count))
         continue
       }
       let hash = line.prefix(64)
@@ -72,16 +83,20 @@ struct ShippedManifest: Equatable {
   }
 
   var text: String {
-    ((worktree.map { ["worktree \($0)"] } ?? []) + entries.map { "entry \($0)" }
+    ((worktree.map { ["worktree \($0)"] } ?? []) + (builtFrom.map { ["commit \($0)"] } ?? [])
+      + entries.map { "entry \($0)" }
       + files.map { "\($0.sha256)  \($0.path)" }).joined(separator: "\n") + "\n"
   }
 }
 
-/// Puts the files into `place`, after the files kept there before whose paths they do not have, which stay with the
-/// entries of their runs: a run of some parts adds to what a run of others kept for the same tree. Each file is copied
+/// Puts the files into `place`, after the files kept there before from the same commit's files whose paths they do not
+/// have, which stay with the entries of their runs: a run of some parts adds to what a run of others kept for the same
+/// commit, and replaces what any run kept for another commit of the tree. Each file is copied
 /// and its copy's sha256 checked against the one it had when its step passed, before the folder is put in place whole.
 private func store(
-  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String, of worktree: String
+  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String,
+  of worktree: String,
+  builtFrom commit: String
 ) throws -> ShippedManifest {
   let manifestFile = "\(place)/\(manifestName)"
   let before =
@@ -90,8 +105,10 @@ private func store(
       parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
     : nil
   let new = Set(files.map(\.file.path))
-  let staying = (before?.files ?? []).filter { !new.contains($0.path) }
-    .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
+  let staying = (before?.builtFrom == commit ? before?.files ?? [] : []).filter {
+    !new.contains($0.path)
+  }
+  .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
   // a folder of its own, as another worktree of the clone may keep the same tree at once
   let making = "\(place).making-\(ProcessInfo.processInfo.processIdentifier)"
   if FileManager.default.fileExists(atPath: making) {
@@ -112,7 +129,8 @@ private func store(
   let entries =
     (staying.isEmpty ? [] : (before?.entries ?? []).filter { $0 != entry }) + [entry]
   let manifest = ShippedManifest(
-    worktree: worktree, entries: entries, files: staying.map(\.file) + files.map(\.file))
+    worktree: worktree, builtFrom: commit, entries: entries,
+    files: staying.map(\.file) + files.map(\.file))
   try manifest.text.write(
     toFile: "\(making)/\(manifestName)", atomically: true, encoding: .utf8)
   if FileManager.default.fileExists(atPath: place) {
@@ -132,7 +150,7 @@ func keepShipped(
   let place = shippedPlace(in: folder, tree: tree)
   let manifest = try store(
     shipped.flatMap(\.files).map { ($0, from: "\(repository.root)/\($0.path)") }, entry: entry,
-    at: place, of: repository.root)
+    at: place, of: repository.root, builtFrom: try repository.commitOfTheFiles() ?? noCommit)
   say(
     .passed(
       "gate: kept \(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) for the tree \(tree) in \(place)"
@@ -156,12 +174,39 @@ func takeShipped(
   let place = shippedPlace(in: folder, tree: tree)
   _ = try store(
     kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place,
-    of: repository.root)
+    of: repository.root, builtFrom: kept.builtFrom ?? noCommit)
   say(
     .passed(
       "gate: \(kept.files.map(\.path).joined(separator: " ")), shipped by the run in the container, are kept in "
         + "\(place)"))
   try forgetOlderShipped(in: folder, of: repository, say: say)
+}
+
+/// The commit a manifest names, as a line says it.
+private func builtFrom(_ commit: String?) -> String {
+  switch commit {
+  case nil: "a commit their manifest does not name, as OneGate 0.33.4 or before kept them"
+  case noCommit?: "files no commit held"
+  case let commit?: "commit \(commit.prefix(12))"
+  }
+}
+
+/// Why a tree whose pass is recorded runs again: its run kept what it shipped from another commit's files than the
+/// files' now (a reword, a rebase to the same tree, a commit of files no commit held), and what ships may name the commit
+/// it was built from. nil where nothing is kept for the tree, or it is from these files' commit.
+func shippedFromAnotherCommit(in repository: Repository, tree: String) throws -> String? {
+  let manifestFile =
+    "\(shippedPlace(in: try repository.shippedFolder(), tree: tree))/\(manifestName)"
+  guard FileManager.default.fileExists(atPath: manifestFile) else { return nil }
+  let kept = try ShippedManifest(
+    parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+  let now = try repository.commitOfTheFiles() ?? noCommit
+  guard kept.builtFrom != now else { return nil }
+  let files =
+    now == noCommit ? "no commit holds the files" : "the files are commit \(now.prefix(12))'s"
+  return
+    "what its run shipped was built from \(builtFrom(kept.builtFrom)), and \(files), so it runs again to build "
+    + "them from \(now == noCommit ? "them" : "it")"
 }
 
 /// Deletes all but the newest `shippedTreesKept` trees' kept files of this system that each worktree kept, saying each,
@@ -254,6 +299,12 @@ public func giveShipped(
   }
   let manifest = try ShippedManifest(
     parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+  guard manifest.builtFrom == commit else {
+    throw Refused(
+      "the files kept for the tree \(tree) (\(place)) were built from \(builtFrom(manifest.builtFrom)), and HEAD is "
+        + "\(commit.prefix(12)), of the same tree: what ships may name the commit it was built from, so run gate test "
+        + "--all, which builds them again from \(commit.prefix(12))")
+  }
   var passes: [String] = []
   for entry in manifest.entries {
     guard let pass = try passRecorded(in: record, for: entry) else {

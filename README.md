@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.4")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.5")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -294,15 +294,18 @@ from them is named by no tree. It fails the step where its build left a file mis
 suite did not pass after the step, where a later step changed a shipped file, or where two steps ship one path. Once
 every part has passed, and before its pass is recorded, each file is copied into the clone's git folder for the tree
 and the system, its sha256 checked against the one it had when its step passed, so a later part that changed it fails
-the run and leaves the tree to run again; on Linux from the container's copy of the clone. A run of some parts adds to
-what a run of the others kept for the tree. Each worktree's newest trees are kept, as many as `shippedTreesKept` says
+the run and leaves the tree to run again; on Linux from the container's copy of the clone. The manifest names the
+commit whose files the run built them from, or none where no commit held them, as what ships may name the commit it was
+built from (a server that says its version): a full run of a tree that passed runs again where the files kept for it
+are another commit's, a reword or a rebase to the same tree, and says why. A run of some parts adds to what a run of
+the others kept for the same commit. Each worktree's newest trees are kept, as many as `shippedTreesKept` says
 (Sources/OneGate/Shipped.swift), so another worktree's runs do not delete a stack's tree before its deploy; an older
 one is deleted and said, and so is each tree of a worktree that is gone. `gate shipped <folder>`, the folder an
 absolute path, gives a deploy the files kept for the tree of HEAD's commit, the copies' hashes checked, and builds
 nothing: it says each file given on a line of its own, its whole path alone, then what the runs left to the other
 system, which did not pass here (`gate passed` tells whether it passed there). It refuses a checkout whose files are not
-HEAD's, a tree no full run passed for on this machine, a run whose pass is not recorded, and a tree whose run kept no
-file, each with the run that mends it. A file the tree holds is not shipped, as what ships is built: a deploy reads its
+HEAD's, a tree no full run passed for on this machine, files kept from another commit than HEAD's, naming both, a run
+whose pass is not recorded, and a tree whose run kept no file, each with the run that mends it. A file the tree holds is not shipped, as what ships is built: a deploy reads its
 data from the checkout, which `gate shipped` has checked is HEAD's. A deploy's own test runs the real one,
 `giveShipped(into:repository:)`, in the repository `withRecordedPass` makes, whose parts write under
 `steps.repository`. A run on GitHub's machines keeps nothing a deploy here could take.
@@ -582,14 +585,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.4")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.5")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.4/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.5/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -604,7 +607,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.4
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.5
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -680,9 +683,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.33.4 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.4
-swift build --package-path ~/.cache/onegate/source-0.33.4 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.33.4/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.5 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.5
+swift build --package-path ~/.cache/onegate/source-0.33.5 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.5/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

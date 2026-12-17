@@ -62,7 +62,12 @@ func runInAContainer(
   let on = try toolchain(printedBy: ["docker", "run", "--rm", image, "swift", "--version"])
   let wanted = entry(of: names, on: on)
   let record = try repository.recordFile(of: tree)
-  if try passRecorded(in: record, for: wanted) != nil {
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  if let again, try passRecorded(in: record, for: wanted) != nil {
+    say(
+      .passed(
+        "gate: \(names.joined(separator: " ")) passed on \(on) for the tree \(tree), and \(again)"))
+  } else if try passRecorded(in: record, for: wanted) != nil {
     say(
       .passed(
         "gate: \(names.joined(separator: " ")) already passed on \(on) for the tree \(tree), so nothing ran: delete "

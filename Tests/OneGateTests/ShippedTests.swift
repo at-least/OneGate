@@ -294,8 +294,9 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   }
 }
 
-/// What ships is the tree's: files no commit holds yet are kept, and given once a commit has them.
-@Test func filesNoCommitHoldsAreKeptForTheirTreeAndGivenOnceACommitHasIt() throws {
+/// A product may name the commit it was built from, as a server that says its version does: one built from files no
+/// commit held is not given once a commit holds them, and the full run of that commit builds it again.
+@Test func filesNoCommitHeldAreBuiltAgainOnceACommitHoldsThem() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     try inFolder { target in
       try "2".write(toFile: "\(folder)/a", atomically: true, encoding: .utf8)
@@ -304,8 +305,60 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
         refusal { try giveShipped(into: target, repository: folder) { _ in } }.hasPrefix(
           "the checkout's files are not HEAD's commit's"))
       try commit("second", in: folder)
+      let head = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      let refused = refusal { try giveShipped(into: target, repository: folder) { _ in } }
+      #expect(
+        refused.contains("were built from files no commit held, and HEAD is \(head.prefix(12))"),
+        "\(refused)")
+      var said: [Line] = []
+      #expect(
+        runGate([shipping(folder, text: "app 2")], repository: folder, run: .all) {
+          said.append($0)
+        } == 0)
+      #expect(!text(said).contains { $0.contains("already passed") }, "\(said)")
       try giveShipped(into: target, repository: folder) { _ in }
-      #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app 1")
+      #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app 2")
+    }
+  }
+}
+
+/// A reword or a rebase to the same tree makes another commit: what the tree's run built names the old one, so gate
+/// shipped refuses it, naming both, and the full run of the new commit runs again, saying why, with no record deleted.
+@Test func aRewordedCommitOfAPassedTreeRunsAgainAndIsGivenItsOwnBuild() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    try inFolder { target in
+      // the build writes the commit it was built from into what ships
+      let naming = Part("p") { (steps) throws(PartStopped) in
+        try steps.step("build", ships: Shipped(["out/app"], testedBy: "uses")) {
+          try write(["out/app": try gitAnswer(["rev-parse", "HEAD"], in: folder)], in: folder)
+        }
+        try steps.step("uses") {
+          _ = try String(contentsOfFile: "\(folder)/out/app", encoding: .utf8)
+        }
+      }
+      #expect(runGate([naming], repository: folder, run: .all) { _ in } == 0)
+      let first = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
+      let second = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      let refused = refusal { try giveShipped(into: target, repository: folder) { _ in } }
+      #expect(
+        refused.contains(
+          "were built from commit \(first.prefix(12)), and HEAD is \(second.prefix(12))"),
+        "\(refused)")
+      var said: [Line] = []
+      #expect(runGate([naming], repository: folder, run: .all) { said.append($0) } == 0)
+      #expect(
+        text(said).contains {
+          $0.hasSuffix(
+            "what its run shipped was built from commit \(first.prefix(12)), and the files are commit "
+              + "\(second.prefix(12))'s, so it runs again to build them from it")
+        }, "\(said)")
+      try giveShipped(into: target, repository: folder) { _ in }
+      #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == second)
+      // and a third run has nothing to build again
+      var third: [Line] = []
+      #expect(runGate([naming], repository: folder, run: .all) { third.append($0) } == 0)
+      #expect(text(third).contains { $0.contains("already passed") }, "\(third)")
     }
   }
 }
@@ -378,7 +431,8 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
 @Test func aManifestIsReadAsItIsWritten() throws {
   let hash = String(repeating: "a", count: 64)
   let manifest = ShippedManifest(
-    worktree: "/w/the checkout", entries: ["6.4.3: p q"],
+    worktree: "/w/the checkout", builtFrom: String(repeating: "b", count: 40),
+    entries: ["6.4.3: p q"],
     files: [ShippedFile(path: "out/two  spaces", sha256: hash)])
   #expect(try ShippedManifest(parsing: manifest.text, of: "/k/manifest") == manifest)
   let said = refusal {
