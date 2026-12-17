@@ -208,6 +208,17 @@ func aStringOfCVarargsIsRefusedWhereTheGateBuildsOnMacOS(line: String, refused: 
       []
     ),
     ("#if os(macOS)\n#elseif os(Linux)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    ("#if (os(Linux))\nlet s = String(format: \"%x\", n)\n#endif", []),
+    (
+      "#if !(os(macOS) || os(iOS) || os(tvOS) || os(watchOS) || os(visionOS))\nlet s = String(format: \"%x\", n)\n#endif",
+      []
+    ),
+    (
+      "#if os(OSX) || os(iOS) || os(tvOS) || os(watchOS) || os(xrOS)\nlet a = 1\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      []
+    ),
+    ("#if os(OSX)\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
+    ("#if (os(macOS))\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
     (
       "#if os(macOS)\nlet s = unsafe String(format: \"%x\", n)\n#else\nlet s = String(format: \"%x\", n)\n#endif",
       ["5 no-c-varargs"]

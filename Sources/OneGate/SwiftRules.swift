@@ -278,10 +278,9 @@ private final class SwiftRules: SyntaxVisitor {
     return ["String", "Foundation.String", "Swift.String"].contains(called)
   }
 
-  /// Whether an Apple SDK may build the node: the Mac builds iOS's, tvOS's, watchOS's and visionOS's as well as its own,
-  /// and each marks String(format:) unsafe. False only where an `#if` around it surely leaves it out on every one of
-  /// them, by `os(…)` and `canImport(Darwin|Glibc)` joined by `!`, `&&` and `||`, or where an earlier clause of its
-  /// `#if` is surely taken there.
+  /// Whether an Apple SDK may build the node: the Mac builds each of `appleSystems`, and each marks String(format:)
+  /// unsafe. False only where, on every one of them, an `#if` around it surely leaves it out by what `value(of:on:)`
+  /// reads, or an earlier clause of its `#if` is surely taken.
   private static func mayBeBuiltByAnAppleSDK(_ node: some SyntaxProtocol) -> Bool {
     appleSystems.contains { system in
       var ancestor = node.parent
