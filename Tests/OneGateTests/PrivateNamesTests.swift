@@ -511,9 +511,9 @@ private func messageChecked(
   }
 }
 
-/// A merge is read for what it adds to its first parent, each line with its own place: a combined diff gives a line
-/// of either parent's again, and the place of its other parent's.
-@Test func aMergeIsReadForWhatItAddsToItsFirstParent() throws {
+/// A merge is read for what it adds to every parent, each line with its own place: a line or a file of one parent's
+/// is read in that parent's own commit, where it is not yet published.
+@Test func aMergeIsReadForWhatItAddsToEveryParent() throws {
   try inRepository(["a.md": "one\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try git(["checkout", "--quiet", "-b", "side"], in: folder)
@@ -523,10 +523,67 @@ private func messageChecked(
     try write(["a.md": "zero\none\n"], in: folder)
     try commit("Main", in: folder)
     try git(["merge", "--quiet", "--no-ff", "--no-commit", "side"], in: folder)
-    try write(["a.md": "zero\none\ntwo\nof kite\n"], in: folder)
+    try write(["a.md": "zero\none\ntwo\nof kite\n", "pond/e.md": ""], in: folder)
     try commit("Merged", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
-    #expect(found?.found == ["commit \(tip), a.md:4: kite"])
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond"])
+    #expect(
+      found?.found == ["commit \(tip), pond/e.md, its path: pond", "commit \(tip), a.md:4: kite"])
   }
+}
+
+/// A merge of a branch origin holds publishes nothing of that branch's: its lines and files are not read again in the
+/// merge, as they would be in what the merge adds to its first parent.
+@Test func aMergeOfABranchOriginHoldsIsNotReadForThatBranchsLines() throws {
+  try inRepository(["a.md": "one\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["a.md": "one\nof kite\n", "reed/b.md": "x\n"], in: folder)
+    try commit("Other", in: folder)
+    try git(["update-ref", "refs/remotes/origin/other", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["a.md": "zero\none\n"], in: folder)
+    try commit("Main", in: folder)
+    try git(["merge", "--quiet", "--no-ff", "--no-edit", "other"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "reed"])
+    #expect(found?.found == [])
+  }
+}
+
+/// A merge of three parents or more (an octopus) is read for what it adds to every parent, each line with its own
+/// place, and each parent's lines once, in that parent's own commit.
+@Test func anOctopusMergeIsReadForWhatItAddsToEveryParent() throws {
+  try inRepository(["a.md": "one\ntwo\nthree\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "-b", "first"], in: folder)
+    try write(["a.md": "one kite\ntwo\nthree\n"], in: folder)
+    try commit("First", in: folder)
+    let first = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try git(["checkout", "--quiet", "-b", "second"], in: folder)
+    try write(["a.md": "one\ntwo\nthree\nof pond\n"], in: folder)
+    try commit("Second", in: folder)
+    let second = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try git(["merge", "--quiet", "--no-commit", "first", "second"], in: folder)
+    try write(["a.md": "one kite\ntwo\nof lens\nthree\nof pond\n"], in: folder)
+    try commit("Merged", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    let found = try privateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "lens"])
+    #expect(
+      Set(found?.found ?? []) == [
+        "commit \(first), a.md:1: kite", "commit \(second), a.md:4: pond",
+        "commit \(tip), a.md:3: lens",
+      ])
+    #expect(found?.found.count == 3)
+  }
+}
+
+/// A hunk header git would never write, with no `+<line>` to read, is refused, naming the header, rather than read with
+/// the line numbers of the hunk before it.
+@Test func aHunkHeaderWithNoLineToReadIsRefused() throws {
+  let patch = "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1 @@\n+of kite\n"
+  let refusal = #expect(throws: Refused.self) { try added(in: patch) }
+  #expect(refusal?.description.contains("in x.md: @@ -1 @@;") == true)
 }

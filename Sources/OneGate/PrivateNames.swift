@@ -218,13 +218,13 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
     let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
     places += found(message, at: "commit \(short)'s message")
     let paths = try answer(
-      git(["show", "--format="] + addedPathsWords + [commit]), in: repository)
+      git(["show", "--format="] + addedPathsWords + mergeWords + [commit]), in: repository)
     for path in paths.split(separator: "\0").map(String.init) {
       places += found(path, at: "commit \(short), \(path), its path")
     }
     let patch = try answer(
-      git(["show", "--format="] + patchWords + [commit]), in: repository)
-    places += added(in: patch).flatMap { line in
+      git(["show", "--format="] + patchWords + mergeWords + [commit]), in: repository)
+    places += try added(in: patch).flatMap { line in
       found(line.text, at: "commit \(short), \(line.file):\(line.at)")
     }
   }
@@ -235,7 +235,7 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   }
   let uncommitted = try answer(
     git(["diff"] + patchWords + ["HEAD"]), in: repository)
-  places += added(in: uncommitted).flatMap { line in
+  places += try added(in: uncommitted).flatMap { line in
     found(line.text, at: "\(line.file):\(line.at), not committed")
   }
   let untracked = try answer(
@@ -281,19 +281,21 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
 
 /// A patch as git prints it whatever the user's settings and the repository's attributes: a renamed file's lines as
 /// added, each path after a/ and b/, every file's lines as git commits them, of a file `.gitattributes` calls binary
-/// (or -diff) and of one that is no text alike, and a merge as what it adds to its first parent, whose lines come with
-/// each one's place, where a combined diff gives a line of one parent's again.
+/// (or -diff) and of one that is no text alike.
 private let patchWords = [
   "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--no-renames", "--src-prefix=a/",
-  "--dst-prefix=b/", "--unified=0", "--diff-merges=first-parent",
+  "--dst-prefix=b/", "--unified=0",
 ]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
-/// a file of no line (empty, or not text), which a patch gives no `+++` header, as any other, and a merge's as it adds
-/// them to its first parent.
-private let addedPathsWords = [
-  "--no-renames", "--diff-filter=A", "--name-only", "-z", "--diff-merges=first-parent",
-]
+/// and a file of no line (empty, or not text), which a patch gives no `+++` header, as any other.
+private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only", "-z"]
+
+/// A commit shown as what it adds to every parent, whatever the user's `log.diffMerges`: a merge as git's combined diff,
+/// which gives a file only where it is new to every parent and a line with a column a parent, so a line or a file of
+/// one parent's is read in that parent's own commit, or not at all where origin holds it. Never given to `git diff`,
+/// where it turns a path a merge left in conflict into a combined diff of its stages.
+private let mergeWords = ["--diff-merges=dense-combined"]
 
 /// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
 /// which is its target's path; a file's lines, read `part` bytes at a time, none where its first `textProbe` bytes hold a
@@ -387,9 +389,17 @@ func isOfAWord(_ character: Character) -> Bool {
 /// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
 /// quote, a tab) is read back as git has it. Each file's lines are given, whatever it holds: a name in a file git
 /// shows as no text is published all the same.
-private func added(in patch: String) -> [(file: String, at: Int, text: String)] {
+///
+/// A merge's combined diff marks each line with a column a parent, after a hunk header of one `@` more than the
+/// parents (`@@@ -<old>,<count> -<old>,<count> +<new>,<count> @@@`): a line is added where every column is `+`, and is
+/// the result's (counted for the next line's number) where no column is `-`; a line with `+` in some columns alone is
+/// one of a parent's, read in that parent's own commit. A plain patch is the same with one column.
+func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
+  let (plus, space) = (UInt8(ascii: "+"), UInt8(ascii: " "))
   var file = ""
   var inHunk = false
+  // one a parent: a combined diff's hunk header has one @ more than its parents
+  var columns = 1
   var line = 0
   var lines: [(file: String, at: Int, text: String)] = []
   for bytes in patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
@@ -401,17 +411,30 @@ private func added(in patch: String) -> [(file: String, at: Int, text: String)] 
       if path.hasSuffix("\t") { path.removeLast() }
       path = unquoted(path)
       file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : ""
-    } else if bytes.starts(with: "@@ ".utf8) {
-      inHunk = true
-      // @@ -<old>,<count> +<new>,<count> @@
-      let words = String(decoding: bytes, as: UTF8.self).split(separator: " ")
-      if let start = words.dropFirst(2).first?.dropFirst().split(separator: ",").first
-        .flatMap({ Int($0) })
-      {
-        line = start
+    } else if bytes.starts(with: "@@".utf8),
+      let ats = bytes.firstIndex(where: { $0 != UInt8(ascii: "@") }), bytes[ats] == space
+    {
+      // @@ -<old>,<count> +<new>,<count> @@, with a -<old>,<count> a parent
+      let header = String(decoding: bytes, as: UTF8.self)
+      guard
+        let start = header.split(separator: " ").dropFirst().first(where: { $0.hasPrefix("+") })?
+          .dropFirst().split(separator: ",").first.flatMap({ Int($0) })
+      else {
+        throw Refused(
+          "the private-name check read a hunk header with no +<line>,<count> it could read in \(file): "
+            + "\(header); this is a fault of OneGate's, as git writes one in each "
+            + "header: report it to OneGate with this line")
       }
-    } else if inHunk, bytes.first == UInt8(ascii: "+") {
-      lines.append((file, line, String(decoding: bytes.dropFirst(), as: UTF8.self)))
+      (inHunk, columns, line) = (true, bytes.distance(from: bytes.startIndex, to: ats) - 1, start)
+    } else if inHunk {
+      let marks = bytes.prefix(columns)
+      // a line of a parent's that the result lacks (a - in a column), or git's "\ No newline at end of file"
+      guard marks.count == columns, marks.allSatisfy({ $0 == plus || $0 == space }) else {
+        continue
+      }
+      if marks.allSatisfy({ $0 == plus }) {
+        lines.append((file, line, String(decoding: bytes.dropFirst(columns), as: UTF8.self)))
+      }
       line += 1
     }
   }
