@@ -102,3 +102,11 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   #expect(ofGate.count == 1, "\(ofGate)")
   #expect(ofGate == ofMake, "bin/gate: \(ofGate), Makefile: \(ofMake)")
 }
+
+/// bin/gate unsets the git variables of a hook that OneGate's own git unsets, the one list.
+@Test func binGateUnsetsTheGitVariablesOfAHookOneGateDoes() throws {
+  let gate = try String(
+    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
+  let unset = gate.split(separator: "\n").filter { $0.hasPrefix("unset GIT_") }
+  #expect(unset == ["unset \(gitVariablesOfAHook.joined(separator: " "))"])
+}

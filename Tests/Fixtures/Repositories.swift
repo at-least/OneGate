@@ -26,7 +26,8 @@ public func gitAnswer(_ words: [String], in folder: String) throws -> String {
 }
 
 private func gitWords(_ words: [String], in folder: String) -> [String] {
-  ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git", "-C", folder]
+  // the variables of a hook unset as OneGate unsets them, so a test's repository is the folder's
+  ["env"] + gitVariablesOfAHook.flatMap { ["-u", $0] } + ["git", "-C", folder]
     + ["-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false"]
     + words
 }
