@@ -280,11 +280,16 @@ func readsNamed(repository root: String) throws -> [String] {
       line.dropFirst(start.count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         .split(separator: " ").map(String.init)
     }
-  if let path = paths.first(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") })
-  {
+  // each of its names one of a folder or a file: no / at an end, which would ask for a link with a slash after its
+  // name and read a link to a folder as the folder, and no . or ..
+  if let path = paths.first(where: { path in
+    path.split(separator: "/", omittingEmptySubsequences: false).contains {
+      ["", ".", ".."].contains($0)
+    }
+  }) {
     throw Refused(
       "\(containerFile) has \(path) in LABEL \(labelOfReads), which is no path from the repository's root: write it as "
-        + "git has it, as data/rom.bin")
+        + "git has it, with no / at an end and no . or .., as data/rom.bin")
   }
   return paths
 }
@@ -297,22 +302,17 @@ struct ReadPlace: Equatable {
   let from: String
 }
 
-/// Where each path is read from. A link to the same path of the main checkout, which a run on the machine makes
-/// (`linkReadsTheWorktreeLacks`), is read as the main checkout's. Refused: a path that names no file there; one a commit
-/// may hold; one that a file other than the repository's `.gitignore` ignores, as the container has no such file; and
-/// one any other link leads to or through, as that would hand the container a path of the machine. `onGitHub` says why
-/// a run there finds none.
+/// Where each path is read from, of those `readsNamed` gives. A link to the same path of the main checkout, which a
+/// run on the machine makes (`linkReadsTheWorktreeLacks`), is read as the main checkout's. Refused: a path that names
+/// no file there; one a commit may hold, or that a pattern takes back (`!rom.bin`); one that a file other than the
+/// repository's `.gitignore` ignores, as the container has no such file; and one any other link leads to or through,
+/// as that would hand the container a path of the machine. `onGitHub` says why a run there finds none.
 func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) throws
   -> [ReadPlace]
 {
   let main = try mainCheckout(of: repository)
   return try paths.map { path in
     let place = "\(containerFile) has \(path) in LABEL \(labelOfReads)"
-    guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else {
-      throw Refused(
-        "\(place), which is no path from the repository's root: write it as git has it, as data/rom.bin"
-      )
-    }
     func holds(_ root: String) throws -> Bool {
       let here = "\(root)/\(path)"
       // a link that leads nowhere is there too, and refused below
@@ -354,7 +354,9 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
     let asked = isFolder.boolValue && !isThere ? "\(path)/" : path
     // <the file that ignores it>:<its line>:<its pattern><a tab><the path>
     let (end, said) = try attempt(git(["check-ignore", "--verbose", asked]), in: repository.root)
-    if end == .exited(1) {
+    // a pattern that takes the path back (!rom.bin) is named too, and git ends with 0 for it
+    let pattern = said.split(separator: ":", maxSplits: 2).dropFirst(2).first ?? ""
+    if end == .exited(1) || (end == .exited(0) && pattern.hasPrefix("!")) {
       throw Refused(
         "\(place), and git does not ignore it, so the container has it already: take it out")
     }

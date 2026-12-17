@@ -15,7 +15,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 }
 
 @Test func aFileTheContainerIsToReadIsThereAndInNoCommit() throws {
-  try inRepository([".gitignore": "/kept\n", "a": "1"]) { folder in
+  try inRepository([".gitignore": "/kept\n*.bin\n!rom.bin\n", "a": "1"]) { folder in
     let repository = try Repository(holding: folder)
     func refused(_ path: String, onGitHub: Bool = false) -> String {
       refusal { _ = try placesOfReads([path], repository: repository, onGitHub: onGitHub) }
@@ -23,8 +23,9 @@ private func refusal(_ work: () throws -> Void) -> String {
     #expect(refused("kept").contains("/kept is not there: put it there"))
     #expect(refused("kept", onGitHub: true).contains("GitHub's machines have no file git ignores"))
     #expect(refused("a").contains("git does not ignore it"))
-    #expect(refused("/kept").contains("no path from the repository's root"))
-    #expect(refused("../a").contains("no path from the repository's root"))
+    // git check-ignore --verbose names the pattern that takes a path back too, and ends with 0
+    try "1".write(toFile: "\(folder)/rom.bin", atomically: true, encoding: .utf8)
+    #expect(refused("rom.bin").contains("git does not ignore it"))
     try "/own\n".write(
       toFile: "\(folder)/.git/info/exclude", atomically: true, encoding: .utf8)
     try "1".write(toFile: "\(folder)/own", atomically: true, encoding: .utf8)
@@ -68,7 +69,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 
 /// A bare clone has no checkout to read from, and a worktree of it reads its own alone.
 @Test func aWorktreeOfABareCloneReadsItsOwnAlone() throws {
-  try inRepository([".gitignore": "/kept\n", "a": "1"]) { folder in
+  try inRepository([".gitignore": "/kept\n*.bin\n!rom.bin\n", "a": "1"]) { folder in
     let bare = "\(folder)-bare"
     try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
     defer { try? FileManager.default.removeItem(atPath: bare) }
@@ -180,13 +181,16 @@ private func refusal(_ work: () throws -> Void) -> String {
   }
 }
 
-@Test func aPathOutsideTheRepositoryIsRefusedWhereverTheLabelIsRead() throws {
+/// A path the label names is one from the root as git has it: none outside the repository, and none with a slash at an
+/// end, which would ask for a link with a slash after its name and read a link to a folder as the folder.
+@Test(arguments: ["../x", "/kept", "data/", "data//x", "./data", "data/./x"])
+func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) throws {
   try inRepository([
-    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data ../x\"\n"
+    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data \(path)\"\n"
   ]) { folder in
     #expect(
       refusal { _ = try readsNamed(repository: folder) }.contains(
-        "../x in LABEL onegate.reads, which is no path"))
+        "\(path) in LABEL onegate.reads, which is no path"))
   }
 }
 
