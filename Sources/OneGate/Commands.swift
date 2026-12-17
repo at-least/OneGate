@@ -323,7 +323,7 @@ private func refuseWhatIsNotTheStandardOnce(
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
   RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
   #if !os(macOS)
-    if !(try xcodeSpecs(repository: folder)).isEmpty {
+    if !(try xcodeSpecs(repository: folder, frozen: Set(frozen.keys))).isEmpty {
       say(
         .passed(
           "gate: the Xcode projects' settings are left to a gate test on macOS, where Xcode is"))

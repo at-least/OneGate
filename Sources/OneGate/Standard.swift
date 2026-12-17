@@ -170,7 +170,7 @@ func filesWrittenByHand(
 
 /// Whether the path is in a folder the standard reads nothing of: a testdata folder, and a hidden one unless
 /// `hiddenFoldersRead`.
-func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool = false) -> Bool {
+func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool) -> Bool {
   path.split(separator: "/").dropLast().contains {
     ($0.hasPrefix(".") && !hiddenFoldersRead) || $0 == "testdata"
   }
@@ -240,7 +240,7 @@ package func refuseWhatIsNotTheStandard(
     { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
     { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
     { try refusePackagesOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
-    { try refuseXcodeProjectsOffTheStandard(repository: repository) },
+    { try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen) },
     { try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems) },
     {
       try refuseSimulatorsOfItsOwn(
@@ -450,21 +450,21 @@ private func refusePackagesOffTheStandard(
   }
 }
 
-private func refuseXcodeProjectsOffTheStandard(repository: String) throws {
-  let projects = try xcodeProjectsHeld(repository: repository)
+private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<String>) throws {
+  let projects = try xcodeProjectsHeld(repository: repository, frozen: frozen)
   if !projects.isEmpty {
     throw Refused(
       "\(projects.joined(separator: " ")): an Xcode project is written as XcodeGen's project.yml alone, which OneGate "
         + "generates to read and a build generates to build: write its targets and settings there, delete these, "
         + "and leave the generated project to .gitignore")
   }
-  let misnamedSpecs = try xcodeSpecsMisnamed(repository: repository)
+  let misnamedSpecs = try xcodeSpecsMisnamed(repository: repository, frozen: frozen)
   if !misnamedSpecs.isEmpty {
     throw Refused(
       "\(misnamedSpecs.joined(separator: " ")): an Xcode project's spec is named project.yml, the one name OneGate reads: "
         + "rename it")
   }
-  let xcode = try xcodeProjectsOffTheStandard(repository: repository)
+  let xcode = try xcodeProjectsOffTheStandard(repository: repository, frozen: frozen)
   if !xcode.isEmpty {
     throw Refused(
       "\(xcode.joined(separator: "\n"))\nevery target of an Xcode project resolves to the standard settings in every "

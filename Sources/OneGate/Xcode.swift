@@ -101,14 +101,12 @@ func xcodeTargetsOffTheStandard(_ targets: [ResolvedXcodeTarget]) -> [String] {
 }
 
 /// An Xcode project or workspace git holds: refused, as a project is written as XcodeGen's project.yml alone, which
-/// OneGate generates to read.
-func xcodeProjectsHeld(repository: String) throws -> [String] {
-  try ["/project.pbxproj", "/contents.xcworkspacedata"].flatMap {
-    try files(under: ["."], endingIn: $0, repository: repository)
-  }
-  .filter { path in
-    !isInAFolderLeftOut(path)
-  }
+/// OneGate generates to read. Of the files the standard reads (`filesWrittenByHand`), as each list below.
+func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [String] {
+  try filesWrittenByHand(
+    endingIn: ["/project.pbxproj", "/contents.xcworkspacedata"], repository: repository,
+    frozen: frozen
+  )
   .map { path in
     let parts = path.split(separator: "/")
     let bundle =
@@ -344,8 +342,8 @@ private func valueOf(_ text: Substring) -> String {
 
 /// Why the Xcode projects of the repository are off the standard: each spec's text, and on macOS its targets as
 /// they resolve; elsewhere only macOS has Xcode.
-func xcodeProjectsOffTheStandard(repository: String) throws -> [String] {
-  let specs = try xcodeSpecs(repository: repository)
+func xcodeProjectsOffTheStandard(repository: String, frozen: Set<String>) throws -> [String] {
+  let specs = try xcodeSpecs(repository: repository, frozen: frozen)
   let written = try specs.flatMap { spec in
     xcodeSpecOffTheStandard(try String(contentsOfFile: "\(repository)/\(spec)", encoding: .utf8))
       .map {
@@ -365,11 +363,10 @@ func xcodeProjectsOffTheStandard(repository: String) throws -> [String] {
 }
 
 /// A spec of XcodeGen's named otherwise than project.yml: refused, as OneGate reads that name alone.
-func xcodeSpecsMisnamed(repository: String) throws -> [String] {
-  try [".yml", ".yaml"].flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
+func xcodeSpecsMisnamed(repository: String, frozen: Set<String>) throws -> [String] {
+  try filesWrittenByHand(endingIn: [".yml", ".yaml"], repository: repository, frozen: frozen)
     .filter { path in
       (path as NSString).lastPathComponent != "project.yml"
-        && !isInAFolderLeftOut(path)
     }
     .filter { path in
       let lines =
@@ -379,12 +376,11 @@ func xcodeSpecsMisnamed(repository: String) throws -> [String] {
     }
 }
 
-/// The project.yml files git lists, but in hidden and testdata folders.
-func xcodeSpecs(repository: String) throws -> [String] {
-  try files(under: ["."], endingIn: "project.yml", repository: repository)
+/// The project.yml files git lists that `filesWrittenByHand` gives.
+func xcodeSpecs(repository: String, frozen: Set<String>) throws -> [String] {
+  try filesWrittenByHand(endingIn: ["project.yml"], repository: repository, frozen: frozen)
     .filter { path in
       (path as NSString).lastPathComponent == "project.yml"
-        && !isInAFolderLeftOut(path)
     }
 }
 
