@@ -14,13 +14,19 @@ private func readme() throws -> String {
   try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
 }
 
-/// Each "`name` in <path>" the README writes, with the line it is on.
+/// Each "`name` in <path>" the README writes, with the line it starts on: across a line's end too, and each of the
+/// names a list gives one place ("`a` or `b` in <path>").
 func pointers(in text: String) -> [(name: String, path: String, line: Int)] {
-  let pattern =
-    /`([A-Za-z_][A-Za-z0-9_]*)(?:\([^`]*\))?` in ((?:Sources|Tests|bin)\/[A-Za-z0-9_\/.-]*[A-Za-z0-9_])/
-  return text.split(separator: "\n", omittingEmptySubsequences: false).enumerated().flatMap {
-    number, line in
-    line.matches(of: pattern).map { (String($0.output.1), String($0.output.2), number + 1) }
+  let name = #"`[A-Za-z_][A-Za-z0-9_]*(?:\([^`]*\))?`"#
+  let place = try? Regex(
+    #"((?:"# + name + #"(?:,\s+|\s+or\s+|\s+and\s+))*"# + name
+      + #")\s+in\s+((?:Sources|Tests|bin)/[A-Za-z0-9_/.-]*[A-Za-z0-9_])"#)
+  guard let place else { return [] }
+  return text.matches(of: place).flatMap { found in
+    let line = text[..<found.range.lowerBound].count { $0 == "\n" } + 1
+    let names = String(found.output[1].substring ?? "").matches(of: /`([A-Za-z_][A-Za-z0-9_]*)/)
+    let path = String(found.output[2].substring ?? "")
+    return names.map { (String($0.output.1), path, line) }
   }
 }
 
@@ -51,11 +57,12 @@ func pointersAstray(in text: String, root: URL) -> [String] {
 @Test func aPointerToANameNoLongerThereIsTold() {
   let text =
     "a line\nas many as `slowestKept` in Sources/OneGate/Times.swift, and `gone` in Sources/OneGate/Times.swift\n"
-    + "`x` in Sources/OneGate/Nowhere.swift\n"
+    + "`x` in Sources/OneGate/Nowhere.swift, `slowestKept` or `away` in\n  Sources/OneGate/Times.swift\n"
   #expect(
     pointersAstray(in: text, root: root) == [
       "README.md:2 names `gone` in Sources/OneGate/Times.swift, which declares none: name where it is declared",
       "README.md:3 names Sources/OneGate/Nowhere.swift, which is no file: name the file that holds `x`",
+      "README.md:3 names `away` in Sources/OneGate/Times.swift, which declares none: name where it is declared",
     ])
 }
 
