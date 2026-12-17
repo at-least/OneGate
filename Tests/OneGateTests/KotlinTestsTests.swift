@@ -78,3 +78,10 @@ import Testing
     }
   }
 }
+
+/// A test is counted in a file of CRLF lines, and on a line indented by tabs.
+@Test func aTestIsCountedWhateverTheLinesEndAndTheirIndent() {
+  let file =
+    "class A {\r\n  @Test\r\n  fun a() {}\r\n\t@Test fun b() {}\n\t \t@Test(timeout = 1) fun c() {}\n}\n"
+  #expect(kotlinTestsDeclared(in: file) == 3)
+}

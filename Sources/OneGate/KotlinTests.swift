@@ -1,10 +1,10 @@
 import Foundation
 
-/// Each line that starts with `@Test` is one, as JUnit runs each such method once. Swift's are counted by
-/// `swiftTests`, as a Swift test file can hold `@Test` inside a string.
+/// Each line that starts with `@Test`, after spaces or tabs, is one, as JUnit runs each such method once; a line ends
+/// at an LF or a CRLF. Swift's are counted by `swiftTests`, as a Swift test file can hold `@Test` inside a string.
 public func kotlinTestsDeclared(in text: String) -> Int {
-  text.split(separator: "\n").filter {
-    let words = $0.drop { $0 == " " }
+  text.split(whereSeparator: \.isNewline).filter {
+    let words = $0.drop { $0 == " " || $0 == "\t" }
     return words == "@Test" || words.hasPrefix("@Test ") || words.hasPrefix("@Test(")
   }.count
 }

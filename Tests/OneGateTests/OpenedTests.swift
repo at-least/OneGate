@@ -165,3 +165,27 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     """
   #expect(opened(inLog: log) == [Opened(at: 3.1, what: .file("/r/a"))])
 }
+
+/// A test target is found by the name C writes it with, which its runner and `testTargets` give: SwiftPM writes one
+/// whose name begins with a digit otherwise.
+@Test func aTestTargetIsFoundByTheNameCWritesItWith() throws {
+  let settings = "// swift-tools-version: 6.2\nimport PackageDescription\n"
+  try inRepository([
+    "app/Package.swift": settings + """
+      let package = Package(name: "app", targets: [
+        .target(name: "App"), .testTarget(name: "1Tests", dependencies: ["App"]),
+      ])
+      """,
+    "app/Sources/App/a.swift": "", "app/Tests/1Tests/t.swift": "",
+  ]) { folder in
+    let root = try answer(["realpath", folder])
+    let built = BuiltOf(root: root, files: try Repository(holding: folder).files())
+    // SwiftPM's C name of 1Tests, which is neither its name nor the name with each other character a _
+    let target = try #require(try built.testTargets(ofPackage: "\(root)/app").first)
+    #expect(target != "1Tests")
+    #expect(
+      try built.files(ofTests: target, inPackage: "\(root)/app") == [
+        "app/Package.swift", "app/Sources/App/a.swift", "app/Tests/1Tests/t.swift",
+      ])
+  }
+}

@@ -325,11 +325,8 @@ final class BuiltOf: ~Sendable {
   ) throws {
     guard seen.insert("\(folder)\n\(target)").inserted else { return }
     let package = try described(folder)
-    // a runner is named by the target as C writes it
-    guard
-      let target = package.targets.first(where: {
-        $0.name == target || $0.name.replacing(/[^A-Za-z0-9_]/, with: "_") == target
-      })
+    // a test target is named as C writes it, by its runner and testTargets; a target it depends on by its name
+    guard let target = package.targets.first(where: { $0.name == target || $0.c99name == target })
     else { return }
     paths.insert("\(package.path)/Package.swift")
     paths.insert("\(package.path)/\(target.path)")
