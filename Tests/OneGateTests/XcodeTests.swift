@@ -1,6 +1,7 @@
 import Foundation
 import OneGateFixtures
 import Testing
+import Yams
 
 @testable import OneGate
 
@@ -280,24 +281,27 @@ private let meeting = Dictionary(
     ])
 }
 
-/// A guarded setting's value is read on its key's line alone, so one that goes on past it is refused, in each of
-/// YAML's forms: a list under the key (deeper or at its indent), a block scalar, a plain value or a flow list that goes
-/// on to the next lines, and a key in a flow mapping that the line does not close.
+/// A guarded setting's value is read whole, in each of YAML's forms that go on past the key's line: a list under the
+/// key (deeper or at its indent), a block scalar, a plain or quoted value or a flow list over lines, and a key in a
+/// flow mapping that the line does not close. One that reads another setting is refused, one that does not is taken.
 @Test(arguments: [
-  "    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - $(MY_FLAGS)\n    SWIFT_VERSION: \"6.0\"",
-  "    OTHER_SWIFT_FLAGS:\n    - $(inherited)\n    - -DX",
-  "    SWIFT_TREAT_WARNINGS_AS_ERRORS:\n      $(STRICT)",
-  "    SWIFT_TREAT_WARNINGS_AS_ERRORS: >\n      $(STRICT)",
-  "    OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)",
-  "    OTHER_SWIFT_FLAGS: [\n      $(inherited),\n      $(MY_FLAGS)\n    ]",
-  "    OTHER_SWIFT_FLAGS: \"$(inherited)\n      $(MY_FLAGS)\"",
-  "  base: {OTHER_SWIFT_FLAGS:\n      $(MY_FLAGS)}",
-  "  base: {OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)}",
+  (
+    "  base:\n    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - $(MY_FLAGS)\n    SWIFT_VERSION: \"6.0\"",
+    true
+  ),
+  ("  base:\n    OTHER_SWIFT_FLAGS:\n    - $(inherited)\n    - -DX", false),
+  ("  base:\n    SWIFT_TREAT_WARNINGS_AS_ERRORS:\n      $(STRICT)", true),
+  ("  base:\n    SWIFT_TREAT_WARNINGS_AS_ERRORS: >\n      $(STRICT)", true),
+  ("  base:\n    OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)", true),
+  ("  base:\n    OTHER_SWIFT_FLAGS: [\n      $(inherited),\n      $(MY_FLAGS)\n    ]", true),
+  ("  base:\n    OTHER_SWIFT_FLAGS: \"$(inherited)\n      $(MY_FLAGS)\"", true),
+  ("  base: {OTHER_SWIFT_FLAGS:\n      $(MY_FLAGS)}", true),
+  ("  base: {OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)}", true),
 ])
-func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
-  let said = xcodeSpecOffTheStandard("settings:\n  base:\n\(settings)\n")
-  #expect(said.count == 1, "\(said)")
-  #expect(said.first?.contains("a value that is not whole on its line") == true, "\(said)")
+func aGuardedSettingsValueOverLinesIsReadWhole(settings: String, refused: Bool) {
+  let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
+  #expect(said.count == (refused ? 1 : 0), "\(said)")
+  #expect(said.allSatisfy { $0.contains("another setting's value") }, "\(said)")
 }
 
 /// Quotes are read as YAML reads them: an escaped \" in double quotes closes none, and a quote inside a plain value
@@ -328,10 +332,102 @@ func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   // a quote inside a tag's name, which opens none
   ("    base: {A: !a'b, B: 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
   ("    base: {A: !<a'b> x, B: 'y #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  // an anchor's name holding !<, which libyaml takes for no name, so the spec does not parse
+  ("    base: {A: [&!<,\"x #\"], OTHER_SWIFT_FLAGS: $(MY)}", 1),
 ])
 func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
   #expect(said.count == refusals, "\(said)")
+  // each read through the parser, so a refusal is the setting's, but where the parser stops
+  #expect(
+    said.allSatisfy { $0.contains("does not parse") == settings.contains("&!<") }, "\(said)")
+}
+
+/// A key is named as xcodegen names it: a mapping written as a key names the value of its `=` key.
+@Test func aKeyWrittenAsAMappingIsReadByTheNameItGives() {
+  #expect(
+    xcodeSpecOffTheStandard("settings:\n  base: {? {=: OTHER_SWIFT_FLAGS} : $(MY)}\n") == [
+      "line 2 gives OTHER_SWIFT_FLAGS another setting's value ($(MY)): write the value"
+    ])
+}
+
+/// A spec xcodegen cannot read is refused at the line and column its parser stops at, in the parser's words: an
+/// anchor's name is letters, digits, - and _ to libyaml, so `&!<` ends the reading there.
+@Test func aSpecThatDoesNotParseIsRefusedWhereItsParserStops() {
+  #expect(
+    xcodeSpecOffTheStandard("settings:\n    base: {A: [&!<,\"x #\"], OTHER_SWIFT_FLAGS: $(MY)}\n")
+      == [
+        "does not parse as YAML (line 2, column 17: while scanning an anchor (line 2, column 16): did not find "
+          + "expected alphabetic or numeric character), as OneGate reads it by libyaml, the parser xcodegen reads it "
+          + "by: mend it there"
+      ])
+  #expect(
+    xcodeSpecOffTheStandard(
+      "settings:\n  base:\n    SWIFT_VERSION: \"6.0\"\n    SWIFT_VERSION: \"5\"\n") == [
+        "does not parse as YAML (line 3, column 5: SWIFT_VERSION is written twice in one mapping, where a reader "
+          + "takes one of the two (xcodegen the later): keep one), as OneGate reads it by libyaml, the parser xcodegen "
+          + "reads it by: mend it there"
+      ])
+  // a character YAML takes in no file, which libyaml's reader stops at, named by its line
+  #expect(
+    xcodeSpecOffTheStandard("name: App\nA: \u{07}\n").first?.hasPrefix(
+      "does not parse as YAML (line 2: ") == true)
+}
+
+/// An alias gives a key its anchor's value, and a merge key (`<<`) gives a mapping the keys of the one it names, as
+/// xcodegen reads them: a guarded setting, an include or a deployment target given so is read where it lands, and a
+/// key the mapping writes itself is taken over the merged one.
+@Test func aSettingGivenByAnAliasOrAMergeKeyIsReadAsXcodegenReadsIt() {
+  let text = """
+    loose: &loose $(STRICT)
+    base: &base
+      OTHER_SWIFT_FLAGS: -DX
+    old: &old {iOS: "17.0"}
+    <<: {include: [base.yml]}
+    settings:
+      base:
+        <<: *base
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: *loose
+    options:
+      deploymentTarget:
+        <<: *old
+    targets:
+      App:
+        settings:
+          <<: {OTHER_SWIFT_FLAGS: -suppress-warnings $(MY)}
+          OTHER_SWIFT_FLAGS: -DY
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 4 is for iOS 17.0: delete it there, and write the version once, at the top of the project.yml, this one "
+        + "or newer:\noptions:\n  deploymentTarget:\n    iOS: \"18.0\"",
+      "line 5 includes another spec: write its settings here",
+      "line 9 gives SWIFT_TREAT_WARNINGS_AS_ERRORS another setting's value ($(STRICT)): write the value",
+    ])
+}
+
+/// The keys `entries(of:)` gives a mapping are those Yams' `load`, which xcodegen reads a spec by, gives it.
+@Test func aMappingsEntriesAreTheKeysXcodegenReads() throws {
+  let text = """
+    a: &a {x: 1, y: 2}
+    b: &b {y: 3, z: 4}
+    c:
+      <<: [*a, *b]
+      z: 5
+      w: 6
+    """
+  let loaded = try #require(try Yams.load(yaml: text) as? [String: Any])
+  let c = try #require(loaded["c"] as? [String: Any])
+  guard case .mapping(let mapping) = try #require(yamlValue(of: "c", in: try parsedYAML(text)))
+  else {
+    Issue.record("c is no mapping")
+    return
+  }
+  let read = entries(of: mapping)
+  #expect(Set(read.map(\.name)) == Set(c.keys))
+  for entry in read {
+    #expect(yamlString(entry.value) == "\(c[entry.name] ?? "")", "\(entry.name)")
+  }
 }
 
 /// A list whole on the key's line is read as one value: taken with no other setting's value in it, refused with one.
@@ -508,7 +604,7 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
     """
   #expect(
     xcodeSpecOffTheStandard(spec).map { $0.split(separator: ":")[0] } == [
-      "line 3 is for iOS 17.0", "line 4 gives macOS no version on its line (&mac 14.0)",
+      "line 3 is for iOS 17.0", "line 4 is for macOS 14.0",
       "line 6 is for iOS 17.5",
       "line 10 gives a target a deploymentTarget of its own, whose system it does not name",
       "line 11 is for iOS 16.0",

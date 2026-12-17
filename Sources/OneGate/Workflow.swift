@@ -1,4 +1,5 @@
 import Foundation
+import Yams
 
 /// The file by which GitHub's machines run a repository's gate. `onegate-background` runs no gate of a repository that
 /// has it, so one that calls another workflow would leave the repository with no full run at all.
@@ -13,138 +14,45 @@ let inputsOfGateOnGitHub = [
 /// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
 let secretsOfGateOnGitHub = ["package-key"]
 
-/// A line of YAML with its comment left out: from a # at its start or after a blank, in no quotes. Its indent is kept.
-/// A quote opens where a value can begin (the line's start, or after `:`, `-`, `{`, `[` or `,`, and past a tag `!…` or an
-/// anchor `&…` written there), not inside a plain value (`6.7"`, `My '26`, `6''`); in double quotes a backslash escapes
-/// the next character, in single ones `''` is a quote. A tag's or an anchor's name ends at a blank or a flow indicator
-/// (`,`, `[`, `]`, `{`, `}`) and may hold `-`, `:` or a quote, which opens none there; a verbatim tag `!<…>` runs to its
-/// `>`, with any of them inside.
-func yamlCode(_ line: Substring) -> String {
-  var quote: Character?
-  var escaped = false
-  /// A single-quoted value closed at the character before, which a `'` right after opens again.
-  var closedSingle = false
-  var before: Character = " "
-  /// A value can begin here: at the line's start, after an indicator, with blanks, a tag or an anchor since.
-  var valueCanBegin = true
-  /// In a tag or an anchor written where a value can begin.
-  var inProperty = false
-  /// In a verbatim tag's `<…>`.
-  var inVerbatimTag = false
-  var kept = ""
-  for character in line {
-    let reopened = closedSingle && character == "'"
-    closedSingle = false
-    if reopened {
-      // '' in single quotes: a quote of the value, which goes on
-      quote = "'"
-    } else if let open = quote {
-      if escaped {
-        escaped = false
-      } else if open == "\"", character == "\\" {
-        escaped = true
-      } else if character == open {
-        quote = nil
-        closedSingle = open == "'"
-        valueCanBegin = false
-      }
-    } else if character == "#", before.isWhitespace {
-      break
-    } else if character.isWhitespace {
-      (inProperty, inVerbatimTag) = (false, false)
-    } else if inVerbatimTag {
-      // !<tag:yaml.org,2002:str>: any indicator or quote, to the >
-      inVerbatimTag = character != ">"
-    } else if inProperty, before == "!", character == "<" {
-      inVerbatimTag = true
-    } else if inProperty, !",[]{}".contains(character) {
-      // the tag's or anchor's name, which may hold - or : or a quote (&my-anchor, !my:tag, !a'b)
-    } else if character == "'" || character == "\"", valueCanBegin {
-      quote = character
-    } else if ":-{[,".contains(character) {
-      (valueCanBegin, inProperty) = (true, false)
-    } else if valueCanBegin, character == "!" || character == "&",
-      before.isWhitespace || ":-{[,".contains(before)
-    {
-      inProperty = true
-    } else {
-      (valueCanBegin, inProperty) = (false, false)
-    }
-    kept.append(character)
-    before = character
+/// The address of OneGate's workflow, which the gate's call names with `@v<version>` after it.
+private let gateOnGitHub = "at-least/OneGate/.github/workflows/gate-on-github.yml"
+
+/// The job that calls gate-on-github.yml, as GitHub reads the workflow: nil where no job does. Another job's `with:` (an
+/// action's) is no input of OneGate's workflow.
+private func theGateCall(_ workflow: Node?) -> Node? {
+  guard case .mapping(let jobs) = yamlValue(of: "jobs", in: workflow) else { return nil }
+  return entries(of: jobs).first { job in
+    yamlString(yamlValue(of: "uses", in: job.value)).map { $0.hasPrefix("\(gateOnGitHub)@") }
+      == true
+  }?.value
+}
+
+/// The systems the gate's call gives, `systems: '["Linux", "macOS"]'`: none where the workflow calls no
+/// gate-on-github.yml. Refused where the workflow does not parse, which `refuseAGateWorkflowOffTheStandard` refuses too.
+package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
+  let parsed: Node?
+  do throws(YAMLNotParsed) {
+    parsed = try parsedYAML(workflow)
+  } catch {
+    throw Refused(notParsedRefusal(error))
   }
-  return kept
+  let given =
+    yamlString(yamlValue(of: "systems", in: yamlValue(of: "with", in: theGateCall(parsed)))) ?? ""
+  return GateSystem.allCases.filter { given.contains("\"\($0.rawValue)\"") }
 }
 
-/// A line of YAML as it counts: its comment and the blanks around it left out.
-private func withoutComment(_ line: Substring) -> String {
-  yamlCode(line).trimmingCharacters(in: .whitespaces)
+private func notParsedRefusal(_ error: YAMLNotParsed) -> String {
+  "\(gateWorkflow) does not parse as YAML (\(error.said)), so neither OneGate nor GitHub can read it: mend it there"
 }
 
-/// The lines of the job that calls gate-on-github.yml: its `uses:` line and those around it as deep or deeper, up to the
-/// lines less deep on either side. Another job's `with:` (an action's) is no input of OneGate's workflow.
-func linesOfTheGateCall(_ text: String) -> [Substring] {
-  let lines = text.split(separator: "\n")
-  func depth(_ line: Substring) -> Int { line.prefix { $0 == " " }.count }
-  guard
-    let at = lines.firstIndex(where: {
-      withoutComment($0).hasPrefix("uses: at-least/OneGate/.github/workflows/gate-on-github.yml")
-    })
-  else { return [] }
-  let job = depth(lines[at])
-  func inTheJob(_ line: Substring) -> Bool { withoutComment(line).isEmpty || depth(line) >= job }
-  let first = lines[..<at].lastIndex { !inTheJob($0) }.map { $0 + 1 } ?? lines.startIndex
-  let last = lines[at...].firstIndex { !inTheJob($0) } ?? lines.endIndex
-  return Array(lines[first..<last])
-}
-
-/// The systems the gate's call gives, `systems: '["Linux", "macOS"]'`, in a block or a flow mapping, its comments left
-/// out: none where the workflow gives no systems.
-package func systemsOfTheGateCall(_ workflow: String) -> [GateSystem] {
-  // the call's own lines where it is written in blocks, as another `systems:` (a dispatch's input) may come first
-  let call = linesOfTheGateCall(workflow)
-  let code = (call.isEmpty ? workflow.split(separator: "\n") : call).map(yamlCode).joined(
-    separator: "\n")
-  let given = code.components(separatedBy: "systems:").dropFirst().map { $0.prefix { $0 != "]" } }
-  return GateSystem.allCases.filter { system in
-    given.contains { $0.contains("\"\(system.rawValue)\"") }
+/// The names of the events that start a workflow: its `on:` as one name, a list of names, or a mapping of them.
+private func events(_ workflow: Node?) -> [String] {
+  switch yamlValue(of: "on", in: workflow) {
+  case .scalar(let event): [event.string]
+  case .sequence(let events): events.compactMap(yamlString)
+  case .mapping(let events): entries(of: events).map(\.name)
+  case .alias, nil: []
   }
-}
-
-/// What the gate's call gives `key:` (its `with:` or its `secrets:`) on the key's own line, `inherit` or `{…}`; nil where
-/// the names are written under it, a line for each, or the call has no such key.
-func givenOnTheLine(of key: String, _ call: [Substring]) -> String? {
-  let job = call.first { !withoutComment($0).isEmpty }.map { $0.prefix { $0 == " " }.count }
-  for line in call where line.prefix(while: { $0 == " " }).count == job {
-    let written = withoutComment(line)
-    guard written.hasPrefix("\(key):") else { continue }
-    let value = written.dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces)
-    return value.isEmpty ? nil : value
-  }
-  return nil
-}
-
-/// The names directly under each `key:` of the gate's call, its `with:` or its `secrets:`.
-func namesGivenToTheWorkflow(under key: String, _ call: [Substring]) -> [String] {
-  var names: [String] = []
-  /// How deep the `key:` stands that is being read, and the first name under it.
-  var with: Int?
-  var first: Int?
-  for line in call {
-    let written = withoutComment(line)
-    if written.isEmpty { continue }
-    let depth = line.prefix { $0 == " " }.count
-    if let above = with, depth > above {
-      if depth == first ?? depth, let colon = written.firstIndex(of: ":") {
-        first = depth
-        names.append(String(written[..<colon]))
-      }
-      continue
-    }
-    with = written == "\(key):" ? depth : nil
-    first = nil
-  }
-  return names
 }
 
 /// Refuses a `gateWorkflow` that does not call OneGate's of the version the gate pins for the systems the gate names,
@@ -152,46 +60,75 @@ func namesGivenToTheWorkflow(under key: String, _ call: [Substring]) -> [String]
 func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]) throws {
   guard let text = try? String(contentsOfFile: "\(repository)/\(gateWorkflow)", encoding: .utf8)
   else { return }
+  let workflow: Node?
+  do throws(YAMLNotParsed) {
+    workflow = try parsedYAML(text)
+  } catch {
+    throw Refused(notParsedRefusal(error))
+  }
+  var refused: [String] = []
+  let merges = workflow.map(linesOfMergeKeys(in:)) ?? []
+  if !merges.isEmpty {
+    refused.append(
+      "\(gateWorkflow) merges a mapping by <<, on line \(merges.map(String.init).joined(separator: ", ")), which "
+        + "OneGate does not read, as GitHub's reader of a workflow and YAML 1.1's parsers do not agree on it: write its "
+        + "keys where it stands"
+    )
+  }
   let named = GateSystem.allCases.filter(systems.contains).map { "\"\($0.rawValue)\"" }
     .joined(separator: ", ")
-  let wanted = [
-    "uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)",
-    "systems: '[\(named)]'",
-    "contents: write",
-  ]
-  let lines = text.split(separator: "\n").map(withoutComment)
-  let missing = wanted.filter { !lines.contains($0) }
-  var refused =
-    missing.isEmpty
-    ? []
-    : [
-      "\(gateWorkflow) lacks a line it is to have, for GitHub to run this gate with the OneGate it pins on the systems "
-        + "gateMain(on:) names: write \(missing.joined(separator: " and "))"
-    ]
-  if lines.contains(where: { $0.contains("pull_request") }) {
+  let call = theGateCall(workflow)
+  // the call's own permissions, or with none the workflow's, are those GitHub gives the called workflow
+  let permissions =
+    yamlValue(of: "permissions", in: call) ?? yamlValue(of: "permissions", in: workflow)
+  let missing = [
+    (
+      "uses: \(gateOnGitHub)@v\(oneGateVersion)",
+      yamlString(yamlValue(of: "uses", in: call)) == "\(gateOnGitHub)@v\(oneGateVersion)"
+    ),
+    (
+      "systems: '[\(named)]'",
+      yamlString(yamlValue(of: "systems", in: yamlValue(of: "with", in: call))) == "[\(named)]"
+    ),
+    ("contents: write", yamlString(yamlValue(of: "contents", in: permissions)) == "write"),
+  ].filter { !$0.1 }.map(\.0)
+  if !missing.isEmpty {
+    // a job's own permissions: are all it gets, so contents: write under the workflow's would give it nothing
+    let whereContents =
+      yamlValue(of: "permissions", in: call) == nil
+      ? "under the workflow's permissions:" : "under that job's own permissions:"
+    refused.append(
+      "\(gateWorkflow) lacks what it is to have, for GitHub to run this gate with the OneGate it pins on the systems "
+        + "gateMain(on:) names: write \(missing.joined(separator: " and ")) in the job that calls "
+        + "gate-on-github.yml (contents: write \(whereContents))")
+  }
+  if events(workflow).contains(where: { $0.contains("pull_request") }) {
     refused.append(
       "\(gateWorkflow) names pull_request, so a stranger's code would run with a token that writes to the repository: "
         + "start it by push to main or by a schedule alone")
   }
-  let call = linesOfTheGateCall(text)
   for (key, taken) in [("with", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)] {
-    // `inherit`, in quotes or not, and a flow mapping (`{…}`), whose names no line of their own holds
-    if let given = givenOnTheLine(of: key, call) {
-      let bare = given.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
-      refused.append(
-        key == "secrets" && bare == "inherit"
-          ? "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, "
-            + "as secrets: and under it package-key: ${{ secrets.<its name in the repository> }}"
-          : "\(gateWorkflow) gives \(key): \(given) on one line, whose names OneGate does not read: write \(key): "
-            + "alone, and under it each name on a line of its own")
+    switch yamlValue(of: key, in: call) {
+    case nil:
       continue
+    case .scalar(let given) where given.string.isEmpty:
+      continue
+    case .scalar(let given) where key == "secrets" && given.string == "inherit":
+      refused.append(
+        "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, "
+          + "as secrets: and under it package-key: ${{ secrets.<its name in the repository> }}")
+    case .mapping(let given):
+      let unknown = entries(of: given).map(\.name).filter { !taken.contains($0) }
+      if unknown.isEmpty { continue }
+      refused.append(
+        "\(gateWorkflow) gives \(unknown.joined(separator: ", ")) under \(key):, which gate-on-github.yml of OneGate "
+          + "\(oneGateVersion) does not take, so GitHub would begin no run: it takes "
+          + taken.joined(separator: ", "))
+    case let given?:
+      refused.append(
+        "\(gateWorkflow) gives \(key): \(yamlWritten(given)), where GitHub takes a mapping of names: write \(key): and "
+          + "under it each name it gives")
     }
-    let unknown = namesGivenToTheWorkflow(under: key, call).filter { !taken.contains($0) }
-    if unknown.isEmpty { continue }
-    refused.append(
-      "\(gateWorkflow) gives \(unknown.joined(separator: ", ")) under \(key):, which gate-on-github.yml of OneGate "
-        + "\(oneGateVersion) does not take, so GitHub would begin no run: it takes "
-        + taken.joined(separator: ", "))
   }
   if systems.contains(.linux), !(try readsNamed(repository: repository)).isEmpty {
     refused.append(

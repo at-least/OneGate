@@ -1,4 +1,5 @@
 import Foundation
+import Yams
 
 /// The build settings every target of an Xcode project resolves to, in every configuration: the standard's Swift
 /// settings in Xcode's names, as `standardSwiftSettings` are SwiftPM's.
@@ -213,145 +214,112 @@ func packagesFoundFrom(_ folder: String, in pbxproj: String) throws -> String {
 /// Why a spec's text is off the standard, on every system and before xcodegen runs it: the settings are this one
 /// file's, so it includes no other, names no xcconfig, runs no command and reads no environment (`${…}`), compiles
 /// Swift by no build rule, and sets no guarded setting under a condition (`[sdk=…]`) or to another setting's value
-/// (`$(…)`), which `xcodebuild -showBuildSettings` resolves for the default platform alone.
+/// (`$(…)`), which `xcodebuild -showBuildSettings` resolves for the default platform alone. The spec is read as xcodegen
+/// reads it (`parsedYAML`, `entries(of:)`): a value is its whole node, over any lines, an alias's is its anchor's and a
+/// merge key's keys are the mapping's own. Each reason names the line its key or value is written on.
 func xcodeSpecOffTheStandard(_ text: String) -> [String] {
-  let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-  var reasons: [String] = []
-  for (number, line) in lines.enumerated() {
-    // a # in quotes (a colour, "#fff") starts no comment
-    let code = yamlCode(line[...])
-    let keys = yamlKeys(in: code)
-    let at = "line \(number + 1)"
-    if keys.contains(where: { $0.key == "include" && $0.atLineStart && $0.indent == 0 }) {
-      reasons.append("\(at) includes another spec: write its settings here")
+  let root: Node?
+  do throws(YAMLNotParsed) {
+    root = try parsedYAML(text)
+  } catch {
+    return [
+      "does not parse as YAML (\(error.said)), as OneGate reads it by libyaml, the parser xcodegen reads it by: "
+        + "mend it there"
+    ]
+  }
+  var found: [(line: Int, reason: String)] = []
+  func add(_ line: Int, _ reason: String) {
+    if !found.contains(where: { $0 == (line, reason) }) { found.append((line, reason)) }
+  }
+  func visit(_ node: Node, top: Bool) {
+    switch node {
+    case .sequence(let sequence):
+      for each in sequence { visit(each, top: false) }
+    case .mapping(let mapping):
+      for entry in entries(of: mapping) {
+        for (line, reason) in keyOffTheStandard(entry, top: top) { add(line, reason) }
+        visit(entry.value, top: false)
+      }
+    case .scalar, .alias:
+      break
     }
-    if keys.contains(where: { $0.key == "configFiles" }) {
-      reasons.append("\(at) names an xcconfig: write its settings here")
-    }
-    if keys.contains(where: { ["preGenCommand", "postGenCommand"].contains($0.key) }) {
-      reasons.append("\(at) runs a command as the project is generated: delete it")
-    }
-    if keys.contains(where: { $0.key == "buildRules" }) {
-      reasons.append("\(at) gives a build rule: delete it")
-    }
-    if code.contains("${") { reasons.append("\(at) reads the environment (${…}): write the value") }
-    for key in keys {
-      if key.key == "deploymentTarget", !key.value.isEmpty, !keys.contains(where: isSystem) {
-        reasons.append(
-          "\(at) gives a target a deploymentTarget of its own, whose system it does not name: write its system's "
+  }
+  guard let root else { return [] }
+  // in any key or value, as xcodegen reads the environment into each
+  for scalar in scalars(in: root) where scalar.string.contains("${") {
+    add(scalar.mark?.line ?? 0, "reads the environment (${…}): write the value")
+  }
+  visit(root, top: true)
+  return found.enumerated().sorted { ($0.element.line, $0.offset) < ($1.element.line, $1.offset) }
+    .map { "line \($0.element.line) \($0.element.reason)" }
+}
+
+/// Why one key of a spec, with its value, is off the standard, at the lines they are written on. `top`: a key of the
+/// spec's own mapping, where `include` is read.
+private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)] {
+  let (name, at) = (entry.name, entry.line)
+  var reasons: [(Int, String)] = []
+  if top, name == "include" {
+    reasons.append((at, "includes another spec: write its settings here"))
+  }
+  if name == "configFiles" { reasons.append((at, "names an xcconfig: write its settings here")) }
+  if ["preGenCommand", "postGenCommand"].contains(name) {
+    reasons.append((at, "runs a command as the project is generated: delete it"))
+  }
+  if name == "buildRules" { reasons.append((at, "gives a build rule: delete it")) }
+  for setting in guardedXcodeSettings where name.hasPrefix("\(setting)[") {
+    reasons.append((at, "sets \(setting) under a condition: set it once, unconditioned"))
+  }
+  if name == "deploymentTarget" {
+    if case .mapping(let systems) = entry.value {
+      for system in entries(of: systems) {
+        if let refused = versionOffTheStandard(system, of: system.name) { reasons.append(refused) }
+      }
+    } else if yamlString(entry.value)?.isEmpty != true {
+      // a list, or a version that names no system; an empty value gives the target none
+      reasons.append(
+        (
+          at,
+          "gives a target a deploymentTarget of its own, whose system it does not name: write its system's "
             + "version once, under options, or where this target alone needs a newer one, settings: "
-            + "IPHONEOS_DEPLOYMENT_TARGET (MACOSX_… for a Mac's)")
-      }
-      let system = lowestSystemSettings.first {
-        $0.setting == key.key
-          || $0.system == key.key && isUnderDeploymentTarget(number, key, lines: lines, keys: keys)
-      }?.system
-      let version = key.value.trimmingCharacters(in: ["\"", "'"])
-      var versionRefused = false
-      if let system, !version.contains("$(") {
-        if !version.contains(/^\d+(?:\.\d+)*$/) {
-          versionRefused = true
-          reasons.append(
-            "\(at) gives \(key.key) no version on its line (\(key.value)): write it there, as \(key.key): "
-              + "\"\(lowest(system)).0\"")
-        } else if !isAtLeast(lowest(system), version) {
-          reasons.append("\(at) is for \(system) \(version): \(deploymentFix(system))")
-        }
-      }
-      for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
-        reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
-      }
-      // a deployment target with no version on its line is refused above, for that
-      guard guardedXcodeSettings.contains(key.key), !versionRefused else { continue }
-      if !isWholeOnItsLine(key, below: lines[(number + 1)...]) {
-        reasons.append(
-          "\(at) gives \(key.key) a value that is not whole on its line (\(key.value)): write it there, a list as "
-            + "[$(inherited), -DX]")
-      } else if key.value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(") {
-        reasons.append(
-          "\(at) gives \(key.key) another setting's value (\(key.value)): write the value")
-      }
+            + "IPHONEOS_DEPLOYMENT_TARGET (MACOSX_… for a Mac's)"
+        ))
     }
+  }
+  let system = lowestSystemSettings.first { $0.setting == name }?.system
+  let versionRefused = system.flatMap { versionOffTheStandard(entry, of: $0) }
+  if let versionRefused { reasons.append(versionRefused) }
+  // a deployment target with no version is refused above, for that
+  guard guardedXcodeSettings.contains(name), versionRefused == nil else { return reasons }
+  let others = scalars(in: entry.value).filter {
+    $0.string.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
+  }
+  if !others.isEmpty {
+    reasons.append(
+      (at, "gives \(name) another setting's value (\(yamlWritten(entry.value))): write the value"))
   }
   return reasons
 }
 
-/// Whether a setting's value is all on its key's line, where it is read: YAML lets a value go on under the key (a list,
-/// a block scalar, a plain or quoted value or a flow list over lines), and a key in a flow mapping that the line does
-/// not close lets its value go on to the next line.
-private func isWholeOnItsLine(_ key: YAMLKey, below: ArraySlice<String>) -> Bool {
-  let value = key.value
-  if value.isEmpty || value.hasPrefix("|") || value.hasPrefix(">")
-    || value.filter({ $0 == "[" }).count != value.filter({ $0 == "]" }).count
-  {
-    return false
+/// Why the lowest system an entry gives `system` (`iOS` or `macOS` under a `deploymentTarget`, or the setting of its
+/// own) is off the standard: no version, or an older one than `lowestSystems`. One read from another setting (`$(…)`)
+/// is left to the check of a guarded setting's value.
+private func versionOffTheStandard(_ entry: YAMLEntry, of system: String) -> (Int, String)? {
+  guard
+    let system = lowestSystemSettings.first(where: { $0.system == system || $0.setting == system })?
+      .system
+  else { return nil }
+  let version = yamlString(entry.value)
+  if version?.contains("$(") == true { return nil }
+  guard let version, version.contains(/^\d+(?:\.\d+)*$/) else {
+    return (
+      entry.line,
+      "gives \(entry.name) no version (\(yamlWritten(entry.value))): write one, as \(entry.name): "
+        + "\"\(lowest(system)).0\""
+    )
   }
-  if !key.atLineStart { return !key.endsTheLine }
-  let next = below.lazy.map { yamlCode($0[...]) }.first { !$0.allSatisfy(\.isWhitespace) }
-  return (next?.prefix { $0 == " " }.count ?? 0) <= key.indent
-}
-
-private func isSystem(_ key: YAMLKey) -> Bool {
-  lowestSystemSettings.contains { $0.system == key.key }
-}
-
-/// Whether the key is an entry of a `deploymentTarget`: in its flow mapping on the line, or the line's parent.
-private func isUnderDeploymentTarget(
-  _ number: Int, _ key: YAMLKey, lines: [String], keys: [YAMLKey]
-) -> Bool {
-  if !key.atLineStart { return keys.contains { $0.key == "deploymentTarget" } }
-  let parent = lines[..<number].last { line in
-    let code = line.prefix { $0 != "#" }
-    return !code.allSatisfy(\.isWhitespace) && code.prefix { $0 == " " }.count < key.indent
-  }
-  return yamlKeys(in: parent ?? "").first?.key == "deploymentTarget"
-}
-
-/// A key a line of YAML writes, its quotes taken off, with the value after it on that line: one at the line's start
-/// (past its indent and a list's `- `), and each in a flow mapping (`{key: value, …}`).
-private struct YAMLKey {
-  let key: String
-  let value: String
-  let atLineStart: Bool
-  let indent: Int
-  /// The value runs to the line's end: no `,` or `}` ends it there.
-  let endsTheLine: Bool
-}
-
-private func yamlKeys(in code: String) -> [YAMLKey] {
-  let indent = code.prefix { $0 == " " }.count
-  // a key at the line's start or after { or ,: quoted, then a colon; or plain, then a colon and a blank or the end
-  let key =
-    #/(?<lead>^\s*(?:-\s+)?|[{,]\s*)(?:"(?<double>[^"]*)"\s*:|'(?<single>[^']*)'\s*:|(?<plain>[^\s"'{},:#][^{},:#]*?)\s*:(?=\s|$))/#
-  return code.matches(of: key).compactMap { match in
-    guard let name = match.output.double ?? match.output.single ?? match.output.plain else {
-      return nil
-    }
-    let rest = code[match.range.upperBound...]
-    return YAMLKey(
-      key: String(name), value: valueOf(rest),
-      atLineStart: match.range.lowerBound == code.startIndex && !match.output.lead.contains("{")
-        && !match.output.lead.contains(","),
-      indent: indent, endsTheLine: endOfValue(rest) == rest.endIndex)
-  }
-}
-
-/// The value at the start of `text`: up to a `,`, `{` or `}` outside brackets, or the line's end.
-private func valueOf(_ text: Substring) -> String {
-  text[..<endOfValue(text)].trimmingCharacters(in: .whitespaces)
-}
-
-private func endOfValue(_ text: Substring) -> Substring.Index {
-  var depth = 0
-  return text.firstIndex { character in
-    switch character {
-    case "[": depth += 1
-    case "]": depth -= 1
-    case ",", "{", "}": return depth <= 0
-    default: break
-    }
-    return false
-  } ?? text.endIndex
+  return isAtLeast(lowest(system), version)
+    ? nil : (entry.line, "is for \(system) \(version): \(deploymentFix(system))")
 }
 
 /// Why the Xcode projects of the repository are off the standard: each spec's text, and on macOS its targets as
@@ -383,10 +351,17 @@ func xcodeSpecsMisnamed(repository: String, frozen: Set<String>) throws -> [Stri
       (path as NSString).lastPathComponent != "project.yml"
     }
     .filter { path in
-      let lines =
-        (try? String(contentsOfFile: "\(repository)/\(path)", encoding: .utf8))?
-        .split(separator: "\n") ?? []
-      return lines.contains { $0.hasPrefix("targets:") } && lines.contains { $0.hasPrefix("name:") }
+      let text = (try? String(contentsOfFile: "\(repository)/\(path)", encoding: .utf8)) ?? ""
+      let root: Node?
+      do throws(YAMLNotParsed) {
+        root = try parsedYAML(text)
+      } catch {
+        // a file the parser stops in is not judged: many a .yml is no YAML (a template), and xcodegen reads none of
+        // one, but for one whose only fault is a key written twice, which xcodegen takes the later of; such a spec is
+        // refused once it is named project.yml
+        return false
+      }
+      return yamlValue(of: "targets", in: root) != nil && yamlValue(of: "name", in: root) != nil
     }
 }
 

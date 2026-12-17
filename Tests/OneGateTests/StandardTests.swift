@@ -345,14 +345,14 @@ private func gateWorkflow(
   ),
   (gateWorkflow(with: "brew: jq\n    secrets: inherit"), "name the one that is needed"),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
-  // inherit in quotes or after two spaces, and a flow mapping, are read too
+  // inherit in quotes or after two spaces, and a flow mapping's names, are read too
   (gateWorkflow(with: "brew: jq\n    secrets: 'inherit'"), "name the one that is needed"),
   (gateWorkflow(with: "brew: jq\n    secrets:  \"inherit\""), "name the one that is needed"),
-  (gateWorkflow(with: "brew: jq\n    secrets: {key: x}"), "gives secrets: {key: x} on one line"),
+  (gateWorkflow(with: "brew: jq\n    secrets: {key: x}"), "gives key under secrets:"),
   (
     gateWorkflow(with: "brew: jq").replacingOccurrences(
       of: "    with:\n", with: "    with: {apt: curl}\n    x:\n"),
-    "gives with: {apt: curl} on one line"
+    "gives apt under with:"
   ),
   // another job's with: is an action's, no input of OneGate's workflow
   (
@@ -373,6 +373,52 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
     } else {
       try check()
     }
+  }
+}
+
+/// The workflow is read as GitHub reads it: a file that does not parse, a merge key, an event alone or in a list, a
+/// with: that is no mapping, and the call's own permissions over the workflow's.
+@Test(
+  arguments: [
+    ("on: push\njobs: {gate: [\n", "gate.yml does not parse as YAML (line 3, column 1: "),
+    (
+      gateWorkflow() + "\nbase: &base {a: 1}\nmerged:\n  <<: *base",
+      "merges a mapping by <<, on line 14"
+    ),
+    (
+      gateWorkflow().replacingOccurrences(
+        of: "on:\n  push:\n    branches: [main]\n", with: "on: [push, pull_request]\n"),
+      "names pull_request"
+    ),
+    (
+      gateWorkflow().replacingOccurrences(
+        of: "    uses:", with: "    permissions: {contents: read}\n    uses:"),
+      "contents: write under that job's own permissions:"
+    ),
+    (
+      gateWorkflow(on: "push").replacingOccurrences(
+        of: "on:\n  push:\n    branches: [main]\n", with: "on: pull_request\n"),
+      "names pull_request"
+    ),
+    (
+      gateWorkflow().replacingOccurrences(of: "    with:\n", with: "    with: curl\n    x:\n"),
+      "gives with: curl, where GitHub takes a mapping"
+    ),
+    (
+      gateWorkflow().replacingOccurrences(of: "    with:\n", with: "    secrets:\n    x:\n"),
+      "systems: '["
+    ),
+    (
+      gateWorkflow().replacingOccurrences(of: "permissions:\n  contents: write\n", with: ""),
+      "contents: write under the workflow's permissions:"
+    ),
+  ] as [(String, String)])
+func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throws {
+  try inRepository([".github/workflows/gate.yml": workflow]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.macOS, .linux])
+    }
+    #expect(refused?.description.contains(refusal) == true, "\(refused?.description ?? "")")
   }
 }
 
@@ -436,21 +482,22 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
 }
 
 /// The systems GitHub runs are those the gate's call gives: a comment that names one is none of them.
-@Test func theSystemsOfTheGateCallAreItsSystemsLine() {
+@Test func theSystemsOfTheGateCallAreItsSystemsLine() throws {
   let workflow = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
     of: "jobs:\n", with: "jobs:\n  # \"Linux\" is lab's, by onegate-background\n")
   #expect(workflow.contains("\"Linux\""))
-  #expect(systemsOfTheGateCall(workflow) == [.macOS])
-  #expect(systemsOfTheGateCall(gateWorkflow()) == [.linux, .macOS])
-  #expect(systemsOfTheGateCall("on: push\njobs: {}") == [])
+  #expect(try systemsOfTheGateCall(workflow) == [.macOS])
+  #expect(try systemsOfTheGateCall(gateWorkflow()) == [.linux, .macOS])
+  #expect(try systemsOfTheGateCall("on: push\njobs: {}") == [])
   // a dispatch's input named systems before the call
   let dispatched = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
     of: "on:\n",
     with: "on:\n  workflow_dispatch:\n    inputs:\n      systems:\n        description: Linux\n")
-  #expect(systemsOfTheGateCall(dispatched) == [.macOS])
+  #expect(try systemsOfTheGateCall(dispatched) == [.macOS])
   #expect(
-    systemsOfTheGateCall("jobs: {gate: {uses: x, with: {systems: '[\"Linux\"]', brew: \"macOS\"}}}")
-      == [.linux])
+    try systemsOfTheGateCall(
+      "jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v1, with: {systems: '[\"Linux\"]', "
+        + "brew: \"macOS\"}}}") == [.linux])
 }
 
 @Test(arguments: [("inputs", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)])
