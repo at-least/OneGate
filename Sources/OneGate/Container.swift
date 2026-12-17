@@ -50,7 +50,7 @@ func runInAContainer(
   defer { removeRunsFolder(folder, say: say) }
   let inside = try Inside(of: repository, tree: tree, in: folder)
   // its container is gone by then, as what is deferred last is done first
-  defer { if let made = imageMade(in: folder) { removeImage(made) } }
+  defer { if let made = imageMade(in: folder) { removeImage(made, say: say) } }
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
@@ -73,7 +73,7 @@ func runInAContainer(
   try inside.writeUsers(of: image, devices: asked.devices)
   try inside.fetchPackagesReadWithAKey(say: say)
   // ended docker's way, as ending docker run ends nothing in the container when it is killed
-  defer { removeContainer(name) }
+  defer { removeContainer(name, say: say) }
   say(
     .passed(
       "gate: every step runs in a container of its own, \(name), made from \(containerFile) and gone once it ends"
@@ -143,7 +143,9 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
 
 /// Docker makes a container whose `docker run` a signal ended all the same, a moment after a removal that came too soon:
 /// so after a signal it is asked until it had one to remove, for some seconds, as it may have been asked for none.
-private func removeContainer(_ name: String) {
+/// Deletes the run's container, and says so where it is left: in the end a signal's line tells, or, in a run no signal
+/// ended, on a line of its own.
+private func removeContainer(_ name: String, say: (Line) -> Void) {
   let limit = ContinuousClock.now + .seconds(5)
   while true {
     let said = try? attempt(["docker", "rm", "--force", "--volumes", name]).text
@@ -152,26 +154,38 @@ private func removeContainer(_ name: String) {
       tellOfTheEnd(deleted: "the container \(name)")
       return
     }
-    if !isInterrupted { return }
-    if ContinuousClock.now > limit { break }
+    // after a signal, docker run may make it still
+    if !isInterrupted || ContinuousClock.now > limit { break }
     usleep(200_000)
   }
   // one that never came to be is none left
   let seen = try? attempt(["docker", "container", "inspect", name])
   if seen?.text.contains("No such container") != true {
-    tellOfTheEnd(
-      left: "the container \(name), or docker does not answer: docker rm --force --volumes \(name)")
+    left(
+      "the container \(name), or docker does not answer: docker rm --force --volumes \(name)",
+      say: say)
   }
 }
 
-private func removeImage(_ image: String) {
+private func removeImage(_ image: String, say: (Line) -> Void) {
   func removed() -> (end: End, text: String)? { try? attempt(["docker", "rmi", image]) }
   // a signal that comes while it is removed ends that try alone
   let end = removed() ?? removed()
   if end?.end == .exited(0) || end?.text.contains("No such image") == true {
     tellOfTheEnd(deleted: "the image \(image)")
   } else {
-    tellOfTheEnd(left: "the image \(image): docker rmi \(image)")
+    left("the image \(image): docker rmi \(image)", say: say)
+  }
+}
+
+/// What a run of no signal could not delete is said at once; a later run with a container deletes it, as its owner is
+/// gone then (`removeWhatEndedRunsLeft`).
+private func left(_ what: String, say: (Line) -> Void) {
+  tellOfTheEnd(left: what)
+  if !isInterrupted {
+    say(
+      .failed(
+        "gate: left \(what), which a later run of gate test --all deletes once this run is gone"))
   }
 }
 
