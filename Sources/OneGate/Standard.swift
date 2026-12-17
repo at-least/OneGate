@@ -226,6 +226,7 @@ package func refuseWhatIsNotTheStandard(
   try refuseTogether([
     { try refuseFrozenFilesChanged(sums, repository: repository) },
     { try refuseConfigurationsOfItsOwn(repository: repository) },
+    { try refuseInstructionsOfOneAgent(repository: repository) },
     { try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen) },
     { try refuseSwiftOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
     { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
@@ -279,6 +280,20 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
       "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, which "
         + "gate test, gate format, gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line "
         + "that names one")
+  }
+}
+
+/// A repository's instructions are AGENTS.md files, which Claude Code and other agents read alike; a CLAUDE.md anywhere
+/// above the folder Claude Code works in makes it read no AGENTS.md at all.
+private func refuseInstructionsOfOneAgent(repository: String) throws {
+  let named = try files(under: ["."], endingIn: "CLAUDE.md", repository: repository).filter {
+    ($0 as NSString).lastPathComponent == "CLAUDE.md"
+  }
+  guard named.isEmpty else {
+    throw Refused(
+      "\(named.sorted().joined(separator: " ")): Claude Code reads no AGENTS.md below a CLAUDE.md, and AGENTS.md is the "
+        + "one file of instructions every agent reads: move each one's text into the AGENTS.md of its folder (git mv "
+        + "where there is none), and change each text that names it")
   }
 }
 

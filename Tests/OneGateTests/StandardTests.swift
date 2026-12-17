@@ -103,6 +103,24 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   }
 }
 
+/// A CLAUDE.md above the folder an agent works in makes Claude Code read no AGENTS.md, so its text goes to the
+/// AGENTS.md beside it.
+@Test func aClaudeMdIsRefusedForItsAgentsMd() throws {
+  _ = try inRepository([
+    "CLAUDE.md": "a\n", "app/CLAUDE.md": "b\n", "AGENTS.md": "c\n", "A.swift": "let a = 1\n",
+  ]) {
+    folder in
+    #expect {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    } throws: {
+      "\($0)"
+        == "CLAUDE.md app/CLAUDE.md: Claude Code reads no AGENTS.md below a CLAUDE.md, and AGENTS.md is the one file of "
+        + "instructions every agent reads: move each one's text into the AGENTS.md of its folder (git mv where there is "
+        + "none), and change each text that names it"
+    }
+  }
+}
+
 @Test func aLayoutOtherThanTheStandardsIsRefusedAndGateFormatRewritesIt() throws {
   try inRepository(["Sources/A.swift": "let  a =  1\n"]) { folder in
     #expect {
