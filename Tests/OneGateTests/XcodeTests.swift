@@ -327,7 +327,7 @@ func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   ("    base: {A: &a,'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
   // a quote inside a tag's name, which opens none
   ("    base: {A: !a'b, B: 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
-  ("    base: {A: !<a'b> \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: !<a'b> x, B: 'y #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
 ])
 func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
