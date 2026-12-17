@@ -16,7 +16,7 @@ package func refuseNamesOfPrivateRepositories(
     say(.passed("gate: no private repository's name was looked for, as \(why)"))
   }
   let (name, names): (String, Set<String>)
-  switch namesSought(repository: repository, privateRepositories: listed) {
+  switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why), .notKnown(let why): return skipped(why)
   case .sought(let own, let sought): (name, names) = (own, sought)
   }
@@ -86,7 +86,7 @@ package func refusePrivateNamesInTheMessage(
   let short = try answer(git(["rev-parse", "--short", "\(commit)^{commit}"]), in: repository)
   let message = try answer(git(["log", "-1", "--format=%B", "\(commit)^{commit}"]), in: repository)
   let (name, names): (String, Set<String>)
-  switch namesSought(repository: repository, privateRepositories: listed) {
+  switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why):
     return say(
       .passed(
@@ -140,17 +140,25 @@ private enum NamesSought {
   case sought(repository: String, names: Set<String>)
 }
 
+/// Throws where a signal ended what it asked: that is no answer that origin is elsewhere, which would pass.
 private func namesSought(repository: String, privateRepositories listed: () throws -> [String])
-  -> NamesSought
+  throws -> NamesSought
 {
-  guard
-    let url = try? answer(git(["remote", "get-url", "origin"]), in: repository),
-    let name = gitHubName(ofOrigin: url)
-  else { return .notNeeded("origin is no repository on GitHub") }
+  let url: String?
+  do {
+    url = try answer(git(["remote", "get-url", "origin"]), in: repository)
+  } catch {
+    try refuseIfInterrupted()
+    url = nil
+  }
+  guard let url, let name = gitHubName(ofOrigin: url) else {
+    return .notNeeded("origin is no repository on GitHub")
+  }
   let privateRepositories: [String]
   do {
     privateRepositories = try listed()
   } catch {
+    try refuseIfInterrupted()
     return .notKnown("GitHub did not give them: \(error)")
   }
   if privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) {

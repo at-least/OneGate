@@ -79,6 +79,12 @@ if place == "says" {
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
 /// What a signal's lines are read of: a step that waits for a program, sent the signal by its name, or by the gate itself.
+if place == "private-names" {
+  // a commit's message read as onegate-private-names reads it, GitHub's list given
+  exit(
+    privateNamesMain(
+      Array(CommandLine.arguments.dropFirst(2)), say: say, privateRepositories: { ["owner/kite"] }))
+}
 if place == "ended-by" {
   let by = CommandLine.arguments.dropFirst(2).first ?? ""
   let part = Part("held") { (steps) throws(PartStopped) in

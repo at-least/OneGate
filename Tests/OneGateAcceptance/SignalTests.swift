@@ -77,3 +77,27 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(ran.text.contains(#/\ngate: SIGTERM after another signal, sent by process \d+ \(.*\),/#))
   #expect(ran.text.hasSuffix("its cleanup undone: what its steps made may be left"), "\(ran.text)")
 }
+
+/// A signal that ends the git that reads origin's address is no answer that origin is elsewhere: the reading ends with
+/// the signal's status, and says no pass, though the reader of its lines is gone.
+@Test(arguments: [("PIPE", SIGPIPE), ("TERM", SIGTERM)])
+func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, signal: Int32) throws {
+  try inRepository(["a": "a"]) { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/.stand-ins", withIntermediateDirectories: true)
+    let standIn = """
+      #!/bin/sh
+      case " $* " in *" get-url "*) kill -\(name) $PPID; while :; do :; done ;; esac
+      exec /usr/bin/git "$@"
+
+      """
+    _ = FileManager.default.createFile(
+      atPath: "\(folder)/.stand-ins/git", contents: Data(standIn.utf8),
+      attributes: [.posixPermissions: 0o755])
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "private-names", "--message", "HEAD"], in: folder,
+      environment: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"])
+    #expect(end == .exited(128 + signal), "\(text)")
+    #expect(!text.contains("was looked for"), "\(text)")
+  }
+}
