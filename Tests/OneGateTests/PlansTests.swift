@@ -125,7 +125,8 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
 }
 
-/// A plan a merge brought that neither parent held is added by the merge.
+/// A plan a merge brought that neither parent held is added by the merge, which commit-review reads no file of (git
+/// diff-tree prints none for a merge): it reviews no plan there and plan-again refuses it, so the refusal says what works.
 @Test func aPlanAMergeAddedIsFoundOnTheMerge() throws {
   try withOrigin { folder in
     try git(["checkout", "--quiet", "-b", "side"], in: folder)
@@ -140,10 +141,57 @@ private func adding(_ path: String, in folder: String) throws -> String {
     try git(["fetch", "--quiet", "origin"], in: folder)
     let merge = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
     #expect(
-      looked(folder).refusal?.hasPrefix("plans/20261218-a.md, added by commit \(merge.prefix(7)) ")
-        == true,
-      "\(looked(folder))")
+      refusal.hasPrefix("plans/20261218-a.md, added by commit \(merge.prefix(7)) "), "\(refusal)")
+    #expect(
+      refusal.contains(
+        ", a merge: commit-review reads no file of a merge, so it reviews no plan a merge adds, and plan-again "
+          + "refuses it: delete the plan in a commit, then add it again in a commit of its own and push that"
+      ),
+      "\(refusal)")
+    #expect(!refusal.contains("commit-review plan-again"), "\(refusal)")
+  }
+}
+
+/// A plan a merge or a commit beside code adds, not yet pushed, is told the fix that works once it is pushed, not only
+/// to push it: commit-review would review no plan there.
+@Test func aPlanThatCanGetNoPlanReviewIsToldWhatWorksBeforeItIsPushed() throws {
+  try withOrigin { folder in
+    try git(["checkout", "--quiet", "-b", "side"], in: folder)
+    try write(["side.txt": "a\n"], in: folder)
+    try commit("Side", in: folder)
+    try git(["checkout", "--quiet", "-"], in: folder)
+    try git(["merge", "--quiet", "--no-commit", "--no-ff", "side"], in: folder)
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try git(["add", "plans/20261218-a.md"], in: folder)
+    try git(["commit", "--quiet", "--no-edit"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(refusal.contains(", a merge: commit-review reads no file of a merge"), "\(refusal)")
+  }
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
+    try commit("Plan and code", in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains(
+        "which origin does not hold: it also changes src/b.swift, and commit-review reviews as a plan only a commit "
+          + "of documents alone, so where one of those is no document, take it out of that commit"),
+      "\(refusal)")
+  }
+}
+
+/// A file that is no Markdown, moved out of plans/ as the refusal says, stands there no more once the move is pushed:
+/// the move is not held for it.
+@Test func aFileThatIsNoPlanMovedOutOfPlansIsNotHeld() throws {
+  try withOrigin(pushed: ["plans/20261218-a.json": "{}\n"]) { folder in
+    try git(["mv", "plans/20261218-a.json", "docs-a.json"], in: folder)
+    #expect(
+      passed(folder)?.hasPrefix("gate: no plan stands in plans/") == true, "\(looked(folder))")
+    try commit("Move\n\nGate: none\nUntested: none", in: folder)
+    #expect(
+      passed(folder)?.hasPrefix("gate: no plan stands in plans/") == true, "\(looked(folder))")
   }
 }
 

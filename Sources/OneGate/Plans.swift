@@ -16,8 +16,9 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// refused until the commit that added the plan has a finished plan review noted on it, by any reviewer: a line whose
 /// ask is `plan` and whose last word is its count of points, not `failed: …`. A plan stands where the working tree,
 /// HEAD or origin's branch holds it, or where a commit a push would publish added it, so the commit that builds the
-/// plan and deletes it is held too. Notes are written for what origin holds alone, so a plan not yet pushed is refused
-/// with that fix. Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished
+/// plan and deletes it is held too. A file there that is no Markdown, which commit-review reviews no plan in, is refused
+/// while the working tree or the index holds it, and not once it is deleted or moved out. Notes are written for what
+/// origin holds alone, so a plan not yet pushed is refused with that fix. Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished
 /// (on GitHub, onegate-background's) touches no network. Where origin's branch is not fetched the check says so and
 /// passes.
 package func refuseWorkOnPlansNotReviewed(
@@ -52,9 +53,14 @@ package func refuseWorkOnPlansNotReviewed(
   let addedUnpublished =
     commits.isEmpty
     ? [] : try paths(ofCommits + ["--diff-filter=A"] + commits + ["--", plansFolder])
-  let plans = try paths([
+  let inCheckout = try paths([
     "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", plansFolder,
-  ]).union(inHead).union(inPublished).union(addedUnpublished)
+  ])
+  // commit-review reviews as a plan a Markdown file in a folder named plans
+  func isMarkdown(_ path: String) -> Bool { path.hasSuffix(".md") || path.hasSuffix(".markdown") }
+  let plans = inCheckout.union(inHead).union(inPublished).union(addedUnpublished).filter {
+    isMarkdown($0) || inCheckout.contains($0)
+  }
   guard !plans.isEmpty else {
     say(.passed("gate: no plan stands in \(plansFolder), so no review of one was looked for"))
     return
@@ -74,8 +80,7 @@ package func refuseWorkOnPlansNotReviewed(
   var off: [String] = []
   var reviewed: [String] = []
   for plan in plans.sorted() {
-    // commit-review reviews as a plan a Markdown file in a folder named plans
-    guard plan.hasSuffix(".md") || plan.hasSuffix(".markdown") else {
+    guard isMarkdown(plan) else {
       off.append(
         "\(plan) is no Markdown file, so commit-review reviews no plan in it: write the plan as "
           + "\(plansFolder)<name>.md, and anything else outside \(plansFolder)")
@@ -103,10 +108,28 @@ package func refuseWorkOnPlansNotReviewed(
       continue
     }
     let short = try answer(git(["log", "-1", "--format=%h %s", added]), in: repository)
+    // the files of the commit as commit-review reads them, which are none for a merge: it reviews no plan there
+    let ofAdded = try paths([
+      "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
+    ])
+    guard !ofAdded.isEmpty else {
+      off.append(
+        "\(plan), added by commit \(short), a merge: commit-review reads no file of a merge, so it reviews no plan a "
+          + "merge adds, and plan-again refuses it: delete the plan in a commit, then add it again in a commit of its "
+          + "own and push that")
+      continue
+    }
+    // a commit with files that are no documents beside the plan is reviewed as code, and plan-again refuses it;
+    // which are documents is commit-review's to say
+    let beside = ofAdded.filter { !$0.hasPrefix(plansFolder) }.sorted()
     guard !commits.contains(added) else {
       off.append(
-        "\(plan) is added by commit \(short), which origin does not hold: push it before the work it plans, as "
-          + "commit-review reviews only what origin holds")
+        "\(plan) is added by commit \(short), which origin does not hold: "
+          + (beside.isEmpty
+            ? "push it before the work it plans, as commit-review reviews only what origin holds"
+            : "it also changes \(beside.joined(separator: ", ")), and commit-review reviews as a plan only a commit of "
+              + "documents alone, so where one of those is no document, take it out of that commit, so that the plan "
+              + "is committed alone, then push that commit before the work it plans"))
       continue
     }
     if fetched == nil { fetched = try fetchReviewNotes(repository: repository, bound: fetchBound) }
@@ -115,11 +138,6 @@ package func refuseWorkOnPlansNotReviewed(
       reviewed.append("\(plan) (\(short.prefix { $0 != " " }))")
       continue
     }
-    // a commit with files that are no documents beside the plan is reviewed as code, and plan-again refuses it;
-    // which are documents is commit-review's to say
-    let beside = try paths([
-      "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
-    ]).filter { !$0.hasPrefix(plansFolder) }.sorted()
     let failed = lines.filter {
       $0.split(separator: " ").count > 4 && $0.split(separator: " ")[2] == "plan"
     }
