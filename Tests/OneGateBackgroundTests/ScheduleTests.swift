@@ -116,6 +116,22 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   #expect(known.undeliveredNoEnd == nil)
 }
 
+/// A look that finds no end of GitHub's at all, as main was pushed off the commit that had one or that commit fell past
+/// the commits read, saw no run end: main has waited as long, and the message that GitHub's run has no end stands.
+@Test func noEndOfGitHubsSeenIsNoRunThatEnded() {
+  let message = Known.Undelivered("no end", of: "GitHub's run has no end", replacing: nil)
+  var known = Known()
+  known.seeCI(.failed("a"), tip: "b", at: after(0))
+  known.undeliveredNoEnd = message
+  known.seeCI(nil, tip: "b", at: after(60))
+  #expect(known.undeliveredNoEnd == message)
+  #expect(known.unendedOnCI == after(0))
+  // the end seen again is no new one either
+  known.seeCI(.failed("a"), tip: "b", at: after(120))
+  #expect(known.undeliveredNoEnd == message)
+  #expect(known.unendedOnCI == after(0))
+}
+
 @Test func aRunIsToldByTheGatesLastLineOrByTheLastLineOfAll() {
   #expect(lastLineOfTheGate("gate: a\np/s: out\ngate: b\nafter") == "gate: b")
   #expect(

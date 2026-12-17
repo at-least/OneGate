@@ -396,7 +396,7 @@ private func text(_ path: String) -> String {
 @Test func readsNotJudgedAsTheyWereKilledAreAlertedOnce() throws {
   let script = """
     [ "$1" = reads ] || exit 0
-    echo "gate: the log is read ($(date +%N)s)"
+    echo "gate: the log is read ($$s)"
     exit 137
     """
   try withApp(gate: script) { folder, background in

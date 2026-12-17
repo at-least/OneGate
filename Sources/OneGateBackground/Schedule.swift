@@ -191,13 +191,17 @@ struct Known: Codable, Equatable {
       unendedOnCI = nil
       toldOfNoEnd = nil
       undeliveredNoEnd = nil
-    } else if unendedOnCI == nil || commit != endedOnCI {
-      // a run that ended shows that GitHub is at work, though main has moved on
+    } else if unendedOnCI == nil {
+      unendedOnCI = now
+      toldOfNoEnd = nil
+    } else if let commit, commit != endedOnCI {
+      // a run that ended shows that GitHub is at work, though main has moved on; no end seen at all shows nothing, as
+      // main was pushed off the commit that had one, or it fell past the commits read
       unendedOnCI = now
       toldOfNoEnd = nil
       undeliveredNoEnd = nil
     }
-    endedOnCI = commit
+    endedOnCI = commit ?? endedOnCI
     waitingSince = nil
   }
 
