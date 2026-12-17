@@ -387,8 +387,8 @@ private func messageChecked(
   }
 }
 
-/// An added line that begins with `++` is a line of the file, not a file's header: a patch shows it as `+++ ++…`, and
-/// it is read for the names, with its file and its number, as are the lines after it.
+/// An added line that begins with `++` is a line of the file, not a file's header: a patch shows it as `+++…`, and it
+/// is read for the names, with its file and its number, as are the lines after it.
 @Test func anAddedLineThatBeginsWithPlusesIsReadAsALine() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
@@ -438,5 +438,70 @@ private func messageChecked(
       privateNamesIn(line.1, among: ["kite", "pond"]).map { "\(line.0): \($0)" }
     }
     #expect(found == ["1: kite", "1: pond"])
+  }
+}
+
+/// A file whose lines end with CRLF is read line by line as any other, and the file after it keeps its own place.
+@Test func aFileOfCRLFLinesIsReadLineByLine() throws {
+  // git keeps the CRs, whatever core.autocrlf the user has
+  try inRepository([".gitattributes": "*.txt -text\n", "a.txt": "one\r\ntwo\r\n", "b.txt": "one\n"])
+  {
+    folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["a.txt": "one\r\nof kite\r\n", "b.txt": "one\nof pond\n"], in: folder)
+    try commit("Written", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try write(["a.txt": "of reed\r\nof kite\r\n"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    #expect(
+      found?.found == [
+        "commit \(tip), a.txt:2: kite", "commit \(tip), b.txt:2: pond",
+        "a.txt:1, not committed: reed",
+      ])
+  }
+}
+
+/// An added line that begins with a mark joined to the character before it is read as any other.
+@Test func anAddedLineThatBeginsWithAJoiningMarkIsRead() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["README.md": "a tool\n\u{301}kite\nof pond\n"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond"])
+    #expect(
+      found?.found == ["README.md:2, not committed: kite", "README.md:3, not committed: pond"])
+  }
+}
+
+/// A file `.gitattributes` calls binary is read as the text it is; one whose added lines hold a zero is taken for no
+/// text, as an untracked one is, and its lines are not read.
+@Test func aFileIsReadAsTextByWhatItHoldsAndNotByItsAttributes() throws {
+  try inRepository(["README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.log -diff\n"]) {
+    folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["a.dat": "of kite\n", "b.log": "of pond\n", "c.bin": "\u{0}of reed\n"], in: folder)
+    try commit("Written", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    #expect(found?.found == ["commit \(tip), a.dat:1: kite", "commit \(tip), b.log:1: pond"])
+  }
+}
+
+/// A merge is read for what it adds to its first parent, each line with its own place: a combined diff gives a line
+/// of either parent's again, and the place of its other parent's.
+@Test func aMergeIsReadForWhatItAddsToItsFirstParent() throws {
+  try inRepository(["a.md": "one\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "-b", "side"], in: folder)
+    try write(["a.md": "one\ntwo\n"], in: folder)
+    try commit("Side", in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["a.md": "zero\none\n"], in: folder)
+    try commit("Main", in: folder)
+    try git(["merge", "--quiet", "--no-ff", "--no-commit", "side"], in: folder)
+    try write(["a.md": "zero\none\ntwo\nof kite\n"], in: folder)
+    try commit("Merged", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+    #expect(found?.found == ["commit \(tip), a.md:4: kite"])
   }
 }

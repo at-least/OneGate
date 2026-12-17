@@ -279,16 +279,21 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
     .union(end == .exited(0) ? privateNamesIn(lines, among: names) : [])
 }
 
-/// A patch as git prints it whatever the user's settings: a renamed file as one deleted and one added, so its new
-/// path is read, and each path after a/ and b/.
+/// A patch as git prints it whatever the user's settings and the repository's attributes: a renamed file's lines as
+/// added, each path after a/ and b/, a file `.gitattributes` calls binary (or -diff) read as text, and a merge as what
+/// it adds to its first parent, whose lines come with each one's place, where a combined diff gives a line of one
+/// parent's again.
 private let patchWords = [
-  "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
-  "--unified=0",
+  "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--no-renames", "--src-prefix=a/",
+  "--dst-prefix=b/", "--unified=0", "--diff-merges=first-parent",
 ]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
-/// and a file of no line (empty, or not text), which a patch gives no `+++` header, as any other.
-private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only", "-z"]
+/// a file of no line (empty, or not text), which a patch gives no `+++` header, as any other, and a merge's as it adds
+/// them to its first parent.
+private let addedPathsWords = [
+  "--no-renames", "--diff-filter=A", "--name-only", "-z", "--diff-merges=first-parent",
+]
 
 /// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
 /// which is its target's path; a file's lines, read `part` bytes at a time, none where its first 8000 bytes hold a
@@ -375,36 +380,49 @@ func isOfAWord(_ character: Character) -> Bool {
   character.isLetter || character.isNumber || character == "_" || character == "-"
 }
 
-/// The lines a patch adds, each with its file and line. A path git quotes (a letter outside ASCII, a quote, a tab) is
-/// read back as git has it. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first
-/// `@@` line, so an added line that begins with `++` (`+++ ++…`) is read as a line.
+/// The lines a patch adds, each with its file and line. The patch is read as bytes, split at each LF: a line of a CRLF
+/// file keeps its CR, which is of no word, and one that begins with a mark that joins the character before it still
+/// begins with `+`. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line,
+/// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
+/// quote, a tab) is read back as git has it. A file whose added lines hold a zero is taken for no text, as git takes an
+/// untracked file, and none of its lines is read.
 private func added(in patch: String) -> [(file: String, at: Int, text: String)] {
   var file = ""
   var inHunk = false
   var line = 0
   var lines: [(file: String, at: Int, text: String)] = []
-  for text in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-    if text.hasPrefix("diff ") {
+  var ofTheFile: [(file: String, at: Int, text: String)] = []
+  var isText = true
+  func fileEnds() {
+    if isText { lines += ofTheFile }
+    (ofTheFile, isText) = ([], true)
+  }
+  for bytes in patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
+    if bytes.starts(with: "diff ".utf8) {
+      fileEnds()
       (file, inHunk) = ("", false)
-    } else if !inHunk, text.hasPrefix("+++ ") {
+    } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
       // git ends the line with a tab when the path holds a space
-      var path = String(text.dropFirst("+++ ".count))
+      var path = String(decoding: bytes.dropFirst("+++ ".utf8.count), as: UTF8.self)
       if path.hasSuffix("\t") { path.removeLast() }
       path = unquoted(path)
       file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : ""
-    } else if text.hasPrefix("@@") {
+    } else if bytes.starts(with: "@@ ".utf8) {
       inHunk = true
       // @@ -<old>,<count> +<new>,<count> @@
-      if let start = text.split(separator: " ").dropFirst(2).first?.dropFirst()
-        .split(separator: ",").first.flatMap({ Int($0) })
+      let words = String(decoding: bytes, as: UTF8.self).split(separator: " ")
+      if let start = words.dropFirst(2).first?.dropFirst().split(separator: ",").first
+        .flatMap({ Int($0) })
       {
         line = start
       }
-    } else if inHunk, text.hasPrefix("+") {
-      lines.append((file, line, String(text.dropFirst())))
+    } else if inHunk, bytes.first == UInt8(ascii: "+") {
+      if bytes.contains(0) { isText = false }
+      ofTheFile.append((file, line, String(decoding: bytes.dropFirst(), as: UTF8.self)))
       line += 1
     }
   }
+  fileEnds()
   return lines
 }
 
