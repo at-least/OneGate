@@ -33,7 +33,10 @@ func runInAContainer(
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
   guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
-    throw Refused(missingContainerFile(swift: try toolchain()))
+    let python = try repository.files().contains { file in
+      [".py", ".pyi", ".pyw"].contains { file.lowercased().hasSuffix($0) }
+    }
+    throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
   try passing(
     ["docker", "version", "--format", "{{.Server.Version}}"],
@@ -124,13 +127,17 @@ func runInAContainer(
   return (0, on, times)
 }
 
-func missingContainerFile(swift on: String) -> String {
+/// The Dockerfile to write, with nodejs where the repository has Python files, as the standard checks them with
+/// basedpyright, which runs on node.
+func missingContainerFile(swift on: String, python: Bool) -> String {
   let version = on.components(separatedBy: "Swift ").last ?? ""
+  let packages = (python ? ["curl", "nodejs", "python3"] : ["curl", "python3"]).joined(
+    separator: " ")
   return """
     \(containerFile) is not there, and gate test --all runs every step on Linux in a container made from it: write it, \
-    with each Debian package a step needs beside Swift, as
+    with each Debian package a step needs beside Swift\(python ? ", and nodejs, as the standard checks the Python files with basedpyright, which runs on node" : ""), as
     FROM swift:\(version)-trixie
-    RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python3 && rm -rf /var/lib/apt/lists/*
+    RUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages) && rm -rf /var/lib/apt/lists/*
     """
 }
 

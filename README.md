@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.1")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.2")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -351,8 +351,10 @@ FROM swift:6.4.3-trixie
 RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python3 && rm -rf /var/lib/apt/lists/*
 ```
 
-- It needs `curl`, by which OneGate fetches its pinned tools. A run with no such file is refused with the text to write,
-  and a program that is not there with the line its package belongs in. That is a program the gate starts: one a test
+- It needs `curl`, by which OneGate fetches its pinned tools, and, where the repository has Python files, `nodejs`, as
+  the standard checks them with basedpyright, which runs on node. A run with no such file is refused with the text to
+  write, and a program that is not there with the line its package belongs in, by the package's own name where it is
+  another than the program's (`debianPackages`, Sources/OneGate/Programs.swift). That is a program the gate starts: one a test
   starts itself (by `/usr/bin/env`, by `Process`) the gate never sees, so the step asks for it first,
   `_ = try programOnPath("ffmpeg")`, and is refused with that line the same way.
 - It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
@@ -572,14 +574,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.1")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.2")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -594,7 +596,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.1
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.2
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -670,9 +672,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.33.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.1
-swift build --package-path ~/.cache/onegate/source-0.33.1 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.33.1/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.2
+swift build --package-path ~/.cache/onegate/source-0.33.2 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.2/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

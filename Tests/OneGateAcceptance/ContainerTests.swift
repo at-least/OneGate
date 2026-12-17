@@ -158,7 +158,7 @@
         #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
       }
       #expect(
-        booted.text.contains("add the Debian package of tree to its apt-get install"),
+        booted.text.contains("add the Debian package that holds tree to its apt-get install"),
         "\(booted.text)")
 
       let printed = try #require(booted.text.firstMatch(of: /all it printed: (\S+)/)).output.1

@@ -419,10 +419,26 @@ private func found(_ program: String, on path: String?, startingIn folder: Strin
   throw Refused(
     "no folder of the PATH holds \(program) (\(folders)): "
       + (isInTheContainer
-        ? "every step of gate test --all runs in a container, which has what \(containerFile) puts there: add the Debian "
-          + "package of \(program) to its apt-get install"
+        ? "every step of gate test --all runs in a container, which has what \(containerFile) puts there: "
+          + debianPackageToAdd(for: program)
         : "install it, or add its folder to the PATH")
   )
+}
+
+/// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
+/// (node for basedpyright, java for detekt) and ps (`theDebianPackagesARefusalNamesHoldTheirPrograms` installs each
+/// and finds the program).
+let debianPackages = ["java": "default-jre-headless", "node": "nodejs", "ps": "procps"]
+
+/// What Gate/Dockerfile is told to add for a program its container lacks: the package by its own name where it is
+/// known, else how to find it, as a package of another name than its program's is not guessed.
+func debianPackageToAdd(for program: String) -> String {
+  if let package = debianPackages[program] {
+    return "add the Debian package \(package), which holds \(program), to its apt-get install"
+  }
+  return
+    "add the Debian package that holds \(program) to its apt-get install (where its name is another, apt-file "
+    + "search --regexp 'bin/\(program)$' names it)"
 }
 
 public func programOnPath(_ program: String, path: String? = nil) throws -> String {
