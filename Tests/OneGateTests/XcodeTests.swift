@@ -260,6 +260,35 @@ func anotherSettingsValueUnderTheKeyIsRefused(settings: String) {
   #expect(said.first?.contains("another setting's value") == true, "\(said)")
 }
 
+/// Quotes are read as YAML reads them: an escaped \" in double quotes closes none, and a quote inside a plain value
+/// (6.7", My '26) opens none, so a comment after it is a comment and what follows a quoted # is read.
+@Test(arguments: [
+  (
+    "    base: {LABEL: \"\\\" #\", \"SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]\": NO}", 1
+  ),
+  ("    base:\n      LABEL: \"say \\\"1\" # ${VAR}", 0),
+  ("    base:\n      SCREEN: 6.7\" # see ${DOCS}", 0),
+  ("    base:\n      APP: My '26 # see ${DOCS}", 0),
+  ("    base:\n      APP: 'it''s' # see ${DOCS}", 0),
+])
+func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
+  let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
+  #expect(said.count == refusals, "\(said)")
+}
+
+/// Another setting's value under the key in any of YAML's forms: a list at the key's own indent, a block scalar, a
+/// plain value that goes on to the next line, a flow list over lines.
+@Test(arguments: [
+  "    OTHER_SWIFT_FLAGS:\n    - $(inherited)\n    - $(MY_FLAGS)",
+  "    SWIFT_TREAT_WARNINGS_AS_ERRORS: >\n      $(STRICT)",
+  "    OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)",
+  "    OTHER_SWIFT_FLAGS: [\n      $(inherited),\n      $(MY_FLAGS)\n    ]",
+])
+func anotherSettingsValueInAnyFormUnderTheKeyIsRefused(settings: String) {
+  let said = xcodeSpecOffTheStandard("settings:\n  base:\n\(settings)\n")
+  #expect(said.contains { $0.contains("another setting's value") }, "\(said)")
+}
+
 /// A list under the key that holds no other setting's value is taken.
 @Test func aListOfFlagsUnderTheKeyIsTaken() {
   #expect(

@@ -261,15 +261,18 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
       for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
         reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
       }
-      // the value on the key's line, or on the lines under it (a list, `- $(FLAGS)`, or a value on the next line)
-      let value =
-        key.value.isEmpty && key.atLineStart
+      // the value on the key's line and on the lines under it, in any of YAML's forms: a list (its `- ` at the key's
+      // indent or deeper), a block scalar (`>`), a plain value or a flow list that goes on to the next lines
+      let under =
+        key.atLineStart
         ? lines[(number + 1)...].prefix { below in
           let code = yamlCode(below[...])
-          return code.allSatisfy(\.isWhitespace) || code.prefix { $0 == " " }.count > key.indent
+          let indent = code.prefix { $0 == " " }.count
+          return code.allSatisfy(\.isWhitespace) || indent > key.indent
+            || (indent == key.indent && code.dropFirst(indent).hasPrefix("- "))
         }.map { yamlCode($0[...]).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-          .joined(separator: " ")
-        : key.value
+        : []
+      let value = ([key.value] + under).filter { !$0.isEmpty }.joined(separator: " ")
       if guardedXcodeSettings.contains(key.key),
         value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
       {

@@ -14,18 +14,37 @@ let inputsOfGateOnGitHub = [
 let secretsOfGateOnGitHub = ["package-key"]
 
 /// A line of YAML with its comment left out: from a # at its start or after a blank, in no quotes. Its indent is kept.
+/// A quote opens where a value can begin (the line's start, or after `:`, `-`, `{`, `[` or `,`), not inside a plain
+/// value (`6.7"`, `My '26`); in double quotes a backslash escapes the next character, in single ones `''` is a quote.
 func yamlCode(_ line: Substring) -> String {
   var quote: Character?
+  var escaped = false
+  var closedSingle = false
   var before: Character = " "
+  /// The last character outside quotes that is no blank.
+  var last: Character?
   var kept = ""
   for character in line {
-    if let open = quote {
-      if character == open { quote = nil }
+    if closedSingle, character == "'" {
+      // '' in single quotes: a quote of the value, which goes on
+      quote = "'"
+    } else if let open = quote {
+      if escaped {
+        escaped = false
+      } else if open == "\"", character == "\\" {
+        escaped = true
+      } else if character == open {
+        quote = nil
+        last = character
+      }
     } else if character == "#", before.isWhitespace {
       break
-    } else if character == "'" || character == "\"", !before.isLetter {
+    } else if character == "'" || character == "\"", last.map(":-{[,".contains) ?? true {
       quote = character
+    } else if !character.isWhitespace {
+      last = character
     }
+    closedSingle = quote == nil && character == "'" && !closedSingle && last == "'"
     kept.append(character)
     before = character
   }
