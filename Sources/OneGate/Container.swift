@@ -339,7 +339,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
           + (onGitHub
             ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
               + "\(labelOfReads) has its full run on Linux on a machine that holds them, by onegate-background, and no "
-              + ".github/workflows/gate.yml"
+              + gateWorkflow
             : ": put it there"))
     }
     var walked = from

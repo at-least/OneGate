@@ -145,7 +145,7 @@ func refuseUnlessPassed(
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): GitHub's run of .github/workflows/gate.yml, or where the "
+    "\(commit.prefix(12)) has no pass of every step on \(names): GitHub's run of \(gateWorkflow), or where the "
       + "repository has none the machine's background, notes main's newest commit once it passed: wait for it, or run gate "
       + "test --all --note there on this commit"
   )

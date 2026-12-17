@@ -75,6 +75,22 @@ func pointersAstray(in text: String, root: URL) -> [String] {
   #expect(versions.filter { $0 != oneGateVersion } == [])
 }
 
+/// A path OneGate's programs share is written in one line of its sources, the constant the others take it from.
+@Test func eachSharedPathIsWrittenOnceInTheSources() throws {
+  let sources = try FileManager.default.subpathsOfDirectory(
+    atPath: root.appending(path: "Sources").path
+  )
+  .filter { $0.hasSuffix(".swift") }
+  let lines = try sources.flatMap { file in
+    try String(contentsOf: root.appending(path: "Sources/\(file)"), encoding: .utf8)
+      .split(separator: "\n").map { "\(file): \($0)" }
+  }
+  for path in [".github/workflows/gate.yml", ".cache/onegate/background", "debug/gate"] {
+    let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
+    #expect(writing.count == 1, "\(path):\n\(writing.joined(separator: "\n"))")
+  }
+}
+
 /// The Package.swift the README shows has every target built as the standard asks.
 @Test func theREADMEsPackageMeetsTheStandard() throws {
   let blocks = try readme().components(separatedBy: "```swift\n").dropFirst().compactMap {

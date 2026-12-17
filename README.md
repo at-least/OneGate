@@ -667,7 +667,7 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci
   free memory), or `longestWait` in Sources/OneGateBackground/Schedule.swift after the first commit that waits,
   whatever the machine does. The commits between are passed over.
 - `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
-- It runs in a worktree of its own (`~/.cache/onegate/background/worktrees`) of the clone, so `recordedPass` finds
+- It runs in a worktree of its own (in `worktrees` of `backgroundFolderInHome` in Sources/OneGateBackground/Background.swift) of the clone, so `recordedPass` finds
   its passes in the clone's other checkouts, and it moves none of the clone's branches: what it fetched is
   `refs/onegate/background`.
 - A run begun on a quiet main gives way: `gate test --all --give-way` ends, recording no pass, once another run waits for

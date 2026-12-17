@@ -6,6 +6,11 @@ private let oldestPin = "0.25.0"
 /// The first OneGate with `gate reads`, which the schedule runs on Linux after a pass.
 private let oldestPinThatReads = "0.26.0"
 private let refOfMain = "refs/onegate/background"
+/// The background's folder in a machine's home, where onegate-background keeps what it knows and writes its sign of
+/// life, which another machine's `--watch` reads there over ssh.
+public let backgroundFolderInHome = ".cache/onegate/background"
+/// The file of the folder that holds the sign of life.
+let signOfLife = "sign"
 /// Origin's refs/notes/gate/<system> and refs/notes/gate-failed, in refs of this program's own.
 private let notesOfCI = "refs/notes/onegate-ci"
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
@@ -509,7 +514,7 @@ public struct Background: Sendable {
 
   /// A file with the time, written each minute while this runs: a look may take hours.
   private func giveSigns() {
-    let path = "\(folder)/sign"
+    let path = "\(folder)/\(signOfLife)"
     Thread.detachNewThread {
       while true {
         do {
@@ -538,7 +543,7 @@ public struct Background: Sendable {
       let said = try answer(
         [
           ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", watched,
-          "cat .cache/onegate/background/sign",
+          "cat \(backgroundFolderInHome)/\(signOfLife)",
         ], stoppingAfter: 60)
       guard let seconds = Int(said) else { throw Refused("its sign of life is no time: \(said)") }
       sign = Date(timeIntervalSince1970: TimeInterval(seconds))
@@ -566,7 +571,8 @@ public struct Background: Sendable {
   private func busy() throws -> String? {
     if !isEverBusy { return nil }
     // as bin/gate starts each gate, from its repository's root
-    let (end, found) = try attempt(["pgrep", "-f", #"^Gate/\.build/debug/gate (test|reads)"#])
+    let program = gateProgram.replacing(".", with: #"\."#)
+    let (end, found) = try attempt(["pgrep", "-f", "^\(program) (test|reads)"])
     let running = end == .exited(0) ? found.split(separator: "\n").count : 0
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }

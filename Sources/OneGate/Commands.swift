@@ -3,6 +3,10 @@ import Foundation
 /// The folder of a repository's gate, from its root, where `gate`, the command, finds the package.
 let gateFolder = "Gate"
 
+/// The program bin/gate builds from the gate's package and runs from the repository's root, which the background looks
+/// for to see a gate at work; a test holds bin/gate's last line to it.
+package let gateProgram = "\(gateFolder)/.build/debug/gate"
+
 /// The gate's `test`. `words` is the usage of the words it takes after `--all` (`["<mac host>"]`,
 /// `["[server|android]…"]`), none when it takes none. `parts` makes the parts from them, refusing what it does not
 /// take; it runs before the gate's own tests and the run, so what holds the machine for the run (a lock, a probe of

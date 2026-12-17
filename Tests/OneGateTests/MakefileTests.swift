@@ -110,3 +110,10 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   let unset = gate.split(separator: "\n").filter { $0.hasPrefix("unset GIT_") }
   #expect(unset == ["unset \(gitVariablesOfAHook.joined(separator: " "))"])
 }
+
+/// bin/gate runs the program the background looks for to see a gate at work.
+@Test func binGateRunsTheGateProgram() throws {
+  let gate = try String(
+    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
+  #expect(gate.split(separator: "\n").last == "exec \(gateProgram) \"$@\"")
+}

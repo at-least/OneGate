@@ -280,8 +280,8 @@ private func text(_ path: String) -> String {
 @Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
   try withApp(gate: "exit 0", watching: "mini") { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/asked").contains("mini cat .cache/onegate/background/sign"))
-    let sign = try #require(Int(text("\(background.folder)/sign")))
+    #expect(text("\(folder)/asked").contains("mini cat \(backgroundFolderInHome)/\(signOfLife)"))
+    let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
     #expect(abs(Date().timeIntervalSince1970 - Double(sign)) < 120)
   }
 }

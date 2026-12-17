@@ -304,28 +304,6 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   }
 }
 
-/// The standard's record names the version, so every pin the README shows is that version.
-@Test func theREADMEPinsThisVersion() throws {
-  let readme = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent("README.md")
-  let text = try String(contentsOf: readme, encoding: .utf8)
-  let pins = text.components(separatedBy: "exact: \"").dropFirst().map { $0.prefix { $0 != "\"" } }
-  #expect(!pins.isEmpty)
-  #expect(pins.allSatisfy { $0 == oneGateVersion })
-  #expect(text.contains("OneGate/v\(oneGateVersion)/bin/gate"))
-  // the lines that build onegate-background and onegate-private-names from a version's tag
-  let branches = text.components(separatedBy: "--branch v").dropFirst().map {
-    $0.prefix { !$0.isWhitespace }
-  }
-  let sources = text.components(separatedBy: "/onegate/source-").dropFirst().map {
-    $0.prefix { !$0.isWhitespace && $0 != "/" }
-  }
-  #expect(branches.count == 2, "\(branches)")
-  #expect(sources.count == 6, "\(sources)")
-  #expect((branches + sources).allSatisfy { $0 == oneGateVersion }, "\(branches) \(sources)")
-}
-
 /// The README shows the lines a tsconfig.json writes, as the refusal prints them.
 @Test func theREADMEHoldsTheCompilerOptionsOfTheStandard() throws {
   let readme = try String(
