@@ -76,9 +76,14 @@ func linesOfTheGateCall(_ text: String) -> [Substring] {
 /// The systems the gate's call gives, `systems: '["Linux", "macOS"]'`, in a block or a flow mapping, its comments left
 /// out: none where the workflow gives no systems.
 package func systemsOfTheGateCall(_ workflow: String) -> [GateSystem] {
-  let code = workflow.split(separator: "\n").map(yamlCode).joined(separator: "\n")
-  let given = code.range(of: "systems:").map { code[$0.upperBound...].prefix { $0 != "]" } }
-  return GateSystem.allCases.filter { given?.contains("\"\($0.rawValue)\"") == true }
+  // the call's own lines where it is written in blocks, as another `systems:` (a dispatch's input) may come first
+  let call = linesOfTheGateCall(workflow)
+  let code = (call.isEmpty ? workflow.split(separator: "\n") : call).map(yamlCode).joined(
+    separator: "\n")
+  let given = code.components(separatedBy: "systems:").dropFirst().map { $0.prefix { $0 != "]" } }
+  return GateSystem.allCases.filter { system in
+    given.contains { $0.contains("\"\(system.rawValue)\"") }
+  }
 }
 
 /// What the gate's call gives `key:` (its `with:` or its `secrets:`) on the key's own line, `inherit` or `{…}`; nil where

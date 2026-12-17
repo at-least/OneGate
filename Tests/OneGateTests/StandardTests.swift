@@ -465,6 +465,11 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
   #expect(systemsOfTheGateCall(workflow) == [.macOS])
   #expect(systemsOfTheGateCall(gateWorkflow()) == [.linux, .macOS])
   #expect(systemsOfTheGateCall("on: push\njobs: {}") == [])
+  // a dispatch's input named systems before the call
+  let dispatched = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
+    of: "on:\n",
+    with: "on:\n  workflow_dispatch:\n    inputs:\n      systems:\n        description: Linux\n")
+  #expect(systemsOfTheGateCall(dispatched) == [.macOS])
   #expect(
     systemsOfTheGateCall("jobs: {gate: {uses: x, with: {systems: '[\"Linux\"]', brew: \"macOS\"}}}")
       == [.linux])

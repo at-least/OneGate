@@ -726,7 +726,11 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
 
 #if os(Linux)
   /// On the machine that has strace, whichever machine tells of GitHub's runs; a gate of macOS alone has no reads.
-  @Test(arguments: [(["linux", "macos"], workflow, 1), (["macos"], macWorkflow, 0)])
+  @Test(arguments: [
+    (["linux", "macos"], workflow, 1), (["macos"], macWorkflow, 0),
+    // a comment that names Linux is no system of the call's, whose pass GitHub's notes would be waited for
+    (["macos"], "# \"Linux\" runs on lab\n" + macWorkflow, 0),
+  ])
   func theReadsOfAGateGitHubRunsAreJudgedHere(
     passed: [String], workflow: String, judged: Int
   ) throws {
@@ -738,6 +742,8 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
       for _ in 1...2 { try background.run() }
       #expect(text("\(folder)/ran").components(separatedBy: "reads --give-way").count - 1 == judged)
       #expect(text("\(folder)/told").isEmpty)
+      // every system the call names passed on GitHub
+      #expect(try background.read("app").lastPassed != nil)
     }
   }
 #endif
