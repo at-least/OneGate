@@ -329,6 +329,34 @@ private func text(_ path: String) -> String {
   }
 }
 
+/// A new failure that takes the place of one nobody took yet is alerted, though the user was alerted of that one: the
+/// mark says the user was told of a failure, and of this one they were not.
+@Test func aNewFailureInPlaceOfOneAlertedIsAlertedToo() throws {
+  let script = """
+    [ "$1" = reads ] || exit 0
+    echo "p/s reads files its reads do not name:"
+    echo "  $(cat "$(dirname "$0")/opened"), which it opened"
+    exit 1
+    """
+  try withApp(gate: script) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    try runLate(background)
+    func judgedAndLate(_ opened: String) throws {
+      var known = try background.read("app")
+      try write(["opened": opened], in: folder)
+      try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
+      known.undeliveredReads?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+    }
+    try judgedAndLate("first.md")
+    #expect(text("\(folder)/alerted").contains("first.md, which it opened"))
+    #expect(try background.read("app").undeliveredReads?.alerted == true)
+    try judgedAndLate("second.md")
+    #expect(text("\(folder)/alerted").contains("second.md, which it opened"))
+  }
+}
+
 /// It is begun again at a later look, so nothing is known of the reads yet.
 @Test func aRunOfTheReadsThatGaveWayIsNotDone() throws {
   try withApp(gate: "[ \"$1\" = reads ] || exit 0; exit 143") { _, background in

@@ -103,7 +103,18 @@ struct Known: Codable, Equatable {
   struct Undelivered: Codable, Equatable {
     var text: String
     var since: Date
+    /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
+
+    /// A new failure's message, in place of `waiting`, one nobody took yet: it has waited since that one's time, and
+    /// is not yet alerted though that one was, as the user was told of that failure and not of this one.
+    init(_ text: String, replacing waiting: Undelivered?) {
+      self.init(text: text, since: waiting?.since ?? Date())
+    }
+
+    init(text: String, since: Date) {
+      (self.text, self.since) = (text, since)
+    }
   }
 
   var tip = ""

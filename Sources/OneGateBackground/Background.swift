@@ -263,10 +263,7 @@ public struct Background: Sendable {
   }
 
   private func tell(_ text: String, _ known: inout Known) {
-    // one that nobody took yet goes with this one, and has waited since its own time
-    known.undelivered = Known.Undelivered(
-      text: text, since: known.undelivered?.since ?? Date(),
-      alerted: known.undelivered?.alerted ?? false)
+    known.undelivered = Known.Undelivered(text, replacing: known.undelivered)
   }
 
   private func judgeReadsWhenDue(
@@ -325,9 +322,7 @@ public struct Background: Sendable {
     }
     let text = message(of: end, name, tip: tip, since: known.lastPassed, logs: logs)
     if known.note(end, of: tip, at: Date()) {
-      // one that nobody took yet goes with this one, and has waited since its own time
-      known.undelivered = Known.Undelivered(
-        text: text, since: known.undelivered?.since ?? Date())
+      known.undelivered = Known.Undelivered(text, replacing: known.undelivered)
     } else {
       log("\(name): \(end == .passed ? "passed" : "failed as it did before, so nobody is told")")
     }
@@ -358,9 +353,7 @@ public struct Background: Sendable {
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
-    known.undeliveredReads = Known.Undelivered(
-      text: told, since: known.undeliveredReads?.since ?? Date(),
-      alerted: known.undeliveredReads?.alerted ?? false)
+    known.undeliveredReads = Known.Undelivered(told, replacing: known.undeliveredReads)
   }
 
   private struct Tested {
