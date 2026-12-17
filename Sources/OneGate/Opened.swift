@@ -44,6 +44,19 @@ struct TracedEnd: Codable {
       to: URL(fileURLWithPath: Self.file(beside: steps)), options: .atomic)
   }
 
+  /// How a refusal's end begins: no step after it ran.
+  static let refused = "refused: "
+
+  /// A traced run refused before its parts ended: the refusal, on one line, is its end, which gate reads names.
+  static func write(refusal error: any Error, beside steps: String, say: (Line) -> Void) {
+    let line = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
+    do {
+      try TracedEnd(ends: ["\(refused)\(line)"]).write(beside: steps)
+    } catch {
+      say(.failed("gate: the traced run's end is not written beside \(steps): \(error)"))
+    }
+  }
+
   static func read(beside steps: String) throws -> TracedEnd? {
     guard let data = FileManager.default.contents(atPath: file(beside: steps)) else { return nil }
     return try JSONDecoder().decode(TracedEnd.self, from: data)
@@ -424,10 +437,12 @@ func refuseReadsThatMissAFile(
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
+        // its own end first, as onegate-background tells one such run from another by this line
+        let own = ended.flatMap { $0.ends.isEmpty ? nil : " (\($0.ends.joined(separator: "; ")))" }
         throw NotJudged(
           description:
-            "the run ended with \(end) before any test step ran, so no reads are judged: the lines above say why, and gate "
-            + "test --all says whether it ends so untraced")
+            "the run ended with \(end)\(own ?? "") before any test step ran, so no reads are judged: the lines above say "
+            + "why, and gate test --all says whether it ends so untraced")
       }
       let size = try FileManager.default.attributesOfItem(atPath: log)[.size] as? Int ?? 0
       let began = ContinuousClock.now
@@ -445,7 +460,10 @@ func refuseReadsThatMissAFile(
       let judged = steps.filter { $0.reads != nil }.count
       say(.passed("gate: the log is read (\(seconds(since: began))s)"))
       let stopped =
-        ended.map { $0.ends.filter { $0.hasPrefix("stopped at ") } } ?? ["ended with \(end)"]
+        ended.map {
+          $0.ends.filter { $0.hasPrefix("stopped at ") || $0.hasPrefix(TracedEnd.refused) }
+        }
+        ?? ["ended with \(end)"]
       if let ended, !ended.ends.isEmpty {
         say(
           .passed(

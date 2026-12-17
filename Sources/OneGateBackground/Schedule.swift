@@ -116,17 +116,17 @@ struct Known: Codable, Equatable {
     var since: Date
     /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
-    /// Which failure it tells, the same for a reminder of it a day later; nil in a file an older version wrote.
+    /// Which failure it tells, the same for a reminder of it a day later; nil for a `fault`, which keeps its first
+    /// message and mark while it stands, and in a file an older version wrote.
     var failure: String?
 
     /// A failure's message, in place of `waiting`, one nobody took yet: it has waited since that one's time. It is
     /// alerted as that one was where it tells the same failure again (a reminder), and not yet where it tells another,
-    /// as the user was told of that failure and not of this one. A failure of no `failure` to tell it by is another
-    /// each time.
-    init(_ text: String, of failure: String?, replacing waiting: Undelivered?) {
+    /// as the user was told of that failure and not of this one.
+    init(_ text: String, of failure: String, replacing waiting: Undelivered?) {
       self.init(text: text, since: waiting?.since ?? Date())
       self.failure = failure
-      alerted = failure != nil && waiting?.failure == failure && waiting?.alerted == true
+      alerted = waiting?.failure == failure && waiting?.alerted == true
     }
 
     init(text: String, since: Date) {
@@ -144,7 +144,10 @@ struct Known: Codable, Equatable {
   var owedNote: String?
   var reads: Reads?
   var told: Told?
+  /// A failure of the background's run, or of GitHub's.
   var undelivered: Undelivered?
+  /// That GitHub's run has no end: a failure of its own, which stands beside one of GitHub's runs that ended before.
+  var undeliveredNoEnd: Undelivered?
   /// What gate reads found, of its own: a later pass ends a failure and mends no reads.
   var undeliveredReads: Undelivered?
   /// What keeps the repository from being run at all.
@@ -187,13 +190,23 @@ struct Known: Codable, Equatable {
     if commit == tip {
       unendedOnCI = nil
       toldOfNoEnd = nil
+      undeliveredNoEnd = nil
     } else if unendedOnCI == nil || commit != endedOnCI {
       // a run that ended shows that GitHub is at work, though main has moved on
       unendedOnCI = now
       toldOfNoEnd = nil
+      undeliveredNoEnd = nil
     }
     endedOnCI = commit
     waitingSince = nil
+  }
+
+  /// Main has no workflow of GitHub's now: no run of GitHub's is waited for, and a message nobody took that its run has
+  /// no end is over.
+  mutating func seeNoCI() {
+    unendedOnCI = nil
+    toldOfNoEnd = nil
+    undeliveredNoEnd = nil
   }
 
   /// The same failure is told once in a day.
@@ -295,6 +308,15 @@ func steps(inEndOf log: String) -> String {
     }
   }
   return "before any step, saying: \(lines.last ?? "nothing")"
+}
+
+/// The last line the gate printed of its own, `gate: ` and why it ended, which holds no time where it is a refusal of
+/// a gate that ended by itself; where it printed none, as a gate that did not build, the last line printed.
+func lastLineOfTheGate(_ log: String) -> String {
+  let lines = log.split(whereSeparator: \.isNewline)
+  return String(
+    lines.last { $0.hasPrefix("gate: ") }
+      ?? lines.last.map { "no line of the gate's own, its last line: \($0)" } ?? "nothing printed")
 }
 
 /// The OneGate a repository's gate pins, from its Package.resolved.

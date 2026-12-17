@@ -137,6 +137,20 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   }
 }
 
+/// Its refusal is its end, so gate reads can name why it judged nothing, and takes it as a stop: no step after it ran.
+@Test func aTracedRunThatIsRefusedWritesTheRefusalAsItsEnd() throws {
+  try inRepository(["a": "1"]) { folder in
+    let noted = "\(folder)/../steps"
+    let part = Part("a b") { (_) throws(PartStopped) in }
+    #expect(runGate([part], repository: folder, run: .traced(to: noted)) { _ in } == 1)
+    let end = try #require(try TracedEnd.read(beside: noted)?.ends)
+    #expect(end.count == 1)
+    #expect(
+      end.first?.hasPrefix("\(TracedEnd.refused)the part name \"a b\" is empty or holds a space")
+        == true)
+  }
+}
+
 @Test func aNativeBuildTestBundleIsReadAsRunningThePackagesTests() {
   let line =
     #"12 1.5 execve("/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", ["/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", "--skip-build", "--build-system", "native", "--testing-library", "swift-testing"], 0x7f /* 9 vars */) = 0"#

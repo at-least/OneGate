@@ -164,6 +164,7 @@ public struct Background: Sendable {
       guard let pinned, workflow.contains("\"\(GateSystem.linux.rawValue)\"") else { return false }
       return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy(), &known)
     }
+    known.seeNoCI()
     guard let pinned else {
       log("\(name): left out, as its main has no Gate/ that pins OneGate")
       return false
@@ -236,8 +237,7 @@ public struct Background: Sendable {
       let at = whatFailedOnCI(text)
       log("\(name): \(commit.prefix(12)) failed on GitHub's machines\(teller): \(at)")
       if told, known.isToTell(failureOnCI: at, at: Date()) {
-        tell(
-          of: "GitHub's run: \(at)",
+        known.undelivered = Known.Undelivered(
           """
           GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
           Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
@@ -245,27 +245,22 @@ public struct Background: Sendable {
           The same failure is told again only after a day.
           \(self.commits(of: name, since: before, to: commit))
           \(text)
-          """, &known)
+          """, of: "GitHub's run: \(at)", replacing: known.undelivered)
       }
     case nil: break
     }
     guard let since = known.unendedOnCI else { return }
     log("\(name): \(tip.prefix(12)) has no end yet on GitHub's machines\(teller)")
     if told, known.isToTellOfNoEnd(at: Date()) {
-      tell(
-        of: "GitHub's run has no end",
+      known.undeliveredNoEnd = Known.Undelivered(
         """
         GitHub ended no run of gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
         \(tip.prefix(12)), so nobody knows whether main passes.
         gh run list --workflow gate.yml in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
         organization's Actions settings, or in what it has left to spend, which the user alone can change.
         This is told again each day until a run ends.
-        """, &known)
+        """, of: "GitHub's run has no end", replacing: known.undeliveredNoEnd)
     }
-  }
-
-  private func tell(of failure: String, _ text: String, _ known: inout Known) {
-    known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
   }
 
   private func judgeReadsWhenDue(
@@ -355,14 +350,14 @@ public struct Background: Sendable {
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
-    // the steps and the paths they miss, without the times a run prints; a run that was not judged says why in words
-    // that hold its times, so each is another failure
-    let failure = found.map { lines in
-      "gate reads: "
-        + lines.split(separator: "\n").filter {
-          $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
-        }.joined(separator: "\n")
-    }
+    // the steps and the paths they miss, without the times a run prints
+    let failure =
+      found.map { lines in
+        "gate reads: "
+          + lines.split(separator: "\n").filter {
+            $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
+          }.joined(separator: "\n")
+      } ?? "gate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
     known.undeliveredReads = Known.Undelivered(
       told, of: failure, replacing: known.undeliveredReads)
   }
@@ -374,9 +369,13 @@ public struct Background: Sendable {
     let gaveWay: Bool
   }
 
-  private func whatFailed(_ run: Tested) -> String {
+  /// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
+  /// what it printed last holds a time or a size, and the end alone is the same each time.
+  private func whatFailed(
+    _ run: Tested, saidIn: (String) -> String = steps(inEndOf:)
+  ) -> String {
     switch run.end {
-    case .exited(let status) where status <= 128: steps(inEndOf: text(run.log))
+    case .exited(let status) where status <= 128: saidIn(text(run.log))
     case .exited, .signaled, .stopped: "no step it names, as it ended with \(run.end)"
     }
   }
@@ -462,7 +461,7 @@ public struct Background: Sendable {
 
   /// Sends what is not sent yet, and tells the user of what nobody took in three hours.
   private func deliver(_ known: inout Known, of name: String) {
-    for kept in [\Known.undelivered, \Known.undeliveredReads] {
+    for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
       guard let message = known[keyPath: kept] else { continue }
       if tried([tell, "--from", "OneGate", name, message.text]) {
         log("\(name): what is to be mended was told to its session")

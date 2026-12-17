@@ -361,9 +361,9 @@ private func text(_ path: String) -> String {
   }
 }
 
-/// A run of gate reads that was not judged, for another reason than the one alerted before, is alerted: its end is
-/// the same whatever the reason.
-@Test func readsNotJudgedForAnotherReasonAreAlerted() throws {
+/// A run of gate reads that was not judged is told by the gate's last line, which says why: one for another reason
+/// than the one alerted before is alerted, though its end is the same, and one for the same reason a day later is not.
+@Test func readsNotJudgedAreAlertedOnceForEachReason() throws {
   let script = """
     [ "$1" = reads ] || exit 0
     echo "gate: $(cat "$(dirname "$0")/why")"
@@ -384,6 +384,33 @@ private func text(_ path: String) -> String {
     #expect(text("\(folder)/alerted").contains("needs strace"))
     try judgedAndLate("the traced run stopped at p/build")
     #expect(text("\(folder)/alerted").contains("stopped at p/build"))
+    // the same reason a day later is no new failure: the user was told of it
+    let alerts = text("\(folder)/alerted")
+    try judgedAndLate("the traced run stopped at p/build")
+    #expect(text("\(folder)/alerted") == alerts)
+  }
+}
+
+/// A run of gate reads that a signal or the machine ended prints a time or a size last, which differs each day: it is
+/// told by its end, and the same end a day later is not alerted again.
+@Test func readsNotJudgedAsTheyWereKilledAreAlertedOnce() throws {
+  let script = """
+    [ "$1" = reads ] || exit 0
+    echo "gate: the log is read ($(date +%N)s)"
+    exit 137
+    """
+  try withApp(gate: script) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    try runLate(background)
+    for _ in 1...2 {
+      var known = try background.read("app")
+      try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
+      known.undeliveredReads?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+    }
+    #expect(
+      text("\(folder)/alerted").components(separatedBy: "gate reads on app's main").count == 2)
   }
 }
 
@@ -520,8 +547,8 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     try wait(31, background)
     try background.run()
     var known = try background.read("app")
-    #expect(known.undelivered?.text.contains("GitHub ended no run") == true)
-    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
+    known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
     try background.write(known, of: "app")
     try background.run()
     #expect(text("\(folder)/alerted").contains("GitHub ended no run"))
@@ -529,6 +556,56 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     try wait(25, background)
     try background.run()
     #expect(text("\(folder)/alerted") == alerts)
+  }
+}
+
+/// A failure on GitHub's machines, and main with no end of GitHub's run since, are two failures that stand together:
+/// each is held until it is delivered, each is alerted once, and their reminders a day later alert neither again.
+@Test func aFailureOnGitHubAndNoEndSinceAreEachAlertedOnce() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    let first = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    try note(
+      "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: first,
+      in: folder)
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("second", in: "\(folder)/repository")
+    try background.run()
+    try wait(31, background)
+    try background.run()
+    var known = try background.read("app")
+    #expect(known.undelivered?.text.contains("failed at p/a") == true)
+    #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
+    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    try background.run()
+    let alerts = text("\(folder)/alerted")
+    #expect(alerts.contains("failed at p/a"))
+    #expect(alerts.contains("GitHub ended no run"))
+    for _ in 1...2 {
+      try wait(25, background)
+      try background.run()
+    }
+    #expect(text("\(folder)/alerted") == alerts)
+  }
+}
+
+/// The message that GitHub's run has no end, which nobody took, is over once a run of the tip ends, though it failed.
+@Test func noEndOnGitHubIsOverOnceARunOfTheTipEnds() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    let tip = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    try wait(31, background)
+    try background.run()
+    #expect(try background.read("app").undeliveredNoEnd != nil)
+    try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+    try background.run()
+    let known = try background.read("app")
+    #expect(known.undeliveredNoEnd == nil)
+    #expect(known.undelivered?.text.contains("failed at p/a") == true)
   }
 }
 

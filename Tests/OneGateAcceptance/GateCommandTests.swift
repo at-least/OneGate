@@ -216,6 +216,48 @@ private let manifest = """
     }
   }
 
+  /// A traced run that ran no test step is told by its own end on gate reads's last line, which onegate-background
+  /// tells one such run from another by: a check that stopped its part, or the gate's refusal before any part.
+  @Test func gateReadsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
+    try inRepository([
+      ".gitignore": ".build/\n/\(link)\n/refuse\n", "a": "1",
+      "Gate/Package.swift": manifest,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+      "Gate/Sources/gate/main.swift": """
+      import Foundation
+      import OneGate
+
+      let part = Part("p") { (steps) throws(PartStopped) in
+        try steps.check("c") { throw Refused("the check fails") }
+        try steps.step("s", reads: ["a"]) {}
+      }
+      gateMain(
+        on: [.linux],
+        test: TestCommand { _ in
+          if FileManager.default.fileExists(atPath: "refuse") { throw Refused("the gate refuses\\nits run") }
+          return [part]
+        })
+
+      """,
+    ]) { folder in
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: checkout)
+      func lastLine() throws -> String {
+        let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: folder)
+        #expect(end == .exited(69), "\(text)")
+        return String(text.split(separator: "\n").last ?? "")
+      }
+      #expect(
+        try lastLine().hasPrefix(
+          "gate: the run ended with exit status 1 (stopped at p/c) before any test step"))
+      try write(["refuse": ""], in: folder)
+      #expect(
+        try lastLine().hasPrefix(
+          "gate: the run ended with exit status 1 (refused: the gate refuses its run: the gate's commands are "
+        ))
+    }
+  }
+
   /// onegate-background runs gate reads in a worktree git added, which holds none of the main checkout's ignored files:
   /// they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay after it.
   @Test func gateReadsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {

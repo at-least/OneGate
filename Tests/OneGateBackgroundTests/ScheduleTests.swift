@@ -97,6 +97,32 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   #expect(steps(inEndOf: "gate: no swift on the PATH").contains("no swift on the PATH"))
 }
 
+/// A run of GitHub's that ends, at the tip or behind it, shows GitHub at work, and so does a main with no workflow of
+/// GitHub's: the message nobody took that its run has no end is over.
+@Test func noEndOnGitHubIsOverOnceARunEndsOrTheWorkflowIsGone() {
+  let message = Known.Undelivered("no end", of: "GitHub's run has no end", replacing: nil)
+  var known = Known()
+  known.seeCI(.failed("a"), tip: "b", at: after(0))
+  known.undeliveredNoEnd = message
+  known.seeCI(.failed("a"), tip: "b", at: after(60))
+  #expect(known.undeliveredNoEnd == message, "no run ended since")
+  known.seeCI(.failed("b"), tip: "c", at: after(120))
+  #expect(known.undeliveredNoEnd == nil, "a run ended behind the tip")
+  known.undeliveredNoEnd = message
+  known.seeCI(.failed("c"), tip: "c", at: after(180))
+  #expect(known.undeliveredNoEnd == nil, "a run of the tip ended")
+  known.undeliveredNoEnd = message
+  known.seeNoCI()
+  #expect(known.undeliveredNoEnd == nil)
+}
+
+@Test func aRunIsToldByTheGatesLastLineOrByTheLastLineOfAll() {
+  #expect(lastLineOfTheGate("gate: a\np/s: out\ngate: b\nafter") == "gate: b")
+  #expect(
+    lastLineOfTheGate("p/s: out\nKilled\n") == "no line of the gate's own, its last line: Killed")
+  #expect(lastLineOfTheGate("") == "nothing printed")
+}
+
 @Test func aVersionIsOlderByItsNumbers() {
   #expect(isOlder("0.9.1", than: "0.24.0"))
   #expect(!isOlder("0.24.0", than: "0.24.0"))

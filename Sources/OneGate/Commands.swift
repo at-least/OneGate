@@ -281,6 +281,9 @@ private func gateAnswer(
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))
+    if arguments.first == "test", let flag = arguments.first(where: { $0.hasPrefix(Run.stepsTo) }) {
+      TracedEnd.write(refusal: error, beside: String(flag.dropFirst(Run.stepsTo.count)), say: say)
+    }
     return error is NotJudged ? notJudged : 1
   }
 }
