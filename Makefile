@@ -17,7 +17,7 @@ format:
 empty :=
 copy = .cache/onegate-gate/$(shell hostname -s)$(subst $(empty) ,-,$(subst /,-,$(CURDIR)))
 mac:
-	@test -d .git || { echo "make mac: .git here is a worktree's file, which names a folder of this machine that the mini's copy lacks, so git fails there: run make mac in the main checkout, $$(git rev-parse --path-format=absolute --git-common-dir | sed 's|/\.git$$||')" >&2; exit 1; }
+	@test -d .git || { echo "make mac: .git here is no folder, so the mini's copy would be no repository (a worktree's .git is a file naming a folder of this machine): run make mac in a checkout whose .git is a folder, as git worktree list names the main one first" >&2; exit 1; }
 	ssh mini "mkdir -p $(copy)"
 	rsync -a --delete --exclude .build ./ mini:$(copy)/
 	ssh mini "cd $(copy) && make test"

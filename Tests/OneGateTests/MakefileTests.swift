@@ -1,0 +1,83 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+// This repository's Makefile run in a folder of the test's own, by make itself; `mac` is refused or printed (-n), so
+// nothing reaches the mini.
+
+private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  .appending(path: "../../Makefile")
+
+private func withMakefile(in name: String, _ work: (String) throws -> Void) throws {
+  try inFolder { scratch in
+    let folder = "\(scratch)/\(name)"
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(atPath: makefile.path, toPath: "\(folder)/Makefile")
+    try work(folder)
+  }
+}
+
+/// A worktree's .git is a file naming a folder of this machine, and with no .git the mini's copy is no repository:
+/// either is refused before anything is copied.
+@Test(arguments: [".git file", "no .git"])
+func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
+  try withMakefile(in: "checkout") { folder in
+    if kind == ".git file" {
+      try "gitdir: /elsewhere/.git/worktrees/w\n".write(
+        toFile: "\(folder)/.git", atomically: true, encoding: .utf8)
+    }
+    // an ssh and an rsync that reach no machine, should the refusal not come first
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/stand-ins", withIntermediateDirectories: true)
+    for program in ["ssh", "rsync"] {
+      _ = FileManager.default.createFile(
+        atPath: "\(folder)/stand-ins/\(program)",
+        contents: Data("#!/bin/sh\necho \"$0 $*\"\nexit 9\n".utf8),
+        attributes: [.posixPermissions: 0o755])
+    }
+    let (end, text) = try attempt(
+      ["/usr/bin/make", "mac"], in: folder,
+      environment: ["PATH": "\(folder)/stand-ins:/usr/bin:/bin"])
+    #expect(end == .exited(2))
+    #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
+    #expect(!text.contains("ssh"), "\(text)")
+  }
+}
+
+/// A space in the checkout's path is a hyphen in the copy's, as a slash is, so ssh and rsync take it as one word.
+@Test func makeMacsCopyIsOneWordWhereThePathHasASpace() throws {
+  try withMakefile(in: "a checkout") { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/.git", withIntermediateDirectories: true)
+    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder)
+    let host = try answer(["hostname", "-s"])
+    let real = try answer(["pwd", "-P"], in: folder)
+    let copy =
+      ".cache/onegate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
+    #expect(text.contains("rsync -a --delete --exclude .build ./ mini:\(copy)/\n"), "\(text)")
+  }
+}
+
+/// swiftly's folder goes first on the PATH only where no swift is found, as swiftly's proxy refuses to start inside a
+/// toolchain swiftly started.
+@Test(arguments: [true, false])
+func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
+  try withMakefile(in: "checkout") { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/bin", withIntermediateDirectories: true)
+    if swiftFound {
+      _ = FileManager.default.createFile(
+        atPath: "\(folder)/bin/swift", contents: Data("#!/bin/sh\n".utf8),
+        attributes: [.posixPermissions: 0o755])
+    }
+    let path = "\(folder)/bin"
+    let text = try answer(
+      ["/usr/bin/make", "-p", "-n", "format"], in: folder, environment: ["PATH": path])
+    let line = text.split(separator: "\n").first { $0.hasPrefix("PATH := ") }
+    #expect(
+      line.map(String.init)
+        == "PATH := \(swiftFound ? "" : "\(NSHomeDirectory())/.local/share/swiftly/bin:")\(path)")
+  }
+}
