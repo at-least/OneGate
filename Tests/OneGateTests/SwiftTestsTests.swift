@@ -37,7 +37,7 @@ import Testing
 }
 
 @Test func aTestNamedWithItsFileIsCounted() {
-  // as swift test list printed two tests of one name, vigil's server, Swift 6.4.3 on Linux
+  // as swift test list printed two tests of one name, of a server's package, Swift 6.4.3 on Linux
   let list = """
     AcceptanceTests.noDataIsNeverAPass()/DeployTests.swift:261:2
     AcceptanceTests.Suite/inSuite()/SuiteTests.swift:12:4

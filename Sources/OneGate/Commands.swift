@@ -336,7 +336,7 @@ private func refuseWhatIsNotTheStandardOnce(
 }
 
 /// The build system of a gate's package, for `gate`'s build and the gate's tests alike, which then share one build:
-/// the native one does nothing in a second when nothing changed, where the default takes five (vigil's, 2026-12-15).
+/// the native one does nothing in a second when nothing changed, where the default takes five (measured 2026-12-15).
 /// With Swift 6.4.3 on Linux, of a gate of 22 files, a build that found nothing to do took 0.9 s for `gate` and 0.8 s
 /// for its tests by native, and 2.5 to 3.0 s and 2.7 s by the default one; each `gate` builds once. So native stays,
 /// though SwiftPM 6.4 says it is deprecated and prints so to the errors of each `swift test` with it.
