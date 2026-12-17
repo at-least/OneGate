@@ -361,3 +361,14 @@ private func messageChecked(
     #expect(lines.allSatisfy { $0.1.utf8.count <= 110 }, "\(lines.map { ($0.0, $0.1.utf8.count) })")
   }
 }
+
+/// A name another name extends across a dot (kite, kite.js) is still found as a word of origin's tree where the
+/// longer one runs on into a longer word: a single alternation with git grep -w took the longer at kite.json, found
+/// it no word, and left the line.
+@Test func aNameAnotherExtendsIsFoundInOriginsTree() throws {
+  try inRepository(["README.md": "Reads kite.json at start.\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "kite.js"])
+    #expect(found?.ordinary == ["kite"])
+  }
+}

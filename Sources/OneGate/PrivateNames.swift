@@ -217,12 +217,13 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
 {
   guard !names.isEmpty else { return [] }
   // one alternation, not a pattern a name: git grep -i -F with 46 patterns took 39 s over a tree an alternation reads
-  // in a quarter of one. -w's word is ASCII's, within the word privateNamesIn reads, so the lines are all it could find
+  // in under half of one. Without -w, as -w with an alternation tries the longest name at a place alone (kite.js at
+  // kite.json) and leaves the line; the lines hold every place a name may stand, and privateNamesIn reads the word
   let alternation = names.sorted().map { name in
     name.map { "\\.[]()*+?{}|^$".contains($0) ? "\\\($0)" : "\($0)" }.joined()
   }.joined(separator: "|")
   let (end, lines) = try attempt(
-    git(["grep", "-I", "-h", "-i", "-w", "-E", "-e", "(\(alternation))", ref]), in: repository)
+    git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository)
   let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
     .replacingOccurrences(of: "\0", with: "\n")
   // git grep ends with 1 where nothing matches
