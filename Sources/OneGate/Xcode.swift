@@ -254,10 +254,17 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
     .map { "line \($0.element.line) \($0.element.reason)" }
 }
 
+/// The name xcodegen gives a key: KEY:REPLACE is KEY where it lays a target onto its template or a spec onto one it
+/// includes.
+private func xcodegenName(_ entry: YAMLEntry) -> String {
+  let replace = ":REPLACE"
+  return entry.name.hasSuffix(replace) ? String(entry.name.dropLast(replace.count)) : entry.name
+}
+
 /// Why one key of a spec, with its value, is off the standard, at the lines they are written on. `top`: a key of the
 /// spec's own mapping, where `include` is read.
 private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)] {
-  let (name, at) = (entry.name, entry.line)
+  let (name, at) = (xcodegenName(entry), entry.line)
   var reasons: [(Int, String)] = []
   if top, name == "include" {
     reasons.append((at, "includes another spec: write its settings here"))
@@ -273,7 +280,9 @@ private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)]
   if name == "deploymentTarget" {
     if case .mapping(let systems) = entry.value {
       for system in entries(of: systems) {
-        if let refused = versionOffTheStandard(system, of: system.name) { reasons.append(refused) }
+        if let refused = versionOffTheStandard(system, of: xcodegenName(system)) {
+          reasons.append(refused)
+        }
       }
     } else if yamlString(entry.value)?.isEmpty != true {
       // a list, or a version that names no system; an empty value gives the target none

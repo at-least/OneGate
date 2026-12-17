@@ -351,6 +351,31 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
     ])
 }
 
+/// xcodegen takes a key that ends in `:REPLACE` as the key before it when it lays a target onto its template (and a
+/// spec onto those it includes), so such a key is read by that name.
+@Test func aKeyMarkedReplaceIsReadByTheKeyItReplaces() {
+  let text = """
+    targetTemplates:
+      Base:
+        settings:
+          base:
+            OTHER_SWIFT_FLAGS: -DX
+    targets:
+      App:
+        templates: [Base]
+        configFiles:REPLACE:
+          Debug: loose.xcconfig
+        settings:
+          base:
+            OTHER_SWIFT_FLAGS:REPLACE: $(MY)
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 9 names an xcconfig: write its settings here",
+      "line 13 gives OTHER_SWIFT_FLAGS another setting's value ($(MY)): write the value",
+    ])
+}
+
 /// A spec xcodegen cannot read is refused at the line and column its parser stops at, in the parser's words: an
 /// anchor's name is letters, digits, - and _ to libyaml, so `&!<` ends the reading there.
 @Test func aSpecThatDoesNotParseIsRefusedWhereItsParserStops() {
