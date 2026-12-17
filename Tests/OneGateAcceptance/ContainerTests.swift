@@ -247,4 +247,78 @@
         "\(added.text)")
     }
   }
+
+  /// A process in the container's root cgroup while its systemd boots keeps systemd from giving the root its controllers,
+  /// and the user's manager, made then, has none: no unit of it is held to a limit. So nothing is started in the container
+  /// before they are given. Its systemd here starts 3 s late, as on a busy machine, and a docker beside the real one notes
+  /// what the root had been given at each docker exec.
+  @Test func nothingIsStartedInAContainerSystemdBootsBeforeItsRootHasItsControllers() throws {
+    try inRepository([
+      ".gitignore": ".build/\n/fakebin/\n",
+      "src/a": "1",
+      "Gate/Package.swift": manifest,
+      "Gate/Sources/gate/main.swift": """
+      import OneGate
+
+      let unit = Part("src") { (steps) throws(PartStopped) in
+        try steps.step("unit", reads: ["src"]) {
+          let held = try answer([
+            "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
+            "-p", "MemoryMax=1073741824", "-p", "TasksMax=30", "sh", "-c",
+            "c=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); cat $c/memory.max $c/pids.max",
+          ])
+          guard held == "1073741824\\n30" else {
+            throw Refused("a unit given 1 GiB and 30 tasks has \\(held)")
+          }
+        }
+      }
+      gateMain(on: [.linux], test: TestCommand { _ in [unit] })
+
+      """,
+      "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+    ]) { folder in
+      for path in ["Package.swift", "Package.resolved", "Sources", "Tests", "bin"] {
+        try FileManager.default.createDirectory(
+          atPath: "\(folder)/onegate", withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+          atPath: "\(checkout)/\(path)", toPath: "\(folder)/onegate/\(path)")
+      }
+      let swift = try answer(["swift", "--version"]).split(separator: " ")
+        .first { $0.first?.isNumber == true }
+      try """
+      FROM swift:\(try #require(swift))-trixie
+      RUN apt-get update -q && apt-get install -qy --no-install-recommends curl systemd systemd-sysv dbus-user-session
+      RUN rm /sbin/init && printf '#!/bin/sh\\nsleep 3\\nexec /lib/systemd/systemd "$@"\\n' >/sbin/init && chmod +x /sbin/init
+      LABEL onegate.boots=systemd
+      """.write(toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
+      try run(["git", "add", "-A"], in: folder)
+      try run(["git", "commit", "--quiet", "-m", "Dockerfile"], in: folder)
+      let docker = try programOnPath("docker")
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/fakebin", withIntermediateDirectories: true)
+      try """
+      #!/bin/sh
+      if [ "$1" = exec ]; then
+        for word in "$@"; do
+          case $word in gate-*-*) name=$word ;; esac
+        done
+        pid=$(\(docker) inspect --format '{{.State.Pid}}' "$name")
+        cgroup=$(sed -n 's/^0:://p' /proc/$pid/cgroup)
+        echo "[$(cat /sys/fs/cgroup${cgroup%/init.scope}/cgroup.subtree_control)]" >>"\(folder)/fakebin/execs"
+      fi
+      exec \(docker) "$@"
+      """.write(toFile: "\(folder)/fakebin/docker", atomically: true, encoding: .utf8)
+      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+      let ran = try attempt(
+        ["\(checkout)/bin/gate", "test", "--all"], in: folder,
+        environment: ["PATH": "\(folder)/fakebin:\(path)"])
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.text.contains("src: unit passed"), "\(ran.text)")
+      let execs = try String(contentsOfFile: "\(folder)/fakebin/execs", encoding: .utf8)
+        .split(separator: "\n")
+      #expect(!execs.isEmpty)
+      #expect(execs.allSatisfy { $0.contains("memory") && $0.contains("pids") }, "\(execs)")
+    }
+  }
 #endif

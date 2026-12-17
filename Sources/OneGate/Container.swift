@@ -485,9 +485,10 @@ private func started(
       image, "/sbin/init",
     ] + unitsOfAMachine.map { "systemd.mask=\($0)" })
   let runtime = "/run/user/\(getuid())"
+  let limit = ContinuousClock.now + .seconds(60)
+  let root = try rootGivenItsControllers(of: name, until: limit)
   // the user's own manager, with no login: what a step starts by systemd-run --user is its child
   let manager = ["docker", "exec", name, "systemctl", "start", "user@\(getuid()).service"]
-  let limit = ContinuousClock.now + .seconds(60)
   while true {
     let (end, said) = try attempt(manager)
     if end == .exited(0) { break }
@@ -500,6 +501,7 @@ private func started(
     usleep(200_000)
     try refuseIfInterrupted()
   }
+  try refuseAManagerWithoutControllers(in: root)
   variables["XDG_RUNTIME_DIR"] = runtime
   // a unit has the manager's environment, not the container's: what the image sets is given it, and the PATH, which
   // docker sets where the image does not; what is set above stands
@@ -520,6 +522,70 @@ private func started(
       "--property", "LimitNOFILE=65536", "--working-directory", repository.root,
     ] + variables.sorted { $0.key < $1.key }.map { "--setenv=\($0.key)=\($0.value)" }
       + ["--", "env"] + program)
+}
+
+/// What bounds a unit's memory, its tasks and its share of the processors, which the user's manager needs to have.
+private let controllersOfUnits: Set<Substring> = ["cpu", "memory", "pids"]
+
+/// What the container's systemd gives its root as it boots, cpu coming only once a unit asks for it: from then on a
+/// `docker exec` stands in the root's init.scope, as a cgroup with controllers given holds no process.
+private let controllersOfTheBoot: Set<Substring> = ["memory", "pids"]
+
+/// The container's root cgroup, as the machine names it under /sys/fs/cgroup, once the container's systemd has given it
+/// the controllers of its boot. Read from the machine, as a `docker exec` stands in that root until then, and systemd gives
+/// no controller to a cgroup a process stands in: the user's manager it then starts has none, for the container's life,
+/// and no unit of it is held to its MemoryMax or TasksMax.
+private func rootGivenItsControllers(of name: String, until limit: ContinuousClock.Instant) throws
+  -> String
+{
+  let pid = try answer(["docker", "inspect", "--format", "{{.State.Pid}}", name])
+  let listed = try String(contentsOfFile: "/proc/\(pid)/cgroup", encoding: .utf8)
+  guard let line = listed.split(separator: "\n").first(where: { $0.hasPrefix("0::/") }) else {
+    throw Refused(
+      "the container \(name)'s first process stands in no cgroup of version 2 (/proc/\(pid)/cgroup reads \(listed)), "
+        + "and a container systemd boots needs that version on the machine")
+  }
+  // systemd moves itself from the root into init.scope as it starts
+  let path = String(line.dropFirst(3))
+  let root = "/sys/fs/cgroup" + (path.hasSuffix("/init.scope") ? String(path.dropLast(11)) : path)
+  func words(_ file: String) -> Set<Substring> {
+    Set(
+      ((try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? "").split(
+        whereSeparator: \.isWhitespace))
+  }
+  let wanted = controllersOfTheBoot.intersection(words("cgroup.controllers"))
+  while !wanted.isSubset(of: words("cgroup.subtree_control")) {
+    if ContinuousClock.now > limit {
+      throw Refused(
+        "the container's systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in 60 s "
+          + "(\(root)/cgroup.subtree_control reads \(words("cgroup.subtree_control").sorted())): \(containerFile) has "
+          + "LABEL \(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
+      )
+    }
+    usleep(100_000)
+    try refuseIfInterrupted()
+  }
+  return root
+}
+
+/// The user's manager reads its controllers once, as it starts: one started without them holds no unit to a limit.
+private func refuseAManagerWithoutControllers(in root: String) throws {
+  let manager = "\(root)/user.slice/user-\(getuid()).slice/user@\(getuid()).service"
+  func controllers(of cgroup: String) throws -> Set<Substring> {
+    Set(
+      try String(contentsOfFile: "\(cgroup)/cgroup.controllers", encoding: .utf8)
+        .split(whereSeparator: \.isWhitespace))
+  }
+  // of those docker gives the container
+  let lacks = controllersOfUnits.intersection(try controllers(of: root))
+    .subtracting(try controllers(of: manager))
+  guard lacks.isEmpty else {
+    throw Refused(
+      "the container's user manager has no \(lacks.sorted().joined(separator: " ")) (\(manager)/cgroup.controllers), "
+        + "so no unit of a step would be held to its limits: OneGate starts nothing in the container before its root "
+        + "has them, so another process stood in the root as its systemd started, as an image's own /sbin/init that "
+        + "starts one before systemd does: systemd needs to be the container's first process")
+  }
 }
 
 /// What the container of one run holds of the machine, in a folder of that run's own.

@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.0")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -352,7 +352,10 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - The steps run as the user who started the gate, by number, named `gate`, with each `ENV` of the file.
 - `LABEL onegate.boots=systemd` boots it by its own systemd, for a step that starts units: the file then installs
   `systemd`, `systemd-sysv` and `dbus-user-session`. That takes rights near the machine's own, so it is for the
-  repository's own code alone.
+  repository's own code alone. Nothing is started in it until its systemd has given its root cgroup the controllers
+  of memory and tasks, read from the machine: a process standing in that root as systemd boots leaves the user's
+  manager without them, and then no unit of a step is held to its `MemoryMax` or `TasksMax`. A manager that lacks them
+  all the same is refused, as systemd needs to be the container's first process.
 - `LABEL onegate.reads="data rom.bin"`, on a line of its own, names files and folders of the checkout that git ignores, as no commit may hold
   them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write them. Such a run shows less than one without: a file missing from
   the repository is named there and not refused.
@@ -549,14 +552,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.0")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.32.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.32.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -571,7 +574,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.32.0
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.32.1
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -647,9 +650,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.32.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.32.0
-swift build --package-path ~/.cache/onegate/source-0.32.0 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.32.0/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.32.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.32.1
+swift build --package-path ~/.cache/onegate/source-0.32.1 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.32.1/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
