@@ -35,8 +35,8 @@ package func refuseNamesOfPrivateRepositories(
 
 /// `gate private-names --message <commit>`: the commit's message read as `gate test` reads one, for a hook that runs
 /// right after the commit. It passes saying so where nothing is looked for (origin is no public repository on
-/// GitHub), is refused naming each name found, and where GitHub gives no list or origin's branch is not fetched ends
-/// with `notJudged`, saying why.
+/// GitHub), ends with `privateNameFound` naming each name found, with `notJudged` where GitHub gives no list or
+/// origin's branch is not fetched, saying why, and with 1 for any other refusal (no such commit).
 package func refusePrivateNamesInTheMessage(
   of commit: String, repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
@@ -75,14 +75,22 @@ package func refusePrivateNamesInTheMessage(
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
   let found = privateNamesIn(message, among: names.subtracting(ordinary))
   guard found.isEmpty else {
-    throw Refused(
-      found.map { "commit \(short)'s message: \($0)" }.joined(separator: "\n") + "\n"
+    throw PrivateNameFound(
+      description: found.map { "commit \(short)'s message: \($0)" }.joined(separator: "\n") + "\n"
         + namedPrivately(name) + took())
   }
   say(
     .passed(
       "gate: commit \(short)'s message names none of the \(names.count) private repositories GitHub gave"
         + butFor(ordinary.sorted()) + took()))
+}
+
+/// `gate private-names`' exit status when the message names a private repository, apart from 1, any other refusal
+/// (a word that names no commit, a gate that does not build), so its caller reads no words: sysexits' EX_DATAERR.
+let privateNameFound: Int32 = 65
+
+struct PrivateNameFound: Error, CustomStringConvertible {
+  let description: String
 }
 
 /// A common word GitHub may give as a repository's name, never looked for: everyone calls the repository of their
@@ -208,9 +216,13 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
   -> Set<String>
 {
   guard !names.isEmpty else { return [] }
+  // one alternation, not a pattern a name: git grep -i -F with 46 patterns took 39 s over a tree an alternation reads
+  // in a quarter of one. -w's word is ASCII's, within the word privateNamesIn reads, so the lines are all it could find
+  let alternation = names.sorted().map { name in
+    name.map { "\\.[]()*+?{}|^$".contains($0) ? "\\\($0)" : "\($0)" }.joined()
+  }.joined(separator: "|")
   let (end, lines) = try attempt(
-    git(["grep", "-I", "-h", "-i", "-w", "-F"] + names.sorted().flatMap { ["-e", $0] } + [ref]),
-    in: repository)
+    git(["grep", "-I", "-h", "-i", "-w", "-E", "-e", "(\(alternation))", ref]), in: repository)
   let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
     .replacingOccurrences(of: "\0", with: "\n")
   // git grep ends with 1 where nothing matches

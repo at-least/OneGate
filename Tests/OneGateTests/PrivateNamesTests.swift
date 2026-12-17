@@ -234,8 +234,8 @@ private func messageChecked(
       try refusePrivateNamesInTheMessage(
         of: "HEAD", repository: folder, say: { said.append($0) }, privateRepositories: listed)
       return (said, nil, true, tip)
-    } catch let refused as Refused {
-      return (said, refused.description, true, tip)
+    } catch let found as PrivateNameFound {
+      return (said, found.description, true, tip)
     } catch let notJudged as NotJudged {
       return (said, notJudged.description, false, tip)
     }
@@ -304,7 +304,7 @@ private func messageChecked(
 }
 
 /// `gate private-names --message <commit>` ends as the hook reads it: 0 where nothing is found or none need be looked
-/// for, 1 for a name found or no commit, and 69 where GitHub gave no list or origin's branch is not fetched, each
+/// for, 65 for a name found, 1 for no commit, and 69 where GitHub gave no list or origin's branch is not fetched, each
 /// said in one line with how long it took.
 @Test func gatePrivateNamesEndsWithAStatusForEachOutcome() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
@@ -333,7 +333,7 @@ private func messageChecked(
     }
     #expect(status("HEAD") == 69, "origin's branch is not fetched")
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
-    #expect(status("HEAD~1") == 1, "a name found")
+    #expect(status("HEAD~1") == 65, "a name found")
     #expect(status("HEAD") == 0, "none found")
     #expect(status("nowhere") == 1, "no commit")
     #expect(status("HEAD~1") { throw Refused("gh: no network") } == 69, "no list")

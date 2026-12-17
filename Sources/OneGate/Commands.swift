@@ -283,7 +283,7 @@ private func gateAnswer(
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))
-    return error is NotJudged ? notJudged : 1
+    return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
   }
 }
 
