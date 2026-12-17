@@ -315,8 +315,7 @@ extension Steps {
             + "LABEL \(labelOfReads), which git ignores: what it builds from them is named by no tree, so it ships "
             + "none; take ships out, or the label")
       }
-      for path in ships.files
-      where try attempt(git(["check-ignore", "--quiet", path]), in: root).end != .exited(0) {
+      for path in ships.files where try !gitIgnores(path) {
         throw Refused(
           "the test step \(name) ships \(path), which git does not ignore: a file the tree holds changes the tree "
             + "when the build writes it, so add /\(path) to .gitignore and take it out of the tree, git rm --cached "
@@ -325,6 +324,25 @@ extension Steps {
     } catch {
       throw PartStopped("\(error)", at: name)
     }
+  }
+
+  /// Whether git ignores the path, asked of each folder it is in from the root, then of the path: git asks about no path
+  /// past a link, and SwiftPM's .build/release is one. A folder's own pattern (out/) takes a folder named with its last
+  /// slash, there or not yet built; a link is asked as a file.
+  private func gitIgnores(_ path: String) throws -> Bool {
+    let parts = path.split(separator: "/").map(String.init)
+    for count in 1...parts.count {
+      let prefix = parts.prefix(count).joined(separator: "/")
+      let linked = try isLink("\(root)/\(prefix)")
+      let asked = count < parts.count && !linked ? "\(prefix)/" : prefix
+      let (end, said) = try attempt(git(["check-ignore", "--quiet", asked]), in: root)
+      if end == .exited(0) { return true }
+      guard end == .exited(1) else {
+        throw Refused(
+          "git cannot tell whether it ignores \(asked), of the shipped \(path): \(said)")
+      }
+    }
+    return false
   }
 
   /// What the step left of the files it ships, hashed as it passed: refused where one is missing or a folder.

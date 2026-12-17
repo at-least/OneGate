@@ -26,7 +26,8 @@ private func shipping(
     }
     try steps.step("build", ships: Shipped([path], testedBy: "uses")) {
       try FileManager.default.createDirectory(
-        atPath: "\(root)/out", withIntermediateDirectories: true)
+        atPath: "\(root)/\((path as NSString).deletingLastPathComponent)",
+        withIntermediateDirectories: true)
       if makes {
         try write([path: text], in: root)
         try FileManager.default.setAttributes(
@@ -396,4 +397,21 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
   #expect(readme.contains("`shippedTreesKept`"))
   #expect(readme.contains("(Sources/OneGate/Shipped.swift)"))
   #expect(source.contains("let shippedTreesKept = "))
+}
+
+/// SwiftPM's .build/release is a link to the folder of the target's triple, and git asks about no path past a link:
+/// a product under it ships, as its folder is ignored.
+@Test func aFileUnderALinkedFolderGitIgnoresShips() throws {
+  try inRepository([".gitignore": "/.build/\n", "a": "1"]) { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/.build/x86_64/release", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/.build/release", withDestinationPath: "x86_64/release")
+    var said: [Line] = []
+    #expect(
+      runGate([shipping(folder, path: ".build/release/server")], repository: folder, run: .all) {
+        said.append($0)
+      } == 0, "\(said)")
+    #expect(text(said).contains { $0.hasPrefix("gate: kept .build/release/server for the tree ") })
+  }
 }
