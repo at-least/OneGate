@@ -76,19 +76,22 @@ func gateRun(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
   simulatorKeepers: [String] = [], test: TestCommand, commands: [Command],
   repository: String = ".", inAContainer: Bool = isInTheContainer,
-  say: @escaping (Line) -> Void = say
+  say: @escaping (Line) -> Void = say,
+  privateRepositories: @escaping () throws -> [String] = privateRepositoriesGitHubGives
 ) -> Int32 {
   saidWhenSignalled(say: say) {
     gateAnswer(
       arguments, on: systems, frozen: frozen, simulatorKeepers: simulatorKeepers, test: test,
-      commands: commands, repository: repository, inAContainer: inAContainer, say: say)
+      commands: commands, repository: repository, inAContainer: inAContainer,
+      privateRepositories: privateRepositories, say: say)
   }
 }
 
 private func gateAnswer(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String],
   simulatorKeepers: [String], test: TestCommand, commands: [Command], repository: String,
-  inAContainer: Bool, say: @escaping (Line) -> Void
+  inAContainer: Bool, privateRepositories: @escaping () throws -> [String],
+  say: @escaping (Line) -> Void
 ) -> Int32 {
   do {
     if let refusal = commandRefusal(commands) { throw Refused(refusal) }
@@ -152,7 +155,8 @@ private func gateAnswer(
         }
         // of the commits and the list GitHub gives, which no record of the tree holds, so on each run
         try during("the look for private repositories' names") {
-          try refuseNamesOfPrivateRepositories(repository: repository, say: say)
+          try refuseNamesOfPrivateRepositories(
+            repository: repository, say: say, privateRepositories: privateRepositories)
         }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
@@ -248,7 +252,8 @@ private func gateAnswer(
       guard rest.count == 2, rest[0] == "--message" else {
         throw Refused("gate private-names takes --message <commit>: \(usage)")
       }
-      try refusePrivateNamesInTheMessage(of: rest[1], repository: repository, say: say)
+      try refusePrivateNamesInTheMessage(
+        of: rest[1], repository: repository, say: say, privateRepositories: privateRepositories)
       return 0
     }
     if name == "simulator" {

@@ -41,6 +41,8 @@ package func refusePrivateNamesInTheMessage(
   of commit: String, repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
 ) throws {
+  let began = ContinuousClock.now
+  func took() -> String { " (\(seconds(since: began))s)" }
   let (end, _) = try attempt(
     git(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"]), in: repository)
   guard end == .exited(0) else {
@@ -53,36 +55,38 @@ package func refusePrivateNamesInTheMessage(
   case .notNeeded(let why):
     return say(
       .passed(
-        "gate: no private repository's name was looked for in commit \(short)'s message, as \(why)")
+        "gate: no private repository's name was looked for in commit \(short)'s message, as \(why)"
+          + took())
     )
   case .notKnown(let why):
     throw NotJudged(
       description:
-        "no private repository's name was looked for in commit \(short)'s message, as \(why)")
+        "no private repository's name was looked for in commit \(short)'s message, as \(why)"
+        + took())
   case .sought(let own, let sought): (name, names) = (own, sought)
   }
   guard let published = try publishedBranch(of: repository) else {
     throw NotJudged(
       description:
         "no private repository's name was looked for in commit \(short)'s message, as origin's branch "
-        + "is not fetched, so the words its tree holds are not known")
+        + "is not fetched, so the words its tree holds are not known" + took())
   }
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
   let found = privateNamesIn(message, among: names.subtracting(ordinary))
   guard found.isEmpty else {
     throw Refused(
       found.map { "commit \(short)'s message: \($0)" }.joined(separator: "\n") + "\n"
-        + namedPrivately(name))
+        + namedPrivately(name) + took())
   }
   say(
     .passed(
       "gate: commit \(short)'s message names none of the \(names.count) private repositories GitHub gave"
-        + butFor(ordinary.sorted())))
+        + butFor(ordinary.sorted()) + took()))
 }
 
-/// The one private repository whose name is never looked for, as it is a common word: everyone calls the repository
-/// of their settings so, and the word tells nothing of the owner's.
-let commonWordThatNamesAPrivateRepository = "dotfiles"
+/// A common word GitHub may give as a repository's name, never looked for: everyone calls the repository of their
+/// settings so, and the word tells nothing of whose it is.
+let commonWordNeverLookedFor = "dotfiles"
 
 /// What is looked for in a repository: nothing where it need not be or cannot be, each saying why, else the names of
 /// the owner's private repositories but the common word, with the repository's own `owner/name`.
@@ -110,7 +114,7 @@ private func namesSought(repository: String, privateRepositories listed: () thro
   }
   let names = Set(privateRepositories.compactMap { $0.split(separator: "/").last?.lowercased() })
   return .sought(
-    repository: name, names: names.subtracting([commonWordThatNamesAPrivateRepository]))
+    repository: name, names: names.subtracting([commonWordNeverLookedFor]))
 }
 
 private func namedPrivately(_ repository: String) -> String {

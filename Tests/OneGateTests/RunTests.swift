@@ -77,6 +77,7 @@ private let usage =
   #expect(gate(["broken"], said) == 1)
   #expect(gate(["shipped"], said) == 1)
   #expect(gate(["shipped", "out"], said) == 1)
+  #expect(gate(["private-names", "HEAD"], said) == 1)
   #expect(said.ran.isEmpty)
   #expect(
     said.lines == [
@@ -99,6 +100,7 @@ private let usage =
       .failed(
         "gate: gate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
           + "gate shipped \"$PWD/out\""),
+      .failed("gate: gate private-names takes --message <commit>: \(usage)"),
     ])
 }
 
