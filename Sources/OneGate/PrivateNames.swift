@@ -226,8 +226,8 @@ private let patchWords = [
 
 /// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
 /// which is its target's path; a file's lines, read `part` bytes at a time, none where its first 8000 bytes hold a
-/// zero, as git then takes it for no text, and a line longer than a part given in pieces cut between words, so
-/// neither a line nor the file is held whole; nothing of anything else (a pipe, a socket), which is never opened, nor
+/// zero, as git then takes it for no text, a line longer than a part given in pieces cut between words, and a
+/// word longer than any name passed over, so neither a line nor the file is held whole; nothing of anything else (a pipe, a socket), which is never opened, nor
 /// of a path gone since git listed it.
 func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) -> Void) throws {
   // one gone since git listed it publishes nothing
@@ -244,32 +244,67 @@ func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) ->
   var number = 1
   var rest = Data()
   var first = Data()
+  // in a word longer than any name, whose bytes are dropped up to its end
+  var passingOver = false
   while let read = try file.read(upToCount: part), !read.isEmpty {
     if first.count < 8000 {
       first += read.prefix(8000 - first.count)
       if first.contains(0) { return }
     }
     rest += read
+    if passingOver {
+      let text = completeCharacters(of: rest)
+      if let end = text.firstIndex(where: { !isOfAWord($0) }) {
+        rest = Data(rest[(rest.startIndex + text.utf8.distance(from: text.startIndex, to: end))...])
+        passingOver = false
+      } else {
+        rest = Data(rest[(rest.startIndex + text.utf8.count)...])
+      }
+    }
     while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
       each(number, String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
       number += 1
       rest = Data(rest[(end + 1)...])
     }
-    // a line longer than a part is given up to its last word's start, and that word kept for the next part
-    if rest.count > part, let cut = rest.lastIndex(where: { !isOfAWord($0) }) {
-      each(number, String(decoding: rest[rest.startIndex..<cut], as: UTF8.self))
-      rest = Data(rest[(cut + 1)...])
+    // a line longer than a part is given up to its last word, which is kept for the next part, or passed over when
+    // longer than any name
+    guard rest.count > part, !passingOver else { continue }
+    let text = completeCharacters(of: rest)
+    let word: Data
+    if let last = text.lastIndex(where: { !isOfAWord($0) }) {
+      let cut = text.utf8.distance(from: text.startIndex, to: text.index(after: last))
+      each(number, String(text[...last]))
+      word = Data(rest[(rest.startIndex + cut)...])
+    } else {
+      word = rest
     }
+    passingOver = word.count > longestName
+    rest = passingOver ? Data() : word
   }
   if !rest.isEmpty { each(number, String(decoding: rest, as: UTF8.self)) }
 }
 
-/// Whether a byte may be part of a word as `privateNamesIn` reads one: ASCII's letters, digits, `_` and `-`, and each
-/// byte of a letter outside ASCII.
-private func isOfAWord(_ byte: UInt8) -> Bool {
-  byte >= 0x80 || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "-")
-    || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
-    || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte | 0x20)
+/// The longest name GitHub gives a repository: a longer word names none.
+private let longestName = 100
+
+/// The text of the bytes up to the last whole UTF-8 sequence, so that a letter a part cuts is read with the next.
+private func completeCharacters(of bytes: Data) -> String {
+  var start = bytes.endIndex
+  // back over the continuation bytes at the end, to the first byte of their sequence
+  while start > bytes.startIndex, bytes[start - 1] & 0xC0 == 0x80, bytes.endIndex - start < 3 {
+    start -= 1
+  }
+  guard start > bytes.startIndex else { return String(decoding: bytes, as: UTF8.self) }
+  let lead = bytes[start - 1]
+  let length = lead < 0xC0 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2
+  let whole = bytes.endIndex - (start - 1) >= length
+  return String(
+    decoding: bytes[bytes.startIndex..<(whole ? bytes.endIndex : start - 1)], as: UTF8.self)
+}
+
+/// Whether a character is of a word as a name is read: a letter or a digit of any script, `_` or `-`.
+func isOfAWord(_ character: Character) -> Bool {
+  character.isLetter || character.isNumber || character == "_" || character == "-"
 }
 
 /// The lines a patch adds, each with its file and line, and the path of each file it adds, of no line. A path git
@@ -334,7 +369,7 @@ private func unquoted(_ path: String) -> String {
 /// runs over letters, digits, `_` and `-`, so a name inside a longer word or a longer hyphened name is not it.
 func privateNamesIn(_ text: String, among names: Set<String>) -> [String] {
   var found: [String] = []
-  let words = text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+  let words = text.lowercased().split { !isOfAWord($0) }
   for word in words {
     let name = word.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     if names.contains(name), !found.contains(name) { found.append(name) }

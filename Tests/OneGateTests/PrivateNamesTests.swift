@@ -340,3 +340,22 @@ private func messageChecked(
       ) != nil, "\(line)")
   }
 }
+
+/// A line longer than a part is cut at any character that ends a word, inside ASCII or out of it; a word longer than
+/// GitHub's longest repository name is no name, so it is passed over and never held whole, nor read as a name it ends
+/// with.
+@Test func aLongLineIsCutBetweenWordsOfAnyScriptAndALongWordIsPassedOver() throws {
+  try inFolder { folder in
+    let long = String(repeating: "x", count: 300)
+    let text = "ab\u{3000}kite\u{3000}cd\n\(long)kite \(long) pond\n"
+    try Data(text.utf8).write(to: URL(fileURLWithPath: "\(folder)/a"))
+    var lines: [(Int, String)] = []
+    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
+    let found = lines.flatMap { line in
+      privateNamesIn(line.1, among: ["kite", "pond"]).map { "\(line.0): \($0)" }
+    }
+    #expect(found == ["1: kite", "2: pond"])
+    #expect(lines.filter { $0.0 == 1 }.count > 1, "\(lines)")
+    #expect(lines.allSatisfy { $0.1.utf8.count <= 110 }, "\(lines.map { ($0.0, $0.1.utf8.count) })")
+  }
+}
