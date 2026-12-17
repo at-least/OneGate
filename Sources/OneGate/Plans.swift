@@ -39,20 +39,22 @@ package func refuseWorkOnPlansNotReviewed(
         !$0.isEmpty
       })
   }
-  var plans = try paths([
-    "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", plansFolder,
-  ])
-  for tree in ["HEAD", published] {
-    plans.formUnion(try paths(["ls-tree", "-r", "-z", "--name-only", tree, "--", plansFolder]))
+  func plansIn(_ tree: String) throws -> Set<String> {
+    try paths(["ls-tree", "-r", "-z", "--name-only", tree, "--", plansFolder])
   }
+  let inHead = try plansIn("HEAD")
+  let inPublished = try plansIn(published)
   // a commit's files, a merge's those it took from no parent as it is
   let ofCommits = [
     "log", "--no-walk=unsorted", "--format=", "--name-only", "-z", "--no-renames",
     "--diff-merges=dense-combined",
   ]
-  if !commits.isEmpty {
-    plans.formUnion(try paths(ofCommits + ["--diff-filter=A"] + commits + ["--", plansFolder]))
-  }
+  let addedUnpublished =
+    commits.isEmpty
+    ? [] : try paths(ofCommits + ["--diff-filter=A"] + commits + ["--", plansFolder])
+  let plans = try paths([
+    "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", plansFolder,
+  ]).union(inHead).union(inPublished).union(addedUnpublished)
   guard !plans.isEmpty else {
     say(.passed("gate: no plan stands in \(plansFolder), so no review of one was looked for"))
     return
@@ -79,12 +81,21 @@ package func refuseWorkOnPlansNotReviewed(
           + "\(plansFolder)<name>.md, and anything else outside \(plansFolder)")
       continue
     }
-    let added = try answer(
-      git([
-        "log", "-1", "--format=%H", "--diff-filter=A", "--no-renames", "HEAD", published, "--",
-        plan,
-      ]),
-      in: repository)
+    // looked for in the history where the plan stands, so a plan written again at an old plan's path is not the old
+    // one; one added and deleted by commits a push would publish stands in HEAD's history
+    let tip =
+      inHead.contains(plan) || addedUnpublished.contains(plan)
+      ? "HEAD" : inPublished.contains(plan) ? published : nil
+    let added =
+      try tip.map { tip in
+        try answer(
+          git([
+            "log", "-1", "--format=%H", "--no-patch", "--diff-filter=A", "--no-renames",
+            "--diff-merges=dense-combined", tip,
+            "--", plan,
+          ]),
+          in: repository)
+      } ?? ""
     guard !added.isEmpty else {
       off.append(
         "\(plan) is not committed: commit it alone and push it, as commit-review reviews a plan once origin holds it"

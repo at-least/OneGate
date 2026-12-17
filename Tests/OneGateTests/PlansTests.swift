@@ -109,6 +109,44 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
 }
 
+/// A plan written again at the path of one that was reviewed, built and deleted is a plan of its own.
+@Test func aPlanWrittenAgainAtAnOldPlansPathIsNotTheOldOne() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
+    try git(["rm", "--quiet", "plans/20261218-a.md"], in: folder)
+    try commit("Built\n\nGate: none\nUntested: none", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try write(["plans/20261218-a.md": "# A again\n", "src/a.swift": "let a = 1\n"], in: folder)
+    #expect(
+      looked(folder).refusal?.hasPrefix("plans/20261218-a.md is not committed") == true,
+      "\(looked(folder))")
+  }
+}
+
+/// A plan a merge brought that neither parent held is added by the merge.
+@Test func aPlanAMergeAddedIsFoundOnTheMerge() throws {
+  try withOrigin { folder in
+    try git(["checkout", "--quiet", "-b", "side"], in: folder)
+    try write(["side.txt": "a\n"], in: folder)
+    try commit("Side", in: folder)
+    try git(["checkout", "--quiet", "-"], in: folder)
+    try git(["merge", "--quiet", "--no-commit", "--no-ff", "side"], in: folder)
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try git(["add", "plans/20261218-a.md"], in: folder)
+    try git(["commit", "--quiet", "--no-edit"], in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    #expect(
+      looked(folder).refusal?.hasPrefix("plans/20261218-a.md, added by commit \(merge.prefix(7)) ")
+        == true,
+      "\(looked(folder))")
+  }
+}
+
 @Test func workBesideAPlanNotCommittedIsRefused() throws {
   try withOrigin { folder in
     try write(["plans/20261218-a.md": "# A\n", "src/a.swift": "let a = 1\n"], in: folder)

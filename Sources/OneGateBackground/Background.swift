@@ -552,6 +552,14 @@ public struct Background: Sendable {
           )
           return
         }
+        // written before the alert is tried, so that a look that ends then leaves it to be sent at the next
+        do {
+          try JSONEncoder().encode(known).write(to: URL(fileURLWithPath: path), options: .atomic)
+        } catch {
+          log(
+            "\(path) is not written before the alert, so a look that ends while it runs loses it: \(error)"
+          )
+        }
       }
     }
     sendTheUnsentAlert(&known.unsentAlert)

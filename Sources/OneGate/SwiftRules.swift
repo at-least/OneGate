@@ -470,6 +470,8 @@ private final class SwiftRules: SyntaxVisitor {
     }
     guard let elements = expression.as(SequenceExprSyntax.self)?.elements else { return nil }
     let operators = elements.compactMap { $0.as(BinaryOperatorExprSyntax.self)?.operator.text }
+    // a ternary's condition is no condition of the expectation: the ternary's value is what it holds
+    if elements.contains(where: { $0.is(UnresolvedTernaryExprSyntax.self) }) { return nil }
     // || binds less tightly, so it is what joins the whole
     if let text = ["||", "&&"].first(where: operators.contains) {
       return Joint(text: text, isNegated: isNegated)

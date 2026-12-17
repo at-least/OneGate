@@ -50,10 +50,10 @@ func yamlCode(_ line: Substring) -> String {
       quote = character
     } else if character.isWhitespace {
       inProperty = false
-    } else if ":-{[,".contains(character) {
-      (valueCanBegin, inProperty) = (true, false)
     } else if inProperty {
-      // the tag's or anchor's name
+      // the tag's or anchor's name, which runs to a blank and may hold an indicator (&my-anchor, !<tag:a,b>)
+    } else if ":-{[,".contains(character) {
+      valueCanBegin = true
     } else if valueCanBegin, character == "!" || character == "&",
       before.isWhitespace || ":-{[,".contains(before)
     {

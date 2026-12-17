@@ -863,6 +863,22 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
   }
 }
 
+/// The watch's fresh file holds the alert that its old one could not be read before the alert is tried, so a look
+/// that ends while the alert runs leaves it to the next.
+@Test func theAlertOfAnUnreadableWatchFileIsWrittenBeforeItIsTried() throws {
+  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try write(["known/.watched.json": "{ broken"], in: background.folder)
+    // the alert sees the file as it is while it runs
+    try program(
+      "cat '\(background.folder)/known/.watched.json' > '\(folder)/seen'; exit 1",
+      at: "\(folder)/alert")
+    background.watch()
+    #expect(text("\(folder)/seen").contains("unsentAlert"), "\(text("\(folder)/seen"))")
+  }
+}
+
 /// A second run begun in the same second as the first keeps the first one's log, each told by its own path.
 @Test func twoRunsOfOneSecondKeepALogEach() throws {
   try withApp(gate: "echo \"run $$\"; exit 1") { folder, background in

@@ -25,6 +25,8 @@ private func rules(
   ("#expect(both(a && b) == true)", false), ("#expect(throws: E.self) { a && b }", false),
   ("#expect((a == 1 && b == 2) == c)", true), ("#expect(c != !(a == 1 || b == 2))", true),
   ("#expect((a == 1) == c)", false),
+  // a ternary's condition, whose value the comparison prints
+  ("#expect(found == (a && b ? [1] : []))", false), ("#expect(n != (a || b ? 1 : 2))", false),
 ])
 func anExpectationHoldsOneCondition(line: String, refused: Bool) {
   let found = rules("import Testing\n\n@Test func a() throws {\n  \(line)\n}\n")

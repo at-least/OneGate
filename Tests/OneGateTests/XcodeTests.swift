@@ -317,6 +317,9 @@ func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   ("    base: {A: !!str \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
   ("    base: {A: &a 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
   ("    base:\n      A: !tag \"y # ${DOCS}\"", 1),
+  // a name of a tag or an anchor holding an indicator, which is of the name
+  ("    base: {A: &my-anchor \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: !<tag:yaml.org,2002:str> \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
 ])
 func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
