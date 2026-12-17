@@ -3,9 +3,10 @@ import Foundation
 /// A public repository names none of its owner's private ones: not in a file, a path or a commit's message. GitHub
 /// gives the names at each run (`privateRepositories`, `owner/name` each), so no list of them is written anywhere;
 /// what a push would publish (each commit origin lacks, with its message, and what is not yet committed) is read for
-/// them, and a name that stands in origin's tree already is taken as a word of the repository's own (a common word
+/// them, and a name that stands in origin's tree already, in a file or a path, is taken as a word of the repository's own (a common word
 /// that names a repository too). Where they cannot be had, as on GitHub's machines or in a container, the check says
-/// so and passes.
+/// so and passes. A commit's message is read by a run made after the commit and before its push, as a stack's on its
+/// tip; one committed after the run and pushed at once is read by no run.
 package func refuseNamesOfPrivateRepositories(
   repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
@@ -65,7 +66,7 @@ package func privateRepositoriesGitHubGives() throws -> [String] {
 }
 
 /// Where each of `names` stands in what a push to origin would publish, as `<place>: <name>`: each commit origin
-/// lacks, its message and the lines and paths it adds, then what is not yet committed. Nil where origin has no branch
+/// lacks, its message, the lines it adds and the paths of the files it adds, then what is not yet committed. Nil where origin has no branch
 /// of HEAD's history fetched. `ordinary` are those of `names` that origin's tree holds, which are not looked for.
 func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   found: [String], ordinary: [String]
@@ -85,15 +86,14 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
     let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
     places += found(message, at: "commit \(short)'s message")
     let patch = try answer(
-      git(["show", "--format=", "--no-color", "--no-ext-diff", "--unified=0", commit]),
-      in: repository)
+      git(["show", "--format="] + patchWords + [commit]), in: repository)
     places += added(in: patch).flatMap { line in
       found(
         line.text, at: "commit \(short), \(line.file)\(line.at.map { ":\($0)" } ?? ", its path")")
     }
   }
   let uncommitted = try answer(
-    git(["diff", "HEAD", "--no-color", "--no-ext-diff", "--unified=0"]), in: repository)
+    git(["diff"] + patchWords + ["HEAD"]), in: repository)
   places += added(in: uncommitted).flatMap { line in
     found(
       line.text,
@@ -106,15 +106,8 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   ).split(separator: "\0").map(String.init)
   for path in untracked {
     places += found(path, at: "\(path), not committed, its path")
-    // a file that is not text holds no words
-    if let text = try? String(contentsOfFile: "\(repository)/\(path)", encoding: .utf8),
-      !text.contains("\0")
-    {
-      for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false)
-        .enumerated()
-      {
-        places += found(String(line), at: "\(path):\(index + 1), not committed")
-      }
+    for (index, line) in try linesPublished(of: "\(repository)/\(path)").enumerated() {
+      places += found(line, at: "\(path):\(index + 1), not committed")
     }
   }
   return (places, ordinary.sorted())
@@ -129,7 +122,7 @@ private func publishedBranch(of repository: String) throws -> String? {
   return nil
 }
 
-/// Those of `names` that stand as words in the tree of `ref`.
+/// Those of `names` that stand as words in the tree of `ref`, in a file or a path.
 private func wordsStanding(in ref: String, among names: Set<String>, repository: String) throws
   -> Set<String>
 {
@@ -137,20 +130,63 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
   let (end, lines) = try attempt(
     git(["grep", "-I", "-h", "-i", "-w", "-F"] + names.sorted().flatMap { ["-e", $0] } + [ref]),
     in: repository)
+  let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
+    .replacingOccurrences(of: "\0", with: "\n")
   // git grep ends with 1 where nothing matches
-  guard end == .exited(0) else { return [] }
-  return Set(privateNamesIn(lines, among: names))
+  return Set(privateNamesIn(paths, among: names))
+    .union(end == .exited(0) ? privateNamesIn(lines, among: names) : [])
 }
 
-/// The lines a patch adds, each with its file and line, and the path of each file it adds, of no line.
+/// A patch as git prints it whatever the user's settings: a renamed file as one deleted and one added, so its new
+/// path is read, and each path after a/ and b/.
+private let patchWords = [
+  "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+  "--unified=0",
+]
+
+/// The lines git would publish of an untracked file: a link's own text, which is its target's path; a file's lines,
+/// read a part at a time, none where its first 8000 bytes hold a zero, as git then takes it for no text; and none
+/// of anything else (a pipe, a socket), which is never opened.
+private func linesPublished(of path: String) throws -> [String] {
+  let type = try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+  if type == .typeSymbolicLink {
+    return [try FileManager.default.destinationOfSymbolicLink(atPath: path)]
+  }
+  guard type == .typeRegular, let file = FileHandle(forReadingAtPath: path) else { return [] }
+  defer { try? file.close() }
+  var lines: [String] = []
+  var rest = Data()
+  var first = true
+  while let part = try file.read(upToCount: 1 << 20), !part.isEmpty {
+    if first, part.prefix(8000).contains(0) { return [] }
+    first = false
+    rest += part
+    while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+      lines.append(String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
+      rest = Data(rest[(end + 1)...])
+    }
+  }
+  if !rest.isEmpty { lines.append(String(decoding: rest, as: UTF8.self)) }
+  return lines
+}
+
+/// The lines a patch adds, each with its file and line, and the path of each file it adds, of no line. A path git
+/// quotes (a letter outside ASCII, a quote, a tab) is read back as git has it.
 private func added(in patch: String) -> [(file: String, at: Int?, text: String)] {
   var file = ""
+  var isNew = false
   var line = 0
   var lines: [(file: String, at: Int?, text: String)] = []
   for text in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-    if text.hasPrefix("+++ ") {
-      file = text.hasPrefix("+++ b/") ? String(text.dropFirst("+++ b/".count)) : ""
-      if !file.isEmpty { lines.append((file, nil, file)) }
+    if text.hasPrefix("--- ") {
+      isNew = text == "--- /dev/null"
+    } else if text.hasPrefix("+++ ") {
+      // git ends the line with a tab when the path holds a space
+      var path = String(text.dropFirst("+++ ".count))
+      if path.hasSuffix("\t") { path.removeLast() }
+      path = unquoted(path)
+      file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : ""
+      if isNew, !file.isEmpty { lines.append((file, nil, file)) }
     } else if text.hasPrefix("@@ "),
       // @@ -<old>,<count> +<new>,<count> @@
       let start = text.split(separator: " ").dropFirst(2).first?.dropFirst()
@@ -163,6 +199,33 @@ private func added(in patch: String) -> [(file: String, at: Int?, text: String)]
     }
   }
   return lines
+}
+
+/// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.
+private func unquoted(_ path: String) -> String {
+  guard path.count >= 2, path.hasPrefix("\""), path.hasSuffix("\"") else { return path }
+  var bytes: [UInt8] = []
+  var rest = Substring(path.dropFirst().dropLast()).utf8[...]
+  let escapes: [UInt8: UInt8] = [
+    UInt8(ascii: "n"): 10, UInt8(ascii: "t"): 9, UInt8(ascii: "\""): 34, UInt8(ascii: "\\"): 92,
+    UInt8(ascii: "a"): 7, UInt8(ascii: "b"): 8, UInt8(ascii: "f"): 12, UInt8(ascii: "r"): 13,
+    UInt8(ascii: "v"): 11,
+  ]
+  while let byte = rest.popFirst() {
+    guard byte == UInt8(ascii: "\\"), let next = rest.first else {
+      bytes.append(byte)
+      continue
+    }
+    let octal = rest.prefix(3)
+    if octal.count == 3, octal.allSatisfy({ (48...55).contains($0) }) {
+      bytes.append(octal.reduce(0) { $0 * 8 + ($1 - 48) })
+      rest = rest.dropFirst(3)
+    } else {
+      bytes.append(escapes[next] ?? next)
+      rest = rest.dropFirst()
+    }
+  }
+  return String(decoding: bytes, as: UTF8.self)
 }
 
 /// Each of `names` that `text` holds as a word of its own, in any case, once, in the order they first stand: a word

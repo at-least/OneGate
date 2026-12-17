@@ -144,3 +144,60 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
           + "status 1: Resource not accessible by integration")
     ])
 }
+
+/// A path is read as git has it, whatever the user's git prints: one reached by a rename, one git quotes (a letter
+/// outside ASCII, a space), and one with diff.noprefix or diff.mnemonicPrefix set.
+@Test func aPathIsReadThroughARenameAQuoteAndTheUsersPrefixes() throws {
+  try inRepository(["README.md": "a tool\n", "notes.md": "of nothing\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["config", "diff.noprefix", "true"], in: folder)
+    try git(["config", "diff.mnemonicPrefix", "true"], in: folder)
+    try git(["mv", "notes.md", "kite.md"], in: folder)
+    try write(["新 reed.md": "of nothing\nof pond\n"], in: folder)
+    try commit("Moved", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try git(["mv", "README.md", "lens.md"], in: folder)
+    let found = try privateNamesUnpublished(
+      repository: folder, names: ["kite", "reed", "pond", "lens"])
+    #expect(
+      found?.found == [
+        "commit \(tip), kite.md, its path: kite", "commit \(tip), 新 reed.md, its path: reed",
+        "commit \(tip), 新 reed.md:2: pond", "lens.md, not committed, its path: lens",
+      ])
+  }
+}
+
+/// A file changed where origin's tree holds the name in a path publishes no new name: only the path of a file a
+/// commit adds is read, and a name a path of origin's tree holds is a word of the repository's own.
+@Test func aFileChangedInAFolderOriginsTreeNamesIsNotRefused() throws {
+  try inRepository(["Sources/Kite/A.swift": "let a = 1\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(
+      ["Sources/Kite/A.swift": "let a = 2\n", "Sources/Kite/B.swift": "let b = 1\n"], in: folder)
+    try commit("Changed", in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+    #expect(found?.found == [])
+    #expect(found?.ordinary == ["kite"])
+  }
+}
+
+/// An untracked file is read a part at a time and only as a file: one that is not text holds no words, and a link is
+/// read for its path alone, never followed, as one to a pipe would hold the run for good (git lists no pipe itself).
+@Test func anUntrackedFileIsReadAsAFileAndAPipeIsNotOpened() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["a.txt": "one\ntwo\nof kite\n", "b.bin": "of pond\n\u{0}of pond\n"], in: folder)
+    try run(["mkfifo", "\(folder)/pipe"])
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/reed.link", withDestinationPath: "\(folder)/pipe")
+    // git publishes a link's own text, its target's path, and not what the target holds
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/b.link", withDestinationPath: "a.txt")
+    let found = try privateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "reed"])
+    #expect(
+      found?.found == [
+        "a.txt:3, not committed: kite", "reed.link, not committed, its path: reed",
+      ])
+  }
+}

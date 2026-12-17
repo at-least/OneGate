@@ -68,10 +68,8 @@ named, with its fix.
   them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
   `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
   goes there. Then a public repository is refused what would name one of its owner's private ones once pushed:
-  `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads and what it passes
-  over. GitHub gives the names at each run, so no list of them is written; where gh cannot give them (GitHub's
-  machines, a container) the run says so. A commit's message is read by a run made after the commit and before its
-  push, as a stack's on its tip; one committed after the run and pushed at once is read by no run.
+  `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads, what it passes over
+  and where it looks for none.
 - `gate passed [<commit>]` (HEAD unless given) asks whether the whole gate passed for a commit, on every system
   `gateMain(on:)` names: it says each system's pass and refuses when one is missing, naming it, so a release or a
   library's tag asks it. It reads what `gate test --all --note` wrote on each system: a git note on the commit, the
