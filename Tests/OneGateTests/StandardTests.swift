@@ -367,6 +367,22 @@ private func gateWorkflow(
   ),
   (gateWorkflow(with: "brew: jq\n    secrets: inherit"), "name the one that is needed"),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
+  // inherit in quotes or after two spaces, and a flow mapping, are read too
+  (gateWorkflow(with: "brew: jq\n    secrets: 'inherit'"), "name the one that is needed"),
+  (gateWorkflow(with: "brew: jq\n    secrets:  \"inherit\""), "name the one that is needed"),
+  (gateWorkflow(with: "brew: jq\n    secrets: {key: x}"), "gives secrets: {key: x} on one line"),
+  (
+    gateWorkflow(with: "brew: jq").replacingOccurrences(
+      of: "    with:\n", with: "    with: {apt: curl}\n    x:\n"),
+    "gives with: {apt: curl} on one line"
+  ),
+  // another job's with: is an action's, no input of OneGate's workflow
+  (
+    gateWorkflow()
+      + "\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v7\n        with:\n"
+      + "          fetch-depth: 0",
+    nil
+  ),
 ])
 func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
   try inRepository([".github/workflows/gate.yml": workflow]) { folder in

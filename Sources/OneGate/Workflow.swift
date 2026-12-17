@@ -33,13 +33,43 @@ private func withoutComment(_ line: Substring) -> String {
   return kept.trimmingCharacters(in: .whitespaces)
 }
 
-/// The names directly under each `key:` of a workflow, its `with:` or its `secrets:`.
-func namesGivenToTheWorkflow(under key: String, _ text: String) -> [String] {
+/// The lines of the job that calls gate-on-github.yml: its `uses:` line and those around it as deep or deeper, up to the
+/// lines less deep on either side. Another job's `with:` (an action's) is no input of OneGate's workflow.
+func linesOfTheGateCall(_ text: String) -> [Substring] {
+  let lines = text.split(separator: "\n")
+  func depth(_ line: Substring) -> Int { line.prefix { $0 == " " }.count }
+  guard
+    let at = lines.firstIndex(where: {
+      withoutComment($0).hasPrefix("uses: at-least/OneGate/.github/workflows/gate-on-github.yml")
+    })
+  else { return [] }
+  let job = depth(lines[at])
+  func inTheJob(_ line: Substring) -> Bool { withoutComment(line).isEmpty || depth(line) >= job }
+  let first = lines[..<at].lastIndex { !inTheJob($0) }.map { $0 + 1 } ?? lines.startIndex
+  let last = lines[at...].firstIndex { !inTheJob($0) } ?? lines.endIndex
+  return Array(lines[first..<last])
+}
+
+/// What the gate's call gives `key:` (its `with:` or its `secrets:`) on the key's own line, `inherit` or `{…}`; nil where
+/// the names are written under it, a line for each, or the call has no such key.
+func givenOnTheLine(of key: String, _ call: [Substring]) -> String? {
+  let job = call.first { !withoutComment($0).isEmpty }.map { $0.prefix { $0 == " " }.count }
+  for line in call where line.prefix(while: { $0 == " " }).count == job {
+    let written = withoutComment(line)
+    guard written.hasPrefix("\(key):") else { continue }
+    let value = written.dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces)
+    return value.isEmpty ? nil : value
+  }
+  return nil
+}
+
+/// The names directly under each `key:` of the gate's call, its `with:` or its `secrets:`.
+func namesGivenToTheWorkflow(under key: String, _ call: [Substring]) -> [String] {
   var names: [String] = []
   /// How deep the `key:` stands that is being read, and the first name under it.
   var with: Int?
   var first: Int?
-  for line in text.split(separator: "\n") {
+  for line in call {
     let written = withoutComment(line)
     if written.isEmpty { continue }
     let depth = line.prefix { $0 == " " }.count
@@ -82,8 +112,20 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
       "\(gateWorkflow) names pull_request, so a stranger's code would run with a token that writes to the repository: "
         + "start it by push to main or by a schedule alone")
   }
+  let call = linesOfTheGateCall(text)
   for (key, taken) in [("with", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)] {
-    let unknown = namesGivenToTheWorkflow(under: key, text).filter { !taken.contains($0) }
+    // `inherit`, in quotes or not, and a flow mapping (`{…}`), whose names no line of their own holds
+    if let given = givenOnTheLine(of: key, call) {
+      let bare = given.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+      refused.append(
+        key == "secrets" && bare == "inherit"
+          ? "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, "
+            + "as secrets: and under it package-key: ${{ secrets.<its name in the repository> }}"
+          : "\(gateWorkflow) gives \(key): \(given) on one line, whose names OneGate does not read: write \(key): "
+            + "alone, and under it each name on a line of its own")
+      continue
+    }
+    let unknown = namesGivenToTheWorkflow(under: key, call).filter { !taken.contains($0) }
     if unknown.isEmpty { continue }
     refused.append(
       "\(gateWorkflow) gives \(unknown.joined(separator: ", ")) under \(key):, which gate-on-github.yml of OneGate "
@@ -96,11 +138,6 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
         + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so onegate-background runs it on "
         + "the machines that hold them (on every system the gate names, as the workflow names them all), or the label"
     )
-  }
-  if lines.contains("secrets: inherit") {
-    refused.append(
-      "\(gateWorkflow) gives every secret of the repository by secrets: inherit: name the one that is needed, as "
-        + "secrets: and under it package-key: ${{ secrets.<its name in the repository> }}")
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
