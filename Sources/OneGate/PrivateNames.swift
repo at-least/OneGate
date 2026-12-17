@@ -46,7 +46,8 @@ package func refusePrivateNamesInTheMessage(
   let (end, _) = try attempt(
     git(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"]), in: repository)
   guard end == .exited(0) else {
-    throw Refused("gate private-names --message takes a commit, and \(commit) names none here")
+    throw Refused(
+      "gate private-names --message takes a commit, and \(commit) names none here" + took())
   }
   let short = try answer(git(["rev-parse", "--short", "\(commit)^{commit}"]), in: repository)
   let message = try answer(git(["log", "-1", "--format=%B", "\(commit)^{commit}"]), in: repository)

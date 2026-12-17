@@ -304,40 +304,42 @@ private func messageChecked(
 }
 
 /// `gate private-names --message <commit>` ends as the hook reads it: 0 where nothing is found or none need be looked
-/// for, 1 for a name found or no commit, and 69 where GitHub gave no list, each said with how long it took.
+/// for, 1 for a name found or no commit, and 69 where GitHub gave no list or origin's branch is not fetched, each
+/// said in one line with how long it took.
 @Test func gatePrivateNamesEndsWithAStatusForEachOutcome() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
-    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(["a.md": "a\n"], in: folder)
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
     try commit("Of nothing", in: folder)
-    func status(_ words: [String], listed: @escaping () throws -> [String] = { ["owner/kite"] })
-      -> (Int32, [Line])
-    {
+    func status(
+      _ commit: String, listed: @escaping () throws -> [String] = { ["owner/kite"] }
+    ) -> Int32 {
       var said: [Line] = []
       let end = gateRun(
-        words, on: [.linux], test: TestCommand { _ in [] }, commands: [], repository: folder,
-        say: { said.append($0) }, privateRepositories: listed)
-      return (end, said)
+        ["private-names", "--message", commit], on: [.linux], test: TestCommand { _ in [] },
+        commands: [], repository: folder, say: { said.append($0) }, privateRepositories: listed)
+      let texts = said.map { line in
+        switch line {
+        case .passed(let text), .failed(let text): text
+        }
+      }
+      #expect(texts.count == 1, "one line: \(texts)")
+      #expect(
+        texts.allSatisfy { $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil },
+        "the ending ends with its time: \(texts)")
+      return end
     }
-    let found = status(["private-names", "--message", "HEAD~1"])
-    #expect(found.0 == 1)
-    #expect(found.1.count == 1)
-    #expect(status(["private-names", "--message", "HEAD"]).0 == 0)
-    #expect(status(["private-names", "--message", "nowhere"]).0 == 1)
-    let unknown = status(["private-names", "--message", "HEAD"]) { throw Refused("gh: no network") }
-    #expect(unknown.0 == 69)
-    guard case .failed(let line)? = unknown.1.first else {
-      Issue.record("a failed line was wanted: \(unknown.1)")
-      return
-    }
-    #expect(
-      line.wholeMatch(
-        of:
-          /gate: no private repository's name was looked for in commit [0-9a-f]+'s message, as GitHub did not give them: gh: no network \([0-9.]+s\)/
-      ) != nil, "\(line)")
+    #expect(status("HEAD") == 69, "origin's branch is not fetched")
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
+    #expect(status("HEAD~1") == 1, "a name found")
+    #expect(status("HEAD") == 0, "none found")
+    #expect(status("nowhere") == 1, "no commit")
+    #expect(status("HEAD~1") { throw Refused("gh: no network") } == 69, "no list")
+    #expect(status("HEAD~1") { ["owner/kite", "owner/tool"] } == 0, "private itself")
+    try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
+    #expect(status("HEAD~1") == 0, "origin is not on GitHub")
   }
 }
 
