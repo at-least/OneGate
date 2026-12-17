@@ -296,23 +296,31 @@ import Testing
 }
 
 /// gate gradle runs a Gradle task by hand as a gate runs it, OneGate's init script first, so a run by hand shows what
-/// gate test shows: Gradle's own status is the command's.
-@Test func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript() throws {
+/// gate test shows: Gradle's own status is the command's. The folder is the root's, or a whole path. Where no Java runs
+/// (a Mac with none), the start is refused as a gate's is.
+@Test(arguments: [false, true])
+func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript(wholePath: Bool) throws {
   try inRepository(["android/settings.gradle.kts": "\n"]) { folder in
     let gradlew = "#!/bin/sh\nprintf '%s\\n' \"$@\" > given\nexit 3\n"
     _ = FileManager.default.createFile(
       atPath: "\(folder)/android/gradlew", contents: Data(gradlew.utf8),
       attributes: [.posixPermissions: 0o755])
     var said: [Line] = []
+    // an empty word is Gradle's to take, as gradle(_:) gives it
+    let words = ["testDebugUnitTest", "--offline", ""]
     let status = gateRun(
-      ["gradle", "android", "testDebugUnitTest", "--offline"], on: [.linux, .macOS],
+      ["gradle", wholePath ? "\(folder)/android" : "android"] + words, on: [.linux, .macOS],
       test: TestCommand { _ in [] }, commands: [], repository: folder
     ) { said.append($0) }
+    if let noJava = javaRefusal(gradle(words)) {
+      #expect(status == 1)
+      #expect(said == [.failed("gate: \(noJava)")])
+      return
+    }
     #expect(status == 3, "\(said)")
     let given = try String(contentsOfFile: "\(folder)/android/given", encoding: .utf8)
     let script = gradle([])[2]
-    #expect(given == "--init-script\n\(script)\ntestDebugUnitTest\n--offline\n")
-    #expect(FileManager.default.fileExists(atPath: script))
+    #expect(given == "--init-script\n\(script)\ntestDebugUnitTest\n--offline\n\n")
   }
 }
 

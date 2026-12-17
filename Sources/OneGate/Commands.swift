@@ -101,8 +101,11 @@ private func gateAnswer(
     let usage = usage(test, commands)
     guard let name = arguments.first else { throw Refused(usage) }
     let rest = Array(arguments.dropFirst())
-    // a program's own words come after --
-    if rest.prefix(while: { name != "simulator" || $0 != "--" }).contains("") {
+    // a program's own words come after --, and Gradle's after the folder
+    let ownWords =
+      name == "simulator"
+      ? Array(rest.prefix { $0 != "--" }) : name == "gradle" ? Array(rest.prefix(1)) : rest
+    if ownWords.contains("") {
       throw Refused("gate \(name) takes no empty word: \(usage)")
     }
     if name == "test" {
@@ -387,7 +390,8 @@ private func gradleByHand(_ words: [String], repository: String, usage: String) 
   let wanted =
     "gate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
   guard let folder = words.first else { throw Refused("\(wanted), and was given none: \(usage)") }
-  let project = "\(repository)/\(folder)"
+  // a folder from the root, as the root's words name it, or a whole path
+  let project = folder.hasPrefix("/") ? folder : "\(repository)/\(folder)"
   guard FileManager.default.isExecutableFile(atPath: "\(project)/gradlew") else {
     throw Refused("\(wanted), and \(folder) holds no gradlew that runs: \(usage)")
   }
