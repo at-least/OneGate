@@ -104,6 +104,13 @@ func aSimulatorAProjectMakesItselfIsFound(text: String, found: [String]) {
       ["sh", "-c", "exec \"$@\"", "sh", "xcrun", tool, "erase", "a"],
       "delete it, as OneGate's simulator is new"
     ),
+    (["sh", "-c", "xcrun \(tool) boot $1", "sh", "a"], "delete it, as OneGate's simulator is on"),
+    (
+      ["bash", "-lc", "xcrun \(tool) --set /p shutdown a"],
+      "delete it, as OneGate deletes the simulator"
+    ),
+    (["sh", "-c", "xcrun \(tool) bootstatus a -b"], "write it without -b"),
+    (["sh", "-c", "xcrun \(tool) list; echo boot"], nil),
     (["xcrun", tool, "bootstatus", "a", "-b"], "write it without -b"),
     (["xcrun", tool, "bootstatus", "a"], nil), (["xcrun", tool, "launch", "a", "boot"], nil),
     (
@@ -119,6 +126,13 @@ func aProgramThatWouldMakeOrPickASimulatorIsRefusedAsItStarts(words: [String], s
   let why = startRefusal(words, environment: [:])
   #expect((why == nil) == (says == nil))
   if let says { #expect(why?.contains(": \(says)") == true) }
+}
+
+/// A file's line is refused for each verb a program's words are refused for, read from the one list.
+@Test(arguments: verbsOfItsOwn.keys.sorted())
+func eachVerbOfOneGatesOwnIsFoundInAFile(verb: String) throws {
+  let fix = try #require(verbsOfItsOwn[verb])
+  #expect(simulatorsOfItsOwn(in: "xcrun \(tool) \(verb) a") == ["1: \(tool) \(verb): \(fix)"])
 }
 
 @Test func whatKeepsTheMachinesSimulatorsIsNamedAndAloneMayEndOne() throws {

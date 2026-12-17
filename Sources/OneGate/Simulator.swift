@@ -53,7 +53,7 @@ func withSimulator<Result>(
   deleteAbandoned(heldIn: holds, say: say)
   try refuseIfInterrupted()
   let began = ContinuousClock.now
-  let runtimes = try unlessInterrupted(["list", "runtimes", "-j"])
+  let runtimes = try unlessInterrupted(["list", "runtimes", "-j"], say: say)
   let chosen = try simulatorChosen(device, iOS: iOS, runtimes: Data(runtimes.utf8))
   let name = simulatorName(
     of: FileManager.default.currentDirectoryPath, project: try projectName())
@@ -69,7 +69,8 @@ func withSimulator<Result>(
         ? try newOne(chosen, named: name, say: say)
         : try booted(
           copyOfASettled(
-            device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say))
+            device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say),
+          say: say)
     }
     say(
       .passed(
@@ -96,9 +97,9 @@ func withSimulator<Result>(
 /// Boots it and answers its id once the system is up, so that the work's first launch meets no boot, and simctl lists it
 /// as booted: `bootstatus -b` once answered after 10 s for a new one on a machine of GitHub's, where 111 s was usual,
 /// and simctl held it as off when the work came to install on it.
-private func booted(_ udid: String) throws -> String {
-  try unlessInterrupted(["bootstatus", udid, "-b"])
-  let state = try stateOf(udid)
+private func booted(_ udid: String, say: (Line) -> Void) throws -> String {
+  try unlessInterrupted(["bootstatus", udid, "-b"], say: say)
+  let state = try stateOf(udid, say: say)
   guard state == simulatorOn else {
     throw Refused(
       "simctl bootstatus -b answered that \(udid) is up, and simctl lists it as \(state)")
@@ -108,16 +109,16 @@ private func booted(_ udid: String) throws -> String {
 
 private let simulatorOn = "Booted"
 
-private func stateOf(_ udid: String) throws -> String {
+private func stateOf(_ udid: String, say: (Line) -> Void) throws -> String {
   try refuseIfInterrupted()
-  return try listedSimulators().first { $0.udid == udid }?.state ?? "not there"
+  return try listedSimulators(say: say).first { $0.udid == udid }?.state ?? "not there"
 }
 
 /// One the work ended with off is said, as what failed in the work may be that it was off.
 private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -> Void) {
   guard !isInterrupted else { return }
   do {
-    let state = try stateOf(udid)
+    let state = try stateOf(udid, say: say)
     if state != simulatorOn {
       say(
         .failed(
@@ -141,12 +142,12 @@ private func newOne(
       "simulator: a new one is made, as this machine of GitHub's keeps none: its first minutes are slow, the tests' "
         + "touches with them"))
   do {
-    return try booted(try unlessInterrupted(create))
+    return try booted(try unlessInterrupted(create, say: say), say: say)
   } catch {
     try refuseIfInterrupted()
     say(.failed("simulator: \(name) did not come up, so it is made anew, once: \(error)"))
-    try deleteOrRefuse(name)
-    return try booted(try unlessInterrupted(create))
+    try deleteOrRefuse(name, say: say)
+    return try booted(try unlessInterrupted(create, say: say), say: say)
   }
 }
 
@@ -166,24 +167,24 @@ private func copyOfASettled(
     try keptAsItWasLeft(settled, chosen, hold: hold, say: say)
     ?? makeASettled(device, chosen, named: settled, hold: hold, pause: pause, say: say)
   do {
-    return try unlessInterrupted(["clone", kept, name])
+    return try unlessInterrupted(["clone", kept, name], say: say)
   } catch {
     try refuseIfInterrupted()
     // seen once on a Mac at a load of 700: "device remained in Creating state"
     say(.failed("simulator: \(settled) is not copied, so it is tried once more: \(error)"))
-    try deleteOrRefuse(name)
+    try deleteOrRefuse(name, say: say)
   }
   do {
-    return try unlessInterrupted(["clone", kept, name])
+    return try unlessInterrupted(["clone", kept, name], say: say)
   } catch {
     try refuseIfInterrupted()
     say(
       .failed(
         "simulator: \(settled) is not copied the second time: this run has a new one, slow for its first minutes, and "
           + "the next run makes \(settled) again: \(error)"))
-    try deleteOrRefuse(name)
-    try deleteOrRefuse(settled)
-    return try unlessInterrupted(["create", name, chosen.device, chosen.runtime])
+    try deleteOrRefuse(name, say: say)
+    try deleteOrRefuse(settled, say: say)
+    return try unlessInterrupted(["create", name, chosen.device, chosen.runtime], say: say)
   }
 }
 
@@ -196,7 +197,7 @@ private func keptAsItWasLeft(
   _ settled: String, _ chosen: (device: String, runtime: String, version: String),
   hold: SimulatorHold, say: (Line) -> Void
 ) throws -> String? {
-  let there = try listedSimulators().filter { $0.name == settled }
+  let there = try listedSimulators(say: say).filter { $0.name == settled }
   guard let kept = there.first else { return nil }
   if there.count == 1, kept.runtime == chosen.runtime, kept.deviceTypeIdentifier == chosen.device,
     kept.isAvailable, kept.state == simulatorOff, let used = kept.lastUsedAt, used == hold.text
@@ -208,14 +209,14 @@ private func keptAsItWasLeft(
       "simulator: \(settled) is deleted and made again, as it is not as it was left: \(there.count) of that name, the "
         + "first \(kept.state), \(kept.isAvailable ? "" : "not ")available, last booted \(kept.lastUsedAt ?? "never"), "
         + "and by OneGate \(hold.text.isEmpty ? "at no time it noted" : hold.text)"))
-  try deleteOrRefuse(settled)
+  try deleteOrRefuse(settled, say: say)
   return nil
 }
 
 /// Those that killed gates left while they made one, of any device and iOS.
 private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
   try refuseIfInterrupted()
-  let half = Set(try listedSimulators().map(\.name)).filter {
+  let half = Set(try listedSimulators(say: say).map(\.name)).filter {
     $0.hasPrefix(settledPrefix) && $0.hasSuffix(halfMadeSuffix)
   }
   for name in half.sorted() {
@@ -250,21 +251,22 @@ private func makeASettled(
   named settled: String, hold: SimulatorHold, pause: Int, say: (Line) -> Void
 ) throws -> String {
   let making = settled + halfMadeSuffix
-  try deleteOrRefuse(making)
+  try deleteOrRefuse(making, say: say)
   let began = ContinuousClock.now
   say(
     .passed(
       "simulator: makes \(settled), which this Mac keeps and each run copies: once, for some minutes"
     ))
   do {
-    let udid = try booted(unlessInterrupted(["create", making, chosen.device, chosen.runtime]))
+    let udid = try booted(
+      unlessInterrupted(["create", making, chosen.device, chosen.runtime], say: say), say: say)
     let quiet = try waitUntilQuiet(udid, pause: pause)
-    try unlessInterrupted(["shutdown", udid])
-    let off = try waitUntilOff(udid)
+    try unlessInterrupted(["shutdown", udid], say: say)
+    let off = try waitUntilOff(udid, say: say)
     // Xcode 27.2's known issue 188407822: these files' permissions fail a copy, and Apple's way round is to delete them
     try run(["find", off.dataPath, "-name", "*.sb-????????-??????", "-delete"])
     try hold.write(off.lastUsedAt ?? "")
-    try unlessInterrupted(["rename", udid, settled])
+    try unlessInterrupted(["rename", udid, settled], say: say)
     say(
       .passed(
         "simulator: made \(settled) (\(udid)) in \(seconds(since: began))s, "
@@ -277,10 +279,12 @@ private func makeASettled(
 }
 
 /// It is off a while after `shutdown` has answered, and only one that is off is copied.
-private func waitUntilOff(_ udid: String) throws -> ListedSimulator {
+private func waitUntilOff(_ udid: String, say: (Line) -> Void) throws -> ListedSimulator {
   for _ in 0..<60 {
     try refuseIfInterrupted()
-    if let it = try listedSimulators().first(where: { $0.udid == udid }), it.state == simulatorOff {
+    if let it = try listedSimulators(say: say).first(where: { $0.udid == udid }),
+      it.state == simulatorOff
+    {
       return it
     }
     sleep(1)
@@ -352,8 +356,10 @@ private let cloneBound = 180
 /// After which a wait for simctl is said, as a service that answers no more was waited for without a word.
 private let secondsUnsaid = 30
 
+/// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `gate simulator` keeps its
+/// standard output for the program it runs.
 @discardableResult
-private func deviceTool(_ words: [String]) throws -> String {
+private func deviceTool(_ words: [String], say: (Line) -> Void) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
@@ -369,7 +375,9 @@ private func deviceTool(_ words: [String]) throws -> String {
         .passed(
           "simulator: \(all.joined(separator: " ")) has run for \(secondsUnsaid)s and is waited for, at most \(bound)s"
         ))
-      end = try still.wait(stoppingAfter: bound - secondsUnsaid)
+      // stopped at the bound said above, counted from the start, not from this second wait
+      let rest = try still.wait(stoppingAfter: bound - secondsUnsaid)
+      end = if case .stopped = rest { .stopped(after: bound) } else { rest }
     }
     guard end == .exited(0) else {
       let hung =
@@ -388,9 +396,9 @@ private func deviceTool(_ words: [String]) throws -> String {
 
 /// A program started after a signal runs to its end, for a cleanup's sake; what is no cleanup is not started then.
 @discardableResult
-private func unlessInterrupted(_ words: [String]) throws -> String {
+private func unlessInterrupted(_ words: [String], say: (Line) -> Void) throws -> String {
   try refuseIfInterrupted()
-  return try deviceTool(words)
+  return try deviceTool(words, say: say)
 }
 
 private struct ListedSimulator {
@@ -407,7 +415,7 @@ private struct ListedSimulator {
 
 private let simulatorOff = "Shutdown"
 
-private func listedSimulators() throws -> [ListedSimulator] {
+private func listedSimulators(say: (Line) -> Void) throws -> [ListedSimulator] {
   struct Listed: Decodable {
     struct Device: Decodable {
       let name: String
@@ -420,7 +428,7 @@ private func listedSimulators() throws -> [ListedSimulator] {
     }
     let devices: [String: [Device]]
   }
-  let listed = try deviceTool(["list", "devices", "-j"])
+  let listed = try deviceTool(["list", "devices", "-j"], say: say)
   return try JSONDecoder().decode(Listed.self, from: Data(listed.utf8)).devices.flatMap {
     runtime, devices in
     devices.map {
@@ -436,19 +444,20 @@ private func listedSimulators() throws -> [ListedSimulator] {
 /// Deletes the simulators of the name, as a signal may have ended what made one before it printed an id, and looks again
 /// until they are gone: a signal ends one try, a program started after the signal runs to its end, and one just made or
 /// ended is for some seconds in a state that refuses.
-private func deleteAll(named name: String) -> (wereThere: Bool, left: String?) {
+private func deleteAll(named name: String, say: (Line) -> Void) -> (wereThere: Bool, left: String?)
+{
   var last = "it is still listed"
   var wereThere = false
   for attempt in 0..<6 {
     if attempt > 1 { sleep(1) }
     do {
-      let there = try listedSimulators().filter { $0.name == name }
+      let there = try listedSimulators(say: say).filter { $0.name == name }
       if there.isEmpty { return (wereThere, nil) }
       wereThere = true
       for one in there {
         // refused of one that is off already, as one whose boot failed is
-        _ = try? deviceTool(["shutdown", one.udid])
-        try deviceTool(["delete", one.udid])
+        _ = try? deviceTool(["shutdown", one.udid], say: say)
+        try deviceTool(["delete", one.udid], say: say)
       }
     } catch {
       last = "\(error)"
@@ -457,20 +466,20 @@ private func deleteAll(named name: String) -> (wereThere: Bool, left: String?) {
   return (wereThere, "the simulator \(name) is left, for the next run on one to delete: \(last)")
 }
 
-private func deleteOrRefuse(_ name: String) throws {
+private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
   try refuseIfInterrupted()
-  if let left = deleteAll(named: name).left { throw Refused(left) }
+  if let left = deleteAll(named: name, say: say).left { throw Refused(left) }
 }
 
 /// What stays is said, and answered, its hold kept for the next gate to find.
 private func delete(
   _ name: String, hold: SimulatorHold? = nil, why abandoned: String = "", say: (Line) -> Void
 ) -> String? {
-  var (wasThere, left) = deleteAll(named: name)
+  var (wasThere, left) = deleteAll(named: name, say: say)
   // the service may end the making that a signal took simctl from
   for _ in 0..<5 where isInterrupted && !wasThere && left == nil && hold != nil {
     sleep(1)
-    (wasThere, left) = deleteAll(named: name)
+    (wasThere, left) = deleteAll(named: name, say: say)
   }
   if let left {
     say(.failed("simulator: \(left)"))
@@ -686,8 +695,9 @@ func simulatorAsked(by words: [String]) throws -> (
 
 // MARK: A simulator of a project's own
 
-/// The verbs OneGate alone gives simctl, and what is written in place of each.
-private let verbsOfItsOwn = [
+/// The verbs OneGate alone gives simctl, and what is written in place of each: the one list both a program's words and a
+/// file's lines are read by.
+let verbsOfItsOwn = [
   "create": "delete it, as OneGate makes the simulator",
   "clone": "delete it, as OneGate makes the simulator",
   "boot": "delete it, as OneGate's simulator is on",
@@ -696,17 +706,31 @@ private let verbsOfItsOwn = [
   "delete": "delete it, as OneGate deletes the simulator",
 ]
 
+/// What is written in place of simctl given these words (past its name), nil when they make, boot and end no simulator.
+private func simctlFix(_ rest: ArraySlice<String>) -> String? {
+  let verb = rest.first == "--set" ? rest.dropFirst(2).first : rest.first
+  if let verb, let fix = verbsOfItsOwn[verb] { return fix }
+  if verb == "bootstatus", rest.contains("-b") {
+    return "write it without -b, which boots one that is off"
+  }
+  return nil
+}
+
 /// Why a program's words, its variables resolved, are refused: they make, boot or end a simulator, or have xcodebuild
-/// pick one.
+/// pick one. A shell's line is read by its words, as the line's other refusals read it.
 func simulatorRefusal(_ words: [String]) -> String? {
   let shown = words.joined(separator: " ")
-  for case .program(let name, let rest, _) in started(words) {
-    if name == "simctl" {
-      let verb = rest.first == "--set" ? rest.dropFirst(2).first : rest.first
-      if let verb, let fix = verbsOfItsOwn[verb] { return "\(shown): \(fix)\n\(simulatorFix)" }
-      if verb == "bootstatus", rest.contains("-b") {
-        return "\(shown): write it without -b, which boots one that is off\n\(simulatorFix)"
+  for each in started(words) {
+    guard case .program(let name, let rest, _) = each else {
+      guard case .command(let line) = each else { continue }
+      let named = programsNamed(in: line)
+      for (at, word) in named.enumerated() where word == "simctl" {
+        if let fix = simctlFix(named[(at + 1)...]) { return "\(shown): \(fix)\n\(simulatorFix)" }
       }
+      continue
+    }
+    if name == "simctl", let fix = simctlFix(rest[...]) {
+      return "\(shown): \(fix)\n\(simulatorFix)"
     }
     if name == "xcodebuild" {
       let destinations = zip(rest, rest.dropFirst()).filter { $0.0 == "-destination" }.map(\.1)
@@ -739,16 +763,18 @@ func simulatorsOfItsOwn(in text: String, isDocument: Bool = false) -> [String] {
   guard ["simctl", "Simulator"].contains(where: text.contains) else { return [] }
   // the words of a program: past xcrun, in quotes, or given to a function of that name
   let verb =
-    /(?:\bxcrun[ \t]+(?:-\S+[ \t]+)*simctl|["']simctl["']|\bsimctl(?=\())(?:[,\[(\\]\s*\n|["',\[\]()+ \t]|--set["', \t]+\S+)+(?<verb>create|clone|boot|erase|delete|shutdown)\b/
+    /(?:\bxcrun[ \t]+(?:-\S+[ \t]+)*simctl|["']simctl["']|\bsimctl(?=\())(?:[,\[(\\]\s*\n|["',\[\]()+ \t]|--set["', \t]+\S+)+(?<verb>\w+)\b/
   let variable = /\bxcrun[ \t]+(?:-\S+[ \t]+)*simctl[ \t]+["']?(?<name>\$[\w${(]+)/
   let boots =
     /(?:\bxcrun[ \t]+(?:-\S+[ \t]+)*simctl|["']simctl["']|\bsimctl\()["', \t\[]+bootstatus\b[^\n;|&]*?[ \t"',]-b\b/
   let named =
     /iOS[\\ ]+Simulator["']?,[^\n]*?\bname=|-destination\b[^\n]*?\bname=[^\n"',]*,[ \t]*platform=iOS[\\ ]+Simulator/
   var found: [(at: String.Index, says: String)] = []
+  // the verb is any word, and verbsOfItsOwn alone says which are refused
   for match in text.matches(of: verb) {
     let verb = String(match.output.verb)
-    found.append((match.range.lowerBound, "simctl \(verb): \(verbsOfItsOwn[verb] ?? "delete it")"))
+    guard let fix = verbsOfItsOwn[verb] else { continue }
+    found.append((match.range.lowerBound, "simctl \(verb): \(fix)"))
   }
   for match in text.matches(of: variable) {
     found.append(
