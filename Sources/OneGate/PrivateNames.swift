@@ -33,10 +33,31 @@ package func refuseNamesOfPrivateRepositories(
         + butFor(ordinary) + " (\(seconds(since: began))s)"))
 }
 
-/// `gate private-names --message <commit>`: the commit's message read as `gate test` reads one, for a hook that runs
-/// right after the commit. It passes saying so where nothing is looked for (origin is no public repository on
-/// GitHub), ends with `privateNameFound` naming each name found, with `notJudged` where GitHub gives no list or
-/// origin's branch is not fetched, saying why, and with 1 for any other refusal (no such commit).
+/// The program `onegate-private-names --message <commit>`, run inside a checkout: the commit's message read as `gate
+/// test` reads one, for a hook that runs right after the commit. It is installed on each machine apart from any
+/// repository's pin, as it needs git and gh alone, so a repository with no Gate/ is read too. It ends with 0 where no
+/// name is found or none need be looked for (origin is no public repository on GitHub), saying which;
+/// `privateNameFound` naming each name found; `notJudged` where GitHub gives no list or origin's branch is not
+/// fetched, saying why; and 1 for any other refusal (other words, no such commit, no checkout).
+package func privateNamesMain(
+  _ words: [String], in folder: String = ".", say: (Line) -> Void,
+  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+) -> Int32 {
+  do {
+    guard words.count == 2, words[0] == "--message" else {
+      throw Refused("onegate-private-names takes --message <commit>, and was given \(words)")
+    }
+    let root = try Repository(holding: folder).root
+    try refusePrivateNamesInTheMessage(
+      of: words[1], repository: root, say: say, privateRepositories: listed)
+    return 0
+  } catch {
+    say(.failed("onegate-private-names: \(error)"))
+    return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
+  }
+}
+
+/// One commit's message read for the names, as `privateNamesMain` says.
 package func refusePrivateNamesInTheMessage(
   of commit: String, repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
@@ -46,8 +67,7 @@ package func refusePrivateNamesInTheMessage(
   let (end, _) = try attempt(
     git(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"]), in: repository)
   guard end == .exited(0) else {
-    throw Refused(
-      "gate private-names --message takes a commit, and \(commit) names none here" + took())
+    throw Refused("--message takes a commit, and \(commit) names none here" + took())
   }
   let short = try answer(git(["rev-parse", "--short", "\(commit)^{commit}"]), in: repository)
   let message = try answer(git(["log", "-1", "--format=%B", "\(commit)^{commit}"]), in: repository)
@@ -56,7 +76,8 @@ package func refusePrivateNamesInTheMessage(
   case .notNeeded(let why):
     return say(
       .passed(
-        "gate: no private repository's name was looked for in commit \(short)'s message, as \(why)"
+        "onegate-private-names: no private repository's name was looked for in commit \(short)'s message, as "
+          + "\(why)"
           + took())
     )
   case .notKnown(let why):
@@ -81,12 +102,12 @@ package func refusePrivateNamesInTheMessage(
   }
   say(
     .passed(
-      "gate: commit \(short)'s message names none of the \(names.count) private repositories GitHub gave"
+      "onegate-private-names: commit \(short)'s message names none of the \(names.count) private repositories GitHub gave"
         + butFor(ordinary.sorted()) + took()))
 }
 
-/// `gate private-names`' exit status when the message names a private repository, apart from 1, any other refusal
-/// (a word that names no commit, a gate that does not build), so its caller reads no words: sysexits' EX_DATAERR.
+/// `onegate-private-names`' exit status when the message names a private repository, apart from 1, any other refusal
+/// (a word that names no commit), so its caller reads no words: sysexits' EX_DATAERR.
 let privateNameFound: Int32 = 65
 
 struct PrivateNameFound: Error, CustomStringConvertible {

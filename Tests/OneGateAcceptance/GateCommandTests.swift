@@ -74,7 +74,7 @@ private let manifest = """
     #expect(
       usage.text.hasSuffix(
         "that version in Gate/Package.swift: the gate's commands are gate test [--all [--give-way] [--note]], gate format, "
-          + "gate passed [<commit>], gate reads [--give-way], gate private-names --message <commit>, gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate smoke "
+          + "gate passed [<commit>], gate reads [--give-way], gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate smoke "
           + "[--in-debian]"
       ))
     // as in the container, where this OneGate's folder is not

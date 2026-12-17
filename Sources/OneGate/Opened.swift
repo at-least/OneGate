@@ -51,7 +51,7 @@ struct TracedEnd: Codable {
 }
 
 /// The exit status of a command that could not judge and found nothing wrong: `gate reads` with no strace, or a run that
-/// ended before its last step; `gate private-names` when GitHub gave no list.
+/// ended before its last step; `onegate-private-names` when GitHub gave no list.
 let notJudged: Int32 = 69
 
 struct NotJudged: Error, CustomStringConvertible {

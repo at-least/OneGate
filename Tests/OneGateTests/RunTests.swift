@@ -47,7 +47,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 
 private let usage =
   "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], gate reads [--give-way], "
-  + "gate private-names --message <commit>, gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -77,7 +77,6 @@ private let usage =
   #expect(gate(["broken"], said) == 1)
   #expect(gate(["shipped"], said) == 1)
   #expect(gate(["shipped", "out"], said) == 1)
-  #expect(gate(["private-names", "HEAD"], said) == 1)
   #expect(said.ran.isEmpty)
   #expect(
     said.lines == [
@@ -100,7 +99,6 @@ private let usage =
       .failed(
         "gate: gate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
           + "gate shipped \"$PWD/out\""),
-      .failed("gate: gate private-names takes --message <commit>: \(usage)"),
     ])
 }
 
@@ -146,7 +144,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
     "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], gate reads [--give-way] <mac host>, "
-    + "gate private-names --message <commit>, gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [

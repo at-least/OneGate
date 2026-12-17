@@ -218,7 +218,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     "\(line)")
 }
 
-/// What `gate private-names --message` said and refused of HEAD's message, and whether it judged.
+/// What `onegate-private-names --message` said and refused of HEAD's message, and whether it judged.
 private func messageChecked(
   _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
   listed: @escaping () throws -> [String] = { ["owner/kite", "owner/dotfiles", "other/reed"] }
@@ -303,23 +303,22 @@ private func messageChecked(
   }
 }
 
-/// `gate private-names --message <commit>` ends as the hook reads it: 0 where nothing is found or none need be looked
-/// for, 65 for a name found, 1 for no commit, and 69 where GitHub gave no list or origin's branch is not fetched, each
-/// said in one line with how long it took.
-@Test func gatePrivateNamesEndsWithAStatusForEachOutcome() throws {
-  try inRepository(["README.md": "a tool\n"]) { folder in
+/// `onegate-private-names --message <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
+/// nothing is found or none need be looked for, 65 for a name found, 1 for other words or no commit, and 69 where
+/// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
+@Test func onegatePrivateNamesEndsWithAStatusForEachOutcome() throws {
+  try inRepository(["README.md": "a tool\n", "docs/a.md": "a\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
     try write(["a.md": "a\n"], in: folder)
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
     try commit("Of nothing", in: folder)
     func status(
-      _ commit: String, listed: @escaping () throws -> [String] = { ["owner/kite"] }
+      _ words: [String], listed: @escaping () throws -> [String] = { ["owner/kite"] }
     ) -> Int32 {
       var said: [Line] = []
-      let end = gateRun(
-        ["private-names", "--message", commit], on: [.linux], test: TestCommand { _ in [] },
-        commands: [], repository: folder, say: { said.append($0) }, privateRepositories: listed)
+      let end = privateNamesMain(
+        words, in: "\(folder)/docs", say: { said.append($0) }, privateRepositories: listed)
       let texts = said.map { line in
         switch line {
         case .passed(let text), .failed(let text): text
@@ -327,19 +326,36 @@ private func messageChecked(
       }
       #expect(texts.count == 1, "one line: \(texts)")
       #expect(
-        texts.allSatisfy { $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil },
-        "the ending ends with its time: \(texts)")
+        texts.allSatisfy { $0.hasPrefix("onegate-private-names: ") }, "the program's name: \(texts)"
+      )
       return end
     }
-    #expect(status("HEAD") == 69, "origin's branch is not fetched")
+    func timed(_ words: [String], listed: @escaping () throws -> [String] = { ["owner/kite"] })
+      -> Int32
+    {
+      var said: [Line] = []
+      let end = privateNamesMain(
+        words, in: folder, say: { said.append($0) }, privateRepositories: listed)
+      #expect(
+        said.allSatisfy { line in
+          switch line {
+          case .passed(let text), .failed(let text):
+            text.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil
+          }
+        }, "the ending ends with its time: \(said)")
+      return end
+    }
+    #expect(status(["--message", "HEAD"]) == 69, "origin's branch is not fetched")
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
-    #expect(status("HEAD~1") == 65, "a name found")
-    #expect(status("HEAD") == 0, "none found")
-    #expect(status("nowhere") == 1, "no commit")
-    #expect(status("HEAD~1") { throw Refused("gh: no network") } == 69, "no list")
-    #expect(status("HEAD~1") { ["owner/kite", "owner/tool"] } == 0, "private itself")
+    #expect(timed(["--message", "HEAD~1"]) == 65, "a name found")
+    #expect(timed(["--message", "HEAD"]) == 0, "none found")
+    #expect(timed(["--message", "nowhere"]) == 1, "no commit")
+    #expect(status(["HEAD"]) == 1, "other words")
+    #expect(timed(["--message", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
+    #expect(
+      timed(["--message", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
     try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
-    #expect(status("HEAD~1") == 0, "origin is not on GitHub")
+    #expect(timed(["--message", "HEAD~1"]) == 0, "origin is not on GitHub")
   }
 }
 

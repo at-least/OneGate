@@ -15,6 +15,7 @@ let package = Package(
   products: [
     .library(name: "OneGate", targets: ["OneGate"]),
     .executable(name: "onegate-background", targets: ["onegate-background"]),
+    .executable(name: "onegate-private-names", targets: ["onegate-private-names"]),
   ],
   dependencies: [
     // reads the Swift its own rules check, in the toolchain's version
@@ -34,6 +35,9 @@ let package = Package(
     .executableTarget(
       name: "onegate-background", dependencies: ["OneGate", "OneGateBackground"],
       swiftSettings: strict),
+    // one commit's message read for private repositories' names, for a hook right after the commit
+    .executableTarget(
+      name: "onegate-private-names", dependencies: ["OneGate"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
