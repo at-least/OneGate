@@ -39,7 +39,7 @@
     try "of this machine".write(toFile: mark, atomically: true, encoding: .utf8)
     defer { try? FileManager.default.removeItem(atPath: mark) }
     try inRepository([
-      ".gitignore": ".build/\n/kept/\n",
+      ".gitignore": ".build/\n/kept/\n/out/\n",
       "src/a": "1",
       "Gate/Package.swift": manifest,
       "Gate/Sources/gate/main.swift": """
@@ -59,6 +59,14 @@
           try run(["bash", "-c", "mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod"])
         }
         try steps.step("tool", reads: ["src"]) { try run(["tree", "--version"]) }
+        // what ships, built in the container and kept on the machine: in a run that reads no file git ignores
+        let ships =
+          FileManager.default.fileExists(atPath: "kept")
+          ? nil : Shipped(["out/app"], testedBy: "uses")
+        try steps.step("build", reads: ["src"], ships: ships) {
+          try run(["sh", "-c", "mkdir -p out && echo app >out/app"])
+        }
+        try steps.step("uses", reads: ["src"]) { try run(["grep", "-q", "app", "out/app"]) }
         try steps.step("held", reads: ["src"]) {
           try run(["sh", "-c", "grep -q 1 src/a || { echo held; sleep 600; }"])
         }
@@ -159,8 +167,19 @@
 
       try FileManager.default.removeItem(atPath: "\(folder)/kept")
       try dockerfile("curl tree", labels: device)
+      // what ships is a commit's
+      try git(["add", "--all"], in: folder)
+      try git(["commit", "--quiet", "--message", "the Dockerfile"], in: folder)
       let passed = try all()
       #expect(passed.end == .exited(0), "\(passed.text)")
+      #expect(
+        passed.text.contains("gate: out/app, shipped by the run in the container, are kept in "),
+        "\(passed.text)")
+      try inFolder { target in
+        let given = try attempt([gate, "shipped", target], in: folder)
+        #expect(given.end == .exited(0), "\(given.text)")
+        #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
+      }
       let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
       #expect(
         !FileManager.default.fileExists(
@@ -235,6 +254,7 @@
         toFile: "\(folder)/kept/file", atomically: true, encoding: .utf8)
       try dockerfile("curl tree", labels: "LABEL onegate.reads=\"kept/file\"\n" + device)
       for path in ["onegate", "Gate/Dockerfile"] {
+        try? FileManager.default.removeItem(atPath: "\(worktree)/\(path)")
         try FileManager.default.copyItem(
           atPath: "\(folder)/\(path)", toPath: "\(worktree)/\(path)")
       }

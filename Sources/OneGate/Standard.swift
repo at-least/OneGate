@@ -661,7 +661,8 @@ private func swiftFiles(of target: [String: Any], package: String) throws -> [St
   return found.sorted()
 }
 
-private func isFolder(_ path: String) -> Bool {
+/// Whether a folder is at the path, a link to one included.
+func isFolder(_ path: String) -> Bool {
   var folder: ObjCBool = false
   return unsafe FileManager.default.fileExists(atPath: path, isDirectory: &folder)
     && folder.boolValue
@@ -669,7 +670,7 @@ private func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// README's pin to it.
-let oneGateVersion = "0.32.1"
+let oneGateVersion = "0.33.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

@@ -10,6 +10,8 @@
 #                       the same, and its pass told on origin, as a git note on the commit, for gate passed
 #   gate passed [<commit>]
 #                       before a release or a tag: whether the commit passed on every system its gate runs on
+#   gate shipped <folder>
+#                       for a deploy: the files a passed gate test --all kept for HEAD's commit, copied into the folder
 #   gate times          how long the last runs of every step took, step by step, and their slowest tests
 #   gate reads          on Linux: every step once more under strace, refusing one that opens a file its reads do not name
 #   gate simulator <device> <newest|version> -- <program> …

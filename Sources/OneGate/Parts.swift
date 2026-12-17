@@ -32,6 +32,32 @@ public struct Part: Sendable {
   }
 }
 
+/// What a test step builds that ships, as a deploy takes it, and the test steps of its part that run on it after it: in
+/// a run of `gate test --all` that passes, each of them passed after it, and the files are kept for the tree
+/// (`gate shipped`). It is written with one suite at least.
+public struct Shipped: Sendable {
+  /// Paths from the repository's root, as the step leaves them.
+  let files: [String]
+  let suites: [String]
+
+  public init(_ files: [String], testedBy suite: String, _ more: String...) {
+    self.files = files
+    suites = [suite] + more
+  }
+}
+
+/// A file a step shipped, by its path from the repository's root, and its sha256 when the step passed.
+struct ShippedFile: Equatable, Sendable {
+  let path: String
+  let sha256: String
+}
+
+/// The files a step of a part shipped in a run of all, once its suites passed after it.
+struct ShippedFiles: Equatable, Sendable {
+  let step: String
+  let files: [ShippedFile]
+}
+
 public struct PartStopped: Error, CustomStringConvertible {
   public let description: String
   let at: String?
@@ -60,6 +86,13 @@ public final class Steps: ~Sendable {
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
   fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
+  /// Each test step called, run or not.
+  fileprivate private(set) var steps: [String] = []
+  /// Each test step that ships files, in every run, with its suites.
+  fileprivate private(set) var shipsDeclared: [(step: String, suites: [String])] = []
+  /// Each step that shipped files in a run of all, and how many steps had passed when it did.
+  fileprivate private(set) var shipping: [(shipped: ShippedFiles, suites: [String], after: Int)] =
+    []
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
@@ -128,13 +161,19 @@ public final class Steps: ~Sendable {
   }
 
   /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `gate test` skips it, but
-  /// where it failed for the last commit, so that its mend is tried.
+  /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
+  /// deploy takes, kept by a run of `gate test --all` that passed.
   @discardableResult
   public func step<Made>(
     _ name: String, on system: GateSystem? = nil, reads: [String]? = nil, onlyInAll: Bool = false,
-    writtenIn file: String = #filePath, _ work: () throws -> Made
+    ships: Shipped? = nil, writtenIn file: String = #filePath, _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
+    steps.append(name)
+    if let ships {
+      try refuseWhatShipsWrong(ships, of: name)
+      shipsDeclared.append((name, ships.suites))
+    }
     if let reads {
       if reads.isEmpty {
         throw PartStopped(
@@ -189,6 +228,7 @@ public final class Steps: ~Sendable {
         return nil
       }
     }
+    if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
     let began = ContinuousClock.now
     let killed = killedForMemory()
     let beganAt = Date().timeIntervalSince1970
@@ -206,8 +246,14 @@ public final class Steps: ~Sendable {
       try refuseIfInterrupted()
       let made = try during("the step \(part)/\(name)", work)
       try refuseIfInterrupted()
+      let shipped: [ShippedFile]? =
+        if let ships, case .all = running { try hashShipped(ships) } else { nil }
       RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+      if let shipped, let ships {
+        shipping.append(
+          (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
+      }
       passed.append(name)
       if let read { passes?.note(name, of: part, reading: read, passed: true) }
       return made
@@ -229,6 +275,69 @@ public final class Steps: ~Sendable {
       failed.append("\(part)/\(name)")
       if let read { passes?.note(name, of: part, reading: read, passed: false) }
       return nil
+    }
+  }
+}
+
+extension Steps {
+  fileprivate func refuseWhatShipsWrong(_ ships: Shipped, of name: String) throws(PartStopped) {
+    if ships.files.isEmpty {
+      throw PartStopped(
+        "the test step \(name) ships no file: name the files it builds that a deploy takes",
+        at: name)
+    }
+    for path in ships.files
+    where path.isEmpty || path.hasPrefix("/") || path.split(separator: "/").contains("..") {
+      throw PartStopped(
+        "the test step \(name) ships \(path), which is no path from the repository's root: write it as the step "
+          + "leaves it there, as server/.build/release/server", at: name)
+    }
+    for suite in ships.suites {
+      if let why = nameRefusal(suite, of: "test step") { throw PartStopped(why, at: name) }
+      if suite == name {
+        throw PartStopped(
+          "the test step \(name) ships files tested by itself: name a later step of the part that tests them",
+          at: name)
+      }
+    }
+  }
+
+  /// In a run of all, which keeps them, before the step's work: what ships is named by the tree, so the run reads no
+  /// file git ignores, and the files are ignored by git, as a file the tree holds that the build writes is no longer
+  /// the tree's once it has. The same Dockerfile names those reads for Linux, so a run on macOS, which reads them
+  /// without it, ships nothing either.
+  fileprivate func refuseWhatCannotShip(_ ships: Shipped, of name: String) throws(PartStopped) {
+    do {
+      let ignored = try readsNamed(repository: root)
+      if !ignored.isEmpty {
+        throw Refused(
+          "the test step \(name) ships files, and \(containerFile) gives the run \(ignored.joined(separator: " ")) by "
+            + "LABEL \(labelOfReads), which git ignores: what it builds from them is named by no tree, so it ships "
+            + "none; take ships out, or the label")
+      }
+      for path in ships.files
+      where try attempt(git(["check-ignore", "--quiet", path]), in: root).end != .exited(0) {
+        throw Refused(
+          "the test step \(name) ships \(path), which git does not ignore: a file the tree holds changes the tree "
+            + "when the build writes it, so add /\(path) to .gitignore and take it out of the tree, git rm --cached "
+            + "\(path)")
+      }
+    } catch {
+      throw PartStopped("\(error)", at: name)
+    }
+  }
+
+  /// What the step left of the files it ships, hashed as it passed: refused where one is missing or a folder.
+  fileprivate func hashShipped(_ ships: Shipped) throws -> [ShippedFile] {
+    try ships.files.map { path in
+      guard FileManager.default.fileExists(atPath: "\(root)/\(path)") else {
+        throw Refused("it ships \(path), which it did not make: name the files its build leaves")
+      }
+      if isFolder("\(root)/\(path)") {
+        throw Refused(
+          "it ships \(path), which is a folder: name each file in it that a deploy takes")
+      }
+      return ShippedFile(path: path, sha256: try sha256(of: "\(root)/\(path)"))
     }
   }
 }
@@ -275,8 +384,10 @@ func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws(Refused) -> (
-  ends: [String], skipped: [String], elsewhere: [(name: String, system: GateSystem)]
+  ends: [String], skipped: [String], elsewhere: [(name: String, system: GateSystem)],
+  shipped: [ShippedFiles]
 ) {
+  var shipped: [ShippedFiles] = []
   var failed: [String] = []
   var skipped: [String] = []
   var elsewhere: [(name: String, system: GateSystem)] = []
@@ -311,9 +422,11 @@ func runParts(
       ends.append("stopped at \(part.name)/\(stopped.at ?? "")")
       break
     }
+    let untested = shippedUntested(by: steps, of: part.name, root: root, into: &shipped, say: say)
+    failed += untested
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
-    if steps.failed.isEmpty, unremoved == nil {
+    if steps.failed.isEmpty, untested.isEmpty, unremoved == nil {
       say(.passed("\(part.name): \(summary(passed: steps.passed, skipped: steps.skipped))"))
     }
   }
@@ -321,7 +434,56 @@ func runParts(
     ends.append("failed at \(failed.joined(separator: " "))")
   }
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, skipped, elsewhere)
+  return (ends, skipped, elsewhere, shipped)
+}
+
+/// The steps of the part whose shipped files no suite of theirs tested as they ship, each said; what the others shipped
+/// goes into `shipped`. A suite is a test step of the part, in every run; in a run of all it passed after the step,
+/// and the files are as the step left them, and no other step ships the same path.
+private func shippedUntested(
+  by steps: Steps, of part: String, root: String, into shipped: inout [ShippedFiles],
+  say: (Line) -> Void
+) -> [String] {
+  var untested: [String] = []
+  for (step, suites) in steps.shipsDeclared {
+    let named = suites.filter { !steps.steps.contains($0) }
+    if !named.isEmpty {
+      say(
+        .failed(
+          "\(part): \(step) ships files tested by \(named.joined(separator: " ")), which is no test step of \(part): "
+            + "name the steps of \(part) that run on them"))
+      untested.append("\(part)/\(step)")
+    }
+  }
+  for (made, suites, after) in steps.shipping where !untested.contains("\(part)/\(made.step)") {
+    let paths = made.files.map(\.path).joined(separator: " ")
+    let notAfter = suites.filter { !steps.passed.dropFirst(after).contains($0) }
+    let changed = made.files.filter { file in
+      (try? sha256(of: "\(root)/\(file.path)")) != file.sha256
+    }
+    let twice = made.files.filter { file in
+      shipped.contains { $0.files.contains { $0.path == file.path } }
+    }
+    let why =
+      if !notAfter.isEmpty {
+        "tested by \(notAfter.joined(separator: " ")), which did not pass after it in this run: name the steps of "
+          + "\(part) that run on them after it"
+      } else if !changed.isEmpty {
+        "and a later step of \(part) changed \(changed.map(\.path).joined(separator: " ")) after it passed: let no "
+          + "step after it write what it ships"
+      } else if !twice.isEmpty {
+        "and an earlier step ships \(twice.map(\.path).joined(separator: " ")) too: let one step ship each file"
+      } else {
+        String?.none
+      }
+    guard let why else {
+      shipped.append(made)
+      continue
+    }
+    say(.failed("\(part): \(made.step) ships \(paths) \(why)"))
+    untested.append("\(part)/\(made.step)")
+  }
+  return untested
 }
 
 let leftMark = "; left to "

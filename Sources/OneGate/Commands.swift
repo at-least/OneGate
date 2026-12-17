@@ -199,6 +199,18 @@ private func gateAnswer(
         words: rest, program: try answer(["readlink", "-f", CommandLine.arguments[0]]),
         repository: repository, say: say)
     }
+    if name == "shipped" {
+      guard rest.count == 1, let target = rest.first else {
+        throw Refused("gate shipped takes the folder to copy the shipped files into: \(usage)")
+      }
+      guard target.hasPrefix("/") else {
+        throw Refused(
+          "gate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
+            + "gate shipped \"$PWD/\(target)\"")
+      }
+      try giveShipped(into: target, repository: repository, say: say)
+      return 0
+    }
     if name == "times" {
       if let word = rest.first { throw Refused("gate times takes no \(word): \(usage)") }
       try sayTimes(on: systems, in: try Repository(holding: repository), say: say)
@@ -352,7 +364,7 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 
 /// The commands every gate has from OneGate, which a gate's own are not named as.
 let ownCommands = [
-  "format", "passed", "reads", "simulator", "standard", "systems", "test", "times",
+  "format", "passed", "reads", "shipped", "simulator", "standard", "systems", "test", "times",
 ]
 
 private func commandRefusal(_ commands: [Command]) -> String? {
@@ -392,7 +404,7 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     + ([
       testUsage, "format", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
-      simulatorUsage, "standard", "systems", "times",
+      "shipped <folder>", simulatorUsage, "standard", "systems", "times",
     ] + others).joined(
       separator: ", gate ")
 }

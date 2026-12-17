@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.1")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.0")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -77,6 +77,8 @@ named, with its fix.
   another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
   system left to the other, as a part an `#if os` hides from one of them. It speaks of the commit alone: a
   release that builds the checkout's files as they lie asks `git status --porcelain` itself.
+- `gate shipped <folder>` copies into the folder the files a passed `gate test --all` of the tree of HEAD's commit
+  built and tested on this machine, for a deploy that builds nothing again (below, by `Shipped`).
 - `gate times` says how long the last runs of `gate test --all` took, for each system and kind of machine (`GitHub's, 4
   cores`): each run, the newest one's steps beside the middle of what they took before, and its 20 slowest tests, by the
   lines Swift Testing and XCTest end a test with. Every such run that ran a step keeps its times in the clone, whether it
@@ -277,11 +279,28 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `passed`, `reads`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
+command `format`, `passed`, `reads`, `shipped`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
 the last commit's files, so that its mend is tried.
+
+What ships is built once, by the full run, and tested there as it ships: a step that builds it names its files and the
+steps that test them, `try steps.step("release", reads: [ … ], onlyInAll: true, ships: Shipped(["server/.build/release/server"],
+testedBy: "release-tests")) { … }`, `Shipped` taking one suite at least. Each run refuses a suite that is no test step
+of the part. A run of `gate test --all` refuses, before the step builds, a shipped path git does not ignore (a file the
+tree holds is changed by its build) and a run given files git ignores (`LABEL onegate.reads`, below), as what it builds
+from them is named by no tree. It fails the step where its build left a file missing or a folder, and the part where a
+suite did not pass after the step, where a later step changed a shipped file, or where two steps ship one path. Once
+every part has passed, and before its pass is recorded, each file is copied into the clone's git folder for the tree
+and the system, its sha256 checked against the one it had when its step passed, so a later part that changed it fails
+the run and leaves the tree to run again; on Linux from the container's copy of the clone. A run of some parts adds to
+what a run of the others kept for the tree. The newest trees' are kept, as many as `shippedTreesKept` says
+(Sources/OneGate/Shipped.swift), an older one deleted and said. `gate shipped <folder>`, the folder an absolute path,
+gives a deploy the files kept for the tree of HEAD's commit, the copies' hashes checked, and builds nothing: it refuses
+a checkout whose files are not HEAD's, a tree no full run passed for on this machine, a run whose pass is not recorded,
+and a tree whose run kept no file, each with the run that mends it. A run on GitHub's machines keeps nothing a deploy
+here could take.
 
 A part or a test step that one system alone can run says so, `Part("app", on: .macOS) { … }` and
 `try steps.step("screens", on: .macOS, reads: [ … ]) { … }`: it is built on both, so that either's compiler holds it,
@@ -342,7 +361,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   fetched before it starts, with the user's own key, which stays outside.
 - What stays on the machine after it: Swift packages as fetched (in the clone's git folder, so no other repository's run
   reads them), what failed programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
-  clone for the Swift of the container. Everything is built anew.
+  clone for the Swift of the container, and what its steps ship (`Shipped`, above), kept in the clone. Everything is
+  built anew.
 - It has the memory limit of the session that starts it, where one is set on its cgroup, and says so as it begins: a
   container is started by docker, outside that session.
 - A signal to the gate, as `--give-way` sends itself, ends the container with it. The gate outside says which step the one
@@ -552,14 +572,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.32.1")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.0")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.32.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -574,7 +594,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.32.1
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.0
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -650,9 +670,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.32.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.32.1
-swift build --package-path ~/.cache/onegate/source-0.32.1 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.32.1/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.0
+swift build --package-path ~/.cache/onegate/source-0.33.0 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.0/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

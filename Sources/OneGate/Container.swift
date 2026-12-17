@@ -110,6 +110,14 @@ func runInAContainer(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )
   }
+  // before the record, so that a take that fails leaves the tree to run again
+  do {
+    try takeShipped(from: copy, into: repository, tree: tree, entry: wanted, say: say)
+  } catch {
+    throw Refused(
+      "every part passed in the container, and what its steps shipped is not kept in this clone, so the pass is not "
+        + "recorded and gate shipped gives none: \(error)")
+  }
   try add(line, toRecord: record)
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))

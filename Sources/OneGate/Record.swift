@@ -154,6 +154,11 @@ struct Repository {
     "\(try recordFolder())/\(tree)"
   }
 
+  /// Where a run of all keeps what its steps ship, a folder for each tree and system, beside the records.
+  func shippedFolder() throws -> String {
+    "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-shipped"
+  }
+
   private func recordFolder() throws -> String {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
   }
@@ -338,8 +343,14 @@ private func runAll(
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     say(.passed("gate: no record is read or written, as \(untrusted)"))
-    return try passed(parts, in: repository, named: names, since: nil, passes: nil, say: say) == nil
-      ? 1 : 0
+    guard
+      let (_, shipped) = try passed(
+        parts, in: repository, named: names, since: nil, passes: nil, say: say)
+    else { return 1 }
+    if !shipped.isEmpty {
+      say(.passed("gate: \(notKept(shipped)), as the run is of no tree git can be trusted with"))
+    }
+    return 0
   }
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -357,31 +368,58 @@ private func runAll(
   let allPassed = try passed(
     parts, in: repository, named: names, since: since, passes: passes, say: say)
   keep(passes, say: say)
-  guard let elsewhere = allPassed else { return 1 }
+  guard let (elsewhere, shipped) = allPassed else { return 1 }
   do {
     let (now, untrustedNow) = try repository.writeTree()
+    let keptNone = shipped.isEmpty ? "" : ", and \(notKept(shipped))"
     if let untrustedNow {
-      say(.passed("gate: the pass is recorded for no tree, as \(untrustedNow) since it began"))
+      say(
+        .passed(
+          "gate: the pass is recorded for no tree\(keptNone), as \(untrustedNow) since it began"))
       return 0
     }
     guard now == tree else {
       let files = try repository.changed(from: tree, to: now)
       say(
         .passed(
-          "gate: the pass is recorded for no tree, as files changed while it ran: "
+          "gate: the pass is recorded for no tree\(keptNone), as files changed while it ran: "
             + files.joined(separator: " ")))
       return 0
+    }
+    // before the record, so that a keep that fails leaves the tree to run again
+    if !shipped.isEmpty {
+      do {
+        try keepShipped(shipped, of: repository, tree: tree, entry: entry, say: say)
+      } catch {
+        if isInterrupted { throw error }
+        say(
+          .failed(
+            "gate: every part passed, and the pass is not recorded, as "
+              + "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) cannot be kept for gate shipped: \(error)"
+          ))
+        return 1
+      }
     }
     try add(entry + leftToAnother(elsewhere), toRecord: record)
     tellOfTheRecord("every part, for the tree \(tree)")
   } catch {
     // a signal is no failure to record: the gate ends with it
     if isInterrupted { throw error }
-    say(.passed("gate: the pass is recorded for no tree, as recording it failed: \(error)"))
+    say(
+      .passed(
+        "gate: the pass is recorded for no tree, as recording it failed: \(error)"
+          + (shipped.isEmpty
+            ? ""
+            : "; gate shipped gives none of what its steps shipped, as it is no recorded run's")))
     return 0
   }
   say(.passed("gate: recorded for the tree \(tree)"))
   return 0
+}
+
+/// The line that says the files shipped are not kept, so that `gate shipped` gives none.
+func notKept(_ shipped: [ShippedFiles]) -> String {
+  "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so gate shipped gives none of them"
 }
 
 /// Says so when `record` holds `entry`, a pass of every step for the files as they are.
@@ -401,7 +439,7 @@ private func alreadyPassed(
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String,
   since: (commit: String, paths: [String])?, passes: StepPasses?, say: @escaping (Line) -> Void
-) throws -> [(name: String, system: GateSystem)]? {
+) throws -> (elsewhere: [(name: String, system: GateSystem)], shipped: [ShippedFiles])? {
   let ran = try runParts(
     parts, running: .all(sinceLastPass: since), files: try repository.files(),
     root: repository.root,
@@ -415,7 +453,7 @@ private func passed(
     .passed(
       "gate: every part run here passed, none of its steps skipped: \(here.joined(separator: " "))"
         + leftToAnother(ran.elsewhere)))
-  return ran.elsewhere
+  return (ran.elsewhere, ran.shipped)
 }
 
 /// A step whose pass is not recorded runs again: said, and no failure.
