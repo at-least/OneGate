@@ -165,6 +165,9 @@ private func gateAnswer(
           try refuseNamesOfPrivateRepositories(
             repository: repository, say: say, privateRepositories: privateRepositories)
         }
+        try during("the look at the commits' trailers") {
+          try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
+        }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }

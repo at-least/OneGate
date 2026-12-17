@@ -9,6 +9,7 @@ do {
   case ["check"]:
     try refuseWhatIsNotTheStandard(repository: ".")
     try refuseNamesOfPrivateRepositories(repository: ".", say: say)
+    try refuseMessagesWithoutTheirTrailers(repository: ".", say: say)
   case ["format"]:
     for file in try rewriteToTheStandard(repository: ".") {
       say(.passed("onegate-standard: laid out \(file)"))

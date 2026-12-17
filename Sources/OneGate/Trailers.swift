@@ -1,0 +1,52 @@
+import Foundation
+
+/// The trailers each commit's message ends with: what the gate ran and what nothing ran.
+let trailersOfACommit = ["Gate", "Untested"]
+
+/// Each commit a push would publish (`unpublishedCommits`) ends its message with the trailers `trailersOfACommit`, as
+/// git reads trailers (`git interpret-trailers --parse`, the `%(trailers)` of git log): a blank line before the last
+/// paragraph, and each of its lines a trailer, so a paragraph of prose run into them, a blank line between them and the
+/// attribution lines, or a trailer wrapped onto a line that starts with no space leaves git none. Read in every
+/// repository, as each of the owner's commits ends so, whatever else is checked of it. Where origin's branch is not
+/// fetched the check says so and passes.
+package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) -> Void) throws {
+  let began = ContinuousClock.now
+  guard let commits = try unpublishedCommits(repository: repository) else {
+    say(
+      .passed(
+        "gate: no commit's message was read for its trailers, as origin's branch is not fetched, so what a push "
+          + "would publish is not known"))
+    return
+  }
+  var off: [String] = []
+  for commit in commits {
+    let read = try answer(
+      git(["log", "-1", "--format=%h %s%x00%(trailers:only,unfold)", commit]), in: repository)
+    let parts = read.split(separator: "\0", maxSplits: 1, omittingEmptySubsequences: false)
+    let keys = (parts.count == 2 ? parts[1] : "").split(separator: "\n").compactMap {
+      $0.split(separator: ":", maxSplits: 1).first.map(String.init)
+    }
+    let missing = trailersOfACommit.filter { !keys.contains($0) }
+    if !missing.isEmpty {
+      off.append(
+        "commit \(parts[0]): git reads no \(missing.map { "\($0):" }.joined(separator: " and ")) trailer in its "
+          + "message")
+    }
+  }
+  guard off.isEmpty else {
+    throw Refused(
+      "\(off.joined(separator: "\n"))\neach commit's message ends with "
+        + "\(trailersOfACommit.map { "\($0):" }.joined(separator: ", ")) and the attribution lines (Co-Authored-By:) as "
+        + "git trailers: one last paragraph after a blank line, with no blank line between them and each trailer on "
+        + "one line (a line that goes on with no space first ends the trailers); git interpret-trailers --parse "
+        + "shows what git reads. Reword each before the push: git commit --amend for the last commit, a rebase that "
+        + "rewords for an earlier one")
+  }
+  say(
+    .passed(
+      commits.isEmpty
+        ? "gate: no commit waits for a push, so no message was read for its trailers"
+        : "gate: the messages of the \(commits.count) commits a push would publish end with "
+          + "\(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
+    ))
+}

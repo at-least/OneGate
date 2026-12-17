@@ -1,0 +1,92 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+private let attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
+
+/// A repository whose origin holds its first commit, then a commit of its own for each message, not pushed.
+private func withUnpushed(_ messages: [String], _ work: (String) throws -> Void) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    for (number, message) in messages.enumerated() {
+      try write(["file": "\(number)\n"], in: folder)
+      try commit(message, in: folder)
+    }
+    try work(folder)
+  }
+}
+
+private func refusal(_ folder: String) -> String? {
+  do {
+    try refuseMessagesWithoutTheirTrailers(repository: folder) { _ in }
+    return nil
+  } catch {
+    return "\(error)"
+  }
+}
+
+/// The trailers are read as git reads them: one last paragraph of trailers alone, a line that goes on starting with a
+/// space.
+@Test(arguments: [
+  "Title\n\nBody.\n\nGate: swift test: 3 passed\nUntested: none\n\(attribution)",
+  "Title\n\nGate: swift test: 3 passed, and the full gate\n  is left to make test\nUntested: none\n\(attribution)",
+  "Title\n\nGate: swift test\nUntested: none",
+])
+func aMessageThatEndsWithItsTrailersPasses(message: String) throws {
+  try withUnpushed([message]) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// The shapes of messages whose Gate: and Untested: lines git reads as no trailers: a blank line before the attribution,
+/// a paragraph of prose run into them, a trailer wrapped onto a line that starts with no space, and none at all.
+@Test(arguments: [
+  "Title\n\nBody.\n\nGate: a\nUntested: none\n\n\(attribution)",
+  "Title\n\nBody that goes on.\nGate: a\nUntested: none\n\(attribution)",
+  "Title\n\nGate: a long line\nwrapped\nUntested: none\n\(attribution)",
+  "Title\n\nBody.",
+])
+func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
+  try withUnpushed(["Good\n\nGate: a\nUntested: none", message]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    let said = try #require(refusal(folder))
+    #expect(
+      said.hasPrefix(
+        "commit \(short) Title: git reads no Gate: and Untested: trailer in its message\n"),
+      "\(said)")
+    // the good one is not named
+    #expect(!said.contains("Good"), "\(said)")
+    #expect(said.contains("one last paragraph after a blank line"), "\(said)")
+  }
+}
+
+/// One trailer of the two missing is named alone.
+@Test func theMissingTrailerIsNamed() throws {
+  try withUnpushed(["Title\n\nGate: a\n\(attribution)"]) { folder in
+    #expect(refusal(folder)?.contains("git reads no Untested: trailer") == true)
+  }
+}
+
+/// A pushed commit is origin's, and a repository whose origin's branch is not fetched has nothing known to publish.
+@Test func whatOriginHoldsOrWhereNoBranchIsFetchedIsNotRead() throws {
+  try withUnpushed(["Title\n\nBody."]) { folder in
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    #expect(refusal(folder) == nil)
+  }
+  try inRepository(["README.md": "a\n"]) { folder in
+    var said: [Line] = []
+    try refuseMessagesWithoutTheirTrailers(repository: folder) { said.append($0) }
+    #expect(
+      said == [
+        .passed(
+          "gate: no commit's message was read for its trailers, as origin's branch is not fetched, so what a push "
+            + "would publish is not known")
+      ])
+  }
+}

@@ -69,7 +69,9 @@ named, with its fix.
   `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
   goes there. Then a public repository is refused what would name one of its owner's private ones once pushed:
   `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads, what it passes over
-  and where it looks for none.
+  and where it looks for none. And every repository is refused a commit a push would publish whose message does not
+  end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them:
+  `refuseMessagesWithoutTheirTrailers` there says the form.
 - `gate passed [<commit>]` (HEAD unless given) asks whether the whole gate passed for a commit, on every system
   `gateMain(on:)` names: it says each system's pass and refuses when one is missing, naming it, so a release or a
   library's tag asks it. It reads what `gate test --all --note` wrote on each system: a git note on the commit, the

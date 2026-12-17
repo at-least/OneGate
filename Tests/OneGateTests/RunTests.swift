@@ -290,6 +290,22 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     try FileManager.default.removeItem(atPath: origin)
     #expect(gate(["test", "--all", "--note"], on: [.current]).status == passedWithNoNote)
 
+    // a commit a push would publish is refused a message whose trailers git does not read
+    try git(["init", "--quiet", "--bare", origin], in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try write(["notes.md": "a\n"], in: folder)
+    try commit("Notes\n\nA body run into them.\nGate: none\nUntested: none", in: folder)
+    let untrailed = gate(["test"])
+    #expect(untrailed.status == 1)
+    #expect(
+      untrailed.lines.contains {
+        guard case .failed(let said) = $0 else { return false }
+        return said.contains("Notes: git reads no Gate: and Untested: trailer in its message")
+      }, "\(untrailed.lines)")
+    try git(["update-ref", "-d", "refs/remotes/origin/main"], in: folder)
+    try FileManager.default.removeItem(atPath: origin)
+
     // a test changed since the last build is built again, not run as it was
     try write(
       [

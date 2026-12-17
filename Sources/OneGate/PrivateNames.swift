@@ -203,15 +203,14 @@ package func privateRepositoriesGitHubGives() throws -> [String] {
 func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   found: [String], ordinary: [String]
 )? {
-  guard let published = try publishedBranch(of: repository) else { return nil }
+  guard let published = try publishedBranch(of: repository),
+    let commits = try unpublishedCommits(repository: repository)
+  else { return nil }
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
   let sought = names.subtracting(ordinary)
   func found(_ text: String, at place: String) -> [String] {
     privateNamesIn(text, among: sought).map { "\(place): \($0)" }
   }
-  let commits = try answer(
-    git(["rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"]), in: repository
-  ).split(separator: "\n").map(String.init)
   var places: [String] = []
   for commit in commits {
     let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
@@ -283,6 +282,15 @@ private func untrackedPublished(in repository: String) throws -> (
         ], index: index), in: repository)
     return (named, try added(in: answer(git(["diff"] + patchWords, index: index), in: repository)))
   }
+}
+
+/// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds. Nil where origin
+/// has no branch fetched, as then every commit would be taken for one.
+func unpublishedCommits(repository: String) throws -> [String]? {
+  guard try publishedBranch(of: repository) != nil else { return nil }
+  return try answer(
+    git(["rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"]), in: repository
+  ).split(separator: "\n").map(String.init)
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main.
