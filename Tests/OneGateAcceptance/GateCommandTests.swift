@@ -166,11 +166,16 @@ private let manifest = """
     try Data("gitdir: /nowhere/x\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/moved/.git"))
     let refused = try attempt([gate, "test"], in: "\(folder)/moved")
     #expect(refused.end == .exited(128))
-    #expect(refused.text.contains("fatal: not a git repository: /nowhere/x"), "\(refused.text)")
+    // git's words, which Linux's git ends with the folder named and Apple's with "(null)"
+    let lines = refused.text.split(separator: "\n")
+    try #require(lines.count == 2, "\(refused.text)")
+    #expect(lines[0].hasPrefix("fatal: not a git repository"), "\(refused.text)")
+    // the folder as the shell has it, /private/var/… on macOS
+    let here = try answer(["pwd", "-P"], in: "\(folder)/moved")
     #expect(
-      refused.text.hasSuffix(
-        "gate: git rev-parse --show-toplevel ended with 128 in \(folder)/moved, saying the above: run gate inside the "
-          + "repository's checkout"))
+      lines[1]
+        == "gate: git rev-parse --show-toplevel ended with 128 in \(here), saying the above: run gate inside the "
+        + "repository's checkout")
   }
 }
 
