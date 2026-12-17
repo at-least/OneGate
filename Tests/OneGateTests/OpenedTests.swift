@@ -189,3 +189,28 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
       ])
   }
 }
+
+/// A thread the gate failed to start leaves no mark on the next process it starts, which is a step's.
+@Test func aThreadThatFailedToStartLeavesTheNextProcessAStepsOwn() {
+  let log = """
+    1 1.0 execve("/r/Gate/gate", ["gate"], 0x7f) = 0
+    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = -1 EAGAIN (Resource temporarily unavailable)
+    1 3.0 vfork( <unfinished ...>
+    1 3.2 <... vfork resumed>) = 3
+    3 12.0 openat(AT_FDCWD</r>, "b", O_RDONLY) = 3</r/b>
+    """
+  #expect(opened(inLog: log) == [Opened(at: 3.2, what: .file("/r/b"))])
+}
+
+/// A thread of the gate's thread is the gate's, though the line of its start stands before the one that tells of its
+/// starter's: what it opens is charged to when it opens it.
+@Test func aThreadOfAGateThreadIsTheGatesWhicheverLineComesFirst() {
+  let log = """
+    1 1.0 execve("/r/Gate/gate", ["gate"], 0x7f) = 0
+    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
+    2 2.05 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 5
+    1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
+    5 13.0 openat(AT_FDCWD</r>, "c", O_RDONLY) = 3</r/c>
+    """
+  #expect(opened(inLog: log) == [Opened(at: 13.0, what: .file("/r/c"))])
+}

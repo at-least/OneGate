@@ -82,20 +82,36 @@ func opened(inLog text: String) -> [Opened] {
   // the gate's own process is its threads too, which work for whichever step runs
   var gates: Set<Substring> = [gate]
   var startingThreads: Set<Substring> = []
+  var threads: [(by: Substring, thread: Substring, at: Double)] = []
   // a process's line may stand before the one that tells of its start
   for line in lines {
     let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
     guard fields.count == 3, let at = Double(fields[1]) else { continue }
     if fields[2].contains("CLONE_THREAD") { startingThreads.insert(fields[0]) }
+    // the call's end, whatever it answered: one that failed (= -1 EAGAIN …) started nothing, and its thread's next
+    // start is no thread's
     guard
-      let child = fields[2].firstMatch(
-        of: /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.*\) += ([0-9]+)(?:<[^>]*>)?$/)
+      let end = fields[2].firstMatch(
+        of: /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.*\) += (?:-[0-9]+ .*|([0-9]+)(?:<[^>]*>)?)$/)
     else { continue }
-    if startingThreads.remove(fields[0]) != nil, gates.contains(fields[0]) {
-      gates.insert(child.output.1)
+    let isThread = startingThreads.remove(fields[0]) != nil
+    guard let child = end.output.1 else { continue }
+    if isThread {
+      threads.append((fields[0], child, at))
     } else {
-      started[child.output.1] = (fields[0], at)
+      started[child] = (fields[0], at)
     }
+  }
+  // a thread of the gate's thread is the gate's, though its start may stand before its starter's
+  var grew = true
+  while grew {
+    grew = false
+    for start in threads where gates.contains(start.by) && gates.insert(start.thread).inserted {
+      grew = true
+    }
+  }
+  for start in threads where !gates.contains(start.thread) {
+    started[start.thread] = (start.by, start.at)
   }
   func charged(_ process: Substring, at time: Double) -> Double {
     var process = process
