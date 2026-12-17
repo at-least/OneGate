@@ -457,6 +457,19 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
   }
 }
 
+/// The systems GitHub runs are those the gate's call gives: a comment that names one is none of them.
+@Test func theSystemsOfTheGateCallAreItsSystemsLine() {
+  let workflow = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
+    of: "jobs:\n", with: "jobs:\n  # \"Linux\" is lab's, by onegate-background\n")
+  #expect(workflow.contains("\"Linux\""))
+  #expect(systemsOfTheGateCall(workflow) == [.macOS])
+  #expect(systemsOfTheGateCall(gateWorkflow()) == [.linux, .macOS])
+  #expect(systemsOfTheGateCall("on: push\njobs: {}") == [])
+  #expect(
+    systemsOfTheGateCall("jobs: {gate: {uses: x, with: {systems: '[\"Linux\"]', brew: \"macOS\"}}}")
+      == [.linux])
+}
+
 @Test(arguments: [("inputs", inputsOfGateOnGitHub), ("secrets", secretsOfGateOnGitHub)])
 func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws {
   let workflow = try String(

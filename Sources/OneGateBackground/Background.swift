@@ -161,7 +161,7 @@ public struct Background: Sendable {
     if let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone) {
       try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
       // a gate that names macOS alone has no gate reads
-      guard let pinned, workflow.contains("\"\(GateSystem.linux.rawValue)\"") else { return false }
+      guard let pinned, systemsOfTheGateCall(workflow).contains(.linux) else { return false }
       return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy(), &known)
     }
     known.seeNoCI()
@@ -211,7 +211,8 @@ public struct Background: Sendable {
       return Set(
         list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
     }
-    let systems = GateSystem.allCases.filter { workflow.contains("\"\($0.rawValue)\"") }
+    // the call's own systems: a comment that names one is no system GitHub runs
+    let systems = systemsOfTheGateCall(workflow)
     let passes = systems.map { noted("/\($0.rawValue.lowercased())") }
     let failures = noted("-failed")
     // back to the last that passed, so that a failure main left behind before this look is met too
