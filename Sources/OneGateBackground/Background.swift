@@ -570,7 +570,17 @@ public struct Background: Sendable {
       return try JSONDecoder().decode(
         Known.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     } catch {
-      throw Refused("\(path) cannot be read, so delete it: \(error)")
+      // kept for a person to read, and the look goes on from nothing: written over, it would be lost untold
+      let kept = "\(path).unreadable"
+      try? FileManager.default.removeItem(atPath: kept)
+      try FileManager.default.moveItem(atPath: path, toPath: kept)
+      log(
+        "\(name): \(path) cannot be read (\(error)), so it is kept as \(kept) and \(name) is looked at anew, from "
+          + "nothing: a failure told before may be told again")
+      if !tried([alert, "\(name) 的背景 gate 紀錄讀不了，已改名為 \(kept)，從頭重新開始，之前通知過的失敗可能再通知一次：\(error)"]) {
+        log("\(name): the user is not told that \(path) could not be read, as the alert failed")
+      }
+      return Known()
     }
   }
 

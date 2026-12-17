@@ -790,3 +790,17 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
     }
   }
 #endif
+
+/// A known file that cannot be read is kept beside under another name and told at once, not written over untold.
+@Test func aKnownFileThatCannotBeReadIsKeptAndTold() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try write(["known/app.json": "{ broken"], in: background.folder)
+    try background.run()
+    #expect(text("\(background.folder)/known/app.json.unreadable") == "{ broken")
+    #expect(
+      text("\(folder)/alerted").contains("known/app.json.unreadable"),
+      "\(text("\(folder)/alerted"))")
+  }
+}
