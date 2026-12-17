@@ -79,6 +79,9 @@ named, with its fix.
   another system is refused, and so is a part left to one that `on` does not name. `gate passed` also refuses what each
   system left to the other, as a part an `#if os` hides from one of them. It speaks of the commit alone: a
   release that builds the checkout's files as they lie asks `git status --porcelain` itself.
+- `gate private-names --message <commit>` reads one commit's message as `gate test` reads one, for a hook right
+  after the commit: `refusePrivateNamesInTheMessage` in Sources/OneGate/PrivateNames.swift says when it passes, is
+  refused, or ends with 69 for a message it could not judge.
 - `gate shipped <folder>` copies into the folder the files a passed `gate test --all` of the tree of HEAD's commit
   built and tested on this machine, for a deploy that builds nothing again (below, by `Shipped`).
 - `gate times` says how long the last runs of `gate test --all` took, for each system and kind of machine (`GitHub's, 4

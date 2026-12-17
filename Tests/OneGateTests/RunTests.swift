@@ -47,7 +47,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 
 private let usage =
   "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], gate reads [--give-way], "
-  + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
+  + "gate private-names --message <commit>, gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
@@ -144,7 +144,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
     "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], gate reads [--give-way] <mac host>, "
-    + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
+    + "gate private-names --message <commit>, gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
     said.lines == [

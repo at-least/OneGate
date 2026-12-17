@@ -15,39 +15,115 @@ package func refuseNamesOfPrivateRepositories(
   func skipped(_ why: String) {
     say(.passed("gate: no private repository's name was looked for, as \(why)"))
   }
-  guard
-    let url = try? answer(git(["remote", "get-url", "origin"]), in: repository),
-    let name = gitHubName(ofOrigin: url)
-  else { return skipped("origin is no repository on GitHub") }
-  let privateRepositories: [String]
-  do {
-    privateRepositories = try listed()
-  } catch {
-    return skipped("GitHub did not give them: \(error)")
+  let (name, names): (String, Set<String>)
+  switch namesSought(repository: repository, privateRepositories: listed) {
+  case .notNeeded(let why), .notKnown(let why): return skipped(why)
+  case .sought(let own, let sought): (name, names) = (own, sought)
   }
-  if privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) {
-    return skipped("\(name) is private itself")
-  }
-  let names = Set(privateRepositories.compactMap { $0.split(separator: "/").last?.lowercased() })
   guard let (found, ordinary) = try privateNamesUnpublished(repository: repository, names: names)
   else {
     return skipped("origin's branch is not fetched, so what a push would publish is not known")
   }
   guard found.isEmpty else {
-    throw Refused(
-      "\(found.joined(separator: "\n"))\neach place above names a private repository of the owner's, which "
-        + "\(name), a public one, must not: say what it is in general words (an app, a user's report, a server); a "
-        + "message is reworded before the push, by git commit --amend for HEAD's and git rebase's reword for an older "
-        + "one's")
+    throw Refused("\(found.joined(separator: "\n"))\n\(namedPrivately(name))")
   }
   say(
     .passed(
       "gate: what a push would publish names none of the \(names.count) private repositories GitHub gave"
-        + (ordinary.isEmpty
-          ? ""
-          : ", but for \(ordinary.joined(separator: " ")), taken as words of the repository's own as origin's tree "
-            + "holds them: one that names the private repository there is mended in the tree")
-        + " (\(seconds(since: began))s)"))
+        + butFor(ordinary) + " (\(seconds(since: began))s)"))
+}
+
+/// `gate private-names --message <commit>`: the commit's message read as `gate test` reads one, for a hook that runs
+/// right after the commit. It passes saying so where nothing is looked for (origin is no public repository on
+/// GitHub), is refused naming each name found, and where GitHub gives no list or origin's branch is not fetched ends
+/// with `notJudged`, saying why.
+package func refusePrivateNamesInTheMessage(
+  of commit: String, repository: String, say: (Line) -> Void,
+  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+) throws {
+  let (end, _) = try attempt(
+    git(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"]), in: repository)
+  guard end == .exited(0) else {
+    throw Refused("gate private-names --message takes a commit, and \(commit) names none here")
+  }
+  let short = try answer(git(["rev-parse", "--short", "\(commit)^{commit}"]), in: repository)
+  let message = try answer(git(["log", "-1", "--format=%B", "\(commit)^{commit}"]), in: repository)
+  let (name, names): (String, Set<String>)
+  switch namesSought(repository: repository, privateRepositories: listed) {
+  case .notNeeded(let why):
+    return say(
+      .passed(
+        "gate: no private repository's name was looked for in commit \(short)'s message, as \(why)")
+    )
+  case .notKnown(let why):
+    throw NotJudged(
+      description:
+        "no private repository's name was looked for in commit \(short)'s message, as \(why)")
+  case .sought(let own, let sought): (name, names) = (own, sought)
+  }
+  guard let published = try publishedBranch(of: repository) else {
+    throw NotJudged(
+      description:
+        "no private repository's name was looked for in commit \(short)'s message, as origin's branch "
+        + "is not fetched, so the words its tree holds are not known")
+  }
+  let ordinary = try wordsStanding(in: published, among: names, repository: repository)
+  let found = privateNamesIn(message, among: names.subtracting(ordinary))
+  guard found.isEmpty else {
+    throw Refused(
+      found.map { "commit \(short)'s message: \($0)" }.joined(separator: "\n") + "\n"
+        + namedPrivately(name))
+  }
+  say(
+    .passed(
+      "gate: commit \(short)'s message names none of the \(names.count) private repositories GitHub gave"
+        + butFor(ordinary.sorted())))
+}
+
+/// The one private repository whose name is never looked for, as it is a common word: everyone calls the repository
+/// of their settings so, and the word tells nothing of the owner's.
+let commonWordThatNamesAPrivateRepository = "dotfiles"
+
+/// What is looked for in a repository: nothing where it need not be or cannot be, each saying why, else the names of
+/// the owner's private repositories but the common word, with the repository's own `owner/name`.
+private enum NamesSought {
+  case notNeeded(String)
+  case notKnown(String)
+  case sought(repository: String, names: Set<String>)
+}
+
+private func namesSought(repository: String, privateRepositories listed: () throws -> [String])
+  -> NamesSought
+{
+  guard
+    let url = try? answer(git(["remote", "get-url", "origin"]), in: repository),
+    let name = gitHubName(ofOrigin: url)
+  else { return .notNeeded("origin is no repository on GitHub") }
+  let privateRepositories: [String]
+  do {
+    privateRepositories = try listed()
+  } catch {
+    return .notKnown("GitHub did not give them: \(error)")
+  }
+  if privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) {
+    return .notNeeded("\(name) is private itself")
+  }
+  let names = Set(privateRepositories.compactMap { $0.split(separator: "/").last?.lowercased() })
+  return .sought(
+    repository: name, names: names.subtracting([commonWordThatNamesAPrivateRepository]))
+}
+
+private func namedPrivately(_ repository: String) -> String {
+  "each place above names a private repository of the owner's, which \(repository), a public one, must not: say "
+    + "what it is in general words (an app, a user's report, a server); a message is reworded before the push, by "
+    + "git commit --amend for HEAD's and git rebase's reword for an older one's"
+}
+
+private func butFor(_ ordinary: [String]) -> String {
+  ordinary.isEmpty
+    ? ""
+    : ", but for \(ordinary.joined(separator: " ")), taken as words of the repository's own as origin's tree "
+      + "holds them: one that names the private repository there is mended in the tree"
 }
 
 /// The `owner/name` of each private repository the user gh is logged in as can see, of every owner; a network that

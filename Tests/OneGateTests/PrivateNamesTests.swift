@@ -201,3 +201,86 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
       ])
   }
 }
+
+/// dotfiles names a private repository and is a common word: it is never looked for.
+@Test func theCommonWordThatNamesAPrivateRepositoryIsNotLookedFor() throws {
+  let result = try checked(origin: "git@github.com:owner/tool.git", adding: "of the dotfiles\n") {
+    ["owner/dotfiles", "owner/kite"]
+  }
+  #expect(result.refused == nil)
+  guard case .passed(let line)? = result.said.first, result.said.count == 1 else {
+    Issue.record("one passed line was wanted: \(result.said)")
+    return
+  }
+  #expect(
+    line.hasPrefix(
+      "gate: what a push would publish names none of the 1 private repositories GitHub gave ("),
+    "\(line)")
+}
+
+/// What `gate private-names --message` said and refused of HEAD's message, and whether it judged.
+private func messageChecked(
+  _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
+  listed: @escaping () throws -> [String] = { ["owner/kite", "owner/dotfiles", "other/reed"] }
+) throws -> (said: [Line], refused: String?, judged: Bool, commit: String) {
+  try inRepository(["README.md": "a tool, with reed\n"]) { folder in
+    try git(["remote", "add", "origin", url], in: folder)
+    if fetched { try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder) }
+    try write(["a.md": "a\n"], in: folder)
+    try commit(message, in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    var said: [Line] = []
+    do {
+      try refusePrivateNamesInTheMessage(
+        of: "HEAD", repository: folder, say: { said.append($0) }, privateRepositories: listed)
+      return (said, nil, true, tip)
+    } catch let refused as Refused {
+      return (said, refused.description, true, tip)
+    } catch let notJudged as NotJudged {
+      return (said, notJudged.description, false, tip)
+    }
+  }
+}
+
+/// One commit's message is read as gate test reads it, for a hook right after the commit: a name is refused, one
+/// origin's tree holds and the common word are not, and where nothing need be looked for it passes saying why.
+@Test func aCommitsMessageIsRefusedAPrivateRepositorysName() throws {
+  let refused = try messageChecked("As kite's report says")
+  #expect(refused.judged)
+  #expect(
+    refused.refused?.hasPrefix(
+      "commit \(refused.commit)'s message: kite\neach place above names a private repository of the owner's, "
+        + "which owner/tool, a public one, must not") == true, "\(refused)")
+  let passed = try messageChecked("Read reed and the dotfiles")
+  #expect(passed.refused == nil)
+  guard case .passed(let line)? = passed.said.first else {
+    Issue.record("a passed line was wanted: \(passed.said)")
+    return
+  }
+  #expect(
+    line.hasSuffix(
+      "'s message names none of the 2 private repositories GitHub gave, but for reed, taken as words of the "
+        + "repository's own as origin's tree holds them: one that names the private repository there is mended in "
+        + "the tree"), "\(line)")
+  let elsewhere = try messageChecked("As kite says", origin: "/srv/tool.git")
+  #expect(elsewhere.refused == nil)
+  #expect(elsewhere.said.count == 1)
+}
+
+/// Where GitHub gives no list, or origin's branch is not fetched, the message is not judged, which its exit status
+/// tells apart from a pass.
+@Test func aMessageIsNotJudgedWhereTheNamesOrOriginsWordsAreNotKnown() throws {
+  let noList = try messageChecked("As kite says") {
+    throw Refused("gh: Requires authentication (HTTP 401)")
+  }
+  #expect(!noList.judged)
+  #expect(
+    noList.refused?.hasSuffix(
+      "'s message, as GitHub did not give them: gh: Requires authentication (HTTP 401)") == true,
+    "\(noList)")
+  let notFetched = try messageChecked("As kite says", fetched: false)
+  #expect(!notFetched.judged)
+  #expect(
+    notFetched.refused?.hasSuffix(
+      "as origin's branch is not fetched, so the words its tree holds are not known") == true)
+}

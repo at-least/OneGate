@@ -244,6 +244,13 @@ private func gateAnswer(
             : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
       return 0
     }
+    if name == "private-names" {
+      guard rest.count == 2, rest[0] == "--message" else {
+        throw Refused("gate private-names takes --message <commit>: \(usage)")
+      }
+      try refusePrivateNamesInTheMessage(of: rest[1], repository: repository, say: say)
+      return 0
+    }
     if name == "simulator" {
       // to the errors, as the program's output is the command's
       return try runOnASimulator(rest) { line in
@@ -271,7 +278,7 @@ private func gateAnswer(
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))
-    return error is NotJudged ? readsNotJudged : 1
+    return error is NotJudged ? notJudged : 1
   }
 }
 
@@ -408,7 +415,8 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
     + ([
       testUsage, "format", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
-      "shipped <folder>", simulatorUsage, "standard", "systems", "times",
+      "private-names --message <commit>", "shipped <folder>", simulatorUsage, "standard", "systems",
+      "times",
     ] + others).joined(
       separator: ", gate ")
 }
