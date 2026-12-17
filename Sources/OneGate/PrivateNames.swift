@@ -182,8 +182,8 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   ).split(separator: "\0").map(String.init)
   for path in untracked {
     places += found(path, at: "\(path), not committed, its path")
-    for (index, line) in try linesPublished(of: "\(repository)/\(path)").enumerated() {
-      places += found(line, at: "\(path):\(index + 1), not committed")
+    try linesPublished(of: "\(repository)/\(path)") { number, line in
+      places += found(line, at: "\(path):\(number), not committed")
     }
   }
   return (places, ordinary.sorted())
@@ -220,30 +220,52 @@ private let patchWords = [
   "--unified=0",
 ]
 
-/// The lines git would publish of an untracked file: a link's own text, which is its target's path; a file's lines,
-/// read a part at a time, none where its first 8000 bytes hold a zero, as git then takes it for no text; and none
-/// of anything else (a pipe, a socket), which is never opened.
-private func linesPublished(of path: String) throws -> [String] {
-  let type = try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+/// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
+/// which is its target's path; a file's lines, read `part` bytes at a time, none where its first 8000 bytes hold a
+/// zero, as git then takes it for no text, and a line longer than a part given in pieces cut between words, so
+/// neither a line nor the file is held whole; nothing of anything else (a pipe, a socket), which is never opened, nor
+/// of a path gone since git listed it.
+func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) -> Void) throws {
+  // one gone since git listed it publishes nothing
+  guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return }
+  let type = attributes[.type] as? FileAttributeType
   if type == .typeSymbolicLink {
-    return [try FileManager.default.destinationOfSymbolicLink(atPath: path)]
+    if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path) {
+      each(1, target)
+    }
+    return
   }
-  guard type == .typeRegular, let file = FileHandle(forReadingAtPath: path) else { return [] }
+  guard type == .typeRegular, let file = FileHandle(forReadingAtPath: path) else { return }
   defer { try? file.close() }
-  var lines: [String] = []
+  var number = 1
   var rest = Data()
-  var first = true
-  while let part = try file.read(upToCount: 1 << 20), !part.isEmpty {
-    if first, part.prefix(8000).contains(0) { return [] }
-    first = false
-    rest += part
+  var first = Data()
+  while let read = try file.read(upToCount: part), !read.isEmpty {
+    if first.count < 8000 {
+      first += read.prefix(8000 - first.count)
+      if first.contains(0) { return }
+    }
+    rest += read
     while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
-      lines.append(String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
+      each(number, String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
+      number += 1
       rest = Data(rest[(end + 1)...])
     }
+    // a line longer than a part is given up to its last word's start, and that word kept for the next part
+    if rest.count > part, let cut = rest.lastIndex(where: { !isOfAWord($0) }) {
+      each(number, String(decoding: rest[rest.startIndex..<cut], as: UTF8.self))
+      rest = Data(rest[(cut + 1)...])
+    }
   }
-  if !rest.isEmpty { lines.append(String(decoding: rest, as: UTF8.self)) }
-  return lines
+  if !rest.isEmpty { each(number, String(decoding: rest, as: UTF8.self)) }
+}
+
+/// Whether a byte may be part of a word as `privateNamesIn` reads one: ASCII's letters, digits, `_` and `-`, and each
+/// byte of a letter outside ASCII.
+private func isOfAWord(_ byte: UInt8) -> Bool {
+  byte >= 0x80 || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "-")
+    || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+    || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte | 0x20)
 }
 
 /// The lines a patch adds, each with its file and line, and the path of each file it adds, of no line. A path git

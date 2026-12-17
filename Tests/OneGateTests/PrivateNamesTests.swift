@@ -284,3 +284,21 @@ private func messageChecked(
     notFetched.refused?.hasSuffix(
       "as origin's branch is not fetched, so the words its tree holds are not known") == true)
 }
+
+/// An untracked file gone by the time it is read (an editor's swap file) publishes nothing; one is read a part at a
+/// time, its lines given one by one and a line longer than a part in pieces cut between words, so neither a line nor
+/// the file is held whole.
+@Test func anUntrackedFileIsReadInPartsAndOneGoneIsPassedOver() throws {
+  try inFolder { folder in
+    var lines: [(Int, String)] = []
+    try linesPublished(of: "\(folder)/gone", part: 4) { lines.append(($0, $1)) }
+    #expect(lines.isEmpty)
+    try Data("of kite\nab kite-pond cd\nlast".utf8).write(to: URL(fileURLWithPath: "\(folder)/a"))
+    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
+    let found = lines.flatMap { line in
+      privateNamesIn(line.1, among: ["kite", "kite-pond", "last"]).map { "\(line.0): \($0)" }
+    }
+    #expect(found == ["1: kite", "2: kite-pond", "3: last"])
+    #expect(lines.filter { $0.0 == 2 }.count > 1, "\(lines)")
+  }
+}
