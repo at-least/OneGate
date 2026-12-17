@@ -95,6 +95,10 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
     steps(inEndOf: "p: a failed after 1s: gate: x\ngate: failed at p/a q/b\n")
       == "failed at p/a q/b")
   #expect(steps(inEndOf: "gate: no swift on the PATH").contains("no swift on the PATH"))
+  // a step's line that quotes the gate's end is no end of this run's
+  #expect(
+    steps(inEndOf: "p: a failed after 1s: gate: failed at x/y\ngate: the standard refused it\n")
+      == "before any step, saying: gate: the standard refused it")
 }
 
 /// A run of GitHub's that ends, at the tip or behind it, shows GitHub at work, and so does a main with no workflow of

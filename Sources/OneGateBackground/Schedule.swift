@@ -306,10 +306,10 @@ func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> St
 /// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`.
 func steps(inEndOf log: String) -> String {
   let lines = log.split(separator: "\n")
-  for line in lines.reversed() where line.contains("gate: ") {
-    if line.contains("failed at ") || line.contains("stopped at ") {
-      return String(line.split(separator: "gate: ", maxSplits: 1).last ?? line)
-    }
+  // the gate's own lines alone, at their start: a step's output may quote one
+  for line in lines.reversed()
+  where line.hasPrefix("gate: failed at ") || line.hasPrefix("gate: stopped at ") {
+    return String(line.dropFirst("gate: ".count))
   }
   return "before any step, saying: \(lines.last ?? "nothing")"
 }
