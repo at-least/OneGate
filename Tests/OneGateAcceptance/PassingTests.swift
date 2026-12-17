@@ -80,7 +80,7 @@ import Testing
 @Test func whyPassesOverMarkedLinesThatTellNoFailure() {
   let noise = [
     "↳ Testing Library Version: 6.4.3", "↳ Target Platform: arm64-apple-ios",
-    "2026-12-16 02:11:05.123456+0800 Hush[812:9931] [xpc] proxy returned error: no com.apple.commcenter",
+    "2026-12-16 02:11:05.123456+0800 App[812:9931] [xpc] proxy returned error: no com.apple.commcenter",
   ]
   let end = Array(repeating: "c", count: 10)
   let said = why((noise + ["✘ Test a() failed"] + end).joined(separator: "\n"))

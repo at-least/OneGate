@@ -521,7 +521,7 @@ public let failureMarks = [
 ]
 
 /// Whether a line holds a mark and tells no failure: Swift Testing's of its version and the platform, and an app's in
-/// the system's log, `2026-12-16 02:11:05.123 Hush[812:9931] …`, where an error is often a service the simulator lacks.
+/// the system's log, `2026-12-16 02:11:05.123 App[812:9931] …`, where an error is often a service the simulator lacks.
 private func isOfNoFailure(_ line: Substring) -> Bool {
   line.hasPrefix("↳ Testing Library Version: ") || line.hasPrefix("↳ Target Platform: ")
     || line.prefixMatch(of: /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\S* \S+\[\d+:\w+\]\s/) != nil

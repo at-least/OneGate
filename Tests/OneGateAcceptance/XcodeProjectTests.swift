@@ -66,7 +66,7 @@
   }
 
   /// A local package is found from the spec's folder, though the project is generated elsewhere: here the
-  /// repository's own package, as crashcart's app takes its SDK, whose path from that folder names a folder with no
+  /// repository's own package, as vigil's app takes its SDK, whose path from that folder names a folder with no
   /// package (xcodebuild skips a path that names nothing, so that would prove nothing).
   @Test func anXcodeProjectWithALocalPackageIsRead() throws {
     let packaged = spec(target: sources + "    dependencies:\n      - package: Lib\n")

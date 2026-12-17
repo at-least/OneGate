@@ -571,7 +571,7 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
   }
 }
 
-/// dotfiles stands in the home folder: nobody was told that its run on GitHub's machines failed.
+/// A repository of settings stands in the home folder: nobody was told that its run on GitHub's machines failed.
 @Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
   try withApp(gate: "exit 1") { folder, _ in
     let tip = try commitTheWorkflow(in: folder)

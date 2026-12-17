@@ -86,7 +86,7 @@ private let meeting = Dictionary(
     \t\t\trelativePath = ../..;
     \t\t};
     \t\tB /* x */ = {
-    \t\t\trelativePath = "../../muse/swift/Muse Timeline";
+    \t\t\trelativePath = "../../app/swift/Timeline Kit";
     \t\t};
     /* End XCLocalSwiftPackageReference section */
     \t\trelativePath = other;
@@ -95,8 +95,8 @@ private let meeting = Dictionary(
     try packagesFoundFrom("/r/e2e/ios", in: pbxproj)
       == pbxproj.replacingOccurrences(of: "relativePath = ../..;", with: "relativePath = \"/r\";")
       .replacingOccurrences(
-        of: "relativePath = \"../../muse/swift/Muse Timeline\";",
-        with: "relativePath = \"/r/muse/swift/Muse Timeline\";"))
+        of: "relativePath = \"../../app/swift/Timeline Kit\";",
+        with: "relativePath = \"/r/app/swift/Timeline Kit\";"))
 }
 
 /// A spec gives the settings itself: no other file, command, environment, build rule or condition decides them.

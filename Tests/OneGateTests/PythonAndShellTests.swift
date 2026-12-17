@@ -136,7 +136,7 @@ func aConfigurationOfThePythonOrShellToolsIsRefusedAndNotRead(
 
 private let bash = "#!/usr/bin/env bash\nset -euo pipefail\n"
 
-/// Each was refused once where the code is right and no other form of it is better (muse's report).
+/// Each was refused once where the code is right and no other form of it is better (a user's report).
 @Test func whatIsMeantIsNotRefused() throws {
   let why = try refusal(of: [
     "a.sh":
