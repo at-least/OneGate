@@ -107,17 +107,26 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 /// AGENTS.md beside it.
 @Test func aClaudeMdIsRefusedForItsAgentsMd() throws {
   _ = try inRepository([
-    "CLAUDE.md": "a\n", "app/CLAUDE.md": "b\n", "AGENTS.md": "c\n", "A.swift": "let a = 1\n",
-  ]) {
-    folder in
+    "CLAUDE.md": "a\n", "app/CLAUDE.md": "b\n", "app/.claude/CLAUDE.md": "c\n", "AGENTS.md": "d\n",
+    "A.swift": "let a = 1\n",
+  ]) { folder in
     #expect {
       try refuseWhatIsNotTheStandard(repository: folder)
     } throws: {
       "\($0)"
-        == "CLAUDE.md app/CLAUDE.md: Claude Code reads no AGENTS.md below a CLAUDE.md, and AGENTS.md is the one file of "
-        + "instructions every agent reads: move each one's text into the AGENTS.md of its folder (git mv where there is "
-        + "none), and change each text that names it"
+        == "CLAUDE.md app/.claude/CLAUDE.md app/CLAUDE.md: Claude Code reads no AGENTS.md below a CLAUDE.md, and "
+        + "AGENTS.md is the one file of instructions every agent reads: move the text of CLAUDE.md to AGENTS.md, "
+        + "app/.claude/CLAUDE.md to app/AGENTS.md, app/CLAUDE.md to app/AGENTS.md (git mv where there is none), and "
+        + "change each text that names it"
     }
+  }
+}
+
+/// Claude Code reads the root's CLAUDE.md though git ignores it.
+@Test func anIgnoredClaudeMdAtTheRootIsRefused() throws {
+  _ = try inRepository([".gitignore": "CLAUDE.md\n", "CLAUDE.md": "a\n", "A.swift": "let a = 1\n"])
+  { folder in
+    #expect(throws: (any Error).self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
 }
 

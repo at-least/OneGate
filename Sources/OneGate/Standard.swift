@@ -286,14 +286,26 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
 /// A repository's instructions are AGENTS.md files, which Claude Code and other agents read alike; a CLAUDE.md anywhere
 /// above the folder Claude Code works in makes it read no AGENTS.md at all.
 private func refuseInstructionsOfOneAgent(repository: String) throws {
-  let named = try files(under: ["."], endingIn: "CLAUDE.md", repository: repository).filter {
-    ($0 as NSString).lastPathComponent == "CLAUDE.md"
-  }
+  // the root's is read from the folder too, as Claude Code reads one git ignores all the same
+  let named = Set(
+    try
+      (files(under: ["."], endingIn: "CLAUDE.md", repository: repository)
+      + FileManager.default.contentsOfDirectory(atPath: repository)).filter {
+        ($0 as NSString).lastPathComponent == "CLAUDE.md"
+      })
   guard named.isEmpty else {
+    // .claude/CLAUDE.md is the instructions of the folder that holds .claude
+    let homes = named.sorted().map { file -> String in
+      let folder = (file as NSString).deletingLastPathComponent
+      let home =
+        (folder as NSString).lastPathComponent == ".claude"
+        ? (folder as NSString).deletingLastPathComponent : folder
+      return "\(file) to \(home.isEmpty ? "" : "\(home)/")AGENTS.md"
+    }
     throw Refused(
       "\(named.sorted().joined(separator: " ")): Claude Code reads no AGENTS.md below a CLAUDE.md, and AGENTS.md is the "
-        + "one file of instructions every agent reads: move each one's text into the AGENTS.md of its folder (git mv "
-        + "where there is none), and change each text that names it")
+        + "one file of instructions every agent reads: move the text of \(homes.joined(separator: ", ")) (git mv where "
+        + "there is none), and change each text that names it")
   }
 }
 
