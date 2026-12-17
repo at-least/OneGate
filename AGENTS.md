@@ -5,3 +5,11 @@
 - This repository is public: no file, test or commit message names a private repository, a customer or their machines.
 - A version is tagged once `make test` passes on Linux (lab) and `make mac`, the gate on the mini in a copy of the tree:
   `Programs.swift` has a branch for each system.
+
+## On macOS
+
+What the mini alone can do, each started from lab's main checkout by `make mac`, which copies the tree to the mini and
+runs `make test` there (the Makefile names the copy's folder):
+
+- the macOS branches of the code (`#if os(macOS)`, `#if canImport(Darwin)`) built and tested;
+- the tests of Xcode projects and of iOS simulators (`#if os(macOS)` in Tests/OneGateAcceptance), which Linux does not build.
