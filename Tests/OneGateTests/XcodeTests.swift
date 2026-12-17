@@ -279,15 +279,24 @@ private let meeting = Dictionary(
     ])
 }
 
-/// Another setting's value written under the key, as a list or on the next line, is read as on the key's line.
+/// A guarded setting's value is read on its key's line alone, so one that goes on past it is refused, in each of
+/// YAML's forms: a list under the key (deeper or at its indent), a block scalar, a plain value or a flow list that goes
+/// on to the next lines, and a key in a flow mapping that the line does not close.
 @Test(arguments: [
   "    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - $(MY_FLAGS)\n    SWIFT_VERSION: \"6.0\"",
+  "    OTHER_SWIFT_FLAGS:\n    - $(inherited)\n    - -DX",
   "    SWIFT_TREAT_WARNINGS_AS_ERRORS:\n      $(STRICT)",
+  "    SWIFT_TREAT_WARNINGS_AS_ERRORS: >\n      $(STRICT)",
+  "    OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)",
+  "    OTHER_SWIFT_FLAGS: [\n      $(inherited),\n      $(MY_FLAGS)\n    ]",
+  "    OTHER_SWIFT_FLAGS: \"$(inherited)\n      $(MY_FLAGS)\"",
+  "  base: {OTHER_SWIFT_FLAGS:\n      $(MY_FLAGS)}",
+  "  base: {OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)}",
 ])
-func anotherSettingsValueUnderTheKeyIsRefused(settings: String) {
+func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   let said = xcodeSpecOffTheStandard("settings:\n  base:\n\(settings)\n")
   #expect(said.count == 1, "\(said)")
-  #expect(said.first?.contains("another setting's value") == true, "\(said)")
+  #expect(said.first?.contains("a value that is not whole on its line") == true, "\(said)")
 }
 
 /// Quotes are read as YAML reads them: an escaped \" in double quotes closes none, and a quote inside a plain value
@@ -306,25 +315,18 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   #expect(said.count == refusals, "\(said)")
 }
 
-/// Another setting's value under the key in any of YAML's forms: a list at the key's own indent, a block scalar, a
-/// plain value that goes on to the next line, a flow list over lines.
-@Test(arguments: [
-  "    OTHER_SWIFT_FLAGS:\n    - $(inherited)\n    - $(MY_FLAGS)",
-  "    SWIFT_TREAT_WARNINGS_AS_ERRORS: >\n      $(STRICT)",
-  "    OTHER_SWIFT_FLAGS: $(inherited)\n      $(MY_FLAGS)",
-  "    OTHER_SWIFT_FLAGS: [\n      $(inherited),\n      $(MY_FLAGS)\n    ]",
-])
-func anotherSettingsValueInAnyFormUnderTheKeyIsRefused(settings: String) {
-  let said = xcodeSpecOffTheStandard("settings:\n  base:\n\(settings)\n")
-  #expect(said.contains { $0.contains("another setting's value") }, "\(said)")
-}
-
-/// A list under the key that holds no other setting's value is taken.
-@Test func aListOfFlagsUnderTheKeyIsTaken() {
+/// A list whole on the key's line is read as one value: taken with no other setting's value in it, refused with one.
+@Test func aListOnTheKeysLineIsReadWhole() {
   #expect(
     xcodeSpecOffTheStandard(
-      "settings:\n  base:\n    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - -DX\n")
+      "settings:\n  base:\n    OTHER_SWIFT_FLAGS: [$(inherited), -DX]\n    SWIFT_VERSION: \"6.0\"\n"
+    )
       == [])
+  #expect(
+    xcodeSpecOffTheStandard("settings:\n  base: {OTHER_SWIFT_FLAGS: [$(inherited), $(MY)], A: 1}\n")
+      == [
+        "line 2 gives OTHER_SWIFT_FLAGS another setting's value ([$(inherited), $(MY)]): write the value"
+      ])
 }
 
 /// xcodebuild takes a conditioned setting on its words (`NAME[sdk=…]=value`) as it takes a plain one.

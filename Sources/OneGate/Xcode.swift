@@ -247,8 +247,10 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
           || $0.system == key.key && isUnderDeploymentTarget(number, key, lines: lines, keys: keys)
       }?.system
       let version = key.value.trimmingCharacters(in: ["\"", "'"])
+      var versionRefused = false
       if let system, !version.contains("$(") {
         if !version.contains(/^\d+(?:\.\d+)*$/) {
+          versionRefused = true
           reasons.append(
             "\(at) gives \(key.key) no version on its line (\(key.value)): write it there, as \(key.key): "
               + "\"\(lowest(system)).0\"")
@@ -259,27 +261,34 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
       for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
         reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
       }
-      // the value on the key's line and on the lines under it, in any of YAML's forms: a list (its `- ` at the key's
-      // indent or deeper), a block scalar (`>`), a plain value or a flow list that goes on to the next lines
-      let under =
-        key.atLineStart
-        ? lines[(number + 1)...].prefix { below in
-          let code = yamlCode(below[...])
-          let indent = code.prefix { $0 == " " }.count
-          return code.allSatisfy(\.isWhitespace) || indent > key.indent
-            || (indent == key.indent && code.dropFirst(indent).hasPrefix("- "))
-        }.map { yamlCode($0[...]).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        : []
-      let value = ([key.value] + under).filter { !$0.isEmpty }.joined(separator: " ")
-      if guardedXcodeSettings.contains(key.key),
-        value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
-      {
+      // a deployment target with no version on its line is refused above, for that
+      guard guardedXcodeSettings.contains(key.key), !versionRefused else { continue }
+      if !isWholeOnItsLine(key, below: lines[(number + 1)...]) {
         reasons.append(
-          "\(at) gives \(key.key) another setting's value (\(value)): write the value")
+          "\(at) gives \(key.key) a value that is not whole on its line (\(key.value)): write it there, a list as "
+            + "[$(inherited), -DX]")
+      } else if key.value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(") {
+        reasons.append(
+          "\(at) gives \(key.key) another setting's value (\(key.value)): write the value")
       }
     }
   }
   return reasons
+}
+
+/// Whether a setting's value is all on its key's line, where it is read: YAML lets a value go on under the key (a list,
+/// a block scalar, a plain or quoted value or a flow list over lines), and a key in a flow mapping that the line does
+/// not close lets its value go on to the next line.
+private func isWholeOnItsLine(_ key: YAMLKey, below: ArraySlice<String>) -> Bool {
+  let value = key.value
+  if value.isEmpty || value.hasPrefix("|") || value.hasPrefix(">")
+    || value.filter({ $0 == "[" }).count != value.filter({ $0 == "]" }).count
+  {
+    return false
+  }
+  if !key.atLineStart { return !key.endsTheLine }
+  let next = below.lazy.map { yamlCode($0[...]) }.first { !$0.allSatisfy(\.isWhitespace) }
+  return (next?.prefix { $0 == " " }.count ?? 0) <= key.indent
 }
 
 private func isSystem(_ key: YAMLKey) -> Bool {
@@ -305,6 +314,8 @@ private struct YAMLKey {
   let value: String
   let atLineStart: Bool
   let indent: Int
+  /// The value runs to the line's end: no `,` or `}` ends it there.
+  let endsTheLine: Bool
 }
 
 private func yamlKeys(in code: String) -> [YAMLKey] {
@@ -316,28 +327,31 @@ private func yamlKeys(in code: String) -> [YAMLKey] {
     guard let name = match.output.double ?? match.output.single ?? match.output.plain else {
       return nil
     }
+    let rest = code[match.range.upperBound...]
     return YAMLKey(
-      key: String(name), value: valueOf(code[match.range.upperBound...]),
+      key: String(name), value: valueOf(rest),
       atLineStart: match.range.lowerBound == code.startIndex && !match.output.lead.contains("{")
         && !match.output.lead.contains(","),
-      indent: indent)
+      indent: indent, endsTheLine: endOfValue(rest) == rest.endIndex)
   }
 }
 
 /// The value at the start of `text`: up to a `,`, `{` or `}` outside brackets, or the line's end.
 private func valueOf(_ text: Substring) -> String {
+  text[..<endOfValue(text)].trimmingCharacters(in: .whitespaces)
+}
+
+private func endOfValue(_ text: Substring) -> Substring.Index {
   var depth = 0
-  let end =
-    text.firstIndex { character in
-      switch character {
-      case "[": depth += 1
-      case "]": depth -= 1
-      case ",", "{", "}": return depth <= 0
-      default: break
-      }
-      return false
-    } ?? text.endIndex
-  return text[..<end].trimmingCharacters(in: .whitespaces)
+  return text.firstIndex { character in
+    switch character {
+    case "[": depth += 1
+    case "]": depth -= 1
+    case ",", "{", "}": return depth <= 0
+    default: break
+    }
+    return false
+  } ?? text.endIndex
 }
 
 /// Why the Xcode projects of the repository are off the standard: each spec's text, and on macOS its targets as
