@@ -313,12 +313,14 @@ private func messageChecked(
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
     try commit("Of nothing", in: folder)
-    func status(
-      _ words: [String], listed: @escaping () throws -> [String] = { ["owner/kite"] }
+    // each ending is one line, of the program's name, with how long it took
+    func ending(
+      _ words: [String], in place: String? = nil,
+      listed: @escaping () throws -> [String] = { ["owner/kite"] }
     ) -> Int32 {
       var said: [Line] = []
       let end = privateNamesMain(
-        words, in: "\(folder)/docs", say: { said.append($0) }, privateRepositories: listed)
+        words, in: place ?? "\(folder)/docs", say: { said.append($0) }, privateRepositories: listed)
       let texts = said.map { line in
         switch line {
         case .passed(let text), .failed(let text): text
@@ -328,34 +330,30 @@ private func messageChecked(
       #expect(
         texts.allSatisfy { $0.hasPrefix("onegate-private-names: ") }, "the program's name: \(texts)"
       )
-      return end
-    }
-    func timed(_ words: [String], listed: @escaping () throws -> [String] = { ["owner/kite"] })
-      -> Int32
-    {
-      var said: [Line] = []
-      let end = privateNamesMain(
-        words, in: folder, say: { said.append($0) }, privateRepositories: listed)
       #expect(
-        said.allSatisfy { line in
-          switch line {
-          case .passed(let text), .failed(let text):
-            text.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil
-          }
-        }, "the ending ends with its time: \(said)")
+        texts.allSatisfy { $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil }, "its time: \(texts)")
       return end
     }
-    #expect(status(["--message", "HEAD"]) == 69, "origin's branch is not fetched")
+    #expect(ending(["--message", "HEAD"]) == 69, "origin's branch is not fetched")
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
-    #expect(timed(["--message", "HEAD~1"]) == 65, "a name found")
-    #expect(timed(["--message", "HEAD"]) == 0, "none found")
-    #expect(timed(["--message", "nowhere"]) == 1, "no commit")
-    #expect(status(["HEAD"]) == 1, "other words")
-    #expect(timed(["--message", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
+    #expect(ending(["--message", "HEAD~1"]) == 65, "a name found")
+    #expect(ending(["--message", "HEAD"]) == 0, "none found")
+    #expect(ending(["--message", "nowhere"]) == 1, "no commit")
+    #expect(ending(["HEAD"]) == 1, "other words")
+    #expect(try inFolder { ending(["--message", "HEAD"], in: $0) } == 1, "no checkout")
+    let outside = try inFolder { nowhere in
+      var said: [Line] = []
+      _ = privateNamesMain(["--message", "HEAD"], in: nowhere, say: { said.append($0) })
+      return said
+    }
     #expect(
-      timed(["--message", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
+      "\(outside)".contains("run onegate-private-names inside the checkout of the commit"),
+      "\(outside)")
+    #expect(ending(["--message", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
+    #expect(
+      ending(["--message", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
     try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
-    #expect(timed(["--message", "HEAD~1"]) == 0, "origin is not on GitHub")
+    #expect(ending(["--message", "HEAD~1"]) == 0, "origin is not on GitHub")
   }
 }
 

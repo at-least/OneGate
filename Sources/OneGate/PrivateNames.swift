@@ -38,22 +38,36 @@ package func refuseNamesOfPrivateRepositories(
 /// repository's pin, as it needs git and gh alone, so a repository with no Gate/ is read too. It ends with 0 where no
 /// name is found or none need be looked for (origin is no public repository on GitHub), saying which;
 /// `privateNameFound` naming each name found; `notJudged` where GitHub gives no list or origin's branch is not
-/// fetched, saying why; and 1 for any other refusal (other words, no such commit, no checkout).
+/// fetched, saying why; 1 for any other refusal (other words, no such commit, no checkout); and 128 and the signal's
+/// number where a signal ended it, which its last line tells. Each ending is one line, with how long it took.
 package func privateNamesMain(
   _ words: [String], in folder: String = ".", say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
 ) -> Int32 {
-  do {
-    guard words.count == 2, words[0] == "--message" else {
-      throw Refused("onegate-private-names takes --message <commit>, and was given \(words)")
+  let began = ContinuousClock.now
+  // a signal ends it with 128 and the signal's number, whatever the work answered, as a gate's command does: a git
+  // or a gh it ended would otherwise read as no origin on GitHub, a pass, or as no list, not judged
+  return saidWhenSignalled(say: say) {
+    do {
+      guard words.count == 2, words[0] == "--message" else {
+        throw Refused(
+          "onegate-private-names takes --message <commit>, and was given \(words) (\(seconds(since: began))s)"
+        )
+      }
+      let (end, root) = try attempt(git(["rev-parse", "--show-toplevel"]), in: folder)
+      guard end == .exited(0) else {
+        throw Refused(
+          "no git repository holds \(folder): run onegate-private-names inside the checkout of the commit's "
+            + "repository (git rev-parse ended with \(end): \(root)) (\(seconds(since: began))s)")
+      }
+      try refusePrivateNamesInTheMessage(
+        of: words[1], repository: root, say: say, privateRepositories: listed)
+      return 0
+    } catch {
+      if let status = interruptedStatus { return status }
+      say(.failed("onegate-private-names: \(error)"))
+      return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
     }
-    let root = try Repository(holding: folder).root
-    try refusePrivateNamesInTheMessage(
-      of: words[1], repository: root, say: say, privateRepositories: listed)
-    return 0
-  } catch {
-    say(.failed("onegate-private-names: \(error)"))
-    return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
   }
 }
 
