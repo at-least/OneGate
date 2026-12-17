@@ -26,6 +26,13 @@ private func refusal(_ work: () throws -> Void) -> String {
     // git check-ignore --verbose names the pattern that takes a path back too, and ends with 0
     try "1".write(toFile: "\(folder)/rom.bin", atomically: true, encoding: .utf8)
     #expect(refused("rom.bin").contains("git does not ignore it"))
+    // a colon in the folder of the .gitignore that takes it back, and a mark after the !
+    try write(["a:b/.gitignore": "*.bin\n!rom.bin\n", "a:b/rom.bin": "1"], in: folder)
+    #expect(refused("a:b/rom.bin").contains("git does not ignore it"))
+    try write(
+      [".gitignore": "/kept\n*.bin\n!rom.bin\n*.dat\n!\u{301}rom.dat\n", "\u{301}rom.dat": "1"],
+      in: folder)
+    #expect(refused("\u{301}rom.dat").contains("git does not ignore it"))
     try "/own\n".write(
       toFile: "\(folder)/.git/info/exclude", atomically: true, encoding: .utf8)
     try "1".write(toFile: "\(folder)/own", atomically: true, encoding: .utf8)
@@ -183,7 +190,9 @@ private func refusal(_ work: () throws -> Void) -> String {
 
 /// A path the label names is one from the root as git has it: none outside the repository, and none with a slash at an
 /// end, which would ask for a link with a slash after its name and read a link to a folder as the folder.
-@Test(arguments: ["../x", "/kept", "data/", "data//x", "./data", "data/./x"])
+@Test(arguments: [
+  "../x", "/kept", "data/", "data//x", "./data", "data/./x", "data//\u{301}", "./\u{301}",
+])
 func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) throws {
   try inRepository([
     "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data \(path)\"\n"

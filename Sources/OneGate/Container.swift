@@ -282,9 +282,10 @@ func readsNamed(repository root: String) throws -> [String] {
     }
   // each of its names one of a folder or a file: no / at an end, which would ask for a link with a slash after its
   // name and read a link to a folder as the folder, and no . or ..
+  // split at each byte "/": a mark after a slash would make one character of the two
   if let path = paths.first(where: { path in
-    path.split(separator: "/", omittingEmptySubsequences: false).contains {
-      ["", ".", ".."].contains($0)
+    path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).contains {
+      $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8)
     }
   }) {
     throw Refused(
@@ -352,18 +353,28 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
       try FileManager.default.fileExists(atPath: "\(repository.root)/\(path)")
       || isLink("\(repository.root)/\(path)")
     let asked = isFolder.boolValue && !isThere ? "\(path)/" : path
-    // <the file that ignores it>:<its line>:<its pattern><a tab><the path>
-    let (end, said) = try attempt(git(["check-ignore", "--verbose", asked]), in: repository.root)
-    // a pattern that takes the path back (!rom.bin) is named too, and git ends with 0 for it
-    let pattern = said.split(separator: ":", maxSplits: 2).dropFirst(2).first ?? ""
-    if end == .exited(1) || (end == .exited(0) && pattern.hasPrefix("!")) {
+    // given on stdin and said with a zero after each of <the file that ignores it> <its line> <its pattern> <the path>,
+    // as any of them may hold a colon or a tab
+    let (end, said) = try inFolder { scratch in
+      try Data("\(asked)\0".utf8).write(to: URL(fileURLWithPath: "\(scratch)/asked"))
+      let end = try Running(
+        git(["check-ignore", "--verbose", "--stdin", "-z"]), in: repository.root,
+        input: "\(scratch)/asked", output: "\(scratch)/said", errors: "\(scratch)/said"
+      ).wait()
+      return (end, try String(contentsOfFile: "\(scratch)/said", encoding: .utf8))
+    }
+    let fields = said.split(separator: "\0", omittingEmptySubsequences: false)
+    // a pattern that takes the path back (!rom.bin) is named too, and git ends with 0 for it; its first byte is read,
+    // as a mark after the ! would make one character of the two
+    let isTakenBack = fields.count >= 3 && fields[2].utf8.first == UInt8(ascii: "!")
+    if end == .exited(1) || (end == .exited(0) && isTakenBack) {
       throw Refused(
         "\(place), and git does not ignore it, so the container has it already: take it out")
     }
-    guard end == .exited(0) else {
+    guard end == .exited(0), fields.count >= 3 else {
       throw Refused("\(place), and git cannot tell whether it ignores it: \(said)")
     }
-    let file = said.prefix { $0 != ":" }
+    let file = fields[0]
     guard file.split(separator: "/").last == ".gitignore", !file.hasPrefix("/") else {
       throw Refused(
         "\(place), and \(file) alone ignores it, which the container does not have, so it would be a file of the "
