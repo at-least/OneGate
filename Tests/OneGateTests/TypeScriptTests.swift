@@ -155,7 +155,7 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
   try inRepository(
     project.merging(["migrations/1.ts": wrong, "a.ts": "export const a = 1;\n"]) { $1 }
   ) { folder in
-    let sum = try answer(["sha256sum", "migrations/1.ts"], in: folder).prefix { $0 != " " }
+    let sum = try sha256(of: "\(folder)/migrations/1.ts")
     try refuseWhatIsNotTheStandard(
       repository: folder, frozen: ["migrations/1.ts": String(sum)])
   }

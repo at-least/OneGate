@@ -17,7 +17,7 @@ func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) th
               + "--diff-filter=D -- \(path) names the commit that deleted it; a path written wrong is mended in "
               + "gateMain(frozen:)")
         }
-        let found = try answer(["sha256sum", path], in: repository).prefix { $0 != " " }
+        let found = try sha256(of: "\(repository)/\(path)")
         guard sum.wholeMatch(of: /[0-9a-f]{64}/) != nil else {
           throw Refused(
             "gateMain(frozen:) gives \(path) \"\(sum)\", which is no SHA-256: the file's is \(found)"

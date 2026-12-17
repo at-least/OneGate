@@ -8,7 +8,7 @@ private func source(in folder: String) throws -> (url: String, sha256: String) {
     atPath: "\(folder)/source", withIntermediateDirectories: true)
   let file = "\(folder)/source/tool-1.0.jar"
   try Data("the jar's bytes\n".utf8).write(to: URL(fileURLWithPath: file))
-  return ("file://\(file)", String(try answer(["sha256sum", file]).prefix { $0 != " " }))
+  return ("file://\(file)", try sha256(of: file))
 }
 
 @Test func aJarIsFetchedOnceAndKeptUnderItsURLsLastPart() throws {

@@ -9,7 +9,7 @@ private let migration = "-- user decision \("2026-10-12"): one per provider\nsel
 private let script = "echo  'laid out otherwise'\n"
 
 private func sum(_ file: String, in folder: String) throws -> String {
-  String(try answer(["sha256sum", file], in: folder).prefix { $0 != " " })
+  try sha256(of: "\(folder)/\(file)")
 }
 
 @Test func aFrozenFileIsHeldToItsBytesAndToNoRuleOfTheStandard() throws {
@@ -51,5 +51,15 @@ private func sum(_ file: String, in folder: String) throws -> String {
     #expect(both?.contains("wanted \(kept)") == true)
     // one run names every one
     #expect(both?.contains("b.sql is frozen") == true)
+  }
+}
+
+/// A frozen file is hashed whatever its name: one that begins with `-` is no option of the hashing program, and one
+/// whose name holds `\`, which sha256sum marks with a `\` before the hash, is still held to its own.
+@Test func aFrozenFileOfAnyNameIsHeldToItsOwnHash() throws {
+  try inRepository(["-a.sql": "select 1;\n", #"b\c.sql"#: "select 1;\n"]) { folder in
+    // printf 'select 1;\n' | sha256sum
+    let selectOne = "4a45092ccf992ea92250053a80b931b787924ba61648f420555511b84f10ab6c"
+    try refuseFrozenFilesChanged(["-a.sql": selectOne, #"b\c.sql"#: selectOne], repository: folder)
   }
 }

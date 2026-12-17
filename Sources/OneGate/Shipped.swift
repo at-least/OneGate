@@ -12,15 +12,19 @@ func shippedPlace(in folder: String, tree: String) -> String {
 private let manifestName = "manifest"
 private let filesName = "files"
 
-/// The hash of the file's bytes, by `sha256sum` (Linux) or `shasum -a 256` (macOS), each printing it before the path.
+/// The hash of the file's bytes, by `sha256sum` (Linux) or `shasum -a 256` (macOS), each printing it before the path,
+/// with a `\` before it where the path holds a `\` or a line's end; the path comes after `--`, so one that begins with
+/// `-` is no option.
 func sha256(of path: String) throws -> String {
   #if os(macOS)
-    let words = ["shasum", "-a", "256", path]
+    let words = ["shasum", "-a", "256", "--", path]
   #else
-    let words = ["sha256sum", path]
+    let words = ["sha256sum", "--", path]
   #endif
   let line = try answer(words)
-  guard let hash = line.split(separator: " ").first, hash.count == 64 else {
+  let first = line.split(separator: " ").first ?? ""
+  let hash = first.hasPrefix("\\") ? first.dropFirst() : first
+  guard hash.count == 64 else {
     throw Refused(
       "\(words.joined(separator: " ")) printed \(line), with no hash of 64 digits first")
   }

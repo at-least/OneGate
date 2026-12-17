@@ -289,7 +289,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 /// The files held to the standard with the gate's own settings, and nothing else run: a mend's next look in seconds.
 @Test func gateStandardHoldsTheFilesToTheStandardAloneWithTheGatesSettings() throws {
   try inRepository(["old.sh": "echo  'laid out otherwise'\n"]) { folder in
-    let kept = String(try answer(["sha256sum", "old.sh"], in: folder).prefix { $0 != " " })
+    let kept = try sha256(of: "\(folder)/old.sh")
     var partsMade = 0
     func gate(_ words: [String], frozen: [String: String]) -> (status: Int32, lines: [Line]) {
       var lines: [Line] = []

@@ -35,7 +35,8 @@ public struct Jar: Sendable {
         "\(fetch.text)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
           + "file there")
     }
-    let sum = try answer(["sha256sum", part]).prefix { $0 != " " }
+    // the module's function: the Jar's own sha256 is the hash it is given
+    let sum = try OneGate.sha256(of: part)
     guard sum == sha256 else {
       throw Refused(
         "\(url) is not the file its sha256 names, \(sha256), but \(sum): give the Jar the sha256 of the file at that URL, from its release page"
