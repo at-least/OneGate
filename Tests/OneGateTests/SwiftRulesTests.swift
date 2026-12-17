@@ -182,6 +182,9 @@ func whatThreadsShareIsCheckedByTheCompiler(line: String, refused: Bool) {
   ("let s = NSString(format: \"%d\", n)", false),
   // a file of an app, which Linux does not build
   ("let s = unsafe String(format: string(key), arguments: args)", false),
+  // an unsafe covers all to its right, a call that holds the String(format:…) too
+  ("let s = unsafe f(String(format: \"%d\", n))", false),
+  ("let s = unsafe [String(format: \"%d\", n)]", false),
 ])
 func aStringOfCVarargsIsRefusedWhereTheGateBuildsOnMacOS(line: String, refused: Bool) {
   #expect(

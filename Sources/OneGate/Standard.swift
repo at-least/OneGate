@@ -761,23 +761,53 @@ private func suppressed(_ given: Substring) -> [String] {
 }
 
 /// The text with `//` and `/* */` comments blanked, lines kept: a suppression written in a comment suppresses nothing.
+/// Read as Kotlin reads it: a string (`"…"`, its `\"` escaped), a raw string (`"""…"""`) and a character (`'"'`) hold
+/// no comment, and a block comment may hold another.
 private func withoutComments(_ text: String) -> String {
   var kept = ""
   var at = text.startIndex
-  var inString = false
+  /// Keeps the text up to `end`, past the end of the text kept at its end.
+  func keep(to end: String.Index) {
+    kept += text[at..<end]
+    at = end
+  }
   while at < text.endIndex {
     let rest = text[at...]
-    if !inString, rest.hasPrefix("//") {
-      let end = rest.firstIndex(of: "\n") ?? text.endIndex
-      at = end
-    } else if !inString, rest.hasPrefix("/*") {
-      let end = rest.range(of: "*/")?.upperBound ?? text.endIndex
+    if rest.hasPrefix("//") {
+      at = rest.firstIndex(of: "\n") ?? text.endIndex
+    } else if rest.hasPrefix("/*") {
+      var depth = 0
+      var end = at
+      repeat {
+        let inside = text[end...]
+        if inside.hasPrefix("/*") {
+          depth += 1
+          end = text.index(end, offsetBy: 2)
+        } else if inside.hasPrefix("*/") {
+          depth -= 1
+          end = text.index(end, offsetBy: 2)
+        } else {
+          end = text.index(after: end)
+        }
+      } while depth > 0 && end < text.endIndex
       kept += String(repeating: "\n", count: text[at..<end].filter { $0 == "\n" }.count)
       at = end
+    } else if rest.hasPrefix("\"\"\"") {
+      let body = text.index(at, offsetBy: 3)
+      keep(to: text[body...].range(of: "\"\"\"")?.upperBound ?? text.endIndex)
+    } else if text[at] == "\"" || text[at] == "'" {
+      let quote = text[at]
+      var end = text.index(after: at)
+      // a string or a character ends at its line's end where its quote is missing
+      while end < text.endIndex, text[end] != quote, text[end] != "\n" {
+        if text[end] == "\\", text.index(after: end) < text.endIndex {
+          end = text.index(after: end)
+        }
+        end = text.index(after: end)
+      }
+      keep(to: end < text.endIndex && text[end] == quote ? text.index(after: end) : end)
     } else {
-      if text[at] == "\"" { inString.toggle() }
-      kept.append(text[at])
-      at = text.index(after: at)
+      keep(to: text.index(after: at))
     }
   }
   return kept

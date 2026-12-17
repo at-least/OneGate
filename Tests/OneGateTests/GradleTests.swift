@@ -100,6 +100,24 @@ import Testing
   }
 }
 
+/// A quote in a character, escaped in a string or inside a raw string opens no string, so a `/*` in a string after it
+/// starts no comment that would hide a suppression.
+@Test(arguments: [#"val c = '"'"#, #"val e = "\"""#, #"val r = """one " quote""""#])
+func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
+  let text = """
+    \(quoted)
+    val g = "a/*"
+    @Suppress("MagicNumber") fun f() {}
+    val h = "*/"
+    """
+  #expect(suppressions(in: text) == ["3: MagicNumber"])
+}
+
+/// A block comment inside another, as Kotlin reads one, hides what both hold.
+@Test func aBlockCommentInsideAnotherHidesWhatBothHold() {
+  #expect(suppressions(in: #"/* /* @Suppress("Inner") */ @Suppress("Outer") */"#).isEmpty)
+}
+
 @Test func aRuleSuppressedInAFileIsRefusedInEveryWayItIsWrittenAndACompilerWarningIsNot() throws {
   let text = """
     @file:Suppress("detekt:MagicNumber", "DEPRECATION")

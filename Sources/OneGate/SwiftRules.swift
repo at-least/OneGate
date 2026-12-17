@@ -244,7 +244,7 @@ private final class SwiftRules: SyntaxVisitor {
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
     // one marked unsafe builds on macOS alone, as Linux refuses an unsafe that marks nothing unsafe: an app's localized
     // format, String(format: string(key), arguments: args)
-    if builtOnMacOS, Self.isAStringOfCVarargs(node), node.parent?.is(UnsafeExprSyntax.self) != true,
+    if builtOnMacOS, Self.isAStringOfCVarargs(node), !Self.isMarkedUnsafe(node),
       Self.mayBeBuiltByAnAppleSDK(node)
     {
       refuse(
@@ -280,6 +280,22 @@ private final class SwiftRules: SyntaxVisitor {
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
     return .visitChildren
+  }
+
+  /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it
+  /// (`unsafe f(String(format:…))`), as `unsafe` covers all to its right; a closure's body is a statement of its own.
+  private static func isMarkedUnsafe(_ node: some SyntaxProtocol) -> Bool {
+    var above = node.parent
+    while let here = above {
+      if here.is(UnsafeExprSyntax.self) { return true }
+      if here.is(CodeBlockItemSyntax.self) || here.is(MemberBlockItemSyntax.self)
+        || here.is(ClosureExprSyntax.self) || here.is(DeclSyntax.self)
+      {
+        return false
+      }
+      above = here.parent
+    }
+    return false
   }
 
   /// `String(format:…)`, `String.init(format:…)`, `Foundation.String(format:…)`: each of Foundation's takes CVarArg.
