@@ -90,3 +90,20 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
       ])
   }
 }
+
+/// What onegate-background fetched of origin's main is origin's, though the clone's origin/main lags it: the
+/// background's run of origin's tip publishes nothing.
+@Test func whatTheBackgroundFetchedOfOriginIsNotRead() throws {
+  try withUnpushed([]) { folder in
+    try write(["file": "pushed\n"], in: folder)
+    try commit("Pushed elsewhere\n\nBody.", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    // origin/main as the clone's own last fetch left it, before the push
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
+    #expect(refusal(folder) != nil)
+    try git(
+      ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/main:\(backgroundsMain)"], in: folder
+    )
+    #expect(refusal(folder) == nil)
+  }
+}

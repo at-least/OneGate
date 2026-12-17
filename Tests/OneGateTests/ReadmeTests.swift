@@ -85,7 +85,10 @@ func pointersAstray(in text: String, root: URL) -> [String] {
     try String(contentsOf: root.appending(path: "Sources/\(file)"), encoding: .utf8)
       .split(separator: "\n").map { "\(file): \($0)" }
   }
-  for path in [".github/workflows/gate.yml", ".cache/onegate/background", "debug/gate"] {
+  for path in [
+    ".github/workflows/gate.yml", ".cache/onegate/background", "debug/gate",
+    "refs/onegate/background",
+  ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
     #expect(writing.count == 1, "\(path):\n\(writing.joined(separator: "\n"))")
   }

@@ -673,7 +673,7 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci
 - `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
 - It runs in a worktree of its own (in `worktrees` of `backgroundFolderInHome` in Sources/OneGateBackground/Background.swift) of the clone, so `recordedPass` finds
   its passes in the clone's other checkouts, and it moves none of the clone's branches: what it fetched is
-  `refs/onegate/background`.
+  `backgroundsMain` in Sources/OneGate/PrivateNames.swift.
 - A run begun on a quiet main gives way: `gate test --all --give-way` ends, recording no pass, once another run waits for
   the lock that `holdTheGateLock` gave it. It is begun again at a later look. A gate that takes no lock runs beside an
   agent's, at the priority the timer's unit gives the background.

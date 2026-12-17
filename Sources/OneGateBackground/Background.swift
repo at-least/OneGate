@@ -5,7 +5,6 @@ import OneGate
 private let oldestPin = "0.25.0"
 /// The first OneGate with `gate reads`, which the schedule runs on Linux after a pass.
 private let oldestPinThatReads = "0.26.0"
-private let refOfMain = "refs/onegate/background"
 /// The background's folder in a machine's home, where onegate-background keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
 public let backgroundFolderInHome = ".cache/onegate/background"
@@ -156,9 +155,9 @@ public struct Background: Sendable {
     _ = try answer(
       git([
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
-        "+refs/heads/main:\(refOfMain)",
+        "+refs/heads/main:\(backgroundsMain)",
       ]), in: clone, stoppingAfter: 120)
-    let tip = try answer(git(["rev-parse", refOfMain]), in: clone)
+    let tip = try answer(git(["rev-parse", backgroundsMain]), in: clone)
     known.see(tip, at: Date())
     let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)
     let pinned = resolved.flatMap(oneGatePinned(in:))

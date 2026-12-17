@@ -284,12 +284,21 @@ private func untrackedPublished(in repository: String) throws -> (
   }
 }
 
-/// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds. Nil where origin
-/// has no branch fetched, as then every commit would be taken for one.
+/// Where onegate-background fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
+/// is origin's though origin/main lags.
+package let backgroundsMain = "refs/onegate/background"
+
+/// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds, as origin/… or
+/// `backgroundsMain` has it. Nil where origin has no branch fetched, as then every commit would be taken for one.
 func unpublishedCommits(repository: String) throws -> [String]? {
   guard try publishedBranch(of: repository) != nil else { return nil }
+  let (fetched, _) = try attempt(
+    git(["rev-parse", "--verify", "--quiet", backgroundsMain]), in: repository)
   return try answer(
-    git(["rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"]), in: repository
+    git(
+      ["rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"]
+        + (fetched == .exited(0) ? [backgroundsMain] : [])),
+    in: repository
   ).split(separator: "\n").map(String.init)
 }
 
