@@ -10,6 +10,10 @@ import Testing
 private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .appending(path: "../../Makefile")
 
+/// make, run by make test, gives the make it starts its level and flags, which then says each folder it enters
+/// before the recipe's lines and shares its parent's jobs: a run of its own takes none.
+private let outsideAnyMake = ["MAKELEVEL": "", "MAKEFLAGS": "", "MFLAGS": ""]
+
 private func withMakefile(in name: String, _ work: (String) throws -> Void) throws {
   try inFolder { scratch in
     let folder = "\(scratch)/\(name)"
@@ -39,7 +43,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     }
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
-      environment: ["PATH": "\(folder)/stand-ins:/usr/bin:/bin"])
+      environment: outsideAnyMake.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 })
     #expect(end == .exited(2))
     #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
     #expect(!text.contains("ssh"), "\(text)")
@@ -51,7 +55,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
   try withMakefile(in: "a checkout") { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
-    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder)
+    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder, environment: outsideAnyMake)
     let host = try answer(["hostname", "-s"])
     let real = try answer(["pwd", "-P"], in: folder)
     let copy =
@@ -74,7 +78,8 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
     }
     let path = "\(folder)/bin"
     let text = try answer(
-      ["/usr/bin/make", "-p", "-n", "format"], in: folder, environment: ["PATH": path])
+      ["/usr/bin/make", "-p", "-n", "format"], in: folder,
+      environment: outsideAnyMake.merging(["PATH": path]) { $1 })
     let line = text.split(separator: "\n").first { $0.hasPrefix("PATH := ") }
     #expect(
       line.map(String.init)

@@ -1,8 +1,9 @@
 .PHONY: test format mac
 
 # a shell of no login may lack swiftly's folder; one swiftly started already put its toolchain first, and its proxy would
-# refuse to start again inside it
-export PATH := $(if $(shell command -v swift),$(PATH),$(HOME)/.local/share/swiftly/bin:$(PATH))
+# refuse to start again inside it; the redirect has macOS's make 3.81 run the line in a shell, as with no character of
+# the shell's it starts `command` as a program, found on no short PATH
+export PATH := $(if $(shell command -v swift 2>/dev/null),$(PATH),$(HOME)/.local/share/swiftly/bin:$(PATH))
 
 test:
 	swift run --quiet onegate-standard check
