@@ -103,3 +103,33 @@ import Testing
     "\($0)".contains("\na gone: x\nerror: c\n1\n")
   }
 }
+
+/// An issue's description runs on past its line, as a caught error's does with the words of the program that failed,
+/// up to Swift Testing's next line: those lines are kept with the issue, however much else is left out.
+@Test func whyKeepsTheLinesAnIssuesDescriptionRunsOnTo() {
+  let noise = (1...500).map { "progress \($0)" }
+  let issue = [
+    "✘ Test assembles() recorded an issue at Commands.swift:18:7: Caught error: ./gradlew -q assembleRelease: exited(1)",
+    "FAILURE: Build failed with an exception.",
+    "* What went wrong:",
+    "Cannot find a Java installation matching languageVersion=17.",
+    "",
+  ]
+  let end = [
+    "◇ Test other() started.", "✘ Test assembles() failed after 9.000 seconds with 1 issue.",
+  ]
+  let said = why((noise + issue + noise + end).joined(separator: "\n"))
+  #expect(said.contains("\n" + issue.joined(separator: "\n") + "\n"), "\(said)")
+}
+
+/// A description of thousands of lines keeps its first ones, and says how many it left out.
+@Test func whyKeepsTheFirstLinesOfALongDescription() {
+  let issue =
+    ["✘ Test a() recorded an issue at a.swift:1:1: Caught error: x"]
+    + (1...500).map { "line \($0)" }
+  let said = why(issue.joined(separator: "\n"))
+  #expect(
+    said.contains("\n" + issue.prefix(1 + issueLinesKept).joined(separator: "\n") + "\n"), "\(said)"
+  )
+  #expect(!said.contains("\nline \(issueLinesKept + 1)\n"))
+}

@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.2")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.3")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -482,10 +482,13 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
   but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
   lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` keeps the lines that say why a build or a test
-  run failed, Swift's and Go's or those holding the marks given, the first 60 and the last 20 of them, with the output's
-  last 10 lines whatever they hold, or its last 30 when none is marked, and says first how many it left out. All the
-  program printed is kept in a file of `~/.cache/onegate/failures` for 14 days, named in the refusal's first line, so a
-  failure is read after a run that passed; so are the outputs given to the Swift, Gradle and detekt refusals.
+  run failed, Swift's and Go's or those holding the marks given, the first 60 and the last 20 of them, the lines a Swift
+  Testing issue's description runs on to after its own (a caught error's, with the words of the program that failed),
+  up to Swift Testing's next line or as many as `issueLinesKept`, with the output's last 10 lines whatever they hold, or
+  its last 30 when none is marked, and says first how many it left out. All the program printed is kept in a file of
+  `~/.cache/onegate/failures` for 14 days, named in the refusal's first line, so a failure is read after a run that
+  passed; so are the outputs given to the Swift, Gradle and detekt refusals. A failed run on GitHub's machines keeps
+  that folder as its artifact `failures-<system>`, beside `failed-<system>`, the end of what the run printed.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
   program no folder of it holds, as a start does; a name holding a slash is answered as it is, refused when it names
   no file that runs. A start reads such a path in the folder the program starts in, as the system does.
@@ -574,14 +577,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.2")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.3")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.3/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -596,7 +599,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.2
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.3
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -672,9 +675,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.33.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.2
-swift build --package-path ~/.cache/onegate/source-0.33.2 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.33.2/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.3 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.3
+swift build --package-path ~/.cache/onegate/source-0.33.3 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.3/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

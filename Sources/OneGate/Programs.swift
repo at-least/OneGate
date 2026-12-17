@@ -527,15 +527,35 @@ private func isOfNoFailure(_ line: Substring) -> Bool {
     || line.prefixMatch(of: /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\S* \S+\[\d+:\w+\]\s/) != nil
 }
 
-/// The lines that hold a mark, the first 60 and the last 20 of them, and the last lines whatever they hold, as a cause
-/// no mark names is printed last: 10 beside marked ones, 30 when none is marked. What is left out is said first.
+/// How many lines of an issue's description past its own line are kept with it: the first, as a program's own words
+/// come first, and the whole output stays in the file `kept` names.
+public let issueLinesKept = 100
+
+/// The lines Swift Testing starts with a mark of its own, which end the description of the issue before them.
+private let swiftTestingMarks: [Character] = ["✘", "◇", "↳", "✔", "⚠", "􀢄", "􀟈", "􀄵", "􀁡"]
+
+/// The lines after each Swift Testing issue shown, up to its next line or `issueLinesKept` of them: a caught error's
+/// description runs on past a newline, as a program's own words do in it.
+private func descriptions(of issues: [Int], in lines: [Substring]) -> [Int] {
+  issues.filter { lines[$0].contains("✘ Test ") && lines[$0].contains(" recorded an issue") }
+    .flatMap { issue in
+      lines.indices[(issue + 1)...].prefix { at in
+        !swiftTestingMarks.contains(lines[at].drop { $0 == " " }.first ?? " ")
+      }.prefix(issueLinesKept)
+    }
+}
+
+/// The lines that hold a mark, the first 60 and the last 20 of them, each issue's description after it, and the last
+/// lines whatever they hold, as a cause no mark names is printed last: 10 beside marked ones, 30 when none is marked.
+/// What is left out is said first.
 public func why(_ output: String, marks: [String] = failureMarks) -> String {
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
   let marked = lines.indices.filter { at in
     marks.contains { lines[at].contains($0) } && !isOfNoFailure(lines[at])
   }
+  let issues = Array(Set(marked.prefix(60) + marked.suffix(20))).sorted()
   let shown = Set(
-    marked.prefix(60) + marked.suffix(20) + lines.indices.suffix(marked.isEmpty ? 30 : 10))
+    issues + descriptions(of: issues, in: lines) + lines.indices.suffix(marked.isEmpty ? 30 : 10))
   let said = shown.sorted().map { String(lines[$0]) }
   if said.count == lines.count { return output }
   let markedLeft = marked.filter { !shown.contains($0) }.count
