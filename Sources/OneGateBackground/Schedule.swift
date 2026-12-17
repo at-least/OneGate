@@ -121,11 +121,12 @@ struct Known: Codable, Equatable {
 
     /// A failure's message, in place of `waiting`, one nobody took yet: it has waited since that one's time. It is
     /// alerted as that one was where it tells the same failure again (a reminder), and not yet where it tells another,
-    /// as the user was told of that failure and not of this one.
-    init(_ text: String, of failure: String, replacing waiting: Undelivered?) {
+    /// as the user was told of that failure and not of this one. A failure of no `failure` to tell it by is another
+    /// each time.
+    init(_ text: String, of failure: String?, replacing waiting: Undelivered?) {
       self.init(text: text, since: waiting?.since ?? Date())
       self.failure = failure
-      alerted = waiting?.failure == failure && waiting?.alerted == true
+      alerted = failure != nil && waiting?.failure == failure && waiting?.alerted == true
     }
 
     init(text: String, since: Date) {

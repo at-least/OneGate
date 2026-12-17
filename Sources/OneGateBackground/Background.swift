@@ -355,15 +355,16 @@ public struct Background: Sendable {
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
-    // the steps and the paths they miss, without the times a run prints
-    let failure =
-      found.map { lines in
-        lines.split(separator: "\n").filter {
+    // the steps and the paths they miss, without the times a run prints; a run that was not judged says why in words
+    // that hold its times, so each is another failure
+    let failure = found.map { lines in
+      "gate reads: "
+        + lines.split(separator: "\n").filter {
           $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
         }.joined(separator: "\n")
-      } ?? "not judged: \(run.end)"
+    }
     known.undeliveredReads = Known.Undelivered(
-      told, of: "gate reads: \(failure)", replacing: known.undeliveredReads)
+      told, of: failure, replacing: known.undeliveredReads)
   }
 
   private struct Tested {

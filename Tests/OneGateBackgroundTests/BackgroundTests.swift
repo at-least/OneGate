@@ -361,6 +361,32 @@ private func text(_ path: String) -> String {
   }
 }
 
+/// A run of gate reads that was not judged, for another reason than the one alerted before, is alerted: its end is
+/// the same whatever the reason.
+@Test func readsNotJudgedForAnotherReasonAreAlerted() throws {
+  let script = """
+    [ "$1" = reads ] || exit 0
+    echo "gate: $(cat "$(dirname "$0")/why")"
+    exit 69
+    """
+  try withApp(gate: script) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    try runLate(background)
+    func judgedAndLate(_ why: String) throws {
+      var known = try background.read("app")
+      try write(["why": why], in: folder)
+      try background.judgeReads("app", tip: known.tip, gate: "g1", &known)
+      known.undeliveredReads?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+    }
+    try judgedAndLate("gate reads needs strace on the PATH")
+    #expect(text("\(folder)/alerted").contains("needs strace"))
+    try judgedAndLate("the traced run stopped at p/build")
+    #expect(text("\(folder)/alerted").contains("stopped at p/build"))
+  }
+}
+
 /// It is begun again at a later look, so nothing is known of the reads yet.
 @Test func aRunOfTheReadsThatGaveWayIsNotDone() throws {
   try withApp(gate: "[ \"$1\" = reads ] || exit 0; exit 143") { _, background in
@@ -481,6 +507,27 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     try wait(25, background)
     try background.run()
     #expect(try background.read("app").undelivered?.text.contains("failed at p/a") == true)
+    #expect(text("\(folder)/alerted") == alerts)
+  }
+}
+
+/// The reminder that GitHub's run has no end, told again a day later while nobody took it, is not alerted again.
+@Test func noEndOnGitHubToldAgainIsNotAlertedAgain() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    _ = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    try wait(31, background)
+    try background.run()
+    var known = try background.read("app")
+    #expect(known.undelivered?.text.contains("GitHub ended no run") == true)
+    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    try background.run()
+    #expect(text("\(folder)/alerted").contains("GitHub ended no run"))
+    let alerts = text("\(folder)/alerted")
+    try wait(25, background)
+    try background.run()
     #expect(text("\(folder)/alerted") == alerts)
   }
 }
