@@ -491,6 +491,18 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: "\(folder)/repository")
 }
 
+/// A workflow that does not parse names no systems: the look at the repository fails, saying where its parser
+/// stopped, rather than reading it as a workflow of none.
+@Test func aWorkflowThatDoesNotParseIsTheRepositorysFault() throws {
+  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+    _ = try commitTheWorkflow("jobs: {gate: [\n", in: folder)
+    try runLate(background)
+    let fault = try background.read("app").fault?.text ?? ""
+    #expect(fault.contains(".github/workflows/gate.yml does not parse as YAML (line 2"), "\(fault)")
+    #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+  }
+}
+
 @Test func aRepositoryWithTheWorkflowIsRunByGitHubAloneAndItsFailureToldOnce() throws {
   try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
     let tip = try commitTheWorkflow(in: folder)
