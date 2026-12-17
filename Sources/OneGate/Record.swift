@@ -72,7 +72,7 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
 }
 
 /// The seconds git has to fetch or push a note.
-private let networkBound = 120
+let networkBound = 120
 
 /// A commit every step passed for, and how many commits of HEAD came after it.
 struct Pass {

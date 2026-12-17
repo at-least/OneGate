@@ -20,7 +20,9 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// with that fix. Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished
 /// (on GitHub, onegate-background's) touches no network. Where origin's branch is not fetched the check says so and
 /// passes.
-package func refuseWorkOnPlansNotReviewed(repository: String, say: (Line) -> Void) throws {
+package func refuseWorkOnPlansNotReviewed(
+  repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
+) throws {
   let began = ContinuousClock.now
   guard let commits = try unpublishedCommits(repository: repository),
     let published = try publishedBranch(of: repository)
@@ -70,6 +72,13 @@ package func refuseWorkOnPlansNotReviewed(repository: String, say: (Line) -> Voi
   var off: [String] = []
   var reviewed: [String] = []
   for plan in plans.sorted() {
+    // commit-review reviews as a plan a Markdown file in a folder named plans
+    guard plan.hasSuffix(".md") || plan.hasSuffix(".markdown") else {
+      off.append(
+        "\(plan) is no Markdown file, so commit-review reviews no plan in it: write the plan as "
+          + "\(plansFolder)<name>.md, and anything else outside \(plansFolder)")
+      continue
+    }
     let added = try answer(
       git([
         "log", "-1", "--format=%H", "--diff-filter=A", "--no-renames", "HEAD", published, "--",
@@ -89,12 +98,17 @@ package func refuseWorkOnPlansNotReviewed(repository: String, say: (Line) -> Voi
           + "commit-review reviews only what origin holds")
       continue
     }
-    if fetched == nil { fetched = try fetchReviewNotes(repository: repository) }
+    if fetched == nil { fetched = try fetchReviewNotes(repository: repository, bound: fetchBound) }
     let lines = try reviewLines(of: added, repository: repository)
     if lines.contains(where: isAFinishedPlanReview) {
       reviewed.append("\(plan) (\(short.prefix { $0 != " " }))")
       continue
     }
+    // a commit with files that are no documents beside the plan is reviewed as code, and plan-again refuses it;
+    // which are documents is commit-review's to say
+    let beside = try paths([
+      "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
+    ]).filter { !$0.hasPrefix(plansFolder) }.sorted()
     let failed = lines.filter {
       $0.split(separator: " ").count > 4 && $0.split(separator: " ")[2] == "plan"
     }
@@ -102,8 +116,13 @@ package func refuseWorkOnPlansNotReviewed(repository: String, say: (Line) -> Voi
       "\(plan), added by commit \(short), has no finished plan review noted on it in origin's \(reviewNotesOnOrigin)*"
         + (failed.isEmpty ? "" : " (\(failed.joined(separator: "; ")))")
         + (fetched.map { $0.isEmpty ? "" : "; \($0)" } ?? "")
-        + ": run its review again with commit-review plan-again \(root) \(added), on the machine that reviews the "
-        + "repository's commits")
+        + (beside.isEmpty
+          ? ": run its review again with commit-review plan-again \(root) \(added), on the machine that reviews "
+            + "the repository's commits"
+          : ", and that commit also changes \(beside.joined(separator: ", ")): commit-review reviews as a plan only "
+            + "a commit of documents alone, and plan-again refuses any other, so where one of those is no document, "
+            + "delete the plan in a commit, then add it again in a commit of its own and push that; else run its "
+            + "review again with commit-review plan-again \(root) \(added)"))
   }
   guard off.isEmpty else {
     throw Refused(
@@ -126,13 +145,14 @@ func isAFinishedPlanReview(_ line: String) -> Bool {
 }
 
 /// Origin's review notes fetched into `reviewNotesFetched`: "" when fetched, else what git said, with its status.
-private func fetchReviewNotes(repository: String) throws -> String {
+/// The flags and bound are fetchNotes's, as for origin's gate notes.
+private func fetchReviewNotes(repository: String, bound: Int) throws -> String {
   let (end, said) = try attempt(
     git(
       [
-        "fetch", "--quiet", "--no-write-fetch-head", "origin",
+        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
         "+\(reviewNotesOnOrigin)*:\(reviewNotesFetched)*",
-      ]), in: repository)
+      ]), in: repository, stoppingAfter: bound)
   return end == .exited(0)
     ? "" : "origin's notes were not fetched, git fetch ended with \(end): \(said)"
 }

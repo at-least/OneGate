@@ -68,6 +68,47 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
 }
 
+/// The plan's commit, made and not yet pushed, with nothing else waiting.
+@Test func aPlansCommitAloneIsNotHeld() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n"], in: folder)
+    try commit("Plan\n\nGate: none\nUntested: none", in: folder)
+    #expect(
+      passed(folder)?.hasPrefix(
+        "gate: nothing a push would publish or the working tree holds is outside plans/") == true,
+      "\(looked(folder))")
+  }
+}
+
+/// A plan committed beside files that are no documents is reviewed as code and never as a plan, and one that is no
+/// Markdown file is no plan to commit-review: plan-again refuses either, so the refusal says what does work.
+@Test func aPlanThatCanGetNoPlanReviewIsToldWhatWorks() throws {
+  try withOrigin(pushed: ["plans/20261218-a.json": "{}\n"]) { folder in
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.hasPrefix(
+        "plans/20261218-a.json is no Markdown file, so commit-review reviews no plan in it: write the plan as "
+          + "plans/<name>.md"), "\(refusal)")
+  }
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
+    try commit("Plan and code", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.hasPrefix(
+        "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and code, has no finished plan review noted "
+          + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: commit-review "
+          + "reviews as a plan only a commit of documents alone, and plan-again refuses any other, so where one of "
+          + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "
+          + "that"), "\(refusal)")
+  }
+}
+
 @Test func workBesideAPlanNotCommittedIsRefused() throws {
   try withOrigin { folder in
     try write(["plans/20261218-a.md": "# A\n", "src/a.swift": "let a = 1\n"], in: folder)
@@ -158,6 +199,26 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     #expect(
       refusal.contains("; origin's notes were not fetched, git fetch ended with exit status 128: "),
       "\(refusal)")
+  }
+}
+
+/// A fetch that does not end is stopped at its bound and said, as it would hold every gate test.
+@Test func aFetchThatHangsIsStoppedAtItsBound() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    try git(["config", "protocol.ext.allow", "always"], in: folder)
+    try git(["remote", "set-url", "origin", "ext::sleep 30"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let began = ContinuousClock.now
+    var refusal: String?
+    do {
+      try refuseWorkOnPlansNotReviewed(repository: folder, fetchBound: 1) { _ in }
+    } catch {
+      refusal = "\(error)"
+    }
+    #expect(ContinuousClock.now - began < .seconds(20))
+    #expect(
+      refusal?.contains("; origin's notes were not fetched, git fetch ended with ") == true,
+      "\(refusal ?? "")")
   }
 }
 
