@@ -96,6 +96,9 @@ struct Watched: Codable, Equatable {
   /// The first of the reads that failed, with none since that did not.
   var unreadSince: Date?
   var alerted = false
+  /// An alert to the user that did not go, sent again at each read of the sign until it goes: that this file could not
+  /// be read and was begun anew.
+  var unsentAlert: String?
 
   /// Why the schedule is taken for stopped, from the sign just read, nil when it could not be; nil when it may be at
   /// work.
@@ -176,6 +179,9 @@ struct Known: Codable, Equatable {
   /// Since when main has moved on with no run of GitHub's ending.
   var unendedOnCI: Date?
   var toldOfNoEnd: Date?
+  /// An alert to the user that did not go (its program failed, or a signal ended it), sent again at each look until it
+  /// goes: that this file could not be read and was begun anew.
+  var unsentAlert: String?
 
   mutating func see(_ commit: String, at now: Date) {
     if commit != tip {

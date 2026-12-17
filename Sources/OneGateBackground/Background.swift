@@ -477,6 +477,7 @@ public struct Background: Sendable {
 
   /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
   private func deliver(_ known: inout Known, of name: String) {
+    sendTheUnsentAlert(&known.unsentAlert)
     for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
       guard let message = known[keyPath: kept] else { continue }
       if tried([tell, "--from", "OneGate", name, message.text]) {
@@ -534,9 +535,27 @@ public struct Background: Sendable {
     guard let watched else { return }
     let path = "\(folder)/known/.watched.json"
     var known = Watched()
-    if let kept = FileManager.default.contents(atPath: path) {
-      known = (try? JSONDecoder().decode(Watched.self, from: kept)) ?? Watched()
+    if FileManager.default.fileExists(atPath: path) {
+      do {
+        known = try JSONDecoder().decode(
+          Watched.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+      } catch {
+        do {
+          let kept = try keptAside(path)
+          log(
+            "\(path) cannot be read (\(error)), so it is kept as \(kept) and \(watched)'s schedule is watched anew: "
+              + "a silence told before may be told again")
+          known.unsentAlert = "\(watched) 的背景排程監看紀錄讀不了，已改名為 \(kept)，重新開始，之前通知過的沒有動靜可能再通知一次：\(error)"
+        } catch {
+          // written over below, it would be lost untold
+          log(
+            "\(path) cannot be read nor kept aside (\(error)), so \(watched)'s schedule is not watched in this look"
+          )
+          return
+        }
+      }
     }
+    sendTheUnsentAlert(&known.unsentAlert)
     var sign: Date?
     do {
       // the same place in that machine's home; its output alone, as ssh may warn beside it
@@ -588,17 +607,42 @@ public struct Background: Sendable {
       return try JSONDecoder().decode(
         Known.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     } catch {
-      // kept for a person to read, and the look goes on from nothing: written over, it would be lost untold
-      let kept = "\(path).unreadable"
-      try? FileManager.default.removeItem(atPath: kept)
-      try FileManager.default.moveItem(atPath: path, toPath: kept)
+      let kept = try keptAside(path)
       log(
         "\(name): \(path) cannot be read (\(error)), so it is kept as \(kept) and \(name) is looked at anew, from "
           + "nothing: a failure told before may be told again")
-      if !tried([alert, "\(name) 的背景 gate 紀錄讀不了，已改名為 \(kept)，從頭重新開始，之前通知過的失敗可能再通知一次：\(error)"]) {
-        log("\(name): the user is not told that \(path) could not be read, as the alert failed")
-      }
-      return Known()
+      var known = Known()
+      known.unsentAlert = "\(name) 的背景 gate 紀錄讀不了，已改名為 \(kept)，從頭重新開始，之前通知過的失敗可能再通知一次：\(error)"
+      sendTheUnsentAlert(&known.unsentAlert)
+      return known
+    }
+  }
+
+  /// A file that cannot be read, moved to a name of its own for a person to read, so that the look goes on from nothing
+  /// and loses nothing: written over, it would be lost untold. Each such file keeps a name of its own, as one kept
+  /// before stays.
+  private func keptAside(_ path: String) throws -> String {
+    let stamp = Date().formatted(
+      .iso8601.year().month().day().time(includingFractionalSeconds: false)
+    )
+    .replacingOccurrences(of: ":", with: "")
+    var kept = "\(path).unreadable-\(stamp)"
+    var number = 1
+    while FileManager.default.fileExists(atPath: kept) {
+      number += 1
+      kept = "\(path).unreadable-\(stamp)-\(number)"
+    }
+    try FileManager.default.moveItem(atPath: path, toPath: kept)
+    return kept
+  }
+
+  /// Sends the alert and forgets it once it went; one that did not go is kept, to be sent at the next look.
+  private func sendTheUnsentAlert(_ unsent: inout String?) {
+    guard let text = unsent else { return }
+    if tried([alert, text]) {
+      unsent = nil
+    } else {
+      log("an alert to the user did not go, and is sent again at the next look: \(text)")
     }
   }
 

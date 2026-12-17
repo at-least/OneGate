@@ -797,16 +797,53 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
   }
 #endif
 
-/// A known file that cannot be read is kept beside under another name and told at once, not written over untold.
+/// The files of the folder whose names start so.
+private func kept(_ start: String, in folder: String) throws -> [String] {
+  try FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasPrefix(start) }
+    .sorted()
+}
+
+/// A known file that cannot be read is kept beside under a name of its own and told at once, not written over untold;
+/// a second one keeps the first, and an alert that did not go is sent at the next look.
 @Test func aKnownFileThatCannotBeReadIsKeptAndTold() throws {
   try withApp(gate: "exit 0") { folder, background in
-    try FileManager.default.createDirectory(
-      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    let known = "\(background.folder)/known"
+    try FileManager.default.createDirectory(atPath: known, withIntermediateDirectories: true)
+    try program("exit 1", at: "\(folder)/alert")
     try write(["known/app.json": "{ broken"], in: background.folder)
     try background.run()
-    #expect(text("\(background.folder)/known/app.json.unreadable") == "{ broken")
+    let first = try #require(try kept("app.json.unreadable-", in: known).first)
+    #expect(text("\(known)/\(first)") == "{ broken")
+    #expect(text("\(folder)/alerted").isEmpty)
+
+    try program("echo \"$*\" >> '\(folder)/alerted'", at: "\(folder)/alert")
+    try background.run()
+    #expect(text("\(folder)/alerted").contains("known/\(first)"), "\(text("\(folder)/alerted"))")
+    try background.run()
     #expect(
-      text("\(folder)/alerted").contains("known/app.json.unreadable"),
+      text("\(folder)/alerted").split(separator: "\n").count == 1, "\(text("\(folder)/alerted"))")
+
+    try write(["known/app.json": "{ broken again"], in: background.folder)
+    try background.run()
+    let both = try kept("app.json.unreadable-", in: known)
+    #expect(both.count == 2, "\(both)")
+    #expect(both.map { text("\(known)/\($0)") }.sorted() == ["{ broken", "{ broken again"])
+  }
+}
+
+/// The watch's own file that cannot be read is kept beside and told, not written over untold, so the user knows a
+/// silence may be told again.
+@Test func theWatchsFileThatCannotBeReadIsKeptAndTold() throws {
+  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+    let known = "\(background.folder)/known"
+    try FileManager.default.createDirectory(atPath: known, withIntermediateDirectories: true)
+    try write(["known/.watched.json": "{ broken"], in: background.folder)
+    background.watch()
+    let kept = try kept(".watched.json.unreadable-", in: known)
+    #expect(kept.count == 1)
+    #expect(text("\(known)/\(kept.first ?? "")") == "{ broken")
+    #expect(
+      text("\(folder)/alerted").contains("known/.watched.json.unreadable-"),
       "\(text("\(folder)/alerted"))")
   }
 }
