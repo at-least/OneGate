@@ -224,7 +224,19 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
     }
     let patch = try answer(
       git(["show", "--format="] + patchWords + [commit]), in: repository)
-    places += added(in: patch).flatMap { line in
+    let lines = added(in: patch)
+    let texts = try Set(lines.map(\.file)).filter { file in
+      try inFolder { scratch in
+        let blob = "\(scratch)/blob"
+        let end = try Running(
+          git(["cat-file", "blob", "\(commit):\(file)"]), in: repository, output: blob,
+          errors: "\(scratch)/errors"
+        ).wait()
+        // a submodule's entry is a commit, no blob, and its line (Subproject commit <hash>) is read as text
+        return try end != .exited(0) || holdsText(blob)
+      }
+    }
+    places += lines.filter { texts.contains($0.file) }.flatMap { line in
       found(line.text, at: "commit \(short), \(line.file):\(line.at)")
     }
   }
@@ -235,7 +247,9 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   }
   let uncommitted = try answer(
     git(["diff"] + patchWords + ["HEAD"]), in: repository)
-  places += added(in: uncommitted).flatMap { line in
+  let lines = added(in: uncommitted)
+  let texts = try Set(lines.map(\.file)).filter { try holdsText("\(repository)/\($0)") }
+  places += lines.filter { texts.contains($0.file) }.flatMap { line in
     found(line.text, at: "\(line.file):\(line.at), not committed")
   }
   let untracked = try answer(
@@ -280,7 +294,8 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
 }
 
 /// A patch as git prints it whatever the user's settings and the repository's attributes: a renamed file's lines as
-/// added, each path after a/ and b/, a file `.gitattributes` calls binary (or -diff) read as text, and a merge as what
+/// added, each path after a/ and b/, every file's lines, of a file `.gitattributes` calls binary (or -diff) and of one
+/// that is no text alike, which `holdsText` tells apart by what it holds, and a merge as what
 /// it adds to its first parent, whose lines come with each one's place, where a combined diff gives a line of one
 /// parent's again.
 private let patchWords = [
@@ -296,7 +311,7 @@ private let addedPathsWords = [
 ]
 
 /// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
-/// which is its target's path; a file's lines, read `part` bytes at a time, none where its first 8000 bytes hold a
+/// which is its target's path; a file's lines, read `part` bytes at a time, none where its first `textProbe` bytes hold a
 /// zero, as git then takes it for no text, a line longer than a part given in pieces cut between words, and a
 /// word longer than any name passed over, so neither a line nor the file is held whole; nothing of anything else (a pipe, a socket), which is never opened, nor
 /// of a path gone since git listed it.
@@ -318,8 +333,8 @@ func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) ->
   // in a word longer than any name, whose bytes are dropped up to its end
   var passingOver = false
   while let read = try file.read(upToCount: part), !read.isEmpty {
-    if first.count < 8000 {
-      first += read.prefix(8000 - first.count)
+    if first.count < textProbe {
+      first += read.prefix(textProbe - first.count)
       if first.contains(0) { return }
     }
     rest += read
@@ -384,22 +399,15 @@ func isOfAWord(_ character: Character) -> Bool {
 /// file keeps its CR, which is of no word, and one that begins with a mark that joins the character before it still
 /// begins with `+`. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line,
 /// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
-/// quote, a tab) is read back as git has it. A file whose added lines hold a zero is taken for no text, as git takes an
-/// untracked file, and none of its lines is read.
+/// quote, a tab) is read back as git has it. Each file's lines are given, whatever it holds: its caller asks
+/// `holdsText` whether the file is text.
 private func added(in patch: String) -> [(file: String, at: Int, text: String)] {
   var file = ""
   var inHunk = false
   var line = 0
   var lines: [(file: String, at: Int, text: String)] = []
-  var ofTheFile: [(file: String, at: Int, text: String)] = []
-  var isText = true
-  func fileEnds() {
-    if isText { lines += ofTheFile }
-    (ofTheFile, isText) = ([], true)
-  }
   for bytes in patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
     if bytes.starts(with: "diff ".utf8) {
-      fileEnds()
       (file, inHunk) = ("", false)
     } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
       // git ends the line with a tab when the path holds a space
@@ -417,13 +425,28 @@ private func added(in patch: String) -> [(file: String, at: Int, text: String)] 
         line = start
       }
     } else if inHunk, bytes.first == UInt8(ascii: "+") {
-      if bytes.contains(0) { isText = false }
-      ofTheFile.append((file, line, String(decoding: bytes.dropFirst(), as: UTF8.self)))
+      lines.append((file, line, String(decoding: bytes.dropFirst(), as: UTF8.self)))
       line += 1
     }
   }
-  fileEnds()
   return lines
+}
+
+/// The bytes at the start of a file that git reads for a zero, as it takes a file that holds one there for no text.
+private let textProbe = 8000
+
+/// Whether git takes the file for text by what it holds, whatever .gitattributes says: no zero in its first
+/// `textProbe` bytes. A link is the text of its target's path and a folder is a submodule, whose line is text too;
+/// anything else that is no file (a pipe, a socket) is never opened and holds no text.
+private func holdsText(_ path: String) throws -> Bool {
+  guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else {
+    return false
+  }
+  let type = attributes[.type] as? FileAttributeType
+  if type == .typeSymbolicLink || type == .typeDirectory { return true }
+  guard type == .typeRegular, let file = FileHandle(forReadingAtPath: path) else { return false }
+  defer { try? file.close() }
+  return !(try file.read(upToCount: textProbe) ?? Data()).contains(0)
 }
 
 /// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.

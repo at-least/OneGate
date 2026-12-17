@@ -472,17 +472,33 @@ private func messageChecked(
   }
 }
 
-/// A file `.gitattributes` calls binary is read as the text it is; one whose added lines hold a zero is taken for no
-/// text, as an untracked one is, and its lines are not read.
+/// A file is read as text by what it holds, as git takes it whatever its attributes: one `.gitattributes` calls binary
+/// is read, and so is one whose first zero stands past its first 8000 bytes; one with a zero in its first 8000 bytes is
+/// no text, and none of its lines is read, though the lines a change adds hold none.
 @Test func aFileIsReadAsTextByWhatItHoldsAndNotByItsAttributes() throws {
-  try inRepository(["README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.log -diff\n"]) {
-    folder in
+  let late = String(repeating: "x", count: 9000) + "\u{0}\n"
+  try inRepository([
+    "README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.log -diff\n",
+    "e.bin": "\u{0}\none\n",
+  ]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-    try write(["a.dat": "of kite\n", "b.log": "of pond\n", "c.bin": "\u{0}of reed\n"], in: folder)
+    try write(
+      [
+        "a.dat": "of kite\n", "b.log": "of pond\n", "c.bin": "\u{0}of reed\n",
+        "d.txt": late + "of lens\n", "e.bin": "\u{0}\none\nof reed\n",
+      ], in: folder)
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
-    #expect(found?.found == ["commit \(tip), a.dat:1: kite", "commit \(tip), b.log:1: pond"])
+    try write(
+      ["d.txt": late + "of lens\nof kite\n", "e.bin": "\u{0}\none\nof reed\nof pond\n"], in: folder)
+    let found = try privateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "reed", "lens"])
+    #expect(
+      found?.found == [
+        "commit \(tip), a.dat:1: kite", "commit \(tip), b.log:1: pond",
+        "commit \(tip), d.txt:2: lens",
+        "d.txt:3, not committed: kite",
+      ])
   }
 }
 
