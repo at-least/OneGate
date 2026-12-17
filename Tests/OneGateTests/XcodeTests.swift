@@ -309,6 +309,13 @@ func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   ("    base:\n      SCREEN: 6.7\" # see ${DOCS}", 0),
   ("    base:\n      APP: My '26 # see ${DOCS}", 0),
   ("    base:\n      APP: 'it''s' # see ${DOCS}", 0),
+  // '' in a plain value is two of its characters, opening nothing
+  ("    base:\n      SIZE: 6'' # see ${DOCS}", 0),
+  ("    base: {A: 6'', B: \"x' #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  // a tag or an anchor before a quoted value
+  ("    base: {A: !!str \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: &a 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base:\n      A: !tag \"y # ${DOCS}\"", 1),
 ])
 func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")

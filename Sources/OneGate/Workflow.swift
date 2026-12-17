@@ -14,18 +14,24 @@ let inputsOfGateOnGitHub = [
 let secretsOfGateOnGitHub = ["package-key"]
 
 /// A line of YAML with its comment left out: from a # at its start or after a blank, in no quotes. Its indent is kept.
-/// A quote opens where a value can begin (the line's start, or after `:`, `-`, `{`, `[` or `,`), not inside a plain
-/// value (`6.7"`, `My '26`); in double quotes a backslash escapes the next character, in single ones `''` is a quote.
+/// A quote opens where a value can begin (the line's start, or after `:`, `-`, `{`, `[` or `,`, and past a tag `!…` or an
+/// anchor `&…` written there), not inside a plain value (`6.7"`, `My '26`, `6''`); in double quotes a backslash escapes
+/// the next character, in single ones `''` is a quote.
 func yamlCode(_ line: Substring) -> String {
   var quote: Character?
   var escaped = false
+  /// A single-quoted value closed at the character before, which a `'` right after opens again.
   var closedSingle = false
   var before: Character = " "
-  /// The last character outside quotes that is no blank.
-  var last: Character?
+  /// A value can begin here: at the line's start, after an indicator, with blanks, a tag or an anchor since.
+  var valueCanBegin = true
+  /// In a tag or an anchor written where a value can begin.
+  var inProperty = false
   var kept = ""
   for character in line {
-    if closedSingle, character == "'" {
+    let reopened = closedSingle && character == "'"
+    closedSingle = false
+    if reopened {
       // '' in single quotes: a quote of the value, which goes on
       quote = "'"
     } else if let open = quote {
@@ -35,16 +41,26 @@ func yamlCode(_ line: Substring) -> String {
         escaped = true
       } else if character == open {
         quote = nil
-        last = character
+        closedSingle = open == "'"
+        valueCanBegin = false
       }
     } else if character == "#", before.isWhitespace {
       break
-    } else if character == "'" || character == "\"", last.map(":-{[,".contains) ?? true {
+    } else if character == "'" || character == "\"", valueCanBegin {
       quote = character
-    } else if !character.isWhitespace {
-      last = character
+    } else if character.isWhitespace {
+      inProperty = false
+    } else if ":-{[,".contains(character) {
+      (valueCanBegin, inProperty) = (true, false)
+    } else if inProperty {
+      // the tag's or anchor's name
+    } else if valueCanBegin, character == "!" || character == "&",
+      before.isWhitespace || ":-{[,".contains(before)
+    {
+      inProperty = true
+    } else {
+      valueCanBegin = false
     }
-    closedSingle = quote == nil && character == "'" && !closedSingle && last == "'"
     kept.append(character)
     before = character
   }
