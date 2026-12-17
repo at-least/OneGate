@@ -4,7 +4,8 @@ import Foundation
 let trailersOfACommit = ["Gate", "Untested"]
 
 /// Each commit a push would publish (`unpublishedCommits`) ends its message with the trailers `trailersOfACommit`, as
-/// git reads trailers (`git interpret-trailers --parse`, the `%(trailers)` of git log): a blank line before the last
+/// git reads a commit message's trailers (the `%(trailers)` of git log, `git interpret-trailers --parse --no-divider`;
+/// with no `--no-divider` it reads a mailed patch, whose message ends at a `---` line): a blank line before the last
 /// paragraph, and each of its lines a trailer, so a paragraph of prose run into them, a blank line between them and the
 /// attribution lines, or a trailer wrapped onto a line that starts with no space leaves git none. Read in every
 /// repository, as each of the owner's commits ends so, whatever else is checked of it. Where origin's branch is not
@@ -38,15 +39,20 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
       "\(off.joined(separator: "\n"))\neach commit's message ends with "
         + "\(trailersOfACommit.map { "\($0):" }.joined(separator: ", ")) and the attribution lines (Co-Authored-By:) as "
         + "git trailers: one last paragraph after a blank line, with no blank line between them and each trailer on "
-        + "one line (a line that goes on with no space first ends the trailers); git interpret-trailers --parse "
-        + "shows what git reads. Reword each before the push: git commit --amend for the last commit, a rebase that "
-        + "rewords for an earlier one")
+        + "one line (a line that goes on with no space first ends the trailers); git log -1 --format=%B <commit> | "
+        + "git interpret-trailers --parse --no-divider shows what git reads. Reword each before the push: git "
+        + "commit --amend for the last commit, a rebase that rewords for an earlier one; a merge or a revert git "
+        + "writes has no trailers, so give it its message: git merge -m or -F, or git revert --no-commit, then git "
+        + "commit -F")
   }
   say(
     .passed(
       commits.isEmpty
         ? "gate: no commit waits for a push, so no message was read for its trailers"
-        : "gate: the messages of the \(commits.count) commits a push would publish end with "
-          + "\(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
+        : "gate: the "
+          + (commits.count == 1
+            ? "message of the 1 commit a push would publish ends"
+            : "messages of the \(commits.count) commits a push would publish end")
+          + " with \(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
     ))
 }

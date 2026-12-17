@@ -36,6 +36,8 @@ private func refusal(_ folder: String) -> String? {
   "Title\n\nBody.\n\nGate: swift test: 3 passed\nUntested: none\n\(attribution)",
   "Title\n\nGate: swift test: 3 passed, and the full gate\n  is left to make test\nUntested: none\n\(attribution)",
   "Title\n\nGate: swift test\nUntested: none",
+  // a --- line ends no commit message, though git interpret-trailers --parse without --no-divider stops there
+  "Title\n\nBody.\n---\nMore body.\n\nGate: a\nUntested: none\n\(attribution)",
 ])
 func aMessageThatEndsWithItsTrailersPasses(message: String) throws {
   try withUnpushed([message]) { folder in
@@ -50,6 +52,7 @@ func aMessageThatEndsWithItsTrailersPasses(message: String) throws {
   "Title\n\nBody that goes on.\nGate: a\nUntested: none\n\(attribution)",
   "Title\n\nGate: a long line\nwrapped\nUntested: none\n\(attribution)",
   "Title\n\nBody.",
+  "Title\n\nBody.\n\nGate: a\nUntested: none\n---\n\(attribution)",
 ])
 func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   try withUnpushed(["Good\n\nGate: a\nUntested: none", message]) { folder in
@@ -62,6 +65,44 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
     // the good one is not named
     #expect(!said.contains("Good"), "\(said)")
     #expect(said.contains("one last paragraph after a blank line"), "\(said)")
+    #expect(
+      said.contains("git interpret-trailers --parse --no-divider shows what git reads"), "\(said)")
+  }
+}
+
+/// git writes a merge's message and a revert's with no trailers: the refusal says how to give each its own.
+@Test func aMergeGitWritesIsRefusedWithHowToGiveItsMessage() throws {
+  try withUnpushed(["Good\n\nGate: a\nUntested: none"]) { folder in
+    try git(["checkout", "--quiet", "-b", "side", "HEAD~1"], in: folder)
+    try write(["side": "1\n"], in: folder)
+    try commit("Side\n\nGate: a\nUntested: none", in: folder)
+    try git(["checkout", "--quiet", "-"], in: folder)
+    try git(["merge", "--quiet", "--no-edit", "side"], in: folder)
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    let said = try #require(refusal(folder))
+    #expect(said.hasPrefix("commit \(short) Merge branch 'side'"), "\(said)")
+    #expect(
+      said.hasSuffix(
+        "a merge or a revert git writes has no trailers, so give it its message: git merge -m or -F, or git "
+          + "revert --no-commit, then git commit -F"), "\(said)")
+  }
+}
+
+/// One commit is said as one.
+@Test func oneCommitIsSaidAsOne() throws {
+  try withUnpushed(["Title\n\nGate: a\nUntested: none"]) { folder in
+    var said: [Line] = []
+    try refuseMessagesWithoutTheirTrailers(repository: folder) { said.append($0) }
+    let line = try #require(said.first)
+    guard case .passed(let text) = line else {
+      Issue.record("\(line) is no pass")
+      return
+    }
+    #expect(
+      text.hasPrefix(
+        "gate: the message of the 1 commit a push would publish ends with Gate: and Untested: trailers"
+      ),
+      "\(text)")
   }
 }
 
