@@ -472,32 +472,41 @@ private func messageChecked(
   }
 }
 
-/// A file is read as text by what it holds, as git takes it whatever its attributes: one `.gitattributes` calls binary
-/// is read, and so is one whose first zero stands past its first 8000 bytes; one with a zero in its first 8000 bytes is
-/// no text, and none of its lines is read, though the lines a change adds hold none.
-@Test func aFileIsReadAsTextByWhatItHoldsAndNotByItsAttributes() throws {
+/// Every line a commit or a change adds is read, whatever git shows of its file: one `.gitattributes` calls binary,
+/// one with a zero past its first 8000 bytes and one with a zero in them alike, as each is published all the same; a
+/// file whose bytes on disk are not what git commits (UTF-16 by working-tree-encoding) is read as git commits it.
+@Test func everyLineAddedIsReadWhateverGitShowsOfItsFile() throws {
   let late = String(repeating: "x", count: 9000) + "\u{0}\n"
   try inRepository([
-    "README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.log -diff\n",
+    "README.md": "a tool\n",
+    ".gitattributes": "*.dat binary\n*.log -diff\n*.u16 working-tree-encoding=UTF-16LE\n",
     "e.bin": "\u{0}\none\n",
   ]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(
       [
         "a.dat": "of kite\n", "b.log": "of pond\n", "c.bin": "\u{0}of reed\n",
-        "d.txt": late + "of lens\n", "e.bin": "\u{0}\none\nof reed\n",
+        "d.txt": late + "of lens\n",
+        "e.bin": "\u{0}\none\nof reed\n",
       ], in: folder)
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    try write(
-      ["d.txt": late + "of lens\nof kite\n", "e.bin": "\u{0}\none\nof reed\nof pond\n"], in: folder)
+    try write(["d.txt": late + "of lens\nof kite\n"], in: folder)
+    // UTF-16 on disk, which git commits as UTF-8
+    let utf16 = try #require("of pond\n".data(using: .utf16LittleEndian))
+    try utf16.write(to: URL(fileURLWithPath: "\(folder)/f.u16"))
+    try git(["add", "f.u16"], in: folder)
+    try (utf16 + #require("of lens\n".data(using: .utf16LittleEndian))).write(
+      to: URL(fileURLWithPath: "\(folder)/f.u16"))
     let found = try privateNamesUnpublished(
       repository: folder, names: ["kite", "pond", "reed", "lens"])
     #expect(
       found?.found == [
         "commit \(tip), a.dat:1: kite", "commit \(tip), b.log:1: pond",
-        "commit \(tip), d.txt:2: lens",
+        "commit \(tip), c.bin:1: reed",
+        "commit \(tip), d.txt:2: lens", "commit \(tip), e.bin:3: reed",
         "d.txt:3, not committed: kite",
+        "f.u16:1, not committed: pond", "f.u16:2, not committed: lens",
       ])
   }
 }
