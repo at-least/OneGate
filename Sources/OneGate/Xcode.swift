@@ -220,7 +220,8 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
   let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
   var reasons: [String] = []
   for (number, line) in lines.enumerated() {
-    let code = String(line.prefix { $0 != "#" })
+    // a # in quotes (a colour, "#fff") starts no comment
+    let code = yamlCode(line[...])
     let keys = yamlKeys(in: code)
     let at = "line \(number + 1)"
     if keys.contains(where: { $0.key == "include" && $0.atLineStart && $0.indent == 0 }) {
@@ -260,11 +261,20 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
       for setting in guardedXcodeSettings where key.key.hasPrefix("\(setting)[") {
         reasons.append("\(at) sets \(setting) under a condition: set it once, unconditioned")
       }
+      // the value on the key's line, or on the lines under it (a list, `- $(FLAGS)`, or a value on the next line)
+      let value =
+        key.value.isEmpty && key.atLineStart
+        ? lines[(number + 1)...].prefix { below in
+          let code = yamlCode(below[...])
+          return code.allSatisfy(\.isWhitespace) || code.prefix { $0 == " " }.count > key.indent
+        }.map { yamlCode($0[...]).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+          .joined(separator: " ")
+        : key.value
       if guardedXcodeSettings.contains(key.key),
-        key.value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
+        value.replacingOccurrences(of: "$(inherited)", with: "").contains("$(")
       {
         reasons.append(
-          "\(at) gives \(key.key) another setting's value (\(key.value)): write the value")
+          "\(at) gives \(key.key) another setting's value (\(value)): write the value")
       }
     }
   }

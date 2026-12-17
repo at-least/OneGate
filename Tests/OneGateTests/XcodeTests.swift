@@ -237,6 +237,37 @@ private let meeting = Dictionary(
   #expect(!xcodeSpecOffTheStandard(text).isEmpty)
 }
 
+/// A # in quotes (a colour) starts no comment, so what follows it on the line is read.
+@Test func aSettingAfterAQuotedHashOnItsLineIsRead() {
+  let text = """
+    settings:
+      base: {ACCENT: "#fff", "SWIFT_TREAT_WARNINGS_AS_ERRORS[sdk=iphonesimulator*]": NO}
+    """
+  #expect(
+    xcodeSpecOffTheStandard(text) == [
+      "line 2 sets SWIFT_TREAT_WARNINGS_AS_ERRORS under a condition: set it once, unconditioned"
+    ])
+}
+
+/// Another setting's value written under the key, as a list or on the next line, is read as on the key's line.
+@Test(arguments: [
+  "    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - $(MY_FLAGS)\n    SWIFT_VERSION: \"6.0\"",
+  "    SWIFT_TREAT_WARNINGS_AS_ERRORS:\n      $(STRICT)",
+])
+func anotherSettingsValueUnderTheKeyIsRefused(settings: String) {
+  let said = xcodeSpecOffTheStandard("settings:\n  base:\n\(settings)\n")
+  #expect(said.count == 1, "\(said)")
+  #expect(said.first?.contains("another setting's value") == true, "\(said)")
+}
+
+/// A list under the key that holds no other setting's value is taken.
+@Test func aListOfFlagsUnderTheKeyIsTaken() {
+  #expect(
+    xcodeSpecOffTheStandard(
+      "settings:\n  base:\n    OTHER_SWIFT_FLAGS:\n      - $(inherited)\n      - -DX\n")
+      == [])
+}
+
 /// xcodebuild takes a conditioned setting on its words (`NAME[sdk=…]=value`) as it takes a plain one.
 @Test func aConditionedSettingGivenToXcodebuildIsRefused() {
   #expect(

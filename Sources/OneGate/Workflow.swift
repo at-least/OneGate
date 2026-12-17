@@ -13,9 +13,8 @@ let inputsOfGateOnGitHub = [
 /// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
 let secretsOfGateOnGitHub = ["package-key"]
 
-/// A line of YAML as it counts: its comment, from a # at its start or after a space and in no quotes, and the spaces
-/// around it left out.
-private func withoutComment(_ line: Substring) -> String {
+/// A line of YAML with its comment left out: from a # at its start or after a blank, in no quotes. Its indent is kept.
+func yamlCode(_ line: Substring) -> String {
   var quote: Character?
   var before: Character = " "
   var kept = ""
@@ -30,7 +29,12 @@ private func withoutComment(_ line: Substring) -> String {
     kept.append(character)
     before = character
   }
-  return kept.trimmingCharacters(in: .whitespaces)
+  return kept
+}
+
+/// A line of YAML as it counts: its comment and the blanks around it left out.
+private func withoutComment(_ line: Substring) -> String {
+  yamlCode(line).trimmingCharacters(in: .whitespaces)
 }
 
 /// The lines of the job that calls gate-on-github.yml: its `uses:` line and those around it as deep or deeper, up to the
