@@ -831,6 +831,21 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
   }
 }
 
+/// The fresh known file holds the alert before it is tried, so a signal that ends the look while the alert runs
+/// leaves it to the next look.
+@Test func theAlertOfAnUnreadableKnownFileIsWrittenBeforeItIsTried() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try write(["known/app.json": "{ broken"], in: background.folder)
+    // the alert sees the file as it is while it runs
+    try program(
+      "cat '\(background.folder)/known/app.json' > '\(folder)/seen'; exit 1", at: "\(folder)/alert")
+    _ = try background.read("app")
+    #expect(text("\(folder)/seen").contains("unsentAlert"), "\(text("\(folder)/seen"))")
+  }
+}
+
 /// The watch's own file that cannot be read is kept beside and told, not written over untold, so the user knows a
 /// silence may be told again.
 @Test func theWatchsFileThatCannotBeReadIsKeptAndTold() throws {

@@ -612,7 +612,10 @@ public struct Background: Sendable {
           + "nothing: a failure told before may be told again")
       var known = Known()
       known.unsentAlert = "\(name) 的背景 gate 紀錄讀不了，已改名為 \(kept)，從頭重新開始，之前通知過的失敗可能再通知一次：\(error)"
+      // written before the alert is tried, so that a signal that ends the look then leaves it to be sent at the next
+      try write(known, of: name)
       sendTheUnsentAlert(&known.unsentAlert)
+      if known.unsentAlert == nil { try write(known, of: name) }
       return known
     }
   }
