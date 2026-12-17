@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.6")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.7")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -67,7 +67,11 @@ named, with its fix.
   parts to run, a Mac's ssh host) names their usage in `TestCommand(words:)`, and its `parts` makes the parts from
   them and refuses what it does not take, its refusal followed by the usage; one that takes none is given none.
   `parts` runs before the gate's tests, so what holds the machine for the run (a lock, a probe of another machine)
-  goes there.
+  goes there. Then a public repository is refused what would name one of its owner's private ones once pushed:
+  `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads and what it passes
+  over. GitHub gives the names at each run, so no list of them is written; where gh cannot give them (GitHub's
+  machines, a container) the run says so. A commit's message is read by a run made after the commit and before its
+  push, as a stack's on its tip; one committed after the run and pushed at once is read by no run.
 - `gate passed [<commit>]` (HEAD unless given) asks whether the whole gate passed for a commit, on every system
   `gateMain(on:)` names: it says each system's pass and refuses when one is missing, naming it, so a release or a
   library's tag asks it. It reads what `gate test --all --note` wrote on each system: a git note on the commit, the
@@ -594,14 +598,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.6")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.33.7")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.6/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.33.7/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 `gate test --all --note` runs on GitHub's machines, so that no machine of one's own does it, where the repository has this
@@ -616,7 +620,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.6
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.33.7
     with:
       systems: '["Linux", "macOS"]'
 ```
@@ -692,9 +696,9 @@ got two would end at once, its cleanup undone.
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.33.6 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.6
-swift build --package-path ~/.cache/onegate/source-0.33.6 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.33.6/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.33.7 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.33.7
+swift build --package-path ~/.cache/onegate/source-0.33.7 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.33.7/.build/release/onegate-background ~/.local/bin/
 ```
 
 `make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift

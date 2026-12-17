@@ -150,6 +150,10 @@ private func gateAnswer(
         try during("the gate's own tests") {
           try refuseGateTestsThatFail(repository: repository, say: say)
         }
+        // of the commits and the list GitHub gives, which no record of the tree holds, so on each run
+        try during("the look for private repositories' names") {
+          try refuseNamesOfPrivateRepositories(repository: repository, say: say)
+        }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }

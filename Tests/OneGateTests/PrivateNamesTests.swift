@@ -1,0 +1,146 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// A name stands as a word of its own, in any case: beside a path's slash, an apostrophe or a dot, and not inside a
+/// longer word or a longer name joined by a hyphen.
+@Test(
+  arguments: [
+    ("as kite's report says", ["kite"]), ("relativePath = \"../../kite/swift\";", ["kite"]),
+    ("Kite[812:9931] [xpc]", ["kite"]), ("see kite.md and KITE", ["kite"]),
+    ("kites and kiteboard", []), ("kite-pond and pond", ["kite-pond", "pond"]),
+    ("--kite", ["kite"]), ("nothing here", []),
+  ] as [(String, [String])])
+func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
+  #expect(privateNamesIn(text, among: ["kite", "pond", "kite-pond"]) == found)
+}
+
+/// What a push would publish, each commit origin lacks with its message and the lines it adds, and what is not yet
+/// committed, is read for the names; a name that stands in origin's tree already is a word of the repository's own.
+@Test func aPrivateNameInWhatAPushWouldPublishIsFoundAndOneOriginHoldsIsNot() throws {
+  try inRepository(["README.md": "a tool, with a lens\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    let names: Set = ["kite", "pond", "lens", "reed"]
+    let none = try #require(try privateNamesUnpublished(repository: folder, names: names))
+    #expect(none.found == [])
+    #expect(none.ordinary == ["lens"])
+
+    try write(
+      ["Tests/A.swift": "// one line\n// as kite's report says\n", "reed/B.swift": "// none\n"],
+      in: folder)
+    try commit("Read the lens of reed", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try write(["README.md": "a tool, with a lens\nand Pond's way\n"], in: folder)
+    try write(["notes/new.md": "of no name\n"], in: folder)
+    try write(["kite/x.txt": "x\n"], in: folder)
+    #expect(
+      try privateNamesUnpublished(repository: folder, names: names)?.found == [
+        "commit \(tip)'s message: reed", "commit \(tip), Tests/A.swift:2: kite",
+        "commit \(tip), reed/B.swift, its path: reed",
+        "README.md:2, not committed: pond", "kite/x.txt, not committed, its path: kite",
+      ])
+
+    try commit("Written", in: folder)
+    try git(["push", "--quiet", "origin", "main"], in: folder)
+    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == [])
+  }
+}
+
+/// A repository with no origin publishes nothing a push could read.
+@Test func aRepositoryWithNoOriginHasNothingUnpublishedToRead() throws {
+  try inRepository(["README.md": "of kite\n"]) { folder in
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+    #expect(found == nil)
+  }
+}
+
+/// GitHub names a repository by its origin's URL, by ssh or https, with .git or without.
+@Test(
+  arguments: [
+    ("git@github.com:owner/tool.git", "owner/tool"),
+    ("https://github.com/owner/tool", "owner/tool"),
+    ("https://github.com/owner/tool.git", "owner/tool"),
+    ("ssh://git@github.com/owner/tool.git", "owner/tool"),
+    ("git@gitlab.com:owner/tool.git", nil), ("/srv/tool.git", nil),
+  ] as [(String, String?)])
+func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
+  #expect(gitHubName(ofOrigin: url) == name)
+}
+
+/// What the check said and what it refused, run on a repository whose origin is `url`, with `listed` as GitHub's
+/// answer.
+private func checked(
+  origin url: String?, fetched: Bool = true, adding text: String = "of nothing\n",
+  listed: @escaping () throws -> [String] = { ["owner/kite", "other/reed"] }
+) throws -> (said: [Line], refused: String?) {
+  try inRepository(["README.md": "a tool, with reed\n"]) { folder in
+    if let url { try git(["remote", "add", "origin", url], in: folder) }
+    if fetched { try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder) }
+    try write(["notes.md": text], in: folder)
+    var said: [Line] = []
+    do {
+      try refuseNamesOfPrivateRepositories(
+        repository: folder, say: { said.append($0) }, privateRepositories: listed)
+      return (said, nil)
+    } catch let refused as Refused {
+      return (said, refused.description)
+    }
+  }
+}
+
+/// A public repository on GitHub is refused a private one's name, of any owner GitHub gives, in what a push would
+/// publish, and is told the names its own tree holds, which are not looked for.
+@Test func aPublicRepositoryIsRefusedAPrivateOnesNameAndToldOfThoseItsTreeHolds() throws {
+  let refused = try checked(
+    origin: "git@github.com:owner/tool.git", adding: "as kite's report says\n")
+  #expect(
+    refused.refused
+      == "notes.md:1, not committed: kite\neach place above names a private repository of the owner's, which owner/tool, a public one, must not: say "
+      + "what it is in general words (an app, a user's report, a server); a message is reworded before the push, by "
+      + "git commit --amend for HEAD's and git rebase's reword for an older one's")
+  let passed = try checked(origin: "git@github.com:owner/tool.git")
+  #expect(passed.refused == nil)
+  guard case .passed(let line)? = passed.said.first, passed.said.count == 1 else {
+    Issue.record("one passed line was wanted: \(passed.said)")
+    return
+  }
+  #expect(
+    line.hasPrefix(
+      "gate: what a push would publish names none of the 2 private repositories GitHub gave, but for reed, taken as "
+        + "words of the repository's own as origin's tree holds them"), "\(line)")
+}
+
+/// Where the names cannot be had or need not be looked for, the check says why and passes.
+@Test(
+  arguments: [
+    ("/srv/tool.git", true, "origin is no repository on GitHub"),
+    ("git@github.com:owner/kite.git", true, "owner/kite is private itself"),
+    (
+      "git@github.com:owner/tool.git", false,
+      "origin's branch is not fetched, so what a push would publish is not known"
+    ),
+  ] as [(String, Bool, String)])
+func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String) throws {
+  let result = try checked(origin: origin, fetched: fetched, adding: "of kite\n")
+  #expect(result.refused == nil)
+  #expect(result.said == [.passed("gate: no private repository's name was looked for, as \(why)")])
+}
+
+/// GitHub's machines' token lists no private repository: the check says what gh said and passes.
+@Test func aListGitHubDoesNotGiveIsSaidAndPasses() throws {
+  let result = try checked(origin: "git@github.com:owner/tool.git", adding: "of kite\n") {
+    throw Refused("gh api ended with exit status 1: Resource not accessible by integration")
+  }
+  #expect(result.refused == nil)
+  #expect(
+    result.said == [
+      .passed(
+        "gate: no private repository's name was looked for, as GitHub did not give them: gh api ended with exit "
+          + "status 1: Resource not accessible by integration")
+    ])
+}

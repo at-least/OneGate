@@ -6,7 +6,9 @@ import OneGate
 let words = Array(CommandLine.arguments.dropFirst())
 do {
   switch words {
-  case ["check"]: try refuseWhatIsNotTheStandard(repository: ".")
+  case ["check"]:
+    try refuseWhatIsNotTheStandard(repository: ".")
+    try refuseNamesOfPrivateRepositories(repository: ".", say: say)
   case ["format"]:
     for file in try rewriteToTheStandard(repository: ".") {
       say(.passed("onegate-standard: laid out \(file)"))
