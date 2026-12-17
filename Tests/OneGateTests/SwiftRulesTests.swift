@@ -23,6 +23,8 @@ private func rules(
   ("#expect(a == 1 && b == 2, \"a message\")", true), ("#expect(a == 1)", false),
   ("#expect(list.contains { $0 == 1 && $1 == 2 })", false), ("#expect([1, 2].contains(a))", false),
   ("#expect(both(a && b) == true)", false), ("#expect(throws: E.self) { a && b }", false),
+  ("#expect((a == 1 && b == 2) == c)", true), ("#expect(c != !(a == 1 || b == 2))", true),
+  ("#expect((a == 1) == c)", false),
 ])
 func anExpectationHoldsOneCondition(line: String, refused: Bool) {
   let found = rules("import Testing\n\n@Test func a() throws {\n  \(line)\n}\n")
@@ -114,6 +116,8 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   ("a && b", "a line for each condition"), ("!(a && b)", "is if a { #expect(!b) }"),
   ("a || b", "else a || b is if !a { #expect(b) }"),
   ("!(a || b)", "#expect(!a) and #expect(!b)"), ("!(!(a && b))", "a line for each condition"),
+  ("(a && b) == c", "(a && b) == c prints neither a nor b: branch on c"),
+  ("c != !(a || b)", "(a || b) != c prints neither a nor b"),
 ])
 func aJoinedConditionIsMendedToWhatItMeant(condition: String, fix: String) throws {
   let found = swiftFindings(

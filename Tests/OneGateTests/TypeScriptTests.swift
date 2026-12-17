@@ -592,9 +592,13 @@ func aPromiseWithACatchIsAwaited(line: String, refused: Bool) throws {
     of: project.merging([
       "a.ts": "const a = async (): Promise<null> => await Promise.resolve(null);\n\n\(line)\n"
     ]) { $1 })
-  #expect(
-    (said?.contains("a.ts:3: ") == true && said?.contains("[catch-is-awaited]") == true) == refused)
-  #expect((said == nil) == !refused)
+  if refused {
+    let said = try #require(said)
+    #expect(said.contains("a.ts:3: "))
+    #expect(said.contains("[catch-is-awaited]"))
+  } else {
+    #expect(said == nil)
+  }
 }
 
 @Test(arguments: [

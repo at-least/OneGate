@@ -433,8 +433,13 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   /// Each means what the joined condition did, whatever the conditions are.
-  private func mend(of joint: (text: String, isNegated: Bool), in macro: String) -> String {
-    switch (joint.text, joint.isNegated) {
+  private func mend(of joint: Joint, in macro: String) -> String {
+    if let comparison = joint.comparedBy {
+      return
+        "(a \(joint.text) b) \(comparison) c prints neither a nor b: branch on c, if c { … } else { … }, and give "
+        + "each condition in a branch a #\(macro) of its own"
+    }
+    return switch (joint.text, joint.isNegated) {
     case ("&&", false):
       "a line for each condition, in their order, one that guards the next (a count before an index) as try #require; "
         + "two ends of a range are #\(macro)((low...high).contains(got))"
@@ -445,10 +450,16 @@ private final class SwiftRules: SyntaxVisitor {
     }
   }
 
-  /// The operator that joins the whole condition, seen through parentheses and `!`, an odd count of which negates it.
-  private func joint(in expression: ExprSyntax, isNegated: Bool = false) -> (
-    text: String, isNegated: Bool
-  )? {
+  /// `&&` or `||` and whether an odd count of `!` negates it; `comparedBy` is the `==` or `!=` of a comparison whose side
+  /// holds the joined conditions, as Swift Testing prints the two sides of a comparison and nothing inside them.
+  private struct Joint {
+    let text: String
+    let isNegated: Bool
+    var comparedBy: String?
+  }
+
+  /// The operator that joins the whole condition, seen through parentheses and `!`, or one side of a top comparison.
+  private func joint(in expression: ExprSyntax, isNegated: Bool = false) -> Joint? {
     if let tuple = expression.as(TupleExprSyntax.self), tuple.elements.count == 1,
       let only = tuple.elements.first
     {
@@ -457,11 +468,23 @@ private final class SwiftRules: SyntaxVisitor {
     if let negated = expression.as(PrefixOperatorExprSyntax.self), negated.operator.text == "!" {
       return joint(in: negated.expression, isNegated: !isNegated)
     }
-    let operators = expression.as(SequenceExprSyntax.self)?.elements.compactMap {
-      $0.as(BinaryOperatorExprSyntax.self)?.operator.text
-    }
+    guard let elements = expression.as(SequenceExprSyntax.self)?.elements else { return nil }
+    let operators = elements.compactMap { $0.as(BinaryOperatorExprSyntax.self)?.operator.text }
     // || binds less tightly, so it is what joins the whole
-    return ["||", "&&"].first { operators?.contains($0) == true }.map { ($0, isNegated) }
+    if let text = ["||", "&&"].first(where: operators.contains) {
+      return Joint(text: text, isNegated: isNegated)
+    }
+    guard operators.count == 1, let comparison = operators.first, ["==", "!="].contains(comparison)
+    else { return nil }
+    // a side is looked into only through parentheses and `!`: a call such as both(a && b) prints its own value
+    for side in elements
+    where side.is(TupleExprSyntax.self) || side.is(PrefixOperatorExprSyntax.self) {
+      if var found = joint(in: side) {
+        found.comparedBy = comparison
+        return found
+      }
+    }
+    return nil
   }
 
   /// A check in a function no `@Test` is: the failure names the helper's line and not the test's. `Issue.record` is let
