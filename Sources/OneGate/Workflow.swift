@@ -16,7 +16,9 @@ let secretsOfGateOnGitHub = ["package-key"]
 /// A line of YAML with its comment left out: from a # at its start or after a blank, in no quotes. Its indent is kept.
 /// A quote opens where a value can begin (the line's start, or after `:`, `-`, `{`, `[` or `,`, and past a tag `!…` or an
 /// anchor `&…` written there), not inside a plain value (`6.7"`, `My '26`, `6''`); in double quotes a backslash escapes
-/// the next character, in single ones `''` is a quote.
+/// the next character, in single ones `''` is a quote. A tag's or an anchor's name ends at a blank or a flow indicator
+/// (`,`, `[`, `]`, `{`, `}`) and may hold `-`, `:` or a quote, which opens none there; a verbatim tag `!<…>` runs to its
+/// `>`, with any of them inside.
 func yamlCode(_ line: Substring) -> String {
   var quote: Character?
   var escaped = false
@@ -27,6 +29,8 @@ func yamlCode(_ line: Substring) -> String {
   var valueCanBegin = true
   /// In a tag or an anchor written where a value can begin.
   var inProperty = false
+  /// In a verbatim tag's `<…>`.
+  var inVerbatimTag = false
   var kept = ""
   for character in line {
     let reopened = closedSingle && character == "'"
@@ -46,20 +50,25 @@ func yamlCode(_ line: Substring) -> String {
       }
     } else if character == "#", before.isWhitespace {
       break
+    } else if character.isWhitespace {
+      (inProperty, inVerbatimTag) = (false, false)
+    } else if inVerbatimTag {
+      // !<tag:yaml.org,2002:str>: any indicator or quote, to the >
+      inVerbatimTag = character != ">"
+    } else if inProperty, before == "!", character == "<" {
+      inVerbatimTag = true
+    } else if inProperty, !",[]{}".contains(character) {
+      // the tag's or anchor's name, which may hold - or : or a quote (&my-anchor, !my:tag, !a'b)
     } else if character == "'" || character == "\"", valueCanBegin {
       quote = character
-    } else if character.isWhitespace {
-      inProperty = false
-    } else if inProperty {
-      // the tag's or anchor's name, which runs to a blank and may hold an indicator (&my-anchor, !<tag:a,b>)
     } else if ":-{[,".contains(character) {
-      valueCanBegin = true
+      (valueCanBegin, inProperty) = (true, false)
     } else if valueCanBegin, character == "!" || character == "&",
       before.isWhitespace || ":-{[,".contains(before)
     {
       inProperty = true
     } else {
-      valueCanBegin = false
+      (valueCanBegin, inProperty) = (false, false)
     }
     kept.append(character)
     before = character

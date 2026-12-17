@@ -320,6 +320,14 @@ func aGuardedSettingWhoseValueIsNotWholeOnItsLineIsRefused(settings: String) {
   // a name of a tag or an anchor holding an indicator, which is of the name
   ("    base: {A: &my-anchor \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
   ("    base: {A: !<tag:yaml.org,2002:str> \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  // a flow indicator ends a name of a tag or an anchor, so a quote in the plain value after it opens none
+  ("    base: {A: [&a,6.7\"], B: \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: [&a,My '26], B: 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: [!!str,6.7\"], B: \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: &a,'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  // a quote inside a tag's name, which opens none
+  ("    base: {A: !a'b, B: 'x #', OTHER_SWIFT_FLAGS: $(MY)}", 1),
+  ("    base: {A: !<a'b> \"x #\", OTHER_SWIFT_FLAGS: $(MY)}", 1),
 ])
 func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
   let said = xcodeSpecOffTheStandard("settings:\n\(settings)\n")
