@@ -178,7 +178,9 @@ public struct Running: ~Copyable, Sendable {
     // what this process printed stays before what the program prints
     fflush(nil)
     // held from this thread until the program is in the list the handler passes a signal on to; another thread may
-    // take one meanwhile, and a gate has no other when it is signalled
+    // take one meanwhile (--give-way's, onegate-background's), whose handler passes it on before the program is in the
+    // list: the count is taken before the program starts, so wait sees that signal and ends the program's group
+    let signalsAtTheStart = signalsSoFar
     var before = sigset_t()
     var handled = signalsHandled()
     unsafe pthread_sigmask(SIG_BLOCK, &handled, &before)
@@ -208,7 +210,7 @@ public struct Running: ~Copyable, Sendable {
     }
     pid = started
     self.grace = grace
-    signalsBefore = signalsSoFar
+    signalsBefore = signalsAtTheStart
   }
 
   /// One that ignores the signal is not waited for to its own end. One past its bound is given up, which ends it with
