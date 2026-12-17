@@ -248,6 +248,9 @@ private func gateAnswer(
             : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
       return 0
     }
+    if name == "gradle" {
+      return try gradleByHand(rest, repository: repository, usage: usage)
+    }
     if name == "simulator" {
       // to the errors, as the program's output is the command's
       return try runOnASimulator(rest) { line in
@@ -372,8 +375,35 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
 
 /// The commands every gate has from OneGate, which a gate's own are not named as.
 let ownCommands = [
-  "format", "passed", "reads", "shipped", "simulator", "standard", "systems", "test", "times",
+  "format", "gradle", "passed", "reads", "shipped", "simulator", "standard", "systems", "test",
+  "times",
 ]
+
+/// `gate gradle android testDebugUnitTest`: a Gradle task run by hand as a gate's `gradle(_:)` runs it, OneGate's init
+/// script first, so it holds what gate test holds; there is no other way to give a hand run that script. The words
+/// after the folder are Gradle's. Its output is the command's, and it ends with Gradle's status, or 128 and the
+/// number of the signal that ended it.
+private func gradleByHand(_ words: [String], repository: String, usage: String) throws -> Int32 {
+  let wanted =
+    "gate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
+  guard let folder = words.first else { throw Refused("\(wanted), and was given none: \(usage)") }
+  let project = "\(repository)/\(folder)"
+  guard FileManager.default.isExecutableFile(atPath: "\(project)/gradlew") else {
+    throw Refused("\(wanted), and \(folder) holds no gradlew that runs: \(usage)")
+  }
+  let started = gradle(Array(words.dropFirst()))
+  let end = try during("the program \(named(started)) in \(folder)") {
+    try Running(started, in: project).wait()
+  }
+  switch end {
+  case .exited(let status): return status
+  case .signaled(let signal): return 128 + signal
+  case .stopped(let seconds):
+    throw Refused(
+      "\(named(started)) ran for \(seconds) s and was ended, with all it started: gate gradle gives a program no "
+        + "longer, so run fewer tasks at once")
+  }
+}
 
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
@@ -410,7 +440,7 @@ private func usage(_ test: TestCommand, _ commands: [Command]) -> String {
   }
   return "the gate's commands are gate "
     + ([
-      testUsage, "format", "passed [<commit>]",
+      testUsage, "format", "gradle <folder> <Gradle's words>", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
       "shipped <folder>", simulatorUsage, "standard", "systems", "times",
     ] + others).joined(

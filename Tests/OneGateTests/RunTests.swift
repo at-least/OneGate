@@ -46,7 +46,7 @@ private func gate(_ arguments: [String], test: TestCommand = TestCommand { _ in 
 }
 
 private let usage =
-  "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate passed [<commit>], gate reads [--give-way], "
+  "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate gradle <folder> <Gradle's words>, gate passed [<commit>], gate reads [--give-way], "
   + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
@@ -143,7 +143,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(said.ran == ["test mini"])
   #expect(gate(["test", "mini", "air"], test: test, said) == 1)
   let usage =
-    "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate passed [<commit>], gate reads [--give-way] <mac host>, "
+    "the gate's commands are gate test [--all [--give-way] [--note]] <mac host>, gate format, gate gradle <folder> <Gradle's words>, gate passed [<commit>], gate reads [--give-way] <mac host>, "
     + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], "
     + "gate broken"
   #expect(
@@ -161,7 +161,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 
 @Test func commandsNamedAsOneGatesTwiceOrWithAFlagWithoutDashesAreRefused() {
   let reserved =
-    "which is OneGate's own (gate format, gate passed, gate reads, gate shipped, gate simulator, gate standard, "
+    "which is OneGate's own (gate format, gate gradle, gate passed, gate reads, gate shipped, gate simulator, gate standard, "
     + "gate systems, gate test, gate times), a flag's or none: name it another way; gate passed asks whether a commit passed on every system, and "
     + "recordedPass(of:repository:commit:) whether parts passed on this one; gate format lays out "
     + "every language the standard checks, so a command that did that alone goes"

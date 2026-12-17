@@ -99,6 +99,10 @@ named, with its fix.
   (`words: ["<filter>"]`), and the flags it may take after them (`flags: ["--in-debian"]`). Its work is given the
   words and `Flags`, read by name, `flags["--in-debian"]`; reading a name the command does not declare stops the gate,
   as a misspelled flag would read as never given.
+- `gate gradle <folder> <Gradle's words>` runs a Gradle task by hand as a gate runs it, `gradleByHand` in
+  Sources/OneGate/Commands.swift: the folder's `gradlew` with OneGate's init script first (`gradle(_:)`, below), so a
+  hand run holds what `gate test` holds; `./gradlew` alone builds without it. Its output is the command's, and it ends
+  with Gradle's status.
 - `gate format` lays out the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell the standard checks, as the
   standard has them. `gate standard` holds the files to the standard as `gate test` does first, with the gate's own
   `gateMain` settings, for a mend's next look in seconds, and runs neither the gate's own tests nor a step.
@@ -288,7 +292,7 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `passed`, `reads`, `shipped`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
+command `format`, `gradle`, `passed`, `reads`, `shipped`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for

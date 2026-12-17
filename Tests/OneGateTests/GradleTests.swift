@@ -294,3 +294,43 @@ import Testing
       .contains(
         "detekt(reading:classpath:jdkHome:jvmTarget:)") == true)
 }
+
+/// gate gradle runs a Gradle task by hand as a gate runs it, OneGate's init script first, so a run by hand shows what
+/// gate test shows: Gradle's own status is the command's.
+@Test func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript() throws {
+  try inRepository(["android/settings.gradle.kts": "\n"]) { folder in
+    let gradlew = "#!/bin/sh\nprintf '%s\\n' \"$@\" > given\nexit 3\n"
+    _ = FileManager.default.createFile(
+      atPath: "\(folder)/android/gradlew", contents: Data(gradlew.utf8),
+      attributes: [.posixPermissions: 0o755])
+    var said: [Line] = []
+    let status = gateRun(
+      ["gradle", "android", "testDebugUnitTest", "--offline"], on: [.linux, .macOS],
+      test: TestCommand { _ in [] }, commands: [], repository: folder
+    ) { said.append($0) }
+    #expect(status == 3, "\(said)")
+    let given = try String(contentsOfFile: "\(folder)/android/given", encoding: .utf8)
+    let script = gradle([])[2]
+    #expect(given == "--init-script\n\(script)\ntestDebugUnitTest\n--offline\n")
+    #expect(FileManager.default.fileExists(atPath: script))
+  }
+}
+
+/// A folder that holds no gradlew is no Gradle project to run, and is refused with what to name.
+@Test(arguments: [[], ["ios"], ["android"]])
+func gateGradleRefusesWhereNoProjectIsNamed(words: [String]) throws {
+  try inRepository(["android/settings.gradle.kts": "\n", "ios/a.txt": "a\n"]) { folder in
+    var said: [Line] = []
+    let status = gateRun(
+      ["gradle"] + words, on: [.linux], test: TestCommand { _ in [] }, commands: [],
+      repository: folder
+    ) { said.append($0) }
+    #expect(status == 1)
+    let refused = said.map { "\($0)" }.joined()
+    #expect(
+      refused.contains(
+        "gate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
+      ),
+      "\(said)")
+  }
+}

@@ -18,6 +18,8 @@
 #                       on a Mac: the program, {udid} in its words the id of a simulator made for it and deleted after
 #   gate standard       the files held to the standard alone, as gate test does first: no test and no step runs
 #   gate format         the files laid out as the standard has them
+#   gate gradle <folder> <Gradle's words>
+#                       a Gradle task by hand, as a gate runs it: the folder's gradlew with OneGate's init script first
 #   gate systems        the systems the gate runs on
 #   gate <command> …    a command of the repository's own gate; gate alone lists every command
 
