@@ -232,7 +232,8 @@ private final class SwiftRules: SyntaxVisitor {
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
     // one marked unsafe builds on macOS alone, as Linux refuses an unsafe that marks nothing unsafe: an app's localized
     // format, String(format: string(key), arguments: args)
-    if builtOnMacOS, Self.isAStringOfCVarargs(node), node.parent?.is(UnsafeExprSyntax.self) != true
+    if builtOnMacOS, Self.isAStringOfCVarargs(node), node.parent?.is(UnsafeExprSyntax.self) != true,
+      Self.mayBeBuiltByAnAppleSDK(node)
     {
       refuse(
         node,
@@ -241,8 +242,10 @@ private final class SwiftRules: SyntaxVisitor {
         fix:
           "build the text in Swift: for %016x, let hex = String(n, radix: 16), then String(repeating: \"0\", "
           + "count: max(0, 16 - hex.count)) + hex; for %.2f, x.formatted(.number.precision(.fractionLength(2))); "
-          + "unsafe String(format:…) is the fix only in a file Linux does not build, as Linux refuses an unsafe that "
-          + "marks nothing unsafe")
+          + "unsafe String(format:…) is the fix only where Linux does not build it, as Linux refuses an unsafe that "
+          + "marks nothing unsafe: in an app's file, or in #if canImport(Darwin) with the bare call in its #else, as "
+          + "the Mac builds iOS's #else of an #if os(macOS)"
+      )
     }
     let called =
       node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
@@ -273,6 +276,71 @@ private final class SwiftRules: SyntaxVisitor {
     var called = node.calledExpression.trimmedDescription
     if called.hasSuffix(".init") { called.removeLast(".init".count) }
     return ["String", "Foundation.String", "Swift.String"].contains(called)
+  }
+
+  /// Whether an Apple SDK may build the node: the Mac builds iOS's, tvOS's, watchOS's and visionOS's as well as its own,
+  /// and each marks String(format:) unsafe. False only where an `#if` around it surely leaves it out on every one of
+  /// them, by `os(…)` and `canImport(Darwin|Glibc)` joined by `!`, `&&` and `||`, or where an earlier clause of its
+  /// `#if` is surely taken there.
+  private static func mayBeBuiltByAnAppleSDK(_ node: some SyntaxProtocol) -> Bool {
+    appleSystems.contains { system in
+      var ancestor = node.parent
+      while let current = ancestor {
+        ancestor = current.parent
+        guard let clause = current.as(IfConfigClauseSyntax.self) else { continue }
+        if let condition = clause.condition, value(of: condition, on: system) == false {
+          return false
+        }
+        let earlier =
+          clause.parent?.as(IfConfigClauseListSyntax.self)?.prefix { $0.id != clause.id } ?? []
+        if earlier.contains(where: { $0.condition.map { value(of: $0, on: system) } == true }) {
+          return false
+        }
+      }
+      return true
+    }
+  }
+
+  private static let appleSystems = ["macOS", "iOS", "tvOS", "watchOS", "visionOS"]
+
+  /// An `#if` condition's value where `system` is the target, nil where it is not known.
+  private static func value(of condition: ExprSyntax, on system: String) -> Bool? {
+    if let call = condition.as(FunctionCallExprSyntax.self),
+      let function = call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text,
+      call.arguments.count == 1, let argument = call.arguments.first?.expression.trimmedDescription
+    {
+      switch (function, argument) {
+      // OSX is macOS's older name, xrOS visionOS's
+      case ("os", "OSX"): return system == "macOS"
+      case ("os", "xrOS"): return system == "visionOS"
+      case ("os", _): return argument == system
+      case ("canImport", "Darwin"): return true
+      case ("canImport", "Glibc"): return false
+      default: return nil
+      }
+    }
+    if let not = condition.as(PrefixOperatorExprSyntax.self), not.operator.text == "!" {
+      return value(of: not.expression, on: system).map { !$0 }
+    }
+    if let tuple = condition.as(TupleExprSyntax.self), tuple.elements.count == 1,
+      let only = tuple.elements.first, only.label == nil
+    {
+      return value(of: only.expression, on: system)
+    }
+    // the parser leaves `a && b || c` a sequence: one operator throughout is read, a mix is not
+    guard let sequence = condition.as(SequenceExprSyntax.self) else { return nil }
+    let operators = Set(
+      sequence.elements.compactMap { $0.as(BinaryOperatorExprSyntax.self)?.operator.text })
+    let values = sequence.elements.filter { !$0.is(BinaryOperatorExprSyntax.self) }.map {
+      value(of: $0, on: system)
+    }
+    switch operators {
+    case ["&&"]:
+      return values.contains(false) ? false : values.allSatisfy { $0 == true } ? true : nil
+    case ["||"]:
+      return values.contains(true) ? true : values.allSatisfy { $0 == false } ? false : nil
+    default: return nil
+    }
   }
 
   // MARK: What ends the process

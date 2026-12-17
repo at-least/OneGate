@@ -139,7 +139,11 @@ layout or for tsc):
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
     and Linux's does not, so under the strict memory safety every target has it fails the build on the Mac alone. The
     text is built in Swift (`String(n, radix: 16)` padded, `x.formatted(.number.precision(.fractionLength(2)))`). One
-    marked `unsafe` stands, as only a file Linux does not build can mark it: an app's localized format.
+    marked `unsafe` stands, as only what Linux does not build can mark it: an app's localized format, or the
+    `#if canImport(Darwin)` clause of a split whose `#else` holds the bare call. One in a clause no Apple SDK surely
+    builds stands too (`os(…)` and `canImport(Darwin|Glibc)` joined by `!`, `&&`, `||`): the Mac builds iOS's, tvOS's,
+    watchOS's and visionOS's as well as its own, so the `#else` of an `#if os(macOS)` is refused, and any other
+    condition counts as built there.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file,
   `@Suppress`, `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is

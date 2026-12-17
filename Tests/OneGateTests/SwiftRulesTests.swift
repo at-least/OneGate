@@ -190,3 +190,58 @@ func aStringOfCVarargsIsRefusedWhereTheGateBuildsOnMacOS(line: String, refused: 
   #expect(
     rules("import Foundation\n\(line)\n", of: "Sources/A/A.swift", builtOnMacOS: false).isEmpty)
 }
+
+/// A clause no Apple SDK builds takes String(format:) bare, as Linux refuses an unsafe there; one an Apple SDK may
+/// build is refused, the Mac building iOS's too, and a condition the rule cannot decide counts as one it builds.
+@Test(
+  arguments: [
+    (
+      "#if canImport(Darwin)\nlet s = unsafe String(format: \"%x\", n)\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      []
+    ),
+    ("#if os(Linux)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    ("#if canImport(Glibc)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    ("#if os(Linux) || os(Windows)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    ("#if !canImport(Darwin)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    (
+      "#if os(macOS) || os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)\nlet a = 1\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      []
+    ),
+    ("#if os(macOS)\n#elseif os(Linux)\nlet s = String(format: \"%x\", n)\n#endif", []),
+    (
+      "#if os(macOS)\nlet s = unsafe String(format: \"%x\", n)\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      ["5 no-c-varargs"]
+    ),
+    ("#if !os(macOS)\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
+    ("#if os(iOS)\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
+    ("#if os(macOS)\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
+    (
+      "#if os(Linux)\nlet a = 1\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      ["5 no-c-varargs"]
+    ),
+    ("#if DEBUG\nlet a = 1\n#else\nlet s = String(format: \"%x\", n)\n#endif", ["5 no-c-varargs"]),
+    (
+      "#if os(Linux) && DEBUG\nlet a = 1\n#else\nlet s = String(format: \"%x\", n)\n#endif",
+      ["5 no-c-varargs"]
+    ),
+    ("#if os(Linux) || DEBUG\nlet s = String(format: \"%x\", n)\n#endif", ["3 no-c-varargs"]),
+  ] as [(String, [String])])
+func aStringOfCVarargsInAClauseNoAppleSDKBuildsPasses(text: String, found: [String]) {
+  #expect(rules("import Foundation\n\(text)\n", of: "Sources/A/A.swift") == found)
+}
+
+/// The rule follows `gateMain(on:)`'s systems through the standard's check: a gate that builds on Linux alone takes
+/// String(format:).
+@Test func aStringOfCVarargsIsRefusedByTheStandardOnlyWhereTheGateBuildsOnMacOS() throws {
+  try inRepository(["Sources/A/A.swift": "import Foundation\n\nlet s = String(format: \"%x\", 1)\n"]
+  ) { folder in
+    var said = ""
+    do {
+      try refuseWhatIsNotTheStandard(repository: folder, systems: [.linux, .macOS])
+    } catch let refused as Refused {
+      said = refused.description
+    }
+    #expect(said.contains("Sources/A/A.swift:3: String(format:…) takes C's varargs"), "\(said)")
+    try refuseWhatIsNotTheStandard(repository: folder, systems: [.linux])
+  }
+}
