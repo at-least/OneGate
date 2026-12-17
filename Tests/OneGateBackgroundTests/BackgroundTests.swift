@@ -879,6 +879,24 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
   }
 }
 
+/// An alert that went is written as gone before the sign is read, so a look that ends while ssh or a silence's alert runs
+/// leaves it not to be sent twice: whether the file could not be read or an earlier look left the alert unsent.
+@Test(arguments: ["{ broken", #"{"alerted": false, "unsentAlert": "earlier"}"#])
+func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
+  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try write(["known/.watched.json": file], in: background.folder)
+    // ssh sees the file as it is while it runs
+    try program(
+      "cat '\(background.folder)/known/.watched.json' > '\(folder)/seen'; date +%s",
+      at: "\(folder)/ssh")
+    background.watch()
+    #expect(!text("\(folder)/alerted").isEmpty)
+    #expect(!text("\(folder)/seen").contains("unsentAlert"), "\(text("\(folder)/seen"))")
+  }
+}
+
 /// A second run begun in the same second as the first keeps the first one's log, each told by its own path.
 @Test func twoRunsOfOneSecondKeepALogEach() throws {
   try withApp(gate: "echo \"run $$\"; exit 1") { folder, background in

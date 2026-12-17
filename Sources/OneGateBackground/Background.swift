@@ -534,6 +534,14 @@ public struct Background: Sendable {
     guard let watched else { return }
     let path = "\(folder)/known/.watched.json"
     var known = Watched()
+    /// `known` written, or `unwritten` said with the error when it cannot be.
+    func save(_ known: Watched, unwritten: String) {
+      do {
+        try JSONEncoder().encode(known).write(to: URL(fileURLWithPath: path), options: .atomic)
+      } catch {
+        log("\(path) is not written, \(unwritten): \(error)")
+      }
+    }
     if FileManager.default.fileExists(atPath: path) {
       do {
         known = try JSONDecoder().decode(
@@ -553,16 +561,19 @@ public struct Background: Sendable {
           return
         }
         // written before the alert is tried, so that a look that ends then leaves it to be sent at the next
-        do {
-          try JSONEncoder().encode(known).write(to: URL(fileURLWithPath: path), options: .atomic)
-        } catch {
-          log(
-            "\(path) is not written before the alert, so a look that ends while it runs loses it: \(error)"
-          )
-        }
+        save(known, unwritten: "before the alert, so a look that ends while it runs loses it")
       }
     }
-    sendTheUnsentAlert(&known.unsentAlert)
+    if known.unsentAlert != nil {
+      sendTheUnsentAlert(&known.unsentAlert)
+      // written as gone before the sign is read, so a look that ends while ssh or a silence's alert runs sends it once
+      if known.unsentAlert == nil {
+        save(
+          known,
+          unwritten:
+            "after the alert went, so a look that ends before the next write sends it again")
+      }
+    }
     var sign: Date?
     do {
       // the same place in that machine's home; its output alone, as ssh may warn beside it
@@ -587,11 +598,7 @@ public struct Background: Sendable {
       log("\(watched): its schedule is at work")
       known.alerted = false
     }
-    do {
-      try JSONEncoder().encode(known).write(to: URL(fileURLWithPath: path), options: .atomic)
-    } catch {
-      log("\(path) is not written, so an alert may come twice: \(error)")
-    }
+    save(known, unwritten: "so an alert may come twice")
   }
 
   private func busy() throws -> String? {
