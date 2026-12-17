@@ -314,6 +314,16 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   #expect(!pins.isEmpty)
   #expect(pins.allSatisfy { $0 == oneGateVersion })
   #expect(text.contains("OneGate/v\(oneGateVersion)/bin/gate"))
+  // the lines that build onegate-background and onegate-private-names from a version's tag
+  let branches = text.components(separatedBy: "--branch v").dropFirst().map {
+    $0.prefix { !$0.isWhitespace }
+  }
+  let sources = text.components(separatedBy: "/onegate/source-").dropFirst().map {
+    $0.prefix { !$0.isWhitespace && $0 != "/" }
+  }
+  #expect(branches.count == 2, "\(branches)")
+  #expect(sources.count == 6, "\(sources)")
+  #expect((branches + sources).allSatisfy { $0 == oneGateVersion }, "\(branches) \(sources)")
 }
 
 /// The README shows the lines a tsconfig.json writes, as the refusal prints them.

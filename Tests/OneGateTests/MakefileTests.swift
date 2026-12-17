@@ -86,3 +86,19 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
         == "PATH := \(swiftFound ? "" : "\(NSHomeDirectory())/.local/share/swiftly/bin:")\(path)")
   }
 }
+
+/// bin/gate, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
+@Test func binGateAndTheMakefileNameOneFolderOfSwiftly() throws {
+  let gate = try String(
+    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
+  let make = try String(contentsOf: makefile, encoding: .utf8)
+  func folder(in text: String, after home: String, before path: String) -> [String] {
+    text.components(separatedBy: home).dropFirst().compactMap {
+      $0.components(separatedBy: path).first.flatMap { $0.contains("swiftly") ? $0 : nil }
+    }
+  }
+  let ofGate = folder(in: gate, after: "\"$HOME/", before: ":$PATH")
+  let ofMake = folder(in: make, after: "$(HOME)/", before: ":$(PATH)")
+  #expect(ofGate.count == 1, "\(ofGate)")
+  #expect(ofGate == ofMake, "bin/gate: \(ofGate), Makefile: \(ofMake)")
+}

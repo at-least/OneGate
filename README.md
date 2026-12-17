@@ -629,8 +629,9 @@ jobs:
   `gateMain(on:)`, or is started by a pull request.
 - The run's own token pushes the pass as the note `gate passed` reads, and a failure, with the run's
   address and the end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
-- A repository's runs are one at a time, and of those that wait GitHub keeps the newest. A system whose pass is noted on
-  the commit is not run again, nor by a schedule a commit that failed, so a private repository, whose minutes are paid
+- A branch's runs are one at a time, and of those that wait GitHub keeps the newest; runs of two branches (main and
+  `mac/<subject>`) may overlap, as one group for the repository would cancel the waiting run of the other branch. A
+  system whose pass is noted on the commit is not run again, nor by a schedule a commit that failed, so a private repository, whose minutes are paid
   for, may have `schedule: [{cron: "17 20 * * *"}]` (once a day) beside `workflow_dispatch:` in place of `push`: a look that finds no
   new commit costs a minute.
 - It is called by a push or a schedule, never on `pull_request`: a stranger's code would run with a token that writes.
@@ -719,6 +720,6 @@ swift build --package-path ~/.cache/onegate/source-0.33.17 --configuration relea
 install ~/.cache/onegate/source-0.33.17/.build/release/onegate-private-names ~/.local/bin/
 ```
 
-`make test` is this repository's gate, run on Linux and on a Mac before a version is tagged: the standard, by `swift
-run onegate-standard check` (`make format` is `gate format`'s rewrite), then the tests. It is no `gate`, as the library it tests is what a `gate` runs on: a gate of OneGate built on the
+`make test` is this repository's gate: the Makefile's `test` target names its steps, and AGENTS.md says on which
+systems it passes before a version is tagged (`make format` is `gate format`'s rewrite). It is no `gate`, as the library it tests is what a `gate` runs on: a gate of OneGate built on the
 OneGate it tests would trust its own change.

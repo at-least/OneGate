@@ -45,7 +45,8 @@ on:
         description: The private half of the read-only deploy key of the one private repository the gate's packages come from
         required: false
 
-# one run of a repository at a time; of those that wait GitHub keeps the newest
+# one run of a branch at a time; of those that wait GitHub keeps the newest. Two branches' runs may overlap, as one
+# group for the repository would cancel the waiting run of the other branch
 concurrency:
   group: gate-${{ github.repository }}-${{ github.ref }}
 
