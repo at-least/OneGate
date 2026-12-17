@@ -258,6 +258,34 @@ private let meeting = Dictionary(
   )
 }
 
+/// What `env` sets before a shell that runs its words (`exec "$@"`) is set for the xcodebuild those words start, and
+/// so is what the shell's line sets itself.
+@Test func xcodeXcconfigFileSetBeforeAShellThatRunsXcodebuildIsRefused() {
+  #expect(
+    xcodebuildRefusal(
+      ["env", "XCODE_XCCONFIG_FILE=/x", "sh", "-c", "exec \"$@\"", "sh", "xcodebuild", "build"],
+      environment: [:])?.contains("XCODE_XCCONFIG_FILE") == true)
+  #expect(
+    xcodebuildRefusal(
+      ["sh", "-c", "export XCODE_XCCONFIG_FILE=/x; exec \"$@\"", "sh", "xcodebuild", "build"],
+      environment: [:])?.contains("sets XCODE_XCCONFIG_FILE in a shell") == true)
+  #expect(
+    xcodebuildRefusal(["sh", "-c", "exec \"$@\"", "sh", "xcodebuild", "build"], environment: [:])
+      == nil)
+}
+
+/// A lone `=` given to `env` names no variable; reading it stops no refusal.
+@Test func aLoneEqualsSignGivenToEnvIsReadAsNoVariable() {
+  #expect(started(["env", "=", "xcodebuild"]) == [.program("xcodebuild", [], setting: ["": ""])])
+  #expect(
+    started(["env", "=v", "A=", "xcodebuild"]) == [
+      .program("xcodebuild", [], setting: ["": "v", "A": ""])
+    ])
+  #expect(
+    xcodebuildRefusal(["env", "=", "XCODE_XCCONFIG_FILE=/x", "xcodebuild"], environment: [:]) != nil
+  )
+}
+
 /// A tab separates two flags as a space does, so a flag after `-DDEBUG` and a tab is a flag of its own.
 @Test func aFlagAfterATabInOtherSwiftFlagsIsRefused() {
   var settings = Dictionary(

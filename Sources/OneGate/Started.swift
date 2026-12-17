@@ -9,10 +9,11 @@ enum Started: Equatable {
 }
 
 /// Each thing the words start: the program past `env` and its options, `xcrun` and a shell given a script; a shell's
-/// command, and the words after it when the command runs them (`exec "$@"`).
-func started(_ words: [String]) -> [Started] {
+/// command, and the words after it when the command runs them (`exec "$@"`), which keep what `env` set before the
+/// shell.
+func started(_ words: [String], setting given: [String: String] = [:]) -> [Started] {
   var at = 0
-  var setting: [String: String] = [:]
+  var setting = given
   while at < words.count {
     let name = (words[at] as NSString).lastPathComponent
     var next = at + 1
@@ -35,8 +36,9 @@ func started(_ words: [String]) -> [Started] {
         case _ where word.hasPrefix("-"):
           next += 1
         case _ where word.contains("="):
-          let parts = word.split(separator: "=", maxSplits: 1)
-          setting[String(parts[0])] = parts.count > 1 ? String(parts[1]) : ""
+          // a lone `=` or `=value` names no variable: its parts are kept empty, not dropped
+          let parts = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+          setting[String(parts[0])] = String(parts[1])
           next += 1
         default:
           break options
@@ -85,7 +87,7 @@ func started(_ words: [String]) -> [Started] {
       // the words after the command are $0 and its arguments, which `"$@"` or `$*` runs
       let ran =
         ["$@", "${@}", "$*", "${*}"].contains(where: line.contains) && next + 2 < words.count
-        ? started(Array(words[(next + 2)...])) : []
+        ? started(Array(words[(next + 2)...]), setting: setting) : []
       return [.command(line)] + ran
     default:
       return [.program(name, Array(words[next...]), setting: setting)]

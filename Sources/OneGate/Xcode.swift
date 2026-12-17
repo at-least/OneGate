@@ -379,8 +379,18 @@ func xcodeSpecs(repository: String) throws -> [String] {
 /// read, and one in a shell's line by words OneGate does not read: refused.
 func xcodebuildRefusal(_ words: [String], environment: [String: String]) -> String? {
   let shown = words.joined(separator: " ")
-  for each in started(words) {
+  let starts = started(words)
+  let startsXcodebuild = starts.contains {
+    if case .program("xcodebuild", _, _) = $0 { return true }
+    return false
+  }
+  for each in starts {
     switch each {
+    // a shell's line that sets the variable for the words it runs (`export XCODE_XCCONFIG_FILE=…; exec "$@"`)
+    case .command(let line) where startsXcodebuild && line.contains("XCODE_XCCONFIG_FILE"):
+      return
+        "\(shown) sets XCODE_XCCONFIG_FILE in a shell before xcodebuild, apart from the project.yml the standard "
+        + "reads: delete it, and give a setting in the project.yml, where it is held"
     case .command(let line) where programsNamed(in: line).contains("xcodebuild"):
       return
         "\(shown) starts xcodebuild in a shell, whose words OneGate does not read: start it by its own words, as "

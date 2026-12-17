@@ -270,8 +270,8 @@ import Testing
       "runs detekt in a shell") == true)
 }
 
-/// Gradle's wrapper runs the JAVA_HOME given to its start, or set by `env`, and detekt's words the java on the PATH:
-/// each is the Java asked.
+/// Gradle's wrapper runs the JAVA_HOME given to its start, or set by `env` (before a shell that runs it too), and
+/// detekt's words the java on the PATH: each is the Java asked.
 @Test func eachStartAsksTheJavaItRuns() {
   var asked: [String?] = []
   let ask = { (home: String?) -> String? in
@@ -281,9 +281,11 @@ import Testing
   _ = javaRefusal(gradle(["build"]), environment: ["JAVA_HOME": "/given"], java: ask)
   _ = javaRefusal(["env", "JAVA_HOME=/set"] + gradle(["build"]), java: ask)
   _ = javaRefusal(
+    ["env", "JAVA_HOME=/through", "sh", "-c", "exec \"$@\"", "sh"] + gradle(["build"]), java: ask)
+  _ = javaRefusal(
     ["java", "-jar", "/j/detekt-cli-2.0.0-alpha.8-all.jar"], environment: ["JAVA_HOME": "/given"],
     java: ask)
-  #expect(asked == ["/given", "/set", nil])
+  #expect(asked == ["/given", "/set", "/through", nil])
   #expect(javaAnswer(home: "/nowhere") == "JAVA_HOME /nowhere holds no bin/java")
 }
 
