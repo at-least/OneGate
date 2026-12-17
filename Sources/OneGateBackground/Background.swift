@@ -308,8 +308,11 @@ public struct Background: Sendable {
       end = .failed(at: "its bound of \(seconds)s, where it was ended", first: nil)
     } else {
       let failed = whatFailed(first)
-      // gate test runs the steps that failed, and no other that passed; after a check, no step has run
-      let again = failed.hasPrefix("failed at ") ? [gate, "test"] : all
+      // gate test runs the steps that failed, and no other that passed; after a check, no step has run. Never with
+      // --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
+      let again =
+        failed.hasPrefix("failed at ")
+        ? [gate, "test"] : [gate, "test", "--all"] + (givesWay ? ["--give-way"] : [])
       let second = try test(again, of: name, in: worktree)
       if second.gaveWay { return }
       logs.append(second.log)

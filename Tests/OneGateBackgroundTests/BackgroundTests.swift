@@ -111,7 +111,7 @@ private func text(_ path: String) -> String {
     try withApp(gate: script) { folder, background in
       try runLate(background)
       try background.run()
-      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all --note on 1\n")
+      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
       #expect(text("\(folder)/told").contains("no step it names, as it ended with"))
     }
   }
@@ -133,13 +133,14 @@ private func text(_ path: String) -> String {
   }
 }
 
-/// Else the steps after the check would not run for the commit, and it would be taken as run.
+/// Else the steps after the check would not run for the commit, and it would be taken as run. The second run notes
+/// nothing, as a pass left to chance is no pass for GitHub to take.
 @Test func afterAFailedCheckEveryStepIsRunTheSecondTime() throws {
   let script =
     "if [ -e again ]; then exit 0; fi; touch again; echo 'gate: stopped at p/build'; exit 1"
   try withApp(gate: script) { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all --note on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
   }
 }
 
