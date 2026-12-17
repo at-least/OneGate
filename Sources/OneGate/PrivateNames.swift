@@ -198,7 +198,7 @@ package func privateRepositoriesGitHubGives() throws -> [String] {
 }
 
 /// Where each of `names` stands in what a push to origin would publish, as `<place>: <name>`: each commit origin
-/// lacks, its message, the lines it adds and the paths of the files it adds, then what is not yet committed. Nil where origin has no branch
+/// lacks, its message, the paths of the files it adds and the lines it adds, then what is not yet committed. Nil where origin has no branch
 /// of HEAD's history fetched. `ordinary` are those of `names` that origin's tree holds, which are not looked for.
 func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
   found: [String], ordinary: [String]
@@ -217,21 +217,26 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
     let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
     let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
     places += found(message, at: "commit \(short)'s message")
+    let paths = try answer(
+      git(["show", "--format="] + addedPathsWords + [commit]), in: repository)
+    for path in paths.split(separator: "\0").map(String.init) {
+      places += found(path, at: "commit \(short), \(path), its path")
+    }
     let patch = try answer(
       git(["show", "--format="] + patchWords + [commit]), in: repository)
     places += added(in: patch).flatMap { line in
-      found(
-        line.text, at: "commit \(short), \(line.file)\(line.at.map { ":\($0)" } ?? ", its path")")
+      found(line.text, at: "commit \(short), \(line.file):\(line.at)")
     }
+  }
+  let uncommittedPaths = try answer(
+    git(["diff"] + addedPathsWords + ["HEAD"]), in: repository)
+  for path in uncommittedPaths.split(separator: "\0").map(String.init) {
+    places += found(path, at: "\(path), not committed, its path")
   }
   let uncommitted = try answer(
     git(["diff"] + patchWords + ["HEAD"]), in: repository)
   places += added(in: uncommitted).flatMap { line in
-    found(
-      line.text,
-      at:
-        "\(line.file)\(line.at.map { ":\($0)" } ?? ""), not committed\(line.at == nil ? ", its path" : "")"
-    )
+    found(line.text, at: "\(line.file):\(line.at), not committed")
   }
   let untracked = try answer(
     git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository
@@ -281,6 +286,10 @@ private let patchWords = [
   "--unified=0",
 ]
 
+/// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
+/// and a file of no line (empty, or not text), which a patch gives no `+++` header, as any other.
+private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only", "-z"]
+
 /// The lines git would publish of an untracked file, given one by one with each's number from 1: a link's own text,
 /// which is its target's path; a file's lines, read `part` bytes at a time, none where its first 8000 bytes hold a
 /// zero, as git then takes it for no text, a line longer than a part given in pieces cut between words, and a
@@ -310,12 +319,12 @@ func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) ->
     }
     rest += read
     if passingOver {
-      let text = completeCharacters(of: rest)
+      let (text, cut) = completeCharacters(of: rest)
       if let end = text.firstIndex(where: { !isOfAWord($0) }) {
-        rest = Data(rest[(rest.startIndex + text.utf8.distance(from: text.startIndex, to: end))...])
+        rest = Data(text[end...].utf8) + cut
         passingOver = false
       } else {
-        rest = Data(rest[(rest.startIndex + text.utf8.count)...])
+        rest = cut
       }
     }
     while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
@@ -326,12 +335,11 @@ func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) ->
     // a line longer than a part is given up to its last word, which is kept for the next part, or passed over when
     // longer than any name
     guard rest.count > part, !passingOver else { continue }
-    let text = completeCharacters(of: rest)
+    let (text, cut) = completeCharacters(of: rest)
     let word: Data
     if let last = text.lastIndex(where: { !isOfAWord($0) }) {
-      let cut = text.utf8.distance(from: text.startIndex, to: text.index(after: last))
       each(number, String(text[...last]))
-      word = Data(rest[(rest.startIndex + cut)...])
+      word = Data(text[text.index(after: last)...].utf8) + cut
     } else {
       word = rest
     }
@@ -344,19 +352,22 @@ func linesPublished(of path: String, part: Int = 1 << 20, each: (Int, String) ->
 /// The longest name GitHub gives a repository: a longer word names none.
 private let longestName = 100
 
-/// The text of the bytes up to the last whole UTF-8 sequence, so that a letter a part cuts is read with the next.
-private func completeCharacters(of bytes: Data) -> String {
+/// The text of the bytes up to the last whole UTF-8 sequence, each byte that is no UTF-8 read as U+FFFD, and the bytes
+/// of the sequence a part cuts, so that its letter is read with the next. What is kept of a line is taken from the text,
+/// never by counting its UTF-8 in the bytes: a replaced byte is three bytes of the text.
+private func completeCharacters(of bytes: Data) -> (text: String, cut: Data) {
   var start = bytes.endIndex
   // back over the continuation bytes at the end, to the first byte of their sequence
   while start > bytes.startIndex, bytes[start - 1] & 0xC0 == 0x80, bytes.endIndex - start < 3 {
     start -= 1
   }
-  guard start > bytes.startIndex else { return String(decoding: bytes, as: UTF8.self) }
+  guard start > bytes.startIndex else { return (String(decoding: bytes, as: UTF8.self), Data()) }
   let lead = bytes[start - 1]
   let length = lead < 0xC0 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2
-  let whole = bytes.endIndex - (start - 1) >= length
-  return String(
-    decoding: bytes[bytes.startIndex..<(whole ? bytes.endIndex : start - 1)], as: UTF8.self)
+  let end = bytes.endIndex - (start - 1) >= length ? bytes.endIndex : start - 1
+  return (
+    String(decoding: bytes[bytes.startIndex..<end], as: UTF8.self), Data(bytes[end...])
+  )
 }
 
 /// Whether a character is of a word as a name is read: a letter or a digit of any script, `_` or `-`.
@@ -364,30 +375,32 @@ func isOfAWord(_ character: Character) -> Bool {
   character.isLetter || character.isNumber || character == "_" || character == "-"
 }
 
-/// The lines a patch adds, each with its file and line, and the path of each file it adds, of no line. A path git
-/// quotes (a letter outside ASCII, a quote, a tab) is read back as git has it.
-private func added(in patch: String) -> [(file: String, at: Int?, text: String)] {
+/// The lines a patch adds, each with its file and line. A path git quotes (a letter outside ASCII, a quote, a tab) is
+/// read back as git has it. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first
+/// `@@` line, so an added line that begins with `++` (`+++ ++…`) is read as a line.
+private func added(in patch: String) -> [(file: String, at: Int, text: String)] {
   var file = ""
-  var isNew = false
+  var inHunk = false
   var line = 0
-  var lines: [(file: String, at: Int?, text: String)] = []
+  var lines: [(file: String, at: Int, text: String)] = []
   for text in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-    if text.hasPrefix("--- ") {
-      isNew = text == "--- /dev/null"
-    } else if text.hasPrefix("+++ ") {
+    if text.hasPrefix("diff ") {
+      (file, inHunk) = ("", false)
+    } else if !inHunk, text.hasPrefix("+++ ") {
       // git ends the line with a tab when the path holds a space
       var path = String(text.dropFirst("+++ ".count))
       if path.hasSuffix("\t") { path.removeLast() }
       path = unquoted(path)
       file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : ""
-      if isNew, !file.isEmpty { lines.append((file, nil, file)) }
-    } else if text.hasPrefix("@@ "),
+    } else if text.hasPrefix("@@") {
+      inHunk = true
       // @@ -<old>,<count> +<new>,<count> @@
-      let start = text.split(separator: " ").dropFirst(2).first?.dropFirst()
+      if let start = text.split(separator: " ").dropFirst(2).first?.dropFirst()
         .split(separator: ",").first.flatMap({ Int($0) })
-    {
-      line = start
-    } else if text.hasPrefix("+") {
+      {
+        line = start
+      }
+    } else if inHunk, text.hasPrefix("+") {
       lines.append((file, line, String(text.dropFirst())))
       line += 1
     }

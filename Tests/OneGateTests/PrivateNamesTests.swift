@@ -40,8 +40,8 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
     try write(["kite/x.txt": "x\n"], in: folder)
     #expect(
       try privateNamesUnpublished(repository: folder, names: names)?.found == [
-        "commit \(tip)'s message: reed", "commit \(tip), Tests/A.swift:2: kite",
-        "commit \(tip), reed/B.swift, its path: reed",
+        "commit \(tip)'s message: reed", "commit \(tip), reed/B.swift, its path: reed",
+        "commit \(tip), Tests/A.swift:2: kite",
         "README.md:2, not committed: pond", "kite/x.txt, not committed, its path: kite",
       ])
 
@@ -384,5 +384,59 @@ private func messageChecked(
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let found = try privateNamesUnpublished(repository: folder, names: ["kite", "kite.js"])
     #expect(found?.ordinary == ["kite"])
+  }
+}
+
+/// An added line that begins with `++` is a line of the file, not a file's header: a patch shows it as `+++ ++…`, and
+/// it is read for the names, with its file and its number, as are the lines after it.
+@Test func anAddedLineThatBeginsWithPlusesIsReadAsALine() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["a.md": "one\n++ kite\nof pond\n"], in: folder)
+    try commit("Written", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try write(["README.md": "a tool\n++ reed\n"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    #expect(
+      found?.found == [
+        "commit \(tip), a.md:2: kite", "commit \(tip), a.md:3: pond",
+        "README.md:2, not committed: reed",
+      ])
+  }
+}
+
+/// The path of a file added with no line, empty or not text, is read as any added file's: git's patch gives it no
+/// `+++` header.
+@Test func thePathOfAnAddedFileOfNoLineIsRead() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["kite.md": "", "docs/pond.png": "\u{0}\u{1}"], in: folder)
+    try commit("Written", in: folder)
+    let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    try write(["reed.md": ""], in: folder)
+    try git(["add", "reed.md"], in: folder)
+    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    #expect(
+      found?.found == [
+        "commit \(tip), docs/pond.png, its path: pond", "commit \(tip), kite.md, its path: kite",
+        "reed.md, not committed, its path: reed",
+      ])
+  }
+}
+
+/// A long line of bytes that are no UTF-8 (a file in Latin-1) is read as text with each such byte replaced, and cut
+/// between words as any long line: those bytes never move the cut.
+@Test func aLongLineOfBytesThatAreNoUTF8IsReadAndCut() throws {
+  try inFolder { folder in
+    let bytes =
+      Data([0xE9, 0xE9, 0xE9, 0xE9, 0xE9]) + Data(" kite caf".utf8) + Data([0xE9])
+      + Data(" pond\n".utf8)
+    try bytes.write(to: URL(fileURLWithPath: "\(folder)/a"))
+    var lines: [(Int, String)] = []
+    try linesPublished(of: "\(folder)/a", part: 4) { lines.append(($0, $1)) }
+    let found = lines.flatMap { line in
+      privateNamesIn(line.1, among: ["kite", "pond"]).map { "\(line.0): \($0)" }
+    }
+    #expect(found == ["1: kite", "1: pond"])
   }
 }
