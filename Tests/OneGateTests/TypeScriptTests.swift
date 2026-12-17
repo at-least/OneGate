@@ -674,3 +674,13 @@ func anAssertionOfAConditionHasAMessage(line: String, refused: Bool) throws {
   #expect(
     said?.contains("write import assert from \"node:assert/strict\"") == true, "\(said ?? "taken")")
 }
+
+/// Each rule ast-grep is given has its fix, named by the rule's id less its language, and each fix a rule.
+@Test func eachAstGrepRuleHasAFixOfItsName() {
+  let ids = astGrepRules.split(separator: "\n").filter { $0.hasPrefix("id: ") }.map {
+    $0.dropFirst(4)
+  }
+  let named = ids.map { id in astGrepFixes.keys.filter { id.hasPrefix("\($0)-") } }
+  #expect(named.allSatisfy { $0.count == 1 }, "\(Array(zip(ids, named)))")
+  #expect(Set(named.joined()) == Set(astGrepFixes.keys))
+}

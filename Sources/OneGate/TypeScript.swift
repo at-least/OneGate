@@ -158,13 +158,11 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
   }
   if findings.isEmpty { return }
   let shown = findings.map { finding in
-    let isAssert = finding.ruleId.hasPrefix("assert")
+    // each rule's id is its name and the language it reads, `assert-with-a-message-tsx`
+    let rule = astGrepFixes.keys.first { finding.ruleId.hasPrefix("\($0)-") } ?? finding.ruleId
     return
-      "\(finding.file):\(finding.range.start.line + 1): \(finding.text): \(finding.message) "
-      + (isAssert
-        ? "[assert-with-a-message]\n  fix: assert.equal(got, want) of one value; of a condition that narrows a type or "
-          + "has no equal, a second argument that holds what was got: assert.ok(condition, `got ${got}`)"
-        : "[catch-is-awaited]\n  fix: await before it, or void before it where nothing is to wait")
+      "\(finding.file):\(finding.range.start.line + 1): \(finding.text): \(finding.message) [\(rule)]"
+      + (astGrepFixes[rule].map { "\n  fix: \($0)" } ?? "")
   }
   throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
 }
@@ -383,9 +381,7 @@ private func refuseWhatTscReports(
   }
   // tsc reads what a tsconfig.json includes, whatever the standard leaves
   let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
-    [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".json"].contains {
-      file.hasSuffix($0)
-    }
+    (typeScript + javaScript + [".json"]).contains { file.hasSuffix($0) }
   }
   let secrets = try secretsOfGitCrypt(among: scripts, repository: repository)
   var read: Set<String> = []

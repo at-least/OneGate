@@ -107,7 +107,7 @@ func xcodeProjectsHeld(repository: String) throws -> [String] {
     try files(under: ["."], endingIn: $0, repository: repository)
   }
   .filter { path in
-    !path.split(separator: "/").dropLast().contains { $0.hasPrefix(".") || $0 == "testdata" }
+    !isInAFolderLeftOut(path)
   }
   .map { path in
     let parts = path.split(separator: "/")
@@ -356,7 +356,7 @@ func xcodeSpecsMisnamed(repository: String) throws -> [String] {
   try [".yml", ".yaml"].flatMap { try files(under: ["."], endingIn: $0, repository: repository) }
     .filter { path in
       (path as NSString).lastPathComponent != "project.yml"
-        && !path.split(separator: "/").dropLast().contains { $0.hasPrefix(".") || $0 == "testdata" }
+        && !isInAFolderLeftOut(path)
     }
     .filter { path in
       let lines =
@@ -371,7 +371,7 @@ func xcodeSpecs(repository: String) throws -> [String] {
   try files(under: ["."], endingIn: "project.yml", repository: repository)
     .filter { path in
       (path as NSString).lastPathComponent == "project.yml"
-        && !path.split(separator: "/").dropLast().contains { $0.hasPrefix(".") || $0 == "testdata" }
+        && !isInAFolderLeftOut(path)
     }
 }
 

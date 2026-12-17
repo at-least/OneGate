@@ -568,12 +568,9 @@ public func withRecordedPass<Result>(
     let words = [
       "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false",
     ]
+    // the git variables a hook sets unset as everywhere: one list, git(_:index:)'s
     func git(_ more: [String]) throws {
-      try run(
-        [
-          "env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git", "-C",
-          folder,
-        ] + words + more)
+      try run(OneGate.git(["-C", folder] + words + more))
     }
     try git(["init", "--quiet", "--initial-branch=main"])
     for (path, text) in files {

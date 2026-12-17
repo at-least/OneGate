@@ -320,6 +320,14 @@ let oxlintFixes = [
   "switch-exhaustiveness-check": "write a case for each one named",
 ]
 
+/// The fix of each rule of `astGrepRules`, by its name, the id it is given less its language.
+let astGrepFixes = [
+  "assert-with-a-message":
+    "assert.equal(got, want) of one value; of a condition that narrows a type or has no equal, a second argument "
+    + "that holds what was got: assert.ok(condition, `got ${got}`)",
+  "catch-is-awaited": "await before it, or void before it where nothing is to wait",
+]
+
 /// The rules oxlint has none for, as ast-grep reads them, in each language it names a TypeScript or JavaScript file.
 let astGrepRules = ["TypeScript", "Tsx", "JavaScript"].map { language in
   """

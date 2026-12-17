@@ -157,11 +157,8 @@ func filesWrittenByHand(
     listed.filter { path in
       // before anything opens the file
       if secrets.contains(path) { return false }
-      let folders = path.split(separator: "/").dropLast()
       return !frozen.contains(path)
-        && !folders.contains {
-          ($0.hasPrefix(".") && !inHiddenFoldersToo) || $0 == "testdata"
-        }
+        && !isInAFolderLeftOut(path, hiddenFoldersRead: inHiddenFoldersToo)
         && !path.hasSuffix(".min.js") && !path.hasSuffix(".min.css")
         && !isGenerated("\(repository)/\(path)")
         // the file it names is listed by its own name, where it is the repository's
@@ -169,6 +166,14 @@ func filesWrittenByHand(
           == nil
     }
     .sorted()
+}
+
+/// Whether the path is in a folder the standard reads nothing of: a testdata folder, and a hidden one unless
+/// `hiddenFoldersRead`.
+func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool = false) -> Bool {
+  path.split(separator: "/").dropLast().contains {
+    ($0.hasPrefix(".") && !hiddenFoldersRead) || $0 == "testdata"
+  }
 }
 
 /// Asked of git for each path, as its pathspec of an attribute lists no file that is not added yet. The filter of a key
