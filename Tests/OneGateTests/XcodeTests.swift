@@ -206,7 +206,8 @@ private let meeting = Dictionary(
     #expect(
       xcodebuildRefusal(words, environment: [:])?.contains("apart from the project.yml") == true,
       "\(words)")
-    #expect(throws: Refused.self) { try attempt(words) }
+    // the message, as Linux has no xcodebuild and any start of one is refused there for that alone
+    #expect { try attempt(words) } throws: { "\($0)".contains("apart from the project.yml") }
   }
   #expect(
     xcodebuildRefusal(["xcodebuild", "build"], environment: ["XCODE_XCCONFIG_FILE": "/x"]) != nil)
