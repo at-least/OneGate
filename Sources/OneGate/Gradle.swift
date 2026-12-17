@@ -3,7 +3,7 @@ import Foundation
 /// detekt's configuration of every Kotlin project, read on top of detekt's defaults (`--build-upon-default-config`):
 /// each rule it changes, with the reason, as the /style skill chose them.
 let detektConfiguration = #"""
-  # OneGate's detekt 2.0.0-alpha.8 configuration of every Kotlin project, run on top of detekt's default rules
+  # OneGate's detekt \#(Jar.detektVersion) configuration of every Kotlin project, run on top of detekt's default rules
   # (--build-upon-default-config): each rule below is turned on or off against that default, with its reason. No project
   # holds one of its own: gradle(_:) and detekt(reading:...) give this file to detekt.
   #
@@ -223,7 +223,7 @@ public func detekt(reading input: String, classpath: String, jdkHome: String, jv
   -> [String]
 {
   [
-    "java", "-jar", try Jar.detekt.fetched(into: "\(NSHomeDirectory())/.cache/onegate/jars"),
+    "java", "-jar", try Jar.detekt.fetched(into: jarFolder),
     "--input", input,
     "--analysis-mode", "full", "--config",
     detektFile,

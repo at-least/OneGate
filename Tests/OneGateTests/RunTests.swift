@@ -49,6 +49,27 @@ private let usage =
   "the gate's commands are gate test [--all [--give-way] [--note]], gate format, gate gradle <folder> <Gradle's words>, gate passed [<commit>], gate reads [--give-way], "
   + "gate shipped <folder>, gate simulator <device> <newest|version> -- <program> <words, one holding {udid}>, gate standard, gate systems, gate times, gate generate, gate server-test <filter>, gate release-smoke [--in-debian], gate broken"
 
+/// gate with no word lists the commands: each of OneGate's own, which a gate's may not be named as, and no other,
+/// before the gate's own.
+@Test func theUsageNamesEachOfOneGatesCommandsFirst() {
+  let said = Said()
+  #expect(gate([], said) == 1)
+  let line =
+    said.lines.map { line in
+      switch line {
+      case .passed(let text), .failed(let text): text
+      }
+    }.last ?? ""
+  let named =
+    line.components(separatedBy: "the gate's commands are gate ").last?
+    .components(separatedBy: ", gate ").map { String($0.prefix { $0 != " " }) } ?? []
+  #expect(Array(named.prefix(ownCommands.count)).sorted() == ownCommands, "\(line)")
+  #expect(
+    Array(named.dropFirst(ownCommands.count)) == [
+      "generate", "server-test", "release-smoke", "broken",
+    ])
+}
+
 @Test func aCommandRunsWithTheWordsAndFlagsItTakes() {
   let said = Said()
   #expect(gate(["generate"], said) == 0)

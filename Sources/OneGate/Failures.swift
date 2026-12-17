@@ -17,7 +17,8 @@ func failuresKept(ofContainer name: String?) -> String {
 private let failuresKeptDays = 14.0
 
 /// Keeps all a failed program printed, as its refusal shows a part and a run that passes afterwards shows none, in a
-/// file of its own that only its owner reads, and answers the line that names it. One 14 days old goes as another comes.
+/// file of its own that only its owner reads, and answers the line that names it. One older than `failuresKeptDays` goes
+/// as another comes.
 func kept(_ output: String, in folder: String = failuresFolder, now: Date = Date()) -> String {
   if output.isEmpty { return "" }
   let checkout = (FileManager.default.currentDirectoryPath as NSString).lastPathComponent

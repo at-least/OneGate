@@ -3,9 +3,16 @@ import Foundation
 /// The version every script is checked for: Debian 13's, which lab and the servers run; a Mac's is newer.
 private let pythonVersion = "3.13"
 
+/// The suffixes of Python's files, which a file's name has in any case.
+let pythonSuffixes = [".py", ".pyi", ".pyw"]
+
+func isPython(_ path: String) -> Bool {
+  pythonSuffixes.contains { path.lowercased().hasSuffix($0) }
+}
+
 /// Every stable rule of ruff's on, and off only what is said here.
 private let ruffConfiguration = """
-  target-version = "py313"
+  target-version = "py\(pythonVersion.replacingOccurrences(of: ".", with: ""))"
   line-length = 120
 
   [lint]
@@ -52,7 +59,7 @@ private let pyrightChecksLeftOut = [
 
 func pythonWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
   try scripts(
-    endingIn: [".py", ".pyi", ".pyw"], runBy: ["python"], repository: repository, frozen: frozen)
+    endingIn: pythonSuffixes, runBy: ["python"], repository: repository, frozen: frozen)
 }
 
 /// Refuses Python that turns a check off in its file, that is not laid out as ruff does, that ruff reports, or that
@@ -169,9 +176,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
     let scratch = try answer(["pwd", "-P"], in: scratch).trimmingCharacters(in: .newlines)
     let copy = "\(scratch)/files"
     try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
-    let modules = try files(under: ["."], endingIn: "", repository: repository).filter { file in
-      [".py", ".pyi", ".pyw"].contains { file.lowercased().hasSuffix($0) }
-    }
+    let modules = try files(under: ["."], endingIn: "", repository: repository).filter(isPython)
     // a secret of git-crypt's is copied nowhere
     let secrets = try secretsOfGitCrypt(among: modules, repository: repository)
     for file in Set(modules + python).subtracting(secrets) {

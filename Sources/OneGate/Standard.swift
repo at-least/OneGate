@@ -534,7 +534,7 @@ func withConfiguration(_ text: String, named name: String, _ work: (String) thro
 }
 
 /// The jars a gate fetches, kept in the home folder, as a cleaner of the temporary folder deletes old files.
-private var jarFolder: String { "\(NSHomeDirectory())/.cache/onegate/jars" }
+var jarFolder: String { "\(NSHomeDirectory())/.cache/onegate/jars" }
 
 private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
   ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options

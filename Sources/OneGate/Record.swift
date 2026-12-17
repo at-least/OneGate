@@ -359,11 +359,10 @@ private func runAll(
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
   let record = try repository.recordFile(of: tree)
-  if let again = try shippedFromAnotherCommit(in: repository, tree: tree),
-    try passRecorded(in: record, for: entry) != nil
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  if try alreadyPassed(
+    names, on: on, tree: tree, record: record, entry: entry, again: again, say: say)
   {
-    say(.passed("gate: \(names) passed on \(on) for the tree \(tree), and \(again)"))
-  } else if try alreadyPassed(names, on: on, tree: tree, record: record, entry: entry, say: say) {
     return 0
   }
   let since = try repository.lastPass(entry: entry).map { pass in
@@ -430,12 +429,17 @@ func notKept(_ shipped: [ShippedFiles]) -> String {
   "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so gate shipped gives none of them"
 }
 
-/// Says so when `record` holds `entry`, a pass of every step for the files as they are.
-private func alreadyPassed(
-  _ names: String, on: String, tree: String, record: String, entry: String,
+/// Whether nothing is to run, as `record` holds `entry`, a pass of every step for the files as they are, and no other
+/// commit's shipped files are to be built again (`again` says why they are, and the steps run); each said.
+func alreadyPassed(
+  _ names: String, on: String, tree: String, record: String, entry: String, again: String?,
   say: (Line) -> Void
 ) throws -> Bool {
   guard try passRecorded(in: record, for: entry) != nil else { return false }
+  if let again {
+    say(.passed("gate: \(names) passed on \(on) for the tree \(tree), and \(again)"))
+    return false
+  }
   say(
     .passed(
       "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
@@ -500,12 +504,18 @@ func passRecorded(in record: String, for entry: String) throws -> String? {
     .map(String.init).last { isPass($0, of: entry) }
 }
 
+/// The line of a tree's record that says its files met the standard of OneGate's `version` with the toolchain: one of
+/// another version is no pass, as a new OneGate may hold the files to more.
+func standardEntry(on toolchain: String, version: String = oneGateVersion) -> String {
+  "\(toolchain): the standard of OneGate \(version)"
+}
+
 /// The lines of a tree's record that are passes of a run of all with the toolchain, the standard's pass left out.
 func runsOfAll(in record: String, on toolchain: String) throws -> [String] {
   guard FileManager.default.fileExists(atPath: record) else { return [] }
   return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
     .filter {
-      $0.hasPrefix("\(toolchain): ") && !$0.hasPrefix("\(toolchain): the standard of OneGate ")
+      $0.hasPrefix("\(toolchain): ") && !$0.hasPrefix(standardEntry(on: toolchain, version: ""))
     }
 }
 
@@ -649,7 +659,9 @@ private func runChanged(
   if untrusted == nil,
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
-      record: try repository.recordFile(of: tree), entry: entry, say: say)
+      record: try repository.recordFile(of: tree), entry: entry,
+      // gate test keeps no shipped files
+      again: nil, say: say)
   {
     return 0
   }

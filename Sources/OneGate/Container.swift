@@ -36,9 +36,7 @@ func runInAContainer(
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
   guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
-    let python = try repository.files().contains { file in
-      [".py", ".pyi", ".pyw"].contains { file.lowercased().hasSuffix($0) }
-    }
+    let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
   try passing(
@@ -65,16 +63,10 @@ func runInAContainer(
   let on = try toolchain(printedBy: ["docker", "run", "--rm", image, "swift", "--version"])
   let wanted = entry(of: names, on: on)
   let record = try repository.recordFile(of: tree)
-  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
-  if let again, try passRecorded(in: record, for: wanted) != nil {
-    say(
-      .passed(
-        "gate: \(names.joined(separator: " ")) passed on \(on) for the tree \(tree), and \(again)"))
-  } else if try passRecorded(in: record, for: wanted) != nil {
-    say(
-      .passed(
-        "gate: \(names.joined(separator: " ")) already passed on \(on) for the tree \(tree), so nothing ran: delete "
-          + "\(record) to run them again"))
+  if try alreadyPassed(
+    names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted,
+    again: try shippedFromAnotherCommit(in: repository, tree: tree), say: say)
+  {
     return (0, on, nil)
   }
   let asked = try ContainerLabels(of: image, repository: repository)
@@ -525,7 +517,7 @@ private func started(
       image, "/sbin/init",
     ] + unitsOfAMachine.map { "systemd.mask=\($0)" })
   let runtime = "/run/user/\(getuid())"
-  let limit = ContinuousClock.now + .seconds(60)
+  let limit = ContinuousClock.now + .seconds(systemdStartsWithin)
   let root = try rootGivenItsControllers(of: name, until: limit)
   // the user's own manager, with no login: what a step starts by systemd-run --user is its child
   let manager = ["docker", "exec", name, "systemctl", "start", "user@\(getuid()).service"]
@@ -534,7 +526,7 @@ private func started(
     if end == .exited(0) { break }
     if ContinuousClock.now > limit {
       throw Refused(
-        "the container's systemd did not start in 60 s: \(said)\n\(containerFile) has LABEL "
+        "the container's systemd did not start in \(systemdStartsWithin) s: \(said)\n\(containerFile) has LABEL "
           + "\(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
       )
     }
@@ -597,7 +589,7 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   while !wanted.isSubset(of: words("cgroup.subtree_control")) {
     if ContinuousClock.now > limit {
       throw Refused(
-        "the container's systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in 60 s "
+        "the container's systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in \(systemdStartsWithin) s "
           + "(\(root)/cgroup.subtree_control reads \(words("cgroup.subtree_control").sorted())): \(containerFile) has "
           + "LABEL \(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
       )
@@ -791,6 +783,9 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
     return false
   }
 }
+
+/// How long a booted container's systemd has to give its root cgroup the controllers and start the user's manager.
+private let systemdStartsWithin = 60
 
 /// A run the kernel killed deletes neither its container, its image nor its folder.
 private func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {

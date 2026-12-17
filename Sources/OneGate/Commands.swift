@@ -312,8 +312,7 @@ private func refuseWhatIsNotTheStandardOnce(
 ) throws {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
-  // a new OneGate may hold the files to more
-  let entry = "\(try toolchain()): the standard of OneGate \(oneGateVersion)"
+  let entry = standardEntry(on: try toolchain())
   let (tree, untrusted) = try repository.writeTree()
   if untrusted == nil, try recordHolds(try repository.recordFile(of: tree), entry: entry) {
     say(.passed("gate: the files met the standard as they are, so it was not checked again"))

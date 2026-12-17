@@ -1,12 +1,16 @@
+/// How many passes of a formatter a file may take before it is left as it is: one pass can leave a file the next pass
+/// changes again.
+private let formatterPasses = 4
+
 /// One pass of a formatter can leave a file the next pass changes again.
 func rewriteUntilUnchanged(by tool: String, _ pass: () throws -> String?) throws {
   var said = ""
-  for _ in 1...4 {
+  for _ in 1...formatterPasses {
     guard let changed = try pass() else { return }
     said = changed
   }
   let fix =
-    "\(tool) still changed a file on its fourth pass: git diff shows what that pass changed; write it in a shape "
+    "\(tool) still changed a file on its pass \(formatterPasses): git diff shows what that pass changed; write it in a shape "
     + "\(tool) leaves as it is"
   throw Refused(said.isEmpty ? fix : "\(said)\n\(fix)")
 }

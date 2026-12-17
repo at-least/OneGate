@@ -17,6 +17,6 @@ import Testing
     try rewriteUntilUnchanged(by: "ktfmt") { "still uneven" }
   } throws: {
     "\($0)"
-      == "still uneven\nktfmt still changed a file on its fourth pass: git diff shows what that pass changed; write it in a shape ktfmt leaves as it is"
+      == "still uneven\nktfmt still changed a file on its pass 4: git diff shows what that pass changed; write it in a shape ktfmt leaves as it is"
   }
 }

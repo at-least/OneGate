@@ -18,8 +18,11 @@ public struct Jar: Sendable {
 
   static let detekt = Jar(
     url:
-      "https://github.com/detekt/detekt/releases/download/v2.0.0-alpha.8/detekt-cli-2.0.0-alpha.8-all.jar",
+      "https://github.com/detekt/detekt/releases/download/v\(detektVersion)/detekt-cli-\(detektVersion)-all.jar",
     sha256: "ccd64e300167dea08270c51b67d5aee0cf1d5f89b1be9f03da8a9dfd4f7dcc4c")
+
+  /// The detekt OneGate runs, whose rules its configuration (`detektConfiguration`) names.
+  static let detektVersion = "2.0.0-alpha.8"
 
   /// A file kept there was checked when it was kept.
   public func fetched(into folder: String) throws -> String {

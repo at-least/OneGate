@@ -469,7 +469,7 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
     let record = "\(try gitFolder(of: folder))/gate-records/\(tree)"
     try FileManager.default.createDirectory(
       atPath: (record as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    try "\(try toolchain()): the standard of OneGate \(oneGateVersion)\n".write(
+    try "\(standardEntry(on: try toolchain()))\n".write(
       toFile: record, atomically: true, encoding: .utf8)
     let said = refusal { try giveShipped(into: "/nowhere", repository: folder) { _ in } }
     #expect(
