@@ -20,6 +20,25 @@ let readsTriedAgainAfter: TimeInterval = 24 * 3600
 /// machines' queue and the run.
 let longestWaitForCI: TimeInterval = 30 * 3600
 
+/// A duration as a message to a session says it: "30 min", "3 hours", "a day", so that each message takes the value
+/// from its constant above.
+func inWords(_ duration: TimeInterval) -> String {
+  let minutes = Int(duration / 60)
+  if minutes % (24 * 60) == 0 {
+    return minutes == 24 * 60 ? "a day" : "\(minutes / (24 * 60)) days"
+  }
+  if minutes % 60 == 0 { return minutes == 60 ? "an hour" : "\(minutes / 60) hours" }
+  return "\(minutes) min"
+}
+
+/// The same as an alert to the user says it, in Traditional Chinese: "30 分鐘", "3 小時", "1 天".
+func inChinese(_ duration: TimeInterval) -> String {
+  let minutes = Int(duration / 60)
+  if minutes % (24 * 60) == 0 { return "\(minutes / (24 * 60)) 天" }
+  if minutes % 60 == 0 { return "\(minutes / 60) 小時" }
+  return "\(minutes) 分鐘"
+}
+
 /// What GitHub's runs of a commit came to, by the notes on it.
 enum EndOnCI: Equatable {
   case passed(String)
@@ -116,7 +135,7 @@ struct Known: Codable, Equatable {
     var since: Date
     /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
-    /// Which failure it tells, the same for a reminder of it a day later; nil for a `fault`, which keeps its first
+    /// Which failure it tells, the same for a reminder of it `toldAgainAfter` later; nil for a `fault`, which keeps its first
     /// message and mark while it stands, and in a file an older version wrote.
     var failure: String?
 
@@ -213,7 +232,7 @@ struct Known: Codable, Equatable {
     undeliveredNoEnd = nil
   }
 
-  /// The same failure is told once in a day.
+  /// The same failure is told once in `toldAgainAfter`.
   mutating func isToTell(failureOnCI what: String, at now: Date) -> Bool {
     if let told, told.what == what, now.timeIntervalSince(told.at) < toldAgainAfter { return false }
     told = Told(what: what, at: now)
@@ -229,7 +248,7 @@ struct Known: Codable, Equatable {
     return true
   }
 
-  /// The failure to be told, as `RunEnd.failure` names it: nil for a pass, and for the same failure twice in a day.
+  /// The failure to be told, as `RunEnd.failure` names it: nil for a pass, and for the same failure twice in `toldAgainAfter`.
   mutating func note(_ end: RunEnd, of commit: String, at now: Date) -> String? {
     ran = Ran(commit: commit, end: end)
     waitingSince = nil
@@ -247,7 +266,7 @@ struct Known: Codable, Equatable {
 }
 
 /// Whether the steps' reads are to be held against what they open: of a commit that passed, where the gate changed
-/// since they were, or a week went by. Beside the pass and never in it, as a program may end otherwise when traced.
+/// since they were, or `readsHoldFor` went by. Beside the pass and never in it, as a program may end otherwise when traced.
 func readsAreDue(for known: Known, gate: String, at now: Date) -> Bool {
   guard let ran = known.ran, ran.commit == known.tip, ran.end == .passed else { return false }
   guard let reads = known.reads, reads.gate == gate else { return true }
@@ -280,7 +299,8 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
   }
   let still = now.timeIntervalSince(known.tipSince)
   if still < quiet {
-    return .leave(why: "\(commit) came \(minutes(still)) min ago, and main is to be quiet 30 min")
+    return .leave(
+      why: "\(commit) came \(minutes(still)) min ago, and main is to be quiet \(inWords(quiet))")
   }
   if let busy { return .leave(why: "\(commit) waits: \(busy)") }
   return .run(

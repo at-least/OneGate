@@ -243,7 +243,7 @@ public struct Background: Sendable {
           GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
           Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
           machine lacks, is mended in \(gateWorkflow). Once the mend is on main, GitHub runs main again.
-          The same failure is told again only after a day.
+          The same failure is told again only after \(inWords(toldAgainAfter)).
           \(self.commits(of: name, since: before, to: commit))
           \(text)
           """, of: "GitHub's run: \(at)", replacing: known.undelivered)
@@ -257,9 +257,9 @@ public struct Background: Sendable {
         """
         GitHub ended no run of gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
         \(tip.prefix(12)), so nobody knows whether main passes.
-        gh run list --workflow gate.yml in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
+        gh run list --workflow \((gateWorkflow as NSString).lastPathComponent) in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
         organization's Actions settings, or in what it has left to spend, which the user alone can change.
-        This is told again each day until a run ends.
+        This is told again each time \(inWords(toldAgainAfter)) goes by until a run ends.
         """, of: "GitHub's run has no end", replacing: known.undeliveredNoEnd)
     }
   }
@@ -350,7 +350,7 @@ public struct Background: Sendable {
     let told = """
       gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
         ? "A path missing from a step's reads lets gate test skip the step when that file changes: add it."
-        : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in a day.")
+        : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in \(inWords(readsTriedAgainAfter)).")
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
       """
@@ -452,7 +452,7 @@ public struct Background: Sendable {
     return """
       The background's gate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
       \(wanted)
-      The same failure is told again only after a day.
+      The same failure is told again only after \(inWords(toldAgainAfter)).
       All it printed: \(logs.joined(separator: " and "))
       \(commits(of: name, since: passed, to: tip))
       """
@@ -470,7 +470,7 @@ public struct Background: Sendable {
     return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
   }
 
-  /// Sends what is not sent yet, and tells the user of what nobody took in three hours.
+  /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
   private func deliver(_ known: inout Known, of name: String) {
     for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
       guard let message = known[keyPath: kept] else { continue }
@@ -479,11 +479,13 @@ public struct Background: Sendable {
         known[keyPath: kept] = nil
       } else {
         known[keyPath: kept]?.alerted = alerted(
-          message, "\(name) 的背景 gate 有事要修，三小時內沒有 session 收下通知：\n\(message.text)")
+          message,
+          "\(name) 的背景 gate 有事要修，\(inChinese(alertAfter))內沒有 session 收下通知：\n\(message.text)")
       }
     }
     if let fault = known.fault {
-      known.fault?.alerted = alerted(fault, "\(name) 的背景完整 gate 已經三小時無法執行：\n\(fault.text)")
+      known.fault?.alerted = alerted(
+        fault, "\(name) 的背景完整 gate 已經 \(inChinese(alertAfter))無法執行：\n\(fault.text)")
     }
   }
 
@@ -521,7 +523,7 @@ public struct Background: Sendable {
     }
   }
 
-  /// Tells the user once when the other machine's schedule gave no sign for two hours, or was not reached for as long,
+  /// Tells the user once when the other machine's schedule gave no sign for `silentAtMost`, or was not reached for as long,
   /// and again only after it was back. What goes wrong here is said, and keeps no repository from its run.
   func watch(at now: Date = Date()) {
     guard let watched else { return }
@@ -546,7 +548,9 @@ public struct Background: Sendable {
     if let why = known.whyStopped(sign: sign, at: now) {
       log("\(watched): its schedule is taken for stopped: \(why)")
       if !known.alerted {
-        known.alerted = tried([alert, "\(watched) 的背景完整 gate 排程超過兩小時沒有動靜，可能停了或連不上"])
+        known.alerted = tried([
+          alert, "\(watched) 的背景完整 gate 排程超過 \(inChinese(silentAtMost))沒有動靜，可能停了或連不上",
+        ])
       }
     } else if sign != nil {
       log("\(watched): its schedule is at work")

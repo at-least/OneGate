@@ -21,10 +21,23 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
 @Test func mainIsRunOnceItHasBeenQuietForHalfAnHour() {
   var known = Known()
   known.see("a", at: noon)
-  #expect(left(decision(for: known, busy: nil, at: after(29)), saying: "quiet 30 min"))
+  #expect(left(decision(for: known, busy: nil, at: after(29)), saying: "quiet \(inWords(quiet))"))
   #expect(runs(decision(for: known, busy: nil, at: after(30)), givingWay: true))
   known.see("b", at: after(29))
-  #expect(left(decision(for: known, busy: nil, at: after(31)), saying: "quiet 30 min"))
+  #expect(left(decision(for: known, busy: nil, at: after(31)), saying: "quiet \(inWords(quiet))"))
+}
+
+/// A duration a message names from its constant, said as a reader says it.
+@Test func aDurationIsSaidInWords() {
+  #expect(inWords(30 * 60) == "30 min")
+  #expect(inWords(90 * 60) == "90 min")
+  #expect(inWords(3600) == "an hour")
+  #expect(inWords(3 * 3600) == "3 hours")
+  #expect(inWords(24 * 3600) == "a day")
+  #expect(inWords(7 * 24 * 3600) == "7 days")
+  #expect(inChinese(30 * 60) == "30 分鐘")
+  #expect(inChinese(2 * 3600) == "2 小時")
+  #expect(inChinese(24 * 3600) == "1 天")
 }
 
 @Test func aBusyMachineIsNotGivenARun() {

@@ -217,7 +217,7 @@ private func text(_ path: String) -> String {
     known.fault?.since = Date().addingTimeInterval(-alertAfter)
     try background.write(known, of: "app")
     try background.run()
-    #expect(text("\(folder)/alerted").contains("app 的背景完整 gate 已經三小時無法執行"))
+    #expect(text("\(folder)/alerted").contains("app 的背景完整 gate 已經 \(inChinese(alertAfter))無法執行"))
   }
 }
 
