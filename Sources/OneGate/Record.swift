@@ -163,7 +163,7 @@ struct Repository {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
   }
 
-  /// The newest of HEAD's last 1000 commits that `entry` passed for, by the record of its tree or by the note of it, as
+  /// The newest of HEAD's last `commitsLookedBack` commits that `entry` passed for, by the record of its tree or by the note of it, as
   /// GitHub's run leaves one, that this clone holds; and how many commits came after it. Nil when none has, or there is
   /// no commit.
   func lastPass(entry: String) throws -> Pass? {
@@ -173,7 +173,8 @@ struct Repository {
     let commits = paths(
       try read(
         [
-          "log", "-z", "--format=%H %T %N", "--notes=\(noteRef(of: .current))", "-n", "1000",
+          "log", "-z", "--format=%H %T %N", "--notes=\(noteRef(of: .current))", "-n",
+          "\(commitsLookedBack)",
           "HEAD",
         ]))
     for (after, line) in commits.enumerated() {
@@ -234,11 +235,13 @@ struct Repository {
     try? read(["notes", "--ref=\(ref)", "show", commit])
   }
 
-  /// The notes in `ref` of HEAD's last 1000 commits that have one, the newest commit's first.
+  /// The notes in `ref` of HEAD's last `commitsLookedBack` commits that have one, the newest commit's first.
   func notes(in ref: String) throws -> [String] {
     if commit("HEAD") == nil { return [] }
-    return paths(try read(["log", "-z", "--format=%N", "--notes=\(ref)", "-n", "1000", "HEAD"]))
-      .filter { !$0.isEmpty }
+    return paths(
+      try read(["log", "-z", "--format=%N", "--notes=\(ref)", "-n", "\(commitsLookedBack)", "HEAD"])
+    )
+    .filter { !$0.isEmpty }
   }
 
   /// Adds the note to those of origin's `ref` as last fetched, and pushes them: built in a ref of this run's own, as any
@@ -598,7 +601,12 @@ func createIfMissing(_ path: String) throws -> URL {
   return file
 }
 
-private let noPass = "no commit of the last 1000 has every step passed for it on this system"
+/// How many of HEAD's commits are read for a pass of every step or a note, newest first: more than a clone sees between
+/// two runs of all, and few enough that git log reads them in a moment.
+let commitsLookedBack = 1000
+
+private let noPass =
+  "no commit of the last \(commitsLookedBack) has every step passed for it on this system"
 
 /// Origin's notes are fetched where they may tell of a newer pass than this clone knows, some two seconds: a pass of
 /// GitHub's run is in no clone's record.

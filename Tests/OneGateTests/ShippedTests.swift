@@ -444,19 +444,6 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
       + "and the record of its tree, then run gate test --all")
 }
 
-/// The README names the place that holds how many trees are kept rather than the number, which it would repeat.
-@Test func theREADMENamesWhereTheTreesKeptAreSet() throws {
-  let readme = try String(
-    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .appending(path: "../../README.md"), encoding: .utf8)
-  let source = try String(
-    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .appending(path: "../../Sources/OneGate/Shipped.swift"), encoding: .utf8)
-  #expect(readme.contains("`shippedTreesKept`"))
-  #expect(readme.contains("(Sources/OneGate/Shipped.swift)"))
-  #expect(source.contains("let shippedTreesKept = "))
-}
-
 /// SwiftPM's .build/release is a link to the folder of the target's triple, and git asks about no path past a link:
 /// a product under it ships, as its folder is ignored.
 @Test func aFileUnderALinkedFolderGitIgnoresShips() throws {

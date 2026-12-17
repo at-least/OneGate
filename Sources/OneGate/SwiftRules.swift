@@ -48,6 +48,18 @@ func swiftFindings(in text: String, of file: String, builtOnMacOS: Bool) -> [Str
   return reader.findings
 }
 
+/// OneGate's own rules on Swift's syntax, by the name a finding gives in its brackets, in the order the README lists
+/// them.
+enum SwiftRule: String, CaseIterable {
+  case oneConditionPerExpect = "one-condition-per-expect"
+  case testDecides = "test-decides"
+  case noCrashInTests = "no-crash-in-tests"
+  case environmentAtEntry = "environment-at-entry"
+  case sharingIsChecked = "sharing-is-checked"
+  case swiftTesting = "swift-testing"
+  case noCVarargs = "no-c-varargs"
+}
+
 private final class SwiftRules: SyntaxVisitor {
   private(set) var findings: [String] = []
   private let file: String
@@ -104,9 +116,9 @@ private final class SwiftRules: SyntaxVisitor {
     }
   }
 
-  private func refuse(_ node: some SyntaxProtocol, _ what: String, rule: String, fix: String) {
+  private func refuse(_ node: some SyntaxProtocol, _ what: String, rule: SwiftRule, fix: String) {
     let line = converter.location(for: node.positionAfterSkippingLeadingTrivia).line
-    findings.append("\(file):\(line): \(what) [\(rule)]\n  fix: \(fix)")
+    findings.append("\(file):\(line): \(what) [\(rule.rawValue)]\n  fix: \(fix)")
   }
 
   // MARK: XCTest
@@ -116,7 +128,7 @@ private final class SwiftRules: SyntaxVisitor {
       !file.split(separator: "/").dropLast().contains(where: { $0.hasSuffix("UITests") })
     {
       refuse(
-        node, "XCTest is imported outside a folder named …UITests", rule: "swift-testing",
+        node, "XCTest is imported outside a folder named …UITests", rule: .swiftTesting,
         fix:
           "write the tests with Swift Testing (import Testing, @Test, #expect); XCTest is for an app's UI tests, "
           + "which XCUIApplication needs, in a folder whose name ends in UITests")
@@ -128,7 +140,7 @@ private final class SwiftRules: SyntaxVisitor {
       refuse(
         node,
         "@preconcurrency import has the compiler only warn of what threads share of the module's",
-        rule: "sharing-is-checked",
+        rule: .sharingIsChecked,
         fix:
           "delete the attribute, and hold what the compiler then names in a Mutex (import Synchronization), or use it on "
           + "one actor alone")
@@ -141,7 +153,7 @@ private final class SwiftRules: SyntaxVisitor {
   private func refuseEnvironment(_ node: some SyntaxProtocol, _ read: String) {
     guard !readsTheEnvironment else { return }
     refuse(
-      node, "\(read) outside the program's entry", rule: "environment-at-entry",
+      node, "\(read) outside the program's entry", rule: .environmentAtEntry,
       fix:
         "read it in main.swift or the file of the @main type and pass the value down; a target that starts programs "
         + "and so needs the whole of it reads it in a file named Environment.swift")
@@ -163,7 +175,7 @@ private final class SwiftRules: SyntaxVisitor {
     if Self.name(of: node) == "unchecked" {
       refuse(
         node, "@unchecked Sendable has the compiler check none of what threads share",
-        rule: "sharing-is-checked",
+        rule: .sharingIsChecked,
         fix:
           "a final class: Sendable whose state is one private let state = Mutex(State()) (import Synchronization), "
           + "read and written in state.withLock { … }; a @safe final class: Sendable for a C pointer, held in a "
@@ -188,7 +200,7 @@ private final class SwiftRules: SyntaxVisitor {
     if isUnsafe, !holdsPointersAlone {
       refuse(
         node, "nonisolated(unsafe) has the compiler check none of what threads share",
-        rule: "sharing-is-checked",
+        rule: .sharingIsChecked,
         fix:
           "let state = Mutex(…), or Atomic(0) of a number (import Synchronization), a class that is no Sendable in it "
           + "too; a C pointer alone stays, as a let with its type written: nonisolated(unsafe) let db: OpaquePointer, "
@@ -238,7 +250,7 @@ private final class SwiftRules: SyntaxVisitor {
       refuse(
         node,
         "String(format:…) takes C's varargs, which macOS's Foundation marks unsafe and Linux's does not, so under strict "
-          + "memory safety it fails the build on the Mac alone", rule: "no-c-varargs",
+          + "memory safety it fails the build on the Mac alone", rule: .noCVarargs,
         fix:
           "build the text in Swift: for %016x, let hex = String(n, radix: 16), then String(repeating: \"0\", "
           + "count: max(0, 16 - hex.count)) + hex; for %.2f, x.formatted(.number.precision(.fractionLength(2))); "
@@ -262,7 +274,7 @@ private final class SwiftRules: SyntaxVisitor {
     {
       refuse(
         node, "\(called)(…) ends the test process, and with it every other test's result",
-        rule: "no-crash-in-tests",
+        rule: .noCrashInTests,
         fix: called == "precondition"
           ? "\(required) the condition, or throw an error that says what was wanted"
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
@@ -350,7 +362,7 @@ private final class SwiftRules: SyntaxVisitor {
     guard tests, !isInAnExitTest(node) else { return }
     refuse(
       node, "\(written) ends the test process when it fails, and with it every other test's result",
-      rule: "no-crash-in-tests", fix: fix)
+      rule: .noCrashInTests, fix: fix)
   }
 
   override func visit(_ node: ForceUnwrapExprSyntax) -> SyntaxVisitorContinueKind {
@@ -398,7 +410,7 @@ private final class SwiftRules: SyntaxVisitor {
     {
       refuse(
         node, "#\(macro) of conditions joined by \(joint.text) fails without saying a value",
-        rule: "one-condition-per-expect",
+        rule: .oneConditionPerExpect,
         fix: mend(of: joint, in: macro))
     }
     return .visitChildren
@@ -450,7 +462,7 @@ private final class SwiftRules: SyntaxVisitor {
     }
     guard let helper else { return }
     refuse(
-      node, "#expect in \(helper), which is no @Test", rule: "test-decides",
+      node, "#expect in \(helper), which is no @Test", rule: .testDecides,
       fix:
         "return the value from \(helper), or of many checks the list of what is wrong, and compare it in the test; what must hold for the test to go on is "
         + "try #require, or a thrown error")

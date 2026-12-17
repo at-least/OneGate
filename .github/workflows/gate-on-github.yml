@@ -201,7 +201,8 @@ jobs:
         timeout-minutes: ${{ inputs.minutes }}
         run: |
           set -euo pipefail
-          # tests that open many databases at once need more than a Mac's 256
+          # tests that open many databases at once need more than a Mac's 256: openFilesOfARun in
+          # Sources/OneGate/Container.swift, which the container is given
           ulimit -n 65536
           echo "$(swift --version 2>&1 | grep -m 1 'Swift version')"
           if [[ $RUNNER_OS == macOS ]]; then

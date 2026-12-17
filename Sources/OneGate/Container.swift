@@ -12,6 +12,9 @@ private let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
+/// The files a run's processes may hold open, in the container and on GitHub's Mac (gate-on-github.yml), as a build of
+/// many targets opens more than a system's default.
+let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
 
@@ -479,7 +482,7 @@ private func started(
     [
       "docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())",
       // tests that open many databases at once need more than docker's own
-      "--ulimit", "nofile=65536:65536",
+      "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
       // the work of a person or an agent on the machine goes before it, and memory is taken from it first; under the
       // kernel's highest, 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
       "--cpu-shares", "256", "--oom-score-adj", "500",
@@ -539,7 +542,7 @@ private func started(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",
       "--user", "--quiet", "--pipe", "--wait", "--collect", "--expand-environment=no",
-      "--property", "LimitNOFILE=65536", "--working-directory", repository.root,
+      "--property", "LimitNOFILE=\(openFilesOfARun)", "--working-directory", repository.root,
     ] + variables.sorted { $0.key < $1.key }.map { "--setenv=\($0.key)=\($0.value)" }
       + ["--", "env"] + program)
 }

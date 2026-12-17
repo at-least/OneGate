@@ -82,8 +82,8 @@ named, with its fix.
 - `gate shipped <folder>` copies into the folder the files a passed `gate test --all` of the tree of HEAD's commit
   built and tested on this machine, for a deploy that builds nothing again (below, by `Shipped`).
 - `gate times` says how long the last runs of `gate test --all` took, for each system and kind of machine (`GitHub's, 4
-  cores`): each run, the newest one's steps beside the middle of what they took before, and its 20 slowest tests, by the
-  lines Swift Testing and XCTest end a test with. Every such run that ran a step keeps its times in the clone, whether it
+  cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest tests, as many as `slowestKept` in Sources/OneGate/Times.swift, by
+  the lines Swift Testing and XCTest end a test with. Every such run that ran a step keeps its times in the clone, whether it
   passed or failed, and `--note` adds them to its commit on origin (`refs/notes/gate-times/linux`), which changes nothing
   of how the run ended. One that a signal or its bound ended keeps none: each step's seconds are in what it printed. Tests
   run side by side, so a test's time holds what it waited for the others; and one GitHub machine may be twice as fast as
@@ -105,10 +105,9 @@ named, with its fix.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
   word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
 
-Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a `.swift-format`,
-`.swiftformat`, `.swiftlint.yml`, `detekt.yml`, `detekt-local.yml` or `detekt-baseline.xml`, or one of Biome's, oxlint's,
-ESLint's, Prettier's, Stylelint's, ruff's, basedpyright's, shellcheck's or another Python checker's, a table of a
-`pyproject.toml`, `setup.cfg` or `tox.ini` (`[tool.ruff]`, `[flake8]`) too, anywhere in it is refused.
+Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a file that `configurationsOfTheStandard` or `configurationsOfTheStandardByStart`
+in Sources/OneGate/Standard.swift names, and a table of a `pyproject.toml`, `setup.cfg` or `tox.ini` (`[tool.ruff]`,
+`[flake8]`), anywhere in it is refused.
 `gate test` refuses, before anything is built, all of these in one run (but the findings of a linter that waits for the
 layout or for tsc):
 
@@ -199,10 +198,10 @@ layout or for tsc):
   property does not take, or a custom property or an animation no stylesheet defines. The definitions are read from every
   stylesheet of the repository and those an `@import` reaches, a package's among them; one a script or a `style`
   attribute sets is declared with `@property`. Tailwind's at-rules are known.
-- TypeScript, JavaScript and CSS not laid out as Biome does: two spaces, 120 columns, imports sorted. `gate format`
+- TypeScript, JavaScript and CSS not laid out as Biome does by `biomeConfiguration` in Sources/OneGate/TypeScriptRules.swift, imports sorted. `gate format`
   rewrites it, a number in a custom property's value too (`0.30` to `0.3`), so a test of one compares values, not text.
-- `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, `eslint-disable`, `oxlint-disable`,
-  `stylelint-disable` or `ast-grep-ignore` in a comment, as an exception a file writes for itself. A test that tsc refuses a line is written
+- A comment that turns a check off in its file, as `exceptions` in Sources/OneGate/TypeScript.swift reads one
+  (`@ts-ignore`, `eslint-disable`), as an exception a file writes for itself. A test that tsc refuses a line is written
   in a file named `*.refused.ts`, each such line under `// @ts-expect-error: why`, which tsc reports when the line
   compiles; oxlint does not read that file, and one that holds none, or that another file names, is refused.
 
@@ -212,8 +211,9 @@ layout or for tsc):
   no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so. A `node_modules` that is there
   is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the configuration
-  OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why, checked for Python
-  3.13, Debian 13's; that is not laid out as `ruff format` does, 120 columns, imports sorted, which `gate format`
+  OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why, checked for
+  the Python `pythonVersion` in Sources/OneGate/Python.swift names, Debian's; that is not laid out as `ruff format`
+  does by `ruffConfiguration` in Sources/OneGate/Python.swift, imports sorted, which `gate format`
   rewrites; or that basedpyright reports with every check on but those listed there. Every parameter's type is written,
   and a value of no known type (`json.loads`) is given its own where it comes in, by `cast`. While such a type is
   missing, the findings that follow from it (`reportUnknown…`) are counted and not listed.
@@ -226,23 +226,22 @@ layout or for tsc):
   basedpyright runs on node.
 - Shell (`.sh`, `.bash`, and any file whose first line names a shell, but Gradle's `gradlew`) that shellcheck
   reports, its optional checks on but those listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as
-  shfmt does, two spaces, which `gate format` rewrites; or whose first line is another shell's than `sh`'s and not `#!/usr/bin/env bash`. A
+  shfmt does by `shfmtStyle` in Sources/OneGate/Shell.swift, which `gate format` rewrites; or whose first line is another shell's than `sh`'s and not `#!/usr/bin/env bash`. A
   script that is run has `set -euo pipefail` (or `set -Eeuo pipefail`) as its first command, one of `sh` `set -eu`, and none turns these off.
-- `# noqa`, `# type: ignore`, `# pyright:`, `# ruff:`, `# fmt:`, another Python checker's such comment,
-  `@no_type_check`, `if not TYPE_CHECKING`, or `# shellcheck disable=`, as an exception a file writes for itself. `# shellcheck shell=` and `source=` tell shellcheck
+- A Python comment or decorator that turns a check off, as `refuseExceptionsInPython` in Sources/OneGate/Python.swift
+  reads one (`# noqa`, `@no_type_check`), or `# shellcheck disable=`, as an exception a file writes for itself. `# shellcheck shell=` and `source=` tell shellcheck
   what it cannot see, and are taken.
 - A package of any `Package.swift` that sets another language mode than Swift 6, and a Swift target of one built with
-  other Swift settings than these, each unconditioned: warnings as errors, `ExistentialAny`, `MemberImportVisibility`, `InternalImportsByDefault` and strict memory safety. A manifest
+  other Swift settings than `standardSwiftSettings` in Sources/OneGate/Standard.swift, each unconditioned. A manifest
   cannot import OneGate, so each writes them (`let strict`, above) and the gate reads every target's, as `swift package
-  dump-package` describes them. Three settings may be added, as none takes a check away:
-  - `.unsafeFlags(["-O"])`, for code whose depth fits the stack only optimized;
-  - `.treatWarning("ExplicitSendable", as: .error)`, which has each public type say whether it is `Sendable` (`: Sendable`,
-    or `: ~Sendable`). A target that a `.library` product names must have it, and so must each target of the package that
-    one depends on: without it a type that does not say is first refused in the package that shares it;
-  - `.unsafeFlags(["-Xfrontend", "-warn-long-expression-type-checking=500"])`, for code that nests long expressions.
+  dump-package` describes them. The settings of `settingsBeyondTheStandard` in Sources/OneGate/Standard.swift may be added, as none takes a
+  check away, each with why there. Of them, `.treatWarning("ExplicitSendable", as: .error)` has each public type say
+  whether it is `Sendable` (`: Sendable`, or `: ~Sendable`): a target that a `.library` product names must have it, and
+  so must each target of the package that one depends on, as without it a type that does not say is first refused in
+  the package that shares it.
 
   A target of C alone takes none, and a target in no folder is refused.
-- A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), macOS before 15 or iOS before 18, or no iOS where a file of its
+- A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its
   targets has `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those
   two on. Any newer one may be asked for, but a library's is the lowest that any app taking it can have. A spec writes
   the versions under `options: deploymentTarget:`, by system, and a target that alone needs a newer one in its
@@ -283,9 +282,8 @@ layout or for tsc):
   one; what is done on it (`simctl install`, `launch`, `spawn`, `ui`, `reboot`, `bootstatus` with no `-b`, which waits
   for it) is the project's.
 
-The files checked are every file git lists, tracked or not ignored, but those no one writes by hand: one whose first
-line says so (`// Code generated … DO NOT EDIT.`, in Python and shell `# Code generated … DO NOT EDIT.`, below a `#!` line where there is one, in CSS `/* Code generated … DO NOT EDIT. */`, or `// DO NOT EDIT.` alone, as
-protoc-gen-swift writes it, or Tailwind's own `/*! tailwindcss v…`), one published minified (`.min.js`, `.min.css`), a symbolic link, one
+The files checked are every file git lists, tracked or not ignored, but those no one writes by hand, as `filesWrittenByHand` in Sources/OneGate/Standard.swift says: one whose first
+line says so (`// Code generated … DO NOT EDIT.`, read by `isGenerated` in Sources/OneGate/Standard.swift), one published minified (`.min.js`, `.min.css`), a symbolic link, one
 whose `filter` attribute is `git-crypt`, as a refusal would print a line of the secret where the checkout is unlocked, one
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
@@ -309,8 +307,8 @@ the run and leaves the tree to run again; on Linux from the container's copy of 
 commit whose files the run built them from, or none where no commit held them, as what ships may name the commit it was
 built from (a server that says its version): a full run of a tree that passed runs again where the files kept for it
 are another commit's, a reword or a rebase to the same tree, and says why. A run of some parts adds to what a run of
-the others kept for the same commit. Each worktree's newest trees are kept, as many as `shippedTreesKept` says
-(Sources/OneGate/Shipped.swift), so another worktree's runs do not delete a stack's tree before its deploy; an older
+the others kept for the same commit. Each worktree's newest trees are kept, as many as `shippedTreesKept` in
+Sources/OneGate/Shipped.swift says, so another worktree's runs do not delete a stack's tree before its deploy; an older
 one is deleted and said, and so is each tree of a worktree that is gone. `gate shipped <folder>`, the folder an
 absolute path, gives a deploy the files kept for the tree of HEAD's commit, the copies' hashes checked, and builds
 nothing: it says each file given on a line of its own, its whole path alone, then what the runs left to the other
@@ -337,17 +335,21 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   `step` for others takes theirs and hands it on), and nothing else of `Gate/`: OneGate's pin raised, or another step's file
   changed, runs none, and code a step calls in another file of `Gate/` is tried by the next run of all. A step with no
   end kept is skipped too when nothing it reads changed since the last commit every step passed for on this system: the
-  newest of HEAD's last 1000 whose pass this clone recorded or origin has a note of, its notes being fetched, for some two
+  newest of HEAD's last commits, as many as `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes being fetched, for some two
   seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step runs that has
-  no pass of its own. One that failed when it last ran for the files it reads runs until it passed. So a step may be skipped beside one that runs, and needs nothing another step made: what two
+  no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step that declares no `reads` always
+  runs, and a tree that may not be the files runs every step. It records what each step passed for, and no pass of the
+  tree, as a step that names too few paths would be skipped unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two
   steps share is made by a check, or by whichever of them needs it first. Its `Untested:` names the steps it skipped. Its last
   line says how many commits came since that last pass of every step.
-- `gate test` begins once the machine has 4 GB of free memory, and waits for it itself, saying so, for an hour at most.
-  The check is at the start alone: a run takes more later, and several begun together each see the same 4 GB.
+- `gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
+  itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone: a
+  run takes more later, and several begun together each see the same free memory.
 - `gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests: it runs every step once
   more under `strace` and refuses one that opened a file of the repository its reads do not name, or ran the tests of a
   Swift target built of one, as swift test's own build system names its programs (the target, what it links, and the packages taken by a path), each file named. The
-  schedule runs it after a pass, where `Gate/` changed since it last did and once a week. It is no part of a pass: a program may end otherwise when it is
+  schedule runs it after a pass, where `Gate/` changed since it last did and once `readsHoldFor` in
+  Sources/OneGateBackground/Schedule.swift has passed. It is no part of a pass: a program may end otherwise when it is
   traced, so a step that fails there is said and judged by what it opened till then. It does not see a file read by a
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
   put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
@@ -373,7 +375,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - It needs `curl`, by which OneGate fetches its pinned tools, and, where the repository has Python files, `nodejs`, as
   the standard checks them with basedpyright, which runs on node. A run with no such file is refused with the text to
   write, and a program that is not there with the line its package belongs in, by the package's own name where it is
-  another than the program's (`debianPackages`, Sources/OneGate/Programs.swift). That is a program the gate starts: one a test
+  another than the program's (`debianPackages` in Sources/OneGate/Programs.swift). That is a program the gate starts: one a test
   starts itself (by `/usr/bin/env`, by `Process`) the gate never sees, so the step asks for it first,
   `_ = try programOnPath("ffmpeg")`, and is refused with that line the same way.
 - It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
@@ -451,11 +453,6 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   `withRecordedPass(of:files:_:)`: they run as `gate test --all` runs them, in a repository it makes for the test and
   removes after, holding the files given, and its work is given that repository once the pass is recorded, so no pass
   is written for a repository's own files but by its gate.
-- `gate test` runs every check, and the test steps that have not passed for the files they read, uncommitted
-  and untracked files counted. A step that declares no `reads` always runs, and a tree that may not be the
-  files runs every step. It records what each step passed for, and no pass of the tree, as a step that names
-  too few paths would be skipped unseen; its last line says what it skipped and how many commits came since the last
-  one every step passed for on this system, of HEAD's last 1000.
 - `holdTheGateLock(named:)`, called in `TestCommand`'s `parts`, holds the machine's one run of the gate named until the process
   ends, after waiting for another to end and saying so, for the parts that share the machine's cores, containers or
   daemons. Its file is `~/.cache/onegate/locks/<name>.lock`: a cleaner of the temporary folder deletes a file it takes
@@ -467,7 +464,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   the folder the program starts in), in the folder given or this process's, and refuse, return the output of, or report
   how it ended. `answer` keeps the program's errors apart from its output: refused, the lines `why` picks of them (of
   its output when it wrote no error) come before how it ended; passed, they are dropped. Each, `passing`,
-  `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` (an hour)
+  `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` in Sources/OneGate/Programs.swift
   unless given, with every process of its group: its end is `.stopped(after:)`, and what it printed is kept, as one
   waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running`, which empties the files given for its output and its errors first, starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
   program to wait for again. A `Running` given up unwaited is ended with every process of its group, and waited for.
@@ -479,7 +476,8 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - From the start of `gateMain`, or elsewhere from the first program started, SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `gate test |
   head`) are passed on to every program started and not waited
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
-  10 seconds, the run in a container after 30), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
+  `groupEndSeconds` in Sources/OneGate/Programs.swift, the run in a container after what `runInAContainer` in
+  Sources/OneGate/Container.swift gives it), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
   and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
   the gate ends with 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
   starts runs to its end. A second signal kills every program started and not waited for, with its group, and ends the
@@ -494,18 +492,18 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so, or its
   machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
-  (`oom_score_adj` 900), and all it starts with it, so that a test dies and not the session the gate was run from. A check
+  (`scoredToDieFirst` in Sources/OneGate/Memory.swift), and all it starts with it, so that a test dies and not the session the gate was run from. A check
   or a step that fails says how many processes the kernel killed for memory meanwhile.
 - A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
   opened without close-on-exec is not the program's.
 - `passing` runs a program as `attempt` does and answers what it printed, its errors with it, and refuses an end
   but 0, or output the reading given does not take as passed (a test run that ran no test ends with 0 too), with the
-  lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` keeps the lines that say why a build or a test
-  run failed, Swift's and Go's or those holding the marks given, the first 60 and the last 20 of them, the lines a Swift
-  Testing issue's description runs on to after its own (a caught error's, with the words of the program that failed),
-  up to Swift Testing's next line or as many as `issueLinesKept`, with the output's last 10 lines whatever they hold, or
-  its last 30 when none is marked, and says first how many it left out. All the program printed is kept in a file of
-  `~/.cache/onegate/failures` for 14 days, named in the refusal's first line, so a failure is read after a run that
+  lines `why` picks of the output and the fix given after them. `marks:` given to it (`failureMarks + ["gone:"]`) picks a script's own lines too. `why` in Sources/OneGate/Programs.swift keeps the lines
+  that say why a build or a test run failed, Swift's and Go's or those holding the marks given, the first and the last
+  of them, the lines a Swift Testing issue's description runs on to after its own (a caught error's, with the words of
+  the program that failed), and the output's last lines whatever they hold, as many of each as it says there, and says
+  first how many it left out. All the program printed is kept in a file of
+  `~/.cache/onegate/failures` for as long as `failuresKeptDays` in Sources/OneGate/Failures.swift says, named in the refusal's first line, so a failure is read after a run that
   passed; so are the outputs given to the Swift, Gradle and detekt refusals. A failed run on GitHub's machines keeps
   that folder as its artifact `failures-<system>`, beside `failed-<system>`, the end of what the run printed.
 - `programOnPath` answers the file a program started with the PATH given, or this process's, would run, and refuses a
@@ -577,7 +575,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   new one there, at work of its own for its first quarter of an hour on the Mac's 3 cores, so a test that bounds how long
   a touch takes is given more there. The work is given one once `simctl bootstatus -b` has answered and `simctl list`
   shows it booted: one it shows off is made anew once on GitHub's machines and refused where a settled one is kept,
-  and one the work ended with off is said. A `simctl` that has run for half a minute is said, and one that hangs is
+  and one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGate/Simulator.swift is said, and one that hangs is
   ended. A run's own is named
   `onegate-<project>-<checkout folder>-<eight digits>`, and held by a lock of that name in `~/.cache/onegate/simulators`,
   which the kernel lets go when the gate ends, however it ends: one a killed gate left is deleted by the next
@@ -586,7 +584,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}` gives a simulator so to a program that is no
   gate's part (a script, npm, a run by hand): `{udid}` in its words is the simulator's id, and words with none are
   refused, as is a program that does not run, before one is made. The program starts in the repository's root, with no
-  input, for an hour at most. Its output is the command's, OneGate's lines go to the errors, and the command ends with
+  input, for `programBound` in Sources/OneGate/Programs.swift at most. Its output is the command's, OneGate's lines go to the errors, and the command ends with
   its status, or 128 and the number of the signal that ended it.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a
@@ -636,7 +634,7 @@ jobs:
   before main; main fast-forwarded to the same commit finds its passes noted, and its run ends in seconds.
 - On Linux the steps run in the container `Gate/Dockerfile` makes (above), which names their packages; `linux-machine` is
   the label of the machine that holds it, as of a larger one. On macOS `brew` names the packages the gate needs beside
-  GitHub's machine, `java` and `node` the versions on its PATH, `xcode` the Mac's Xcode. `logs` names the files a step writes its own log to on macOS (kept for 14 days where the run failed) and
+  GitHub's machine, `java` and `node` the versions on its PATH, `xcode` the Mac's Xcode. `logs` names the files a step writes its own log to on macOS (kept where the run failed, for its `retention-days`) and
   `minutes` the bound of one system's run; `.github/workflows/gate-on-github.yml` here says each one's default.
 - A package from a private repository needs a key, as the run's token reads its own repository alone; only one such
   repository can be read. Its address in the manifest is `git@github.com:<owner>/<repository>.git`, and a public
@@ -659,9 +657,10 @@ to run.
 onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci all
 ```
 
-- It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for 30
-  minutes, no other `gate test` is under way and the machine's load is at most twice its cores, or 6 hours after the first commit that
-  waits, whatever the machine does. The commits between are passed over. `Schedule.swift` holds these times.
+- It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for `quiet` in Sources/OneGateBackground/Schedule.swift and
+  `whyBusy` in Sources/OneGateBackground/Schedule.swift finds the machine not busy (another gate's run, its load, its
+  free memory), or `longestWait` in Sources/OneGateBackground/Schedule.swift after the first commit that waits,
+  whatever the machine does. The commits between are passed over.
 - `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
 - It runs in a worktree of its own (`~/.cache/onegate/background/worktrees`) of the clone, so `recordedPass` finds
   its passes in the clone's other checkouts, and it moves none of the clone's branches: what it fetched is
@@ -671,21 +670,25 @@ onegate-background ~/projects --tell ask-lab --alert tg-notify --watch mini --ci
   agent's, at the priority the timer's unit gives the background.
 - After a failure the failed steps run once more, by `gate test`, or every step when a check stopped the first run. What failed, whether it passed then, the commits since the
   last full pass and the files all was printed to go to the repository's session by `<tell> --from OneGate <repository>
-  <text>`, once for the same steps in a day. What `<tell>` did not deliver (an exit status but 0) is sent again at each
-  look, and after 3 hours goes to the user by `<alert> <text>`, as does a repository that could not be run for as long.
+  <text>`, once for the same steps in `toldAgainAfter` in Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
+  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, as does a repository that could not be run for as long.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `gate passed` reads it on any
-  machine; a push that fails (exit status 75) is tried again at each look, with no step run. One that passes only the
+  machine; a push that fails (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift) is tried again at each look, with no step run. One that passes only the
   second time has no note: `gate test --all --note` by hand gives it one.
-- After a pass on Linux, `gate reads` (above) runs when `Gate/` changed since it last did, or a week ago: a path missing
+- After a pass on Linux, `gate reads` (above) runs when `Gate/` changed since it last did, or once `readsHoldFor` in Sources/OneGateBackground/Schedule.swift has
+  passed: a path missing
   from a step's reads is told to the repository's session, and the pass stands.
-- For a repository with `.github/workflows/gate.yml` it runs no `gate test`: where `--ci all` or `--ci <repository>` gives
+- For a repository with `.github/workflows/gate.yml` it runs no `gate test --all`, but on Linux `gate reads` where the workflow runs Linux and the gate pins
+  `oldestPinThatReads` in Sources/OneGateBackground/Background.swift or later; where `--ci all` or `--ci <repository>` gives
   the machine the telling, it reads the notes of GitHub's runs on main's commits and tells the repository's session a failure,
-  though main has moved on since, once in a day for the same one, and each day that no run ended in 30 hours, as a schedule may be of once a day. Each repository is given to one machine, the one its
+  though main has moved on since, once in `toldAgainAfter` for the same one, and each such time that no run ended in `longestWaitForCI` in
+  Sources/OneGateBackground/Schedule.swift, as a schedule may be of once a day. Each repository is given to one machine, the one its
   session is open on.
-- A clone whose main has no `Gate/`, or pins a OneGate before 0.25.0, or whose gate does not run on this system, is left
+- A clone whose main has no `Gate/`, or pins a OneGate before `oldestPin` in Sources/OneGateBackground/Background.swift, or whose gate does not run on this system, is left
   out, and said so.
-- `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes each minute it
-  runs, at each look and every 5 minutes of a long one, and tells the user once when it is 2 hours old or could not be read
+- `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes as it runs
+  (`giveSigns` in Sources/OneGateBackground/Background.swift), at each look and during a long one, and tells the user
+  once when it is older than `silentAtMost` in Sources/OneGateBackground/Schedule.swift or could not be read
   for as long.
 
 A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that

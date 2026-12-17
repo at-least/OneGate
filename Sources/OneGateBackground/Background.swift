@@ -3,6 +3,8 @@ import OneGate
 
 /// The first OneGate whose gate takes `--note` and names its systems.
 private let oldestPin = "0.25.0"
+/// The first OneGate with `gate reads`, which the schedule runs on Linux after a pass.
+private let oldestPinThatReads = "0.26.0"
 private let refOfMain = "refs/onegate/background"
 /// Origin's refs/notes/gate/<system> and refs/notes/gate-failed, in refs of this program's own.
 private let notesOfCI = "refs/notes/onegate-ci"
@@ -277,7 +279,7 @@ public struct Background: Sendable {
     }
     let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone)
     // strace is Linux's, and an older gate has no such command
-    guard GateSystem.current == .linux, !isOlder(pinned, than: "0.26.0"), busy == nil,
+    guard GateSystem.current == .linux, !isOlder(pinned, than: oldestPinThatReads), busy == nil,
       readsAreDue(for: known, gate: gate, at: Date())
     else { return false }
     try judgeReads(name, tip: tip, gate: gate, &known)
