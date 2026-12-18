@@ -253,7 +253,9 @@ layout or for tsc):
   targets has `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those
   two on. Any newer one may be asked for, but a library's is the lowest that any app taking it can have. A spec writes
   the versions under `options: deploymentTarget:`, by system, and a target that alone needs a newer one in its
-  `settings`; a target's own `deploymentTarget`, which names no system, is refused.
+  `settings`; a target's own `deploymentTarget`, which names no system, is refused. A version is read as xcodegen
+  reads it: a plain number by YAML 1.1, so `016` is the octal 14 and `0x12` is 18, and under `deploymentTarget`,
+  where xcodegen leaves a whole number out, `iOS: 18` is refused; write each version quoted, `"18.0"`.
 - An Xcode project written any way but as XcodeGen's `project.yml`: a `.xcodeproj` or `.xcworkspace` git holds, and a
   spec named otherwise, are refused on every system, and the generated project is left to `.gitignore`. The spec
   holds the settings itself, so on every system it is refused when it includes another spec, names an xcconfig

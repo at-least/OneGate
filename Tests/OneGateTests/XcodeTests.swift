@@ -443,7 +443,9 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
     """
   let loaded = try #require(try Yams.load(yaml: text) as? [String: Any])
   let c = try #require(loaded["c"] as? [String: Any])
-  guard case .mapping(let mapping) = try #require(yamlValue(of: "c", in: try parsedYAML(text)))
+  guard
+    case .mapping(let mapping) = try #require(
+      yamlValue(of: "c", in: try parsedYAML(text, by: xcodegenResolver)))
   else {
     Issue.record("c is no mapping")
     return
@@ -639,6 +641,113 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
       "options:\n  deploymentTarget:\n    iOS: \"18.0\" # the first with Mutex\n    macOS: 26.0\n")
       == [])
 }
+
+/// Each spelling of a version as xcodegen 2.46.0 wrote it into a target's setting in a probe, and whether it is a whole
+/// number, which xcodegen leaves out of a deploymentTarget: YAML 1.1's numbers, so `016` is the octal 14 and `018`,
+/// which no octal spells, the float 18.0, while a quoted value stays as written.
+private let versionSpellings: [(written: String, xcodegenWrites: String, isWhole: Bool)] = [
+  ("016", "14", true), ("0_16", "14", true), ("!!int 016", "14", true), ("026", "22", true),
+  ("0o20", "16", true), ("020", "16", true), ("0x10", "16", true), ("0x12", "18", true),
+  ("0x_12", "18", true), ("0b10010", "18", true), ("1_6", "16", true), ("18_0", "180", true),
+  ("+18", "18", true), ("-18", "-18", true), ("00", "0", true), ("18:30", "1110", true),
+  ("16", "16", true), ("018", "18.0", false), ("019", "19.0", false), ("0018", "18.0", false),
+  ("0_18", "18.0", false), ("016.0", "16.0", false), ("16.10", "16.1", false),
+  ("1e1", "10.0", false),
+  ("1.8e1", "18.0", false), ("1.8e+1", "18.0", false), ("1_8.0", "18.0", false),
+  (".5", "0.5", false),
+  ("1:30.0", "90.0", false), ("16.", "16.0", false), ("!!float 16.0", "16.0", false),
+  ("\"016\"", "016", false), ("!!str 016", "016", false), (":16", ":16", false),
+  ("0o", "0o", false),
+]
+
+/// OneGate reads each spelling of a version as xcodegen writes it.
+@Test(arguments: versionSpellings.indices)
+func aVersionIsReadAsXcodegenWritesIt(row: Int) throws {
+  let (written, writes, isWhole) = versionSpellings[row]
+  let node = try #require(
+    yamlValue(of: "v", in: try parsedYAML("v: \(written)\n", by: xcodegenResolver)))
+  #expect(xcodegenText(node) == writes)
+  #expect(hasTag(node, .int) == isWhole)
+}
+
+/// A version in a setting with a leading zero is YAML 1.1's octal to xcodegen, so `016` is macOS 14, below the
+/// lowest: refused as 14, where OneGate read 16 before. Quoted, or with no octal digits alone, it is the decimal.
+@Test func aVersionWithALeadingZeroIsTheOctalXcodegenReads() {
+  func settings(_ values: String) -> String { "settings:\n  base:\n\(values)" }
+  #expect(
+    xcodeSpecOffTheStandard(
+      settings("    MACOSX_DEPLOYMENT_TARGET: 016\n    IPHONEOS_DEPLOYMENT_TARGET: 0x11\n")) == [
+        "line 3 is for macOS 14 (xcodegen reads 016 as 14): delete it there, and write the version once, at the top "
+          + "of the project.yml, this one or newer:\noptions:\n  deploymentTarget:\n    macOS: \"15.0\"",
+        "line 4 is for iOS 17 (xcodegen reads 0x11 as 17): delete it there, and write the version once, at the top "
+          + "of the project.yml, this one or newer:\noptions:\n  deploymentTarget:\n    iOS: \"18.0\"",
+      ])
+  #expect(
+    xcodeSpecOffTheStandard(
+      settings("    MACOSX_DEPLOYMENT_TARGET: \"016\"\n    IPHONEOS_DEPLOYMENT_TARGET: 018\n"))
+      == [])
+}
+
+/// Under a deploymentTarget xcodegen reads a version from a string or a float alone and leaves a whole number out, so
+/// the target would be for the newest system of its SDK: refused, with the version quoted as the fix. A float is
+/// read as Swift prints it, `14.10` as 14.1.
+@Test func aWholeNumberUnderADeploymentTargetIsRefused() {
+  #expect(
+    xcodeSpecOffTheStandard("options:\n  deploymentTarget:\n    macOS: 26\n    iOS: 14.10\n") == [
+      "line 3 gives macOS the whole number 26, which xcodegen leaves out of a deploymentTarget, as it reads a "
+        + "version there from a string or a float alone, so the target would be for the newest macOS of its SDK: "
+        + "write the version quoted, this one or newer: macOS: \"15.0\"",
+      "line 4 is for iOS 14.1 (xcodegen reads 14.10 as 14.1): delete it there, and write the version once, at the "
+        + "top of the project.yml, this one or newer:\noptions:\n  deploymentTarget:\n    iOS: \"18.0\"",
+    ])
+  #expect(
+    xcodeSpecOffTheStandard("options:\n  deploymentTarget:\n    macOS: \"015\"\n    iOS: 018\n")
+      == [])
+}
+
+#if os(macOS)
+  /// xcodegen itself writes each of `versionSpellings` as its row says: into a setting as the text OneGate reads,
+  /// and as a deployment target a whole number left out (the target keeps the SDK's newest, as one that gives none)
+  /// and any other version of the major number OneGate reads. The Yams OneGate pins and the one xcodegen is built
+  /// with read YAML's numbers alike. The deployment target is a target's own, `deploymentTarget: 016`, which xcodegen
+  /// reads by the rule it reads a system's under `options` by (a string or a float, else none), so that one spec
+  /// holds every row: a target's own mapping of systems is not read for a target of one platform.
+  @Test func xcodegenWritesEachSpellingOfAVersionAsOneGateReadsIt() throws {
+    func major(_ version: String?) -> Int? {
+      (version?.split(separator: ".", omittingEmptySubsequences: false).first).flatMap { Int($0) }
+    }
+    try inFolder { folder in
+      try write(["S/a.swift": "let x = 1\n"], in: folder)
+      func target(_ name: String, _ lines: String) -> String {
+        "  \(name):\n    type: framework\n    platform: macOS\n    sources: [S]\n\(lines)"
+      }
+      let targets = versionSpellings.enumerated().map { row, spelling in
+        target(
+          "Set\(row)",
+          "    settings:\n      base:\n        MACOSX_DEPLOYMENT_TARGET: \(spelling.written)\n")
+          + (spelling.isWhole || major(spelling.xcodegenWrites) != nil
+            ? target("Under\(row)", "    deploymentTarget: \(spelling.written)\n")
+            : "")
+      }
+      try write(
+        ["project.yml": "name: P\ntargets:\n" + target("Given", "") + targets.joined()], in: folder)
+      let resolved = try resolvedXcodeTargets(spec: "\(folder)/project.yml")
+      func version(_ target: String) -> String? {
+        resolved.first { $0.target == target && $0.configuration == "Debug" }?.settings[
+          "MACOSX_DEPLOYMENT_TARGET"]
+      }
+      let newest = try #require(version("Given"))
+      for (row, spelling) in versionSpellings.enumerated() {
+        #expect(version("Set\(row)") == spelling.xcodegenWrites, "\(spelling.written)")
+        if spelling.isWhole {
+          #expect(version("Under\(row)") == newest, "\(spelling.written)")
+        } else if let expected = major(spelling.xcodegenWrites) {
+          #expect(major(version("Under\(row)")) == expected, "\(spelling.written)")
+        }
+      }
+    }
+  }
+#endif
 
 /// What the spec says a target is for is what is built: no word of xcodebuild's says otherwise.
 @Test(arguments: [

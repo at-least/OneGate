@@ -220,7 +220,7 @@ func packagesFoundFrom(_ folder: String, in pbxproj: String) throws -> String {
 func xcodeSpecOffTheStandard(_ text: String) -> [String] {
   let root: Node?
   do throws(YAMLNotParsed) {
-    root = try parsedYAML(text)
+    root = try parsedYAML(text, by: xcodegenResolver)
   } catch {
     return [
       "does not parse as YAML (\(error.said)), as OneGate reads it by libyaml, the parser xcodegen reads it by: "
@@ -280,7 +280,9 @@ private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)]
   if name == "deploymentTarget" {
     if case .mapping(let systems) = entry.value {
       for system in entries(of: systems) {
-        if let refused = versionOffTheStandard(system, of: xcodegenName(system)) {
+        if let refused = versionOffTheStandard(
+          system, of: xcodegenName(system), isUnderDeploymentTarget: true)
+        {
           reasons.append(refused)
         }
       }
@@ -296,7 +298,9 @@ private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)]
     }
   }
   let system = lowestSystemSettings.first { $0.setting == name }?.system
-  let versionRefused = system.flatMap { versionOffTheStandard(entry, of: $0) }
+  let versionRefused = system.flatMap {
+    versionOffTheStandard(entry, of: $0, isUnderDeploymentTarget: false)
+  }
   if let versionRefused { reasons.append(versionRefused) }
   // a deployment target with no version is refused above, for that
   guard guardedXcodeSettings.contains(name), versionRefused == nil else { return reasons }
@@ -310,25 +314,48 @@ private func keyOffTheStandard(_ entry: YAMLEntry, top: Bool) -> [(Int, String)]
   return reasons
 }
 
-/// Why the lowest system an entry gives `system` (`iOS` or `macOS` under a `deploymentTarget`, or the setting of its
-/// own) is off the standard: no version, or an older one than `lowestSystems`. One read from another setting (`$(…)`)
-/// is left to the check of a guarded setting's value.
-private func versionOffTheStandard(_ entry: YAMLEntry, of system: String) -> (Int, String)? {
-  guard
-    let system = lowestSystemSettings.first(where: { $0.system == system || $0.setting == system })?
-      .system
-  else { return nil }
-  let version = yamlString(entry.value)
-  if version?.contains("$(") == true { return nil }
-  guard let version, version.contains(/^\d+(?:\.\d+)*$/) else {
+/// Why the lowest system an entry gives `system` (`iOS` or `macOS`), under a `deploymentTarget` or as the setting of
+/// that system, is off the standard: no version, or an older one than `lowestSystems`. The version is the one xcodegen takes
+/// (`xcodegenText`), so `MACOSX_DEPLOYMENT_TARGET: 016` is macOS 14; a whole number under a `deploymentTarget` is refused,
+/// as xcodegen reads a version there from a string or a float alone and leaves a whole number out. One read from
+/// another setting (`$(…)`) is left to the check of a guarded setting's value.
+private func versionOffTheStandard(
+  _ entry: YAMLEntry, of system: String, isUnderDeploymentTarget: Bool
+) -> (Int, String)? {
+  guard lowestSystemSettings.contains(where: { $0.system == system }) else { return nil }
+  let written = yamlString(entry.value)
+  if written?.contains("$(") == true { return nil }
+  if isUnderDeploymentTarget, hasTag(entry.value, .int) {
+    return (
+      entry.line,
+      "gives \(entry.name) the whole number \(yamlWritten(entry.value)), which xcodegen leaves out of a "
+        + "deploymentTarget, as it reads a version there from a string or a float alone, so the target would be for "
+        + "the newest \(system) of its SDK: write the version quoted, this one or newer: \(entry.name): "
+        + "\"\(lowest(system)).0\""
+    )
+  }
+  guard let version = xcodegenText(entry.value), version.contains(/^\d+(?:\.\d+)*$/) else {
     return (
       entry.line,
       "gives \(entry.name) no version (\(yamlWritten(entry.value))): write one, as \(entry.name): "
         + "\"\(lowest(system)).0\""
     )
   }
+  let readFrom = version == written ? "" : " (xcodegen reads \(written ?? "") as \(version))"
   return isAtLeast(lowest(system), version)
-    ? nil : (entry.line, "is for \(system) \(version): \(deploymentFix(system))")
+    ? nil : (entry.line, "is for \(system) \(version)\(readFrom): \(deploymentFix(system))")
+}
+
+/// The text xcodegen gives a scalar of a spec it reads by `xcodegenResolver`, as it writes a setting's value into the
+/// project: a string as written (`"016"` stays 016), a whole number in decimal (`016` is 14, `0x12` 18, `18_0` 180)
+/// and a float as Swift prints it (`018` is 18.0, `16.10` 16.1, `1e1` 10.0). Nil for any other value: a list, a
+/// mapping, `true`.
+func xcodegenText(_ node: Node) -> String? {
+  guard case .scalar(let scalar) = node else { return nil }
+  if hasTag(node, .str) { return scalar.string }
+  if hasTag(node, .int) { return Int.construct(from: scalar).map { String($0) } }
+  if hasTag(node, .float) { return Double.construct(from: scalar).map { String($0) } }
+  return nil
 }
 
 /// Why the Xcode projects of the repository are off the standard: each spec's text, and on macOS its targets as
@@ -363,7 +390,7 @@ func xcodeSpecsMisnamed(repository: String, frozen: Set<String>) throws -> [Stri
       let text = (try? String(contentsOfFile: "\(repository)/\(path)", encoding: .utf8)) ?? ""
       let root: Node?
       do throws(YAMLNotParsed) {
-        root = try parsedYAML(text)
+        root = try parsedYAML(text, by: xcodegenResolver)
       } catch {
         // a file the parser stops in is not judged: many a .yml is no YAML (a template), and xcodegen reads none of
         // one, but for one whose only fault is a key written twice, which xcodegen takes the later of; such a spec is

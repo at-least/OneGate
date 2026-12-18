@@ -14,12 +14,18 @@ struct YAMLNotParsed: Error {
   }
 }
 
+/// The resolver xcodegen reads a project.yml by (its `loadYamlDictionary`): Yams' own, of YAML 1.1, but for null, so
+/// `~` and an empty value are strings. A plain number is YAML 1.1's: `016` is the octal 14, `0x12` 18, `1_6` 16 and
+/// `18:30` 1110 (base 60), and `018`, which no octal spells, the float 18.0. A quoted value is a string as written.
+let xcodegenResolver = Resolver.default.removing(.null)
+
 /// A YAML file's one document as libyaml reads it, the parser xcodegen reads a project.yml by (through Yams): its
 /// comments, quotes, tags and anchors left to the parser, an alias given its anchor's node, and a key written twice in
-/// one mapping refused, as the reader would take one of the two. Nil for a file of no document.
-func parsedYAML(_ text: String) throws(YAMLNotParsed) -> Node? {
+/// one mapping refused, as the reader would take one of the two. Each plain scalar's tag (a string, a whole number, a
+/// float) is the one `resolver` gives it: a project.yml's `xcodegenResolver`. Nil for a file of no document.
+func parsedYAML(_ text: String, by resolver: Resolver) throws(YAMLNotParsed) -> Node? {
   do {
-    return try Yams.compose(yaml: text)
+    return try Yams.compose(yaml: text, resolver)
   } catch let error as YamlError {
     throw notParsed(error, in: text)
   } catch {
@@ -101,7 +107,11 @@ func entries(of mapping: Node.Mapping) -> [YAMLEntry] {
 }
 
 /// A key `<<` written plain, which the parser resolves to YAML's merge.
-private func isMergeKey(_ key: Node) -> Bool { key.tag.rawValue == Tag.Name.merge.rawValue }
+private func isMergeKey(_ key: Node) -> Bool { hasTag(key, .merge) }
+
+/// Whether the tag a node's resolver gave it, or the one it is written with (`!!int`), is `name`: a tag's name is
+/// Yams' own, its raw value public.
+func hasTag(_ node: Node, _ name: Tag.Name) -> Bool { node.tag.rawValue == name.rawValue }
 
 /// The value of the key `name` in a node that is a mapping, as `entries(of:)` takes it.
 func yamlValue(of name: String, in node: Node?) -> Node? {

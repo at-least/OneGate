@@ -32,7 +32,7 @@ private func theGateCall(_ workflow: Node?) -> Node? {
 package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
   let parsed: Node?
   do throws(YAMLNotParsed) {
-    parsed = try parsedYAML(workflow)
+    parsed = try parsedYAML(workflow, by: .default)
   } catch {
     throw Refused(notParsedRefusal(error))
   }
@@ -62,7 +62,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   else { return }
   let workflow: Node?
   do throws(YAMLNotParsed) {
-    workflow = try parsedYAML(text)
+    workflow = try parsedYAML(text, by: .default)
   } catch {
     throw Refused(notParsedRefusal(error))
   }
