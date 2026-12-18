@@ -1,7 +1,7 @@
 import Foundation
 
 /// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
-let containerFile = "\(gateFolder)/Dockerfile"
+package let containerFile = "\(gateFolder)/Dockerfile"
 
 /// Set inside the container to what it runs for, so that the gate there runs the steps itself.
 let insideVariable = "ONEGATE_CONTAINER"
@@ -12,9 +12,9 @@ private let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
-/// The files a run's processes may hold open, in the container and on GitHub's Mac (gate-on-github.yml), as a build of
-/// many targets opens more than a system's default.
-let openFilesOfARun = 65536
+/// The files a run's processes may hold open, in the container and in onegate-background's runs, as a build of many
+/// targets opens more than a system's default.
+package let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
 

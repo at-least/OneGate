@@ -74,14 +74,3 @@ private func failureNote(printed: String, status: String?) throws -> String {
     #expect(try String(contentsOfFile: "\(temp)/status", encoding: .utf8) == "1\n")
   }
 }
-
-/// The macOS machine's label names the Xcode major version the default of `xcode` is of, as the run looks for that
-/// Xcode's folder on it.
-@Test func theMacOSLabelIsOfTheXcodeTheWorkflowTakes() throws {
-  let workflow = try String(contentsOf: workflowFile, encoding: .utf8)
-  let label = try #require(workflow.firstMatch(of: /'xcode-(?<major>\d+)'/)?.output.major)
-  let given = try #require(
-    workflow.firstMatch(of: /\n {6}xcode:\n(?: {8}.*\n)*? {8}default: "(?<version>[\d.]+)"/)?.output
-      .version)
-  #expect(given.split(separator: ".").first == label, "label xcode-\(label), default \(given)")
-}

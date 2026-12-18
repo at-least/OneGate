@@ -314,8 +314,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 }
 
 private func gateWorkflow(
-  version: String = oneGateVersion, systems: String = "\"Linux\", \"macOS\"", on: String = "push",
-  with: String = "brew: coreutils"
+  version: String = oneGateVersion, systems: String = "\"Linux\"", on: String = "push",
+  with: String = "minutes: 60"
 ) -> String {
   """
   on:
@@ -334,23 +334,26 @@ private func gateWorkflow(
 
 @Test(arguments: [
   (gateWorkflow(), nil), (gateWorkflow(version: "0.1.0"), "gate-on-github.yml@v\(oneGateVersion)"),
-  (gateWorkflow(systems: "\"Linux\""), "systems: '[\"Linux\", \"macOS\"]'"),
+  (gateWorkflow(systems: "\"Linux\", \"macOS\""), "systems: '[\"Linux\"]'"),
   (gateWorkflow(on: "pull_request_target"), "names pull_request"),
   (gateWorkflow(with: "# the JDK\n      jdk: 21"), "gives jdk under with:"),
-  (gateWorkflow(with: "brew: >-\n        one: two"), nil),
-  (gateWorkflow(with: "brew: jq\n    secrets:\n      package-key: ${{ secrets.TIMELINE }}"), nil),
+  (gateWorkflow(with: "xcode: \"27.2\""), "gives xcode under with:"),
+  (gateWorkflow(with: "minutes: >-\n        120"), nil),
   (
-    gateWorkflow(with: "brew: jq\n    secrets:\n      key: ${{ secrets.KEY }}"),
+    gateWorkflow(with: "minutes: 30\n    secrets:\n      package-key: ${{ secrets.TIMELINE }}"), nil
+  ),
+  (
+    gateWorkflow(with: "minutes: 30\n    secrets:\n      key: ${{ secrets.KEY }}"),
     "gives key under secrets:"
   ),
-  (gateWorkflow(with: "brew: jq\n    secrets: inherit"), "name the one that is needed"),
+  (gateWorkflow(with: "minutes: 30\n    secrets: inherit"), "name the one that is needed"),
   ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
   // inherit in quotes or after two spaces, and a flow mapping's names, are read too
-  (gateWorkflow(with: "brew: jq\n    secrets: 'inherit'"), "name the one that is needed"),
-  (gateWorkflow(with: "brew: jq\n    secrets:  \"inherit\""), "name the one that is needed"),
-  (gateWorkflow(with: "brew: jq\n    secrets: {key: x}"), "gives key under secrets:"),
+  (gateWorkflow(with: "minutes: 30\n    secrets: 'inherit'"), "name the one that is needed"),
+  (gateWorkflow(with: "minutes: 30\n    secrets:  \"inherit\""), "name the one that is needed"),
+  (gateWorkflow(with: "minutes: 30\n    secrets: {key: x}"), "gives key under secrets:"),
   (
-    gateWorkflow(with: "brew: jq").replacingOccurrences(
+    gateWorkflow(with: "minutes: 30").replacingOccurrences(
       of: "    with:\n", with: "    with: {apt: curl}\n    x:\n"),
     "gives apt under with:"
   ),
@@ -373,6 +376,45 @@ func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throw
     } else {
       try check()
     }
+  }
+}
+
+/// A gate of macOS alone has no workflow, as GitHub's machines run Linux alone.
+@Test func aWorkflowOfAGateOfMacOSAloneIsRefused() throws {
+  try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.macOS])
+    }
+    #expect(refused?.description.contains("a gate that names no Linux") == true)
+    #expect(refused?.description.contains("delete it") == true)
+  }
+}
+
+/// A private repository's full gate runs on the machines alone: its workflow is refused, by what GitHub lists, and
+/// where GitHub lists nothing the check says so and passes.
+@Test func aWorkflowOfAPrivateRepositoryIsRefused() throws {
+  try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    var said: [String] = []
+    func check(_ listed: @escaping () throws -> [String]) throws {
+      try refuseAWorkflowOfAPrivateRepository(
+        repository: folder, say: { said.append("\($0)") }, privateRepositories: listed)
+    }
+    let refused = #expect(throws: Refused.self) { try check { ["owner/other", "Owner/App"] } }
+    #expect(refused?.description.contains("owner/app, a private repository") == true)
+    #expect(refused?.description.contains("git rm .github/workflows/gate.yml") == true)
+    try check { ["owner/other"] }
+    try check { throw Refused("no gh") }
+    #expect(said.count == 2)
+    #expect(
+      said.first?.contains(
+        "owner/app, whose .github/workflows/gate.yml stands, is not among the private repositories")
+        == true)
+    #expect(said.last?.contains("is not known, as GitHub did not say: no gh") == true)
+  }
+  try inRepository(["a": "1"]) { folder in
+    try refuseAWorkflowOfAPrivateRepository(
+      repository: folder, say: { _ in }, privateRepositories: { ["owner/app"] })
   }
 }
 
@@ -434,7 +476,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       gate:
         uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
         with: # options
-          systems: '["Linux", "macOS"]'
+          systems: '["Linux"]'
           apt: curl
     """, "gives apt under with:"
   ),
@@ -449,7 +491,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       gate:
         uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
         with:
-          systems: '["Linux", "macOS"]'
+          systems: '["Linux"]'
         secrets: # deploy key
           key: ${{ secrets.KEY }}
     """, "gives key under secrets:"
@@ -465,7 +507,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       gate:
         uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
         with:
-          systems: '["Linux", "macOS"]'
+          systems: '["Linux"]'
         secrets: inherit # all
     """, "name the one that is needed"
   ),
@@ -487,7 +529,8 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
     of: "jobs:\n", with: "jobs:\n  # \"Linux\" is lab's, by onegate-background\n")
   #expect(workflow.contains("\"Linux\""))
   #expect(try systemsOfTheGateCall(workflow) == [.macOS])
-  #expect(try systemsOfTheGateCall(gateWorkflow()) == [.linux, .macOS])
+  #expect(
+    try systemsOfTheGateCall(gateWorkflow(systems: "\"Linux\", \"macOS\"")) == [.linux, .macOS])
   #expect(try systemsOfTheGateCall("on: push\njobs: {}") == [])
   // a dispatch's input named systems before the call
   let dispatched = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(

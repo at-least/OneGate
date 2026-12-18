@@ -62,7 +62,6 @@ private let standIn = """
   }
   case "$verb $3" in
     bootstatus*)
-      [ ! -e "$state/no-boot" ] || { rm "$state/no-boot"; echo "it went off" >&2; exit 4; }
       [ ! -e "$state/boots-nothing" ] || { rm "$state/boots-nothing"; exit 0; }
       : >"$state/on-$3" ;;
     shutdown*)
@@ -135,7 +134,7 @@ private struct Ran {
 
 /// Runs the words as `gate simulator` does, on the stand-in, after what is planted in its folder.
 private func onTheStandIn(
-  _ words: [String], onGitHub: Bool = false, plant: (String) throws -> Void = { _ in }
+  _ words: [String], plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {
   try inRepository(["a": "a"]) { folder in
     let state = "\(folder)/state"
@@ -151,7 +150,7 @@ private func onTheStandIn(
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds"] + words, in: folder,
-      environment: ["PATH": "\(state):\(path)", "GITHUB_ACTIONS": onGitHub ? "true" : ""])
+      environment: ["PATH": "\(state):\(path)"])
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
@@ -196,9 +195,11 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
 }
 
+/// A run's own is made by create where the settled one is not copied.
 @Test func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo() throws {
-  let ran = try onTheStandIn(["true", "{udid}"], onGitHub: true) { state in
-    try write(["create-late": ""], in: state)
+  let ran = try onTheStandIn(["true", "{udid}"]) { state in
+    try plantASettled(in: state)
+    try write(["no-clone": "", "create-late": ""], in: state)
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
@@ -260,45 +261,25 @@ private func plantASettled(in state: String) throws {
   #expect(ran.left.isEmpty)
 }
 
-/// 12 paid minutes of a run went to a settled one that went with the machine.
-@Test func aMachineOfGitHubsHasANewSimulatorMadeAnewOnceWhereItsBootFailed() throws {
-  let ran = try onTheStandIn(["true", "{udid}"], onGitHub: true) { state in
-    try write(["no-boot": ""], in: state)
-  }
-  #expect(ran.end == .exited(0), "\(ran.text)")
-  #expect(ran.text.contains("did not come up, so it is made anew, once: it went off"))
-  #expect(ran.log.components(separatedBy: "simctl create onegate-repository-").count == 3)
-  #expect(!ran.log.contains("clone"))
-  #expect(!ran.log.contains("ps\n"))
-  #expect(ran.left.isEmpty)
-}
-
-/// `simctl bootstatus -b` once answered on a machine of GitHub's that a new one was up, which simctl then held as off: the
-/// work is given one that simctl lists as booted, made anew once there, and on a Mac that keeps a settled one the run is
-/// refused, naming what simctl listed.
-@Test(arguments: [true, false])
-func aSimulatorBootstatusAnsweredForButListedOffIsNotGivenToTheWork(onGitHub: Bool) throws {
+/// `simctl bootstatus -b` once answered that a new one was up, which simctl then held as off: the work is given one
+/// that simctl lists as booted, and the run is refused, naming what simctl listed.
+@Test func aSimulatorBootstatusAnsweredForButListedOffIsNotGivenToTheWork() throws {
   // the stand-in's folder is the first of the PATH
   let work = "test -e \"${PATH%%:*}/on-$0\" || { echo given off; exit 9; }"
-  let ran = try onTheStandIn(["sh", "-c", work, "{udid}"], onGitHub: onGitHub) { state in
-    if !onGitHub { try plantASettled(in: state) }
+  let ran = try onTheStandIn(["sh", "-c", work, "{udid}"]) { state in
+    try plantASettled(in: state)
     try write(["boots-nothing": ""], in: state)
   }
   let said = /simctl bootstatus -b answered that id-[0-9]+ is up, and simctl lists it as Shutdown/
   #expect(ran.text.contains(said), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
-  if onGitHub {
-    #expect(ran.end == .exited(0), "\(ran.text)")
-    #expect(ran.text.contains("did not come up, so it is made anew, once: simctl bootstatus"))
-  } else {
-    #expect(ran.end != .exited(0), "\(ran.text)")
-    #expect(!ran.text.contains("given off"), "\(ran.text)")
-  }
+  #expect(ran.end != .exited(0), "\(ran.text)")
+  #expect(!ran.text.contains("given off"), "\(ran.text)")
 }
 
 /// One the work leaves off, or that went off in it, is said once the work has ended, as what failed in the work may be that.
 @Test func aSimulatorTheWorkEndedWithOffIsSaid() throws {
-  let ran = try onTheStandIn(["sh", "-c", "rm \"${PATH%%:*}/on-$0\"", "{udid}"], onGitHub: true)
+  let ran = try onTheStandIn(["sh", "-c", "rm \"${PATH%%:*}/on-$0\"", "{udid}"])
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(
     ran.text.contains(

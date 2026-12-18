@@ -1,42 +1,19 @@
-# gate test --all --note on GitHub's machines, for the repository whose workflow calls this one: its pass is a note on
-# the commit, refs/notes/gate/<system>, which gate passed reads, and a run that failed, hung or never began is a note in
-# refs/notes/gate-failed, which the machine that tells the sessions reads. The run's own token pushes both, so the caller
-# gives it `contents: write`; a key is needed for a private package alone (package-key). It is called by a push or a
-# schedule and never on a pull request, whose code is a stranger's.
+# gate test --all --note on Linux on GitHub's standard machine, for the public repository whose workflow calls this one:
+# its pass is a note on the commit, refs/notes/gate/linux, which gate passed reads, and a run that failed, hung or never
+# began is a note in refs/notes/gate-failed, which the machine that tells the sessions reads. The run's own token pushes
+# both, so the caller gives it `contents: write`; a key is needed for a private package alone (package-key). It is
+# called by a push or a schedule and never on a pull request, whose code is a stranger's. macOS's full gate runs on the
+# macOS machine's onegate-background, as GitHub's standard Mac has no Xcode that builds OneGate.
 name: gate
 on:
   workflow_call:
     inputs:
       systems:
-        description: The systems gateMain(on:) names, as a JSON list of Linux and macOS
+        description: The systems GitHub runs, as a JSON list, '["Linux"]', the one system of a gate's that runs here
         type: string
         required: true
-      linux-machine:
-        description: The label of the Linux machine, as of a larger one the organization made; its container is the same
-        type: string
-        default: ubuntu-24.04
-      brew:
-        description: Homebrew packages the gate needs on macOS beside the machine's own, with spaces between
-        type: string
-        default: ""
-      xcode:
-        description: The Xcode of the macOS machine
-        type: string
-        default: "27.2"
-      java:
-        description: The Java on the PATH and in JAVA_HOME on macOS, one of those GitHub's machines hold
-        type: string
-        default: "21"
-      node:
-        description: The Node on the PATH on macOS, as 26; the machine's own where none is given
-        type: string
-        default: ""
-      logs:
-        description: Files a step writes its own log to on macOS, one a line, kept with a failed run as its artifact for 14 days
-        type: string
-        default: ""
       minutes:
-        description: How long one system's run may take before it is ended as hung; over 60, after which the gate itself
+        description: How long the run may take before it is ended as hung; over 60, after which the gate itself
           ends a program that hangs, and says which and what it printed
         type: number
         default: 90
@@ -69,16 +46,16 @@ jobs:
           set -euo pipefail
           # read by itself, as a for's own list hides a jq that fails, and the run would pass with nothing tested
           names=$(jq -er 'if length > 0 then .[] else error("it is empty") end' <<<"$SYSTEMS") || {
-            echo "::error::systems is $SYSTEMS: write a JSON list, as '[\"Linux\", \"macOS\"]'"
+            echo "::error::systems is $SYSTEMS: write a JSON list, as '[\"Linux\"]'"
             exit 1
           }
           git fetch --quiet origin '+refs/notes/*:refs/notes/*'
           left=()
           for system in $names; do
             case $system in
-              Linux | macOS) ;;
+              Linux) ;;
               *)
-                echo "::error::systems names $system: give Linux and macOS alone, as gateMain(on:) does"
+                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's onegate-background"
                 exit 1
                 ;;
             esac
@@ -110,19 +87,14 @@ jobs:
       matrix:
         system: ${{ fromJSON(needs.due.outputs.systems) }}
     name: gate (${{ matrix.system }})
-    runs-on: ${{ matrix.system == 'macOS' && 'xcode-27' || inputs.linux-machine }}
+    runs-on: ubuntu-24.04
     # the gate's own step is ended first, as a failure that keeps its output
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # on Linux the steps run in the container Gate/Dockerfile makes, with what that names
-      - if: inputs.node != '' && matrix.system == 'macOS'
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ inputs.node }}
-          package-manager-cache: false
+      # the steps run in the container Gate/Dockerfile makes, with what that names
       - name: the key of the private package
         env:
           KEY: ${{ secrets.package-key }}
@@ -149,43 +121,11 @@ jobs:
           }
           echo "git@github.com: is read with package-key: $greeting"
       - name: the machine is made ready
-        env:
-          JAVA: ${{ inputs.java }}
-          BREW: ${{ inputs.brew }}
-          XCODE: ${{ inputs.xcode }}
         run: |
           set -euo pipefail
-          if [[ $RUNNER_OS == macOS ]]; then
-            developer=/Applications/Xcode_$XCODE.app/Contents/Developer
-            [[ -d $developer ]] || {
-              echo "::error::this machine has no Xcode $XCODE: give one of these as xcode: $(echo /Applications/Xcode_*.app)"
-              exit 1
-            }
-            echo "DEVELOPER_DIR=$developer" >>"$GITHUB_ENV"
-            if [[ -n $BREW ]]; then
-              read -ra packages <<<"$BREW"
-              brew install --quiet "${packages[@]}"
-              # Homebrew links no program of a package it calls keg-only, as ffmpeg-full
-              for package in "${packages[@]}"; do
-                programs=$(brew --prefix "$package")/bin
-                if [[ -d $programs ]]; then echo "$programs" >>"$GITHUB_PATH"; fi
-              done
-              # coreutils puts its programs there under their own names, as timeout
-              echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >>"$GITHUB_PATH"
-            fi
-            # GitHub names each Java's folder in a variable: JAVA_HOME_21_X64, JAVA_HOME_21_arm64
-            home=JAVA_HOME_${JAVA}_$([[ $RUNNER_ARCH == ARM64 ]] && echo arm64 || echo X64)
-            [[ -n ${!home:-} ]] || {
-              echo "::error::this machine has no Java $JAVA: give one of these as java: $(compgen -e | grep '^JAVA_HOME_' | tr '\n' ' ')"
-              exit 1
-            }
-            echo "JAVA_HOME=${!home}" >>"$GITHUB_ENV"
-            echo "${!home}/bin" >>"$GITHUB_PATH"
-          else
-            # Ubuntu's kernel refuses an ordinary user's namespaces, which Debian's allows and a sandbox under test makes
-            if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            fi
+          # Ubuntu's kernel refuses an ordinary user's namespaces, which Debian's allows and a sandbox under test makes
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
           version=$(jq -er '.pins[] | select(.identity == "onegate").state.version' Gate/Package.resolved) || {
             echo "::error::Gate/Package.resolved pins no released OneGate: pin a version in Gate/Package.swift"
@@ -202,13 +142,7 @@ jobs:
         timeout-minutes: ${{ inputs.minutes }}
         run: |
           set -euo pipefail
-          # tests that open many databases at once need more than a Mac's 256: openFilesOfARun in
-          # Sources/OneGate/Container.swift, which the container is given
-          ulimit -n 65536
           echo "$(swift --version 2>&1 | grep -m 1 'Swift version')"
-          if [[ $RUNNER_OS == macOS ]]; then
-            echo "$(java -version 2>&1 | head -n 1), node $(node --version)"
-          fi
           for attempt in 1 2 3; do
             status=0
             gate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
@@ -257,15 +191,6 @@ jobs:
           path: ~/.cache/onegate/failures
           include-hidden-files: true
           if-no-files-found: ignore
-          retention-days: 14
-      - if: failure() && inputs.logs != '' && matrix.system == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: logs-${{ matrix.system }}
-          path: ${{ inputs.logs }}
-          # a log may stand under ~/.cache
-          include-hidden-files: true
-          if-no-files-found: warn
           retention-days: 14
 
   failed:

@@ -152,6 +152,11 @@ private func gateAnswer(
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       func checked() throws -> Int32 {
+        // before the standard, which would have the workflow mended first
+        try during("the look at a private repository's workflow") {
+          try refuseAWorkflowOfAPrivateRepository(
+            repository: repository, say: say, privateRepositories: privateRepositories)
+        }
         try during("the check of the standard") {
           try refuseWhatIsNotTheStandardOnce(
             repository: repository, systems: systems, frozen: frozen,

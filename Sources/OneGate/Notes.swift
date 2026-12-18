@@ -141,12 +141,13 @@ func refuseUnlessPassed(
   if let folder = repository.originThatIsAFolder() {
     throw Refused(
       "\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
-        + "this machine, and GitHub's runs note theirs on that one's origin: ask there, gate passed "
+        + "this machine, and the runs of GitHub and of the machines' backgrounds note theirs on that one's origin: ask "
+        + "there, gate passed "
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): GitHub's run of \(gateWorkflow), or where the "
-      + "repository has none the machine's background, notes main's newest commit once it passed: wait for it, or run gate "
-      + "test --all --note there on this commit"
+    "\(commit.prefix(12)) has no pass of every step on \(names): onegate-background on a machine of each system "
+      + "missing, or for Linux GitHub's run of \(gateWorkflow) where the repository has one, notes main's newest "
+      + "commit once it passed: wait for it, or run gate test --all --note on this commit on a machine of each"
   )
 }

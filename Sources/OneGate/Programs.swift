@@ -75,10 +75,12 @@ public struct Running: ~Copyable, Sendable {
   /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
   /// `output`, and once asked to end it has `grace` seconds.
   package init(
-    _ words: [String], in folder: String, output: String, endingWithin grace: Int
+    _ words: [String], in folder: String, environment: [String: String], output: String,
+    endingWithin grace: Int
   ) throws {
     try self.init(
-      starting: words, in: folder, output: output, errors: output, endingWithin: grace)
+      starting: words, in: folder, environment: environment, output: output, errors: output,
+      endingWithin: grace)
   }
 
   /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl.

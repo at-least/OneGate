@@ -1,15 +1,14 @@
 import Foundation
 import Yams
 
-/// The file by which GitHub's machines run a repository's gate. `onegate-background` runs no gate of a repository that
-/// has it, so one that calls another workflow would leave the repository with no full run at all.
+/// The file by which GitHub's machines run a public repository's gate on Linux. `onegate-background` on Linux runs no
+/// gate of a repository that has it, so one that calls another workflow would leave Linux with no full run at all;
+/// macOS's full run is the macOS machine's `onegate-background`'s, whatever the repository has.
 package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
 /// note of a failure is left either.
-let inputsOfGateOnGitHub = [
-  "systems", "linux-machine", "brew", "xcode", "java", "node", "logs", "minutes",
-]
+let inputsOfGateOnGitHub = ["systems", "minutes"]
 
 /// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
 let secretsOfGateOnGitHub = ["package-key"]
@@ -27,7 +26,7 @@ private func theGateCall(_ workflow: Node?) -> Node? {
   }?.value
 }
 
-/// The systems the gate's call gives, `systems: '["Linux", "macOS"]'`: none where the workflow calls no
+/// The systems the gate's call gives, `systems: '["Linux"]'` (a repository on an older OneGate may give macOS too): none where the workflow calls no
 /// gate-on-github.yml. Refused where the workflow does not parse, which `refuseAGateWorkflowOffTheStandard` refuses too.
 package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
   let parsed: Node?
@@ -55,11 +54,17 @@ private func events(_ workflow: Node?) -> [String] {
   }
 }
 
-/// Refuses a `gateWorkflow` that does not call OneGate's of the version the gate pins for the systems the gate names,
-/// that gives it what it does not take, or that a stranger's pull request starts.
+/// Refuses a `gateWorkflow` that does not call OneGate's of the version the gate pins for Linux, that gives it what it
+/// does not take, or that a stranger's pull request starts, and one of a gate that names no Linux.
 func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]) throws {
   guard let text = try? String(contentsOfFile: "\(repository)/\(gateWorkflow)", encoding: .utf8)
   else { return }
+  guard systems.contains(.linux) else {
+    throw Refused(
+      "\(gateWorkflow) is of a gate that names no Linux, and GitHub's machines run Linux alone, as the full gate of "
+        + "macOS runs on the macOS machine's onegate-background: delete it (git rm \(gateWorkflow))"
+    )
+  }
   let workflow: Node?
   do throws(YAMLNotParsed) {
     workflow = try parsedYAML(text, by: .default)
@@ -75,8 +80,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
         + "keys where it stands"
     )
   }
-  let named = GateSystem.allCases.filter(systems.contains).map { "\"\($0.rawValue)\"" }
-    .joined(separator: ", ")
+  let named = "\"\(GateSystem.linux.rawValue)\""
   let call = theGateCall(workflow)
   // the call's own permissions, or with none the workflow's, are those GitHub gives the called workflow
   let permissions =
@@ -98,8 +102,8 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
       yamlValue(of: "permissions", in: call) == nil
       ? "under the workflow's permissions:" : "under that job's own permissions:"
     refused.append(
-      "\(gateWorkflow) lacks what it is to have, for GitHub to run this gate with the OneGate it pins on the systems "
-        + "gateMain(on:) names: write \(missing.joined(separator: " and ")) in the job that calls "
+      "\(gateWorkflow) lacks what it is to have, for GitHub to run this gate with the OneGate it pins on Linux, its "
+        + "one system there: write \(missing.joined(separator: " and ")) in the job that calls "
         + "gate-on-github.yml (contents: write \(whereContents))")
   }
   if events(workflow).contains(where: { $0.contains("pull_request") }) {
@@ -130,12 +134,53 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
           + "under it each name it gives")
     }
   }
-  if systems.contains(.linux), !(try readsNamed(repository: repository)).isEmpty {
+  if !(try readsNamed(repository: repository)).isEmpty {
     refused.append(
       "\(gateWorkflow) runs the gate on Linux on GitHub's machines, which have no file git ignores, and \(containerFile) "
         + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so onegate-background runs it on "
-        + "the machines that hold them (on every system the gate names, as the workflow names them all), or the label"
+        + "the Linux machine that holds them, or the label"
     )
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+}
+
+/// A private repository's full gate runs on the machines' onegate-background alone, Linux's and macOS's, as GitHub's
+/// minutes for it are paid for: its `gateWorkflow` is refused. Whether origin is private is GitHub's to say at each
+/// run, as `privateRepositories` lists it; where it cannot, as on GitHub's machines or in a container, the check says
+/// so and passes.
+package func refuseAWorkflowOfAPrivateRepository(
+  repository: String, say: (Line) -> Void,
+  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+) throws {
+  guard FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
+  let url: String?
+  do {
+    url = try answer(git(["remote", "get-url", "origin"]), in: repository)
+  } catch {
+    try refuseIfInterrupted()
+    url = nil
+  }
+  guard let url, let name = gitHubName(ofOrigin: url) else {
+    return say(.passed("gate: \(gateWorkflow) stands, and origin is no repository on GitHub"))
+  }
+  let privateRepositories: [String]
+  do {
+    privateRepositories = try listed()
+  } catch {
+    try refuseIfInterrupted()
+    return say(
+      .passed(
+        "gate: whether \(name), whose \(gateWorkflow) stands, is private is not known, as GitHub did not say: \(error)"
+      ))
+  }
+  guard privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) else {
+    return say(
+      .passed(
+        "gate: \(name), whose \(gateWorkflow) stands, is not among the private repositories GitHub listed"
+      ))
+  }
+  throw Refused(
+    "\(gateWorkflow) is of \(name), a private repository, whose full gate runs on the machines' onegate-background "
+      + "alone, on Linux and on macOS, as GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
+  )
 }

@@ -129,10 +129,3 @@ func pointersAstray(in text: String, root: URL) -> [String] {
     contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
   #expect(workflow.contains("if ((status != \(passedWithNoNote))); then break; fi"))
 }
-
-/// GitHub's Mac lets the run hold as many open files as the container does.
-@Test func theWorkflowGivesTheOpenFilesOfARun() throws {
-  let workflow = try String(
-    contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
-  #expect(workflow.contains("ulimit -n \(openFilesOfARun)\n"))
-}

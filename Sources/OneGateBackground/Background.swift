@@ -97,6 +97,12 @@ public struct Background: Sendable {
 
   /// Looks at every repository, and again after each run, until none is to be run now.
   public func run() throws {
+    raiseOpenFiles()
+    if GateSystem.current != .linux, !ci.isEmpty {
+      log(
+        "--ci is passed over: GitHub's machines run Linux alone, and the background on Linux tells of their runs"
+      )
+    }
     for name in ["worktrees", "logs", "known"] {
       try FileManager.default.createDirectory(
         atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
@@ -161,8 +167,11 @@ public struct Background: Sendable {
     known.see(tip, at: Date())
     let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)
     let pinned = resolved.flatMap(oneGatePinned(in:))
-    // before the pin is asked for, as a gate with none fails there and is to be told
-    if let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone) {
+    // before the pin is asked for, as a gate with none fails there and is to be told. GitHub's machines run Linux
+    // alone: on macOS the gate of a repository with a workflow is run here, as one with none
+    if GateSystem.current == .linux,
+      let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone)
+    {
       try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
       // a gate that names macOS alone has no gate reads
       guard let pinned, try systemsOfTheGateCall(workflow).contains(.linux) else { return false }
@@ -246,7 +255,7 @@ public struct Background: Sendable {
           """
           GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
           Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
-          machine lacks, is mended in \(gateWorkflow). Once the mend is on main, GitHub runs main again.
+          machine lacks, is mended in \(containerFile). Once the mend is on main, GitHub runs main again.
           The same failure is told again only after \(inWords(toldAgainAfter)).
           \(self.commits(of: name, since: before, to: commit))
           \(text)
@@ -271,12 +280,7 @@ public struct Background: Sendable {
   private func judgeReadsWhenDue(
     _ name: String, tip: String, pinned: String, busy: String?, _ known: inout Known
   ) throws -> Bool {
-    let clone = self.clone(of: name)
-    if (try? answer(git(["config", "--get-regexp", "^filter\\.git-crypt\\."]), in: clone)) != nil {
-      log("\(name): no gate reads here, as git-crypt gives a worktree of this clone no file")
-      return false
-    }
-    let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone)
+    let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone(of: name))
     // strace is Linux's, and an older gate has no such command
     guard GateSystem.current == .linux, !isOlder(pinned, than: oldestPinThatReads), busy == nil,
       readsAreDue(for: known, gate: gate, at: Date())
@@ -289,7 +293,8 @@ public struct Background: Sendable {
     // kept though this run is ended by a signal
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
-    let (asked, systems) = try attempt([gate, "systems"], in: worktree)
+    let (asked, systems) = try attempt(
+      [gate, "systems"], in: worktree.path, environment: worktree.variables)
     // one that does not answer fails as the run does, and is told so
     if asked == .exited(0),
       !systems.split(whereSeparator: \.isWhitespace).contains(where: {
@@ -388,7 +393,7 @@ public struct Background: Sendable {
     }
   }
 
-  private func test(_ words: [String], of name: String, in worktree: String) throws -> Tested {
+  private func test(_ words: [String], of name: String, in worktree: Worktree) throws -> Tested {
     let at = Date().formatted(.iso8601.timeSeparator(.omitted))
     let stem =
       "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again")"
@@ -401,24 +406,99 @@ public struct Background: Sendable {
     }
     log("\(name): \(words.joined(separator: " ")) began, its output in \(path)")
     let began = ContinuousClock.now
-    let end = try Running(words, in: worktree, output: path, endingWithin: graceOfAGate).wait(
-      stoppingAfter: longestRun)
+    let end = try Running(
+      words, in: worktree.path, environment: worktree.variables, output: path,
+      endingWithin: graceOfAGate
+    ).wait(stoppingAfter: longestRun)
     log("\(name): it ended with \(end) after \((ContinuousClock.now - began).components.seconds)s")
     let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
     if gaveWay { log("\(name): it gave way, and is begun again at a later look") }
     return Tested(end: end, log: path, gaveWay: gaveWay)
   }
 
+  /// Gives the gates it runs `openFilesOfARun` open files, or the hard limit where it is lower: launchd starts a job
+  /// with 256, too few for tests that open many databases at once. A limit that is higher already is kept.
+  private func raiseOpenFiles() {
+    #if os(Linux)
+      let files = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+    #else
+      let files = RLIMIT_NOFILE
+    #endif
+    var limit = rlimit()
+    guard unsafe getrlimit(files, &limit) == 0 else {
+      log(unsafe "the open files' limit cannot be read: \(String(cString: strerror(errno)))")
+      return
+    }
+    guard let raised = openFiles(raisedFrom: limit.rlim_cur, hard: limit.rlim_max) else {
+      return log("the gates may open \(limit.rlim_cur) files, as this look was given")
+    }
+    let before = limit.rlim_cur
+    limit.rlim_cur = raised
+    if unsafe setrlimit(files, &limit) == 0 {
+      log("the gates may open \(limit.rlim_cur) files, raised from \(before)")
+    } else {
+      log(
+        unsafe "the gates may open \(before) files, as the limit could not be raised to \(limit.rlim_cur): "
+          + "\(String(cString: strerror(errno)))")
+    }
+  }
+
+  /// The soft limit of open files a look sets, nil where it keeps the one it has.
+  func openFiles(raisedFrom soft: rlim_t, hard: rlim_t) -> rlim_t? {
+    let wanted = rlim_t(openFilesOfARun)
+    return soft < wanted ? min(wanted, hard) : nil
+  }
+
+  /// A worktree the background runs a gate in, and the variables git and the gate are run with there.
+  struct Worktree {
+    let path: String
+    let variables: [String: String]
+  }
+
+  /// git's variables that keep the bytes as they are through each git-crypt filter of the clone (`git-crypt`, and
+  /// `git-crypt-<key>` of a key with a name), which `git-crypt unlock` writes into the clone's config: it fails in a
+  /// worktree, whose git folder holds no key. Its files there are as committed, the secrets in ciphertext, as on a
+  /// machine with no key. None for a clone with no such filter.
+  func gitCryptTurnedOff(in clone: String) throws -> [String: String] {
+    let (end, listed) = try attempt(
+      git(["config", "--name-only", "--get-regexp", #"^(filter|diff)\.git-crypt(-[^.]+)?\."#]),
+      in: clone)
+    // git config ends with 1 where no name matches
+    if end == .exited(1) { return [:] }
+    guard end == .exited(0) else {
+      throw Refused("git config in \(clone) ended with \(end): \(listed)")
+    }
+    let turnedOff: [(String, String)] = listed.split(separator: "\n").compactMap { line in
+      let name = String(line)
+      if name.hasSuffix(".smudge") || name.hasSuffix(".clean") { return (name, "cat") }
+      if name.hasSuffix(".required") { return (name, "false") }
+      // diff's textconv would decrypt for git diff
+      if name.hasSuffix(".textconv") { return (name, "cat") }
+      return nil
+    }
+    var variables = ["GIT_CONFIG_COUNT": "\(turnedOff.count)"]
+    for (number, (name, value)) in turnedOff.enumerated() {
+      variables["GIT_CONFIG_KEY_\(number)"] = name
+      variables["GIT_CONFIG_VALUE_\(number)"] = value
+    }
+    return variables
+  }
+
   /// The worktree at the commit, with nothing in it but the commit's files and what git ignores, the builds.
-  func worktree(of name: String, at commit: String) throws -> String {
+  func worktree(of name: String, at commit: String) throws -> Worktree {
     let path = "\(folder)/worktrees/\(name)"
     let clone = self.clone(of: name)
+    let variables = try gitCryptTurnedOff(in: clone)
+    if !variables.isEmpty {
+      log("\(name): its git-crypt files are ciphertext in its worktree, as no key is read there")
+    }
     do {
       // without it git would look for a repository above
       guard FileManager.default.fileExists(atPath: "\(path)/.git") else {
         throw Refused("there is none")
       }
-      _ = try answer(git(["reset", "--quiet", "--hard", commit]), in: path)
+      _ = try answer(
+        git(["reset", "--quiet", "--hard", commit]), in: path, environment: variables)
     } catch {
       try refuseIfInterrupted()
       // none yet, one a cleaner took away, one a killed git left locked, or one of a clone that was made again. git
@@ -428,10 +508,11 @@ public struct Background: Sendable {
         try FileManager.default.removeItem(atPath: path)
       }
       _ = try answer(
-        git(["worktree", "add", "--quiet", "--force", "--detach", path, commit]), in: clone)
+        git(["worktree", "add", "--quiet", "--force", "--detach", path, commit]), in: clone,
+        environment: variables)
     }
-    _ = try answer(git(["clean", "--quiet", "-ffd"]), in: path)
-    return path
+    _ = try answer(git(["clean", "--quiet", "-ffd"]), in: path, environment: variables)
+    return Worktree(path: path, variables: variables)
   }
 
   func message(

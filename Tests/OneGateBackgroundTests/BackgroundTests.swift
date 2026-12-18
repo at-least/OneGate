@@ -10,16 +10,17 @@ private let resolved = """
   """
 
 /// A repository `app` in a folder of repositories, cloned from an origin, whose `gate` is a script: it writes its words
-/// and its folder's `state` to `ran`, and exits as the script says. `tell` and `alert` write what they are given.
+/// and its folder's `state` to `ran`, and exits as the script says; asked its systems, it runs `asked` first. `tell` and
+/// `alert` write what they are given.
 private func withApp(
   gate script: String, resolved: String = resolved, systems: String = "Linux macOS",
-  watching: String? = nil, ci: [String] = [],
+  asked: String = "", watching: String? = nil, ci: [String] = [],
   _ work: (_ folder: String, _ background: inout Background) throws -> Void
 ) throws {
   try inRepository(["state": "1", "Gate/Package.resolved": resolved]) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
     try git(["clone", "--quiet", origin, "\(folder)/projects/app"], in: folder)
-    let systems = "if [ \"$1\" = systems ]; then echo \(systems); exit 0; fi"
+    let systems = "if [ \"$1\" = systems ]; then \(asked)\necho \(systems); exit 0; fi"
     try program(
       "\(systems)\necho \"$* on $(cat state)\" >> '\(folder)/ran'\n\(script)", at: "\(folder)/gate")
     try program("echo \"$*\" >> '\(folder)/told'", at: "\(folder)/tell")
@@ -74,7 +75,7 @@ private func text(_ path: String) -> String {
     // what a run left there, and a worktree a cleaner deleted, keep no later one from its commit
     let worktree = "\(background.folder)/worktrees/app"
     try write(["state": "left", "new": "left"], in: worktree)
-    #expect(try background.worktree(of: "app", at: tip) == worktree)
+    #expect(try background.worktree(of: "app", at: tip).path == worktree)
     #expect(try gitAnswer(["status", "--porcelain"], in: worktree).isEmpty)
     try FileManager.default.removeItem(atPath: worktree)
     _ = try background.worktree(of: "app", at: tip)
@@ -491,250 +492,254 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: "\(folder)/repository")
 }
 
-/// A workflow that does not parse names no systems: the look at the repository fails, saying where its parser
-/// stopped, rather than reading it as a workflow of none.
-@Test func aWorkflowThatDoesNotParseIsTheRepositorysFault() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    _ = try commitTheWorkflow("jobs: {gate: [\n", in: folder)
-    try runLate(background)
-    let fault = try background.read("app").fault?.text ?? ""
-    #expect(fault.contains(".github/workflows/gate.yml does not parse as YAML (line 2"), "\(fault)")
-    #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
+#if os(Linux)
+  /// A workflow that does not parse names no systems: the look at the repository fails, saying where its parser
+  /// stopped, rather than reading it as a workflow of none.
+  @Test func aWorkflowThatDoesNotParseIsTheRepositorysFault() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      _ = try commitTheWorkflow("jobs: {gate: [\n", in: folder)
+      try runLate(background)
+      let fault = try background.read("app").fault?.text ?? ""
+      #expect(
+        fault.contains(".github/workflows/gate.yml does not parse as YAML (line 2"), "\(fault)")
+      #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+    }
   }
-}
 
-@Test func aRepositoryWithTheWorkflowIsRunByGitHubAloneAndItsFailureToldOnce() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    let tip = try commitTheWorkflow(in: folder)
-    try runLate(background)
-    #expect(text("\(folder)/told").isEmpty, "nothing ended yet")
+  @Test func aRepositoryWithTheWorkflowIsRunByGitHubAloneAndItsFailureToldOnce() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      let tip = try commitTheWorkflow(in: folder)
+      try runLate(background)
+      #expect(text("\(folder)/told").isEmpty, "nothing ended yet")
 
-    let said = "https://github.com/o/app/actions/runs/7\n-- macOS\ngate: failed at p/a"
-    try note(said, "gate-failed", on: tip, in: folder)
-    try note("Linux: p", "gate/linux", on: tip, in: folder)
-    for _ in 1...2 { try background.run() }
-    let told = text("\(folder)/told")
-    #expect(told.components(separatedBy: "GitHub's gate test --all on app's main").count == 2)
-    #expect(told.contains("at \(tip.prefix(12)) did not pass: failed at p/a\n"))
-    #expect(told.contains(said))
+      let said = "https://github.com/o/app/actions/runs/7\n-- macOS\ngate: failed at p/a"
+      try note(said, "gate-failed", on: tip, in: folder)
+      try note("Linux: p", "gate/linux", on: tip, in: folder)
+      for _ in 1...2 { try background.run() }
+      let told = text("\(folder)/told")
+      #expect(told.components(separatedBy: "GitHub's gate test --all on app's main").count == 2)
+      #expect(told.contains("at \(tip.prefix(12)) did not pass: failed at p/a\n"))
+      #expect(told.contains(said))
 
-    // a run begun again passed: the failure's note stays and is no more the commit's end
-    try note("macOS: p", "gate/macos", on: tip, in: folder)
-    try background.run()
-    #expect(try background.read("app").lastPassed == tip)
-    #expect(text("\(folder)/told") == told)
-    #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+      // a run begun again passed: the failure's note stays and is no more the commit's end
+      try note("macOS: p", "gate/macos", on: tip, in: folder)
+      try background.run()
+      #expect(try background.read("app").lastPassed == tip)
+      #expect(text("\(folder)/told") == told)
+      #expect(text("\(folder)/ran").isEmpty, "no gate test ran on this machine")
+    }
   }
-}
 
-/// A failure on GitHub's machines told again a day later, while nobody took it, is no new failure: the user, alerted
-/// of it once, is not alerted again.
-@Test func aFailureOnGitHubToldAgainIsNotAlertedAgain() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
-    let tip = try commitTheWorkflow(in: folder)
-    try runLate(background)
-    try note(
-      "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: tip,
-      in: folder)
-    try background.run()
-    var known = try background.read("app")
-    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
-    try background.write(known, of: "app")
-    try background.run()
-    #expect(text("\(folder)/alerted").contains("failed at p/a"))
-    let alerts = text("\(folder)/alerted")
-    try wait(25, background)
-    try background.run()
-    #expect(try background.read("app").undelivered?.text.contains("failed at p/a") == true)
-    #expect(text("\(folder)/alerted") == alerts)
-  }
-}
-
-/// The reminder that GitHub's run has no end, told again a day later while nobody took it, is not alerted again.
-@Test func noEndOnGitHubToldAgainIsNotAlertedAgain() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
-    _ = try commitTheWorkflow(in: folder)
-    try runLate(background)
-    try wait(31, background)
-    try background.run()
-    var known = try background.read("app")
-    #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
-    known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
-    try background.write(known, of: "app")
-    try background.run()
-    #expect(text("\(folder)/alerted").contains("GitHub ended no run"))
-    let alerts = text("\(folder)/alerted")
-    try wait(25, background)
-    try background.run()
-    #expect(text("\(folder)/alerted") == alerts)
-  }
-}
-
-/// A failure on GitHub's machines, and main with no end of GitHub's run since, are two failures that stand together:
-/// each is held until it is delivered, each is alerted once, and their reminders a day later alert neither again.
-@Test func aFailureOnGitHubAndNoEndSinceAreEachAlertedOnce() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
-    let first = try commitTheWorkflow(in: folder)
-    try runLate(background)
-    try note(
-      "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: first,
-      in: folder)
-    try write(["state": "2"], in: "\(folder)/repository")
-    try commit("second", in: "\(folder)/repository")
-    try background.run()
-    try wait(31, background)
-    try background.run()
-    var known = try background.read("app")
-    #expect(known.undelivered?.text.contains("failed at p/a") == true)
-    #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
-    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
-    known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
-    try background.write(known, of: "app")
-    try background.run()
-    let alerts = text("\(folder)/alerted")
-    #expect(alerts.contains("failed at p/a"))
-    #expect(alerts.contains("GitHub ended no run"))
-    for _ in 1...2 {
+  /// A failure on GitHub's machines told again a day later, while nobody took it, is no new failure: the user, alerted
+  /// of it once, is not alerted again.
+  @Test func aFailureOnGitHubToldAgainIsNotAlertedAgain() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+      let tip = try commitTheWorkflow(in: folder)
+      try runLate(background)
+      try note(
+        "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: tip,
+        in: folder)
+      try background.run()
+      var known = try background.read("app")
+      known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+      #expect(text("\(folder)/alerted").contains("failed at p/a"))
+      let alerts = text("\(folder)/alerted")
       try wait(25, background)
       try background.run()
+      #expect(try background.read("app").undelivered?.text.contains("failed at p/a") == true)
+      #expect(text("\(folder)/alerted") == alerts)
     }
-    #expect(text("\(folder)/alerted") == alerts)
   }
-}
 
-/// The message that GitHub's run has no end, which nobody took, is over once a run of the tip ends, though it failed.
-@Test func noEndOnGitHubIsOverOnceARunOfTheTipEnds() throws {
-  try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
-    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
-    let tip = try commitTheWorkflow(in: folder)
-    try runLate(background)
-    try wait(31, background)
-    try background.run()
-    #expect(try background.read("app").undeliveredNoEnd != nil)
-    try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
-    try background.run()
-    let known = try background.read("app")
-    #expect(known.undeliveredNoEnd == nil)
-    #expect(known.undelivered?.text.contains("failed at p/a") == true)
-  }
-}
-
-/// Moves what is known of GitHub's runs back, as if the hours had gone by.
-private func wait(_ hours: Double, _ background: Background) throws {
-  var known = try background.read("app")
-  let gone = hours * 3600
-  known.unendedOnCI = known.unendedOnCI?.addingTimeInterval(-gone)
-  known.toldOfNoEnd = known.toldOfNoEnd?.addingTimeInterval(-gone)
-  known.told = known.told.map { Known.Told(what: $0.what, at: $0.at.addingTimeInterval(-gone)) }
-  try background.write(known, of: "app")
-}
-
-private func tellings(_ folder: String, _ text: String) -> Int {
-  OneGateBackgroundTests.text("\(folder)/told").components(separatedBy: text).count - 1
-}
-
-@Test(arguments: ["Linux", "macOS"])
-func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
-  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
-    let tip = try commitTheWorkflow(in: folder)
-    try note("\(ran): p", "gate/\(ran.lowercased())", on: tip, in: folder)
-    let told = { tellings(folder, "GitHub ended no run") }
-    try background.run()
-    // a commit just after the day's one run waits a day for the next, and then for its end
-    try wait(29, background)
-    try background.run()
-    #expect(told() == 0)
-    try wait(1, background)
-    for _ in 1...2 { try background.run() }
-    #expect(told() == 1)
-    // commits that come meanwhile begin no new wait
-    try write(["state": "2"], in: "\(folder)/repository")
-    try commit("second", in: "\(folder)/repository")
-    try background.run()
-    #expect(told() == 1)
-    try wait(24, background)
-    try background.run()
-    #expect(told() == 2)
-
-    for system in ["linux", "macos"] {
-      try note("p", "gate/\(system)", on: "main", in: folder)
-    }
-    try background.run()
-    #expect(try background.read("app").unendedOnCI == nil)
-  }
-}
-
-/// Pushes outpace the runs: the tip is seconds old, though main has had no pass for a day.
-@Test func aRunThatEndedBehindTheTipIsToldAndShowsGitHubAtWork() throws {
-  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
-    let first = try commitTheWorkflow(in: folder)
-    try background.run()
-    try wait(13, background)
-    try note("gate: failed at p/a", "gate-failed", on: first, in: folder)
-    try write(["state": "2"], in: "\(folder)/repository")
-    try commit("second", in: "\(folder)/repository")
-    try background.run()
-    let told = text("\(folder)/told")
-    #expect(told.contains("app's main at \(first.prefix(12)) did not pass: failed at p/a"))
-    #expect(!told.contains("GitHub ended no run"))
-  }
-}
-
-/// Else the commits it passed for are named among those the failure may come from.
-@Test func aPassBetweenTwoLooksIsTheOneAFailureIsToldFrom() throws {
-  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
-    let origin = "\(folder)/repository"
-    func next(_ state: String) throws -> String {
-      try write(["state": state], in: origin)
-      try commit("state \(state)", in: origin)
-      return try gitAnswer(["rev-parse", "main"], in: origin)
-    }
-    func pass(_ commit: String) throws {
-      for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: commit, in: folder) }
-    }
-    try pass(try commitTheWorkflow(in: folder))
-    try background.run()
-    _ = try next("2")
-    let unseen = try next("3")
-    try pass(unseen)
-    let failed = try next("4")
-    try note("gate: failed at p/a", "gate-failed", on: failed, in: folder)
-    try background.run()
-    let told = text("\(folder)/told")
-    #expect(told.contains("since the last full pass, \(unseen.prefix(12)),"), "\(told)")
-    #expect(told.contains("state 4"))
-    #expect(!told.contains("state 2"), "\(told)")
-  }
-}
-
-/// A gate that pins no released OneGate fails on GitHub's machine before any step, which is to be told all the same.
-@Test func aFailureOfAGateWithNoPinIsTold() throws {
-  try withApp(gate: "exit 1", resolved: "{}", ci: ["app"]) { folder, background in
-    let tip = try commitTheWorkflow(in: folder)
-    try note("its machine was not made ready", "gate-failed", on: tip, in: folder)
-    try background.run()
-    #expect(
-      text("\(folder)/told").contains(
-        "no step it names, its last line: its machine was not made ready"))
-  }
-}
-
-@Test func failuresOfNoStepAreTheSameOneOnlyWhenTheyEndAlike() throws {
-  try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
-    _ = try commitTheWorkflow(in: folder)
-    for (state, end) in [("2", "no apt"), ("3", "no apt"), ("4", "no Xcode")] {
-      try write(["state": state], in: "\(folder)/repository")
-      try commit(state, in: "\(folder)/repository")
-      try note(end, "gate-failed", on: "main", in: folder)
+  /// The reminder that GitHub's run has no end, told again a day later while nobody took it, is not alerted again.
+  @Test func noEndOnGitHubToldAgainIsNotAlertedAgain() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+      _ = try commitTheWorkflow(in: folder)
+      try runLate(background)
+      try wait(31, background)
       try background.run()
+      var known = try background.read("app")
+      #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
+      known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+      #expect(text("\(folder)/alerted").contains("GitHub ended no run"))
+      let alerts = text("\(folder)/alerted")
+      try wait(25, background)
+      try background.run()
+      #expect(text("\(folder)/alerted") == alerts)
     }
-    #expect(tellings(folder, "its last line: no apt") == 1)
-    #expect(tellings(folder, "its last line: no Xcode") == 1)
   }
-}
+
+  /// A failure on GitHub's machines, and main with no end of GitHub's run since, are two failures that stand together:
+  /// each is held until it is delivered, each is alerted once, and their reminders a day later alert neither again.
+  @Test func aFailureOnGitHubAndNoEndSinceAreEachAlertedOnce() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+      let first = try commitTheWorkflow(in: folder)
+      try runLate(background)
+      try note(
+        "https://github.com/o/app/actions/runs/7\ngate: failed at p/a", "gate-failed", on: first,
+        in: folder)
+      try write(["state": "2"], in: "\(folder)/repository")
+      try commit("second", in: "\(folder)/repository")
+      try background.run()
+      try wait(31, background)
+      try background.run()
+      var known = try background.read("app")
+      #expect(known.undelivered?.text.contains("failed at p/a") == true)
+      #expect(known.undeliveredNoEnd?.text.contains("GitHub ended no run") == true)
+      known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+      known.undeliveredNoEnd?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      try background.run()
+      let alerts = text("\(folder)/alerted")
+      #expect(alerts.contains("failed at p/a"))
+      #expect(alerts.contains("GitHub ended no run"))
+      for _ in 1...2 {
+        try wait(25, background)
+        try background.run()
+      }
+      #expect(text("\(folder)/alerted") == alerts)
+    }
+  }
+
+  /// The message that GitHub's run has no end, which nobody took, is over once a run of the tip ends, though it failed.
+  @Test func noEndOnGitHubIsOverOnceARunOfTheTipEnds() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+      let tip = try commitTheWorkflow(in: folder)
+      try runLate(background)
+      try wait(31, background)
+      try background.run()
+      #expect(try background.read("app").undeliveredNoEnd != nil)
+      try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+      try background.run()
+      let known = try background.read("app")
+      #expect(known.undeliveredNoEnd == nil)
+      #expect(known.undelivered?.text.contains("failed at p/a") == true)
+    }
+  }
+
+  /// Moves what is known of GitHub's runs back, as if the hours had gone by.
+  private func wait(_ hours: Double, _ background: Background) throws {
+    var known = try background.read("app")
+    let gone = hours * 3600
+    known.unendedOnCI = known.unendedOnCI?.addingTimeInterval(-gone)
+    known.toldOfNoEnd = known.toldOfNoEnd?.addingTimeInterval(-gone)
+    known.told = known.told.map { Known.Told(what: $0.what, at: $0.at.addingTimeInterval(-gone)) }
+    try background.write(known, of: "app")
+  }
+
+  private func tellings(_ folder: String, _ text: String) -> Int {
+    OneGateBackgroundTests.text("\(folder)/told").components(separatedBy: text).count - 1
+  }
+
+  @Test(arguments: ["Linux", "macOS"])
+  func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      let tip = try commitTheWorkflow(in: folder)
+      try note("\(ran): p", "gate/\(ran.lowercased())", on: tip, in: folder)
+      let told = { tellings(folder, "GitHub ended no run") }
+      try background.run()
+      // a commit just after the day's one run waits a day for the next, and then for its end
+      try wait(29, background)
+      try background.run()
+      #expect(told() == 0)
+      try wait(1, background)
+      for _ in 1...2 { try background.run() }
+      #expect(told() == 1)
+      // commits that come meanwhile begin no new wait
+      try write(["state": "2"], in: "\(folder)/repository")
+      try commit("second", in: "\(folder)/repository")
+      try background.run()
+      #expect(told() == 1)
+      try wait(24, background)
+      try background.run()
+      #expect(told() == 2)
+
+      for system in ["linux", "macos"] {
+        try note("p", "gate/\(system)", on: "main", in: folder)
+      }
+      try background.run()
+      #expect(try background.read("app").unendedOnCI == nil)
+    }
+  }
+
+  /// Pushes outpace the runs: the tip is seconds old, though main has had no pass for a day.
+  @Test func aRunThatEndedBehindTheTipIsToldAndShowsGitHubAtWork() throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      let first = try commitTheWorkflow(in: folder)
+      try background.run()
+      try wait(13, background)
+      try note("gate: failed at p/a", "gate-failed", on: first, in: folder)
+      try write(["state": "2"], in: "\(folder)/repository")
+      try commit("second", in: "\(folder)/repository")
+      try background.run()
+      let told = text("\(folder)/told")
+      #expect(told.contains("app's main at \(first.prefix(12)) did not pass: failed at p/a"))
+      #expect(!told.contains("GitHub ended no run"))
+    }
+  }
+
+  /// Else the commits it passed for are named among those the failure may come from.
+  @Test func aPassBetweenTwoLooksIsTheOneAFailureIsToldFrom() throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      let origin = "\(folder)/repository"
+      func next(_ state: String) throws -> String {
+        try write(["state": state], in: origin)
+        try commit("state \(state)", in: origin)
+        return try gitAnswer(["rev-parse", "main"], in: origin)
+      }
+      func pass(_ commit: String) throws {
+        for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: commit, in: folder) }
+      }
+      try pass(try commitTheWorkflow(in: folder))
+      try background.run()
+      _ = try next("2")
+      let unseen = try next("3")
+      try pass(unseen)
+      let failed = try next("4")
+      try note("gate: failed at p/a", "gate-failed", on: failed, in: folder)
+      try background.run()
+      let told = text("\(folder)/told")
+      #expect(told.contains("since the last full pass, \(unseen.prefix(12)),"), "\(told)")
+      #expect(told.contains("state 4"))
+      #expect(!told.contains("state 2"), "\(told)")
+    }
+  }
+
+  /// A gate that pins no released OneGate fails on GitHub's machine before any step, which is to be told all the same.
+  @Test func aFailureOfAGateWithNoPinIsTold() throws {
+    try withApp(gate: "exit 1", resolved: "{}", ci: ["app"]) { folder, background in
+      let tip = try commitTheWorkflow(in: folder)
+      try note("its machine was not made ready", "gate-failed", on: tip, in: folder)
+      try background.run()
+      #expect(
+        text("\(folder)/told").contains(
+          "no step it names, its last line: its machine was not made ready"))
+    }
+  }
+
+  @Test func failuresOfNoStepAreTheSameOneOnlyWhenTheyEndAlike() throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      _ = try commitTheWorkflow(in: folder)
+      for (state, end) in [("2", "no apt"), ("3", "no apt"), ("4", "no Xcode")] {
+        try write(["state": state], in: "\(folder)/repository")
+        try commit(state, in: "\(folder)/repository")
+        try note(end, "gate-failed", on: "main", in: folder)
+        try background.run()
+      }
+      #expect(tellings(folder, "its last line: no apt") == 1)
+      #expect(tellings(folder, "its last line: no Xcode") == 1)
+    }
+  }
+#endif
 
 #if os(Linux)
   /// On the machine that has strace, whichever machine tells of GitHub's runs; a gate of macOS alone has no reads.
@@ -770,41 +775,30 @@ func mainThatGitHubNeverRunsIsToldEachDayUntilARunEnds(ran: String) throws {
   }
 }
 
-/// A repository of settings stands in the home folder: nobody was told that its run on GitHub's machines failed.
-@Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
-  try withApp(gate: "exit 1") { folder, _ in
-    let tip = try commitTheWorkflow(in: folder)
-    try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
-    try run(["mv", "\(folder)/projects/app", "\(folder)/home-files"])
-    let words = [
-      "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert", "--ci", "all",
-      "--repository", "\(folder)/home-files",
-    ]
-    var background = try Background(words: words, folder: "\(folder)/background")
-    background.gate = "\(folder)/gate"
-    try background.run()
-    #expect(
-      text("\(folder)/told").hasPrefix(
-        "--from OneGate home-files GitHub's gate test --all on home-files's main"))
-
-    // two of one name would share what is known of them
-    try git(
-      ["clone", "--quiet", "\(folder)/repository", "\(folder)/projects/home-files"], in: folder)
-    #expect(throws: Refused.self) { try Background(words: words, folder: "\(folder)/background") }
-  }
-}
-
+// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
 #if os(Linux)
-  @Test func aCloneGitCryptUnlockedHasNoReadsJudged() throws {
-    let pinned = resolved.replacingOccurrences(of: "0.25.0", with: "0.27.0")
-    try withApp(gate: "exit 0", resolved: pinned) { folder, background in
-      background.isEverBusy = false
-      _ = try commitTheWorkflow(in: folder)
-      for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: "main", in: folder) }
-      try git(
-        ["config", "filter.git-crypt.smudge", "git-crypt smudge"], in: "\(folder)/projects/app")
+  /// A repository of settings stands in the home folder: nobody was told that its run on GitHub's machines failed.
+  @Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
+    try withApp(gate: "exit 1") { folder, _ in
+      let tip = try commitTheWorkflow(in: folder)
+      try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+      try run(["mv", "\(folder)/projects/app", "\(folder)/home-files"])
+      let words = [
+        "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert", "--ci",
+        "all",
+        "--repository", "\(folder)/home-files",
+      ]
+      var background = try Background(words: words, folder: "\(folder)/background")
+      background.gate = "\(folder)/gate"
       try background.run()
-      #expect(text("\(folder)/ran").isEmpty)
+      #expect(
+        text("\(folder)/told").hasPrefix(
+          "--from OneGate home-files GitHub's gate test --all on home-files's main"))
+
+      // two of one name would share what is known of them
+      try git(
+        ["clone", "--quiet", "\(folder)/repository", "\(folder)/projects/home-files"], in: folder)
+      #expect(throws: Refused.self) { try Background(words: words, folder: "\(folder)/background") }
     }
   }
 #endif
@@ -917,5 +911,82 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
       .filter { $0.hasPrefix("app-") }
     #expect(logs.count == 2, "\(logs)")
     #expect(Set(logs.map { text("\(background.folder)/logs/\($0)") }).count == 2, "\(logs)")
+  }
+}
+
+// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
+#if os(Linux)
+  /// A private repository whose workflow is taken away is run here from its next commit on, though the looks at GitHub's
+  /// runs noted a pass of the commit before it.
+  @Test func aRepositoryWhoseWorkflowIsTakenAwayIsRunHereFromItsNextCommit() throws {
+    try withApp(gate: "exit 0", ci: ["all"]) { folder, background in
+      background.isEverBusy = false
+      let onGitHub = try commitTheWorkflow(in: folder)
+      for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: onGitHub, in: folder) }
+      try background.run()
+      #expect(try background.read("app").lastPassed == onGitHub)
+      #expect(text("\(folder)/ran").isEmpty)
+
+      let origin = "\(folder)/repository"
+      try git(["rm", "--quiet", ".github/workflows/gate.yml"], in: origin)
+      try commit("the full gate runs on the machines", in: origin)
+      try runLate(background)
+      #expect(text("\(folder)/ran") == "test --all --note on 1\n")
+      let tip = try gitAnswer(["rev-parse", "main"], in: origin)
+      #expect(try background.read("app").ran == Known.Ran(commit: tip, end: .passed))
+    }
+  }
+#endif
+
+/// git-crypt's filter fails in a worktree, which holds no key: here filters that fail everywhere stand for it, the
+/// default key's and a named one's. The worktree holds the committed bytes, and git reads them so in each program the
+/// background starts there, a file touched included.
+@Test func aCloneGitCryptUnlockedIsRunWithItsFilesAsCommitted() throws {
+  let status =
+    "touch secret named; git status --porcelain >> \"$(dirname \"$0\")/status\"; echo \"ended $?\" >> \"$(dirname \"$0\")/status\"; "
+    + "git show --textconv HEAD -- secret > /dev/null; echo \"shown $?\" >> \"$(dirname \"$0\")/status\""
+  try withApp(gate: status, asked: status) { folder, background in
+    background.isEverBusy = false
+    let origin = "\(folder)/repository"
+    try write(
+      [
+        ".gitattributes": "secret filter=git-crypt diff=git-crypt\nnamed filter=git-crypt-me\n",
+        "secret": "ciphertext", "named": "ciphertext of a named key",
+      ], in: origin)
+    try commit("secrets", in: origin)
+    let clone = "\(folder)/projects/app"
+    for filter in ["git-crypt", "git-crypt-me"] {
+      for (key, value) in [("smudge", "false"), ("clean", "false"), ("required", "true")] {
+        try git(["config", "filter.\(filter).\(key)", value], in: clone)
+      }
+    }
+    try git(["config", "diff.git-crypt.textconv", "false"], in: clone)
+    try runLate(background)
+    #expect(text("\(folder)/ran") == "test --all --note on 1\n")
+    #expect(text("\(background.folder)/worktrees/app/secret") == "ciphertext")
+    #expect(text("\(background.folder)/worktrees/app/named") == "ciphertext of a named key")
+    #expect(
+      text("\(folder)/status") == "ended 0\nshown 0\nended 0\nshown 0\n",
+      "gate systems, then gate test --all")
+  }
+}
+
+@Test func aLookRaisesTheOpenFilesOfItsGatesAndKeepsAHigherLimit() throws {
+  try withApp(gate: "exit 0") { _, background in
+    #expect(background.openFiles(raisedFrom: 256, hard: rlim_t.max) == rlim_t(openFilesOfARun))
+    #expect(background.openFiles(raisedFrom: 256, hard: 10240) == 10240)
+    #expect(background.openFiles(raisedFrom: 524288, hard: 524288) == nil)
+  }
+}
+
+/// GitHub's machines run Linux alone: on macOS a repository with a workflow is run here, as one with none, whatever its
+/// workflow names.
+@Test func onMacOSARepositoryWithAWorkflowIsRunHere() throws {
+  try withApp(gate: "exit 0", ci: ["all"]) { folder, background in
+    background.isEverBusy = false
+    _ = try commitTheWorkflow(in: folder)
+    try runLate(background)
+    #expect(
+      text("\(folder)/ran") == (GateSystem.current == .macOS ? "test --all --note on 1\n" : ""))
   }
 }

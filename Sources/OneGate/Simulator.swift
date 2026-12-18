@@ -63,14 +63,11 @@ func withSimulator<Result>(
   defer { hold.release() }
   let result: Result
   do {
-    // a machine of GitHub's goes with its simulators, so one kept there serves nobody
     let udid = try during("the making of a simulator of \(device)") {
-      isOnGitHub
-        ? try newOne(chosen, named: name, say: say)
-        : try booted(
-          copyOfASettled(
-            device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say),
-          say: say)
+      try booted(
+        copyOfASettled(
+          device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say),
+        say: say)
     }
     say(
       .passed(
@@ -95,8 +92,8 @@ func withSimulator<Result>(
 }
 
 /// Boots it and answers its id once the system is up, so that the work's first launch meets no boot, and simctl lists it
-/// as booted: `bootstatus -b` once answered after 10 s for a new one on a machine of GitHub's, where 111 s was usual,
-/// and simctl held it as off when the work came to install on it.
+/// as booted: `bootstatus -b` once answered after 10 s for a new one on a Mac where 111 s was usual, and simctl held it
+/// as off when the work came to install on it.
 private func booted(_ udid: String, say: (Line) -> Void) throws -> String {
   try unlessInterrupted(["bootstatus", udid, "-b"], say: say)
   let state = try stateOf(udid, say: say)
@@ -126,28 +123,6 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
     }
   } catch {
     say(.failed("simulator: whether \(name) was on when the work ended is not known: \(error)"))
-  }
-}
-
-/// One with no settled one behind it. On a Mac of GitHub's, with 3 cores, one is at work of its own for a quarter of an
-/// hour after its first boot, and a copy of it as long again, so waiting for it first is time lost. One there that did
-/// not come up in its first boot is made anew, once.
-private func newOne(
-  _ chosen: (device: String, runtime: String, version: String), named name: String,
-  say: (Line) -> Void
-) throws -> String {
-  let create = ["create", name, chosen.device, chosen.runtime]
-  say(
-    .passed(
-      "simulator: a new one is made, as this machine of GitHub's keeps none: its first minutes are slow, the tests' "
-        + "touches with them"))
-  do {
-    return try booted(try unlessInterrupted(create, say: say), say: say)
-  } catch {
-    try refuseIfInterrupted()
-    say(.failed("simulator: \(name) did not come up, so it is made anew, once: \(error)"))
-    try deleteOrRefuse(name, say: say)
-    return try booted(try unlessInterrupted(create, say: say), say: say)
   }
 }
 
