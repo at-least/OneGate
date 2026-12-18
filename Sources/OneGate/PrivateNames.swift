@@ -42,8 +42,10 @@ package func refuseNamesOfPrivateRepositories(
 /// --mirror`, bare), whose HEAD stands for origin's branch (`originsBranch`). It is installed on each machine apart
 /// from any repository's pin, as it needs git and gh alone, so a repository with no Gate/ is read too. It ends with 0
 /// where no name is found or none need be looked for (origin is a private repository, or, for a message, no
-/// repository on GitHub), saying which; `privateNameFound` naming each name found; `notJudged` where GitHub gives no
-/// list or origin's branch is not fetched, saying why; 1 for any other refusal (other words, no such commit, no
+/// repository on GitHub), saying which; `privateNameFound` naming each name found at its line, as `<file>:<line>:
+/// <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where GitHub gives no list or origin's branch is
+/// not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to run instead); 1 for any
+/// other refusal (other words, no such commit, no
 /// regular file, a file of no text, no checkout or mirror, and a text whose repository's origin is no repository on
 /// GitHub, as a clone of a mirror's is: the mirror's folder); and 128 and the signal's number where a signal ended it,
 /// which its last line tells. Each ending is one line, with how long it took.
@@ -129,7 +131,7 @@ package func refusePrivateNamesInTheMessage(
   let message = try answer(git(["log", "-1", "--format=%B", "\(commit)^{commit}"]), in: repository)
   // a message read in a repository off GitHub is published nowhere a public repository on GitHub is
   try refusePrivateNames(
-    in: message, at: "commit \(short)'s message", mended: messageMended, offGitHub: nil,
+    in: message, at: "commit \(short)'s message", read: "", mended: messageMended, offGitHub: nil,
     repository: repository, began: began, say: say, privateRepositories: listed)
 }
 
@@ -142,7 +144,7 @@ private func refusePrivateNamesInTheText(
   let began = ContinuousClock.now
   let (text, bytes) = try textToRead(of: file, in: folder, began: began)
   try refusePrivateNames(
-    in: text, at: "\(file) (\(bytes) bytes)",
+    in: text, at: file, read: " (\(bytes) bytes)",
     mended: "a text is reworded before it is published, and read again",
     offGitHub:
       "run onegate-private-names --text inside the checkout of the repository the text goes to, or a mirror of "
@@ -198,14 +200,17 @@ private func textToRead(of file: String, in folder: String, began: ContinuousClo
 private let messageMended =
   "a message is reworded before the push, by git commit --amend for HEAD's and git rebase's reword for an older one's"
 
-/// `text` read for the names, as `privateNamesMain` says: `place` names it in each line, `mended` is how it is
-/// reworded, and `offGitHub` is nil where a repository whose origin is off GitHub passes, else the fix of its refusal.
+/// `text` read for the names, as `privateNamesMain` says: `place` names it, `read` says how much was read of it (the
+/// bytes of a file), a name found is told as `<place>:<line>: <name>`, as a compiler tells a place, `mended` is how it
+/// is reworded, and `offGitHub` is nil where a repository whose origin is off GitHub passes, else the fix of its
+/// refusal.
 private func refusePrivateNames(
-  in text: String, at place: String, mended: String, offGitHub: String?, repository: String,
-  began: ContinuousClock.Instant, say: (Line) -> Void,
+  in text: String, at named: String, read: String, mended: String, offGitHub: String?,
+  repository: String, began: ContinuousClock.Instant, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String]
 ) throws {
   func took() -> String { " (\(seconds(since: began))s)" }
+  let place = named + read
   let (name, names): (String, Set<String>)
   switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why):
@@ -229,16 +234,24 @@ private func refusePrivateNames(
   case .sought(let own, let sought): (name, names) = (own, sought)
   }
   guard let published = try originsBranch(in: repository) else {
+    if let mirror = try mirrorOfTheWorktree(repository) {
+      throw NotJudged(
+        description:
+          "no private repository's name was looked for in \(place), as it is run in a worktree of the mirror "
+          + "\(mirror), which has no origin/… for origin's branch: run it in a clone of the mirror whose origin is "
+          + "set to its address on GitHub (git clone --shared --no-checkout \(mirror) <folder>, then git -C <folder> "
+          + "remote set-url origin git@github.com:\(name).git), or in the mirror itself" + took())
+    }
     throw NotJudged(
       description:
         "no private repository's name was looked for in \(place), as origin's branch is not fetched, so the "
         + "words its tree holds are not known" + took())
   }
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
-  let found = privateNamesIn(text, among: names.subtracting(ordinary))
+  let found = privateNamesByLine(in: text, among: names.subtracting(ordinary))
   guard found.isEmpty else {
     throw PrivateNameFound(
-      description: found.map { "\(place): \($0)" }.joined(separator: "\n") + "\n"
+      description: found.map { "\(named):\($0.line): \($0.name)" }.joined(separator: "\n") + "\n"
         + namedPrivately(name, mended: mended) + took())
   }
   say(
@@ -451,6 +464,16 @@ private func originsBranch(in repository: String) throws -> String? {
   return end == .exited(0) ? "HEAD" : nil
 }
 
+/// The mirror a worktree is of (`git worktree add` in a mirror): its config is the mirror's, which says
+/// remote.origin.mirror, but it is no bare repository, and it has no origin/…; nil for any other repository.
+private func mirrorOfTheWorktree(_ repository: String) throws -> String? {
+  let (end, mirror) = try attempt(
+    git(["config", "--type=bool", "--get", "remote.origin.mirror"]), in: repository)
+  guard end == .exited(0), mirror == "true" else { return nil }
+  return try answer(
+    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: repository)
+}
+
 /// Whether a repository is a mirror of origin, as `git clone --mirror` makes one: bare, so no commit is made in it,
 /// and fetched with origin's refs as its own (remote.origin.mirror). A checkout so set is none, as its branches hold
 /// its own commits.
@@ -623,6 +646,20 @@ func privateNamesIn(_ text: String, among names: Set<String>) -> [String] {
       }
     }
     rest = rest[end...]
+  }
+  return found
+}
+
+/// Each of `names` that each line of `text` holds, as `privateNamesIn` reads a line, with the line's number from 1, in
+/// the order they stand: a line ends at each newline (LF, CRLF, CR), as an editor counts them.
+func privateNamesByLine(in text: String, among names: Set<String>) -> [(line: Int, name: String)] {
+  var found: [(line: Int, name: String)] = []
+  var (rest, line) = (text[...], 1)
+  while !rest.isEmpty {
+    let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+    found += privateNamesIn(String(rest[..<end]), among: names).map { (line, $0) }
+    rest = end == rest.endIndex ? "" : rest[rest.index(after: end)...]
+    line += 1
   }
   return found
 }

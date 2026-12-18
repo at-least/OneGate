@@ -75,6 +75,14 @@ func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
   #expect(gitHubName(ofOrigin: url) == name)
 }
 
+/// Each name a text holds is told at each line it stands on, numbered from 1 as an editor numbers them: a line ends
+/// at LF, CRLF or CR.
+@Test func eachNameIsToldAtItsLine() {
+  let found = privateNamesByLine(
+    in: "As kite says\r\n\r\nkite and pond\rPond, pond\nnone", among: ["kite", "pond"])
+  #expect(found.map { "\($0.line): \($0.name)" } == ["1: kite", "3: kite", "3: pond", "4: pond"])
+}
+
 /// A name that holds a dot, as GitHub allows, is found as a word of its own too, and not inside a longer word.
 @Test func aNameThatHoldsADotIsFound() {
   #expect(
@@ -271,7 +279,7 @@ private func messageChecked(
   #expect(refused.judged)
   #expect(
     refused.refused?.hasPrefix(
-      "commit \(refused.commit)'s message: kite\neach place above names a private repository of the owner's, "
+      "commit \(refused.commit)'s message:1: kite\neach place above names a private repository of the owner's, "
         + "which owner/tool, a public one, must not") == true, "\(refused)")
   let passed = try messageChecked("Read reed and the dotfiles")
   #expect(passed.refused == nil)
@@ -396,7 +404,7 @@ private func ended(
     #expect(named.status == 65)
     #expect(
       named.line.hasPrefix(
-        "onegate-private-names: \(texts)/named.md (31 bytes): kite\neach place above names a private repository of the "
+        "onegate-private-names: \(texts)/named.md:2: kite\neach place above names a private repository of the "
           + "owner's, which owner/tool, a public one, must not: say what it is in general words (an app, a user's "
           + "report, a server); a text is reworded before it is published, and read again ("),
       "\(named)")
@@ -407,7 +415,7 @@ private func ended(
     let bytes = ended(["--text", "\(texts)/bytes.md"], in: folder)
     #expect(bytes.status == 65)
     #expect(
-      bytes.line.hasPrefix("onegate-private-names: \(texts)/bytes.md (7 bytes): kite\n"), "\(bytes)"
+      bytes.line.hasPrefix("onegate-private-names: \(texts)/bytes.md:1: kite\n"), "\(bytes)"
     )
 
     let clean = ended(["--text", "../../texts/clean.md"], in: "\(folder)/docs")
@@ -459,7 +467,8 @@ private func ended(
 /// standing for origin's branch, for a text and a message alike; so is a clone of the mirror with no files checked out
 /// whose origin is set to GitHub's address, where commit-review reads an issue's text. A text is refused in a clone of
 /// the mirror whose origin is the mirror's folder, no repository on GitHub, and in a bare repository that is no
-/// mirror, whose branches are not known to be origin's.
+/// mirror, whose branches are not known to be origin's; in a worktree of the mirror it is not judged (69), as that has
+/// no origin/…, and the line names the clone to run it in.
 @Test func aMirrorOfOriginIsReadAsACheckoutIs() throws {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     let (mirror, bare, texts) = (
@@ -475,7 +484,7 @@ private func ended(
     let named = ended(["--text", "\(texts)/named.md"], in: mirror)
     #expect(named.status == 65)
     #expect(
-      named.line.hasPrefix("onegate-private-names: \(texts)/named.md (13 bytes): kite\n"),
+      named.line.hasPrefix("onegate-private-names: \(texts)/named.md:1: kite\n"),
       "\(named)")
     let clean = ended(["--text", "\(texts)/clean.md"], in: mirror)
     #expect(clean.status == 0)
@@ -502,19 +511,35 @@ private func ended(
     let snapshot = "\(folder)/../snapshot"
     try git(["clone", "--quiet", "--shared", "--no-checkout", mirror, snapshot], in: folder)
     try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: snapshot)
-    let issue = "Proof\n\nAs kite says\n"
-    try write(["issue.md": issue, "issue-clean.md": "Proof\n\nOf reed\n"], in: texts)
+    try write(
+      ["issue.md": "Proof\n\nAs kite says\n", "issue-clean.md": "Proof\n\nOf reed\n"], in: texts)
     let inTheSnapshot = ended(["--text", "\(texts)/issue.md"], in: snapshot)
     #expect(inTheSnapshot.status == 65)
     #expect(
       inTheSnapshot.line.hasPrefix(
-        "onegate-private-names: \(texts)/issue.md (\(issue.utf8.count) bytes): kite\n"),
+        "onegate-private-names: \(texts)/issue.md:3: kite\n"),
       "\(inTheSnapshot)")
     let cleanInTheSnapshot = ended(["--text", "\(texts)/issue-clean.md"], in: snapshot)
     #expect(cleanInTheSnapshot.status == 0)
     #expect(
       cleanInTheSnapshot.line.contains("GitHub gave, but for reed, taken as words"),
       "\(cleanInTheSnapshot)")
+
+    // a worktree of the mirror shares its config but has no origin/…: not judged, and told what to run instead
+    let worktree = "\(folder)/../worktree"
+    try git(["worktree", "add", "--quiet", "--detach", worktree, "main"], in: mirror)
+    let inAWorktree = ended(["--text", "\(texts)/named.md"], in: worktree)
+    #expect(inAWorktree.status == 69)
+    #expect(
+      inAWorktree.line.contains("as it is run in a worktree of the mirror "), "\(inAWorktree)")
+    #expect(
+      inAWorktree.line.contains(
+        "which has no origin/… for origin's branch: run it in a clone of the mirror whose origin is set to its "
+          + "address on GitHub (git clone --shared --no-checkout "), "\(inAWorktree)")
+    #expect(
+      inAWorktree.line.contains(
+        " <folder>, then git -C <folder> remote set-url origin git@github.com:owner/tool.git), or in the mirror "
+          + "itself ("), "\(inAWorktree)")
 
     let notAMirror = ended(["--text", "\(texts)/clean.md"], in: bare)
     #expect(notAMirror.status == 1)
@@ -526,7 +551,7 @@ private func ended(
     #expect(
       [
         named, clean, message, ofAClone, messageOfAClone, inTheSnapshot, cleanInTheSnapshot,
-        notAMirror,
+        inAWorktree, notAMirror,
       ].flatMap(\.wrong) == [],
       "each ending is one line, with its time")
   }
