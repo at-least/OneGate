@@ -1,6 +1,6 @@
 # Plan: `gate` in Swift, and `onegate-background` as its `gate test-main`
 
-Status: approved by the user, not built. For the agent that builds it: read AGENTS.md and README.md first; this plan
+Status: Stage 1 landed; Stage 2 and Stage 3 pending. For the agent that builds it: read AGENTS.md and README.md first; this plan
 says what changes and why, and the code and its tests say the rest once it is built. When a stage lands, this file
 says so; when the last one lands, this file goes.
 
@@ -17,9 +17,11 @@ The launcher's contract with each repository's `Gate/`: build its `gate` product
 it from the checkout's root with the words given. Every repository keeps pinning its own OneGate version, and a
 launcher of a later version runs a gate of any pin from `oldestPin` on.
 
-## Stage 1: the launcher in Swift, doing what `bin/gate` does
+## Stage 1: the launcher in Swift, doing what `bin/gate` does (landed)
 
-- A library target `GateLauncher` (testable, as `OneGateBackground` is) and an executable target and product `gate`.
+- A library target `GateLauncher` (testable, as `OneGateBackground` is) and an executable target and product
+  `gate-launcher` (installed as `gate`; SwiftPM refuses a target or resolves `--product gate` to OneGate's own product
+  when a consumer `Gate/Package.swift` declares `.executableTarget(name: "gate", ...)`).
 - The same behavior and the same words of each message as `bin/gate` today:
   - unset `GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY`;
   - with no `swift` on the PATH, `~/.local/share/swiftly/bin` put first; still none: the message and exit 1;
@@ -39,9 +41,9 @@ launcher of a later version runs a gate of any pin from `oldestPin` on.
   older OneGate copies its own `bin/gate` as before, untouched.
 - `bin/gate` goes. README's install line (`curl … bin/gate`) becomes the build from a version's tag, as
   `onegate-background`'s is:
-  `swift build --package-path <source> --configuration release --product gate` (`--static-swift-stdlib` on Linux),
-  then `install` into `~/.local/bin/`. "It knows no version" becomes: the launcher has a version; the contract above
-  does not change with it.
+  `swift build --package-path <source> --configuration release --product gate-launcher` (`--build-system native
+  --static-swift-stdlib` on Linux), then `install` into `~/.local/bin/gate`. "It knows no version" becomes: the
+  launcher has a version; the contract above does not change with it.
 
 ## Stage 2: `gate test-main` replaces `onegate-background`
 

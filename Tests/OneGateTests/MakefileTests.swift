@@ -1,4 +1,5 @@
 import Foundation
+import GateLauncher
 import OneGateFixtures
 import Testing
 
@@ -87,33 +88,11 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   }
 }
 
-/// bin/gate, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
-@Test func binGateAndTheMakefileNameOneFolderOfSwiftly() throws {
-  let gate = try String(
-    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
+/// The `gate` launcher, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
+@Test func gateLauncherAndTheMakefileNameOneFolderOfSwiftly() throws {
   let make = try String(contentsOf: makefile, encoding: .utf8)
-  func folder(in text: String, after home: String, before path: String) -> [String] {
-    text.components(separatedBy: home).dropFirst().compactMap {
-      $0.components(separatedBy: path).first.flatMap { $0.contains("swiftly") ? $0 : nil }
-    }
+  let ofMake = make.components(separatedBy: "$(HOME)/").dropFirst().compactMap {
+    $0.components(separatedBy: ":$(PATH)").first.flatMap { $0.contains("swiftly") ? $0 : nil }
   }
-  let ofGate = folder(in: gate, after: "\"$HOME/", before: ":$PATH")
-  let ofMake = folder(in: make, after: "$(HOME)/", before: ":$(PATH)")
-  #expect(ofGate.count == 1, "\(ofGate)")
-  #expect(ofGate == ofMake, "bin/gate: \(ofGate), Makefile: \(ofMake)")
-}
-
-/// bin/gate unsets the git variables of a hook that OneGate's own git unsets, the one list.
-@Test func binGateUnsetsTheGitVariablesOfAHookOneGateDoes() throws {
-  let gate = try String(
-    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
-  let unset = gate.split(separator: "\n").filter { $0.hasPrefix("unset GIT_") }
-  #expect(unset == ["unset \(gitVariablesOfAHook.joined(separator: " "))"])
-}
-
-/// bin/gate runs the program the background looks for to see a gate at work.
-@Test func binGateRunsTheGateProgram() throws {
-  let gate = try String(
-    contentsOf: makefile.deletingLastPathComponent().appending(path: "bin/gate"), encoding: .utf8)
-  #expect(gate.split(separator: "\n").last == "exec \(gateProgram) \"$@\"")
+  #expect(ofMake == [swiftlyBinInHome], "GateLauncher: \(swiftlyBinInHome), Makefile: \(ofMake)")
 }

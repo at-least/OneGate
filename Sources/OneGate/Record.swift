@@ -296,7 +296,7 @@ func untrustedBecause(
 }
 
 /// The variables a git hook sets, which would have git read another repository than the folder's: every git OneGate
-/// and its tests' fixtures start has them unset. bin/gate, a shell script, unsets the same.
+/// and its tests' fixtures start has them unset, and the `gate` launcher unsets the same.
 public let gitVariablesOfAHook = [
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 ]

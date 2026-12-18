@@ -3,7 +3,7 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// This checkout, whose bin/gate and OneGate a repository's gate uses here as it would from a tag.
+/// This checkout, whose `gate` launcher and OneGate a repository's gate uses here as it would from a tag.
 private let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent().path
 /// The fixture names the checkout by a link beside its gate, ignored, as the checkout's own path (a Mac's copy is deep)
@@ -60,7 +60,7 @@ private let manifest = """
   ]) { folder in
     try FileManager.default.createSymbolicLink(
       atPath: "\(folder)/\(link)", withDestinationPath: checkout)
-    let gate = "\(checkout)/bin/gate"
+    let gate = try besideTheTests("gate-launcher")
     // from a folder below the root, and from a git hook, whose GIT_DIR names the repository another way
     let smoke = try attempt(
       [gate, "smoke", "--in-debian"], in: "\(folder)/src",
@@ -110,18 +110,21 @@ private let manifest = """
   }
 }
 
-@Test func aSignalWhileTheGateIsBuiltIsSaid() throws {
+@Test(arguments: [("HUP", SIGHUP), ("INT", SIGINT), ("TERM", SIGTERM)])
+func aSignalWhileTheGateIsBuiltIsSaid(name: String, signal: Int32) throws {
   // a build that goes on, until it is ended itself
   let build =
-    "#!/bin/sh\ntrap 'echo ended >build; exit' TERM\nkill -TERM $PPID\nwhile :; do :; done\n"
+    "#!/bin/sh\ntrap 'echo ended >build; exit' TERM\nkill -\(name) $PPID\nwhile :; do :; done\n"
   try inRepository(["Gate/Package.swift": "", "bin/swift": build]) { folder in
     try run(["chmod", "+x", "\(folder)/bin/swift"])
     let path = "\(folder)/bin:/usr/bin:/bin"
     let (end, text) = try attempt(
-      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
-    #expect(end == .exited(128 + SIGTERM))
+      [try besideTheTests("gate-launcher"), "test"], in: folder, environment: ["PATH": path])
+    #expect(end == .exited(128 + signal))
     #expect(
-      text.hasPrefix("gate: ended by SIGTERM, exit status 143, while its program was built"),
+      text
+        == "gate: ended by SIG\(name), exit status \(128 + signal), while its program was built, and the build with it: "
+        + "no check and no step ran",
       "\(text)")
     #expect(FileManager.default.fileExists(atPath: "\(folder)/build"))
   }
@@ -132,7 +135,7 @@ private let manifest = """
     try run(["chmod", "+x", "\(folder)/bin/swift"])
     let path = "\(folder)/bin:/usr/bin:/bin"
     let (end, text) = try attempt(
-      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
+      [try besideTheTests("gate-launcher"), "test"], in: folder, environment: ["PATH": path])
     #expect(end == .exited(137))
     #expect(text.contains("gate: swift build ended with 137 and said nothing"))
   }
@@ -145,7 +148,7 @@ private let manifest = """
     try run(["chmod", "+x", "\(folder)/bin/swift"])
     let path = "\(folder)/bin:/usr/bin:/bin"
     let (end, text) = try attempt(
-      ["\(checkout)/bin/gate", "test"], in: folder, environment: ["PATH": path])
+      [try besideTheTests("gate-launcher"), "test"], in: folder, environment: ["PATH": path])
     #expect(end == .exited(1))
     let lines = text.split(separator: "\n")
     try #require(lines.count == 2, "\(text)")
@@ -157,9 +160,93 @@ private let manifest = """
   }
 }
 
+@Test func aBuildWithAStaleModuleCacheNamesTheFix() throws {
+  let build =
+    "#!/bin/sh\necho \"error: file '/other/x.pcm' was compiled with module cache path '/other'\" >&2\nexit 1\n"
+  try inRepository(["Gate/Package.swift": "", "bin/swift": build]) { folder in
+    try run(["chmod", "+x", "\(folder)/bin/swift"])
+    let path = "\(folder)/bin:/usr/bin:/bin"
+    let (end, text) = try attempt(
+      [try besideTheTests("gate-launcher"), "test"], in: folder, environment: ["PATH": path])
+    #expect(end == .exited(1))
+    #expect(
+      text.hasSuffix(
+        "gate: Gate/.build was built in another folder (a gate moved to Gate/): remove Gate/.build and run gate again"
+      ), "\(text)")
+  }
+}
+
+@Test func gateWithoutSwiftOnPathOrInSwiftlyIsRefused() throws {
+  try inFolder { home in
+    let (end, text) = try attempt(
+      [try besideTheTests("gate-launcher"), "test"], in: home,
+      environment: ["HOME": home, "PATH": "\(home)/empty"])
+    #expect(end == .exited(1))
+    #expect(
+      text
+        == "gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
+      "\(text)")
+  }
+}
+
+@Test func gateFindsSwiftInSwiftlyUnsetsGitHookVariablesAndSendsBuildOutputToStderr() throws {
+  let variables = gitVariablesOfAHook.joined(separator: " ")
+  let swift = """
+    #!/bin/sh
+    echo "build:$*"
+    /bin/mkdir -p Gate/.build/debug
+    /bin/cat >Gate/.build/debug/gate <<'EOF'
+    #!/bin/sh
+    echo "words:$*"
+    for v in \(variables); do
+      eval "val=\\${$v-UNSET}"
+      echo "$v=$val"
+    done
+    EOF
+    /bin/chmod +x Gate/.build/debug/gate
+    """
+  try inRepository(["Gate/Package.swift": "", "sub/a": "1"]) { folder in
+    try inFolder { home in
+      let swiftly = "\(home)/.local/share/swiftly/bin"
+      try FileManager.default.createDirectory(atPath: swiftly, withIntermediateDirectories: true)
+      try #require(
+        FileManager.default.createFile(
+          atPath: "\(swiftly)/swift", contents: Data(swift.utf8),
+          attributes: [.posixPermissions: 0o755]))
+      // git alone on PATH (no /bin, which holds swift on usrmerge Linux images)
+      let gitPath = try programOnPath("git")
+      let bin = "\(home)/git-only"
+      try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(bin)/git", withDestinationPath: gitPath)
+      let stdoutFile = "\(home)/stdout"
+      let stderrFile = "\(home)/stderr"
+      var environment: [String: String] = ["HOME": home, "PATH": bin]
+      for variable in gitVariablesOfAHook {
+        environment[variable] = "/bogus/\(variable)"
+      }
+      let end = try Running(
+        [try besideTheTests("gate-launcher"), "one", "two"],
+        in: "\(folder)/sub", environment: environment,
+        output: stdoutFile, errors: stderrFile
+      ).wait()
+      let stdout = try String(contentsOfFile: stdoutFile, encoding: .utf8)
+      let stderr = try String(contentsOfFile: stderrFile, encoding: .utf8)
+      #expect(end == .exited(0), "stdout: \(stdout)\nstderr: \(stderr)")
+      #expect(
+        stderr == "build:build --package-path Gate --product gate --build-system native --quiet\n",
+        "\(stderr)")
+      let expected =
+        (["words:one two"] + gitVariablesOfAHook.map { "\($0)=UNSET" }).joined(separator: "\n")
+        + "\n"
+      #expect(stdout == expected, "\(stdout)")
+    }
+  }
+}
+
 /// git's own words say why, as a worktree whose main checkout moved is a checkout git cannot read.
 @Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
-  let gate = "\(checkout)/bin/gate"
+  let gate = try besideTheTests("gate-launcher")
   try inRepository(["a": "a"]) { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/moved", withIntermediateDirectories: false)
@@ -180,7 +267,7 @@ private let manifest = """
 }
 
 @Test func gateOutsideARepositoryWithAGateIsRefusedWithWhatAGateIs() throws {
-  let gate = "\(checkout)/bin/gate"
+  let gate = try besideTheTests("gate-launcher")
   try inRepository(["a": "a"]) { folder in
     let refused = try attempt([gate, "test"], in: folder)
     #expect(refused.end == .exited(1))
@@ -236,7 +323,7 @@ private let manifest = """
       defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
       try FileManager.default.createSymbolicLink(
         atPath: "\(folder)/\(link)", withDestinationPath: checkout)
-      let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: folder)
+      let (end, text) = try attempt([try besideTheTests("gate-launcher"), "reads"], in: folder)
       #expect(end == .exited(1), "\(text)")
       #expect(
         text.contains("p/misses reads files its reads do not name:\n  b, which it opened\n"),
@@ -284,7 +371,7 @@ private let manifest = """
       try FileManager.default.createSymbolicLink(
         atPath: "\(folder)/\(link)", withDestinationPath: checkout)
       func lastLine() throws -> String {
-        let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: folder)
+        let (end, text) = try attempt([try besideTheTests("gate-launcher"), "reads"], in: folder)
         #expect(end == .exited(69), "\(text)")
         return String(text.split(separator: "\n").last ?? "")
       }
@@ -326,7 +413,7 @@ private let manifest = """
       defer { try? FileManager.default.removeItem(atPath: worktree) }
       try FileManager.default.createSymbolicLink(
         atPath: "\(worktree)/\(link)", withDestinationPath: checkout)
-      let (end, text) = try attempt(["\(checkout)/bin/gate", "reads"], in: worktree)
+      let (end, text) = try attempt([try besideTheTests("gate-launcher"), "reads"], in: worktree)
       #expect(end == .exited(0), "\(text)")
       let here = try answer(["realpath", worktree])
       #expect(
@@ -340,7 +427,7 @@ private let manifest = """
         try FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")
           == "\(main)/data")
       // and a gate test there, on the machine itself
-      let tested = try attempt(["\(checkout)/bin/gate", "test"], in: worktree)
+      let tested = try attempt([try besideTheTests("gate-launcher"), "test"], in: worktree)
       #expect(tested.end == .exited(0), "\(tested.text)")
       #expect(tested.text.contains("p: data passed"), "\(tested.text)")
       let status = try gitAnswer(["status", "--porcelain"], in: worktree)
@@ -388,8 +475,9 @@ private let manifest = """
       defer { try? FileManager.default.removeItem(atPath: worktree) }
       try FileManager.default.createSymbolicLink(
         atPath: "\(worktree)/\(link)", withDestinationPath: checkout)
+      let gate = try besideTheTests("gate-launcher")
       // built once before, so the two runs do not wait for each other's build
-      _ = try attempt(["\(checkout)/bin/gate", "standard"], in: worktree)
+      _ = try attempt([gate, "standard"], in: worktree)
       let (end, text) = try attempt(
         [
           "bash", "-c",
@@ -400,7 +488,7 @@ private let manifest = """
           status=0; wait $one || status=$?; echo "first ended with $status"
           : >"$ORDER/first-ended"
           status=0; wait $two || status=$?; echo "second ended with $status"
-          """, "\(checkout)/bin/gate",
+          """, gate,
         ], in: worktree, environment: ["ORDER": order])
       let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
       let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
@@ -447,7 +535,8 @@ private let manifest = """
       "echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1"
     ) { folder, environment in
       let (end, text) = try attempt(
-        ["\(checkout)/bin/gate", "test", "--all"], in: folder, environment: environment)
+        [try besideTheTests("gate-launcher"), "test", "--all"], in: folder, environment: environment
+      )
       #expect(end == .exited(1))
       #expect(text.contains("this user needs to be in the group docker"), "\(text)")
     }
@@ -468,7 +557,8 @@ private let manifest = """
       """
     try withFakeDocker(script) { folder, environment in
       let (_, text) = try attempt(
-        ["\(checkout)/bin/gate", "test", "--all"], in: folder, environment: environment)
+        [try besideTheTests("gate-launcher"), "test", "--all"], in: folder, environment: environment
+      )
       #expect(text.contains("reached build"), "\(text)")
       #expect(text.contains("is not deleted: No such container"), "\(text)")
       #expect(text.contains("is not deleted: image is being used"), "\(text)")

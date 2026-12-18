@@ -132,8 +132,16 @@ jobs:
             exit 1
           }
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL --retry 5 "https://raw.githubusercontent.com/at-least/OneGate/v$version/bin/gate" -o "$HOME/.local/bin/gate"
-          chmod +x "$HOME/.local/bin/gate"
+          for attempt in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/onegate"
+            if git clone --quiet --depth 1 --branch "v$version" https://github.com/at-least/OneGate.git "$RUNNER_TEMP/onegate"; then
+              break
+            fi
+            if ((attempt == 3)); then exit 1; fi
+            sleep 2
+          done
+          swift build --package-path "$RUNNER_TEMP/onegate" --build-system native --static-swift-stdlib --product gate-launcher
+          install "$RUNNER_TEMP/onegate/.build/debug/gate-launcher" "$HOME/.local/bin/gate"
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

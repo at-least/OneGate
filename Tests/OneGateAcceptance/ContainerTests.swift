@@ -118,13 +118,13 @@
       """,
       "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
     ]) { folder in
-      for path in ["Package.swift", "Package.resolved", "Sources", "Tests", "bin"] {
+      for path in ["Package.swift", "Package.resolved", "Sources", "Tests"] {
         try FileManager.default.createDirectory(
           atPath: "\(folder)/onegate", withIntermediateDirectories: true)
         try FileManager.default.copyItem(
           atPath: "\(checkout)/\(path)", toPath: "\(folder)/onegate/\(path)")
       }
-      let gate = "\(checkout)/bin/gate"
+      let gate = try besideTheTests("gate-launcher")
       func all() throws -> (end: End, text: String) {
         try attempt([gate, "test", "--all"], in: folder)
       }
@@ -297,7 +297,7 @@
       """,
       "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
     ]) { folder in
-      for path in ["Package.swift", "Package.resolved", "Sources", "Tests", "bin"] {
+      for path in ["Package.swift", "Package.resolved", "Sources", "Tests"] {
         try FileManager.default.createDirectory(
           atPath: "\(folder)/onegate", withIntermediateDirectories: true)
         try FileManager.default.copyItem(
@@ -331,7 +331,7 @@
       try run(["chmod", "+x", "\(folder)/fakebin/docker"])
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let ran = try attempt(
-        ["\(checkout)/bin/gate", "test", "--all"], in: folder,
+        [try besideTheTests("gate-launcher"), "test", "--all"], in: folder,
         environment: ["PATH": "\(folder)/fakebin:\(path)"])
       #expect(ran.end == .exited(0), "\(ran.text)")
       #expect(ran.text.contains("src: unit passed"), "\(ran.text)")

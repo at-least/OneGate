@@ -259,3 +259,47 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
         "which is no device: write a path under /dev, as LABEL onegate.devices=\"/dev/kvm\""))
   }
 }
+
+/// A full run on Linux copies the host's installed launcher resolved past any link, and refuses one that is absent,
+/// a directory, a broken link, or not executable.
+@Test func hostGateLauncherResolvesLinksAndRefusesAMissingLauncher() throws {
+  try inFolder { home in
+    let refused = refusal { _ = try hostGateLauncher(home: home) }
+    #expect(refused.contains("\(home)/.local/bin/gate is no program that runs"), "\(refused)")
+    #expect(!refused.contains("(resolved to"), "\(refused)")
+
+    let bin = "\(home)/.local/bin"
+    try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+    let installed = "\(bin)/gate"
+
+    // directory
+    try FileManager.default.createDirectory(atPath: installed, withIntermediateDirectories: false)
+    #expect(refusal { _ = try hostGateLauncher(home: home) }.contains("is no program that runs"))
+    try FileManager.default.removeItem(atPath: installed)
+
+    // non-executable file
+    try #require(
+      FileManager.default.createFile(
+        atPath: installed, contents: Data("#!/bin/sh\n".utf8),
+        attributes: [.posixPermissions: 0o644]))
+    #expect(refusal { _ = try hostGateLauncher(home: home) }.contains("is no program that runs"))
+    try FileManager.default.removeItem(atPath: installed)
+
+    // broken symlink
+    try FileManager.default.createSymbolicLink(
+      atPath: installed, withDestinationPath: "\(home)/missing-gate")
+    let broken = refusal { _ = try hostGateLauncher(home: home) }
+    #expect(broken.contains("is no program that runs"), "\(broken)")
+    #expect(broken.contains("(link to \(home)/missing-gate)"), "\(broken)")
+    try FileManager.default.removeItem(atPath: installed)
+
+    // symlink to executable
+    let real = "\(home)/gate-real"
+    try #require(
+      FileManager.default.createFile(
+        atPath: real, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755]))
+    try FileManager.default.createSymbolicLink(atPath: installed, withDestinationPath: real)
+    let expected = URL(fileURLWithPath: real).resolvingSymlinksInPath().path
+    #expect(try hostGateLauncher(home: home) == expected)
+  }
+}

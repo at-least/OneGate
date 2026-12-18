@@ -20,7 +20,7 @@ func pointers(in text: String) -> [(name: String, path: String, line: Int)] {
   let name = #"`[A-Za-z_][A-Za-z0-9_]*(?:\([^`]*\))?`"#
   let place = try? Regex(
     #"((?:"# + name + #"(?:,\s+|\s+or\s+|\s+and\s+))*"# + name
-      + #")\s+in\s+((?:Sources|Tests|bin)/[A-Za-z0-9_/.-]*[A-Za-z0-9_])"#)
+      + #")\s+in\s+((?:Sources|Tests)/[A-Za-z0-9_/.-]*[A-Za-z0-9_])"#)
   guard let place else { return [] }
   return text.matches(of: place).flatMap { found in
     let line = text[..<found.range.lowerBound].count { $0 == "\n" } + 1

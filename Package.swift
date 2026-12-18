@@ -14,6 +14,7 @@ let package = Package(
   platforms: [.macOS(.v26)],
   products: [
     .library(name: "OneGate", targets: ["OneGate"]),
+    .executable(name: "gate-launcher", targets: ["gate-launcher"]),
     .executable(name: "onegate-background", targets: ["onegate-background"]),
     .executable(name: "onegate-private-names", targets: ["onegate-private-names"]),
   ],
@@ -32,6 +33,10 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
       ], swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
+    // the gate launcher that builds and runs each repository's Gate/; target name is not "gate", as every
+    // repository's own Gate/Package.swift declares an executable target named "gate"
+    .target(name: "GateLauncher", dependencies: ["OneGate"], swiftSettings: strict),
+    .executableTarget(name: "gate-launcher", dependencies: ["GateLauncher"], swiftSettings: strict),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
     // what runs gate test --all for every repository of a machine, started by its timer
@@ -50,14 +55,20 @@ let package = Package(
       name: "OneGateFixtures", dependencies: ["OneGate"], path: "Tests/Fixtures",
       swiftSettings: strict),
     .testTarget(
-      name: "OneGateAcceptance", dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate"],
+      name: "GateLauncherTests",
+      dependencies: ["GateLauncher", "OneGate", "OneGateFixtures"], swiftSettings: strict),
+    .testTarget(
+      name: "OneGateAcceptance",
+      dependencies: ["OneGate", "OneGateFixtures", "gate-launcher", "interrupted-gate"],
       swiftSettings: strict),
     .testTarget(
       name: "OneGateBackgroundTests",
       dependencies: ["OneGate", "OneGateBackground", "OneGateFixtures"], swiftSettings: strict),
     .testTarget(
       name: "OneGateTests",
-      dependencies: ["OneGate", "OneGateFixtures", .product(name: "Yams", package: "Yams")],
+      dependencies: [
+        "GateLauncher", "OneGate", "OneGateFixtures", .product(name: "Yams", package: "Yams"),
+      ],
       swiftSettings: strict),
   ]
 )

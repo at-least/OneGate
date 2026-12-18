@@ -17,6 +17,7 @@ private let containerBound = 6 * 3600
 package let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
+private let gateInHome = ".local/bin/gate"
 
 /// Runs `gate test --all` with `words` in a container made for this run alone from the repository's `containerFile`, and
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
@@ -92,7 +93,7 @@ func runInAContainer(
     ))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     let running = try started(
-      ["\(NSHomeDirectory())/.local/bin/gate", "test", "--all"] + words, in: name, of: image,
+      ["\(NSHomeDirectory())/\(gateInHome)", "test", "--all"] + words, in: name, of: image,
       inside: inside, asked: asked, repository: repository)
     // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
     try refuseIfInterrupted()
@@ -682,9 +683,8 @@ private struct Inside {
     if let origin = try? answer(git(["remote", "get-url", "origin"]), in: repository.root) {
       try inCopy(["remote", "set-url", "origin", origin])
     }
-    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().appending(path: "bin/gate").path
-    try FileManager.default.copyItem(atPath: script, toPath: "\(home)/.local/bin/gate")
+    let launcher = try hostGateLauncher(home: real)
+    try FileManager.default.copyItem(atPath: launcher, toPath: "\(home)/\(gateInHome)")
   }
 
   /// The image's own users and groups with this one, by whose number the files are owned: git and ssh refuse a user
@@ -754,6 +754,31 @@ private struct Inside {
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     if !isFolder.boolValue { try Data().write(to: URL(fileURLWithPath: place)) }
   }
+}
+
+/// The `gate` launcher the host runs, resolved past any symbolic link so the container gets the program itself rather
+/// than a link to a path the container does not hold.
+func hostGateLauncher(home: String) throws -> String {
+  let installed = "\(home)/\(gateInHome)"
+  let resolved = URL(fileURLWithPath: installed).resolvingSymlinksInPath().path
+  var isFolder: ObjCBool = false
+  guard unsafe FileManager.default.fileExists(atPath: resolved, isDirectory: &isFolder),
+    !isFolder.boolValue, FileManager.default.isExecutableFile(atPath: resolved)
+  else {
+    let target: String
+    if resolved != installed {
+      target = " (resolved to \(resolved))"
+    } else if let linked = try? FileManager.default.destinationOfSymbolicLink(atPath: installed) {
+      target = " (link to \(linked))"
+    } else {
+      target = ""
+    }
+    throw Refused(
+      "\(installed)\(target) is no program that runs, and a full run on Linux copies the host's gate launcher into "
+        + "its container: build OneGate's gate-launcher product with --build-system native --static-swift-stdlib and "
+        + "install it into \(installed)")
+  }
+  return resolved
 }
 
 /// Built from the copy's Gate/, which holds what git does, so a file only this machine has cannot go into it. Every

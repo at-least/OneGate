@@ -54,11 +54,11 @@ gateMain(
   ])
 ```
 
-`gate`, this repository's `bin/gate`, installed once on each machine, builds that package's program and runs it
-from the checkout's root with the words given. It knows no version, so each repository moves to a new OneGate on its
-own; it clears git's variables first, so a git hook's `gate` finds the folder's repository. It builds with the native
-build system, which does nothing in a second when nothing changed, and a build left by a folder the gate moved from is
-named, with its fix.
+`gate`, built from this repository's `gate-launcher` product and installed on each machine as `gate`, builds that
+package's program and runs it from the checkout's root with the words given. The launcher has a version, and its
+contract with `Gate/` does not change with it, so each repository moves to a new OneGate on its own; it clears git's
+variables first, so a git hook's `gate` finds the folder's repository. It builds with the native build system, which
+does nothing in a second when nothing changed, and a build left by a folder the gate moved from is named, with its fix.
 
 - `gate test` and `gate test --all` run the gate. The repository is held to the standard (below), and then the
   gate's own tests are built and run, as what runs the steps is tested before it is trusted with them; either
@@ -607,11 +607,15 @@ Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the p
 .package(url: "https://github.com/at-least/OneGate.git", exact: "0.34.2")
 ```
 
-and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
-notes say `bin/gate` changed:
+and `gate` onto the PATH of the machine, built from a version's tag (`--build-system native --static-swift-stdlib` on
+Linux, as a full run on Linux copies it into its container and Swift 6.4's default build system does not link static
+Foundation there); the launcher has a version, and its contract with `Gate/` does not change with it, so it is
+installed again only when a version's notes say `gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.34.2/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+git clone --quiet --depth 1 --branch v0.34.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.2
+swift build --package-path ~/.cache/onegate/source-0.34.2 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
+install ~/.cache/onegate/source-0.34.2/.build/release/gate-launcher ~/.local/bin/gate
 ```
 
 A public repository's `gate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of one's

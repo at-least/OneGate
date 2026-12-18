@@ -555,7 +555,7 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
   #expect(names == taken)
 }
 
-/// GitHub's run fetches bin/gate of the version pinned, and the README's caller names the one it is of.
+/// GitHub's run builds `gate` of the version pinned, and the README's caller names the one it is of.
 @Test func theREADMEsWorkflowIsTheOneAGateTakes() throws {
   let readme = try String(
     contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -714,25 +714,6 @@ func aPackageWrittenForIOSNamesIt(swift: String, refused: Bool) throws {
   let names = ownCommands.map { "`\($0)`" }
   let said = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
   #expect(readme.contains("command \(said), which are OneGate's"))
-}
-
-/// The script's own words list each command and each flag of one, as an agent reads them first.
-@Test func gatesHeaderNamesEachCommandAndFlagThatIsOneGates() throws {
-  let script = try String(
-    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().appending(path: "bin/gate"),
-    encoding: .utf8)
-  let header = script.split(separator: "\n").prefix { $0.hasPrefix("#") }.joined(separator: "\n")
-  for name in ownCommands {
-    #expect(header.contains("#   gate \(name)"), "bin/gate's first lines name no gate \(name)")
-  }
-  let flags = usage(TestCommand { _ in [] }, []).split { " [],".contains($0) }.filter {
-    $0.hasPrefix("--")
-  }
-  try #require(flags.contains("--give-way"))
-  for flag in Set(flags) {
-    #expect(header.contains(flag), "bin/gate's first lines name no \(flag), which usage gives")
-  }
 }
 
 @Test func aLibraryTargetReachedByTwoPathsStillWritesSendableOut() throws {

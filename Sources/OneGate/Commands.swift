@@ -1,10 +1,10 @@
 import Foundation
 
 /// The folder of a repository's gate, from its root, where `gate`, the command, finds the package.
-let gateFolder = "Gate"
+package let gateFolder = "Gate"
 
-/// The program bin/gate builds from the gate's package and runs from the repository's root, which the background looks
-/// for to see a gate at work; a test holds bin/gate's last line to it.
+/// The program the `gate` launcher builds from the gate's package and runs from the repository's root, which the
+/// background looks for to see a gate at work.
 package let gateProgram = "\(gateFolder)/.build/debug/gate"
 
 /// The gate's `test`. `words` is the usage of the words it takes after `--all` (`["<mac host>"]`,
@@ -365,7 +365,7 @@ private func refuseWhatIsNotTheStandardOnce(
 /// With Swift 6.4.3 on Linux, of a gate of 22 files, a build that found nothing to do took 0.9 s for `gate` and 0.8 s
 /// for its tests by native, and 2.5 to 3.0 s and 2.7 s by the default one; each `gate` builds once. So native stays,
 /// though SwiftPM 6.4 says it is deprecated and prints so to the errors of each `swift test` with it.
-let gateBuild = ["--build-system", "native"]
+package let gateBuild = ["--build-system", "native"]
 
 /// What runs the steps is tested before it is trusted with them, in every run, before the record is read: its parts
 /// are the record's, the gate's tests are not. Built here, as `gate` builds the program alone. A pass is recorded for
