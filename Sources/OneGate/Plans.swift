@@ -19,7 +19,7 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// plan and deletes it is held too. A file there that is no Markdown, which commit-review reviews no plan in, is refused
 /// while the working tree or the index holds it, and not once it is deleted or moved out. Notes are written for what
 /// origin holds alone, so a plan not yet pushed is refused with that fix. Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished
-/// (on GitHub, onegate-background's) touches no network. Where origin's branch is not fetched the check says so and
+/// (on GitHub, `gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and
 /// passes.
 package func refuseWorkOnPlansNotReviewed(
   repository: String, fetchBound: Int = networkBound, say: (Line) -> Void

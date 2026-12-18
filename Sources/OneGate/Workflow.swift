@@ -1,9 +1,9 @@
 import Foundation
 import Yams
 
-/// The file by which GitHub's machines run a public repository's gate on Linux. `onegate-background` on Linux runs no
+/// The file by which GitHub's machines run a public repository's gate on Linux. `gate test-main` on Linux runs no
 /// gate of a repository that has it, so one that calls another workflow would leave Linux with no full run at all;
-/// macOS's full run is the macOS machine's `onegate-background`'s, whatever the repository has.
+/// macOS's full run is the macOS machine's `gate test-main`'s, whatever the repository has.
 package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
@@ -62,7 +62,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   guard systems.contains(.linux) else {
     throw Refused(
       "\(gateWorkflow) is of a gate that names no Linux, and GitHub's machines run Linux alone, as the full gate of "
-        + "macOS runs on the macOS machine's onegate-background: delete it (git rm \(gateWorkflow))"
+        + "macOS runs on the macOS machine's gate test-main: delete it (git rm \(gateWorkflow))"
     )
   }
   let workflow: Node?
@@ -137,14 +137,14 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   if !(try readsNamed(repository: repository)).isEmpty {
     refused.append(
       "\(gateWorkflow) runs the gate on Linux on GitHub's machines, which have no file git ignores, and \(containerFile) "
-        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so onegate-background runs it on "
+        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so gate test-main runs it on "
         + "the Linux machine that holds them, or the label"
     )
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
 
-/// A private repository's full gate runs on the machines' onegate-background alone, Linux's and macOS's, as GitHub's
+/// A private repository's full gate runs on the machines' `gate test-main` alone, Linux's and macOS's, as GitHub's
 /// minutes for it are paid for: its `gateWorkflow` is refused. Whether origin is private is GitHub's to say at each
 /// run, as `privateRepositories` lists it; where it cannot, as on GitHub's machines or in a container, the check says
 /// so and passes.
@@ -180,7 +180,7 @@ package func refuseAWorkflowOfAPrivateRepository(
       ))
   }
   throw Refused(
-    "\(gateWorkflow) is of \(name), a private repository, whose full gate runs on the machines' onegate-background "
+    "\(gateWorkflow) is of \(name), a private repository, whose full gate runs on the machines' gate test-main "
       + "alone, on Linux and on macOS, as GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }

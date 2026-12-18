@@ -492,7 +492,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: "\(folder)/repository")
 }
 
-// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A workflow that does not parse names no systems: the look at the repository fails, saying where its parser
   /// stopped, rather than reading it as a workflow of none.
@@ -775,7 +775,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
   }
 }
 
-// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A repository of settings stands in the home folder: nobody was told that its run on GitHub's machines failed.
   @Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
@@ -914,7 +914,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
   }
 }
 
-// GitHub's machines run Linux alone, and onegate-background on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A private repository whose workflow is taken away is run here from its next commit on, though the looks at GitHub's
   /// runs noted a pass of the commit before it.

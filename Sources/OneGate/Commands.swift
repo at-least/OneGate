@@ -404,6 +404,10 @@ private func refuseGateTestsThatFail(repository folder: String, say: (Line) -> V
   }
 }
 
+/// The commands the `gate` launcher handles itself before running a repository's gate, so a repository's command of
+/// that name would never be reached.
+package let launcherCommands = ["test-main"]
+
 /// The commands every gate has from OneGate, which a gate's own are not named as.
 let ownCommands = [
   "format", "gradle", "passed", "reads", "shipped", "simulator", "standard", "systems", "test",
@@ -439,6 +443,11 @@ private func gradleByHand(_ words: [String], repository: String, usage: String) 
 
 private func commandRefusal(_ commands: [Command]) -> String? {
   let names = commands.map(\.name)
+  if let owned = names.first(where: launcherCommands.contains) {
+    return
+      "a command of the gate is named \"\(owned)\", which the gate launcher owns and handles before any repository's "
+      + "gate runs, so it would never be reached: name it another way"
+  }
   if let taken = names.first(where: {
     ownCommands.contains($0)
       || $0.hasPrefix("-")

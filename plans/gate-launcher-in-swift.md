@@ -1,6 +1,6 @@
 # Plan: `gate` in Swift, and `onegate-background` as its `gate test-main`
 
-Status: Stage 1 landed; Stage 2 and Stage 3 pending. For the agent that builds it: read AGENTS.md and README.md first; this plan
+Status: Stage 1 and Stage 2 landed; Stage 3 pending. For the agent that builds it: read AGENTS.md and README.md first; this plan
 says what changes and why, and the code and its tests say the rest once it is built. When a stage lands, this file
 says so; when the last one lands, this file goes.
 
@@ -45,7 +45,7 @@ launcher of a later version runs a gate of any pin from `oldestPin` on.
   --static-swift-stdlib` on Linux), then `install` into `~/.local/bin/gate`. "It knows no version" becomes: the
   launcher has a version; the contract above does not change with it.
 
-## Stage 2: `gate test-main` replaces `onegate-background`
+## Stage 2: `gate test-main` replaces `onegate-background` (landed)
 
 - `gate test-main <folder> [--tell <program>] [--alert <program>] [--watch <ssh host>] [--ci all|<repository>]
   [--repository <folder>]` does what `onegate-background` does today, with the same options, by the same

@@ -133,3 +133,94 @@ func buildInterruptedMessageNamesSignalAndStatus(signal: Int32, name: String, st
       == "gate: ended by \(name), exit status \(status), while its program was built, and the build with it: no check "
       + "and no step ran\n")
 }
+
+@Test func gateAloneOutsideACheckoutWithGateListsLauncherCommandsAndSaysNoRepository() throws {
+  let gitPath = try programOnPath("git")
+  try inFolder { empty in
+    let gitOnly = "\(empty)/git-only"
+    try FileManager.default.createDirectory(atPath: gitOnly, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(gitOnly)/git", withDestinationPath: gitPath)
+
+    // outside any git repo (with git on PATH, no swift)
+    var outsideErrors = ""
+    let outside = launchGate(
+      words: [], environment: ["PATH": gitOnly], home: empty, currentDirectory: empty
+    ) { outsideErrors += $0 }
+    #expect(outside == 1)
+    let lines = outsideErrors.split(separator: "\n")
+    try #require(lines.count == 2, "\(outsideErrors)")
+    #expect(lines[0].hasPrefix("gate: the launcher's commands are gate test-main "), "\(lines[0])")
+    #expect(
+      lines[1]
+        == "gate: there is no repository with a Gate/ here (\(empty)), so no repository command",
+      "\(lines[1])")
+
+    // missing git on PATH is reported, not hidden as "no repository here"
+    var missingGitErrors = ""
+    let missingGit = launchGate(
+      words: [], environment: ["PATH": "\(empty)/none"], home: empty, currentDirectory: empty
+    ) { missingGitErrors += $0 }
+    #expect(missingGit == 1)
+    #expect(missingGitErrors.contains("gate: the launcher's commands are gate test-main "))
+    #expect(missingGitErrors.contains("no git on the PATH"), "\(missingGitErrors)")
+  }
+  try inRepository(["a": "1"]) { folder in
+    var noGateErrors = ""
+    let noGate = launchGate(
+      words: [], environment: ["PATH": "/usr/bin:/bin"], home: folder, currentDirectory: folder
+    ) { noGateErrors += $0 }
+    #expect(noGate == 1)
+    let lines = noGateErrors.split(separator: "\n")
+    try #require(lines.count == 2, "\(noGateErrors)")
+    #expect(lines[0].hasPrefix("gate: the launcher's commands are gate test-main "), "\(lines[0])")
+    #expect(
+      lines[1]
+        == "gate: there is no repository with a Gate/ here (\(folder)), so no repository command",
+      "\(lines[1])")
+
+    // broken .git reports git's refusal and exit 128 rather than "no repository here"
+    let moved = "\(folder)/moved"
+    try FileManager.default.createDirectory(atPath: moved, withIntermediateDirectories: false)
+    try Data("gitdir: /nowhere/x\n".utf8).write(to: URL(fileURLWithPath: "\(moved)/.git"))
+    var brokenErrors = ""
+    let broken = launchGate(
+      words: [], environment: ["PATH": "/usr/bin:/bin"], home: folder, currentDirectory: moved
+    ) { brokenErrors += $0 }
+    #expect(broken == 128)
+    #expect(brokenErrors.contains("gate: the launcher's commands are gate test-main "))
+    #expect(brokenErrors.contains("fatal: not a git repository"), "\(brokenErrors)")
+    #expect(brokenErrors.contains("git rev-parse --show-toplevel ended with 128"))
+  }
+  try inRepository(["Gate/Package.swift": ""]) { folder in
+    try inFolder { home in
+      let gitOnly = "\(home)/git-only"
+      try FileManager.default.createDirectory(atPath: gitOnly, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(gitOnly)/git", withDestinationPath: gitPath)
+      var noSwiftErrors = ""
+      let noSwift = launchGate(
+        words: [], environment: ["PATH": gitOnly], home: home, currentDirectory: folder
+      ) { noSwiftErrors += $0 }
+      #expect(noSwift == 1)
+      #expect(noSwiftErrors.contains("gate: the launcher's commands are gate test-main "))
+      #expect(noSwiftErrors.contains("gate: no swift on the PATH:"), "\(noSwiftErrors)")
+    }
+  }
+}
+
+@Test func launcherCommandsRunBeforeLookingForACheckoutOrSwift() throws {
+  try inFolder { empty in
+    for command in launcherCommands {
+      var errors = ""
+      let status = launchGate(
+        words: [command], environment: ["PATH": "\(empty)/none"], home: empty,
+        currentDirectory: empty
+      ) { errors += $0 }
+      #expect(status == 1)
+      #expect(errors.contains("gate \(command) "), "\(errors)")
+      #expect(!errors.contains("no swift on the PATH"), "\(errors)")
+      #expect(!errors.contains("rev-parse"), "\(errors)")
+    }
+  }
+}

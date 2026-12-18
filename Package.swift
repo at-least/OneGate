@@ -15,7 +15,6 @@ let package = Package(
   products: [
     .library(name: "OneGate", targets: ["OneGate"]),
     .executable(name: "gate-launcher", targets: ["gate-launcher"]),
-    .executable(name: "onegate-background", targets: ["onegate-background"]),
     .executable(name: "onegate-private-names", targets: ["onegate-private-names"]),
   ],
   dependencies: [
@@ -33,17 +32,15 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
       ], swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
-    // the gate launcher that builds and runs each repository's Gate/; target name is not "gate", as every
-    // repository's own Gate/Package.swift declares an executable target named "gate"
-    .target(name: "GateLauncher", dependencies: ["OneGate"], swiftSettings: strict),
+    // the gate launcher that builds and runs each repository's Gate/, and handles `gate test-main`; target name is
+    // not "gate", as every repository's own Gate/Package.swift declares an executable target named "gate"
+    .target(
+      name: "GateLauncher", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
     .executableTarget(name: "gate-launcher", dependencies: ["GateLauncher"], swiftSettings: strict),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
-    // what runs gate test --all for every repository of a machine, started by its timer
+    // what runs gate test --all for every repository of a machine, started by `gate test-main`
     .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
-    .executableTarget(
-      name: "onegate-background", dependencies: ["OneGate", "OneGateBackground"],
-      swiftSettings: strict),
     // one commit's message read for private repositories' names, for a hook right after the commit
     .executableTarget(
       name: "onegate-private-names", dependencies: ["OneGate"], swiftSettings: strict),

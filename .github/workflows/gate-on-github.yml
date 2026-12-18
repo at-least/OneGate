@@ -3,7 +3,7 @@
 # began is a note in refs/notes/gate-failed, which the machine that tells the sessions reads. The run's own token pushes
 # both, so the caller gives it `contents: write`; a key is needed for a private package alone (package-key). It is
 # called by a push or a schedule and never on a pull request, whose code is a stranger's. macOS's full gate runs on the
-# macOS machine's onegate-background, as GitHub's standard Mac has no Xcode that builds OneGate.
+# macOS machine's gate test-main, as GitHub's standard Mac has no Xcode that builds OneGate.
 name: gate
 on:
   workflow_call:
@@ -55,7 +55,7 @@ jobs:
             case $system in
               Linux) ;;
               *)
-                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's onegate-background"
+                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's gate test-main"
                 exit 1
                 ;;
             esac
@@ -179,7 +179,7 @@ jobs:
               echo "the whole output of each program that failed, whose path a line of this note names under" \
                 "$HOME/.cache/onegate/failures, is in this run's artifact failures-${{ matrix.system }}"
             fi
-            # last, so that the note's last line is the gate's own: onegate-background tells two failures of no step
+            # last, so that the note's last line is the gate's own: gate test-main tells two failures of no step
             # apart by it
             echo "-- its last lines"
             tail -c 4000 "$RUNNER_TEMP/plain.txt"
@@ -233,7 +233,7 @@ jobs:
             else
               git fetch --quiet origin '+refs/notes/*:refs/notes/*'
               # the systems whose gate printed what failed come last, so that the note's last line is a gate's own:
-              # onegate-background tells two failures of no step apart by it
+              # gate test-main tells two failures of no step apart by it
               for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
                 [[ -f $RUNNER_TEMP/failed/$system.txt ]] && continue
                 echo "-- $system"

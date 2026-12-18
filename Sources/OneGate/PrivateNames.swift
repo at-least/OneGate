@@ -428,7 +428,7 @@ private func untrackedPublished(in repository: String) throws -> (
   }
 }
 
-/// Where onegate-background fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
+/// Where `gate test-main` fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
 /// is origin's though origin/main lags.
 package let backgroundsMain = "refs/onegate/background"
 

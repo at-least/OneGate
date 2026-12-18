@@ -5,7 +5,7 @@ import OneGate
 private let oldestPin = "0.25.0"
 /// The first OneGate with `gate reads`, which the schedule runs on Linux after a pass.
 private let oldestPinThatReads = "0.26.0"
-/// The background's folder in a machine's home, where onegate-background keeps what it knows and writes its sign of
+/// The background's folder in a machine's home, where `gate test-main` keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
 public let backgroundFolderInHome = ".cache/onegate/background"
 /// The file of the folder that holds the sign of life.
@@ -34,14 +34,14 @@ public struct Background: Sendable {
   let outside: [String: String]
   /// The repositories whose runs on GitHub's machines this machine tells of, by name, or `all` that it has.
   let ci: Set<String>
-  /// bin/gate.
+  /// The `gate` launcher on the PATH.
   var gate = "gate"
   var ssh = "ssh"
   /// False in a test, which the load of its machine has no say in.
   var isEverBusy = true
 
   public static let usage =
-    "onegate-background <folder of the repositories> --tell <program> --alert <program> "
+    "gate test-main <folder of the repositories> --tell <program> --alert <program> "
     + "[--watch <ssh host>] [--repository <folder of one elsewhere>]… [--ci all|<repository>]…"
 
   /// Reads the program's words.
@@ -684,7 +684,7 @@ public struct Background: Sendable {
 
   private func busy() throws -> String? {
     if !isEverBusy { return nil }
-    // as bin/gate starts each gate, from its repository's root
+    // as the `gate` launcher starts each gate, from its repository's root
     let program = gateProgram.replacing(".", with: #"\."#)
     let (end, found) = try attempt(["pgrep", "-f", "^\(program) (test|reads)"])
     let running = end == .exited(0) ? found.split(separator: "\n").count : 0

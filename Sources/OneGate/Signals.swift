@@ -9,7 +9,7 @@ private let interruptions = Atomic<Int32>(0)
 
 var isInterrupted: Bool { interruption.load(ordering: .sequentiallyConsistent) != 0 }
 
-var interruptedStatus: Int32? {
+package var interruptedStatus: Int32? {
   isInterrupted ? 128 + interruption.load(ordering: .sequentiallyConsistent) : nil
 }
 
@@ -426,7 +426,7 @@ func tellOfTheRecord(_ what: String, isOfTheGateItself: Bool = false) {
 
 /// Runs a gate's work, which answers its exit status. When a signal ended it, says so last, once all is cleaned up, and
 /// answers the status a shell gives that signal's end.
-func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
+package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
   _ = handlersInstalled
   let status = work()
   // a reader that went once it had what it wanted (gate times | head -1) ends no work that was done

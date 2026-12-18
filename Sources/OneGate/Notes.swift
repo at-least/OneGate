@@ -146,7 +146,7 @@ func refuseUnlessPassed(
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): onegate-background on a machine of each system "
+    "\(commit.prefix(12)) has no pass of every step on \(names): gate test-main on a machine of each system "
       + "missing, or for Linux GitHub's run of \(gateWorkflow) where the repository has one, notes main's newest "
       + "commit once it passed: wait for it, or run gate test --all --note on this commit on a machine of each"
   )

@@ -1,5 +1,6 @@
 import Foundation
 import OneGate
+import OneGateBackground
 import Synchronization
 
 /// The folder under the user's home where swiftly puts its `swift`, put first on the PATH only when no `swift` is
@@ -11,8 +12,8 @@ let gateBuildCommand =
   (["swift", "build", "--package-path", gateFolder, "--product", "gate"] + gateBuild).joined(
     separator: " ")
 
-/// Runs the repository's `Gate/` program from the checkout's root with `words`. Replaces this process with
-/// `gateProgram` on success, and returns an exit status on any refusal, build failure or signal during the build.
+/// Runs a launcher command (`test-main`), lists launcher and repository commands when given no words, or builds and
+/// replaces this process with the repository's `Gate/` program (`gateProgram`) with `words`.
 public func launchGate(
   words: [String],
   environment: [String: String],
@@ -20,32 +21,97 @@ public func launchGate(
   currentDirectory: String,
   writeError: (String) -> Void = writeStandardError
 ) -> Int32 {
+  if words.first == "test-main" {
+    return runTestMain(Array(words.dropFirst()), home: home, writeError: writeError)
+  }
   let (prepared, swift) = preparedEnvironment(
     environment, home: home, currentDirectory: currentDirectory)
-  guard let swift else {
-    writeError(
-      "gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)\n")
-    return 1
-  }
   let root: String
-  switch gitToplevel(
-    in: currentDirectory, environment: prepared, writeError: writeError)
-  {
-  case .root(let found):
-    root = found
-  case .failed(let status):
-    return status
+  if words.isEmpty {
+    writeError("gate: the launcher's commands are \(Background.usage)\n")
+    switch gitToplevel(in: currentDirectory, environment: prepared, writeError: writeError) {
+    case .root(let found) where isRegularFile("\(found)/\(gateFolder)/Package.swift"):
+      root = found
+    case .root, .notInRepository:
+      writeError(
+        "gate: there is no repository with a \(gateFolder)/ here (\(currentDirectory)), so no repository command\n"
+      )
+      return 1
+    case .failed(let status):
+      return status
+    }
+    guard swift != nil else {
+      writeError(
+        "gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)\n"
+      )
+      return 1
+    }
+  } else {
+    guard swift != nil else {
+      writeError(
+        "gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)\n"
+      )
+      return 1
+    }
+    switch gitToplevel(in: currentDirectory, environment: prepared, writeError: writeError) {
+    case .root(let found):
+      root = found
+    case .notInRepository(let status, let stderr):
+      if !stderr.isEmpty { writeError("\(stderr)\n") }
+      writeError(
+        "gate: git rev-parse --show-toplevel ended with \(status) in \(currentDirectory), saying the above: run gate "
+          + "inside the repository's checkout\n")
+      return status
+    case .failed(let status):
+      return status
+    }
+    guard isRegularFile("\(root)/\(gateFolder)/Package.swift") else {
+      writeError(
+        "gate: \(root) holds no \(gateFolder)/Package.swift: a repository's gate is a Swift package on OneGate at "
+          + "\(gateFolder)/\n")
+      return 1
+    }
   }
-  guard isRegularFile("\(root)/\(gateFolder)/Package.swift") else {
-    writeError(
-      "gate: \(root) holds no \(gateFolder)/Package.swift: a repository's gate is a Swift package on OneGate at "
-        + "\(gateFolder)/\n")
-    return 1
-  }
+  guard let swift else { return 1 }
   let buildStatus = buildGate(
     in: root, swift: swift, environment: prepared, writeError: writeError)
   guard buildStatus == 0 else { return buildStatus }
   return execGate(in: root, words: words, environment: prepared, writeError: writeError)
+}
+
+private func runTestMain(
+  _ arguments: [String],
+  home: String,
+  writeError: (String) -> Void
+) -> Int32 {
+  // refused words are told at once, before taking the lock or installing process-wide signal handlers
+  let background: Background
+  do {
+    background = try Background(
+      words: arguments, folder: "\(home)/\(backgroundFolderInHome)")
+  } catch {
+    writeError("gate: \(error)\n")
+    return 1
+  }
+  func sayLine(_ line: Line) {
+    switch line {
+    case .passed(let text): say(.passed(text))
+    case .failed(let text): writeError("\(text)\n")
+    }
+  }
+  return saidWhenSignalled(say: sayLine) {
+    do {
+      // one started by hand beside the timer's would reset the worktree it runs in
+      try holdTheGateLock(
+        named: "gate-test-main", in: "\(home)/\(locksFolderInHome)", say: sayLine)
+      try background.run()
+      return 0
+    } catch {
+      if let status = interruptedStatus { return status }
+      writeError("gate: \(error)\n")
+      return 1
+    }
+  }
 }
 
 /// Removes git hook variables from `environment`, and prepends `\(home)/\(swiftlyBinInHome)` to `PATH` only when no
@@ -134,6 +200,7 @@ private func isExecutableRegularFile(_ path: String) -> Bool {
 
 private enum Toplevel {
   case root(String)
+  case notInRepository(status: Int32, stderr: String)
   case failed(Int32)
 }
 
@@ -190,8 +257,14 @@ private func gitToplevel(
     writeError("gate: cannot read git stderr from \(stderrPath): \(error)\n")
     return .failed(1)
   }
-  if !stderrText.isEmpty { writeError("\(stderrText)\n") }
   let status = exitCode(from: rawStatus)
+  if status == 128,
+    stderrText.contains("not a git repository (or any")
+      || stderrText.contains("this operation must be run in a work tree")
+  {
+    return .notInRepository(status: status, stderr: stderrText)
+  }
+  if !stderrText.isEmpty { writeError("\(stderrText)\n") }
   guard status == 0 else {
     writeError(
       "gate: git rev-parse --show-toplevel ended with \(status) in \(currentDirectory), saying the above: run gate "

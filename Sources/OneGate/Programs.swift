@@ -180,7 +180,7 @@ public struct Running: ~Copyable, Sendable {
     // what this process printed stays before what the program prints
     fflush(nil)
     // held from this thread until the program is in the list the handler passes a signal on to; another thread may
-    // take one meanwhile (--give-way's, onegate-background's), whose handler passes it on before the program is in the
+    // take one meanwhile (--give-way's, `gate test-main`'s), whose handler passes it on before the program is in the
     // list: the count is taken before the program starts, so wait sees that signal and ends the program's group
     let signalsAtTheStart = signalsSoFar
     var before = sigset_t()

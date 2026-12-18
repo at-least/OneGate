@@ -12,7 +12,7 @@ private let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
-/// The files a run's processes may hold open, in the container and in onegate-background's runs, as a build of many
+/// The files a run's processes may hold open, in the container and in `gate test-main`'s runs, as a build of many
 /// targets opens more than a system's default.
 package let openFilesOfARun = 65536
 
@@ -304,7 +304,7 @@ func readsNamed(repository root: String) throws -> [String] {
 
 /// A path `LABEL onegate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
 /// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
-/// the main checkout's ignored files (onegate-background runs in one).
+/// the main checkout's ignored files (`gate test-main` runs in one).
 struct ReadPlace: Equatable {
   let path: String
   let from: String
@@ -339,7 +339,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
           + (main.map { ", nor in the clone's main checkout \($0)" } ?? "")
           + (onGitHub
             ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
-              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by onegate-background, and no "
+              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by gate test-main, and no "
               + gateWorkflow
             : ": put it there"))
     }

@@ -188,6 +188,11 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     + "every language the standard checks, so a command that did that alone goes"
   for (commands, refusal) in [
     (
+      [Command("test-main") { _, _ in }],
+      "a command of the gate is named \"test-main\", which the gate launcher owns and handles before any repository's "
+        + "gate runs, so it would never be reached: name it another way"
+    ),
+    (
       [Command("test") { _, _ in }],
       "a command of the gate is named \"test\", \(reserved)"
     ),

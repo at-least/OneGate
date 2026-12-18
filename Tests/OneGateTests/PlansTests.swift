@@ -356,7 +356,7 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
-/// A run with nothing a push would publish, as on GitHub or onegate-background's, passes before any fetch.
+/// A run with nothing a push would publish, as on GitHub or `gate test-main`'s, passes before any fetch.
 @Test func nothingUnpublishedFetchesNothing() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
     try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)

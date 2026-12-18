@@ -67,6 +67,17 @@ private let manifest = """
       environment: ["GIT_DIR": "\(folder)/.git"])
     #expect(smoke.end == .exited(0))
     #expect(smoke.text.hasSuffix("smoke true"))
+    let alone = try attempt([gate], in: folder)
+    #expect(alone.end == .exited(1))
+    let aloneLines = alone.text.split(separator: "\n")
+    try #require(aloneLines.count >= 2, "\(alone.text)")
+    #expect(
+      aloneLines[0].hasPrefix("gate: the launcher's commands are gate test-main "),
+      "\(alone.text)")
+    #expect(
+      aloneLines.last?.hasPrefix("gate: the gate's commands are gate test ") == true,
+      "\(alone.text)")
+    #expect(aloneLines.last?.hasSuffix("gate smoke [--in-debian]") == true, "\(alone.text)")
     let usage = try attempt([gate, "smok"], in: folder)
     #expect(usage.end == .exited(1))
     // its version is told in RunTests
@@ -266,6 +277,76 @@ func aSignalWhileTheGateIsBuiltIsSaid(name: String, signal: Int32) throws {
   }
 }
 
+@Test func gateAloneOutsideARepositoryWithAGateListsLauncherCommandsAndSaysNoRepository() throws {
+  let gate = try besideTheTests("gate-launcher")
+  try inFolder { empty in
+    let (end, text) = try attempt([gate], in: empty)
+    #expect(end == .exited(1))
+    let lines = text.split(separator: "\n")
+    try #require(lines.count == 2, "\(text)")
+    #expect(lines[0].hasPrefix("gate: the launcher's commands are gate test-main "), "\(text)")
+    #expect(lines[1].contains("there is no repository with a Gate/ here"), "\(text)")
+    #expect(lines[1].hasSuffix(", so no repository command"), "\(text)")
+  }
+}
+
+@Test func gateTestMainRunsOutsideAnyCheckoutAndHandlesLockAndSignals() throws {
+  let gate = try besideTheTests("gate-launcher")
+  try inFolder { home in
+    let projects = "\(home)/projects"
+    try FileManager.default.createDirectory(atPath: projects, withIntermediateDirectories: true)
+    let refused = try attempt([gate, "test-main"], in: home, environment: ["HOME": home])
+    #expect(refused.end == .exited(1))
+    #expect(refused.text.contains("gate test-main <folder of the repositories>"), "\(refused.text)")
+    let ran = try attempt(
+      [gate, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"],
+      in: home, environment: ["HOME": home])
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains("the gates may open"), "\(ran.text)")
+    #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/onegate/background/known"))
+    let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
+    #expect(FileManager.default.fileExists(atPath: lockPath))
+
+    // runs inside a checkout whose Gate/ does not build, without reading Gate/
+    try inRepository(["Gate/Package.swift": "not valid swift"]) { brokenRepo in
+      let fromRepo = try attempt(
+        [gate, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"],
+        in: brokenRepo, environment: ["HOME": home])
+      #expect(fromRepo.end == .exited(0), "\(fromRepo.text)")
+    }
+
+    // while another process holds gate-test-main.lock: invalid words are refused immediately, and a waiting run
+    // interrupted by SIGTERM exits 143 with the signal summary
+    let lockFd = unsafe open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    try #require(lockFd >= 0)
+    defer {
+      flock(lockFd, LOCK_UN)
+      close(lockFd)
+    }
+    try #require(flock(lockFd, LOCK_EX | LOCK_NB) == 0)
+
+    let refusedWhileLocked = try attempt(
+      [gate, "test-main"], in: home, environment: ["HOME": home], stoppingAfter: 10)
+    #expect(refusedWhileLocked.end == .exited(1))
+    #expect(refusedWhileLocked.text.contains("gate test-main <folder of the repositories>"))
+
+    let signalled = try attempt(
+      [
+        "bash", "-c",
+        """
+        HOME="$1" "$0" test-main "$2" --tell /usr/bin/true --alert /usr/bin/true >"$1/said" 2>&1 & pid=$!
+        SECONDS=0; until grep -qs "waiting for the other run of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 15)) || exit 3; sleep 0.05; done
+        kill -TERM $pid
+        status=0; wait $pid || status=$?
+        echo "status:$status"
+        """, gate, home, projects,
+      ], in: home)
+    let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
+    #expect(signalled.text == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
+    #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
+  }
+}
+
 @Test func gateOutsideARepositoryWithAGateIsRefusedWithWhatAGateIs() throws {
   let gate = try besideTheTests("gate-launcher")
   try inRepository(["a": "a"]) { folder in
@@ -344,7 +425,7 @@ func aSignalWhileTheGateIsBuiltIsSaid(name: String, signal: Int32) throws {
     }
   }
 
-  /// A traced run that ran no test step is told by its own end on gate reads's last line, which onegate-background
+  /// A traced run that ran no test step is told by its own end on gate reads's last line, which `gate test-main`
   /// tells one such run from another by: a check that stopped its part, or the gate's refusal before any part.
   @Test func gateReadsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     try inRepository([
@@ -386,7 +467,7 @@ func aSignalWhileTheGateIsBuiltIsSaid(name: String, signal: Int32) throws {
     }
   }
 
-  /// onegate-background runs gate reads in a worktree git added, which holds none of the main checkout's ignored files:
+  /// `gate test-main` runs gate reads in a worktree git added, which holds none of the main checkout's ignored files:
   /// they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay after it.
   @Test func gateReadsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([

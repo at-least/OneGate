@@ -111,7 +111,9 @@ does nothing in a second when nothing changed, and a build left by a folder the 
   standard has them. `gate standard` holds the files to the standard as `gate test` does first, with the gate's own
   `gateMain` settings, for a mend's next look in seconds, and runs neither the gate's own tests nor a step.
 - Any other word, an empty word, a word a command does not take, a word that starts with `--` where a command takes a
-  word (a flag, so a value cannot), and `gate` alone are refused with every command's usage, which `gateMain` writes.
+  word (a flag, so a value cannot), and `gate` alone are refused with every command's usage (`gate` alone prints the
+  launcher's own `test-main` command first, then the repository's list inside a checkout with `Gate/`, or says there is
+  no repository here).
 
 Every repository is held to one standard, OneGate's, and keeps no configuration of its own: a file that `configurationsOfTheStandard` or `configurationsOfTheStandardByStart`
 in Sources/OneGate/Standard.swift names, and a table of a `pyproject.toml`, `setup.cfg` or `tox.ini` (`[tool.ruff]`,
@@ -302,7 +304,8 @@ whose `filter` attribute is `git-crypt`, as a refusal would print a line of the 
 in a hidden folder (but for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `gate format` leaves the same files alone, so a record a program writes
 keeps the form it was written in by that first line.
 The standard's pass is recorded for the tree, so a run on files that met it checks nothing again. A gate names no
-command `format`, `gradle`, `passed`, `reads`, `shipped`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's.
+command `format`, `gradle`, `passed`, `reads`, `shipped`, `simulator`, `standard`, `systems`, `test` or `times`, which are OneGate's,
+nor `test-main`, which the `gate` launcher owns.
 
 A test step too slow for each commit, or one that takes another machine, is left to the full run by
 `try steps.step("linux", reads: [ … ], onlyInAll: true) { … }`: `gate test` skips it and says so, but where it failed for
@@ -368,7 +371,7 @@ is skipped when what it tests changed. So a gate has two runs, `gate test` and `
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
   put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
   those, `gate test --all` tells once one fails.
-- `gate test --all`, run by a machine's schedule (`onegate-background`, below), or for Linux on GitHub's machines (below), and by hand before a release (whose program asks `recordedPass` for it) and
+- `gate test --all`, run by a machine's schedule (`gate test-main`, below), or for Linux on GitHub's machines (below), and by hand before a release (whose program asks `recordedPass` for it) and
   before a library's tag: every test step, and a pass recorded. A step it fails that reads none of the files changed
   since that last pass was skipped by every run since, and it says so: when the failure comes from one of those files,
   the step's `reads` miss the path its test reads, and that path is added in the fix.
@@ -416,7 +419,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - `LABEL onegate.reads="data rom.bin"`, on a line of its own, names files and folders of the checkout that git ignores, as no commit may hold
   them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write them. Such a run shows less than one without: a file missing from
   the repository is named there and not refused.
-  - A worktree git added holds none of the main checkout's ignored files, as `onegate-background`'s does not: a path it
+  - A worktree git added holds none of the main checkout's ignored files, as `gate test-main`'s does not: a path it
     lacks is read from the clone's main checkout, and the run says so. A run that runs the steps on the machine (`gate
     test`, `gate test --all` on macOS, `gate reads`) links each such path to the main checkout's, and the links stay,
     as another run in the worktree may be reading through them. git ignores no link by a folder's pattern (`data/`),
@@ -427,7 +430,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
     and checksum where Debian has no package of it, so that its version is the repository's; data no commit may hold
     is put in the checkout itself.
   - GitHub's machines have no ignored file, so such a gate has its full run on Linux on a machine that holds them, by
-    `onegate-background`: `gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
+    `gate test-main`: `gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
 - `LABEL onegate.devices="/dev/kvm"` gives the container those devices of the machine, as an Android emulator needs
   KVM, and puts the steps' user in the group of the machine that may open each, by its number. A run on a machine that
   lacks one is refused before a step runs. GitHub's Linux machines have `/dev/kvm`, and lab has it.
@@ -620,7 +623,7 @@ install ~/.cache/onegate/source-0.34.2/.build/release/gate-launcher ~/.local/bin
 
 A public repository's `gate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of one's
 own does it, where the repository has this file as `.github/workflows/gate.yml`. macOS's runs on a Mac of one's own, by
-`onegate-background` (below), as GitHub's standard Mac has no Xcode that builds OneGate, and so does Linux's of a
+`gate test-main` (below), as GitHub's standard Mac has no Xcode that builds OneGate, and so does Linux's of a
 private repository, whose minutes on GitHub's machines are paid for:
 
 ```yaml
@@ -662,14 +665,14 @@ jobs:
   ```
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
 
-`onegate-background` runs `gate test --all` on a machine of one's own, so that nobody waits for it, and tells the
+`gate test-main` runs `gate test --all` on a machine of one's own, so that nobody waits for it, and tells the
 sessions what GitHub's runs came to: started by a timer, it looks at each clone in a folder, says in a line what it runs
 or why it runs nothing, and ends when none is left to run. One machine runs Linux's gates and one macOS's, each with the
 `--watch` of the other, and the Linux one tells of GitHub's runs:
 
 ```sh
-onegate-background ~/projects --tell <program> --alert tg-notify --watch mac --ci all
-onegate-background ~/projects --tell <program> --alert tg-notify --watch linux
+gate test-main ~/projects --tell <program> --alert tg-notify --watch mac --ci all
+gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 ```
 
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for `quiet` in Sources/OneGateBackground/Schedule.swift and
@@ -708,7 +711,7 @@ onegate-background ~/projects --tell <program> --alert tg-notify --watch linux
 - Each look raises the open files its gates may have to `openFilesOfARun` in Sources/OneGate/Container.swift, the
   container's, or to the hard limit where that is lower, and says so: launchd starts a job with 256.
 - On macOS it is started in the user's own session, as a UI test needs the screen, which a run begun beside it shares.
-- `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate-background` writes as it runs
+- `--watch <ssh host>` reads the other machine's sign of life, which its own `gate test-main` writes as it runs
   (`giveSigns` in Sources/OneGateBackground/Background.swift), at each look and during a long one, and tells the user
   once when it is older than `silentAtMost` in Sources/OneGateBackground/Schedule.swift or could not be read
   for as long.
@@ -717,13 +720,7 @@ A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): 
 got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
 Sources/OneGateBackground/Background.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
 
-It is built from a version's tag, on each machine:
-
-```sh
-git clone --quiet --depth 1 --branch v0.34.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.2
-swift build --package-path ~/.cache/onegate/source-0.34.2 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.34.2/.build/release/onegate-background ~/.local/bin/
-```
+`gate test-main` is part of the `gate` launcher installed above.
 
 ### A commit's message, or a text to publish
 
