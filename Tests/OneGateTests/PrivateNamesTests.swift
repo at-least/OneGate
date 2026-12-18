@@ -450,9 +450,10 @@ private func ended(
 }
 
 /// A mirror of origin (git clone --mirror, bare), as commit-review keeps one, is read as a checkout is, its HEAD
-/// standing for origin's branch, for a text and a message alike; a text is refused in a clone of the mirror, whose
-/// origin is no repository on GitHub, and in a bare repository that is no mirror, whose branches are not known to be
-/// origin's.
+/// standing for origin's branch, for a text and a message alike; so is a clone of the mirror with no files checked out
+/// whose origin is set to GitHub's address, where commit-review reads an issue's text. A text is refused in a clone of
+/// the mirror whose origin is the mirror's folder, no repository on GitHub, and in a bare repository that is no
+/// mirror, whose branches are not known to be origin's.
 @Test func aMirrorOfOriginIsReadAsACheckoutIs() throws {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     let (mirror, bare, texts) = (
@@ -490,6 +491,25 @@ private func ended(
     let messageOfAClone = ended(["--message", "HEAD"], in: clone)
     #expect(messageOfAClone.status == 0, "a message off GitHub passes, as before")
 
+    // commit-review's place: a clone of the mirror with no files checked out, its origin set to GitHub's address, so
+    // origin/HEAD and origin/main stand for the published branch
+    let snapshot = "\(folder)/../snapshot"
+    try git(["clone", "--quiet", "--shared", "--no-checkout", mirror, snapshot], in: folder)
+    try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: snapshot)
+    let issue = "Proof\n\nAs kite says\n"
+    try write(["issue.md": issue, "issue-clean.md": "Proof\n\nOf reed\n"], in: texts)
+    let inTheSnapshot = ended(["--text", "\(texts)/issue.md"], in: snapshot)
+    #expect(inTheSnapshot.status == 65)
+    #expect(
+      inTheSnapshot.line.hasPrefix(
+        "onegate-private-names: \(texts)/issue.md (\(issue.utf8.count) bytes): kite\n"),
+      "\(inTheSnapshot)")
+    let cleanInTheSnapshot = ended(["--text", "\(texts)/issue-clean.md"], in: snapshot)
+    #expect(cleanInTheSnapshot.status == 0)
+    #expect(
+      cleanInTheSnapshot.line.contains("GitHub gave, but for reed, taken as words"),
+      "\(cleanInTheSnapshot)")
+
     let notAMirror = ended(["--text", "\(texts)/clean.md"], in: bare)
     #expect(notAMirror.status == 1)
     #expect(
@@ -498,7 +518,10 @@ private func ended(
           + "not known to be origin's: run onegate-private-names inside the checkout of the repository the text "
           + "goes to, or a mirror of it (git clone --mirror)"), "\(notAMirror)")
     #expect(
-      [named, clean, message, ofAClone, messageOfAClone, notAMirror].flatMap(\.wrong) == [],
+      [
+        named, clean, message, ofAClone, messageOfAClone, inTheSnapshot, cleanInTheSnapshot,
+        notAMirror,
+      ].flatMap(\.wrong) == [],
       "each ending is one line, with its time")
   }
 }
