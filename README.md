@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.34.0")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.34.1")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -604,14 +604,14 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.34.0")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.34.1")
 ```
 
 and `gate` onto the PATH of the machine, once: it knows no version, so it is installed again only when a version's
 notes say `bin/gate` changed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.34.0/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
+curl -fsSL https://raw.githubusercontent.com/at-least/OneGate/v0.34.1/bin/gate -o ~/.local/bin/gate && chmod +x ~/.local/bin/gate
 ```
 
 A public repository's `gate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of one's
@@ -628,7 +628,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.34.0
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.34.1
     with:
       systems: '["Linux"]'
 ```
@@ -716,9 +716,9 @@ Sources/OneGateBackground/Background.swift before it kills it (systemd's `Timeou
 It is built from a version's tag, on each machine:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.34.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.0
-swift build --package-path ~/.cache/onegate/source-0.34.0 --configuration release --product onegate-background
-install ~/.cache/onegate/source-0.34.0/.build/release/onegate-background ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.34.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.1
+swift build --package-path ~/.cache/onegate/source-0.34.1 --configuration release --product onegate-background
+install ~/.cache/onegate/source-0.34.1/.build/release/onegate-background ~/.local/bin/
 ```
 
 ### A commit's message, or a text to publish
@@ -731,9 +731,9 @@ Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit stat
 alone and no Gate/, so it is built from a version's tag on each machine, apart from any repository's pin:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.34.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.0
-swift build --package-path ~/.cache/onegate/source-0.34.0 --configuration release --product onegate-private-names
-install ~/.cache/onegate/source-0.34.0/.build/release/onegate-private-names ~/.local/bin/
+git clone --quiet --depth 1 --branch v0.34.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.1
+swift build --package-path ~/.cache/onegate/source-0.34.1 --configuration release --product onegate-private-names
+install ~/.cache/onegate/source-0.34.1/.build/release/onegate-private-names ~/.local/bin/
 ```
 
 `make test` is this repository's gate: the Makefile's `test` target names its steps, and AGENTS.md says on which
