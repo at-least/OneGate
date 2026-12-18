@@ -721,12 +721,14 @@ swift build --package-path ~/.cache/onegate/source-0.34.0 --configuration releas
 install ~/.cache/onegate/source-0.34.0/.build/release/onegate-background ~/.local/bin/
 ```
 
-### A commit's message
+### A commit's message, or a text to publish
 
-`onegate-private-names --message <commit>`, run inside any checkout, reads one commit's message for the names of the
-owner's private repositories, for a hook right after the commit: `privateNamesMain` in
-Sources/OneGate/PrivateNames.swift says what it reads and each exit status it ends with. It needs git and gh alone and
-no Gate/, so it is built from a version's tag on each machine, apart from any repository's pin:
+`onegate-private-names --message <commit>` reads one commit's message for the names of the owner's private
+repositories, for a hook right after the commit; `onegate-private-names --text <file>` reads a file's text for them, for
+a text about to be published where the repository's readers see it (an issue). Each runs inside the checkout of the
+repository the words go to, or a mirror of it (`git clone --mirror`): `privateNamesMain` in
+Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git and gh
+alone and no Gate/, so it is built from a version's tag on each machine, apart from any repository's pin:
 
 ```sh
 git clone --quiet --depth 1 --branch v0.34.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.34.0

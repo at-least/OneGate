@@ -66,10 +66,23 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
     ("https://github.com/owner/tool", "owner/tool"),
     ("https://github.com/owner/tool.git", "owner/tool"),
     ("ssh://git@github.com/owner/tool.git", "owner/tool"),
+    ("https://x-access-token:secret@github.com/owner/tool.git", "owner/tool"),
+    ("ssh://git@github.com:22/owner/tool.git", "owner/tool"),
     ("git@gitlab.com:owner/tool.git", nil), ("/srv/tool.git", nil),
+    ("https://github.com.example.org/owner/tool.git", nil),
   ] as [(String, String?)])
 func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
   #expect(gitHubName(ofOrigin: url) == name)
+}
+
+/// A name that holds a dot, as GitHub allows, is found as a word of its own too, and not inside a longer word.
+@Test func aNameThatHoldsADotIsFound() {
+  #expect(
+    privateNamesIn("Read Kite.js, then .github/x.", among: ["kite.js", ".github", "kite"])
+      == ["kite", "kite.js", ".github"])
+  #expect(
+    privateNamesIn("Reads kite.json, a.kite.jsx and the.github", among: ["kite.js", ".github"])
+      == [])
 }
 
 /// What the check said and what it refused, run on a repository whose origin is `url`, with `listed` as GitHub's
@@ -304,26 +317,14 @@ private func messageChecked(
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
     try commit("Of nothing", in: folder)
-    // each ending is one line, of the program's name, with how long it took
+    var wrong: [String] = []
     func ending(
       _ words: [String], in place: String? = nil,
       listed: @escaping () throws -> [String] = { ["owner/kite"] }
     ) -> Int32 {
-      var said: [Line] = []
-      let end = privateNamesMain(
-        words, in: place ?? "\(folder)/docs", say: { said.append($0) }, privateRepositories: listed)
-      let texts = said.map { line in
-        switch line {
-        case .passed(let text), .failed(let text): text
-        }
-      }
-      #expect(texts.count == 1, "one line: \(texts)")
-      #expect(
-        texts.allSatisfy { $0.hasPrefix("onegate-private-names: ") }, "the program's name: \(texts)"
-      )
-      #expect(
-        texts.allSatisfy { $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) != nil }, "its time: \(texts)")
-      return end
+      let result = ended(words, in: place ?? "\(folder)/docs", listed: listed)
+      wrong += result.wrong
+      return result.status
     }
     #expect(ending(["--message", "HEAD"]) == 69, "origin's branch is not fetched")
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
@@ -345,6 +346,160 @@ private func messageChecked(
       ending(["--message", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
     try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
     #expect(ending(["--message", "HEAD~1"]) == 0, "origin is not on GitHub")
+    #expect(wrong == [], "each ending is one line, of the program's name, with how long it took")
+  }
+}
+
+/// What `onegate-private-names` ended with, its one line, and what is wrong with how it said it: each ending is one
+/// line, which names the program and ends with its time.
+private func ended(
+  _ words: [String], in folder: String,
+  listed: @escaping () throws -> [String] = { ["owner/kite", "owner/reed", "owner/dotfiles"] }
+) -> (status: Int32, line: String, wrong: [String]) {
+  var said: [Line] = []
+  let status = privateNamesMain(
+    words, in: folder, say: { said.append($0) }, privateRepositories: listed)
+  let texts = said.map { line in
+    switch line {
+    case .passed(let text), .failed(let text): text
+    }
+  }
+  let wrong =
+    (texts.count == 1 ? [] : ["\(words): not one line: \(texts)"])
+    + texts.filter {
+      !$0.hasPrefix("onegate-private-names: ") || $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) == nil
+    }.map { "\(words): no program's name or no time: \($0)" }
+  return (status, texts.joined(separator: "\n"), wrong)
+}
+
+/// `onegate-private-names --text <file>` reads a file's text as a commit's message is read, with the same names and
+/// the same endings: 65 naming each name, beside bytes that are no UTF-8 too; 0 where none is found, a name origin's
+/// tree holds passed over; 0 in a private repository, saying why; 69 where GitHub gives no list; and 1, with its fix,
+/// for no file, a folder, and a file that holds a zero byte, as text in UTF-16 does. Each line names the bytes read.
+@Test func aFilesTextIsReadForTheNamesAsAMessageIs() throws {
+  try inRepository(["README.md": "a tool, with reed\n", "docs/a.md": "a\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let texts = "\(folder)/../texts"
+    try write(
+      [
+        "named.md": "## Proof\nAs kite's report says\n", "clean.md": "Read reed and the dotfiles\n",
+      ],
+      in: texts)
+    try Data([0xFF] + Array("kite".utf8) + [0xC3, 0x0A]).write(
+      to: URL(fileURLWithPath: "\(texts)/bytes.md"))
+    try Data(try #require("As kite says".data(using: .utf16LittleEndian))).write(
+      to: URL(fileURLWithPath: "\(texts)/utf16.md"))
+
+    let named = ended(["--text", "\(texts)/named.md"], in: folder)
+    #expect(named.status == 65)
+    #expect(
+      named.line.hasPrefix(
+        "onegate-private-names: \(texts)/named.md (31 bytes): kite\neach place above names a private repository of the "
+          + "owner's, which owner/tool, a public one, must not: say what it is in general words (an app, a user's "
+          + "report, a server); a text is reworded before it is published, and read again ("),
+      "\(named)")
+    let bytes = ended(["--text", "\(texts)/bytes.md"], in: folder)
+    #expect(bytes.status == 65)
+    #expect(
+      bytes.line.hasPrefix("onegate-private-names: \(texts)/bytes.md (7 bytes): kite\n"), "\(bytes)"
+    )
+
+    let clean = ended(["--text", "../../texts/clean.md"], in: "\(folder)/docs")
+    #expect(clean.status == 0)
+    #expect(
+      clean.line.hasPrefix(
+        "onegate-private-names: ../../texts/clean.md (27 bytes) names none of the 2 private repositories GitHub gave, but "
+          + "for reed, taken as words of the repository's own as origin's tree holds them"),
+      "\(clean)")
+
+    let privateItself = ended(["--text", "\(texts)/named.md"], in: folder) {
+      ["owner/kite", "owner/tool"]
+    }
+    #expect(privateItself.status == 0)
+    #expect(
+      privateItself.line.hasPrefix(
+        "onegate-private-names: no private repository's name was looked for in \(texts)/named.md (31 bytes), as "
+          + "owner/tool is private itself ("), "\(privateItself)")
+    let noList = ended(["--text", "\(texts)/named.md"], in: folder) {
+      throw Refused("gh: no network")
+    }
+    #expect(noList.status == 69)
+    #expect(noList.line.contains("as GitHub did not give them: gh: no network"), "\(noList)")
+
+    let missing = ended(["--text", "\(texts)/none.md"], in: folder)
+    let none = URL(fileURLWithPath: "\(texts)/none.md").standardized.path
+    #expect(missing.status == 1)
+    #expect(
+      missing.line.contains(
+        "--text takes a regular file that holds the text, and \(none) does not exist: give the text's file, by "
+          + "its path from the folder it runs in or from /, and run it again ("), "\(missing)")
+    let aFolder = ended(["--text", texts], in: folder)
+    #expect(aFolder.status == 1)
+    #expect(aFolder.line.contains("texts is a folder: give the text's file"), "\(aFolder)")
+    let utf16 = ended(["--text", "\(texts)/utf16.md"], in: folder)
+    #expect(utf16.status == 1)
+    #expect(
+      utf16.line.contains(
+        "utf16.md holds a zero byte at byte 1, so it is read as no text (UTF-16 or UTF-32 writes a zero between "
+          + "a name's letters): write the text in UTF-8 and run it again"), "\(utf16)")
+    #expect(
+      [named, bytes, clean, privateItself, noList, missing, aFolder, utf16].flatMap(\.wrong) == [],
+      "each ending is one line, with its time")
+  }
+}
+
+/// A mirror of origin (git clone --mirror, bare), as commit-review keeps one, is read as a checkout is, its HEAD
+/// standing for origin's branch, for a text and a message alike; a text is refused in a clone of the mirror, whose
+/// origin is no repository on GitHub, and in a bare repository that is no mirror, whose branches are not known to be
+/// origin's.
+@Test func aMirrorOfOriginIsReadAsACheckoutIs() throws {
+  try inRepository(["README.md": "a tool, with reed\n"]) { folder in
+    let (mirror, bare, texts) = (
+      "\(folder)/../mirror.git", "\(folder)/../bare.git", "\(folder)/../texts"
+    )
+    try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
+    try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
+    for repository in [mirror, bare] {
+      try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: repository)
+    }
+    try write(["named.md": "As kite says\n", "clean.md": "Of reed\n"], in: texts)
+
+    let named = ended(["--text", "\(texts)/named.md"], in: mirror)
+    #expect(named.status == 65)
+    #expect(
+      named.line.hasPrefix("onegate-private-names: \(texts)/named.md (13 bytes): kite\n"),
+      "\(named)")
+    let clean = ended(["--text", "\(texts)/clean.md"], in: mirror)
+    #expect(clean.status == 0)
+    #expect(clean.line.contains("GitHub gave, but for reed, taken as words"), "\(clean)")
+    let message = ended(["--message", "HEAD"], in: mirror)
+    #expect(message.status == 0)
+
+    // a clone of the mirror has the mirror's folder for its origin, so where a text goes is not known there
+    let clone = "\(folder)/../clone"
+    try git(["clone", "--quiet", "--shared", mirror, clone], in: folder)
+    let ofAClone = ended(["--text", "\(texts)/named.md"], in: clone)
+    #expect(ofAClone.status == 1)
+    #expect(
+      ofAClone.line.contains(
+        "as origin (\(mirror)) is no repository on GitHub: run onegate-private-names --text inside the checkout "
+          + "of the repository the text goes to, or a mirror of it (git clone --mirror), whose origin is its "
+          + "address on GitHub: a clone of a mirror has the mirror's folder for its origin ("),
+      "\(ofAClone)")
+    let messageOfAClone = ended(["--message", "HEAD"], in: clone)
+    #expect(messageOfAClone.status == 0, "a message off GitHub passes, as before")
+
+    let notAMirror = ended(["--text", "\(texts)/clean.md"], in: bare)
+    #expect(notAMirror.status == 1)
+    #expect(
+      notAMirror.line.contains(
+        "is a bare repository but no mirror of origin (its remote.origin.mirror is not true), so its branches are "
+          + "not known to be origin's: run onegate-private-names inside the checkout of the repository the text "
+          + "goes to, or a mirror of it (git clone --mirror)"), "\(notAMirror)")
+    #expect(
+      [named, clean, message, ofAClone, messageOfAClone, notAMirror].flatMap(\.wrong) == [],
+      "each ending is one line, with its time")
   }
 }
 
