@@ -151,15 +151,17 @@ private func refusePrivateNamesInTheText(
     repository: repository, began: began, say: say, privateRepositories: listed)
 }
 
-/// textToRead: the text of a file as `--text` reads it, and how many bytes it holds: a regular file, read whole as
-/// bytes, each byte that is no UTF-8 read as U+FFFD, which is of no word, so a name beside one is still found, as a
+/// textToRead: the text of a file as `--text` reads it, and how many bytes it holds: a regular file, or a link to
+/// one, read whole as bytes, each byte that is no UTF-8 read as U+FFFD, which is of no word, so a name beside one is still found, as a
 /// commit's message and a patch's lines are read. A file that holds a zero byte anywhere is refused, as text in UTF-16
 /// or UTF-32 writes a zero between a name's letters, so no name would be found in it.
 private func textToRead(of file: String, in folder: String, began: ContinuousClock.Instant) throws
   -> (text: String, bytes: Int)
 {
-  let path = URL(fileURLWithPath: file.hasPrefix("/") ? file : "\(folder)/\(file)").standardized
-    .path
+  let given = URL(fileURLWithPath: file.hasPrefix("/") ? file : "\(folder)/\(file)").standardized
+  let path = given.path
+  // a link is read as the file it names: the type of the path itself would be the link's
+  let named = given.resolvingSymlinksInPath().path
   func refused(_ what: String) -> Refused {
     Refused(
       "--text takes a regular file that holds the text, and \(path) \(what): give the text's file, by its path from "
@@ -167,7 +169,7 @@ private func textToRead(of file: String, in folder: String, began: ContinuousClo
   }
   let type: FileAttributeType?
   do {
-    type = try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+    type = try FileManager.default.attributesOfItem(atPath: named)[.type] as? FileAttributeType
   } catch {
     throw refused(
       FileManager.default.fileExists(atPath: path)
@@ -179,7 +181,7 @@ private func textToRead(of file: String, in folder: String, began: ContinuousClo
   }
   let bytes: Data
   do {
-    bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+    bytes = try Data(contentsOf: URL(fileURLWithPath: named))
   } catch {
     throw refused("cannot be read (\(error.localizedDescription))")
   }

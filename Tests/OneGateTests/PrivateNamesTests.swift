@@ -375,7 +375,8 @@ private func ended(
 /// `onegate-private-names --text <file>` reads a file's text as a commit's message is read, with the same names and
 /// the same endings: 65 naming each name, beside bytes that are no UTF-8 too; 0 where none is found, a name origin's
 /// tree holds passed over; 0 in a private repository, saying why; 69 where GitHub gives no list; and 1, with its fix,
-/// for no file, a folder, and a file that holds a zero byte, as text in UTF-16 does. Each line names the bytes read.
+/// for no file, a folder, and a file that holds a zero byte, as text in UTF-16 does. A link is read as the file it
+/// names. Each line names the bytes read.
 @Test func aFilesTextIsReadForTheNamesAsAMessageIs() throws {
   try inRepository(["README.md": "a tool, with reed\n", "docs/a.md": "a\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
@@ -399,6 +400,10 @@ private func ended(
           + "owner's, which owner/tool, a public one, must not: say what it is in general words (an app, a user's "
           + "report, a server); a text is reworded before it is published, and read again ("),
       "\(named)")
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(texts)/link.md", withDestinationPath: "\(texts)/named.md")
+    let link = ended(["--text", "\(texts)/link.md"], in: folder)
+    #expect(link.status == 65, "a link is read as the file it names: \(link)")
     let bytes = ended(["--text", "\(texts)/bytes.md"], in: folder)
     #expect(bytes.status == 65)
     #expect(
@@ -444,7 +449,8 @@ private func ended(
         "utf16.md holds a zero byte at byte 1, so it is read as no text (UTF-16 or UTF-32 writes a zero between "
           + "a name's letters): write the text in UTF-8 and run it again"), "\(utf16)")
     #expect(
-      [named, bytes, clean, privateItself, noList, missing, aFolder, utf16].flatMap(\.wrong) == [],
+      [named, link, bytes, clean, privateItself, noList, missing, aFolder, utf16].flatMap(\.wrong)
+        == [],
       "each ending is one line, with its time")
   }
 }
