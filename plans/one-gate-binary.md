@@ -32,9 +32,9 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   still counts after it.
 - `gate` and `onegate` stand beside each other while repositories move: a repository with a `Gate/` is run by the
   installed `gate` and the OneGate it pins, one with an `onegate.json` by `onegate`. Neither runs the other's. Each
-  names the other where it is asked in the wrong kind of repository, `gate` from 0.35.4, which is tagged off v0.35.3 for
-  this alone and is installed with `onegate`, as two repositories have an `onegate.json` already. So no program holds
-  both ways, and `gate` is deleted once nothing needs it.
+  names the other where it is asked in the wrong kind of repository, `gate` from 0.35.5, which is tagged off v0.35.3 for
+  what the installed `gate` needs beside `onegate` and is installed with it, as two repositories have an `onegate.json`
+  already. So no program holds both ways, and `gate` is deleted once nothing needs it.
 - The library product `OneGate` goes, with `gateMain`, `TestCommand`, `Command` and every `public` made for a gate's
   code, and so does `gate-launcher`. A repository not yet moved keeps its pin, whose tag holds them. A fault met in that
   time in what they use is mended on a branch off the tag `v0.35.3`, as main no longer holds it.
@@ -337,14 +337,18 @@ name.
   repositories move, and they take the same lock, so one full run is under way at a time. Each looks for the other's
   gates too before it calls the machine free. A subcommand prints the gates that run on the machine, so that another
   program which waits for them, as commit-review does, asks it and looks for no process by its name. Both are given
-  `--ci`: `gate test-main` leaves a moved repository out before it reads what GitHub ran, as it would tell its session
-  of a command and a file that are gone there, so each tells of its own repositories alone.
+  `--ci`, and each leaves the other's repositories out before it reads what GitHub ran, as it would tell their sessions
+  of a command and a file that they do not have (`onegate` from 0.36.1). One with neither a `Gate/` nor an
+  `onegate.json` is `onegate`'s to tell of. What `gate test-main` had still to tell a session when its repository moved
+  is dropped, as it names the gate that went.
 - `onegate test-main` keeps what it knows in a folder of its own, as `gate test-main` reads and writes what it knows of
   every clone; the lock is one. Both are given `--watch`: each reads the sign its own kind gives on the other machine,
   so neither stops unseen, and a machine that is gone is alerted of twice. A sign is given from before the wait for the
-  lock, as the other program may hold it for hours; `gate` does both from 0.35.4, so that is installed before a schedule
-  starts `onegate test-main`. Without `--ci` it still reads what GitHub ran, tells nobody, and takes a pass there for
-  the run that `onegate reads` waits for, so a moved public repository's reads are judged on Linux too.
+  lock, as the other program may hold it for hours; `gate` looks for the other's gates, leaves the moved out and gives
+  its sign before the wait from 0.35.5, so that is installed before a schedule starts `onegate test-main`. Without
+  `--ci`, as on the machine that is not to tell, `onegate test-main` still reads what GitHub ran, tells nobody, and
+  takes a pass there for the run that `onegate reads` waits for, so a moved public repository's reads are judged on
+  Linux too.
 - It gives the program that tells a session the system whose gate it is about, as sessions are held on machines of both:
   its first word is `linux` or `macos`, before the arguments `gate test-main` gives. So the program of `--tell` takes
   both forms before a schedule starts `onegate test-main`.
@@ -366,14 +370,14 @@ name.
   version.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
   held to it by a test.
-- A minor version is tagged. Its notes say in this order: install `onegate` beside `gate`, and `gate` 0.35.4 with it,
-  change each call of `onegate-private-names`, then move each repository.
+- A minor version is tagged. The order on a machine: install `onegate` beside `gate`, and `gate` 0.35.5 with it, change
+  each call of `onegate-private-names`, then move each repository.
 
 ### Stage 4: the repositories move
 
 Before the first: the user's instructions to every agent name `gate test`, `gate test-main` and `gate simulator`. Their
 new wording is drafted and approved by the user first, as they hold for moved and unmoved repositories alike meanwhile.
-And `gate` 0.35.4 is installed on each machine.
+And `gate` 0.35.5 is installed on each machine.
 
 Each by its own session, one at a time, with the comparison of stage 2, its workflow at `released`, and its documents
 that name a command of its old gate corrected. The one whose gate tries its scripts goes last, as it is the most work.
@@ -436,8 +440,10 @@ What its own plan has to answer, found by a review of this one:
   is told by its pinned OneGate to run `commit-review plan-again`, so that name stays on the machine until the last has
   moved, as a call of the new program.
 - Which image: that of the Dockerfile at the range's last commit, `onegate.Dockerfile`, or `Gate/Dockerfile` in a
-  repository that has not moved. A full run deletes its image, so a review builds its own. One that does not build ends
-  no review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
+  repository that has not moved. A full run deletes its image, so a review builds its own, once for the range, and keeps
+  it until each reviewer's session of it has ended. It has a label of its own: a full run deletes each image with the
+  label `onegate.gate` whose program is gone, as a review's is between two turns. One that does not build ends no
+  review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
