@@ -147,22 +147,30 @@ private func ran(in folder: String) -> [String] {
 }
 
 /// Both that need it fail, and what itself needs the broken one never runs on what that one left.
-@Test func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep() throws {
-  func file(_ script: String) -> String {
-    described(
-      [
-        "{\"step\": \"a\", \"run\": [\"sh\", \"-c\", \"echo a >> ran; \(script)\"], \"only-in-all\": true, \"reads\": [\"a\"], "
-          + "\"fix\": \"mend a\"}",
-        step("b", "\"needs\": [\"a\"], \"only-in-all\": true, \"reads\": [\"a\"]"),
-        step("c", "\"needs\": [\"b\"], \"reads\": [\"a\"]"),
-        step("d", "\"needs\": [\"b\"], \"reads\": [\"a\"]"),
-      ].joined(separator: ","))
-  }
-  try inRepository(["a": "1", ".gitignore": "ran\n", descriptionFile: file("false")]) { folder in
-    let (status, said) = try run(folder)
+@Test(arguments: [
+  // by the same step, and by the one that failed itself before
+  (needs: "b", said: "p: d not run, as b failed, which it rests on"),
+  (
+    needs: "a",
+    said:
+      "p: d failed: a, which it needs, failed, so it did not run\nb, which it needs, failed, so it did not run"
+  ),
+])
+func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said: String) throws {
+  let file = described(
+    [
+      "{\"step\": \"a\", \"run\": [\"sh\", \"-c\", \"echo a >> ran; false\"], \"only-in-all\": true, \"reads\": [\"a\"], "
+        + "\"fix\": \"mend a\"}",
+      step("b", "\"needs\": [\"a\"], \"only-in-all\": true, \"reads\": [\"a\"]"),
+      step("c", "\"needs\": [\"\(needs)\"], \"reads\": [\"a\"]"),
+      step("d", "\"needs\": [\"b\"], \"reads\": [\"a\"]"),
+    ].joined(separator: ","))
+  try inRepository(["a": "1", ".gitignore": "ran\n", descriptionFile: file]) { folder in
+    let (status, lines) = try run(folder)
     #expect(status == 1)
-    #expect(said.last == .failed("gate: failed at p/c p/d"))
-    #expect(ran(in: folder) == ["a"], "\(said)")
+    #expect(lines.last == .failed("gate: failed at p/c p/d"))
+    #expect(entries(lines).last == said, "\(lines)")
+    #expect(ran(in: folder) == ["a"], "\(lines)")
   }
 }
 

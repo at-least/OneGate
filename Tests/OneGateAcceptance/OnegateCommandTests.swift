@@ -64,19 +64,21 @@ private func onegate(
     let all = try onegate("test", "--all", in: folder, environment: ["ONEGATE_CONTAINER": "a test"])
     #expect(all.end == .exited(0), "\(all.text)")
     let again = try onegate("test", in: folder)
-    #expect(again.text.contains(", OneGate \(version) for the tree "), "\(again.text)")
+    #expect(
+      again.text.contains(try Regex(", OneGate \(version) \\([0-9a-f]{12}\\) for the tree ")),
+      "\(again.text)")
     #expect(again.text.contains(", so nothing ran"), "\(again.text)")
 
-    // what a step does is the program's too, so no pass of another version is taken
+    // what a step does is the program's too, so no pass of another build is taken, of the same version or not
     let kept = try gitAnswer(["rev-parse", "--path-format=absolute", "--git-dir"], in: folder)
     try passing(
       [
         "sh", "-c",
-        "grep -rl 'OneGate \(version)' \(kept) | xargs sed -i.old 's/OneGate \(version)/OneGate 0.0.1/g'",
+        "grep -rl 'OneGate \(version) (' \(kept) | xargs sed -i.old 's/OneGate \(version) ([0-9a-f]*)/OneGate \(version) (000000000000)/g'",
       ],
       fix: "look at where the records are kept")
-    let upgraded = try onegate("test", in: folder)
-    #expect(upgraded.text.contains("src: passed unit more"), "\(upgraded.text)")
+    let rebuilt = try onegate("test", in: folder)
+    #expect(rebuilt.text.contains("src: passed unit more"), "\(rebuilt.text)")
 
     try write(["src/a": "2"], in: folder)
     let failed = try onegate("test", in: folder)
@@ -222,12 +224,24 @@ private func onegate(
     }
   }
 
-  /// The program in the container is a copy of the one that started it, and its pass is kept in the clone.
+  /// The program in the container is a copy of the one that started it, and its pass, its times and what it built to
+  /// ship are kept in the clone, where each subcommand that reads them finds them.
   @Test func aFullRunIsInAContainerMadeFromOnegateDockerfile() throws {
     try inRepository([
       "src/a": "1", ".gitignore": "/out/\n",
       "onegate.json": described(
-        step("inside", "test -n \\\"$ONEGATE_CONTAINER\\\" && tree --version"),
+        [
+          step(
+            "inside",
+            "test -n \\\"$ONEGATE_CONTAINER\\\" && tree --version && mkdir -p out && echo app > out/app"
+          ).replacing(
+            "\"reads\"",
+            with:
+              "\"ships\": { \"files\": [\"out/app\"], \"tested-by\": [\"smoke\"] },\n            \"reads\""
+          ),
+          step("smoke", "grep app out/app").replacing(
+            "\"reads\"", with: "\"needs\": [\"inside\"],\n            \"reads\""),
+        ].joined(separator: ",\n"),
         systems: "[\"linux\"]"),
     ]) { folder in
       let none = try onegate("test", "--all", in: folder)
@@ -246,14 +260,30 @@ private func onegate(
 
           """
         ], in: folder)
-      let passed = try onegate("test", "--all", in: folder)
+      #expect(try onegate("format", in: folder).end == .exited(0))
+      // what ships is a commit's, and a note is kept on its origin
+      let origin = "\(folder)/.git/origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      try git(["add", "--all"], in: folder)
+      try git(["commit", "--quiet", "--message", "the Dockerfile"], in: folder)
+      let passed = try onegate("test", "--all", "--note", in: folder)
       #expect(passed.end == .exited(0), "\(passed.text)")
       #expect(
         passed.text.contains("made from onegate.Dockerfile and gone once it ends"), "\(passed.text)"
       )
-      #expect(passed.text.contains("src: inside passed"), "\(passed.text)")
+      #expect(passed.text.contains("src: passed inside smoke"), "\(passed.text)")
       #expect(passed.text.contains("in this clone too"), "\(passed.text)")
       #expect(try onegate("test", "--all", in: folder).text.contains("src already passed on Linux"))
+      let noted = try onegate("passed", in: folder)
+      #expect(noted.end == .exited(0), "\(noted.text)")
+      let times = try onegate("times", in: folder)
+      #expect(times.text.contains(": src/inside"), "\(times.text)")
+      try inFolder { target in
+        let given = try onegate("shipped", target, in: folder)
+        #expect(given.end == .exited(0), "\(given.text)")
+        #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
+      }
     }
   }
 #endif

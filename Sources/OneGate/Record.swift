@@ -69,9 +69,14 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   }
   // a pass on one system says nothing of the other, whose parts differ
   let on = "\(GateSystem.current.rawValue), Swift \(version)"
-  // what a step does is OneGate's own too, where a description says it, so a pass holds for the version that ran it
-  return TheGate.fromTheDescription ? "\(on), OneGate \(oneGateVersion)" : on
+  // what a step does is OneGate's own too, where a description says it, so a pass holds for the program that ran it
+  return TheGate.fromTheDescription
+    ? "\(on), OneGate \(oneGateVersion) (\(try hashOfTheProgram.get()))" : on
 }
+
+/// The start of the program's own SHA-256, read once for the process: two builds of one version, as of a commit that is
+/// not tagged yet, may do a step otherwise.
+private let hashOfTheProgram = Result { String(try sha256(of: try ownProgram()).prefix(12)) }
 
 /// The seconds git has to fetch or push a note.
 let networkBound = 120

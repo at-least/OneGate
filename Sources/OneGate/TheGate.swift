@@ -18,6 +18,11 @@ enum TheGate {
   /// Where the repository says what its gate runs, from the root.
   static var place: String { fromTheDescription ? descriptionFile : gateFolder }
 
+  /// Systems named in a sentence, as the repository writes them there.
+  static func named(_ systems: [GateSystem]) -> String {
+    systems.map { fromTheDescription ? $0.described : $0.rawValue }.joined(separator: " and ")
+  }
+
   /// The system as the repository writes it there.
   static func written(_ system: GateSystem) -> String {
     fromTheDescription ? "\"\(system.described)\"" : ".\(system)"

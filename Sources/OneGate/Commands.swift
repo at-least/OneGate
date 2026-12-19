@@ -113,7 +113,7 @@ private func gateAnswer(
       throw Refused("gate \(name) takes no empty word: \(usage)")
     }
     if name == "test" {
-      let systemsSaid = systems.map(\.rawValue).joined(separator: " and ")
+      let systemsSaid = TheGate.named(systems)
       guard systems.contains(.current) else {
         throw Refused(
           "the gate runs on \(systemsSaid) alone, as \(TheGate.said(.systems)) says, and this is "
@@ -228,7 +228,7 @@ private func gateAnswer(
     if name == "reads" {
       guard systems.contains(.linux) else {
         throw Refused(
-          "gate reads runs the steps under strace on Linux, and \(TheGate.said(.systems)) names \(systems.map(\.rawValue).joined(separator: " and ")) alone"
+          "gate reads runs the steps under strace on Linux, and \(TheGate.said(.systems)) names \(TheGate.named(systems)) alone"
         )
       }
       if let flag = rest.first(where: { $0.hasPrefix("--") && $0 != "--give-way" }) {
