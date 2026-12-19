@@ -209,6 +209,38 @@ func buildInterruptedMessageNamesSignalAndStatus(signal: Int32, name: String, st
   }
 }
 
+/// git's words are read for whether a checkout is here, so git is asked for them in English whatever the caller's
+/// language: here a git that answers in another one unless it is told to, as one with its translations installed does.
+@Test func gateAloneOutsideACheckoutSaysSoInAnyLanguage() throws {
+  try inFolder { folder in
+    let script = """
+      #!/bin/sh
+      if [ "$LC_ALL" = C ]; then
+        echo 'fatal: not a git repository (or any of the parent directories): .git' >&2
+      else
+        echo '致命錯誤: 不是一個 git 版本庫（或者任何父目錄）：.git' >&2
+      fi
+      exit 128
+
+      """
+    try #require(
+      FileManager.default.createFile(
+        atPath: "\(folder)/git", contents: Data(script.utf8),
+        attributes: [.posixPermissions: 0o755]))
+    var errors = ""
+    let status = launchGate(
+      words: [],
+      environment: ["PATH": folder, "LC_ALL": "zh_TW.UTF-8", "LANGUAGE": "zh_TW"],
+      home: folder, currentDirectory: folder
+    ) { errors += $0 }
+    #expect(status == 1)
+    #expect(
+      errors.hasSuffix(
+        "\ngate: there is no repository with a Gate/ here (\(folder)), so no repository command\n"),
+      "\(errors)")
+  }
+}
+
 @Test func launcherCommandsRunBeforeLookingForACheckoutOrSwift() throws {
   try inFolder { empty in
     for command in launcherCommands {

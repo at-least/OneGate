@@ -44,7 +44,8 @@ package func refuseNamesOfPrivateRepositories(
 /// where no name is found or none need be looked for (origin is a private repository, or, for a message, no
 /// repository on GitHub), saying which; `privateNameFound` naming each name found at its line, as `<file>:<line>:
 /// <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where GitHub gives no list or origin's branch is
-/// not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to run instead); 1 for any
+/// not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to run instead, and a mirror
+/// whose HEAD names no commit how to name origin's branch); 1 for any
 /// other refusal (other words, no such commit, no
 /// regular file, a file of no text, no checkout or mirror, and a text whose repository's origin is no repository on
 /// GitHub, as a clone of a mirror's is: the mirror's folder); and 128 and the signal's number where a signal ended it,
@@ -160,30 +161,31 @@ private func refusePrivateNamesInTheText(
 private func textToRead(of file: String, in folder: String, began: ContinuousClock.Instant) throws
   -> (text: String, bytes: Int)
 {
-  let given = URL(fileURLWithPath: file.hasPrefix("/") ? file : "\(folder)/\(file)").standardized
-  let path = given.path
-  // a link is read as the file it names: the type of the path itself would be the link's
-  let named = given.resolvingSymlinksInPath().path
+  let path = URL(fileURLWithPath: file.hasPrefix("/") ? file : "\(folder)/\(file)").standardized
+    .path
   func refused(_ what: String) -> Refused {
     Refused(
       "--text takes a regular file that holds the text, and \(path) \(what): give the text's file, by its path from "
         + "the folder it runs in or from /, and run it again (\(seconds(since: began))s)")
   }
-  let type: FileAttributeType?
-  do {
-    type = try FileManager.default.attributesOfItem(atPath: named)[.type] as? FileAttributeType
-  } catch {
-    throw refused(
-      FileManager.default.fileExists(atPath: path)
-        ? "cannot be looked at (\(error.localizedDescription))" : "does not exist")
+  // of the file a link names, where FileManager's attributes are the link's own
+  var held = stat()
+  guard unsafe stat(path, &held) == 0 else {
+    let error = errno
+    guard error == ENOENT else {
+      throw refused(unsafe "cannot be looked at (\(String(cString: strerror(error))))")
+    }
+    let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
+    throw refused(target.map { "is a link to \($0), which leads to no file" } ?? "does not exist")
   }
-  guard type == .typeRegular else {
+  let type = held.st_mode & S_IFMT
+  guard type == S_IFREG else {
     throw refused(
-      type == .typeDirectory ? "is a folder" : "is no regular file (a pipe, a device, a socket)")
+      type == S_IFDIR ? "is a folder" : "is no regular file (a pipe, a device, a socket)")
   }
   let bytes: Data
   do {
-    bytes = try Data(contentsOf: URL(fileURLWithPath: named))
+    bytes = try Data(contentsOf: URL(fileURLWithPath: path))
   } catch {
     throw refused("cannot be read (\(error.localizedDescription))")
   }
@@ -234,6 +236,15 @@ private func refusePrivateNames(
   case .sought(let own, let sought): (name, names) = (own, sought)
   }
   guard let published = try originsBranch(in: repository) else {
+    if try isMirror(repository) {
+      let head = try answer(git(["symbolic-ref", "--quiet", "HEAD"]), in: repository)
+      throw NotJudged(
+        description:
+          "no private repository's name was looked for in \(place), as the mirror \(repository) names no commit by "
+          + "its HEAD (\(head)), which stands for origin's branch, so the words its tree holds are not known: once "
+          + "origin has a branch, git fetch there, then git symbolic-ref HEAD refs/heads/<origin's branch>"
+          + took())
+    }
     if let mirror = try mirrorOfTheWorktree(repository) {
       throw NotJudged(
         description:
@@ -465,7 +476,8 @@ private func originsBranch(in repository: String) throws -> String? {
 }
 
 /// The mirror a worktree is of (`git worktree add` in a mirror): its config is the mirror's, which says
-/// remote.origin.mirror, but it is no bare repository, and it has no origin/…; nil for any other repository.
+/// remote.origin.mirror, and it has no origin/…; nil for any other repository. The mirror itself, whose config is the
+/// same, is not asked about.
 private func mirrorOfTheWorktree(_ repository: String) throws -> String? {
   let (end, mirror) = try attempt(
     git(["config", "--type=bool", "--get", "remote.origin.mirror"]), in: repository)

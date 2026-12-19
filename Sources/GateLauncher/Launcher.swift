@@ -227,13 +227,16 @@ private func gitToplevel(
   defer { try? FileManager.default.removeItem(at: scratch) }
   let stdoutPath = scratch.appending(path: "stdout").path
   let stderrPath = scratch.appending(path: "stderr").path
+  // its words are read below, and it would give them in the caller's language
+  var inEnglish = environment
+  inEnglish["LC_ALL"] = "C"
   let pid: pid_t
   do {
     pid = try spawn(
       executable: git,
       words: ["git", "rev-parse", "--show-toplevel"],
       in: currentDirectory,
-      environment: environment,
+      environment: inEnglish,
       stdout: stdoutPath,
       stderr: stderrPath)
   } catch {

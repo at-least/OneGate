@@ -463,6 +463,52 @@ private func ended(
   }
 }
 
+/// The refusal of a link says what is wrong with the link, as its path is there: a link to a file that is not, and
+/// links that lead round to themselves.
+@Test func aLinkToNoFileIsRefusedAsTheLinkItIs() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    for (link, target) in [("broken.md", "gone.md"), ("a.md", "b.md"), ("b.md", "a.md")] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: target)
+    }
+    let broken = ended(["--text", "broken.md"], in: folder)
+    #expect(broken.status == 1)
+    #expect(
+      broken.line.contains("broken.md is a link to gone.md, which leads to no file: give the"),
+      "\(broken)")
+    let round = ended(["--text", "a.md"], in: folder)
+    #expect(round.status == 1)
+    #expect(
+      round.line.contains("a.md cannot be looked at (Too many levels of symbolic links): give the"),
+      "\(round)")
+    #expect([broken, round].flatMap(\.wrong) == [])
+  }
+}
+
+/// A mirror whose HEAD names no commit, as of an empty repository or of a branch deleted on origin, is told of its
+/// HEAD: it is no worktree of a mirror, and to run it in the mirror itself would be told where it runs already.
+@Test func aMirrorWhoseHeadNamesNoCommitIsToldToNameOriginsBranch() throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    let mirror = "\(folder)/../mirror.git"
+    try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
+    try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: mirror)
+    try git(["symbolic-ref", "HEAD", "refs/heads/gone"], in: mirror)
+    try write(["text.md": "As kite says\n"], in: folder)
+    let unborn = ended(["--text", "\(folder)/text.md"], in: mirror)
+    #expect(unborn.status == 69)
+    #expect(!unborn.line.contains("worktree"), "\(unborn)")
+    #expect(
+      unborn.line.contains("/mirror.git names no commit by its HEAD (refs/heads/gone)"), "\(unborn)"
+    )
+    #expect(
+      unborn.line.contains("git symbolic-ref HEAD refs/heads/<origin's branch>"), "\(unborn)")
+    #expect(unborn.wrong == [])
+    // the fix it gives is enough
+    try git(["symbolic-ref", "HEAD", "refs/heads/main"], in: mirror)
+    #expect(ended(["--text", "\(folder)/text.md"], in: mirror).status == 65)
+  }
+}
+
 /// A mirror of origin (git clone --mirror, bare), as commit-review keeps one, is read as a checkout is, its HEAD
 /// standing for origin's branch, for a text and a message alike; so is a clone of the mirror with no files checked out
 /// whose origin is set to GitHub's address, where commit-review reads an issue's text. A text is refused in a clone of
