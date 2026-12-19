@@ -444,7 +444,7 @@ private func untrackedPublished(in repository: String) throws -> (
 package let backgroundsMain = "refs/onegate/background"
 
 /// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds, as origin/… or
-/// `backgroundsMain` has it. Nil where origin has no branch fetched, as then every commit would be taken for one.
+/// `backgroundsMain` has it; every one where origin has no branch yet. Nil where `publishedBranch` is.
 func unpublishedCommits(repository: String) throws -> [String]? {
   guard try publishedBranch(of: repository) != nil else { return nil }
   let (fetched, _) = try attempt(
@@ -457,13 +457,25 @@ func unpublishedCommits(repository: String) throws -> [String]? {
   ).split(separator: "\n").map(String.init)
 }
 
-/// origin's branch that the push goes to: its HEAD's, else main.
+/// The tree that holds no file, which git knows in every repository.
+private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+/// origin's branch that the push goes to: its HEAD's, else main. Where none is fetched origin is asked: one with no
+/// branch, as a repository just made has, holds `emptyTree`, as the first push publishes all there is. Nil where it has
+/// a branch, which is not fetched, or does not answer.
 func publishedBranch(of repository: String) throws -> String? {
   for ref in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"] {
     let (end, _) = try attempt(git(["rev-parse", "--verify", "--quiet", ref]), in: repository)
     if end == .exited(0) { return ref }
   }
-  return nil
+  do {
+    let branches = try answer(
+      git(["ls-remote", "--heads", "origin"]), in: repository, stoppingAfter: networkBound)
+    return branches.isEmpty ? emptyTree : nil
+  } catch let refused as Refused where refused.end != nil {
+    // no origin, no network or no right to read it
+    return nil
+  }
 }
 
 /// origin's branch as `onegate-private-names` reads its words: in a mirror of origin (`isMirror`), which has no

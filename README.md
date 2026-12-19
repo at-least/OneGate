@@ -482,7 +482,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   the folder the program starts in), in the folder given or this process's, and refuse, return the output of, or report
   how it ended. `answer` keeps the program's errors apart from its output: refused, the lines `why` picks of them (of
   its output when it wrote no error) come before how it ended; passed, they are dropped. Each, `passing`,
-  `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` in Sources/ProcessRunner/Running.swift
+  `swiftTests` and `Running`'s `wait` too, stops a program run past `stoppingAfter` seconds, `programBound` in the library ProcessRunner
   unless given, with every process of its group: its end is `.stopped(after:)`, and what it printed is kept, as one
   waiting for a lock another process holds or for a thread blocked for good would hold the gate without end. `Running`, which empties the files given for its output and its errors first, starts one and waits for it later, or for a time, which answers `Waited`: the end, or the
   program to wait for again. A `Running` given up unwaited is ended with every process of its group, and waited for.
@@ -494,7 +494,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - From the start of `gateMain`, or elsewhere from the first program started, SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `gate test |
   head`) are passed on to every program started and not waited
   for, and a wait of one started before the signal is refused once every process of its group has ended (killed after
-  `secondsToEnd` in Sources/ProcessRunner/Running.swift, the run in a container after what `runInAContainer` in
+  `secondsToEnd` in the library ProcessRunner, the run in a container after what `runInAContainer` in
   Sources/OneGate/Container.swift gives it), whether the wait began before the signal or after it. `check` and `step` then throw, so the part unwinds
   and its `defer`s clean up what it made (a folder, a server, a copy on another machine); no part runs after it, and
   the gate ends with 128 and the signal's number, the status a shell gives that signal's end. A program the cleanup
@@ -510,7 +510,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
   SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so, or its
   machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
-  (`scoredToDieFirst` in Sources/ProcessRunner/Running.swift), and all it starts with it, so that a test dies and not the session the gate was run from. A check
+  (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session the gate was run from. A check
   or a step that fails says how many processes the kernel killed for memory meanwhile.
 - A program starts with no descriptor of this process but its input, output and errors: a file or a lock this process
   opened without close-on-exec is not the program's.
@@ -598,7 +598,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - `gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}` gives a simulator so to a program that is no
   gate's part (a script, npm, a run by hand): `{udid}` in its words is the simulator's id, and words with none are
   refused, as is a program that does not run, before one is made. The program starts in the repository's root, with no
-  input, for `programBound` in Sources/ProcessRunner/Running.swift at most. Its output is the command's, OneGate's lines go to the errors, and the command ends with
+  input, for `programBound` in the library ProcessRunner at most. Its output is the command's, OneGate's lines go to the errors, and the command ends with
   its status, or 128 and the number of the signal that ended it.
 - `files(under:endingIn:repository:)` answers the files under the folders given whose names end in the suffix, as git
   lists them, those it tracks and those it would add, each as a path in the repository: what a `.gitignore` holds (a

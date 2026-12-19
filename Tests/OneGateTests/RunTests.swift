@@ -283,6 +283,8 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     let origin = "\(folder)/../origin"
     try git(["init", "--quiet", "--bare", origin], in: folder)
     try git(["remote", "add", "origin", origin], in: folder)
+    // the commit stands on origin: a first push would publish it, and its message has no trailers
+    try git(["push", "--quiet", "origin", "main"], in: folder)
     for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
       try git(["config", key, value], in: folder)
     }

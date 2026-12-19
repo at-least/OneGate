@@ -93,14 +93,34 @@ func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
       == [])
 }
 
+/// Has git reach an origin over ssh by `command` in place of ssh, so that no test asks GitHub: `false` for one that
+/// does not answer.
+private func reachOrigin(by command: String, in folder: String) throws {
+  try git(["config", "core.sshCommand", command], in: folder)
+  try git(["config", "ssh.variant", "simple"], in: folder)
+}
+
+/// An origin that answers, and has no branch.
+private func reachAnEmptyOrigin(in folder: String) throws {
+  let empty = "\(folder)/../empty.git"
+  try git(["init", "--quiet", "--bare", empty], in: folder)
+  try reachOrigin(by: "sh -c 'exec git upload-pack \"\(empty)\"'", in: folder)
+}
+
 /// What the check said and what it refused, run on a repository whose origin is `url`, with `listed` as GitHub's
 /// answer.
 private func checked(
-  origin url: String?, fetched: Bool = true, adding text: String = "of nothing\n",
+  origin url: String?, fetched: Bool = true, isEmpty: Bool = false,
+  adding text: String = "of nothing\n",
   listed: @escaping () throws -> [String] = { ["owner/kite", "other/reed"] }
 ) throws -> (said: [Line], refused: String?) {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     if let url { try git(["remote", "add", "origin", url], in: folder) }
+    if isEmpty {
+      try reachAnEmptyOrigin(in: folder)
+    } else {
+      try reachOrigin(by: "false", in: folder)
+    }
     if fetched { try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder) }
     try write(["notes.md": text], in: folder)
     var said: [Line] = []
@@ -134,6 +154,15 @@ private func checked(
     line.hasPrefix(
       "gate: what a push would publish names none of the 2 private repositories GitHub gave, but for reed, taken as "
         + "words of the repository's own as origin's tree holds them"), "\(line)")
+}
+
+/// The first push to a repository just made publishes every commit, so each is read, and no word is origin's own.
+@Test func aFirstPushToAnOriginWithNoBranchIsReadWhole() throws {
+  let result = try checked(
+    origin: "git@github.com:owner/tool.git", fetched: false, isEmpty: true, adding: "of kite\n")
+  let refused = try #require(result.refused)
+  #expect(refused.contains(", README.md:1: reed"), "\(refused)")
+  #expect(refused.contains("notes.md:1, not committed: kite"), "\(refused)")
 }
 
 /// Where the names cannot be had or need not be looked for, the check says why and passes.
@@ -251,10 +280,16 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
 /// What `onegate-private-names --message` said and refused of HEAD's message, and whether it judged.
 private func messageChecked(
   _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
+  isEmpty: Bool = false,
   listed: @escaping () throws -> [String] = { ["owner/kite", "owner/dotfiles", "other/reed"] }
 ) throws -> (said: [Line], refused: String?, judged: Bool, commit: String) {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     try git(["remote", "add", "origin", url], in: folder)
+    if isEmpty {
+      try reachAnEmptyOrigin(in: folder)
+    } else {
+      try reachOrigin(by: "false", in: folder)
+    }
     if fetched { try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder) }
     try write(["a.md": "a\n"], in: folder)
     try commit(message, in: folder)
@@ -297,6 +332,16 @@ private func messageChecked(
   #expect(elsewhere.said.count == 1)
 }
 
+/// A hook before the first push to a repository just made judges the message, so the push needs no way round it.
+@Test func aMessageIsJudgedBeforeTheFirstPushToAnOriginWithNoBranch() throws {
+  let passed = try messageChecked("Of nothing", fetched: false, isEmpty: true)
+  #expect(passed.judged)
+  #expect(passed.refused == nil)
+  let refused = try messageChecked("As reed says", fetched: false, isEmpty: true)
+  #expect(refused.judged)
+  #expect(refused.refused?.contains("'s message:1: reed") == true, "\(refused)")
+}
+
 /// Where GitHub gives no list, or origin's branch is not fetched, the message is not judged, which its exit status
 /// tells apart from a pass.
 @Test func aMessageIsNotJudgedWhereTheNamesOrOriginsWordsAreNotKnown() throws {
@@ -321,6 +366,7 @@ private func messageChecked(
 @Test func onegatePrivateNamesEndsWithAStatusForEachOutcome() throws {
   try inRepository(["README.md": "a tool\n", "docs/a.md": "a\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try reachOrigin(by: "false", in: folder)
     try write(["a.md": "a\n"], in: folder)
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
@@ -524,6 +570,7 @@ private func ended(
     try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
     for repository in [mirror, bare] {
       try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: repository)
+      try reachOrigin(by: "false", in: repository)
     }
     try write(["named.md": "As kite says\n", "clean.md": "Of reed\n"], in: texts)
 
