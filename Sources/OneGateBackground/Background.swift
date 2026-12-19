@@ -309,28 +309,39 @@ public struct Background: Sendable {
     let first = try test(all, of: name, in: worktree)
     if first.gaveWay { return }
     let end: RunEnd
+    var failures: [Failure] = []
     var logs = [first.log]
     known.owedNote = first.end == .exited(passedWithNoNote) ? tip : nil
     if first.end == .exited(0) || known.owedNote != nil {
       end = .passed
       if known.owedNote != nil { log("\(name): it passed, and is noted at a later look") }
     } else if case .stopped(let seconds) = first.end {
-      end = .failed(at: "its bound of \(seconds)s, where it was ended", first: nil)
+      let bound = "its bound of \(seconds)s, where it was ended"
+      failures = [Failure(key: bound, told: bound, printed: nil)]
+      end = .failed(at: bound)
     } else {
-      let failed = whatFailed(first)
-      // gate test runs the steps that failed, and no other that passed; after a check, no step has run. Never with
-      // --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
+      let failed = failure(of: first)
+      failures = [failed]
+      // gate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
+      // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
+      // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
+      // is not to take it as a pass
       let again =
-        failed.hasPrefix("failed at ")
+        failed.key.hasPrefix("failed at ")
         ? [gate, "test"] : [gate, "test", "--all"] + (givesWay ? ["--give-way"] : [])
       let second = try test(again, of: name, in: worktree)
       if second.gaveWay { return }
       logs.append(second.log)
-      end =
-        second.end == .exited(0)
-        ? .passedAtTheSecondRun(failed: failed) : .failed(at: whatFailed(second), first: failed)
+      if second.end == .exited(0) {
+        end = .passedAtTheSecondRun(failed: failed.key)
+      } else {
+        let failedAgain = failure(of: second)
+        failures.append(failedAgain)
+        end = .failed(at: failedAgain.key)
+      }
     }
-    let text = message(of: end, name, tip: tip, since: known.lastPassed, logs: logs)
+    let text = message(
+      of: end, failures: failures, name, tip: tip, since: known.lastPassed, logs: logs)
     if let failure = known.note(end, of: tip, at: Date()) {
       known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
     } else {
@@ -384,13 +395,29 @@ public struct Background: Sendable {
 
   /// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
   /// what it printed last holds a time or a size, and the end alone is the same each time.
-  private func whatFailed(
-    _ run: Tested, saidIn: (String) -> String = steps(inEndOf:)
-  ) -> String {
+  private func whatFailed(_ run: Tested, saidIn: (String) -> String) -> String {
     switch run.end {
     case .exited(let status) where status <= 128: saidIn(text(run.log))
     case .exited, .signaled, .stopped: "no step it names, as it ended with \(run.end)"
     }
+  }
+
+  /// A run's failure, as it is kept and as its message tells it.
+  struct Failure {
+    /// What `RunEnd` keeps of it.
+    let key: String
+    let told: String
+    /// The end of its output, where the gate ended by itself and named no step.
+    let printed: String?
+  }
+
+  private func failure(of run: Tested) -> Failure {
+    var printed: String?
+    let key = whatFailed(run) { log in
+      if stepsNamed(inEndOf: log) == nil { printed = endOfOutput(log) }
+      return failureKey(inEndOf: log)
+    }
+    return Failure(key: key, told: printed == nil ? key : noStepNamed, printed: printed)
   }
 
   private func test(_ words: [String], of name: String, in worktree: Worktree) throws -> Tested {
@@ -516,31 +543,52 @@ public struct Background: Sendable {
   }
 
   func message(
-    of end: RunEnd, _ name: String, tip: String, since passed: String?, logs: [String]
+    of end: RunEnd, failures: [Failure], _ name: String, tip: String, since passed: String?,
+    logs: [String]
   ) -> String {
+    let failed = failures.map(\.told).joined(separator: "; run once more, it ended so: ")
+    let namesNoStep = failures.last?.printed != nil
     let what: String
     let wanted: String
     switch end {
     case .passed, .notForThisSystem: return ""
-    case .passedAtTheSecondRun(let failed):
-      what = "\(failed), and the same files passed when those steps ran once more"
+    case .passedAtTheSecondRun:
+      what =
+        "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
       wanted =
-        "So a step's end is left to chance, the machine's load or another run beside it: find which from the output, "
-        + "and mend the test or what it waits for. The commit has no note of a pass, which a release of it needs: gate test "
-        + "--all --note gives it one."
-    case .failed(let at, let first):
-      what = first.map { "\($0); run once more, it ended so: \(at)" } ?? at
+        (namesNoStep
+          ? "So what it printed last, below, is left to chance: docker, the network or the machine's load may be its "
+            + "cause: find which. "
+          : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
+            + "output, and mend the test or what it waits for. ")
+        + "The commit has no note of a pass, which a release of it needs: gate test --all --note gives it one."
+    case .failed:
+      what = failed
       wanted =
-        "Mend it before new work: gate test runs those steps until they pass. Once the mend is on main, the "
-        + "background tries main again by itself."
+        "Mend it before new work: "
+        + (namesNoStep
+          ? "what it printed last, below, says what to mend, and gate test may pass all the same, as gate test --all "
+            + "alone asks for some of it. "
+          : "gate test runs those steps until they pass. ")
+        + "Once the mend is on main, the background tries main again by itself."
     }
     return """
       The background's gate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
       \(wanted)
       The same failure is told again only after \(inWords(toldAgainAfter)).
       All it printed: \(logs.joined(separator: " and "))
-      \(commits(of: name, since: passed, to: tip))
+      \(commits(of: name, since: passed, to: tip))\(printedLast(failures))
       """
+  }
+
+  /// What each run that named no step printed last, said once where both printed the same.
+  private func printedLast(_ failures: [Failure]) -> String {
+    if failures.count == 2, let printed = failures[0].printed, printed == failures[1].printed {
+      return "\nBoth runs printed last:\n\(printed)"
+    }
+    return zip(["first", "second"], failures).compactMap { run, failure in
+      failure.printed.map { "\nThe \(run) run printed last:\n\($0)" }
+    }.joined()
   }
 
   private func commits(of name: String, since passed: String?, to tip: String) -> String {
@@ -579,7 +627,7 @@ public struct Background: Sendable {
     if message.alerted || Date().timeIntervalSince(message.since) < alertAfter {
       return message.alerted
     }
-    return tried([alert, text])
+    return tried([alert, alertText(text)])
   }
 
   private func tried(_ program: [String]) -> Bool {

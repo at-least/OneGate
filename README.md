@@ -686,10 +686,11 @@ gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A run begun on a quiet main gives way: `gate test --all --give-way` ends, recording no pass, once another run waits for
   the lock that `holdTheGateLock` gave it. It is begun again at a later look. A gate that takes no lock runs beside an
   agent's, at the priority the timer's job gives the background.
-- After a failure the failed steps run once more, by `gate test`, or every step when a check stopped the first run. What failed, whether it passed then, the commits since the
+- After a failure the failed steps run once more, by `gate test`, or every step when a check stopped the first run or it
+  named no step. What failed (with the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since the
   last full pass and the files all was printed to go to the repository's session by `<tell> --from OneGate <repository>
   <text>`, once for the same steps in `toldAgainAfter` in Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
-  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, as does a repository that could not be run for as long.
+  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as long.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `gate passed` reads it on any
   machine; a push that fails (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift) is tried again at each look, with no step run. One that passes only the
   second time has no note: `gate test --all --note` by hand gives it one.

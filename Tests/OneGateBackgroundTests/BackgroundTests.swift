@@ -96,6 +96,61 @@ private func text(_ path: String) -> String {
   }
 }
 
+/// The gate's refusal names its cause on its first line where an example of the fix follows, and on its last where a
+/// program's output comes before it: the message holds both, and takes neither line alone for the cause.
+@Test func aRefusalThatNamesNoStepIsToldWithTheWholeEndOfTheOutput() throws {
+  for refusal in [
+    "gate: Gate/Dockerfile is not there: write it, as\nFROM swift\nRUN apt-get update",
+    "gate: all it printed is kept in a file\nan error\nswift build ended with exit status 1: mend it",
+  ] {
+    try withApp(gate: "echo '\(refusal)'; exit 1") { folder, background in
+      try runLate(background)
+      let told = text("\(folder)/told")
+      #expect(
+        told.contains(
+          "did not pass: no step it names; run once more, it ended so: no step it names.\n"),
+        "\(told)")
+      // gate test alone never asks for what gate test --all refused
+      #expect(!told.contains("gate test runs those steps"), "\(told)")
+      #expect(told.hasSuffix("\nBoth runs printed last:\n\(refusal)\n"), "\(told)")
+      // docker or the network may fail one run and not the next, with the exit status a missing file has
+      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
+    }
+  }
+}
+
+/// Their last line alone, which many refusals share, does not make them one: the first run's cause is in its own output
+/// only.
+@Test func twoRefusalsThatDifferAreBothToldThoughTheirLastLineIsTheSame() throws {
+  let script = """
+    if [ -e again ]; then echo 'gate: no such package'; else touch again; echo 'gate: no network'; fi
+    echo 'the image is not built'; exit 1
+    """
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let told = text("\(folder)/told")
+    #expect(
+      told.hasSuffix(
+        "\nThe first run printed last:\ngate: no network\nthe image is not built"
+          + "\nThe second run printed last:\ngate: no such package\nthe image is not built\n"),
+      "\(told)")
+  }
+}
+
+@Test func aRefusalThatIsGoneTheSecondTimeIsToldWithWhatItSaidAndAsksForNoTestsMend() throws {
+  let script = "[ -e again ] && exit 0; touch again; echo 'gate: docker does not answer'; exit 1"
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let told = text("\(folder)/told")
+    #expect(
+      told.contains("no step it names, and the same files passed when every step ran once more"),
+      "\(told)")
+    #expect(!told.contains("mend the test"), "\(told)")
+    #expect(
+      told.hasSuffix("\nThe first run printed last:\ngate: docker does not answer\n"), "\(told)")
+  }
+}
+
 @Test func aFailureThatPassesTheSecondTimeIsToldAsLeftToChance() throws {
   let script = "case $* in *--all*) echo 'gate: failed at p/a'; exit 1;; esac"
   try withApp(gate: script) { folder, background in
@@ -209,6 +264,22 @@ private func text(_ path: String) -> String {
   }
 }
 
+@Test func aLongFailureNoSessionTakesIsAlertedCutToWhatTheAlertTakes() throws {
+  let script = "echo 'gate: no file'; head -c 5900 /dev/zero | tr '\\0' x; exit 1"
+  try withApp(gate: script) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    try runLate(background)
+    var known = try background.read("app")
+    known.undelivered?.since = Date().addingTimeInterval(-alertAfter)
+    try background.write(known, of: "app")
+    try background.run()
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("did not pass: no step it names"), "\(alerted)")
+    #expect(alerted.contains("\(background.folder)/logs/app-"), "\(alerted)")
+    #expect(alerted.hasSuffix("已省略）\n"), "\(alerted)")
+  }
+}
+
 @Test func aRepositoryThatCannotBeFetchedIsToldTheUserAfterThreeHours() throws {
   try withApp(gate: "exit 0") { folder, background in
     try FileManager.default.removeItem(atPath: "\(folder)/repository")
@@ -292,7 +363,7 @@ private func text(_ path: String) -> String {
   var known = Known()
   known.see("c1", at: now)
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
-  _ = known.note(.failed(at: "stopped at p/s", first: nil), of: "c1", at: now)
+  _ = known.note(.failed(at: "stopped at p/s"), of: "c1", at: now)
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   _ = known.note(.passed, of: "c1", at: now)
   #expect(readsAreDue(for: known, gate: "g1", at: now))

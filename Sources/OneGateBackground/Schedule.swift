@@ -73,7 +73,7 @@ extension RunEnd {
     switch self {
     case .passed, .notForThisSystem: nil
     case .passedAtTheSecondRun(let failed): "once: \(failed)"
-    case .failed(let steps, _): steps
+    case .failed(let steps): steps
     }
   }
 }
@@ -84,8 +84,7 @@ enum RunEnd: Codable, Equatable {
   case notForThisSystem
   /// The steps that failed passed when they ran once more.
   case passedAtTheSecondRun(failed: String)
-  /// `first` is what the first run failed at; nil when there was one run alone.
-  case failed(at: String, first: String?)
+  case failed(at: String)
 }
 
 /// How old the sign of life of the other machine's schedule may be, or how long it may not be reached.
@@ -209,7 +208,7 @@ struct Known: Codable, Equatable {
       ran = Ran(commit: passed, end: .passed)
     case .failed(let failed)?:
       commit = failed
-      ran = Ran(commit: failed, end: .failed(at: "GitHub's run", first: nil))
+      ran = Ran(commit: failed, end: .failed(at: "GitHub's run"))
     case nil: commit = nil
     }
     if commit == tip {
@@ -293,7 +292,7 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
       case .passed?: "passed"
       case .notForThisSystem?: "its gate does not run on this system"
       case .passedAtTheSecondRun(let failed)?: "passed at the second run (\(failed))"
-      case .failed(let steps, _)?: steps
+      case .failed(let steps)?: steps
       case nil: "never ran"
       }
     return .leave(why: "\(commit) was run already: \(ended)")
@@ -329,15 +328,53 @@ func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> St
   return nil
 }
 
-/// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`.
-func steps(inEndOf log: String) -> String {
+/// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`; nil where
+/// it names no step.
+func stepsNamed(inEndOf log: String) -> String? {
   let lines = log.split(separator: "\n")
   // the gate's own lines alone, at their start: a step's output may quote one
   for line in lines.reversed()
   where line.hasPrefix("gate: failed at ") || line.hasPrefix("gate: stopped at ") {
     return String(line.dropFirst("gate: ".count))
   }
-  return "before any step, saying: \(lines.last ?? "nothing")"
+  return nil
+}
+
+/// What a run is said to have failed at where its last lines name no step: refused before any, or after the last.
+let noStepNamed = "no step it names"
+
+/// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
+/// printed, which need not be the cause (a message tells that by `endOfOutput`): the lines before it may name a file of
+/// that run alone.
+func failureKey(inEndOf log: String) -> String {
+  stepsNamed(inEndOf: log)
+    ?? "\(noStepNamed), its last line: \(log.split(separator: "\n").last ?? "none")"
+}
+
+/// How much of the end of a run's output a message holds.
+let charactersOfOutputTold = 6000
+
+/// The end of what a run printed, `charactersOfOutputTold` at most, from a line's start where one is among them; what is
+/// before it is said to be left out.
+func endOfOutput(_ log: String) -> String {
+  let whole = log.trimmingCharacters(in: .newlines)
+  if whole.isEmpty { return "nothing" }
+  let end = whole.suffix(charactersOfOutputTold)
+  if end.startIndex == whole.startIndex { return whole }
+  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end
+  return "(what it printed before this is left out)\n\(lines)"
+}
+
+/// How much of a message an alert to the user holds: Telegram refuses a text of over 4096 characters, and an alert
+/// refused for its length would be refused at each look.
+let charactersOfAnAlert = 3500
+
+/// The start of an alert's text, where a message names what failed and the files that hold the output, and that the
+/// rest is left out.
+func alertText(_ text: String) -> String {
+  text.utf16.count <= charactersOfAnAlert
+    ? text
+    : String(decoding: text.utf16.prefix(charactersOfAnAlert), as: UTF16.self) + "\n（後面太長，已省略）"
 }
 
 /// The last line the gate printed of its own, `gate: ` and why it ended, which holds no time where it is a refusal of

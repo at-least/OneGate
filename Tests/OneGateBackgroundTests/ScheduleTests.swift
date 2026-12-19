@@ -62,7 +62,7 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
 
 @Test func aCommitIsRunOnceWhateverItsEnd() {
   for end in [
-    RunEnd.passed, .failed(at: "failed at a/b", first: nil),
+    RunEnd.passed, .failed(at: "failed at a/b"),
     .passedAtTheSecondRun(failed: "failed at a/b"),
   ] {
     var known = Known()
@@ -77,20 +77,20 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
 
 @Test func theSameFailureIsToldOnceADayUntilItPassed() {
   var known = Known()
-  let failed = RunEnd.failed(at: "failed at a/b", first: nil)
+  let failed = RunEnd.failed(at: "failed at a/b")
   let first = known.note(failed, of: "a", at: noon)
   #expect(first == "failed at a/b")
   let same = known.note(failed, of: "b", at: after(60))
   #expect(same == nil)
-  let another = known.note(.failed(at: "failed at a/c", first: nil), of: "c", at: after(61))
+  let another = known.note(.failed(at: "failed at a/c"), of: "c", at: after(61))
   #expect(another == "failed at a/c")
   let aDayLater = known.note(
-    .failed(at: "failed at a/c", first: nil), of: "d", at: after(61 + 24 * 60))
+    .failed(at: "failed at a/c"), of: "d", at: after(61 + 24 * 60))
   #expect(aDayLater == "failed at a/c")
   let passed = known.note(.passed, of: "e", at: after(1600))
   #expect(passed == nil)
   #expect(known.lastPassed == "e")
-  let back = known.note(.failed(at: "failed at a/c", first: nil), of: "f", at: after(1601))
+  let back = known.note(.failed(at: "failed at a/c"), of: "f", at: after(1601))
   #expect(back == "failed at a/c")
 }
 
@@ -105,13 +105,41 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
 
 @Test func theStepsAreReadFromTheGatesLastLine() {
   #expect(
-    steps(inEndOf: "p: a failed after 1s: gate: x\ngate: failed at p/a q/b\n")
+    failureKey(inEndOf: "p: a failed after 1s: gate: x\ngate: failed at p/a q/b\n")
       == "failed at p/a q/b")
-  #expect(steps(inEndOf: "gate: no swift on the PATH").contains("no swift on the PATH"))
+  #expect(failureKey(inEndOf: "gate: no swift on the PATH").contains("no swift on the PATH"))
   // a step's line that quotes the gate's end is no end of this run's
   #expect(
-    steps(inEndOf: "p: a failed after 1s: gate: failed at x/y\ngate: the standard refused it\n")
-      == "before any step, saying: gate: the standard refused it")
+    failureKey(
+      inEndOf: "p: a failed after 1s: gate: failed at x/y\ngate: the standard refused it\n")
+      == "no step it names, its last line: gate: the standard refused it")
+}
+
+@Test func theEndOfALongOutputIsToldInWholeLinesAndSaysWhatItLeavesOut() {
+  #expect(endOfOutput("gate: a\nb\n") == "gate: a\nb")
+  #expect(endOfOutput("\n") == "nothing")
+  let last = String(repeating: "b", count: charactersOfOutputTold - 10)
+  #expect(
+    endOfOutput("gate: the first line\n\(last)\n")
+      == "(what it printed before this is left out)\n\(last)")
+}
+
+/// Else every repository that failed before an upgrade is looked at anew, and its user alerted of an unreadable file.
+@Test func aFailureAnOlderVersionKeptWithItsFirstRunIsRead() throws {
+  let kept =
+    #"{"commit": "a", "end": {"failed": {"at": "failed at p/a", "first": "failed at p/b"}}}"#
+  #expect(
+    try JSONDecoder().decode(Known.Ran.self, from: Data(kept.utf8))
+      == Known.Ran(commit: "a", end: .failed(at: "failed at p/a")))
+}
+
+/// Telegram refuses a longer text, so one sent whole would be refused at each look and the user never told.
+@Test func anAlertIsCutToWhatTelegramTakesAndSaysSo() {
+  #expect(alertText("short") == "short")
+  let long = alertText("gate: why\n" + String(repeating: "字", count: 5000))
+  #expect(long.hasPrefix("gate: why\n"))
+  #expect(long.hasSuffix("已省略）"))
+  #expect(long.utf16.count <= 4096)
 }
 
 /// A run of GitHub's that ends, at the tip or behind it, shows GitHub at work, and so does a main with no workflow of
