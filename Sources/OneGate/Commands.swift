@@ -116,10 +116,10 @@ private func gateAnswer(
       let systemsSaid = systems.map(\.rawValue).joined(separator: " and ")
       guard systems.contains(.current) else {
         throw Refused(
-          "the gate runs on \(systemsSaid) alone, as its gateMain(on:) says, and this is "
+          "the gate runs on \(systemsSaid) alone, as \(TheGate.said(.systems)) says, and this is "
             + "\(GateSystem.current.rawValue): run gate test there")
       }
-      let (asked, words) = try Run.askedWithWords(by: rest, gate: gateFolder)
+      let (asked, words) = try Run.askedWithWords(by: rest, gate: TheGate.place)
       if test.words.isEmpty, let word = words.first {
         throw Refused("gate test takes no \(word): \(usage)")
       }
@@ -141,7 +141,7 @@ private func gateAnswer(
       if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
         throw Refused(
           "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
-            + "add that system to gateMain(on:), which names \(systemsSaid)")
+            + "add that system to \(TheGate.said(.systems)), which names \(systemsSaid)")
       }
       if case .traced = asked.run {
         say(
@@ -162,8 +162,10 @@ private func gateAnswer(
             repository: repository, systems: systems, frozen: frozen,
             simulatorKeepers: simulatorKeepers, say: say)
         }
-        try during("the gate's own tests") {
-          try refuseGateTestsThatFail(repository: repository, say: say)
+        if !TheGate.fromTheDescription {
+          try during("the gate's own tests") {
+            try refuseGateTestsThatFail(repository: repository, say: say)
+          }
         }
         // of the commits and the list GitHub gives, which no record of the tree holds, so on each run
         try during("the look for private repositories' names") {
@@ -226,14 +228,16 @@ private func gateAnswer(
     if name == "reads" {
       guard systems.contains(.linux) else {
         throw Refused(
-          "gate reads runs the steps under strace on Linux, and gateMain(on:) names \(systems.map(\.rawValue).joined(separator: " and ")) alone"
+          "gate reads runs the steps under strace on Linux, and \(TheGate.said(.systems)) names \(systems.map(\.rawValue).joined(separator: " and ")) alone"
         )
       }
       if let flag = rest.first(where: { $0.hasPrefix("--") && $0 != "--give-way" }) {
         throw Refused("gate reads takes no \(flag): \(usage)")
       }
       return try refuseReadsThatMissAFile(
-        words: rest, program: try answer(["readlink", "-f", CommandLine.arguments[0]]),
+        words: rest,
+        program: TheGate.fromTheDescription
+          ? try ownProgram() : try answer(["readlink", "-f", CommandLine.arguments[0]]),
         repository: repository, say: say)
     }
     if name == "shipped" {
@@ -289,6 +293,9 @@ private func gateAnswer(
       }
     }
     guard let command = commands.first(where: { $0.name == name }) else {
+      if TheGate.fromTheDescription {
+        throw Refused("onegate \(oneGateVersion) has no command \(name): \(usage)")
+      }
       throw Refused(
         "the gate has no command \(name) with the OneGate it pins, \(oneGateVersion); one a later OneGate has needs that "
           + "version in Gate/Package.swift: \(usage)")
@@ -479,11 +486,12 @@ func usage(_ test: TestCommand, _ commands: [Command]) -> String {
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
-  return "the gate's commands are gate "
+  let program = TheGate.program
+  return "the gate's commands are \(program) "
     + ([
       testUsage, "format", "gradle <folder> <Gradle's words>", "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
       "shipped <folder>", simulatorUsage, "standard", "systems", "times",
-    ] + others).joined(
-      separator: ", gate ")
+    ] + (TheGate.fromTheDescription ? ["version"] : []) + others).joined(
+      separator: ", \(program) ")
 }

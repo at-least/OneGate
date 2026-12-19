@@ -230,6 +230,8 @@ package func refuseWhatIsNotTheStandard(
   let frozen = Set(sums.keys)
   try refuseTogether([
     { try refuseFrozenFilesChanged(sums, repository: repository) },
+    { try refuseADescriptionNotLaidOut(repository: repository) },
+    { try refuseADockerfileThatCopies(repository: repository) },
     { try refuseConfigurationsOfItsOwn(repository: repository) },
     { try refuseInstructionsOfOneAgent(repository: repository) },
     { try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen) },
@@ -490,6 +492,7 @@ package func rewriteToTheStandard(
   let all = swift + kotlin + web + python + shell
   let before = Dictionary(
     all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
+  var describedAnew = false
   // a file one tool cannot read leaves the other languages laid out
   try refuseTogether([
     {
@@ -516,8 +519,9 @@ package func rewriteToTheStandard(
     { try layOut(web, repository: repository) },
     { try layOutPython(python, repository: repository) },
     { try layOutShell(shell, repository: repository) },
+    { describedAnew = try layOutTheDescription(repository: repository) },
   ])
-  return all.filter { before[$0] != bytes($0) }
+  return all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
 }
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.

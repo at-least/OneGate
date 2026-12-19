@@ -15,9 +15,14 @@ import Testing
 }
 
 /// A repository with Python files is told to install nodejs, as the standard checks them with basedpyright on node.
-@Test(arguments: [(true, "curl nodejs python3"), (false, "curl python3")])
-func theDockerfileToWriteHasNodejsWhereTheRepositoryHasPython(python: Bool, packages: String) {
-  let said = missingContainerFile(swift: "Linux, Swift 6.4.3", python: python)
+/// The record's words name OneGate's version too where `onegate.json` says what runs.
+@Test(
+  arguments: [(true, "curl nodejs python3"), (false, "curl python3")], ["", ", OneGate 0.36.0"])
+func theDockerfileToWriteHasNodejsWhereTheRepositoryHasPython(
+  _ asked: (python: Bool, packages: String), oneGate: String
+) {
+  let (python, packages) = asked
+  let said = missingContainerFile(swift: "Linux, Swift 6.4.3\(oneGate)", python: python)
   #expect(
     said.contains(
       "FROM swift:6.4.3-trixie\nRUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages) &&"

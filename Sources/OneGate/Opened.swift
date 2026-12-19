@@ -481,8 +481,10 @@ func refuseReadsThatMissAFile(
       }
       guard found.isEmpty else {
         throw Refused(
-          "gate test skips each step above when only such a file changed: add the file, or the folder it is in, to the "
-            + "step's reads; its reads now are in its steps.step(_:reads:) in \(gateFolder)/")
+          "\(TheGate.program) test skips each step above when only such a file changed: add the file, or the folder it is in, "
+            + "to the step's reads; "
+            + (try placesOfTheSteps(found.map(\.0), repository: repository)
+              ?? "its reads now are in its steps.step(_:reads:) in \(gateFolder)/"))
       }
       if !stopped.isEmpty {
         throw NotJudged(
@@ -494,6 +496,17 @@ func refuseReadsThatMissAFile(
       return 0
     }
   #endif
+}
+
+/// Where `onegate.json` says each step's reads, nil where the gate is a program of the repository's.
+private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws -> String? {
+  guard TheGate.fromTheDescription else { return nil }
+  let described = try descriptionOfTheGate(in: repository.root, asked: [])
+  return "they stand at "
+    + steps.compactMap { ran in
+      described.parts.first { $0.name == ran.part }?.steps.first { $0.name == ran.step }
+        .map { "\(descriptionFile):\($0.line) (\(ran.part)/\(ran.step))" }
+    }.joined(separator: ", ")
 }
 
 #if !os(macOS)

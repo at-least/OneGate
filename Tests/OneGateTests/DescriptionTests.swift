@@ -1,0 +1,531 @@
+import Foundation
+import Testing
+
+@testable import OneGate
+
+private let files = [
+  "README.md", "onegate.json", "scripts/fuzz.sh", "scripts/with-db.sh", "server/Package.swift",
+  "server/Sources/a.swift",
+]
+
+private func read(_ text: String) throws(Refused) -> Description {
+  try description(reading: Data(text.utf8), files: files)
+}
+
+private func refusal(_ text: String) -> String? {
+  do {
+    _ = try read(text)
+    return nil
+  } catch {
+    return "\(error)"
+  }
+}
+
+/// A file of one part, `server`, with `checks` and `steps` as written.
+private func file(
+  checks: String? = nil, steps: String? = nil, systems: String = #"["linux", "macOS"]"#
+)
+  -> String
+{
+  let lists = [checks.map { "\"checks\": [\($0)]" }, steps.map { "\"steps\": [\($0)]" }]
+    .compactMap(\.self).joined(separator: ",\n")
+  return "{\"systems\": \(systems), \"parts\": [{\"part\": \"server\",\n\(lists)}]}"
+}
+
+@Test func eachKeyIsRead() throws {
+  let made = try read(
+    """
+    {
+      "systems": ["linux", "macOS"], "lock": "example",
+      "frozen": { "README.md": "00" }, "simulator-keepers": ["scripts/fuzz.sh"],
+      "parts": [
+        {
+          "part": "server", "why": "it ships",
+          "checks": [
+            { "check": "build", "run": ["swift", "build", ""], "in": "server", "fix": "mend the errors" }
+          ],
+          "steps": [
+            {
+              "step": "unit", "run": ["scripts/fuzz.sh", "{folder}"], "under": ["scripts/with-db.sh"],
+              "environment": { "TZ": "UTC" }, "stops-after": 120, "stops-when-silent": 60,
+              "only-on": "linux", "only-in-all": true, "reads": ["scripts", "README.md"],
+              "ships": { "files": ["out/a"], "tested-by": ["smoke"] },
+              "must-fail": true, "prints": ["no such"], "leaves-unchanged": ["README.md"],
+              "says": "news: ", "why": "it finds what no test does", "fix": "mend the seed"
+            },
+            {
+              "step": "smoke", "run": ["swift", "run", "smoke"], "always-runs": true, "only-on": "linux",
+              "needs": ["unit"], "tested-by": ["build"], "fix": "mend it"
+            },
+            {
+              "step": "screens", "run": ["scripts/fuzz.sh", "{udid}"], "simulator": "iPhone 17",
+              "reads": ["scripts"], "only-on": "macOS", "fix": "mend it"
+            }
+          ]
+        }
+      ]
+    }
+    """)
+  #expect(made.systems == [.linux, .macOS])
+  #expect(made.lock == "example")
+  #expect(made.frozen == ["README.md": "00"])
+  #expect(made.simulatorKeepers == ["scripts/fuzz.sh"])
+  let part = try #require(made.parts.first)
+  #expect(part.why == "it ships")
+  #expect(
+    part.checks == [
+      DescribedEntry(
+        name: "build", line: 8, run: ["swift", "build", ""], folder: "server",
+        fix: "mend the errors",
+        does: #"{"check":"build","in":"server","run":["swift","build",""]}"#)
+    ])
+  #expect(
+    part.steps == [
+      DescribedEntry(
+        name: "unit", line: 11, run: ["scripts/fuzz.sh", "{folder}"], under: ["scripts/with-db.sh"],
+        environment: ["TZ": "UTC"], stopsAfter: 120, stopsWhenSilent: 60, onlyOn: .linux,
+        mustFail: true,
+        prints: ["no such"], leavesUnchanged: ["README.md"], says: "news: ",
+        why: "it finds what no test does", fix: "mend the seed", reads: ["scripts", "README.md"],
+        onlyInAll: true, ships: DescribedShipping(files: ["out/a"], testedBy: ["smoke"]),
+        does: part.steps[0].does),
+      DescribedEntry(
+        name: "smoke", line: 19, run: ["swift", "run", "smoke"], onlyOn: .linux,
+        testedBy: ["build"],
+        fix: "mend it", needs: ["unit"], does: part.steps[1].does),
+      DescribedEntry(
+        name: "screens", line: 23, run: ["scripts/fuzz.sh", "{udid}"], onlyOn: .macOS,
+        simulator: "iPhone 17",
+        fix: "mend it", reads: ["scripts"], does: part.steps[2].does),
+    ])
+}
+
+/// What a reader is told is no part of what a step does: a pass holds though it is written another way, and not once a
+/// word that is run changes.
+@Test func whatAnEntryDoesIsTheSameForAnotherOrderAndAnotherReason() throws {
+  func does(_ step: String) throws -> String {
+    try #require(try read(file(steps: step)).parts.first?.steps.first).does
+  }
+  let first = try does(
+    #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b", "why": "c"}"#)
+  #expect(
+    first
+      == (try does(
+        "{\"fix\": \"d\",\n \"always-runs\": true, \"run\": [\"a\"], \"step\": \"unit\"}")))
+  #expect(first != (try does(#"{"step": "unit", "run": ["b"], "always-runs": true, "fix": "b"}"#)))
+  // a variable of the program's may have such a name
+  func given(_ value: String) -> String {
+    "{\"step\": \"unit\", \"run\": [\"a\"], \"environment\": {\"fix\": \"\(value)\"}, \"always-runs\": true, \"fix\": \"b\"}"
+  }
+  let (one, two) = (try does(given("one")), try does(given("two")))
+  #expect(one != two)
+}
+
+@Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
+  #expect(
+    refusal(
+      file(
+        steps:
+          #"{"step": "unit", "run": ["a"], "read": ["server"], "always-runs": true, "fix": "b"}"#))
+      == "onegate.json:2: the step server/unit has the key \"read\", which a step does not take in OneGate "
+      + "\(oneGateVersion): write \"reads\"")
+  #expect(
+    refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
+      == "onegate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
+      + "one that a check takes: check, run, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
+      + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix")
+  #expect(
+    refusal(
+      #"{"systems": ["linux"], "owner": "x", "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#
+    )
+      == "onegate.json:1: the file has the key \"owner\", which the file does not take in OneGate \(oneGateVersion): "
+      + "delete it, or write one that the file takes: systems, lock, frozen, simulator-keepers, parts"
+  )
+}
+
+private struct Wrong: Sendable, CustomTestStringConvertible {
+  let text: String
+  let why: String
+  var testDescription: String { text }
+
+  init(_ text: String, _ why: String) { (self.text, self.why) = (text, why) }
+}
+
+/// A step may read one target of the package it runs a program of, and the same words with all it reads are taken.
+@Test(arguments: [
+  #""in": "server", "reads": ["server/Package.swift", "server/Sources/a.swift"]"#,
+  #""in": "server", "reads": ["server"]"#,
+])
+func aStepThatReadsItsProgramsSourcesIsTaken(words: String) {
+  #expect(
+    refusal(
+      file(
+        checks: #"{"check": "tests", "run": ["a"], "fix": "b"}"#,
+        steps:
+          "{\"step\": \"judge\", \"run\": [\"swift\", \"run\", \"judge\"], \"tested-by\": [\"tests\"], \(words), \"fix\": \"b\"}"
+      )) == nil)
+}
+
+/// What one key says against another, or against the files: each with the whole refusal, as those below.
+private let wrongTogether: [Wrong] = [
+  Wrong(
+    #"{"parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#,
+    "1: the file names no system its gate runs on: add \"systems\": [\"linux\", \"macOS\"], or one of them"
+  ),
+  Wrong(
+    #"{"systems": ["linux"], "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}, {"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#,
+    "1: two parts are named a: name each another way"),
+  Wrong(
+    #"{"systems": ["linux"], "lock": "a b", "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#,
+    "1: " + (nameRefusal("a b", of: "gate lock") ?? "")),
+  Wrong(
+    #"{"systems": ["linux"], "frozen": {"a": 1}, "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#,
+    "1: \"frozen\" of the file holds the number 1, and takes an object of strings: write it as \"frozen\": { \"server/migrations/0001.sql\": \"<its SHA-256>\" }"
+  ),
+  Wrong(
+    #"{"systems": ["linux", "macOS"], "parts": [{"part": "a", "only-on": "linux", "steps": [{"step": "b", "run": ["c"], "only-on": "macOS", "always-runs": true, "fix": "d"}]}]}"#,
+    "1: the step a/b runs on macOS alone, in a part that runs on linux alone, so nothing runs it: delete one of the two \"only-on\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "environment": ["A"], "always-runs": true, "fix": "b"}"#),
+    "2: \"environment\" of the step server/unit is a list, and takes an object that is not empty: write it as \"environment\": { \"TZ\": \"UTC\" }"
+  ),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": 3}"#),
+    "2: \"fix\" of the step server/unit is the number 3, and takes a string that is not empty: write it as \"fix\": \"mend what the compiler says above\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "ships": {"files": ["b"], "tested-by": ["smok"]}, "always-runs": true, "fix": "b"}"#
+        + ",\n" + #"{"step": "smoke", "run": ["a"], "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit ships files tested by \"smok\", which is no step of server after it: name one of \"smoke\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "ships": {"files": ["/b"], "tested-by": ["smoke"]}, "always-runs": true, "fix": "b"}"#
+        + ",\n" + #"{"step": "smoke", "run": ["a"], "always-runs": true, "fix": "b"}"#),
+    "2: \"ships\" of the step server/unit names \"/b\", which is no path from the repository's root: write it as the step leaves it there, as \"files\": [\"server/.build/release/server\"]"
+  ),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "in": ".", "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit runs in \".\", which names no folder of the repository: a program runs at the root with no \"in\": delete the key"
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["./scripts/fuzz.sh"], "reads": ["server"], "fix": "b"}"#),
+    "2: the step server/unit runs with scripts/fuzz.sh, which its \"reads\" do not hold, so a change of it would not run the step: add \"scripts/fuzz.sh\" to them"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["./fuzz.sh"], "in": "scripts/", "reads": ["server"], "fix": "b"}"#
+    ),
+    "2: the step server/unit runs with scripts/fuzz.sh, which its \"reads\" do not hold, so a change of it would not run the step: add \"scripts/fuzz.sh\" to them"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["../scripts//fuzz.sh"], "in": "server", "reads": ["server"], "fix": "b"}"#
+    ),
+    "2: the step server/unit runs with scripts/fuzz.sh, which its \"reads\" do not hold, so a change of it would not run the step: add \"scripts/fuzz.sh\" to them"
+  ),
+  Wrong(
+    file(
+      checks: #"{"check": "tests", "run": ["a"], "fix": "b"}"#,
+      steps:
+        #"{"step": "unit", "run": ["swift", "run", "judge"], "in": "server", "reads": ["scripts"], "tested-by": ["tests"], "fix": "b"}"#
+    ),
+    "3: the step server/unit runs a program built from server/Package.swift and server/Sources, which its \"reads\" do not hold, so a change of it would not run the step: add \"server/Package.swift\", \"server/Sources\" to them"
+  ),
+  Wrong(
+    file(
+      checks: #"{"check": "tests", "run": ["a"], "fix": "b"}"#,
+      steps:
+        #"{"step": "unit", "run": ["swift", "run", "judge"], "in": "server/Sources", "reads": ["scripts"], "tested-by": ["tests"], "fix": "b"}"#
+    ),
+    "3: the step server/unit runs a program built from server/Package.swift and server/Sources, which its \"reads\" do not hold, so a change of it would not run the step: add \"server/Package.swift\", \"server/Sources\" to them"
+  ),
+  Wrong(
+    file(
+      checks: #"{"check": "tests", "run": ["a"], "fix": "b"}"#,
+      steps:
+        #"{"step": "unit", "run": ["swift", "run", "--package-path", "server", "judge"], "reads": ["scripts"], "tested-by": ["tests"], "fix": "b"}"#
+    ),
+    "3: the step server/unit runs a program built from server/Package.swift and server/Sources, which its \"reads\" do not hold, so a change of it would not run the step: add \"server/Package.swift\", \"server/Sources\" to them"
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"# + ",\n"
+        + #"{"step": "unit", "run": ["a"], "needs": ["build"], "reads": ["scripts"], "fix": "b"}"#),
+    "3: the step server/unit has \"needs\" \"build\", which reads \"server\", and its own \"reads\" do not, so a change there would run \"build\" and not this step: add \"server\" to them"
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "build", "run": ["a"], "always-runs": true, "fix": "b"}"# + ",\n"
+        + #"{"step": "unit", "run": ["a"], "needs": ["build"], "reads": ["scripts"], "fix": "b"}"#),
+    "3: the step server/unit has \"needs\" \"build\", which always runs, so what it leaves may change while no file does: give this one \"always-runs\": true in place of \"reads\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "tests", "run": ["a"], "only-in-all": true, "reads": ["server"], "fix": "b"}"#
+        + ",\n"
+        + #"{"step": "unit", "run": ["a"], "tested-by": ["tests"], "always-runs": true, "fix": "b"}"#
+    ),
+    "3: the step server/unit has \"tested-by\" \"tests\", which runs in onegate test --all alone, so a run of the changed steps would trust the program untested: give this one \"only-in-all\": true too, or take it from \"tests\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "leaves-unchanged": ["server/made"], "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit leaves \"server/made\" unchanged, which names no file of the repository: write a file or folder from the root, as git ls-files prints them, or run its program once where it has not written the file yet"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "leaves-unchanged": ["README.md"], "reads": ["server"], "fix": "b"}"#
+    ),
+    "2: the step server/unit leaves \"README.md\" unchanged, which its \"reads\" do not hold, so an edit of it would not run the step: add \"README.md\" to them"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "simulator": "iPhone 17", "only-on": "macOS", "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit is given a simulator and says nowhere which one, so it would run on another: write {udid} where its words or \"environment\" take the id"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a", "{udid}"], "simulator": "iPhone 17", "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit is given a simulator, which a Mac alone can make, and runs on linux too: add \"only-on\": \"macOS\""
+  ),
+]
+
+@Test(arguments: wrongTogether)
+private func whatDoesNotFitTogetherIsRefusedWithTheTextToWrite(_ wrong: Wrong) {
+  #expect(refusal(wrong.text) == "onegate.json:" + wrong.why)
+}
+
+/// Each with the whole refusal, as an agent mends the file from it alone.
+private let wrong: [Wrong] = [
+  Wrong(
+    "{,}",
+    "1: , stands in the object opened on line 1, where a key has to: write the key in double quotes"
+  ),
+  Wrong("[]", "1: a list stands where the file has to: write an object, { … }"),
+  Wrong(
+    "{\"systems\": [\"linux\"]}",
+    "1: the file has no part, so its gate checks nothing: add \"parts\": [{ \"part\": \"server\", \"steps\": [ … ] }]"
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#,
+      systems: #"["Linux"]"#),
+    "1: \"systems\" of the file names \"Linux\", which is no system a gate runs on: write \"linux\" or \"macOS\""
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#,
+      systems: #"["linux", "linux"]"#),
+    "1: \"systems\" of the file names \"linux\" twice: delete one"),
+  Wrong(
+    "{\"systems\": [\"linux\"], \"parts\": [{\"part\": \"server\"}]}",
+    "1: the part server has neither checks nor steps, so it does nothing: add \"steps\": [{ \"step\": \"unit\", \"run\": "
+      + "[\"scripts/test.sh\"], \"reads\": [\"server\"], \"fix\": \"mend the test\" }], or delete the part"
+  ),
+  Wrong(
+    file(steps: #"{"run": ["a"], "always-runs": true, "fix": "b"}"#),
+    "2: a step has no name: add \"step\": \"unit\""),
+  Wrong(
+    file(steps: #"{"step": "a b", "run": ["a"], "always-runs": true, "fix": "b"}"#),
+    "2: the step name \"a b\" is empty or holds a space or a slash: join its words with -, as the gate's lines list names "
+      + "with spaces between, a part's with its own after a slash"),
+  Wrong(
+    file(
+      checks: #"{"check": "unit", "run": ["a"], "fix": "b"}"#,
+      steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#),
+    "3: two entries of the part server are named unit: name each another way"),
+  Wrong(
+    file(steps: #"{"step": "unit", "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit does not say what it runs: add \"run\": [\"scripts/test.sh\", \"--all\"]"
+  ),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": "a b", "always-runs": true, "fix": "b"}"#),
+    "2: \"run\" of the step server/unit is the string \"a b\", and takes a list that is not empty: write it as \"run\": "
+      + "[\"scripts/test.sh\", \"--all\"]"),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a", 3], "always-runs": true, "fix": "b"}"#),
+    "2: \"run\" of the step server/unit holds the number 3, and takes a list of strings, none empty: write it as \"run\": "
+      + "[\"scripts/test.sh\", \"--all\"]"),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "always-runs": true}"#),
+    "2: the step server/unit does not say what to do when it fails: add \"fix\": \"mend what the compiler says above\", in "
+      + "words of this step"),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "fix": "b"}"#),
+    "2: the step server/unit does not say which files it reads: add \"reads\" with each file and folder a change of which "
+      + "may fail it, as \"reads\": [\"server\", \"README.md\"], or \"always-runs\": true where it looks at something "
+      + "outside the repository"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "reads": ["server"], "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit has both \"reads\", which says when it runs, and \"always-runs\": delete one"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "always-runs": true, "only-in-all": true, "fix": "b"}"#),
+    "2: the step server/unit has both \"only-in-all\" and \"always-runs\": give it \"reads\" in place of \"always-runs\", "
+      + "as its last end is kept for the files it reads"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "always-runs": false, "reads": ["server"], "fix": "b"}"#),
+    "2: \"always-runs\" of the step server/unit is false, and takes true, or no such key: write it as \"always-runs\": true"
+  ),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "reads": ["./server"], "fix": "b"}"#),
+    "2: the step server/unit reads \"./server\", which names no file of the repository: write it from the root with nothing "
+      + "before it, \"server\""),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "reads": ["serve"], "fix": "b"}"#),
+    "2: the step server/unit reads \"serve\", which names no file of the repository: write \"server\""
+  ),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a"], "reads": ["pages"], "fix": "b"}"#),
+    "2: the step server/unit reads \"pages\", which names no file of the repository: write a file or folder from the "
+      + "root, as git ls-files prints them"),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "in": "README.md", "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit runs in \"README.md\", which names no folder of the repository: it is a file at the "
+      + "root, where a program runs with no \"in\": delete the key"),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "in": "serve", "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit runs in \"serve\", which names no folder of the repository: write \"server\""
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "in": "scripts/fuzz.sh", "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit runs in \"scripts/fuzz.sh\", which names no folder of the repository: it is a file: write "
+      + "its folder, \"scripts\""),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["scripts/fuzz.sh"], "reads": ["server"], "fix": "b"}"#),
+    "2: the step server/unit runs with scripts/fuzz.sh, which its \"reads\" do not hold, so a change of it would not run the "
+      + "step: add \"scripts/fuzz.sh\" to them"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "under": ["scripts/with-db.sh"], "reads": ["server"], "fix": "b"}"#
+    ),
+    "2: the step server/unit runs with scripts/with-db.sh, which its \"reads\" do not hold, so a change of it would not run "
+      + "the step: add \"scripts/with-db.sh\" to them"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["server/.build/debug/judge"], "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit runs server/.build/debug/judge, which may be of a build before the last change: run it by "
+      + "swift run, as \"run\": [\"swift\", \"run\", \"judge\"]"),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["swift", "run", "judge"], "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit trusts a program of the project that no entry is said to test: add \"tested-by\" with the "
+      + "earlier check or step that runs its tests"),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "needs": ["build"], "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit has \"needs\" \"build\", which names no earlier step of the part server: none stands before "
+      + "it, so write that entry before it"),
+  Wrong(
+    file(
+      checks: #"{"check": "build", "run": ["a"], "fix": "b"}"#,
+      steps:
+        #"{"step": "unit", "run": ["a"], "tested-by": ["tests"], "always-runs": true, "fix": "b"}"#),
+    "3: the step server/unit has \"tested-by\" \"tests\", which names no earlier check or step of the part server: name one "
+      + "of \"build\""),
+  Wrong(
+    file(
+      steps: #"{"step": "a", "run": ["a"], "only-on": "macOS", "always-runs": true, "fix": "b"},"#
+        + "\n"
+        + #"{"step": "b", "run": ["a"], "needs": ["a"], "always-runs": true, "fix": "b"}"#),
+    "3: the step server/b has \"needs\" \"a\", which runs on macOS alone: give this one \"only-on\": \"macOS\" too, or take "
+      + "it from \"a\""),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "must-fail": true, "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit must fail and does not say with which words, so a failure of any cause would pass it: add "
+      + "\"prints\": [\"error: no such member\"]"),
+  Wrong(
+    file(steps: #"{"step": "unit", "run": ["a", "{udid}"], "always-runs": true, "fix": "b"}"#),
+    "2: the step server/unit holds {udid} and has no simulator made for it: add \"simulator\": \"iPhone 17\""
+  ),
+  Wrong(
+    file(
+      steps: #"{"step": "unit", "run": ["a"], "stops-after": 1.5, "always-runs": true, "fix": "b"}"#
+    ),
+    "2: \"stops-after\" of the step server/unit is the number 1.5, and takes a whole number of seconds over 0: write it as "
+      + "\"stops-after\": 600"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "only-on": "macOS", "always-runs": true, "fix": "b"}"#,
+      systems: #"["linux"]"#),
+    "2: the step server/unit runs on macOS alone, which the file's \"systems\" do not name, so nothing runs it: add "
+      + "\"macOS\" to them"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "ships": {"files": ["b"]}, "always-runs": true, "fix": "b"}"#
+    ),
+    "2: \"ships\" of the step server/unit has no \"tested-by\": add \"tested-by\": [\"unit\"]"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "ships": {"files": ["b"], "tested-by": ["smoke"]}, "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit ships files tested by \"smoke\", which is no step of server after it: name a step, and write it "
+      + "after this one"),
+]
+
+@Test(arguments: wrong)
+private func eachMistakeIsRefusedWithItsLineAndTheTextToWrite(_ given: Wrong) {
+  #expect(refusal(given.text) == "onegate.json:\(given.why)")
+}
+
+/// An agent that met one mistake a run would pay a round for each.
+@Test func everyMistakeIsToldAtOnceInTheOrderOfTheLines() {
+  let said = refusal(
+    file(
+      steps:
+        "{\"step\": \"a\", \"run\": [\"b\"], \"fix\": \"c\"},\n{\"step\": \"d\", \"run\": [\"b\"], \"reads\": [\"server\"]}"
+    ))
+  #expect(
+    said?.split(separator: "\n").map { $0.prefix { $0 != " " } } == [
+      "onegate.json:2:", "onegate.json:3:",
+    ])
+}
+
+/// What a refusal says to write is taken as it is written, but for the paths and names of the example's own.
+@Test func eachKeysExampleIsJSONOfTheKeysType() throws {
+  for key in DescriptionKey.allCases where !key.example.contains("…") {
+    let read = try jsonWithLines(Data("{\(key.example)}".utf8))
+    guard case .object(let members) = read.value else {
+      Issue.record("\(key.example)")
+      continue
+    }
+    #expect(members.map(\.key) == [key.rawValue], "\(key.example)")
+  }
+}

@@ -1,0 +1,66 @@
+import Foundation
+import Testing
+
+@testable import OneGate
+
+private func laidOutAgain(_ text: String) throws -> String {
+  laidOut(try jsonWithLines(Data(text.utf8)))
+}
+
+@Test func theExampleARepositoryIsToldToWriteIsReadAndLaidOut() throws {
+  let made = try description(
+    reading: Data(exampleOfADescription.utf8), files: ["server/Package.swift"])
+  #expect(made.parts.map(\.name) == ["server"])
+  #expect(try laidOutAgain(exampleOfADescription) == exampleOfADescription)
+}
+
+/// The order written stays, as a check's name is read first and a step's reason beside what it is of.
+@Test func eachEntryAndItsKeysStandOnLinesOfTheirOwnAndAShortValueOnItsKeys() throws {
+  let long = String(repeating: "a", count: 60)
+  let laid = try laidOutAgain(
+    "{\"b\":[\"x\",\"é/\\\"\\n\"],\"a\":{\"k\":\"v\"},\"parts\":[{\"run\":[\"\(long)\",\"\(long)\"]},{}],\"n\":1,\"l\":[]}"
+  )
+  #expect(
+    laid == """
+      {
+        "b": ["x", "é/\\"\\n"],
+        "a": { "k": "v" },
+        "parts": [
+          {
+            "run": [
+              "\(long)",
+              "\(long)"
+            ]
+          },
+          {}
+        ],
+        "n": 1,
+        "l": []
+      }
+
+      """)
+  #expect(try laidOutAgain(laid) == laid)
+}
+
+/// A value stays on its key's line up to the 120th character, its comma counted.
+@Test func aValueGoesOnTheLineThatHoldsItWhole() throws {
+  for (length, lines, widest) in [(108, 4, 120), (109, 6, 115)] {
+    let laid = try laidOutAgain(
+      "{\"a\": [\"\(String(repeating: "b", count: length))\"], \"c\": 1}")
+    #expect(laid.split(separator: "\n").count == lines, "\(laid)")
+    #expect(laid.split(separator: "\n").map(\.count).max() == widest, "\(laid)")
+  }
+}
+
+@Test func aDockerfileThatCopiesAFileOfTheRepositoryIsRefusedByItsLine() throws {
+  try refuseCopiesIntoTheImage(
+    "FROM swift:6.4-trixie\nCOPY --from=node:24 /usr/bin/node /usr/bin/\nADD https://example.com/a /a\nADD http://example.com/a /a\nRUN echo COPY\n"
+      + "# COPY a /a\nRUN cat <<EOF >b && echo \\\n  ADD a /a\nCOPY a /a\nEOF\nCOPY <<-'END' /c\nADD a /a\n  END\n"
+  )
+  let refused = #expect(throws: Refused.self) {
+    try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\ncopy \\\n  tools /tools\n")
+  }
+  #expect(
+    refused?.description.hasPrefix(
+      "\(containerFile):2: copy  tools /tools\nthe image is built from no file") == true)
+}

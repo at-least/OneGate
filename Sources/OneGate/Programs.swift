@@ -28,7 +28,7 @@ public enum End: Equatable, Sendable, CustomStringConvertible {
     case .signaled(let signal): "signal \(signal)"
     case .stopped(let seconds):
       "its stop past its bound of \(seconds) s, with its group: end what it waited for (a test that hangs, a lock "
-        + "another process holds), or give it longer (stoppingAfter:)"
+        + "another process holds), or give it longer (\(TheGate.fromTheDescription ? "\"stops-after\"" : "stoppingAfter:"))"
     }
   }
 }

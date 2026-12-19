@@ -13,19 +13,19 @@ func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) th
         guard listed.contains(path), FileManager.default.fileExists(atPath: "\(repository)/\(path)")
         else {
           throw Refused(
-            "\(path) is frozen by gateMain(frozen:) and is not in the repository: put it back, as git log "
+            "\(path) is frozen by \(TheGate.said(.frozen)) and is not in the repository: put it back, as git log "
               + "--diff-filter=D -- \(path) names the commit that deleted it; a path written wrong is mended in "
-              + "gateMain(frozen:)")
+              + "\(TheGate.said(.frozen))")
         }
         let found = try sha256(of: "\(repository)/\(path)")
         guard sum.wholeMatch(of: /[0-9a-f]{64}/) != nil else {
           throw Refused(
-            "gateMain(frozen:) gives \(path) \"\(sum)\", which is no SHA-256: the file's is \(found)"
+            "\(TheGate.said(.frozen)) gives \(path) \"\(sum)\", which is no SHA-256: the file's is \(found)"
           )
         }
         if found != sum {
           throw Refused(
-            "\(path) is frozen by gateMain(frozen:) and was changed: its SHA-256 is \(found), wanted \(sum): put it back "
+            "\(path) is frozen by \(TheGate.said(.frozen)) and was changed: its SHA-256 is \(found), wanted \(sum): put it back "
               + "as it was, git log --oneline -- \(path) names the commits that changed it and git checkout <commit> -- "
               + "\(path) takes one's; what is to change goes in a new file")
         }

@@ -68,7 +68,9 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
   // a pass on one system says nothing of the other, whose parts differ
-  return "\(GateSystem.current.rawValue), Swift \(version)"
+  let on = "\(GateSystem.current.rawValue), Swift \(version)"
+  // what a step does is OneGate's own too, where a description says it, so a pass holds for the version that ran it
+  return TheGate.fromTheDescription ? "\(on), OneGate \(oneGateVersion)" : on
 }
 
 /// The seconds git has to fetch or push a note.
@@ -657,7 +659,7 @@ private func runChanged(
   _ parts: [Part], in repository: Repository, gate: String, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
-  if !files.contains(where: { isInside($0, folder: gate) }) {
+  if !files.contains(where: { isInside($0, folder: gate) }), !TheGate.fromTheDescription {
     throw Refused(
       "the repository holds no file under \(gate)/, the gate's own package: put it at \(gate)/ in the checkout's root, "
         + "where gate finds it")

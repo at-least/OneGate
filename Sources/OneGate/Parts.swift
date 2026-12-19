@@ -44,6 +44,11 @@ public struct Shipped: Sendable {
     self.files = files
     suites = [suite] + more
   }
+
+  init(_ files: [String], testedBy suites: [String]) {
+    self.files = files
+    self.suites = suites
+  }
 }
 
 /// A file a step shipped, by its path from the repository's root, and its sha256 when the step passed.
@@ -172,6 +177,39 @@ public final class Steps: ~Sendable {
     _ name: String, on system: GateSystem? = nil, reads: [String]? = nil, onlyInAll: Bool = false,
     ships: Shipped? = nil, writtenIn file: String = #filePath, _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
+    try step(
+      name, on: system, reads: reads, onlyInAll: onlyInAll, ships: ships,
+      // the step's own code is read too: what it runs, and with which words
+      written: .inCode(placeOfAStep(writtenIn: file, files: files, root: root)), work)
+  }
+
+  /// Where a step's words stand, which are read too, as a change of them is a change of what it does.
+  enum Written {
+    /// The file of the gate's code, by its path from the root.
+    case inCode(String)
+    /// `onegate.json`: what the step's entry and those it rests on say, as a change of another entry is none of it.
+    case inTheDescription(String)
+  }
+
+  /// A check or a step of the description that another system runs: said, and named in the record as left to it.
+  func leave(_ name: String, to system: GateSystem) {
+    sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
+    elsewhere.append((name, system))
+  }
+
+  /// A step that cannot run, for a reason of another entry: the part fails by it too.
+  func fail(_ name: String, _ why: String) {
+    sayLine(.failed("\(part): \(name) \(why)"))
+    // a step of the part all the same, which another may name as its suite
+    steps.append(name)
+    failed.append("\(part)/\(name)")
+  }
+
+  func step<Made>(
+    _ name: String, on system: GateSystem?, reads: [String]?, onlyInAll: Bool, ships: Shipped?,
+    written: Written,
+    _ work: () throws -> Made
+  ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     steps.append(name)
     if let ships {
@@ -203,25 +241,30 @@ public final class Steps: ~Sendable {
           + "none: give the part no system, or the step none", at: name)
     }
     if let system, system != .current {
-      sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
-      elsewhere.append((name, system))
+      leave(name, to: system)
       return nil
     }
-    // the step's own code is read too: what it runs, and with which words
-    let read = reads.map { $0 + [placeOfAStep(writtenIn: file, files: files, root: root)] }
+    let place: String
+    let says: String?
+    switch written {
+    case .inCode(let file): (place, says) = (file, nil)
+    case .inTheDescription(let entries): (place, says) = (descriptionFile, entries)
+    }
+    // what a step of the description says is its own in the record, in place of the file it shares with every other
+    let read = reads.map { $0 + (says == nil ? [place] : []) }
       .map { paths in paths.filter { path in files.contains { isInside($0, folder: path) } } }
     if case .changed(let since) = running, let read {
       let why: String? =
-        switch passes?.passed(name, of: part, reading: read) {
+        switch passes?.passed(name, of: part, reading: read, saying: says) {
         case true?: "it passed for the files it reads"
         // whatever changed since the last pass of all: that run may have been the one it failed
         case false?: nil
         case nil where onlyInAll:
-          passes?.failedForTheLastCommit(name, of: part, reading: read) == true
+          passes?.failedForTheLastCommit(name, of: part, reading: read, saying: says) == true
             ? nil : "it runs in gate test --all alone"
         case nil:
           since.flatMap { since in
-            since.paths.contains { readsHold(read, $0) }
+            since.paths.contains { readsHold(read + [place], $0) }
               ? nil
               : "nothing it reads changed since \(since.commit), the last commit every step passed for"
           }
@@ -259,7 +302,7 @@ public final class Steps: ~Sendable {
           (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
       }
       passed.append(name)
-      if let read { passes?.note(name, of: part, reading: read, passed: true) }
+      if let read { passes?.note(name, of: part, reading: read, saying: says, passed: true) }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -268,7 +311,7 @@ public final class Steps: ~Sendable {
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
       if case .all(let since?) = running, let read,
-        !since.paths.contains(where: { readsHold(read, $0) })
+        !since.paths.contains(where: { readsHold(read + [place], $0) })
       {
         sayLine(
           .failed(
@@ -277,7 +320,7 @@ public final class Steps: ~Sendable {
               + "of those, add the path its test reads to its reads"))
       }
       failed.append("\(part)/\(name)")
-      if let read { passes?.note(name, of: part, reading: read, passed: false) }
+      if let read { passes?.note(name, of: part, reading: read, saying: says, passed: false) }
       return nil
     }
   }
@@ -290,8 +333,7 @@ extension Steps {
         "the test step \(name) ships no file: name the files it builds that a deploy takes",
         at: name)
     }
-    for path in ships.files
-    where path.isEmpty || path.hasPrefix("/") || path.split(separator: "/").contains("..") {
+    for path in ships.files where !isAPathFromTheRoot(path) {
       throw PartStopped(
         "the test step \(name) ships \(path), which is no path from the repository's root: write it as the step "
           + "leaves it there, as server/.build/release/server", at: name)
@@ -377,6 +419,11 @@ func nameRefusal(_ name: String, of kind: String) -> String? {
   return
     "the \(kind) name \"\(name)\" is empty or holds a space or a slash: join its words with -, as the gate's "
     + "lines list names with spaces between, a part's with its own after a slash"
+}
+
+/// Whether what a step builds is named by a path under the repository's root.
+func isAPathFromTheRoot(_ path: String) -> Bool {
+  !path.isEmpty && !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
 }
 
 /// By bytes, as git lists them: a mark that combines with the slash before it makes no other folder.

@@ -725,11 +725,19 @@ func simulatorRefusal(_ words: [String]) -> String? {
   return nil
 }
 
-private let simulatorFix =
-  "OneGate gives each run a simulator of its own, and deletes it after. In the gate's Swift: "
-  + "withSimulator(\"iPhone 17 Pro\", iOS: .newest) { simulator in … simulator.udid … }, the id handed on as a word or, "
-  + "to swift test, by environment:. Anywhere else: take the id as a word, and start the program by gate simulator "
-  + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
+private var simulatorFix: String {
+  let own = "OneGate gives each run a simulator of its own, and deletes it after. "
+  if TheGate.fromTheDescription {
+    return own
+      + "In \(descriptionFile): \(DescriptionKey.simulator.example) beside the entry's words, which hold its id as "
+      + "\(udidWord). Anywhere else: take the id as a word, and start the program by onegate simulator "
+      + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
+  }
+  return own + "In the gate's Swift: "
+    + "withSimulator(\"iPhone 17 Pro\", iOS: .newest) { simulator in … simulator.udid … }, the id handed on as a word or, "
+    + "to swift test, by environment:. Anywhere else: take the id as a word, and start the program by gate simulator "
+    + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
+}
 
 /// Where a file's code makes, boots or ends a simulator, or has xcodebuild pick one by its name, as `line: what: fix`. A
 /// program's words may be a list, each in quotes, on one line or more.
@@ -804,7 +812,7 @@ func refuseSimulatorsOfItsOwn(
   let idle = try keepers.filter { try !files.contains($0) || simulators(in: $0).isEmpty }
   if !idle.isEmpty {
     throw Refused(
-      "gateMain(simulatorKeepers:) names \(idle.joined(separator: ", ")), which is no file of the repository or makes, "
+      "\(TheGate.said(.simulatorKeepers)) names \(idle.joined(separator: ", ")), which is no file of the repository or makes, "
         + "boots, ends or picks no simulator: delete it from the list, or write its path from the root"
     )
   }

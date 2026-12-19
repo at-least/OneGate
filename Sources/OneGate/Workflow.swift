@@ -82,13 +82,15 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   }
   let named = "\"\(GateSystem.linux.rawValue)\""
   let call = theGateCall(workflow)
+  // a description names no version, so GitHub runs the one that is released
+  let version = TheGate.fromTheDescription ? "released" : "v\(oneGateVersion)"
   // the call's own permissions, or with none the workflow's, are those GitHub gives the called workflow
   let permissions =
     yamlValue(of: "permissions", in: call) ?? yamlValue(of: "permissions", in: workflow)
   let missing = [
     (
-      "uses: \(gateOnGitHub)@v\(oneGateVersion)",
-      yamlString(yamlValue(of: "uses", in: call)) == "\(gateOnGitHub)@v\(oneGateVersion)"
+      "uses: \(gateOnGitHub)@\(version)",
+      yamlString(yamlValue(of: "uses", in: call)) == "\(gateOnGitHub)@\(version)"
     ),
     (
       "systems: '[\(named)]'",
@@ -102,7 +104,8 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
       yamlValue(of: "permissions", in: call) == nil
       ? "under the workflow's permissions:" : "under that job's own permissions:"
     refused.append(
-      "\(gateWorkflow) lacks what it is to have, for GitHub to run this gate with the OneGate it pins on Linux, its "
+      "\(gateWorkflow) lacks what it is to have, for GitHub to run this gate with the OneGate "
+        + "\(TheGate.fromTheDescription ? "that is released" : "it pins") on Linux, its "
         + "one system there: write \(missing.joined(separator: " and ")) in the job that calls "
         + "gate-on-github.yml (contents: write \(whereContents))")
   }

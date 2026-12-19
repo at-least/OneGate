@@ -1,8 +1,8 @@
 # Plan: one program, `onegate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: direction approved by the user, not built. For the agent that builds it: read AGENTS.md and README.md first;
-this plan says what changes and why, and the code and its tests say the rest once it is built. When a stage lands, this
-file says so; when the last one lands, this file goes.
+Status: direction approved by the user; stage 1 is built, and is in no version yet. For the agent that builds it: read
+AGENTS.md and README.md first; this plan says what changes and why, and the code and its tests say the rest once it is
+built. When a stage lands, this file says so; when the last one lands, this file goes.
 
 ## Why
 
@@ -131,8 +131,8 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   again: the checks of its part, and the steps its `needs` and `tested-by` name.
 - A program of the repository that a step starts, in `run` or `under`, and that stands outside its `reads` is refused,
   with the path to add.
-- A step's pass holds for the version of OneGate that ran it, as what a kind does is the installed program's. So the
-  first run after an upgrade runs every step once, and its first line says why.
+- A step's pass, and a whole run's, holds for the version of OneGate that ran it, as what a kind does is the installed
+  program's: the version stands in the record beside Swift's. So the first run after an upgrade runs every step once.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
@@ -156,10 +156,10 @@ Keys of a check and a step, beside its kind:
 |---|---|
 | `in`, `environment`, `stops-after` | the folder, variables added, the bound in seconds |
 | `only-on`, `only-in-all`, `reads`, `ships` | as `on:`, `onlyInAll:`, `reads:` and `ships:` say today; `reads`, `only-in-all` and `ships` are a step's alone |
-| `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone |
-| `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, and a program under `.build` is refused with the `swift run` to write |
-| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung, and on a Mac what the app was doing is sampled first |
-| `simulator` | the device, made for the step and deleted after it |
+| `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone. A step runs whenever one it needs does, so its `reads` hold theirs, or it is refused |
+| `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, whose package is then among the step's `reads`, and a program under `.build` is refused with the `swift run` to write. A step that runs in `onegate test --all` alone tests only another such step's |
+| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung |
+| `simulator` | the device, made for the step and deleted after it: on a Mac alone, and with its `{udid}` in the words or a variable |
 | `under` | a program of the project that is given the words, adds what it has to (a variable, a setting, a server or database beside them) and runs them |
 | `why` | the reason for the entry, or for what it reads; printed when it fails |
 | `fix` | what to do when it fails; required of `run` |
@@ -170,7 +170,7 @@ Each is what several gates wrote for themselves, taken into OneGate:
 
 | kind | does | replaces |
 |---|---|---|
-| `run` | runs the words; `must-fail`, `prints` (texts its output holds) and `leaves-unchanged` (files it may not change) say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
+| `run` | runs the words; `must-fail`, `prints` (texts its output holds) and `leaves-unchanged` (files it writes again and may not change, which the step reads) say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
 | `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
 | `xcodebuild-test` | runs a scheme's tests and reads its result bundle: none failed, as many ran as are declared, the skipped named | the ways four gates count xcodebuild's tests |
 | `gradle-test` | runs a Gradle test task and reads its reports against the tests declared | `refuseKotlinTestsOtherThan` and the reading of its folder |
@@ -253,7 +253,7 @@ too. Its name and its making are the user's to decide before stage 2.
 
 Each is committed once `make test` passes, and the Mac's part by `make mac`.
 
-### Stage 1: `onegate` runs `onegate.json`
+### Stage 1, landed: `onegate` runs `onegate.json`
 
 - The reader of the file, each refusal above held by a test that gives the text and compares the whole message.
 - The program `onegate`, which runs the `onegate.json` of the checkout it is called in. In one with a
@@ -267,6 +267,8 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 ### Stage 2: the other kinds, tried on four repositories before anything is tagged
 
 - The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
+  `xcodebuild-test` samples on a Mac what an app that hangs was doing, before it ends it, as its process is none that
+  `run` started.
 - To try on the Mac first, as `xcodebuild-test` rests on it: whether `xcodebuild -enumerate-tests` lists a scheme's
   tests without running them. Where it does not, the count is of the tests the sources declare, as two gates count now.
 - The library that starts programs, made as above, with OneGate on it.
@@ -280,8 +282,9 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 
 ### Stage 3: the version
 
-- The products and names that go, as above, and `onegate private-names`, `onegate standard --each` and
-  `onegate version`.
+- The products and names that go, as above, and with them `TheGate`, which says which of the two programs runs, and each
+  `gate <subcommand>` in a refusal, which becomes `onegate <subcommand>`; and `onegate private-names`,
+  `onegate standard --each` and `onegate version`.
 - `onegate test-main` looks at the clones whose main has an `onegate.json` and leaves the others out, as
   `gate test-main` leaves out those with no `Gate/` today; it reads no pin. A machine's schedule starts both while
   repositories move, and they take the same lock, so one full run is under way at a time. Each looks for the other's
@@ -306,8 +309,7 @@ that name a command of its old gate corrected. The one whose gate tries its scri
 ### Stage 5: what is left goes
 
 Once no repository has a `Gate/Package.swift`, on the machines and not in this repository, which holds nothing of it
-since stage 3: `gate` is uninstalled, its schedules go, and `onegate test-main` is given their `--ci`. What names `gate`
-as a command in OneGate's refusals goes with them.
+since stage 3: `gate` is uninstalled, its schedules go, and `onegate test-main` is given their `--ci`.
 
 ## What gets worse, and is accepted
 

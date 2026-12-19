@@ -1,7 +1,9 @@
 import Foundation
 
 /// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
-package let containerFile = "\(gateFolder)/Dockerfile"
+package var containerFile: String {
+  TheGate.fromTheDescription ? "onegate.Dockerfile" : "\(gateFolder)/Dockerfile"
+}
 
 /// Set inside the container to what it runs for, so that the gate there runs the steps itself.
 let insideVariable = "ONEGATE_CONTAINER"
@@ -17,7 +19,7 @@ private let containerBound = 6 * 3600
 package let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
-private let gateInHome = ".local/bin/gate"
+private var gateInHome: String { ".local/bin/\(TheGate.program)" }
 
 /// Runs `gate test --all` with `words` in a container made for this run alone from the repository's `containerFile`, and
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
@@ -131,7 +133,8 @@ func runInAContainer(
 /// The Dockerfile to write, with nodejs where the repository has Python files, as the standard checks them with
 /// basedpyright, which runs on node.
 func missingContainerFile(swift on: String, python: Bool) -> String {
-  let version = on.components(separatedBy: "Swift ").last ?? ""
+  // the version alone, as what follows it is OneGate's
+  let version = on.components(separatedBy: "Swift ").last?.prefix { $0 != "," } ?? ""
   let packages = (python ? ["curl", "nodejs", "python3"] : ["curl", "python3"]).joined(
     separator: " ")
   return """
@@ -683,7 +686,7 @@ private struct Inside {
     if let origin = try? answer(git(["remote", "get-url", "origin"]), in: repository.root) {
       try inCopy(["remote", "set-url", "origin", origin])
     }
-    let launcher = try hostGateLauncher(home: real)
+    let launcher = TheGate.fromTheDescription ? try ownProgram() : try hostGateLauncher(home: real)
     try FileManager.default.copyItem(atPath: launcher, toPath: "\(home)/\(gateInHome)")
   }
 
@@ -756,6 +759,16 @@ private struct Inside {
   }
 }
 
+/// The file of the program this process runs, past any link: the run in the container is by the same version.
+func ownProgram() throws -> String {
+  guard let path = Bundle.main.executablePath else {
+    throw Refused(
+      "the system does not say which file this program runs from, and the container needs a copy of it"
+    )
+  }
+  return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+}
+
 /// The `gate` launcher the host runs, resolved past any symbolic link so the container gets the program itself rather
 /// than a link to a path the container does not hold.
 func hostGateLauncher(home: String) throws -> String {
@@ -781,18 +794,81 @@ func hostGateLauncher(home: String) throws -> String {
   return resolved
 }
 
-/// Built from the copy's Gate/, which holds what git does, so a file only this machine has cannot go into it. Every
+/// Refuses an instruction of `containerFile` that copies a file of the repository, as the image is built from no file
+/// beside it: an image is of packages, and the run's files reach the container as they are. One from another image, an
+/// address or the Dockerfile's own text stands.
+func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
+  let copies = instructions(ofADockerfile: text).filter { _, instruction in
+    let words = instruction.split(separator: " ")
+    guard let first = words.first?.uppercased(), ["COPY", "ADD"].contains(first) else {
+      return false
+    }
+    return !words.contains {
+      $0.hasPrefix("--from=") || $0.contains("://") || $0.hasPrefix("git@") || $0.hasPrefix("<<")
+    }
+  }
+  guard copies.isEmpty else {
+    throw Refused(
+      copies.map { "\(containerFile):\($0.line): \($0.text)" }.joined(separator: "\n")
+        + "\nthe image is built from no file of the repository, so there is nothing to copy: take each out, as every "
+        + "step runs in the repository's files, and have the step that needs the file put it in place"
+    )
+  }
+}
+
+/// Each instruction with the line it starts on: lines that a \ joins are one, and a here-document's and the comments' are
+/// none.
+private func instructions(ofADockerfile text: String) -> [(line: Int, text: String)] {
+  var found: [(line: Int, text: String)] = []
+  var ends: [Substring] = []
+  var joined = false
+  for (index, whole) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+    let line = whole.trimmingCharacters(in: .whitespaces)
+    if let end = ends.first {
+      if line == end { ends.removeFirst() }
+      continue
+    }
+    if line.isEmpty || line.hasPrefix("#") { continue }
+    let goesOn = line.hasSuffix("\\")
+    let words = goesOn ? String(line.dropLast()) : line
+    if joined, let last = found.indices.last {
+      found[last].text += " \(words)"
+    } else {
+      found.append((index + 1, words))
+    }
+    joined = goesOn
+    ends += words.matches(of: #/<<-?["']?([A-Za-z_][A-Za-z0-9_]*)/#).map(\.output.1)
+  }
+  return found
+}
+
+/// Before a full run meets it, which is long after the other mistakes of the files are told.
+func refuseADockerfileThatCopies(repository: String) throws {
+  guard TheGate.fromTheDescription,
+    let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)")
+  else { return }
+  try refuseCopiesIntoTheImage(String(decoding: text, as: UTF8.self))
+}
+
+/// Built from the copy's Gate/, which holds what git does, so a file only this machine has cannot go into it, or, of a
+/// description, from no file. Every
 /// line of it is run, as on a machine that never built it: a layer kept would hold the packages of the day it was made.
 private func builtImage(of checkout: String, in folder: String, say: (Line) -> Void) throws
   -> String
 {
   let began = ContinuousClock.now
+  // a description has no folder of its own that the image could copy from
+  let context = TheGate.fromTheDescription ? "\(folder)/context" : "\(checkout)/\(gateFolder)"
+  if TheGate.fromTheDescription {
+    try refuseCopiesIntoTheImage(
+      try String(contentsOfFile: "\(checkout)/\(containerFile)", encoding: .utf8))
+    try FileManager.default.createDirectory(atPath: context, withIntermediateDirectories: true)
+  }
   try passing(
     [
       "docker", "build", "--quiet", "--pull", "--no-cache", "--label",
       "\(ownerLabel)=\(getpid())", "--iidfile", imageFile(in: folder), "--file",
-      "\(checkout)/\(containerFile)",
-      "\(checkout)/\(gateFolder)",
+      "\(checkout)/\(containerFile)", context,
     ],
     fix:
       "the image of the gate's container is not built from \(containerFile), so no step ran: mend that file"

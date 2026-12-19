@@ -31,7 +31,7 @@ func notePass(
   for system in GateSystem.allCases
   where !systems.contains(system) && line.contains(leftMark + system.rawValue) {
     throw Refused(
-      "\(line): yet the gate does not say that it runs on \(system.rawValue): add .\(system) to gateMain(on:)"
+      "\(line): yet the gate does not say that it runs on \(system.rawValue): add \(TheGate.written(system)) to \(TheGate.said(.systems))"
     )
   }
   let ref = noteRef(of: .current)

@@ -1,0 +1,693 @@
+import Foundation
+
+/// What `onegate.json` says.
+struct Description: Equatable, Sendable {
+  var systems: [GateSystem] = []
+  var lock: String?
+  var frozen: [String: String] = [:]
+  var simulatorKeepers: [String] = []
+  var parts: [DescribedPart] = []
+}
+
+struct DescribedPart: Equatable, Sendable {
+  let name: String
+  let onlyOn: GateSystem?
+  let why: String?
+  var checks: [DescribedEntry] = []
+  var steps: [DescribedEntry] = []
+}
+
+/// A check or a step.
+struct DescribedEntry: Equatable, Sendable {
+  let name: String
+  let line: Int
+  let run: [String]
+  var under: [String] = []
+  var folder: String?
+  var environment: [String: String] = [:]
+  var stopsAfter: Int?
+  var stopsWhenSilent: Int?
+  var onlyOn: GateSystem?
+  var simulator: String?
+  var mustFail = false
+  var prints: [String] = []
+  var leavesUnchanged: [String] = []
+  var says: String?
+  var testedBy: [String] = []
+  var why: String?
+  var fix = ""
+  /// A step's alone; nil where it always runs.
+  var reads: [String]?
+  var onlyInAll = false
+  var ships: DescribedShipping?
+  var needs: [String] = []
+  /// The entry in one line, its keys in order and those that only tell a reader something left out: what it does.
+  var does = ""
+}
+
+struct DescribedShipping: Equatable, Sendable {
+  let files: [String]
+  let testedBy: [String]
+}
+
+extension GateSystem {
+  /// As `onegate.json` writes it.
+  var described: String {
+    switch self {
+    case .linux: "linux"
+    case .macOS: "macOS"
+    }
+  }
+}
+
+/// Reads `onegate.json`. `files` is every file of the repository, as git lists them. Each mistake is refused with its line,
+/// what stands there and what to write, all of them at once, but for a text that is no JSON, which is read no further.
+func description(reading text: Data, files: [String]) throws(Refused) -> Description {
+  let whole: JSONWithLines
+  do {
+    whole = try jsonWithLines(text)
+  } catch {
+    throw Refused("\(descriptionFile):\(error.line): \(error.why)")
+  }
+  var reader = DescriptionReader(files: files)
+  let description = reader.description(whole)
+  guard reader.refusals.isEmpty else {
+    throw Refused(
+      reader.refusals.sorted { $0.line < $1.line }.map {
+        "\(descriptionFile):\($0.line): \($0.why)"
+      }.joined(separator: "\n"))
+  }
+  return description
+}
+
+/// The members of one object, once its keys are known ones of its place.
+private struct Fields {
+  let what: String
+  let line: Int
+  let members: [DescriptionKey: JSONWithLines]
+
+  func line(of key: DescriptionKey) -> Int { members[key]?.line ?? line }
+}
+
+private struct DescriptionReader {
+  let files: [String]
+  var refusals: [(line: Int, why: String)] = []
+
+  init(files: [String]) { self.files = files }
+
+  private mutating func refuse(_ line: Int, _ why: String) { refusals.append((line, why)) }
+
+  mutating func description(_ whole: JSONWithLines) -> Description {
+    var made = Description()
+    guard let fields = fields(of: whole, what: "the file", in: .file) else { return made }
+    if let systems = self.texts(.systems, of: fields) {
+      made.systems = systems.compactMap { system($0, .systems, of: fields) }
+      refuseTwice(systems, .systems, of: fields)
+    } else if fields.members[.systems] == nil {
+      refuse(
+        fields.line,
+        "the file names no system its gate runs on: add \(DescriptionKey.systems.example), or one of them"
+      )
+    }
+    if let lock = self.text(.lock, of: fields) {
+      if let why = nameRefusal(lock, of: "gate lock") { refuse(fields.line(of: .lock), why) }
+      made.lock = lock
+    }
+    made.frozen = self.textsByName(.frozen, of: fields) ?? [:]
+    made.simulatorKeepers = self.texts(.simulatorKeepers, of: fields) ?? []
+    guard let parts = self.list(.parts, of: fields) else {
+      if fields.members[.parts] == nil {
+        refuse(
+          fields.line,
+          "the file has no part, so its gate checks nothing: add \(DescriptionKey.parts.example)")
+      }
+      return made
+    }
+    for part in parts {
+      guard let read = self.part(part, systems: made.systems) else { continue }
+      if made.parts.contains(where: { $0.name == read.name }) {
+        refuse(part.line, "two parts are named \(read.name): name each another way")
+      }
+      made.parts.append(read)
+    }
+    return made
+  }
+
+  private mutating func part(_ value: JSONWithLines, systems: [GateSystem]) -> DescribedPart? {
+    guard let (name, fields) = named(value, .part, what: "part", in: .part) else { return nil }
+    let onlyOn = self.onlyOn(fields, systems: systems)
+    var part = DescribedPart(name: name, onlyOn: onlyOn, why: text(.why, of: fields))
+    for check in list(.checks, of: fields) ?? [] {
+      guard let read = entry(check, .check, in: part, systems: systems) else { continue }
+      part.checks.append(read)
+    }
+    for step in list(.steps, of: fields) ?? [] {
+      guard let read = entry(step, .step, in: part, systems: systems) else { continue }
+      part.steps.append(read)
+    }
+    if fields.members[.checks] == nil, fields.members[.steps] == nil {
+      refuse(
+        fields.line,
+        "the part \(name) has neither checks nor steps, so it does nothing: add \(DescriptionKey.steps.example), or "
+          + "delete the part")
+    }
+    for (index, step) in part.steps.enumerated() {
+      guard let ships = step.ships else { continue }
+      let later = part.steps[(index + 1)...].map(\.name)
+      for suite in ships.testedBy where !later.contains(suite) {
+        refuse(
+          step.line,
+          "the step \(name)/\(step.name) ships files tested by \"\(suite)\", which is no step of \(name) after it: name "
+            + (later.isEmpty ? "a step, and write it after this one" : "one of \(quoted(later))"))
+      }
+    }
+    return part
+  }
+
+  private mutating func entry(
+    _ value: JSONWithLines, _ kind: DescriptionKey, in part: DescribedPart, systems: [GateSystem]
+  ) -> DescribedEntry? {
+    let place: DescribedPlace = kind == .step ? .step : .check
+    guard let (name, fields) = named(value, kind, what: "\(kind.rawValue) \(part.name)/", in: place)
+    else { return nil }
+    let what = fields.what
+    let earlier = part.checks + part.steps
+    if earlier.contains(where: { $0.name == name }) {
+      refuse(
+        value.line, "two entries of the part \(part.name) are named \(name): name each another way")
+    }
+    if fields.members[.run] == nil {
+      refuse(value.line, "\(what) does not say what it runs: add \(DescriptionKey.run.example)")
+    }
+    var entry = DescribedEntry(name: name, line: value.line, run: texts(.run, of: fields) ?? [])
+    entry.under = texts(.under, of: fields) ?? []
+    entry.folder = text(.inFolder, of: fields)
+    entry.environment = textsByName(.environment, of: fields) ?? [:]
+    entry.stopsAfter = seconds(.stopsAfter, of: fields)
+    entry.stopsWhenSilent = seconds(.stopsWhenSilent, of: fields)
+    entry.onlyOn = onlyOn(fields, systems: systems)
+    entry.simulator = text(.simulator, of: fields)
+    entry.mustFail = holds(.mustFail, of: fields)
+    entry.prints = texts(.prints, of: fields) ?? []
+    entry.leavesUnchanged = texts(.leavesUnchanged, of: fields) ?? []
+    entry.says = text(.says, of: fields)
+    entry.testedBy = texts(.testedBy, of: fields) ?? []
+    entry.why = text(.why, of: fields)
+    if let fix = text(.fix, of: fields) {
+      entry.fix = fix
+    } else if fields.members[.fix] == nil {
+      refuse(
+        value.line,
+        "\(what) does not say what to do when it fails: add \(DescriptionKey.fix.example), in words of this "
+          + "\(kind.rawValue)")
+    }
+    if kind == .step { readAStepsOwn(of: &entry, fields) }
+    entry.does = whatItDoes(value)
+    refuseWhatDoesNotFit(entry, fields, in: part, earlier: earlier, systems: systems)
+    return entry
+  }
+
+  private mutating func readAStepsOwn(of entry: inout DescribedEntry, _ fields: Fields) {
+    let alwaysRuns = holds(.alwaysRuns, of: fields)
+    entry.reads = texts(.reads, of: fields)
+    entry.onlyInAll = holds(.onlyInAll, of: fields)
+    entry.needs = texts(.needs, of: fields) ?? []
+    switch (fields.members[.reads] != nil, alwaysRuns) {
+    case (false, false):
+      refuse(
+        fields.line,
+        "\(fields.what) does not say which files it reads: add \"reads\" with each file and folder a change of which "
+          + "may fail it, as \(DescriptionKey.reads.example), or \(DescriptionKey.alwaysRuns.example) where it looks at "
+          + "something outside the repository")
+    case (true, true):
+      refuse(
+        fields.line(of: .alwaysRuns),
+        "\(fields.what) has both \"reads\", which says when it runs, and \"always-runs\": delete one"
+      )
+    default: break
+    }
+    if entry.onlyInAll, alwaysRuns {
+      refuse(
+        fields.line(of: .onlyInAll),
+        "\(fields.what) has both \"only-in-all\" and \"always-runs\": give it \"reads\" in place of \"always-runs\", as "
+          + "its last end is kept for the files it reads")
+    }
+    for path in entry.reads ?? [] where !files.contains(where: { isInside($0, folder: path) }) {
+      refuse(
+        fields.line(of: .reads),
+        "\(fields.what) reads \"\(path)\", which names no file of the repository: \(pathToWrite(for: path))"
+      )
+    }
+    guard let value = fields.members[.ships],
+      let ships = self.fields(of: value, what: "\"ships\" of \(fields.what)", in: .ships)
+    else { return }
+    for key in [DescriptionKey.files, .testedBy] where ships.members[key] == nil {
+      refuse(ships.line, "\(ships.what) has no \"\(key.rawValue)\": add \(key.example)")
+    }
+    for path in texts(.files, of: ships) ?? [] where !isAPathFromTheRoot(path) {
+      refuse(
+        ships.line(of: .files),
+        "\(ships.what) names \"\(path)\", which is no path from the repository's root: write it as the step leaves it there, "
+          + "as \(DescriptionKey.files.example)")
+    }
+    if let files = texts(.files, of: ships), let testedBy = texts(.testedBy, of: ships) {
+      entry.ships = DescribedShipping(files: files, testedBy: testedBy)
+    }
+  }
+
+  /// What is wrong of an entry beside its own keys' types: what it names elsewhere, and keys that go together.
+  private mutating func refuseWhatDoesNotFit(
+    _ entry: DescribedEntry, _ fields: Fields, in part: DescribedPart, earlier: [DescribedEntry],
+    systems: [GateSystem]
+  ) {
+    let what = fields.what
+    if let folder = entry.folder,
+      !files.contains(where: { isInside($0, folder: folder) && $0 != folder })
+    {
+      refuse(
+        fields.line(of: .inFolder),
+        "\(what) runs in \"\(folder)\", which names no folder of the repository: \(folderToWrite(for: folder))"
+      )
+    }
+    if let onlyOn = entry.onlyOn, let parts = part.onlyOn, onlyOn != parts {
+      refuse(
+        fields.line(of: .onlyOn),
+        "\(what) runs on \(onlyOn.described) alone, in a part that runs on \(parts.described) alone, so nothing runs it: "
+          + "delete one of the two \"only-on\"")
+    }
+    for (key, names) in [(DescriptionKey.needs, entry.needs), (.testedBy, entry.testedBy)] {
+      let can = key == .needs ? part.steps : earlier
+      for name in names {
+        guard let other = can.first(where: { $0.name == name }) else {
+          refuse(
+            fields.line(of: key),
+            "\(what) has \"\(key.rawValue)\" \"\(name)\", which names no earlier \(key == .needs ? "step" : "check or step") "
+              + "of the part \(part.name): "
+              + (can.isEmpty
+                ? "none stands before it, so write that entry before it"
+                : "name one of \(quoted(can.map(\.name)))"))
+          continue
+        }
+        if let there = other.onlyOn, there != entry.onlyOn, part.onlyOn == nil, systems.count > 1 {
+          refuse(
+            fields.line(of: key),
+            "\(what) has \"\(key.rawValue)\" \"\(name)\", which runs on \(there.described) alone: give this one "
+              + "\"only-on\": \"\(there.described)\" too, or take it from \"\(name)\"")
+        }
+        if key == .needs {
+          refuseToStandStill(entry, while: other, fields)
+        } else if other.onlyInAll, !entry.onlyInAll {
+          refuse(
+            fields.line(of: key),
+            "\(what) has \"\(key.rawValue)\" \"\(name)\", which runs in onegate test --all alone, so a run of the changed steps "
+              + "would trust the program untested: give this one \(DescriptionKey.onlyInAll.example) too, or take it from "
+              + "\"\(name)\"")
+        }
+      }
+    }
+    if entry.mustFail, entry.prints.isEmpty {
+      refuse(
+        fields.line(of: .mustFail),
+        "\(what) must fail and does not say with which words, so a failure of any cause would pass it: add "
+          + DescriptionKey.prints.example)
+    }
+    let holdsTheID = (entry.under + entry.run + entry.environment.values).contains {
+      $0.contains("{udid}")
+    }
+    if entry.simulator != nil {
+      if !holdsTheID {
+        refuse(
+          fields.line(of: .simulator),
+          "\(what) is given a simulator and says nowhere which one, so it would run on another: write {udid} where its "
+            + "words or \"environment\" take the id")
+      }
+      if (entry.onlyOn ?? part.onlyOn) != .macOS, systems.contains(.linux) {
+        refuse(
+          fields.line(of: .simulator),
+          "\(what) is given a simulator, which a Mac alone can make, and runs on linux too: add \"only-on\": \"macOS\""
+        )
+      }
+    }
+    if entry.simulator == nil, holdsTheID {
+      refuse(
+        fields.line,
+        "\(what) holds {udid} and has no simulator made for it: add \(DescriptionKey.simulator.example)"
+      )
+    }
+    refuseWhatCannotStayUnchanged(entry, fields)
+    for (key, words) in [(DescriptionKey.run, entry.run), (.under, entry.under)] {
+      refuseAProgramOfTheProject(words, key, of: entry, fields)
+    }
+  }
+
+  /// What an entry writes again is a file kept with the rest, and one a step reads, as an edit of it by hand is refused.
+  private mutating func refuseWhatCannotStayUnchanged(_ entry: DescribedEntry, _ fields: Fields) {
+    let key = DescriptionKey.leavesUnchanged
+    for path in entry.leavesUnchanged {
+      if !files.contains(where: { isInside($0, folder: path) }) {
+        refuse(
+          fields.line(of: key),
+          "\(fields.what) leaves \"\(path)\" unchanged, which names no file of the repository: \(pathToWrite(for: path)), or "
+            + "run its program once where it has not written the file yet")
+      } else if let reads = entry.reads, !reads.contains(where: { isInside(path, folder: $0) }) {
+        refuse(
+          fields.line(of: key),
+          "\(fields.what) leaves \"\(path)\" unchanged, which its \"reads\" do not hold, so an edit of it would not run the "
+            + "step: add \"\(path)\" to them")
+      }
+    }
+  }
+
+  /// A program of the project is tested before what it says is trusted, and is among what the step reads.
+  private mutating func refuseAProgramOfTheProject(
+    _ words: [String], _ key: DescriptionKey, of entry: DescribedEntry, _ fields: Fields
+  ) {
+    guard let program = words.first else { return }
+    if program.split(separator: "/").contains(".build") {
+      refuse(
+        fields.line(of: key),
+        "\(fields.what) runs \(program), which may be of a build before the last change: run it by swift run, as \"run\": "
+          + "[\"swift\", \"run\", \"\(program.split(separator: "/").last ?? "")\"]")
+    }
+    if words.starts(with: ["swift", "run"]), entry.testedBy.isEmpty {
+      refuse(
+        fields.line(of: key),
+        "\(fields.what) trusts a program of the project that no entry is said to test: add \"tested-by\" with the earlier "
+          + "check or step that runs its tests")
+    }
+    guard let reads = entry.reads else { return }
+    if words.starts(with: ["swift", "run"]), let package = package(of: words, in: entry.folder) {
+      let prefix = package.isEmpty ? "" : "\(package)/"
+      // of its sources the step may read one target's alone
+      let missing = ["\(prefix)Package.swift", "\(prefix)Sources"].filter { path in
+        files.contains { isInside($0, folder: path) }
+          && !reads.contains { isInside(path, folder: $0) || isInside($0, folder: path) }
+      }
+      if !missing.isEmpty {
+        refuse(
+          fields.line(of: key),
+          "\(fields.what) runs a program built from \(missing.joined(separator: " and ")), which its \"reads\" do not hold, so a "
+            + "change of it would not run the step: add \(quoted(missing)) to them")
+      }
+    }
+    for word in words {
+      guard let path = fromTheRoot(word, in: entry.folder) else { continue }
+      guard files.contains(path), !reads.contains(where: { isInside(path, folder: $0) }) else {
+        continue
+      }
+      refuse(
+        fields.line(of: key),
+        "\(fields.what) runs with \(path), which its \"reads\" do not hold, so a change of it would not run the step: add "
+          + "\"\(path)\" to them")
+    }
+  }
+
+  /// The folder of the package `swift run` builds, as SwiftPM finds it: the one named, else the nearest above; nil where
+  /// the repository holds none there.
+  private func package(of words: [String], in folder: String?) -> String? {
+    let named = words.firstIndex(of: "--package-path").flatMap { words.dropFirst($0 + 1).first }
+    guard var folder = fromTheRoot(named ?? ".", in: folder) else { return nil }
+    while !files.contains(folder.isEmpty ? "Package.swift" : "\(folder)/Package.swift") {
+      if folder.isEmpty { return nil }
+      folder = (folder as NSString).deletingLastPathComponent
+    }
+    return folder
+  }
+
+  /// The path from the root that a word names for a program run in `folder`, "" for the root itself; nil where it is
+  /// outside the repository.
+  private func fromTheRoot(_ word: String, in folder: String?) -> String? {
+    if word.hasPrefix("/") { return nil }
+    var path: [Substring] = []
+    for name in "\(folder ?? "")/\(word)".split(separator: "/") where name != "." {
+      if name != ".." {
+        path.append(name)
+      } else if path.popLast() == nil {
+        return nil
+      }
+    }
+    return path.joined(separator: "/")
+  }
+
+  /// A step runs whenever one it needs does: else what that one leaves changes, and this one is skipped for its own files.
+  private mutating func refuseToStandStill(
+    _ entry: DescribedEntry, while needed: DescribedEntry, _ fields: Fields
+  ) {
+    guard let reads = entry.reads else { return }
+    let says = "\(fields.what) has \"\(DescriptionKey.needs.rawValue)\" \"\(needed.name)\", "
+    guard let theirs = needed.reads else {
+      // a run of all runs both
+      if entry.onlyInAll { return }
+      return refuse(
+        fields.line(of: .needs),
+        says + "which always runs, so what it leaves may change while no file does: give this one "
+          + "\(DescriptionKey.alwaysRuns.example) in place of \"reads\"")
+    }
+    let missing = theirs.filter { path in !reads.contains { isInside(path, folder: $0) } }
+    if missing.isEmpty { return }
+    refuse(
+      fields.line(of: .needs),
+      says
+        + "which reads \(quoted(missing)), and its own \"reads\" do not, so a change there would run \"\(needed.name)\" and "
+        + "not this step: add \(quoted(missing)) to them")
+  }
+
+  // MARK: one key's value
+
+  private mutating func onlyOn(_ fields: Fields, systems: [GateSystem]) -> GateSystem? {
+    guard let name = text(.onlyOn, of: fields), let found = system(name, .onlyOn, of: fields) else {
+      return nil
+    }
+    if !systems.isEmpty, !systems.contains(found) {
+      refuse(
+        fields.line(of: .onlyOn),
+        "\(fields.what) runs on \(found.described) alone, which the file's \"systems\" do not name, so nothing runs it: add "
+          + "\"\(found.described)\" to them")
+    }
+    return found
+  }
+
+  private mutating func system(_ name: String, _ key: DescriptionKey, of fields: Fields)
+    -> GateSystem?
+  {
+    if let found = GateSystem.allCases.first(where: { $0.described == name }) { return found }
+    refuse(
+      fields.line(of: key),
+      "\"\(key.rawValue)\" of \(fields.what) names \"\(name)\", which is no system a gate runs on: write "
+        + GateSystem.allCases.map { "\"\($0.described)\"" }.joined(separator: " or "))
+    return nil
+  }
+
+  private mutating func text(_ key: DescriptionKey, of fields: Fields) -> String? {
+    guard let value = fields.members[key] else { return nil }
+    if case .string(let text) = value.value, !text.isEmpty { return text }
+    refuse(of: key, value, fields, wanted: "a string that is not empty")
+    return nil
+  }
+
+  private mutating func list(_ key: DescriptionKey, of fields: Fields) -> [JSONWithLines]? {
+    guard let value = fields.members[key] else { return nil }
+    if case .array(let values) = value.value, !values.isEmpty { return values }
+    refuse(of: key, value, fields, wanted: "a list that is not empty")
+    return nil
+  }
+
+  private mutating func texts(_ key: DescriptionKey, of fields: Fields) -> [String]? {
+    guard let values = list(key, of: fields) else { return nil }
+    var texts: [String] = []
+    for value in values {
+      // a word of a program may be empty, the program's name may not
+      guard case .string(let text) = value.value, !text.isEmpty || key == .run && !texts.isEmpty
+      else {
+        refuse(of: key, value, fields, wanted: "a list of strings, none empty", within: true)
+        return nil
+      }
+      texts.append(text)
+    }
+    return texts
+  }
+
+  private mutating func textsByName(_ key: DescriptionKey, of fields: Fields) -> [String: String]? {
+    guard let value = fields.members[key] else { return nil }
+    guard case .object(let members) = value.value, !members.isEmpty else {
+      refuse(of: key, value, fields, wanted: "an object that is not empty")
+      return nil
+    }
+    var texts: [String: String] = [:]
+    for member in members {
+      guard case .string(let text) = member.value.value else {
+        refuse(of: key, member.value, fields, wanted: "an object of strings", within: true)
+        return nil
+      }
+      texts[member.key] = text
+    }
+    return texts
+  }
+
+  private mutating func seconds(_ key: DescriptionKey, of fields: Fields) -> Int? {
+    guard let value = fields.members[key] else { return nil }
+    if case .number(let digits) = value.value, let seconds = Int(digits), seconds > 0 {
+      return seconds
+    }
+    refuse(of: key, value, fields, wanted: "a whole number of seconds over 0")
+    return nil
+  }
+
+  /// `false` is refused, as it says what leaving the key out says.
+  private mutating func holds(_ key: DescriptionKey, of fields: Fields) -> Bool {
+    guard let value = fields.members[key] else { return false }
+    if case .bool(true) = value.value { return true }
+    refuse(of: key, value, fields, wanted: "true, or no such key")
+    return false
+  }
+
+  private mutating func refuse(
+    of key: DescriptionKey, _ value: JSONWithLines, _ fields: Fields, wanted: String,
+    within: Bool = false
+  ) {
+    let empty =
+      switch value.value {
+      case .string(""), .array([]), .object([]): ", empty"
+      default: ""
+      }
+    refuse(
+      value.line,
+      "\"\(key.rawValue)\" of \(fields.what) \(within ? "holds" : "is") \(value.said)\(empty), and takes \(wanted): write "
+        + "it as \(key.example)")
+  }
+
+  private mutating func refuseTwice(_ names: [String], _ key: DescriptionKey, of fields: Fields) {
+    for (index, name) in names.enumerated() where names[..<index].contains(name) {
+      refuse(
+        fields.line(of: key),
+        "\"\(key.rawValue)\" of \(fields.what) names \"\(name)\" twice: delete one")
+    }
+  }
+
+  // MARK: objects
+
+  /// The object's name by `key` and its fields; one with no name or a name the gate's lines cannot show is refused.
+  private mutating func named(
+    _ value: JSONWithLines, _ key: DescriptionKey, what: String, in place: DescribedPlace
+  ) -> (name: String, fields: Fields)? {
+    var name: String?
+    if case .object(let members) = value.value,
+      case .string(let text)? = members.first(where: { $0.key == key.rawValue })?.value.value,
+      !text.isEmpty
+    {
+      name = text
+    }
+    let said =
+      name.map { "the \(what)\(what.hasSuffix("/") ? "" : " ")\($0)" }
+      ?? "\(place.rawValue) with no name"
+    guard let fields = fields(of: value, what: said, in: place) else { return nil }
+    guard let name else {
+      if fields.members[key] == nil {
+        refuse(value.line, "\(place.rawValue) has no name: add \(key.example)")
+      } else {
+        _ = text(key, of: fields)
+      }
+      return nil
+    }
+    if let why = nameRefusal(name, of: key.rawValue) {
+      refuse(fields.line(of: key), why)
+      return nil
+    }
+    return (name, fields)
+  }
+
+  private mutating func fields(
+    of value: JSONWithLines, what: String, in place: DescribedPlace
+  ) -> Fields? {
+    guard case .object(let members) = value.value else {
+      refuse(
+        value.line, "\(value.said) stands where \(place.rawValue) has to: write an object, { … }")
+      return nil
+    }
+    let taken = DescriptionKey.taken(in: place)
+    var known: [DescriptionKey: JSONWithLines] = [:]
+    for member in members {
+      if let key = taken.first(where: { $0.rawValue == member.key }) {
+        known[key] = member.value
+        continue
+      }
+      let elsewhere = DescriptionKey(rawValue: member.key).map { key in
+        "is a key of \(DescribedPlace.allCases.filter(key.places.contains).map(\.rawValue).joined(separator: " and ")) alone"
+      }
+      let near = elsewhere == nil ? nearest(to: member.key, among: taken.map(\.rawValue)) : nil
+      refuse(
+        member.line,
+        "\(what) has the key \"\(member.key)\", which "
+          + (elsewhere ?? "\(place.rawValue) does not take in OneGate \(oneGateVersion)") + ": "
+          + (near.map { "write \"\($0)\"" }
+            ?? "delete it, or write one that \(place.rawValue) takes: \(taken.map(\.rawValue).joined(separator: ", "))")
+      )
+    }
+    return Fields(what: what, line: value.line, members: known)
+  }
+
+  // MARK: words
+
+  private func quoted(_ names: [String]) -> String {
+    names.map { "\"\($0)\"" }.joined(separator: ", ")
+  }
+
+  /// The folder a program is to run in, for one written that is none: a file's own folder, else the nearest folder.
+  private func folderToWrite(for path: String) -> String {
+    if fromTheRoot(path, in: nil) == "" {
+      return "a program runs at the root with no \"in\": delete the key"
+    }
+    guard files.contains(path) else { return pathToWrite(for: path, among: folders, of: "folder") }
+    let holding = (path as NSString).deletingLastPathComponent
+    return holding.isEmpty
+      ? "it is a file at the root, where a program runs with no \"in\": delete the key"
+      : "it is a file: write its folder, \"\(holding)\""
+  }
+
+  private var folders: [String] {
+    files.flatMap { file in
+      file.indices.filter { file[$0] == "/" }.map { String(file[..<$0]) }
+    }
+  }
+
+  private func pathToWrite(for path: String) -> String {
+    pathToWrite(for: path, among: files + folders, of: "file or folder")
+  }
+
+  /// A path as git lists it, from the root: what is wrong with how it is written, else the one of `paths` nearest to it.
+  private func pathToWrite(for path: String, among paths: [String], of kind: String) -> String {
+    var bare = path[...]
+    while bare.hasPrefix("./") || bare.hasPrefix("/") {
+      bare = bare.drop { $0 == "." || $0 == "/" }
+    }
+    if bare != path[...], files.contains(where: { isInside($0, folder: String(bare)) }) {
+      return "write it from the root with nothing before it, \"\(bare)\""
+    }
+    if let near = nearest(to: path, among: Array(Set(paths)).sorted()) {
+      return "write \"\(near)\""
+    }
+    return "write a \(kind) from the root, as git ls-files prints them"
+  }
+}
+
+/// An entry in one line, its keys in order, without its "why" and "fix".
+private func whatItDoes(_ entry: JSONWithLines) -> String {
+  guard case .object(let members) = entry.value else { return inOrder(entry) }
+  let told = [DescriptionKey.why, .fix].map(\.rawValue)
+  return inOrder(members.filter { !told.contains($0.key) }.map { ($0.key, $0.value) })
+}
+
+private func inOrder(_ members: [(key: String, value: JSONWithLines)]) -> String {
+  "{\(members.sorted { $0.key < $1.key }.map { "\(quotedInJSON($0.key)):\(inOrder($0.value))" }.joined(separator: ","))}"
+}
+
+private func inOrder(_ value: JSONWithLines) -> String {
+  switch value.value {
+  case .string(let text): return quotedInJSON(text)
+  case .number(let digits): return digits
+  case .bool(let value): return "\(value)"
+  case .null: return "null"
+  case .array(let values): return "[\(values.map(inOrder).joined(separator: ","))]"
+  case .object(let members): return inOrder(members.map { ($0.key, $0.value) })
+  }
+}

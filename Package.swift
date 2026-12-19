@@ -16,6 +16,7 @@ let package = Package(
     .library(name: "OneGate", targets: ["OneGate"]),
     .executable(name: "gate-launcher", targets: ["gate-launcher"]),
     .executable(name: "onegate-private-names", targets: ["onegate-private-names"]),
+    .executable(name: "onegate", targets: ["onegate-command"]),
   ],
   dependencies: [
     // reads the Swift its own rules check, in the toolchain's version
@@ -37,6 +38,10 @@ let package = Package(
     .target(
       name: "GateLauncher", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
     .executableTarget(name: "gate-launcher", dependencies: ["GateLauncher"], swiftSettings: strict),
+    // the program onegate, which runs a repository's onegate.json; the target is not named onegate, as beside the
+    // library's OneGate that differs by case alone, and macOS's default build system then does not find the library
+    .executableTarget(
+      name: "onegate-command", dependencies: ["GateLauncher", "OneGate"], swiftSettings: strict),
     // OneGate's own check of the standard, as it has no Gate/
     .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
     // what runs gate test --all for every repository of a machine, started by `gate test-main`
@@ -56,7 +61,9 @@ let package = Package(
       dependencies: ["GateLauncher", "OneGate", "OneGateFixtures"], swiftSettings: strict),
     .testTarget(
       name: "OneGateAcceptance",
-      dependencies: ["OneGate", "OneGateFixtures", "gate-launcher", "interrupted-gate"],
+      dependencies: [
+        "OneGate", "OneGateFixtures", "gate-launcher", "interrupted-gate", "onegate-command",
+      ],
       swiftSettings: strict),
     .testTarget(
       name: "OneGateBackgroundTests",

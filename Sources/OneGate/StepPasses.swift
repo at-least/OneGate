@@ -2,8 +2,8 @@ import Foundation
 
 private let failedMark = "failed: "
 
-/// How each test step ended, and for what: the ids git gives the paths it reads and the file it is written in, on this
-/// system with this Swift. So a step that passed runs once for the same files, on whatever branch or worktree of the
+/// How each test step ended, and for what: the ids git gives the paths it reads and the file it is written in, or in that
+/// file's place what `onegate.json` says of it, on this system with this Swift. So a step that passed runs once for the same files, on whatever branch or worktree of the
 /// clone, after another step's failure too, and one that failed runs until it passed. In git's folder, as the trees'
 /// passes are, a file for each step in a folder for each part, a line for each end, the newest last.
 final class StepPasses: ~Sendable {
@@ -13,7 +13,8 @@ final class StepPasses: ~Sendable {
   private let ids: [String: String]
   /// Nil when there is no commit yet.
   private lazy var idsOfHEAD = repository.tree(of: "HEAD").flatMap { try? repository.ids(in: $0) }
-  private var ended: [(step: String, paths: [String], entry: String, passed: Bool)] = []
+  private var ended: [(step: String, paths: [String], says: String?, entry: String, passed: Bool)] =
+    []
 
   init(of tree: String, in repository: Repository, on toolchain: String) throws {
     self.repository = repository
@@ -23,21 +24,29 @@ final class StepPasses: ~Sendable {
   }
 
   /// Whether the step passed when it last ran for the files it reads as they are, nil when it never did.
-  func passed(_ step: String, of part: String, reading paths: [String]) -> Bool? {
-    guard let entry = entry(for: paths, in: ids) else { return nil }
+  func passed(_ step: String, of part: String, reading paths: [String], saying says: String?)
+    -> Bool?
+  {
+    guard let entry = entry(for: paths, saying: says, in: ids) else { return nil }
     return lastEnd("\(part)/\(step)", for: entry)
   }
 
   /// Whether the step failed when it last ran for the files it reads as the last commit holds them: what changed since
   /// may be its mend. Its newest end may be of another branch's files.
-  func failedForTheLastCommit(_ step: String, of part: String, reading paths: [String]) -> Bool {
-    guard let idsOfHEAD, let entry = entry(for: paths, in: idsOfHEAD) else { return false }
+  func failedForTheLastCommit(
+    _ step: String, of part: String, reading paths: [String], saying says: String?
+  ) -> Bool {
+    guard let idsOfHEAD, let entry = entry(for: paths, saying: says, in: idsOfHEAD) else {
+      return false
+    }
     return lastEnd("\(part)/\(step)", for: entry) == false
   }
 
-  func note(_ step: String, of part: String, reading paths: [String], passed: Bool) {
-    if let entry = entry(for: paths, in: ids) {
-      ended.append(("\(part)/\(step)", paths, entry, passed))
+  func note(
+    _ step: String, of part: String, reading paths: [String], saying says: String?, passed: Bool
+  ) {
+    if let entry = entry(for: paths, saying: says, in: ids) {
+      ended.append(("\(part)/\(step)", paths, says, entry, passed))
     }
   }
 
@@ -57,7 +66,8 @@ final class StepPasses: ~Sendable {
     let (tree, untrusted) = try repository.writeTree()
     if untrusted != nil { return }
     let now = try repository.ids(in: tree)
-    for (step, paths, entry, passed) in ended where self.entry(for: paths, in: now) == entry {
+    for (step, paths, says, entry, passed) in ended
+    where self.entry(for: paths, saying: says, in: now) == entry {
       let line = passed ? entry : failedMark + entry
       if lines(of: step).last == line { continue }
       try append(line, to: "\(folder)/\(step)")
@@ -65,14 +75,15 @@ final class StepPasses: ~Sendable {
     }
   }
 
-  /// Nil when one of the paths is not in the tree.
-  private func entry(for paths: [String], in ids: [String: String]) -> String? {
+  /// Nil when one of the paths is not in the tree. `says` is what `onegate.json` says of the step, in one line.
+  private func entry(for paths: [String], saying says: String?, in ids: [String: String]) -> String?
+  {
     var read: [String] = []
     for path in Set(paths.map(withoutEndingSlashes)).sorted() {
       guard let id = ids[path] else { return nil }
       read.append("\(path)=\(id)")
     }
-    return "\(toolchain): \(read.joined(separator: " "))"
+    return "\(toolchain): \(read.joined(separator: " "))" + (says.map { " by \($0)" } ?? "")
   }
 }
 
