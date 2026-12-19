@@ -247,9 +247,13 @@ started. It cannot be OneGate's library, or each repository would pin OneGate ag
 swiftlang's `Subprocess` 1.0.3 is not enough (tried on the Mac, a bound of 1 s, its signals sent to the whole session):
 it stops ending things once the program itself has ended, so a grandchild that ignores SIGTERM is left running, and so
 is one in a process group of its own, which is how `swift test` starts the process that holds the tests. OneGate's own
-code ends both, each held by a test (Tests/OneGateAcceptance/ProgramTests.swift). So that code (Programs.swift,
-Descendants.swift, Signals.swift) becomes a library in a repository of its own, with no dependency, which OneGate uses
-too. Its name and its making are the user's to decide before stage 2.
+code ends both, each held by a test (Tests/OneGateAcceptance/ProgramTests.swift). So that code becomes `ProcessRunner`,
+a public library in a repository of its own, github.com/at-least/ProcessRunner, with no dependency, which OneGate uses
+too. It holds what starts a program, waits for it with a bound, ends it with all it started, and passes a signal on, and
+nothing of a gate: the lines a signal's end says, the refusal of a Gradle with the project's own settings, the
+container's and the kept output's stay OneGate's, which hands the library what it adds to a signal. Of its functions
+only those a project's own program calls are public (`Running`, `run`, `answer`, `attempt`, `programOnPath`, the end and
+the refusal), as a public name is not taken back.
 
 ## Stages
 
@@ -273,7 +277,11 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
   `run` started.
 - To try on the Mac first, as `xcodebuild-test` rests on it: whether `xcodebuild -enumerate-tests` lists a scheme's
   tests without running them. Where it does not, the count is of the tests the sources declare, as two gates count now.
-- The library that starts programs, made as above, with OneGate on it.
+- `ProcessRunner`, in this order: a target of OneGate that imports nothing of OneGate's, with OneGate on it and the
+  tests of signals unchanged, passed on both systems; then its repository, a copy of that target with its tests; then
+  OneGate on its tag. The tag comes before any version of OneGate, as SwiftPM refuses a package required by version that
+  depends on one by branch. Its gate is an `onegate.json`, run by the `onegate` built from OneGate's main on each
+  machine: a `Gate/` would be a 16th to move. It has no run on GitHub before stage 3.
 - Four repositories are written as descriptions, each on a branch, chosen by the keys they use: TypedHTML, for steps by
   target; vigil, for programs of its own, planted faults, detekt by its jar and a simulator; one whose `reads` are
   computed and which reads files git ignores; and one that ships files and runs UI tests against a server of its own.
