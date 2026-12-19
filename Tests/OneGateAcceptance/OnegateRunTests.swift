@@ -462,7 +462,8 @@ import Testing
       #expect(text.contains("reached build"), "\(text)")
       #expect(text.contains("is not deleted: No such container"), "\(text)")
       #expect(text.contains("is not deleted: image is being used"), "\(text)")
-      #expect(!text.contains("gate: deleted"), "\(text)")
+      // not of a folder: those are the machine's own, where a run that was killed may have left one for this to delete
+      #expect(!text.contains("gate: deleted the "), "\(text)")
     }
   }
 #endif
