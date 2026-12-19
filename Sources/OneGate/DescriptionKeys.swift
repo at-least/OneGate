@@ -8,6 +8,16 @@ enum DescribedPlace: String, CaseIterable, Sendable {
   case check = "a check"
   case step = "a step"
   case ships = "\"ships\""
+  case swiftTest = "\"swift-test\""
+  case refuseLines = "\"refuse-lines\""
+  case xcodebuildTest = "\"xcodebuild-test\""
+  case gradleTest = "\"gradle-test\""
+  case nodeTest = "\"node-test\""
+  case detekt = "\"detekt\""
+  case gradleDetekt = "\"gradle-detekt\""
+  case jar = "a jar"
+  case androidPlatform = "\"android-platform\""
+  case plant = "\"plant\""
 }
 
 /// Each key `onegate.json` takes, the places it stands in and how it is written. The reader knows no key but by this
@@ -26,6 +36,13 @@ enum DescriptionKey: String, CaseIterable, Sendable {
   case check
   case step
   case run
+  case swiftTest = "swift-test"
+  case xcodebuildTest = "xcodebuild-test"
+  case gradleTest = "gradle-test"
+  case nodeTest = "node-test"
+  case detekt
+  case gradleDetekt = "gradle-detekt"
+  case refuseLines = "refuse-lines"
   case inFolder = "in"
   case environment
   case stopsAfter = "stops-after"
@@ -33,6 +50,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
   case onlyOn = "only-on"
   case onlyInAll = "only-in-all"
   case reads
+  case readsItsSources = "reads-its-sources"
   case alwaysRuns = "always-runs"
   case ships
   case needs
@@ -48,19 +66,69 @@ enum DescriptionKey: String, CaseIterable, Sendable {
 
   case files
 
+  case package
+  case targets
+  case suites
+  case oneAtATime = "one-at-a-time"
+  case testsPerCore = "tests-per-core"
+  case buildSystem = "build-system"
+
+  case pattern
+  case among
+  case endings
+  case except
+
+  case project
+  case scheme
+  case destination
+  case derivedData = "derived-data"
+  case onlyTesting = "only-testing"
+  case skipTesting = "skip-testing"
+
+  case task
+  case sources
+
+  case sourceSets = "source-sets"
+  case jars
+  case androidPlatform = "android-platform"
+  case jvmTarget = "jvm-target"
+  case plant
+  case url
+  case sha256
+  case name
+  case file
+  case holds
+  case kotlinPackage = "kotlin-package"
+  case folder
+
   var places: Set<DescribedPlace> {
     switch self {
     case .systems, .lock, .frozen, .simulatorKeepers, .parts: [.file]
     case .part, .checks, .steps: [.part]
     case .check: [.check]
-    case .step, .onlyInAll, .reads, .alwaysRuns, .ships, .needs: [.step]
-    case .run, .inFolder, .environment, .stopsAfter, .stopsWhenSilent, .simulator, .under,
+    case .step, .onlyInAll, .reads, .readsItsSources, .alwaysRuns, .ships, .needs: [.step]
+    case .run, .swiftTest, .refuseLines, .xcodebuildTest, .gradleTest, .nodeTest, .detekt,
+      .gradleDetekt, .inFolder, .environment, .stopsAfter, .stopsWhenSilent,
+      .simulator, .under,
       .mustFail, .prints,
       .leavesUnchanged, .says, .fix:
       [.check, .step]
     case .onlyOn, .why: [.part, .check, .step]
     case .testedBy: [.check, .step, .ships]
     case .files: [.ships]
+    case .package, .targets, .suites, .oneAtATime, .testsPerCore, .buildSystem: [.swiftTest]
+    case .pattern, .endings: [.refuseLines]
+    case .among, .except: [.refuseLines, .nodeTest]
+    case .project: [.xcodebuildTest, .gradleTest, .gradleDetekt]
+    case .scheme, .destination, .derivedData, .onlyTesting, .skipTesting: [.xcodebuildTest]
+    case .task: [.gradleTest, .gradleDetekt]
+    case .sources: [.gradleTest]
+    case .sourceSets, .jars, .androidPlatform, .jvmTarget: [.detekt]
+    case .plant: [.detekt, .gradleDetekt]
+    case .url, .sha256: [.jar]
+    case .name: [.androidPlatform]
+    case .file, .holds: [.jar, .androidPlatform]
+    case .kotlinPackage, .folder: [.plant]
     }
   }
 
@@ -80,6 +148,9 @@ enum DescriptionKey: String, CaseIterable, Sendable {
     case .check: #""check": "build""#
     case .step: #""step": "unit""#
     case .run: #""run": ["scripts/test.sh", "--all"]"#
+    case .swiftTest: #""swift-test": { "package": "server", "targets": ["ServerTests"] }"#
+    case .refuseLines:
+      #""refuse-lines": { "pattern": "Task\\.detached", "among": ["server/Sources"] }"#
     case .inFolder: #""in": "server""#
     case .environment: #""environment": { "TZ": "UTC" }"#
     case .stopsAfter: #""stops-after": 600"#
@@ -87,6 +158,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
     case .onlyOn: #""only-on": "linux""#
     case .onlyInAll: #""only-in-all": true"#
     case .reads: #""reads": ["server", "README.md"]"#
+    case .readsItsSources: #""reads-its-sources": true"#
     case .alwaysRuns: #""always-runs": true"#
     case .ships: #""ships": { "files": ["server/.build/release/server"], "tested-by": ["smoke"] }"#
     case .needs: #""needs": ["release-build"]"#
@@ -100,6 +172,47 @@ enum DescriptionKey: String, CaseIterable, Sendable {
     case .why: #""why": "its tests read README.md's example""#
     case .fix: #""fix": "mend what the compiler says above""#
     case .files: #""files": ["server/.build/release/server"]"#
+    case .package: #""package": "server""#
+    case .targets: #""targets": ["ServerTests"]"#
+    case .suites: #""suites": ["AccountTests"]"#
+    case .oneAtATime: #""one-at-a-time": true"#
+    case .testsPerCore: #""tests-per-core": 4"#
+    case .buildSystem: #""build-system": "native""#
+    case .pattern: #""pattern": "Task\\.detached""#
+    case .among: #""among": ["server/Sources"]"#
+    case .endings: #""endings": [".swift"]"#
+    case .except: #""except": ["server/Sources/Server/Main.swift"]"#
+    case .xcodebuildTest:
+      #""xcodebuild-test": { "project": "app/App.xcodeproj", "scheme": "App", "destination": "platform=macOS", "derived-data": "app/.build/xcode" }"#
+    case .gradleTest:
+      #""gradle-test": { "project": "android", "task": ":app:testDebugUnitTest", "sources": ["android/app/src/test"] }"#
+    case .nodeTest: #""node-test": { "among": ["web/src"] }"#
+    case .detekt:
+      #""detekt": { "source-sets": [["sdk/src"]], "jars": [ … ], "jvm-target": "17", "plant": { … } }"#
+    case .gradleDetekt:
+      #""gradle-detekt": { "project": "android", "task": ":app:detektDebug", "plant": { … } }"#
+    case .project: #""project": "app/App.xcodeproj""#
+    case .scheme: #""scheme": "App""#
+    case .destination: #""destination": "platform=iOS Simulator,id={udid}""#
+    case .derivedData: #""derived-data": "app/.build/xcode""#
+    case .onlyTesting: #""only-testing": ["AppUITests/LaunchTests"]"#
+    case .skipTesting: #""skip-testing": ["AppUITests"]"#
+    case .task: #""task": ":app:testDebugUnitTest""#
+    case .sources: #""sources": ["android/app/src/test"]"#
+    case .sourceSets: #""source-sets": [["sdk/src/main", "sdk/src/test"]]"#
+    case .jars:
+      #""jars": [{ "url": "https://repo1.maven.org/…/junit-4.13.2.jar", "sha256": "<its SHA-256>", "file": "sdk/build.gradle", "holds": "junit:junit:4.13.2" }]"#
+    case .androidPlatform:
+      #""android-platform": { "name": "android-37.0", "file": "sdk/build.gradle", "holds": "compileSdk = 37" }"#
+    case .jvmTarget: #""jvm-target": "17""#
+    case .plant: #""plant": { "kotlin-package": "app.api", "folder": "sdk/src/main/java/app/api" }"#
+    case .url: #""url": "https://repo1.maven.org/…/junit-4.13.2.jar""#
+    case .sha256: #""sha256": "<its SHA-256>""#
+    case .name: #""name": "android-37.0""#
+    case .file: #""file": "sdk/build.gradle""#
+    case .holds: #""holds": "junit:junit:4.13.2""#
+    case .kotlinPackage: #""kotlin-package": "app.api""#
+    case .folder: #""folder": "sdk/src/main/java/app/api""#
     }
   }
 

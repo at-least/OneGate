@@ -1,11 +1,12 @@
 import Foundation
 
 extension Description {
-  /// The parts the gate runs, as `onegate.json` describes them.
-  func gateParts() -> [Part] {
+  /// The parts the gate runs, as `onegate.json` describes them. Where they are some of it alone, as a run by hand takes,
+  /// `whole` is all of it, by which a test that no step runs is told.
+  func gateParts(of whole: Description? = nil) -> [Part] {
     parts.map { part in
       Part(part.name, on: part.onlyOn) { (steps) throws(PartStopped) in
-        try DescribedRun(of: part, by: steps).run()
+        try DescribedRun(of: part, in: whole ?? self, by: steps).run()
       }
     }
   }
@@ -38,23 +39,79 @@ private final class DescribedRun {
   }
 
   private let part: DescribedPart
+  private let description: Description
   private let steps: Steps
   private var ended: [String: Ended] = [:]
+  /// The tests `swift test list` lists of each package tested so far, by the name of the check that listed them.
+  private var listed: [String: [ListedSwiftTest]] = [:]
+  private var packages: [String: SwiftPackageRead] = [:]
 
-  init(of part: DescribedPart, by steps: Steps) {
+  init(of part: DescribedPart, in description: Description, by steps: Steps) {
     self.part = part
+    self.description = description
     self.steps = steps
   }
 
   func run() throws(PartStopped) {
     for check in part.checks {
+      if let tests = check.swiftTest, isHere(check) { try listTests(for: tests) }
       if let system = check.onlyOn, system != .current {
         steps.leave(check.name, to: system)
         continue
       }
       try steps.check(check.name) { try work(of: check) }
     }
+    for step in part.steps where isHere(step) {
+      if let tests = step.swiftTest { try listTests(for: tests) }
+    }
     for step in part.steps { try run(step) }
+  }
+
+  private func isHere(_ entry: DescribedEntry) -> Bool {
+    entry.onlyOn == nil || entry.onlyOn == .current
+  }
+
+  /// Lists a package's tests once, after each check that stands before its first `swift-test`, one of which built them,
+  /// and in every run, as a new target or suite is in no step's `reads`.
+  private func listTests(for tests: DescribedSwiftTest) throws(PartStopped) {
+    let name = tests.listName
+    if listed[name] != nil { return }
+    listed[name] = try steps.check(name) {
+      let package = try read(tests.package)
+      let all = try listedSwiftTests(
+        of: tests, package: package,
+        elsewhere: description.targetsLeftToTheOther(than: .current, of: tests.package))
+      // first, as it says which names a misspelled target was to be one of
+      let elsewhere = try description.refuseTestsNotRun(
+        of: tests.package, listed: all, on: .current)
+      try description.refuseReadsThatMissSources(of: package, on: .current)
+      if !elsewhere.isEmpty {
+        let named = elsewhere.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+        let other = GateSystem.allCases.filter { $0 != .current }.map(\.described).joined()
+        steps.say(
+          "\(name): tests built here that steps of \(other) alone run: \(named.joined(separator: ", "))"
+        )
+      }
+      return all
+    }
+  }
+
+  private func read(_ package: String) throws -> SwiftPackageRead {
+    if let read = packages[package] { return read }
+    let root = steps.repository
+    let read = try SwiftPackageRead(
+      package, root: root, files: try Repository(holding: root).files())
+    packages[package] = read
+    return read
+  }
+
+  private func reads(of step: DescribedEntry) throws -> [String]? {
+    guard step.readsItsSources, let tests = step.swiftTest, let reads = step.reads else {
+      return step.reads
+    }
+    // what it is built from is asked on the system that runs it, and here it is left to that one
+    guard isHere(step) else { return reads + [inPackage(tests.package, "Package.swift")] }
+    return Array(Set(reads + (try read(tests.package).reads(of: tests.targets)))).sorted()
   }
 
   private func run(_ step: DescribedEntry) throws(PartStopped) {
@@ -67,8 +124,16 @@ private final class DescribedRun {
       return
     }
     var began = false
+    let reads: [String]?
+    do {
+      reads = try self.reads(of: step)
+    } catch {
+      steps.fail(step.name, "not run, as what it reads is not known: \(error)")
+      ended[step.name] = .failed
+      return
+    }
     let passed: Void? = try steps.step(
-      step.name, on: step.onlyOn, reads: step.reads, onlyInAll: step.onlyInAll,
+      step.name, on: step.onlyOn, reads: reads, onlyInAll: step.onlyInAll,
       ships: step.ships.map { Shipped($0.files, testedBy: $0.testedBy) },
       written: .inTheDescription(part.says(of: step))
     ) {
@@ -111,24 +176,248 @@ private final class DescribedRun {
     }
   }
 
-  private func work(of entry: DescribedEntry, udid: String?) throws {
-    let root = steps.repository
-    let holdsFolder = (entry.under + entry.run + entry.environment.values).contains {
-      $0.contains("{folder}")
-    }
-    let folder = holdsFolder ? try steps.folder : ""
+  /// An entry as it is run: in its folders, on its simulator.
+  private struct EntryRun {
+    let entry: DescribedEntry
+    let root: String
+    let folder: String
+    let udid: String?
+
     func filled(_ text: String) -> String {
       text.replacing("{folder}", with: folder).replacing("{udid}", with: udid ?? "")
     }
-    let words = (entry.under + entry.run).map(filled)
+
+    /// Runs `words` under the entry's own program, with its variables and its bounds.
+    func attempt(
+      _ words: [String], in place: String, fix: String,
+      asItHangs: (() -> String)? = nil
+    ) throws -> (end: End, text: String) {
+      try OneGate.attempt(
+        entry.under.map(filled) + words, in: place,
+        environment: entry.environment.mapValues(filled),
+        stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
+        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs)
+    }
+
+    /// `refused` with what the entry says to do.
+    func withFix(_ work: () throws -> Void) throws {
+      do {
+        try work()
+      } catch let refused as Refused where !entry.fix.isEmpty {
+        throw Refused("\(refused): \(entry.fix)", end: refused.end)
+      }
+    }
+  }
+
+  private func work(of entry: DescribedEntry, udid: String?) throws {
+    let root = steps.repository
+    let holdsFolder = entry.filledIn.contains { $0.contains("{folder}") }
+    let running = EntryRun(
+      entry: entry, root: root, folder: holdsFolder ? try steps.folder : "", udid: udid)
+    switch entry.kind {
+    case .run(let words): try run(words, running)
+    case .swiftTest(let tests): try test(tests, running)
+    case .xcodebuildTest(let tests): try test(tests, running)
+    case .gradleTest(let tests): try test(tests, running)
+    case .nodeTest(let tests): try test(tests, running)
+    case .detekt(let detekt):
+      try running.withFix { try detekt.refuseFindings(in: root, folder: steps.folder) }
+    case .gradleDetekt(let detekt):
+      try running.withFix { try detekt.refuseFindings(in: root) }
+    case .refuseLines(let lines):
+      try lines.refuse(in: try Repository(holding: root).files(), fix: entry.fix) { file in
+        try textOfATrackedFile("\(root)/\(file)")
+      }
+    }
+  }
+
+  private func test(_ tests: DescribedSwiftTest, _ running: EntryRun) throws {
+    let entry = running.entry
+    let root = running.root
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    var all = tests
+    all.filter = nil
+    let whole = (listed[tests.listName] ?? []).filter(all.holds)
+    let chosen = whole.filter(tests.holds)
+    if let filter = tests.filter, chosen.isEmpty {
+      throw Refused(
+        "no test of \(part.name)/\(entry.name) has a name that holds \"\(filter)\": give a part of one that swift test "
+          + "list prints")
+    }
+    let (end, output) = try running.attempt(
+      try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen),
+      in: inPackage(root, tests.package), fix: "mend the test that hangs")
+    let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
+    try running.withFix {
+      try refuseSwiftTestsOtherThan(counts, end: end, output: output)
+    }
+    let atOnce = tests.testsPerCore.map { ", at most \($0 * cores) at once" } ?? ""
+    let skipped = swiftTestsSkipped(output)
+    guard skipped.count < chosen.count else {
+      throw Refused(
+        "\(entry.name) passed no test, \(skipped.count) were skipped: \(skipped.joined(separator: ", ")): mend what they were "
+          + "skipped for")
+    }
+    steps.say(
+      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(saidSkipped(skipped))\(atOnce)"
+    )
+  }
+
+  private func test(_ tests: DescribedGradleTest, _ running: EntryRun) throws {
+    let root = running.root
+    let declared = try tests.files(among: try Repository(holding: root).files()).reduce(0) {
+      $0 + kotlinTestsDeclared(in: try String(contentsOfFile: "\(root)/\($1)", encoding: .utf8))
+    }
+    let folder = "\(root)/\(tests.reports)"
+    // those of an earlier run would stand for tests this one did not run
+    if FileManager.default.fileExists(atPath: folder) {
+      try FileManager.default.removeItem(atPath: folder)
+    }
+    let (end, output) = try running.attempt(
+      tests.words, in: inPackage(root, tests.project), fix: "mend the test that hangs")
+    let reports =
+      FileManager.default.fileExists(atPath: folder)
+      ? try FileManager.default.contentsOfDirectory(atPath: folder)
+        .filter { $0.hasSuffix(".xml") }.sorted()
+        .map { try String(contentsOfFile: "\(folder)/\($0)", encoding: .utf8) }
+      : []
+    try running.withFix {
+      if end == .exited(0), reports.isEmpty {
+        throw Refused(
+          failure(
+            output, why: "",
+            said:
+              "\(tests.task) passed and wrote no JUnit report in \(tests.reports): where the task is a module's, name the "
+              + "module in \"\(DescriptionKey.task.rawValue)\", as \(DescriptionKey.task.example)"))
+      }
+      try refuseKotlinTestsOtherThan(declared, end: end, output: output, reports: reports)
+    }
+    steps.say(
+      "\(running.entry.name): \(declared) tests ran, as \(tests.sources.joined(separator: " ")) declare"
+    )
+  }
+
+  private func test(_ tests: DescribedNodeTest, _ running: EntryRun) throws {
+    let root = running.root
+    let files = tests.files(among: try Repository(holding: root).files())
+      .filter { FileManager.default.fileExists(atPath: "\(root)/\($0)") }.map { "\(root)/\($0)" }
+    // with no file, node would look for its own
+    let gone = tests.among.filter { place in
+      !files.contains { isInside($0, folder: "\(root)/\(place)") }
+    }
+    guard gone.isEmpty else {
+      throw Refused(
+        "\(gone.joined(separator: " ")), of \"\(DescriptionKey.among.rawValue)\" of \(running.entry.name), holds no file of "
+          + "node's tests here: put back what was deleted, or take it out of \(descriptionFile)")
+    }
+    let place = "\(try steps.folder)/\(UUID().uuidString)"
+    try nodeReporter.write(toFile: "\(place).mjs", atomically: true, encoding: .utf8)
+    let (end, output) = try running.attempt(
+      [
+        "node", "--test", "--test-reporter=tap", "--test-reporter-destination=stdout",
+        "--test-reporter=\(place).mjs", "--test-reporter-destination=\(place).events",
+      ] + files.map(asNodePattern),
+      in: running.entry.folder.map { "\(root)/\($0)" } ?? root, fix: "mend the test that hangs")
+    let ran = try NodeTestsRan(
+      FileManager.default.fileExists(atPath: "\(place).events")
+        ? try String(contentsOfFile: "\(place).events", encoding: .utf8) : "")
+    try running.withFix {
+      guard let refusal = ran.refusal(end: end, given: files) else { return }
+      throw Refused(
+        failure(output, why: why(output, marks: failureMarks + ["not ok "]), said: refusal),
+        end: end == .exited(0) ? nil : end)
+    }
+    steps.say(
+      "\(running.entry.name): \(ran.tests) tests of \(files.count) files ran\(saidSkipped(ran.skipped))"
+    )
+  }
+
+  private func test(_ tests: DescribedXcodebuildTest, _ running: EntryRun) throws {
+    let root = running.root
+    let destination = running.filled(tests.destination)
+    let folder = try steps.folder
+    let name = UUID().uuidString
+    // the Xcode a DEVELOPER_DIR names lists and reads what it ran
+    let environment = running.entry.environment.mapValues(running.filled)
+    let bundle = "\(folder)/\(name).xcresult"
+    let (end, output) = try running.attempt(
+      tests.words(["test", "-resultBundlePath", bundle] + tests.chosen, destination: destination),
+      in: root, fix: "mend the test that hangs"
+    ) { stacksOfTheApps(builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder) }
+    // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
+    func refused(_ lines: String, _ said: String) -> Refused {
+      let record = "\(failuresFolder)/\(name).xcresult"
+      let kept =
+        (try? FileManager.default.createDirectory(
+          atPath: failuresFolder, withIntermediateDirectories: true)) != nil
+        && (try? FileManager.default.moveItem(atPath: bundle, toPath: record)) != nil
+      return Refused(
+        failure(
+          output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
+        end: end == .exited(0) ? nil : end)
+    }
+    try running.withFix {
+      guard end == .exited(0) else {
+        throw refused(
+          why(output, marks: xcodeMarks),
+          "xcodebuild ended with \(end): mend what the lines above say")
+      }
+      let list = "\(folder)/\(name).json"
+      // after the run, which built them: the list is of the build whose tests ran
+      let (listEnd, said) = try attempt(
+        tests.words(
+          [
+            "test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
+            "-test-enumeration-format", "json", "-test-enumeration-output-path", list,
+          ], destination: destination), in: root, environment: environment)
+      guard listEnd == .exited(0) else {
+        throw Refused(
+          "\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(listEnd) as it listed the tests it built"
+        )
+      }
+      let listed = try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
+      let ran = try xcodeTestsRan(
+        Data(
+          try answer(
+            [
+              "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
+              "--compact",
+            ], environment: environment
+          ).utf8))
+      let others = description.parts.flatMap { $0.checks + $0.steps }.compactMap { entry in
+        if case .xcodebuildTest(let tests) = entry.kind { tests } else { nil }
+      }
+      if let refusal = tests.refusal(listed: listed.on, ran: ran, others: others) {
+        throw refused(why(output, marks: xcodeMarks), refusal)
+      }
+      let skipped = ran.filter { $0.value == "Skipped" }.keys.sorted()
+      let known = ran.filter { $0.value == "Expected Failure" }.keys.sorted()
+      // one no entry holds would be named by none
+      let off = Set(listed.off.filter(tests.holds)).union(
+        tests.heldByNone(listed.off, others: others)
+      ).sorted()
+      steps.say(
+        "\(running.entry.name): \(ran.count) tests ran, as xcodebuild lists them"
+          + saidSkipped(skipped)
+          + (known.isEmpty ? "" : "; failed as they say they do: \(known.joined(separator: ", "))")
+          + (off.isEmpty ? "" : "; switched off in the test plan: \(off.joined(separator: ", "))")
+          + (listed.empty.isEmpty
+            ? "" : "; of no test: \(listed.empty.sorted().joined(separator: ", "))"))
+    }
+  }
+
+  private func run(_ given: [String], _ running: EntryRun) throws {
+    let entry = running.entry
+    let root = running.root
+    let words = (entry.under + given).map(running.filled)
     let before = try entry.leavesUnchanged.map {
       (path: $0, held: try contents(of: "\(root)/\($0)"))
     }
     let (end, output) = try attempt(
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
-      environment: entry.environment.mapValues(filled),
+      environment: entry.environment.mapValues(running.filled),
       stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
-      fix: entry.fix)
+      fix: entry.fix, asItHangs: nil)
     try refuse(words, endedWith: end, output: output, of: entry)
     let gone = entry.leavesUnchanged.filter {
       !FileManager.default.fileExists(atPath: "\(root)/\($0)")
@@ -175,6 +464,10 @@ private final class DescribedRun {
   }
 }
 
+private func saidSkipped(_ names: [String]) -> String {
+  names.isEmpty ? "" : ", \(names.count) of them skipped: \(names.joined(separator: ", "))"
+}
+
 /// What the file holds, or each file of the folder by its path; nothing where none is there, so that one made is a
 /// change.
 private func contents(of path: String) throws -> [String: Data] {
@@ -188,23 +481,69 @@ private func contents(of path: String) throws -> [String: Data] {
   return held
 }
 
+/// What xcodebuild's log marks a failure by: a signing failure says its cause on lines with no "error:".
+private let xcodeMarks =
+  failureMarks + [
+    "errSec", "CodeSign failed", "** TEST", "Restarting after unexpected exit", "Failing tests:",
+  ]
+
+/// What this Mac's own xcodebuild prints as it waits for another project's tests, which is no silence of these.
+private let waitsForTheScreen = "waiting for another project's macOS UI tests"
+
+/// The stacks of each app the run started, as its build folder or its simulator holds its program, said to be read where
+/// they are kept: a test that hangs waits for one of them, and its own process is the app's, which no one started here.
+private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, folder: String)
+  -> String
+{
+  do {
+    let built = URL(fileURLWithPath: derivedData).resolvingSymlinksInPath().path
+    let places =
+      ["\(built)/Build/Products/"] + (udid.map { ["/\($0)/data/Containers/Bundle/"] } ?? [])
+    let apps = try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: 60)
+      .split(separator: "\n").filter { line in places.contains { line.contains($0) } }
+    if apps.isEmpty { return "no app of the run was running, so no stack was taken" }
+    return try apps.map { line in
+      let pid = String(line.drop { $0 == " " }.prefix { $0 != " " })
+      let name = line.split(separator: "/").last ?? ""
+      let file = "\(folder)/\(pid).sample"
+      let (end, said) = try attempt(["sample", pid, "2", "-file", file], stoppingAfter: 60)
+      guard end == .exited(0), let stacks = try? String(contentsOfFile: file, encoding: .utf8)
+      else {
+        return "the stacks of \(name) (process \(pid)) were not taken: \(said)"
+      }
+      return "the stacks of \(name) (process \(pid)) as it hung: \(kept(stacks))"
+    }.joined(separator: "\n")
+  } catch {
+    return "the stacks of the run's apps were not taken: \(error)"
+  }
+}
+
+private func lastLine(ofFile path: String) throws -> String {
+  let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+  defer { try? file.close() }
+  let end = try file.seekToEnd()
+  try file.seek(toOffset: end - min(end, 4096))
+  let text = String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
+  return text.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+}
+
 /// As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line waited for as
-/// any other.
-private func attempt(
+/// any other. `asItHangs` looks at what it left standing before it is ended, and its words are shown with the refusal.
+func attempt(
   _ words: [String], in folder: String, environment: [String: String], stoppingAfter seconds: Int,
-  orSilentFor silence: Int?, fix: String
+  orSilentFor silence: Int?, fix: String, asItHangs: (() -> String)?
 ) throws -> (end: End, text: String) {
-  guard let silence else {
+  if silence == nil, asItHangs == nil {
     return try attempt(words, in: folder, environment: environment, stoppingAfter: seconds)
   }
   return try inFolder { scratch in
     let output = "\(scratch)/output"
     var program = try Running(
       words, in: folder, environment: environment, output: output, errors: output)
-    let began = ContinuousClock.now
-    var (size, grew) = (0, began)
+    var began = ContinuousClock.now
+    var (size, grew, looked) = (0, began, began)
     while true {
-      switch try program.wait(upTo: min(1, Double(silence) / 4)) {
+      switch try program.wait(upTo: silence.map { min(1, Double($0) / 4) } ?? 1) {
       case .ended(let end):
         let text = try trimmedText(ofFile: output)
         RunTimer.current?.tests(in: text)
@@ -213,22 +552,29 @@ private func attempt(
       }
       let now = ContinuousClock.now
       let printed = try FileManager.default.attributesOfItem(atPath: output)[.size] as? Int ?? 0
-      if printed != size { (size, grew) = (printed, now) }
+      if printed != size {
+        (size, grew) = (printed, now)
+      } else if try lastLine(ofFile: output).contains(waitsForTheScreen) {
+        // neither bound counts the time another project's tests take
+        (began, grew) = (began + (now - looked), now)
+      }
+      looked = now
       if now - began > .seconds(seconds) {
+        let seen = asItHangs.map { "\n\($0())" } ?? ""
         _ = consume program
-        return (.stopped(after: seconds), try trimmedText(ofFile: output))
+        return (.stopped(after: seconds), try trimmedText(ofFile: output) + seen)
       }
-      if now - grew > .seconds(silence) {
-        _ = consume program
-        let text = try trimmedText(ofFile: output)
-        throw Refused(
-          failure(
-            text, why: why(text),
-            said:
-              "\(named(words)) printed nothing for \(silence) s after these lines, so it was ended as hung (where what its "
-              + "last line began takes longer, raise \"\(DescriptionKey.stopsWhenSilent.rawValue)\"): \(fix)"
-          ))
-      }
+      guard let silence, now - grew > .seconds(silence) else { continue }
+      let seen = asItHangs.map { "\n\($0())" } ?? ""
+      _ = consume program
+      let text = try trimmedText(ofFile: output)
+      throw Refused(
+        failure(
+          text, why: why(text) + seen,
+          said:
+            "\(named(words)) printed nothing for \(silence) s after these lines, so it was ended as hung (where what its "
+            + "last line began takes longer, raise \"\(DescriptionKey.stopsWhenSilent.rawValue)\"): \(fix)"
+        ))
     }
   }
 }

@@ -21,7 +21,7 @@ struct DescribedPart: Equatable, Sendable {
 struct DescribedEntry: Equatable, Sendable {
   let name: String
   let line: Int
-  let run: [String]
+  var kind: DescribedKind
   var under: [String] = []
   var folder: String?
   var environment: [String: String] = [:]
@@ -38,6 +38,8 @@ struct DescribedEntry: Equatable, Sendable {
   var fix = ""
   /// A step's alone; nil where it always runs.
   var reads: [String]?
+  /// The folders of the targets its `swift-test` names, and of those they depend on, are read too.
+  var readsItsSources = false
   var onlyInAll = false
   var ships: DescribedShipping?
   var needs: [String] = []
@@ -81,7 +83,7 @@ func description(reading text: Data, files: [String]) throws(Refused) -> Descrip
 }
 
 /// The members of one object, once its keys are known ones of its place.
-private struct Fields {
+struct Fields {
   let what: String
   let line: Int
   let members: [DescriptionKey: JSONWithLines]
@@ -89,13 +91,13 @@ private struct Fields {
   func line(of key: DescriptionKey) -> Int { members[key]?.line ?? line }
 }
 
-private struct DescriptionReader {
+struct DescriptionReader {
   let files: [String]
   var refusals: [(line: Int, why: String)] = []
 
   init(files: [String]) { self.files = files }
 
-  private mutating func refuse(_ line: Int, _ why: String) { refusals.append((line, why)) }
+  mutating func refuse(_ line: Int, _ why: String) { refusals.append((line, why)) }
 
   mutating func description(_ whole: JSONWithLines) -> Description {
     var made = Description()
@@ -133,7 +135,7 @@ private struct DescriptionReader {
     return made
   }
 
-  private mutating func part(_ value: JSONWithLines, systems: [GateSystem]) -> DescribedPart? {
+  mutating func part(_ value: JSONWithLines, systems: [GateSystem]) -> DescribedPart? {
     guard let (name, fields) = named(value, .part, what: "part", in: .part) else { return nil }
     let onlyOn = self.onlyOn(fields, systems: systems)
     var part = DescribedPart(name: name, onlyOn: onlyOn, why: text(.why, of: fields))
@@ -151,6 +153,15 @@ private struct DescriptionReader {
         "the part \(name) has neither checks nor steps, so it does nothing: add \(DescriptionKey.steps.example), or "
           + "delete the part")
     }
+    for entry in part.checks + part.steps
+    where entry.name.hasPrefix(testList)
+      && (part.checks + part.steps).contains(where: { $0.swiftTest != nil })
+    {
+      refuse(
+        entry.line,
+        "the part \(name) has an entry named \(entry.name), and the checks that list its packages' tests are named "
+          + "\(testList): name this one another way")
+    }
     for (index, step) in part.steps.enumerated() {
       guard let ships = step.ships else { continue }
       let later = part.steps[(index + 1)...].map(\.name)
@@ -164,7 +175,7 @@ private struct DescriptionReader {
     return part
   }
 
-  private mutating func entry(
+  mutating func entry(
     _ value: JSONWithLines, _ kind: DescriptionKey, in part: DescribedPart, systems: [GateSystem]
   ) -> DescribedEntry? {
     let place: DescribedPlace = kind == .step ? .step : .check
@@ -176,10 +187,7 @@ private struct DescriptionReader {
       refuse(
         value.line, "two entries of the part \(part.name) are named \(name): name each another way")
     }
-    if fields.members[.run] == nil {
-      refuse(value.line, "\(what) does not say what it runs: add \(DescriptionKey.run.example)")
-    }
-    var entry = DescribedEntry(name: name, line: value.line, run: texts(.run, of: fields) ?? [])
+    var entry = DescribedEntry(name: name, line: value.line, kind: self.kind(of: fields))
     entry.under = texts(.under, of: fields) ?? []
     entry.folder = text(.inFolder, of: fields)
     entry.environment = textsByName(.environment, of: fields) ?? [:]
@@ -195,7 +203,9 @@ private struct DescriptionReader {
     entry.why = text(.why, of: fields)
     if let fix = text(.fix, of: fields) {
       entry.fix = fix
-    } else if fields.members[.fix] == nil {
+    } else if fields.members[.fix] == nil,
+      fields.members[.run] != nil || fields.members[.refuseLines] != nil
+    {
       refuse(
         value.line,
         "\(what) does not say what to do when it fails: add \(DescriptionKey.fix.example), in words of this "
@@ -207,12 +217,24 @@ private struct DescriptionReader {
     return entry
   }
 
-  private mutating func readAStepsOwn(of entry: inout DescribedEntry, _ fields: Fields) {
+  mutating func readAStepsOwn(of entry: inout DescribedEntry, _ fields: Fields) {
     let alwaysRuns = holds(.alwaysRuns, of: fields)
     entry.reads = texts(.reads, of: fields)
+    entry.readsItsSources = holds(.readsItsSources, of: fields)
     entry.onlyInAll = holds(.onlyInAll, of: fields)
+    if entry.readsItsSources {
+      if entry.swiftTest == nil {
+        refuse(
+          fields.line(of: .readsItsSources),
+          "\(fields.what) has \"\(DescriptionKey.readsItsSources.rawValue)\", which adds the folders of the targets a "
+            + "\"\(DescriptionKey.swiftTest.rawValue)\" names, and has none: delete it, and name what it reads in \"reads\""
+        )
+      }
+      // what the manifest gives is added as the step runs
+      if fields.members[.reads] == nil { entry.reads = [] }
+    }
     entry.needs = texts(.needs, of: fields) ?? []
-    switch (fields.members[.reads] != nil, alwaysRuns) {
+    switch (fields.members[.reads] != nil || entry.readsItsSources, alwaysRuns) {
     case (false, false):
       refuse(
         fields.line,
@@ -256,7 +278,7 @@ private struct DescriptionReader {
   }
 
   /// What is wrong of an entry beside its own keys' types: what it names elsewhere, and keys that go together.
-  private mutating func refuseWhatDoesNotFit(
+  mutating func refuseWhatDoesNotFit(
     _ entry: DescribedEntry, _ fields: Fields, in part: DescribedPart, earlier: [DescribedEntry],
     systems: [GateSystem]
   ) {
@@ -311,9 +333,7 @@ private struct DescriptionReader {
         "\(what) must fail and does not say with which words, so a failure of any cause would pass it: add "
           + DescriptionKey.prints.example)
     }
-    let holdsTheID = (entry.under + entry.run + entry.environment.values).contains {
-      $0.contains("{udid}")
-    }
+    let holdsTheID = entry.filledIn.contains { $0.contains("{udid}") }
     if entry.simulator != nil {
       if !holdsTheID {
         refuse(
@@ -335,13 +355,15 @@ private struct DescriptionReader {
       )
     }
     refuseWhatCannotStayUnchanged(entry, fields)
-    for (key, words) in [(DescriptionKey.run, entry.run), (.under, entry.under)] {
-      refuseAProgramOfTheProject(words, key, of: entry, fields)
-    }
+    refuseAProgramOfTheProject(entry.run, .run, in: entry.folder, of: entry, fields)
+    refuseAProgramOfTheProject(entry.under, .under, in: entry.startsIn, of: entry, fields)
+    refuseTestsNoCheckBuilds(entry, fields, in: part)
+    refuseAKindOfAnotherSystem(entry, fields, in: part, systems: systems)
+    refuseWhatIsNotRead(by: entry, fields)
   }
 
   /// What an entry writes again is a file kept with the rest, and one a step reads, as an edit of it by hand is refused.
-  private mutating func refuseWhatCannotStayUnchanged(_ entry: DescribedEntry, _ fields: Fields) {
+  mutating func refuseWhatCannotStayUnchanged(_ entry: DescribedEntry, _ fields: Fields) {
     let key = DescriptionKey.leavesUnchanged
     for path in entry.leavesUnchanged {
       if !files.contains(where: { isInside($0, folder: path) }) {
@@ -359,8 +381,9 @@ private struct DescriptionReader {
   }
 
   /// A program of the project is tested before what it says is trusted, and is among what the step reads.
-  private mutating func refuseAProgramOfTheProject(
-    _ words: [String], _ key: DescriptionKey, of entry: DescribedEntry, _ fields: Fields
+  mutating func refuseAProgramOfTheProject(
+    _ words: [String], _ key: DescriptionKey, in folder: String?, of entry: DescribedEntry,
+    _ fields: Fields
   ) {
     guard let program = words.first else { return }
     if program.split(separator: "/").contains(".build") {
@@ -376,7 +399,7 @@ private struct DescriptionReader {
           + "check or step that runs its tests")
     }
     guard let reads = entry.reads else { return }
-    if words.starts(with: ["swift", "run"]), let package = package(of: words, in: entry.folder) {
+    if words.starts(with: ["swift", "run"]), let package = package(of: words, in: folder) {
       let prefix = package.isEmpty ? "" : "\(package)/"
       // of its sources the step may read one target's alone
       let missing = ["\(prefix)Package.swift", "\(prefix)Sources"].filter { path in
@@ -391,7 +414,7 @@ private struct DescriptionReader {
       }
     }
     for word in words {
-      guard let path = fromTheRoot(word, in: entry.folder) else { continue }
+      guard let path = fromTheRoot(word, in: folder) else { continue }
       guard files.contains(path), !reads.contains(where: { isInside(path, folder: $0) }) else {
         continue
       }
@@ -404,7 +427,7 @@ private struct DescriptionReader {
 
   /// The folder of the package `swift run` builds, as SwiftPM finds it: the one named, else the nearest above; nil where
   /// the repository holds none there.
-  private func package(of words: [String], in folder: String?) -> String? {
+  func package(of words: [String], in folder: String?) -> String? {
     let named = words.firstIndex(of: "--package-path").flatMap { words.dropFirst($0 + 1).first }
     guard var folder = fromTheRoot(named ?? ".", in: folder) else { return nil }
     while !files.contains(folder.isEmpty ? "Package.swift" : "\(folder)/Package.swift") {
@@ -430,11 +453,18 @@ private struct DescriptionReader {
   }
 
   /// A step runs whenever one it needs does: else what that one leaves changes, and this one is skipped for its own files.
-  private mutating func refuseToStandStill(
+  mutating func refuseToStandStill(
     _ entry: DescribedEntry, while needed: DescribedEntry, _ fields: Fields
   ) {
     guard let reads = entry.reads else { return }
     let says = "\(fields.what) has \"\(DescriptionKey.needs.rawValue)\" \"\(needed.name)\", "
+    if needed.readsItsSources {
+      return refuse(
+        fields.line(of: .needs),
+        says
+          + "whose reads come of its package's manifest, so this step cannot be held to them: write that step's \"reads\" out"
+      )
+    }
     guard let theirs = needed.reads else {
       // a run of all runs both
       if entry.onlyInAll { return }
@@ -454,7 +484,7 @@ private struct DescriptionReader {
 
   // MARK: one key's value
 
-  private mutating func onlyOn(_ fields: Fields, systems: [GateSystem]) -> GateSystem? {
+  mutating func onlyOn(_ fields: Fields, systems: [GateSystem]) -> GateSystem? {
     guard let name = text(.onlyOn, of: fields), let found = system(name, .onlyOn, of: fields) else {
       return nil
     }
@@ -467,7 +497,7 @@ private struct DescriptionReader {
     return found
   }
 
-  private mutating func system(_ name: String, _ key: DescriptionKey, of fields: Fields)
+  mutating func system(_ name: String, _ key: DescriptionKey, of fields: Fields)
     -> GateSystem?
   {
     if let found = GateSystem.allCases.first(where: { $0.described == name }) { return found }
@@ -478,22 +508,39 @@ private struct DescriptionReader {
     return nil
   }
 
-  private mutating func text(_ key: DescriptionKey, of fields: Fields) -> String? {
+  mutating func text(_ key: DescriptionKey, of fields: Fields) -> String? {
     guard let value = fields.members[key] else { return nil }
     if case .string(let text) = value.value, !text.isEmpty { return text }
     refuse(of: key, value, fields, wanted: "a string that is not empty")
     return nil
   }
 
-  private mutating func list(_ key: DescriptionKey, of fields: Fields) -> [JSONWithLines]? {
+  mutating func list(_ key: DescriptionKey, of fields: Fields) -> [JSONWithLines]? {
     guard let value = fields.members[key] else { return nil }
     if case .array(let values) = value.value, !values.isEmpty { return values }
     refuse(of: key, value, fields, wanted: "a list that is not empty")
     return nil
   }
 
-  private mutating func texts(_ key: DescriptionKey, of fields: Fields) -> [String]? {
+  mutating func texts(_ key: DescriptionKey, of fields: Fields) -> [String]? {
     guard let values = list(key, of: fields) else { return nil }
+    return texts(key, values, of: fields)
+  }
+
+  /// One list of a key that takes several.
+  mutating func texts(
+    _ key: DescriptionKey, in value: JSONWithLines, of fields: Fields
+  ) -> [String]? {
+    if case .array(let values) = value.value, !values.isEmpty {
+      return texts(key, values, of: fields)
+    }
+    refuse(of: key, value, fields, wanted: "a list of lists, none empty", within: true)
+    return nil
+  }
+
+  private mutating func texts(
+    _ key: DescriptionKey, _ values: [JSONWithLines], of fields: Fields
+  ) -> [String]? {
     var texts: [String] = []
     for value in values {
       // a word of a program may be empty, the program's name may not
@@ -507,7 +554,7 @@ private struct DescriptionReader {
     return texts
   }
 
-  private mutating func textsByName(_ key: DescriptionKey, of fields: Fields) -> [String: String]? {
+  mutating func textsByName(_ key: DescriptionKey, of fields: Fields) -> [String: String]? {
     guard let value = fields.members[key] else { return nil }
     guard case .object(let members) = value.value, !members.isEmpty else {
       refuse(of: key, value, fields, wanted: "an object that is not empty")
@@ -524,24 +571,28 @@ private struct DescriptionReader {
     return texts
   }
 
-  private mutating func seconds(_ key: DescriptionKey, of fields: Fields) -> Int? {
+  mutating func seconds(_ key: DescriptionKey, of fields: Fields) -> Int? {
+    number(key, of: fields, wanted: "a whole number of seconds over 0")
+  }
+
+  mutating func number(_ key: DescriptionKey, of fields: Fields, wanted: String) -> Int? {
     guard let value = fields.members[key] else { return nil }
-    if case .number(let digits) = value.value, let seconds = Int(digits), seconds > 0 {
-      return seconds
+    if case .number(let digits) = value.value, let number = Int(digits), number > 0 {
+      return number
     }
-    refuse(of: key, value, fields, wanted: "a whole number of seconds over 0")
+    refuse(of: key, value, fields, wanted: wanted)
     return nil
   }
 
   /// `false` is refused, as it says what leaving the key out says.
-  private mutating func holds(_ key: DescriptionKey, of fields: Fields) -> Bool {
+  mutating func holds(_ key: DescriptionKey, of fields: Fields) -> Bool {
     guard let value = fields.members[key] else { return false }
     if case .bool(true) = value.value { return true }
     refuse(of: key, value, fields, wanted: "true, or no such key")
     return false
   }
 
-  private mutating func refuse(
+  mutating func refuse(
     of key: DescriptionKey, _ value: JSONWithLines, _ fields: Fields, wanted: String,
     within: Bool = false
   ) {
@@ -556,7 +607,7 @@ private struct DescriptionReader {
         + "it as \(key.example)")
   }
 
-  private mutating func refuseTwice(_ names: [String], _ key: DescriptionKey, of fields: Fields) {
+  mutating func refuseTwice(_ names: [String], _ key: DescriptionKey, of fields: Fields) {
     for (index, name) in names.enumerated() where names[..<index].contains(name) {
       refuse(
         fields.line(of: key),
@@ -567,7 +618,7 @@ private struct DescriptionReader {
   // MARK: objects
 
   /// The object's name by `key` and its fields; one with no name or a name the gate's lines cannot show is refused.
-  private mutating func named(
+  mutating func named(
     _ value: JSONWithLines, _ key: DescriptionKey, what: String, in place: DescribedPlace
   ) -> (name: String, fields: Fields)? {
     var name: String?
@@ -596,7 +647,7 @@ private struct DescriptionReader {
     return (name, fields)
   }
 
-  private mutating func fields(
+  mutating func fields(
     of value: JSONWithLines, what: String, in place: DescribedPlace
   ) -> Fields? {
     guard case .object(let members) = value.value else {
@@ -628,7 +679,7 @@ private struct DescriptionReader {
 
   // MARK: words
 
-  private func quoted(_ names: [String]) -> String {
+  func quoted(_ names: [String]) -> String {
     names.map { "\"\($0)\"" }.joined(separator: ", ")
   }
 
@@ -650,12 +701,12 @@ private struct DescriptionReader {
     }
   }
 
-  private func pathToWrite(for path: String) -> String {
+  func pathToWrite(for path: String) -> String {
     pathToWrite(for: path, among: files + folders, of: "file or folder")
   }
 
   /// A path as git lists it, from the root: what is wrong with how it is written, else the one of `paths` nearest to it.
-  private func pathToWrite(for path: String, among paths: [String], of kind: String) -> String {
+  func pathToWrite(for path: String, among paths: [String], of kind: String) -> String {
     var bare = path[...]
     while bare.hasPrefix("./") || bare.hasPrefix("/") {
       bare = bare.drop { $0 == "." || $0 == "/" }

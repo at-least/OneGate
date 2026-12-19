@@ -1,0 +1,394 @@
+import Foundation
+import Testing
+
+@testable import OneGate
+
+// MARK: xcodebuild-test
+
+private let probe = DescribedXcodebuildTest(
+  project: "app/App.xcodeproj", scheme: "App", destination: "platform=macOS",
+  derivedData: "app/.build/xcode")
+
+private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodebuildTest {
+  var tests = probe
+  (tests.onlyTesting, tests.skipTesting) = (only, skip)
+  return tests
+}
+
+/// xcodebuild names a test the same in its list and in its result, by which a run is held against the list: a function
+/// of a file, one in a suite within a suite, one whose name holds a slash, and one with arguments, which ran three times.
+@Test func xcodebuildsListAndItsResultNameATestTheSame() throws {
+  let listed = try xcodeTestsListed(
+    Data(
+      #"""
+      {"errors": [], "values": [{"testPlan": "App", "disabledTests": [{"identifier": "AppTests/Old/off()"}], "enabledTests": [
+        {"identifier": "AppTests/free()"}, {"identifier": "AppTests/Outer/Inner/two()"},
+        {"identifier": "AppTests/`a name/with words`()"}, {"identifier": "AppTests/three(n:)"},
+        {"identifier": "AppTests/Old/testSkipped()"},
+        {"identifier": "AppTests/Base"}]}]}
+      """#.utf8))
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "App", "nodeType": "Test Plan", "children": [
+        {"name": "AppTests", "nodeType": "Unit test bundle", "children": [
+          {"name": "free()", "nodeIdentifier": "free()", "nodeType": "Test Case", "result": "Passed"},
+          {"name": "three(n:)", "nodeIdentifier": "three(n:)", "nodeType": "Test Case", "result": "Passed", "children": [
+            {"name": "1", "nodeType": "Arguments", "result": "Passed"}]},
+          {"name": "a name/with words", "nodeIdentifier": "`a name/with words`()", "nodeType": "Test Case", "result": "Passed"},
+          {"name": "Old", "nodeType": "Test Suite", "children": [
+            {"name": "testSkipped()", "nodeIdentifier": "Old/testSkipped()", "nodeType": "Test Case", "result": "Skipped"}]},
+          {"name": "Outer", "nodeType": "Test Suite", "children": [{"name": "Inner", "nodeType": "Test Suite", "children": [
+            {"name": "two()", "nodeIdentifier": "Outer/Inner/two()", "nodeType": "Test Case", "result": "Passed"}]}]}]}]}]}
+      """#.utf8))
+  #expect(Set(ran.keys) == listed.on)
+  #expect(ran["AppTests/Old/testSkipped()"] == "Skipped")
+  #expect(listed.off == ["AppTests/Old/off()"])
+  // a class others inherit from, which the list names though it holds no test
+  #expect(listed.empty == ["AppTests/Base"])
+  #expect(probe.refusal(listed: listed.on, ran: ran, others: [probe]) == nil)
+}
+
+/// It ends with 0 though the app did not build, and names the target alone.
+@Test func aListXcodebuildCouldNotMakeIsRefused() {
+  #expect {
+    _ = try xcodeTestsListed(
+      Data(
+        #"{"errors": ["no such file"], "values": [{"disabledTests": [], "enabledTests": [{"identifier": "AppTests"}]}]}"#
+          .utf8))
+  } throws: {
+    "\($0)".hasPrefix(
+      "xcodebuild could not list the tests it built: no such file: mend what it says")
+  }
+  // and where it says nothing of why
+  #expect {
+    _ = try xcodeTestsListed(
+      Data(
+        #"{"errors": [], "values": [{"disabledTests": [], "enabledTests": [{"identifier": "AppTests"}]}]}"#
+          .utf8))
+  } throws: {
+    "\($0)".hasPrefix("xcodebuild lists no test of AppTests: the target holds none")
+  }
+}
+
+@Test(arguments: [
+  (
+    chosen(), ["T/a()": "Passed"],
+    "T/b() U/c()\nxcodebuild built the tests above and ran none of them"
+  ),
+  (
+    chosen(only: ["T"]), ["T/a()": "Passed", "T/b()": "Failed"],
+    "T/b(): Failed\nthe tests above did not pass"
+  ),
+  (
+    chosen(only: ["T"]), ["T/a()": "Skipped", "T/b()": "Skipped"],
+    "no test passed, 2 were skipped"
+  ),
+  (
+    chosen(only: ["T"]), ["T/a()": "Passed", "T/b()": "Passed", "T/new()": "Passed"],
+    "T/new()\nxcodebuild ran the tests above and lists none of them"
+  ),
+  (
+    chosen(only: ["T", "V"]), ["T/a()": "Passed", "T/b()": "Passed"],
+    "V names no test that the scheme App builds"
+  ),
+])
+func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
+  tests: DescribedXcodebuildTest, ran: [String: String], why: String
+) {
+  let refusal = tests.refusal(
+    listed: ["T/a()", "T/b()", "U/c()"], ran: ran, others: [tests, probe])
+  #expect(refusal?.contains(why) == true, "\(refusal ?? "passed")")
+}
+
+/// A plan may run a failed test again, and gives it the result of its last try.
+@Test func aTestThatPassedOnASecondTryIsRefused() throws {
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "T", "nodeType": "UI test bundle", "children": [
+        {"name": "a()", "nodeIdentifier": "a()", "nodeType": "Test Case", "result": "Passed", "children": [
+          {"name": "First Run", "nodeType": "Repetition", "result": "Failed", "children": [
+            {"name": "a.swift:1: not yet", "nodeType": "Failure Message", "result": "Failed"}]},
+          {"name": "Retry 1", "nodeType": "Repetition", "result": "Passed"}]},
+        {"name": "b()", "nodeIdentifier": "b()", "nodeType": "Test Case", "result": "Expected Failure", "children": [
+          {"name": "a.swift:2: known", "nodeType": "Failure Message", "result": "Failed"}]}]}]}
+      """#.utf8))
+  #expect(ran == ["T/a()": "failed a try and passed another", "T/b()": "Expected Failure"])
+  let refusal = probe.refusal(listed: ["T/a()", "T/b()"], ran: ran, others: [probe])
+  #expect(
+    refusal?.hasPrefix("T/a(): failed a try and passed another\nthe tests above did not pass")
+      == true)
+  #expect(
+    chosen(only: ["T"]).heldByNone(["T/a()", "U/off()"], others: [chosen(only: ["T"])]) == [
+      "U/off()"
+    ])
+}
+
+/// A new class of a test target is in the list at once, and in no step until one names it.
+@Test func aTestOfTheSchemeThatNoEntryRunsIsRefused() {
+  let (one, other) = (chosen(only: ["T/One"]), chosen(skip: ["T"]))
+  let listed: Set = ["T/One/a()", "U/b()"]
+  let ran = ["T/One/a()": "Passed"]
+  #expect(one.refusal(listed: listed, ran: ran, others: [one, other]) == nil)
+  let refusal = one.refusal(listed: listed.union(["T/Two/c()"]), ran: ran, others: [one, other])
+  #expect(
+    refusal?.hasPrefix("T/Two/c()\nno \"xcodebuild-test\" of onegate.json runs the tests above")
+      == true)
+  #expect(!one.holds("T/OneMore/a()"))
+}
+
+// MARK: gradle-test, node-test
+
+@Test func aGradleTasksReportsStandInItsModulesFolder() {
+  func reports(_ project: String, _ task: String) -> String {
+    DescribedGradleTest(project: project, task: task, sources: []).reports
+  }
+  #expect(
+    reports("android", ":app:testDebugUnitTest")
+      == "android/app/build/test-results/testDebugUnitTest")
+  #expect(reports("sdk", "test") == "sdk/build/test-results/test")
+  #expect(reports(".", ":a:b:test") == "a/b/build/test-results/test")
+  let words = DescribedGradleTest(project: "sdk", task: "test", sources: []).words
+  #expect(words.suffix(3) == ["test", "--rerun", "--console=plain"])
+}
+
+@Test func nodesFilesAreThoseNamedAsTestsAmongTheFolders() {
+  let tests = DescribedNodeTest(among: ["web"], except: ["web/safari"])
+  #expect(
+    tests.files(among: [
+      "web/b.test.ts", "web/a.test.mjs", "web/a.ts", "web/safari/c.test.ts", "other/d.test.ts",
+    ]) == ["web/a.test.mjs", "web/b.test.ts"])
+}
+
+private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> String? {
+  try NodeTestsRan(events).refusal(end: end, given: ["/r/a.test.ts", "/r/b.test.ts"])
+}
+
+@Test func nodesRunIsHeldToEachFileItWasGiven() throws {
+  let both = """
+    {"file": "/r/a.test.ts", "tests": 2}
+    {"file": "/r/b.test.ts", "tests": 1}
+    {"skipped": "away"}
+
+    """
+  let end = "{\"passed\": 2}\n"
+  #expect(try nodesRefusal(both + end) == nil)
+  #expect(try NodeTestsRan(both).skipped == ["away"])
+  #expect(
+    try nodesRefusal(both + end, end: .exited(1))?.hasPrefix(
+      "node's tests ended with exit status 1")
+      == true)
+  #expect(try nodesRefusal(both)?.hasPrefix("node gave no summary of its run") == true)
+  #expect(
+    try nodesRefusal(both + "{\"passed\": 0}\n")?.hasPrefix(
+      "node passed no test, of 3 with 1 skipped")
+      == true)
+  #expect(
+    try nodesRefusal("{\"file\": \"/r/a.test.ts\", \"tests\": 2}\n" + end)?.hasPrefix(
+      "/r/b.test.ts\neach file above holds no test or ended before") == true)
+  #expect(
+    try nodesRefusal(both.replacing("\"tests\": 1", with: "\"tests\": 0") + end)?.hasPrefix(
+      "/r/b.test.ts\nno test is in the files above") == true)
+  #expect(
+    try nodesRefusal(both + "{\"failedTodo\": \"later\"}\n" + end)?.hasPrefix(
+      "later\nthe tests above failed, and node lets each pass") == true)
+}
+
+// MARK: gradle-detekt
+
+/// Gradle goes on past the plant's own failure, and what else failed then is no finding of detekt's.
+@Test func aTaskThatDetektDidNotFailIsToldFromOneThatItDid() {
+  let output = """
+    > Task :a:detekt FAILED
+    /r/a/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]
+    > Task :b:detekt FAILED
+    > Task :c:compileKotlin FAILED
+
+    * What went wrong:
+    Execution failed for task ':a:detekt' (registered by plugin 'dev.detekt').
+    > Analysis failed with 2 issues.
+
+    Execution failed for task ':b:detekt'.
+    > Could not resolve all files for configuration ':b:detekt'.
+
+    Execution failed for task ':c:compileKotlin'.
+    > Compilation error. See log for more details
+    """
+  #expect(tasksFailedButByFindings(output) == [":b:detekt", ":c:compileKotlin"])
+}
+
+// MARK: the bounds
+
+private let waiting = "waiting for another project's macOS UI tests to finish"
+
+/// The Mac's screen is one, and how long another project's tests hold it is no time of these.
+@Test func theWaitForAnotherProjectsTestsCountsTowardNoBound() throws {
+  func run(_ line: String) throws -> End {
+    try attempt(
+      ["sh", "-c", "echo \"\(line)\"; sleep 5; echo ran"], in: ".", environment: [:],
+      stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil
+    ).end
+  }
+  #expect(try run(waiting) == .exited(0))
+  #expect(try run("building") == .stopped(after: 2))
+}
+
+// MARK: the reader
+
+private let files = [
+  "sdk/gradlew", "sdk/build.gradle", "sdk/src/main/a/A.kt", "sdk/src/test/ATest.kt",
+  "web/a.test.ts", "web/b.ts", "app/project.yml", "gradlew", "settings.gradle.kts",
+  "gradle/libs.toml",
+]
+
+private let detekt = #"""
+  {"source-sets": [["sdk/src/main", "sdk/src/test"]], "jvm-target": "17",
+   "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/build.gradle", "holds": "a:a:1"}],
+   "android-platform": {"name": "android-37.0", "file": "sdk/build.gradle", "holds": "compileSdk = 37"},
+   "plant": {"kotlin-package": "a", "folder": "sdk/src/main/a"}}
+  """#
+
+private func read(_ entry: String, systems: String = #"["linux", "macOS"]"#) throws
+  -> DescribedEntry
+{
+  let described = try description(
+    reading: Data(
+      "{\"systems\": \(systems), \"parts\": [{\"part\": \"p\", \"steps\": [{\"step\": \"s\", \(entry)}]}]}"
+        .utf8),
+    files: files)
+  return try #require(described.parts.first?.steps.first)
+}
+
+@Test func eachKindIsReadAsItIsWritten() throws {
+  #expect(
+    try read(
+      #""only-on": "macOS", "simulator": "iPhone 17", "always-runs": true, "xcodebuild-test": {"project": "app/App.xcodeproj", "scheme": "App", "destination": "id={udid}", "derived-data": "app/.build/xcode", "only-testing": ["T"], "skip-testing": ["T/a"]}"#
+    ).kind
+      == .xcodebuildTest(
+        DescribedXcodebuildTest(
+          project: "app/App.xcodeproj", scheme: "App", destination: "id={udid}",
+          derivedData: "app/.build/xcode", onlyTesting: ["T"], skipTesting: ["T/a"])))
+  #expect(
+    try read(
+      #""reads": ["sdk"], "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src/test"]}"#
+    ).kind
+      == .gradleTest(DescribedGradleTest(project: "sdk", task: "test", sources: ["sdk/src/test"])))
+  #expect(
+    try read(#""reads": ["web"], "node-test": {"among": ["web"]}"#).kind
+      == .nodeTest(DescribedNodeTest(among: ["web"])))
+  let plant = DescribedPlant(package: "a", folder: "sdk/src/main/a")
+  #expect(
+    try read(
+      #""reads": ["sdk"], "gradle-detekt": {"project": "sdk", "task": "detekt", "plant": {"kotlin-package": "a", "folder": "sdk/src/main/a"}}"#
+    ).kind == .gradleDetekt(DescribedGradleDetekt(project: "sdk", task: "detekt", plant: plant)))
+  #expect(
+    try read("\"reads\": [\"sdk\"], \"detekt\": \(detekt)").kind
+      == .detekt(
+        DescribedDetekt(
+          sourceSets: [["sdk/src/main", "sdk/src/test"]],
+          jars: [
+            DescribedJar(
+              url: "https://example.org/a.jar", sha256: "00",
+              chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "a:a:1"))
+          ],
+          androidPlatform: DescribedAndroidPlatform(
+            name: "android-37.0",
+            chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "compileSdk = 37")),
+          jvmTarget: "17", plant: plant)))
+}
+
+@Test(arguments: [
+  (
+    #""always-runs": true, "xcodebuild-test": {"project": "a.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
+    "runs xcodebuild, which a Mac alone has, and runs on linux too: add \"only-on\": \"macOS\""
+  ),
+  (
+    #""only-on": "macOS", "always-runs": true, "xcodebuild-test": {"project": "a.xcodeproj", "scheme": "A", "destination": "id={udid}", "derived-data": "d"}"#,
+    "holds {udid} and has no simulator made for it"
+  ),
+  (
+    #""only-on": "macOS", "always-runs": true, "xcodebuild-test": {"scheme": "A", "destination": "platform=macOS", "derived-data": "/d"}"#,
+    "has no \"project\": add \"project\": "
+  ),
+  (
+    #""reads": ["sdk/src/main"], "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src/test"]}"#,
+    "reads \"sdk\", \"sdk/src/test\", which its \"reads\" do not hold"
+  ),
+  (
+    #""reads": ["sdk"], "gradle-test": {"project": ".", "task": ":sdk:test", "sources": ["sdk/src/test"]}"#,
+    "reads \"gradle/libs.toml\", \"gradlew\", \"settings.gradle.kts\", which its \"reads\" do not hold"
+  ),
+  (
+    #""reads": ["sdk/src"], "gradle-detekt": {"project": "sdk", "task": "detekt", "plant": {"kotlin-package": "a", "folder": "sdk/src/main/a"}}"#,
+    "reads \"sdk\", which its \"reads\" do not hold"
+  ),
+  (
+    #""only-on": "macOS", "reads": ["web"], "xcodebuild-test": {"project": "app/App.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
+    "reads \"app/project.yml\", which its \"reads\" do not hold"
+  ),
+  (
+    #""reads": ["web"], "node-test": {"among": ["web/a.test.ts", "web/b.ts"]}"#,
+    "names \"web/b.ts\" in \"among\", which hold no file of node's tests"
+  ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("\"sdk/src/test\"]]", with: "\"sdk/build.gradle\"]]"))",
+    "reads \"sdk/build.gradle\", which hold no Kotlin file"
+  ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("\"sdk/src/test\"]]", with: "\"sdk/src\"]]"))",
+    "names \"sdk/src/main\" in a set that holds \"sdk/src\" too, so detekt would read it twice: take \"sdk/src/main\" out"
+  ),
+  (
+    #""reads": ["sdk"], "gradle-test": {"project": "web", "task": "test", "sources": ["web"]}"#,
+    "the repository has no web/gradlew"
+  ),
+  (
+    #""reads": ["web"], "node-test": {"among": ["web/b.ts"]}"#,
+    "names \"web/b.ts\" in \"among\", which hold no file of node's tests"
+  ),
+  (
+    #""reads": ["web"], "simulator": "iPhone 17", "node-test": {"among": ["web"]}"#,
+    "has \"simulator\", which goes with \"run\", \"swift-test\", \"xcodebuild-test\" alone: delete it"
+  ),
+  (
+    "\"reads\": [\"sdk/src\"], \"detekt\": \(detekt)",
+    "reads \"sdk/build.gradle\", which its \"reads\" do not hold"
+  ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("[[\"sdk/src/main\", \"sdk/src/test\"]]", with: "[[\"sdk/src/test\"]]"))",
+    "plants in \"sdk/src/main/a\", which stands in none of its \"source-sets\""
+  ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("[[\"sdk/src/main\", \"sdk/src/test\"]]", with: "[\"sdk/src/main\"]"))",
+    "and takes a list of lists, none empty: write it as \"source-sets\": [["
+  ),
+])
+func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
+  let refused = #expect(throws: Refused.self) { _ = try read(entry) }
+  #expect(refused?.description.contains(why) == true, "\(refused?.description ?? "read")")
+}
+
+@Test func aVersionTheBuildMovedFromIsRefusedByTheTextThatChoseIt() throws {
+  try inFolder { folder in
+    try "implementation 'a:a:2'\n".write(
+      toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
+    let choice = DescribedChoice(file: "build.gradle", holds: "a:a:1")
+    #expect {
+      try choice.refuseAnother(than: "a-1.jar", fix: "give the new one", in: folder)
+    } throws: {
+      "\($0)" == "build.gradle holds no a:a:1, by which a-1.jar was chosen: give the new one"
+    }
+    let now = DescribedChoice(file: "build.gradle", holds: "a:a:2")
+    try now.refuseAnother(than: "a", fix: "b", in: folder)
+    for grown in ["a:a:20", "a:a:2.1", "a:a:2-beta"] {
+      try "implementation '\(grown)'\n".write(
+        toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
+      #expect(throws: Refused.self, "\(grown)") {
+        try now.refuseAnother(than: "a", fix: "b", in: folder)
+      }
+    }
+    try "a:a:2".write(toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
+    try now.refuseAnother(than: "a", fix: "b", in: folder)
+  }
+}

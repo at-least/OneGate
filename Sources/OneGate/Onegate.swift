@@ -17,6 +17,12 @@ package func onegate(_ words: [String], in folder: String) -> Int32 {
     if words.first == "test" {
       say(.passed("gate: onegate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
     }
+    if let byHand = try RunByHand(asked: words, of: described) {
+      return saidWhenSignalled { byHand.run(in: root, lock: described.lock) }
+    }
+    if words == ["passed", RunByHand.here] {
+      return try refuseUnlessPassedHere(described.parts.map(\.name), in: root)
+    }
     return gateRun(
       words, on: described.systems, frozen: described.frozen,
       simulatorKeepers: described.simulatorKeepers,

@@ -104,7 +104,8 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
     try refuseKotlinTestsOtherThan(1, end: .exited(0), output: "", reports: ["<html>"])
   } throws: {
     "\($0)".hasSuffix(
-      "a report given holds no <testsuite> tag with its tests, failures, errors and skipped counts: give the text "
-        + "of Gradle's XML reports alone, its build/test-results/<task>/*.xml")
+      "a report given holds no <testsuite> tag with its tests, failures, errors and skipped counts: only Gradle's "
+        + "own XML reports may stand in build/test-results/<task>, so look at what else wrote one there"
+    )
   }
 }

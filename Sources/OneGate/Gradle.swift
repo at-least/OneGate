@@ -244,14 +244,15 @@ func gradleRefusal(_ words: [String]) -> String? {
   let described = TheGate.fromTheDescription
   let byGradle =
     described
-    ? "start it by \"run\": [\"onegate\", \"gradle\", \"android\", \":app:detektDebug\"], the folder that holds gradlew and then "
-      + "Gradle's words, which gives every project OneGate's detekt configuration and compiler options"
+    ? "start it by \"run\": [\"onegate\", \"gradle\", \"android\", \":app:lintDebug\"], the folder that holds gradlew and then "
+      + "Gradle's words, which gives every project OneGate's detekt configuration and compiler options, and its tests by "
+      + "\"\(DescriptionKey.gradleTest.rawValue)\""
     : "start it by gradle(_:), which gives every project OneGate's detekt configuration and compiler options, as "
       + "passing(gradle([\":app:detektDebug\"]), in: \"android\", fix: …)"
   let byDetekt =
     described
-    ? "OneGate \(oneGateVersion) runs no detekt by its jar from \(descriptionFile): run it as a task of Gradle's, or keep the "
-      + "repository's gate in \(gateFolder)/ until a version does"
+    ? "write the entry as \(DescriptionKey.detekt.example), or as \(DescriptionKey.gradleDetekt.example) for a task of "
+      + "Gradle's"
     : "run it by detekt(reading:classpath:jdkHome:jvmTarget:), adding nothing to its words"
   for each in started(words) {
     switch each {

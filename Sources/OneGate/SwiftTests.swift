@@ -46,6 +46,12 @@ private func swiftTestTargets(description: String) throws -> [SwiftTarget] {
 
 func swiftTestsByTarget(list: String) -> [String: Int] {
   var counts: [String: Int] = [:]
+  for test in listedSwiftTests(in: list) { counts[test.target, default: 0] += 1 }
+  return counts
+}
+
+func listedSwiftTests(in list: String) -> [ListedSwiftTest] {
+  var tests: [ListedSwiftTest] = []
   // a test's name may hold spaces, as a raw identifier: what the build prints is told by the line's shape
   for listed in list.split(separator: "\n") {
     // two tests of one name are each listed with their file after them: Target.name()/File.swift:261:2
@@ -57,9 +63,22 @@ func swiftTestsByTarget(list: String) -> [String: Int] {
     guard !target.isEmpty, line.dropFirst(target.count).first == ".", line.hasSuffix(")") else {
       continue
     }
-    counts[String(target), default: 0] += 1
+    // Target.Suite/Inner/name(), and Target.name() for a function of the file's own, whose raw name may hold a /
+    let rest = line.dropFirst(target.count + 1)
+    // a raw name of a suite is listed in its backticks, as `a suite`
+    let raw = rest.first == "`" ? rest.dropFirst().firstIndex(of: "`") : nil
+    let suite = raw.map { rest[...$0] } ?? rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+    let isInASuite = !suite.isEmpty && rest.dropFirst(suite.count).first == "/"
+    tests.append(
+      ListedSwiftTest(
+        target: String(target), suite: isInASuite ? String(suite) : nil, name: String(line)))
   }
-  return counts
+  return tests
+}
+
+/// The tests of XCTest in the list: Target.Class/testName, with no parentheses.
+func xcTests(in list: String) -> [String] {
+  list.split(separator: "\n").filter { $0.wholeMatch(of: /\w+\.\w+\/\w+/) != nil }.map(String.init)
 }
 
 /// A test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count. The default
@@ -123,6 +142,13 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
     guard let times = ended[name], times > 0 else { return true }
     ended[name] = times - 1
     return false
+  }
+}
+
+/// Each test a run skipped, whose total counts it as one that passed.
+func swiftTestsSkipped(_ output: String) -> [String] {
+  output.split(separator: "\n").compactMap { line in
+    if case .skipped(let name)? = testLine(line) { name } else { nil }
   }
 }
 

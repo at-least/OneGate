@@ -205,19 +205,6 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   #expect(try attempt(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
 }
 
-func besideTheTests(_ program: String) throws -> String {
-  var folder = Bundle(for: Marker.self).bundleURL
-  while folder.path != "/" {
-    let path = folder.appending(path: program).path
-    if FileManager.default.isExecutableFile(atPath: path) { return path }
-    folder.deleteLastPathComponent()
-  }
-  throw Refused("\(program) is in no folder that holds the tests: swift test builds it")
-}
-
-/// A class of this test image, by which Foundation finds its bundle.
-private final class Marker {}
-
 @Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToWaitForAgain() throws {
   switch try Running(["sleep", "0.5"]).wait(upTo: 0.1) {
   case .ended(let end):

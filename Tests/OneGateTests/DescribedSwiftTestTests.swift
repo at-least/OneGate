@@ -1,0 +1,456 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+private let files = [
+  "README.md", "onegate.json", "server/Package.swift", "server/Sources/Server/a.swift",
+  "server/Tests/ServerTests/a.swift", "server/testdata/under.sh",
+]
+
+private let build =
+  #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "mend it"}"#
+
+/// What is refused of a file of one part, `p`, whose one step `unit` has `keys`.
+private func refusal(_ keys: String, checks: String = build) -> String? {
+  let checks = checks.isEmpty ? "" : "\"checks\": [\(checks)], "
+  let text =
+    "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \(checks)\"steps\": [{\"step\": \"unit\", \(keys)}]}]}"
+  do {
+    _ = try description(reading: Data(text.utf8), files: files)
+    return nil
+  } catch {
+    return "\(error)"
+  }
+}
+
+extension ListedSwiftTest {
+  fileprivate init(target: String, suite: String?) {
+    self.init(target: target, suite: suite, name: "\(target).\(suite.map { "\($0)/" } ?? "")a()")
+  }
+}
+
+private let reads = #""reads": ["server"]"#
+
+@Test(arguments: [
+  (#""reads": ["server"], "fix": "mend it""#, "does not say what it runs: add \"run\": ["),
+  (
+    #""run": ["true"], "fix": "mend it", "swift-test": {"package": "server"}, "reads": ["server"]"#,
+    "has both \"run\" and \"swift-test\", and an entry runs one thing: write an entry for each"
+  ),
+  (
+    #""swift-test": {"targets": ["ServerTests"]}, "reads": ["server"]"#,
+    "names no package: add \"package\": \"server\", or \"package\": \".\" for the one at the root"
+  ),
+  (
+    #""swift-test": {"package": "."}, "reads": ["server"]"#,
+    "names the package \".\", and the repository has no Package.swift: write the folder that holds the Package.swift"
+  ),
+  (
+    #""swift-test": {"package": "server", "suites": ["A"]}, "reads": ["server"]"#,
+    "names suites and 0 targets, and a suite is one target's"
+  ),
+  (
+    #""swift-test": {"package": "server", "one-at-a-time": true, "tests-per-core": 4}, "reads": ["server"]"#,
+    "has both \"one-at-a-time\" and \"tests-per-core\""
+  ),
+  (
+    #""swift-test": {"package": "server"}, "in": "server", "reads": ["server"]"#,
+    "has \"in\", which goes with \"run\", \"node-test\" alone: delete it, as \"package\" names the folder"
+  ),
+  (
+    #""swift-test": {"package": "server"}, "must-fail": true, "prints": ["a"], "reads": ["server"]"#,
+    "has \"must-fail\", which goes with \"run\" alone: delete it"
+  ),
+  (
+    #""swift-test": {"package": "server", "build-system": "xcode"}, "reads": ["server"]"#,
+    "is built by \"xcode\", which is none of SwiftPM's build systems: write one of \"native\", \"swiftbuild\""
+  ),
+  (
+    #""swift-test": {"package": "server"}, "reads": ["server/Tests"], "under": ["testdata/under.sh"]"#,
+    "runs with server/testdata/under.sh, which its \"reads\" do not hold"
+  ),
+  (
+    #""run": ["true"], "fix": "mend it", "reads-its-sources": true"#,
+    "has \"reads-its-sources\", which adds the folders of the targets a \"swift-test\" names, and has none"
+  ),
+  (
+    #""swift-test": {"package": "server", "target": ["ServerTests"]}, "reads": ["server"]"#,
+    "has the key \"target\", which \"swift-test\" does not take in OneGate \(oneGateVersion): write \"targets\""
+  ),
+])
+func aSwiftTestThatCannotBeRunAsWrittenIsRefused(keys: String, why: String) {
+  let refused = refusal(keys)
+  #expect(refused?.contains(why) == true, "\(refused ?? "nothing was refused")")
+}
+
+@Test func aSwiftTestNeedsNoFixAndMayReadItsSourcesAlone() {
+  let tests = #""swift-test": {"package": "server", "targets": ["ServerTests"]}"#
+  #expect(refusal("\(tests), \(reads)") == nil)
+  #expect(refusal("\(tests), \"reads-its-sources\": true") == nil)
+}
+
+/// The gate runs a check of that name itself, and its line would say either.
+@Test func anEntryNamedAsTheListOfTestsIsRefused() {
+  let refused = refusal(
+    "\"swift-test\": {\"package\": \"server\"}, \(reads)",
+    checks: build + #", {"check": "test-list", "run": ["true"], "fix": "mend it"}"#)
+  #expect(refused?.contains("has an entry named test-list, and the checks that list") == true)
+}
+
+/// `--skip-build` takes whatever build lies there: one by another build system, or an old one, would pass for this one.
+@Test(arguments: [
+  "", build.replacing("\"in\": \"server\", ", with: ""),
+  build.replacing(", \"--build-tests\"", with: ""),
+  build.replacing("\"--build-tests\"", with: "\"--build-tests\", \"--build-system\", \"native\""),
+  build.replacing("\"--build-tests\"", with: "\"--build-tests\", \"-c\", \"release\""),
+  build.replacing("\"--build-tests\"", with: "\"--build-tests\", \"--configuration=release\""),
+  build.replacing("\"--build-tests\"", with: "\"--build-tests\", \"--build-system=native\""),
+  build.replacing("\"--build-tests\"", with: "\"--build-tests\", \"--scratch-path\", \"b\""),
+  build.replacing("\"fix\"", with: "\"must-fail\": true, \"prints\": [\"a\"], \"fix\""),
+  build.replacing("\"fix\"", with: "\"only-on\": \"linux\", \"fix\""),
+])
+func testsThatNoCheckBuildsTheSameWayAreRefused(checks: String) {
+  let refused = refusal("\"swift-test\": {\"package\": \"server\"}, \(reads)", checks: checks)
+  #expect(
+    refused?.contains(
+      "no check of the part p before it builds them so: add a check, \"run\": [\"swift\", \"build\", \"--build-tests\", "
+        + "\"--package-path\", \"server\"]") == true, "\(refused ?? "nothing was refused")")
+}
+
+@Test func aCheckThatBuildsTheTestsTheSameWayIsFound() {
+  let native = build.replacing(
+    "\"--build-tests\"", with: "\"--build-tests\", \"--build-system\", \"native\""
+  )
+  .replacing("\"in\": \"server\", ", with: "").replacing(
+    "\"build\", \"--build", with: "\"build\", \"--package-path\", \"server\", \"--build")
+  #expect(
+    refusal(
+      "\"swift-test\": {\"package\": \"server\", \"build-system\": \"native\"}, \(reads)",
+      checks: native) == nil)
+}
+
+/// Such a step would stand still while the one it needs runs, as the manifest is read once the gate runs.
+@Test func aStepThatNeedsOneWhoseReadsAreTheManifestsIsRefused() {
+  let refused = refusal(
+    #""swift-test": {"package": "server"}, "reads-its-sources": true}, {"step": "after", "run": ["true"], "needs": ["unit"], "reads": ["server"], "fix": "f""#
+  )
+  #expect(
+    refused?.contains("whose reads come of its package's manifest") == true, "\(refused ?? "")")
+}
+
+@Test func aSwiftTestRunsTheTestsItNamesAsItsOptionsSay() throws {
+  let built = ["swift", "test", "--skip-build"]
+  #expect(try DescribedSwiftTest(package: ".").words(cores: 8) == built)
+  #expect(
+    try DescribedSwiftTest(
+      package: ".", targets: ["ATests", "BTests"], oneAtATime: true, buildSystem: "native"
+    ).words(cores: 8) == built + [
+      "--build-system", "native", "--filter", "^(ATests|BTests)\\.", "--no-parallel",
+    ])
+  #expect(
+    try DescribedSwiftTest(
+      package: ".", targets: ["ATests"], suites: ["One", "Two"], testsPerCore: 4
+    )
+    .words(cores: 8) == built + [
+      "--filter", "^(ATests)\\.(One|Two)/", "--experimental-maximum-parallelization-width", "32",
+    ])
+}
+
+/// A run by hand names each test its text picks, as the text may stand in a target's or a suite's name.
+@Test func aFilterPicksTestsByAPartOfTheirNames() throws {
+  let all = listedSwiftTests(in: "ATests.One/first()\nATests.One/second()\nBTests.first()")
+  let tests = DescribedSwiftTest(package: ".", targets: ["ATests"], filter: "first")
+  let chosen = all.filter(tests.holds)
+  #expect(chosen.map(\.name) == ["ATests.One/first()"])
+  #expect(
+    try tests.words(cores: 8, picked: chosen)
+      == ["swift", "test", "--skip-build", "--filter", #"^(ATests\.One\/first\(\))(/|$)"#])
+  let many = Array(repeating: ListedSwiftTest(target: "ATests", suite: "One"), count: 10_000)
+  #expect {
+    try tests.words(cores: 8, picked: many)
+  } throws: {
+    "\($0)".hasPrefix("10000 tests have names that hold \"first\", too many to name to swift test")
+  }
+}
+
+@Test func aListedTestsTargetAndOutermostSuiteAreRead() {
+  let listed = listedSwiftTests(
+    in: """
+      Building for debugging...
+      ATests.One/first()
+      ATests.One/Inner/second(value:)
+      ATests.alone()
+      ATests.`a/b with words`()
+      ATests.`a suite`/third()
+      BTests.twice()/B.swift:12:2
+      """)
+  #expect(
+    listed == [
+      ListedSwiftTest(target: "ATests", suite: "One", name: "ATests.One/first()"),
+      ListedSwiftTest(target: "ATests", suite: "One", name: "ATests.One/Inner/second(value:)"),
+      ListedSwiftTest(target: "ATests", suite: nil, name: "ATests.alone()"),
+      ListedSwiftTest(target: "ATests", suite: nil, name: "ATests.`a/b with words`()"),
+      ListedSwiftTest(
+        target: "ATests", suite: "`a suite`", name: "ATests.`a suite`/third()"),
+      ListedSwiftTest(target: "BTests", suite: nil, name: "BTests.twice()"),
+    ])
+  #expect(xcTests(in: "ATests.Old/testOne\nATests.One/first()\n") == ["ATests.Old/testOne"])
+}
+
+/// Two steps of the package `.`: ATests on every system, and the suite Mac of CTests on macOS alone.
+private func twoSteps() throws -> Description {
+  try description(
+    reading: Data(
+      """
+      {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+        "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}], "steps": [
+        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "always-runs": true},
+        {"step": "c", "only-on": "macOS", "always-runs": true,
+          "swift-test": {"package": ".", "targets": ["CTests"], "suites": ["Mac"]}}
+      ]}]}
+      """.utf8), files: ["Package.swift"])
+}
+
+/// A target or a suite written later, which no step names, would be run by nobody, and nobody would be told.
+@Test func aTestThatNoStepOfAnySystemRunsIsRefused() throws {
+  let described = try twoSteps()
+  let a = ListedSwiftTest(target: "ATests", suite: nil)
+  let mac = ListedSwiftTest(target: "CTests", suite: "Mac")
+  // the other system's step holds it, and this one says so
+  #expect(try described.refuseTestsNotRun(of: ".", listed: [a, mac], on: .linux) == ["CTests": 1])
+  let refused = #expect(throws: Refused.self) {
+    try described.refuseTestsNotRun(
+      of: ".",
+      listed: [
+        a, mac, ListedSwiftTest(target: "BTests", suite: nil),
+        ListedSwiftTest(target: "CTests", suite: "New"),
+        ListedSwiftTest(target: "CTests", suite: "New"),
+        ListedSwiftTest(target: "CTests", suite: nil),
+      ], on: .linux)
+  }
+  let lines = try #require(refused).description.split(separator: "\n")
+  #expect(lines.count == 3)
+  #expect(
+    lines[0].hasPrefix(
+      "CTests that stand in no suite: 1 tests of the package . that no \"swift-test\" of onegate.json runs: put each in a "
+        + "suite"), "\(lines)")
+  #expect(
+    lines[1].hasPrefix("the suite New of CTests: 2 tests of the package . that no"), "\(lines)")
+  #expect(lines[2].hasPrefix("the target BTests: 1 tests of the package . that no"), "\(lines)")
+}
+
+/// A target for one system alone is not listed on the other, where its step does not run.
+@Test func aNameThatTheListDoesNotHoldIsRefusedWhereItsStepRuns() throws {
+  let described = try twoSteps()
+  let a = ListedSwiftTest(target: "ATests", suite: nil)
+  #expect(try described.refuseTestsNotRun(of: ".", listed: [a], on: .linux) == [:])
+  let target = #expect(throws: Refused.self) {
+    try described.refuseTestsNotRun(of: ".", listed: [a], on: .macOS)
+  }
+  #expect(target?.description.contains("p/c names the target CTests, and swift test list") == true)
+  let suite = #expect(throws: Refused.self) {
+    try described.refuseTestsNotRun(
+      of: ".", listed: [a, ListedSwiftTest(target: "CTests", suite: "Other")], on: .macOS)
+  }
+  #expect(suite?.description.contains("write one of Other") == true, "\(String(describing: suite))")
+}
+
+private func manifest(_ name: String, _ rest: String) -> String {
+  "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(name: \"\(name)\", \(rest))\n"
+}
+
+/// What a step's tests are built from, as SwiftPM says it of packages made here: a target whose name is no identifier,
+/// one in a folder of another name, a manifest of one Swift's own, and a package beside the package that one uses.
+@Test func aTargetReadsAllItIsBuiltFrom() throws {
+  try inRepository([
+    "server/Package.swift": manifest(
+      "server",
+      """
+      dependencies: [.package(path: "../shared")], targets: [
+        .target(name: "Server", dependencies: ["Core", .product(name: "Shared", package: "shared")]),
+        .target(name: "Core", path: "core"), .target(name: "Unread"),
+        .testTarget(name: "a-tests", dependencies: ["Server"]), .testTarget(name: "BTests", dependencies: ["Unread"])]
+      """),
+    "server/Package@swift-6.4.swift": manifest(
+      "server",
+      """
+      dependencies: [.package(path: "../shared")], targets: [
+        .target(name: "Server", dependencies: ["Core", .product(name: "Shared", package: "shared")]),
+        .target(name: "Core", path: "core"), .target(name: "Unread"),
+        .testTarget(name: "a-tests", dependencies: ["Server"]), .testTarget(name: "BTests", dependencies: ["Unread"])]
+      """),
+    "server/Sources/Server/a.swift": "", "server/core/a.swift": "",
+    "server/Sources/Unread/a.swift": "",
+    "server/Tests/a-tests/a.swift": "", "server/Tests/BTests/a.swift": "",
+    "shared/Package.swift": manifest(
+      "shared",
+      """
+      products: [.library(name: "Shared", targets: ["Shared"])], dependencies: [.package(path: "../clibs")],
+        targets: [.target(name: "Shared", dependencies: [.product(name: "C", package: "clibs")]), .testTarget(name: "SharedTests")]
+      """),
+    "shared/Sources/Shared/a.swift": "", "shared/Tests/SharedTests/a.swift": "",
+    "clibs/Package.swift": manifest(
+      "clibs",
+      "products: [.library(name: \"C\", targets: [\"C\"])], targets: [.target(name: \"C\")]"),
+    "clibs/Sources/C/a.swift": "", ".gitignore": ".build/\nPackage.resolved\n",
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      "server", root: folder, files: Repository(holding: folder).files())
+    let a = [
+      "clibs/Package.swift", "clibs/Sources/C", "server/Package.swift",
+      "server/Package@swift-6.4.swift",
+      "server/Sources/Server", "server/Tests/a-tests", "server/core", "shared/Package.swift",
+      "shared/Sources/Shared",
+    ]
+    #expect(try package.reads(of: ["a-tests"]) == a)
+    // as swift test list names it
+    #expect(try package.reads(of: ["a_tests"]) == a)
+    #expect(try package.reads(of: ["BTests"]).contains("server/Sources/Unread"))
+    #expect(try package.reads(of: []).contains("server/Tests/BTests"))
+    #expect(throws: Refused.self) { try package.reads(of: ["CTests"]) }
+
+    // reads copied from another step
+    let described = try description(
+      reading: Data(
+        """
+        {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+          "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}],
+          "steps": [{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"]},
+            "reads": ["server/Package.swift", "server/Sources", "server/Tests/a-tests"]}]}]}
+        """.utf8), files: Repository(holding: folder).files())
+    #expect {
+      try described.refuseReadsThatMissSources(of: package, on: .linux)
+    } throws: {
+      "\($0)".contains("p/b runs tests built from") && "\($0)".contains("\"server/Tests/BTests\"")
+        && "\($0)".contains("or \"reads-its-sources\": true")
+    }
+  }
+}
+
+/// An example beside a library at the root takes the library by "..".
+@Test func aPackageThatTakesTheOneAtTheRootReadsItsSources() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "lib", "products: [.library(name: \"L\", targets: [\"L\"])], targets: [.target(name: \"L\")]"),
+    "Sources/L/a.swift": "", "other/a": "",
+    "example/Package.swift": manifest(
+      "example",
+      "dependencies: [.package(name: \"lib\", path: \"..\")], targets: [.testTarget(name: \"ETests\", dependencies: [.product(name: \"L\", package: \"lib\")])]"
+    ), "example/Tests/ETests/a.swift": "", ".gitignore": ".build/\nPackage.resolved\n",
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      "example", root: folder, files: Repository(holding: folder).files())
+    #expect(
+      try package.reads(of: ["ETests"]) == [
+        "Package.swift", "Sources/L", "example/Package.swift", "example/Tests/ETests",
+      ])
+  }
+}
+
+/// A package of two test targets, and what its gate says as tests come and fail.
+@Test func aPackagesStepsRunItsTestsAndATestNoStepNamesFailsTheGate() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  let gate = """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "mend the errors"}],
+      "steps": [
+        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "reads-its-sources": true},
+        {"step": "b", "swift-test": {"package": ".", "targets": ["BTests"], "suites": ["One"], "one-at-a-time": true},
+          "reads": ["Package.swift", "Sources", "Tests/BTests"]},
+        {"step": "c", "only-on": "\(other.described)", "swift-test": {"package": ".", "targets": ["CTests"]}, "reads-its-sources": true}
+      ]}]}
+
+    """
+  try inRepository([
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(
+      name: "P",
+      targets: [
+        .target(name: "L"), .testTarget(name: "ATests", dependencies: ["L"]),
+        .testTarget(name: "BTests"), .testTarget(name: "CTests"),
+      ])
+
+    """,
+    "Sources/L/L.swift": "public let one = 1\n",
+    "Tests/ATests/A.swift":
+      "import L\nimport Testing\n\n@Test func oneIsOne() { #expect(one == 1) }\n",
+    "Tests/BTests/B.swift":
+      "import Testing\n\n@Suite struct One {\n  @Test func first() {}\n  @Test func second() {}\n}\n",
+    // a target whose every test is the other system's, which this one builds and lists none of
+    "Tests/CTests/C.swift":
+      "#if os(\(other == .linux ? "Linux" : "macOS"))\nimport Testing\n\n@Test func there() {}\n#endif\n",
+    ".gitignore": ".build/\n", descriptionFile: gate,
+  ]) { folder in
+    func run() throws -> (status: Int32, said: [String]) {
+      let repository = try Repository(holding: folder)
+      let made = try description(
+        reading: Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
+        files: repository.files())
+      var said: [String] = []
+      let status = runGate(
+        made.gateParts(), repository: folder, run: .changed(gate: descriptionFile)
+      ) { said.append("\($0)") }
+      return (status, said)
+    }
+    let first = try run()
+    #expect(first.status == 0, "\(first.said)")
+    #expect(first.said.contains { $0.contains("p: test-list passed") })
+    #expect(first.said.contains { $0.contains("a: 1 tests ran, as swift test list lists them") })
+    #expect(first.said.contains { $0.contains("b: 2 tests ran, as swift test list lists them") })
+
+    #expect(
+      first.said.contains { $0.contains("c not run here, as it is left to \(other.rawValue)") })
+
+    // by hand, the tests alone whose names hold a text, and none is no pass
+    func byHand(_ filter: String) throws -> (status: Int32, said: [String]) {
+      let made = try description(
+        reading: Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
+        files: Repository(holding: folder).files())
+      var said: [String] = []
+      let words = ["test", RunByHand.step, "p/b", RunByHand.filter, filter]
+      let status = try #require(try RunByHand(asked: words, of: made))
+        .run(in: folder, lock: nil) { said.append("\($0)") }
+      return (status, said)
+    }
+    let picked = try byHand("second")
+    #expect(picked.status == 0, "\(picked.said)")
+    #expect(picked.said.contains { $0.contains("b: 1 tests ran, as swift test list lists them") })
+    let none = try byHand("third")
+    #expect(none.status == 1)
+    #expect(none.said.contains { $0.contains("no test of p/b has a name that holds ") })
+
+    // the library is read by the target built from it alone, as the manifest says
+    try write(["Sources/L/L.swift": "public let one = 2\n"], in: folder)
+    let broken = try run()
+    #expect(broken.status == 1)
+    #expect(broken.said.contains { $0.contains("p: a failed") }, "\(broken.said)")
+
+    // a run counts a test it skipped as one that passed
+    let tests = try String(contentsOfFile: "\(folder)/Tests/BTests/B.swift", encoding: .utf8)
+    try write(
+      ["Tests/BTests/B.swift": tests.replacing("@Suite", with: "@Suite(.disabled(\"later\"))")],
+      in: folder)
+    let away = try run()
+    #expect(away.status == 1)
+    #expect(
+      away.said.contains { $0.contains("b passed no test, 2 were skipped: ") }, "\(away.said)")
+
+    try write(
+      [
+        "Sources/L/L.swift": "public let one = 1\n",
+        "Tests/BTests/B.swift": tests,
+        "Tests/BTests/New.swift": "import Testing\n\n@Suite struct Two { @Test func third() {} }\n",
+      ], in: folder)
+    let unnamed = try run()
+    #expect(unnamed.status == 1)
+    #expect(
+      unnamed.said.contains {
+        $0.contains("the suite Two of BTests: 1 tests of the package . that no \\\"swift-test\\\"")
+      }, "\(unnamed.said)")
+  }
+}

@@ -287,3 +287,58 @@ private func onegate(
     }
   }
 #endif
+
+/// Work under way runs a part or a step by its name, whatever passed, and leaves no pass behind it.
+@Test func aPartOrAStepIsRunByHandAndNoPassIsRecorded() throws {
+  try inRepository([
+    "src/a": "1", ".gitignore": "ran\n",
+    "onegate.json": described(
+      [step("unit", "echo unit >> ran"), step("more", "echo more >> ran")].joined(separator: ",\n")),
+  ]) { folder in
+    func ran() -> String { (try? String(contentsOfFile: "\(folder)/ran", encoding: .utf8)) ?? "" }
+    #expect(try onegate("test", in: folder).end == .exited(0))
+    #expect(ran() == "unit\nmore\n")
+    let one = try onegate("test", "--step", "src/more", in: folder)
+    #expect(one.end == .exited(0), "\(one.text)")
+    #expect(one.text.contains("src/more alone, on this machine and in no container"))
+    #expect(one.text.contains("src/more passed, by hand, in "), "\(one.text)")
+    #expect(ran() == "unit\nmore\nmore\n")
+    #expect(try onegate("test", "src", in: folder).end == .exited(0))
+    #expect(ran() == "unit\nmore\nmore\nunit\nmore\n")
+
+    // a step that passed by hand alone runs again in the gate's own run
+    try write(["src/a": "2"], in: folder)
+    #expect(try onegate("test", "src", in: folder).end == .exited(0))
+    #expect(try onegate("test", in: folder).text.contains("src: passed unit more"))
+
+    for (words, why) in [
+      (["test", "server"], "onegate.json has no part server: name one of src"),
+      (
+        ["test", "--step", "src/unti"],
+        "onegate.json has no step src/unti: name one of src/unit, src/more"
+      ),
+      (["test", "--step", "src/unit", "--filter", "a"], "src/unit is none: leave it out"),
+      (["test", "--filter", "a"], "--step <part>/<step> and after it --filter <text>"),
+      (["test", "src", "--all"], "and was given src --all"),
+    ] {
+      let refused = try attempt(
+        [try besideTheTests("onegate")] + words, in: folder)
+      #expect(refused.end == .exited(1))
+      #expect(refused.text.contains(why), "\(refused.text)")
+    }
+  }
+}
+
+@Test func thisMachinesPassOfTheFilesAsTheyAreIsAskedFor() throws {
+  try inRepository(["src/a": "1", "onegate.json": described(step("unit", "true"))]) { folder in
+    let none = try onegate("passed", "--here", in: folder)
+    #expect(none.end == .exited(1))
+    #expect(none.text.contains("recorded no pass of every step for the files as they are"))
+    let all = try onegate("test", "--all", in: folder, environment: ["ONEGATE_CONTAINER": "a test"])
+    #expect(all.end == .exited(0), "\(all.text)")
+    let passed = try onegate("passed", "--here", in: folder)
+    #expect(passed.end == .exited(0), "\(passed.text)")
+    try write(["src/a": "2"], in: folder)
+    #expect(try onegate("passed", "--here", in: folder).end == .exited(1))
+  }
+}

@@ -443,6 +443,8 @@ enum StepsRun: Sendable {
   case changed(sinceLastPass: LastPass)
   /// Every step, its time noted for `gate reads`.
   case traced(StepsNoted)
+  /// Every step, for work under way: nothing is recorded.
+  case byHand
 }
 
 private func readsHold(_ reads: [String], _ path: String) -> Bool {

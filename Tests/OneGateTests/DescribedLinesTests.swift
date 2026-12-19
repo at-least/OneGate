@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+
+@testable import OneGate
+
+private let held = [
+  "Sources/a.swift": "let a = 1\nTask.detached {}\n  Task.detached {}\n",
+  "Sources/Main.swift": "Task.detached {}\n", "Tests/b.swift": "Task.detached {}\n",
+]
+
+private func refusal(_ lines: DescribedLines) -> String? {
+  do {
+    try lines.refuse(in: Array(held.keys) + ["Sources/gone.swift"], fix: "use a Task") { held[$0] }
+    return nil
+  } catch {
+    return "\(error)"
+  }
+}
+
+@Test func eachLineThePatternTakesIsRefusedByItsPlaceButInTheExceptions() {
+  #expect(
+    refusal(
+      DescribedLines(
+        pattern: #"Task\.detached"#, among: ["Sources"], except: ["Sources/Main.swift"]))
+      == "Sources/a.swift:2: Task.detached {}\nSources/a.swift:3: Task.detached {}\n"
+      + #"each line above holds what Task\.detached takes: use a Task"#)
+  #expect(refusal(DescribedLines(pattern: "^Task.await", among: ["Sources"])) == nil)
+}
+
+/// What cannot be read cannot be told to hold no such line.
+@Test func aFileThatCannotBeReadIsRefusedByItsName() throws {
+  try inFolder { folder in
+    try Data([0xFF, 0xFE, 0x61, 0x00]).write(to: URL(fileURLWithPath: "\(folder)/utf16"))
+    try "a\n".write(toFile: "\(folder)/text", atomically: true, encoding: .utf8)
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/real", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/link", withDestinationPath: "real")
+    func refusal(_ lines: DescribedLines) -> String {
+      do {
+        try lines.refuse(in: ["utf16", "text", "link", "gone"], fix: "f") {
+          try textOfATrackedFile("\(folder)/\($0)")
+        }
+        return ""
+      } catch { return "\(error)" }
+    }
+    let said = refusal(DescribedLines(pattern: "b", among: ["."]))
+    #expect(said.contains("/utf16 is no text in UTF-8"), "\(said)")
+    #expect(said.contains("/link is a link to a folder"), "\(said)")
+    #expect(refusal(DescribedLines(pattern: "b", among: ["."], except: ["utf16", "link"])) == "")
+    #expect(refusal(DescribedLines(pattern: "b", among: ["."], endings: ["text"])) == "")
+    #expect(
+      refusal(DescribedLines(pattern: "a", among: ["."], endings: ["text"])).hasPrefix(
+        "text:1: a\n"))
+  }
+}
+
+@Test func theLinesShownAreCut() {
+  let refused = #expect(throws: Refused.self) {
+    try DescribedLines(pattern: "a", among: ["."]).refuse(in: ["f"], fix: "f") { _ in
+      String(repeating: "a", count: 9999) + "\n" + String(repeating: "a\n", count: 199)
+    }
+  }
+  #expect(refused?.description.contains("f:60: a\n(and 140 lines more)\n") == true)
+  let long = "f:1: \(String(repeating: "a", count: 240))\n"
+  #expect(refused?.description.hasPrefix(long) == true, "a line of any length is cut at 240")
+}
+
+/// Left behind, it would let the next such line of that file pass unseen.
+@Test func anExceptionWhoseFilesHoldNoSuchLineIsRefused() {
+  #expect(
+    refusal(DescribedLines(pattern: "let b", among: ["Sources"], except: ["Sources/a.swift"]))
+      == "\"except\" names Sources/a.swift, and no line there holds what let b takes: delete it from onegate.json"
+  )
+}
+
+@Test(arguments: [
+  (#"{"pattern": "(", "among": ["Sources"]}"#, "is no regular expression ("),
+  (#"{"among": ["Sources"]}"#, "has no \"pattern\": add \"pattern\": "),
+  (#"{"pattern": "a"}"#, "has no \"among\": add \"among\": "),
+  (
+    #"{"pattern": "a", "among": ["Source"]}"#,
+    "names \"Source\" in \"among\", which is no file of the repository: write \"Sources\""
+  ),
+  (
+    #"{"pattern": "a", "among": ["Sources"], "except": ["Tests"]}"#,
+    "excepts \"Tests\", which stands in none of \"Sources\", so it is not read: delete it"
+  ),
+  (
+    #"{"pattern": "a", "among": ["Sources/a.swift", "Tests"], "except": ["Sources"]}"#,
+    "excepts \"Sources\", which holds all it reads of \"Sources/a.swift\", so it refuses nothing there"
+  ),
+  (
+    #"{"pattern": "a*", "among": ["."]}"#,
+    "takes a part of no length, so it would refuse every line"
+  ),
+  (
+    #"{"pattern": "a", "among": ["."], "endings": [".ts"]}"#,
+    "reads no file: none of \".\" has a name that ends in \".ts\""
+  ),
+])
+func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
+  let refused = #expect(throws: Refused.self) {
+    try description(
+      reading: Data(
+        "{\"systems\": [\"linux\"], \"parts\": [{\"part\": \"p\", \"checks\": [{\"check\": \"c\", \"refuse-lines\": \(lines), \"fix\": \"f\"}]}]}"
+          .utf8), files: Array(held.keys))
+  }
+  #expect(refused?.description.contains(why) == true, "\(String(describing: refused))")
+}
+
+@Test func aRuleOnLinesTakesNoKeyOfAProgramAndAStepOfItReadsItsFiles() {
+  let refused = #expect(throws: Refused.self) {
+    try description(
+      reading: Data(
+        #"""
+        {"systems": ["linux"], "parts": [{"part": "p", "steps": [{"step": "s", "stops-after": 5, "says": "a",
+          "refuse-lines": {"pattern": "a", "among": ["Sources", "Tests"]}, "reads": ["Tests"], "fix": "f"}]}]}
+        """#.utf8), files: Array(held.keys))
+  }
+  let said = refused?.description ?? ""
+  #expect(said.contains("has \"stops-after\", which goes with \"run\", \"swift-test\", "))
+  #expect(said.contains("has \"says\", which goes with \"run\" alone: delete it"))
+  #expect(said.contains("reads \"Sources\", which its \"reads\" do not hold"))
+}

@@ -44,7 +44,8 @@ public func refuseKotlinTestsOtherThan(
   } else {
     said =
       "Gradle ended with \(end), and a report given holds no <testsuite> tag with its tests, failures, errors and "
-      + "skipped counts: give the text of Gradle's XML reports alone, its build/test-results/<task>/*.xml"
+      + "skipped counts: only Gradle's own XML reports may stand in build/test-results/<task>, so look at what else wrote one "
+      + "there"
   }
   let lines = [
     why(output, marks: ["FAILED", "AssertionError", "e: ", "What went wrong"]),

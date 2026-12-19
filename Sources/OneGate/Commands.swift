@@ -482,14 +482,17 @@ private func shape(_ command: Command) -> String {
 }
 
 func usage(_ test: TestCommand, _ commands: [Command]) -> String {
-  let testUsage = (["test", "[--all [--give-way] [--note]]"] + test.words).joined(separator: " ")
+  let testUsage =
+    (["test", "[--all [--give-way] [--note]]"] + test.words).joined(separator: " ")
+    + (TheGate.fromTheDescription ? ", \(TheGate.program) \(RunByHand.usage)" : "")
   let others = commands.map { command in
     ([command.name] + command.words + command.flags.map { "[\($0)]" }).joined(separator: " ")
   }
   let program = TheGate.program
   return "the gate's commands are \(program) "
     + ([
-      testUsage, "format", "gradle <folder> <Gradle's words>", "passed [<commit>]",
+      testUsage, "format", "gradle <folder> <Gradle's words>",
+      TheGate.fromTheDescription ? "passed [<commit>|\(RunByHand.here)]" : "passed [<commit>]",
       (["reads", "[--give-way]"] + test.words).joined(separator: " "),
       "shipped <folder>", simulatorUsage, "standard", "systems", "times",
     ] + (TheGate.fromTheDescription ? ["version"] : []) + others).joined(

@@ -35,7 +35,10 @@ public func refuseADetektThatMissesThePlant(
     let said =
       "detekt passed with a println and a Java platform type planted in \(plant): its type-resolving rules are "
       + "silent, as they are without the build's classpath and JDK, or detekt is not given OneGate's "
-      + "configuration; give detekt both, by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)"
+      + "configuration; give detekt both, "
+      + (TheGate.fromTheDescription
+        ? "by the \"jars\" of a \"detekt\", or by the task of the Gradle build that compiles them"
+        : "by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)")
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
   if let blind = analysisRefusal(text) { throw Refused(blind) }

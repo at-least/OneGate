@@ -75,7 +75,8 @@ let package = Package(
     .testTarget(
       name: "OneGateTests",
       dependencies: [
-        "GateLauncher", "OneGate", "OneGateFixtures", .product(name: "Yams", package: "Yams"),
+        "GateLauncher", "OneGate", "OneGateFixtures", "onegate-command",
+        .product(name: "Yams", package: "Yams"),
       ],
       swiftSettings: strict),
   ]

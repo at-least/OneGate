@@ -1,0 +1,249 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+private func described(_ steps: String...) -> String {
+  "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \"steps\": [\(steps.joined(separator: ", "))]}]}"
+}
+
+/// Runs the part by hand, as the standard is not what these tests are of.
+private func runs(_ words: String..., in folder: String) throws -> (end: End, text: String) {
+  let words = words.isEmpty ? ["p"] : words
+  return try attempt([try besideTheTests("onegate"), "test"] + words, in: folder)
+}
+
+@Test func nodesTestsRunAndAFileOfNoneIsRefused() throws {
+  let test = "import { test, describe } from 'node:test';\n"
+  // a folder as a router names one, which node would read as a pattern
+  let other = "web/[id] (group)/b.test.ts"
+  try inRepository([
+    "web/a.test.ts": test
+      + "test('one', () => {});\ntest('away', { skip: 'no server' }, () => {});\n",
+    other: test + "test('two', () => {});\n",
+    "onegate.json": described(
+      #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["web"]}"#),
+  ]) { folder in
+    let passed = try runs(in: folder)
+    #expect(passed.end == .exited(0), "\(passed.text)")
+    #expect(
+      passed.text.contains("web: 3 tests of 2 files ran, 1 of them skipped: away"), "\(passed.text)"
+    )
+    func refuses(_ text: String, _ why: String) throws {
+      try write([other: text], in: folder)
+      let refused = try runs(in: folder)
+      #expect(refused.end == .exited(1), "\(text)")
+      #expect(refused.text.contains(why), "\(refused.text)")
+    }
+    try refuses("\n", "/\(other)\neach file above holds no test or ended before its tests did")
+    // node ends with 0, and says the file's one test passed
+    try refuses(
+      test + "test('ends', () => process.exit(0));\ntest('bad', () => { throw new Error('b') });\n",
+      "/\(other)\neach file above holds no test or ended before its tests did")
+    try refuses(
+      test + "describe('none', () => {});\n", "/\(other)\nno test is in the files above")
+    try refuses(
+      test + "test('later', { todo: 'soon' }, () => { throw new Error('b') });\n",
+      "later\nthe tests above failed, and node lets each pass")
+    try refuses(test + "test('bad', () => { throw new Error('planted') });\n", "- bad")
+    #expect(try runs(in: folder).text.contains("planted"))
+  }
+}
+
+#if os(Linux)  // no Mac of ours has the Java Gradle needs, as Android is built on Linux
+  /// A Gradle of the tests' own, which writes the reports it is told to.
+  @Test func aGradleTaskThatReportsFewerTestsThanAreDeclaredIsRefused() throws {
+    let gradlew = """
+      #!/bin/sh
+      if [ -f report ]; then
+        mkdir -p app/build/test-results/test
+        cp report app/build/test-results/test/TEST-a.xml
+      fi
+      echo "gradlew was given $*"
+
+      """
+    func report(_ tests: Int) -> String {
+      "<testsuite name=\"A\" tests=\"\(tests)\" skipped=\"0\" failures=\"0\" errors=\"0\"></testsuite>\n"
+    }
+    try inRepository([
+      "sdk/gradlew": gradlew, "sdk/report": report(2), ".gitignore": "build/\n",
+      "sdk/app/src/test/ATest.kt": "@Test fun a() {}\n",
+      "sdk/app/src/test/BTest.java": "class BTest {\n  @Test\n  public void b() {}\n}\n",
+      "onegate.json": described(
+        #"{"step": "unit", "gradle-test": {"project": "sdk", "task": ":app:test", "sources": ["sdk/app/src/test"]}, "reads": ["sdk"]}"#
+      ),
+    ]) { folder in
+      try run(["chmod", "+x", "sdk/gradlew"], in: folder)
+      let passed = try runs(in: folder)
+      #expect(passed.end == .exited(0), "\(passed.text)")
+      #expect(
+        passed.text.contains("unit: 2 tests ran, as sdk/app/src/test declare"), "\(passed.text)")
+      try write(["sdk/report": report(1)], in: folder)
+      let fewer = try runs(in: folder)
+      #expect(fewer.end == .exited(1))
+      #expect(fewer.text.contains("declare 2 tests"), "\(fewer.text)")
+      #expect(fewer.text.contains(":app:test --rerun --console=plain"), "\(fewer.text)")
+
+      // the reports of the run before are still there, and are none of this one's
+      try write(["sdk/report": report(2)], in: folder)
+      #expect(try runs(in: folder).end == .exited(0))
+      try FileManager.default.removeItem(atPath: "\(folder)/sdk/report")
+      let none = try runs(in: folder)
+      #expect(none.end == .exited(1))
+      #expect(
+        none.text.contains(
+          "passed and wrote no JUnit report in sdk/app/build/test-results/test: where the task is a module's"
+        ),
+        "\(none.text)")
+    }
+  }
+
+  /// Gradle stops at the first task that fails, which the plant's always does.
+  @Test func aModuleGradleDidNotReadForThePlantIsRefused() throws {
+    let gradlew = """
+      #!/bin/sh
+      case "$*" in *--continue*) ;; *) echo "Gradle would stop at the plant"; exit 1 ;; esac
+      echo "> Task :a:detekt FAILED"
+      echo "$PWD/a/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]"
+      echo "$PWD/a/DetektPlant.kt:7:1 It has a platform type. [HasPlatformType]"
+      if [ -f broken ]; then
+        echo "> Task :b:detekt FAILED"
+        printf "Execution failed for task ':b:detekt'.\\n> Could not resolve all files.\\n"
+      fi
+      printf "Execution failed for task ':a:detekt'.\\n> Analysis failed with 2 issues.\\n"
+      exit 1
+
+      """
+    try inRepository([
+      "sdk/gradlew": gradlew, "sdk/a/A.kt": "", "sdk/b/B.kt": "",
+      "onegate.json": described(
+        #"{"step": "detekt", "gradle-detekt": {"project": "sdk", "task": "detekt", "plant": {"kotlin-package": "a", "folder": "sdk/a"}}, "reads": ["sdk"]}"#
+      ),
+    ]) { folder in
+      try run(["chmod", "+x", "sdk/gradlew"], in: folder)
+      let passed = try runs(in: folder)
+      #expect(passed.end == .exited(0), "\(passed.text)")
+      try write(["sdk/broken": ""], in: folder)
+      let broken = try runs(in: folder)
+      #expect(broken.end == .exited(1))
+      #expect(
+        broken.text.contains(":b:detekt failed by no finding of detekt's"), "\(broken.text)")
+    }
+  }
+#endif
+
+/// A step by hand has what it needs: the step that leaves it runs first.
+@Test func aStepByHandRunsWhatItNeedsFirst() throws {
+  try inRepository([
+    "src/a": "1", ".gitignore": "made\n",
+    "onegate.json": described(
+      #"{"step": "make", "run": ["sh", "-c", "echo 1 > made"], "reads": ["src"], "fix": "f"}"#,
+      #"{"step": "other", "run": ["false"], "reads": ["src"], "fix": "f"}"#,
+      #"{"step": "use", "run": ["cat", "made"], "needs": ["make"], "reads": ["src"], "fix": "f"}"#),
+  ]) { folder in
+    let one = try runs("--step", "p/use", in: folder)
+    #expect(one.end == .exited(0), "\(one.text)")
+    #expect(one.text.contains("p: passed make use"), "\(one.text)")
+  }
+}
+
+#if os(macOS)
+  private let probe = """
+    name: Probe
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: example.$(TARGET_NAME)
+    targets:
+      ProbeTests:
+        type: bundle.unit-test
+        platform: macOS
+        deploymentTarget: "15.0"
+        sources: [Tests]
+    schemes:
+      Probe:
+        build: { targets: { ProbeTests: [test] } }
+        test: { targets: [ProbeTests] }
+
+    """
+
+  private func step(_ name: String, _ more: String = "") -> String {
+    """
+    {"step": "\(name)", "only-on": "macOS", "reads": ["Tests", "project.yml"], "xcodebuild-test": {
+      "project": "Probe.xcodeproj", "scheme": "Probe", "destination": "platform=macOS", "derived-data": "dd"\(more)}}
+    """
+  }
+
+  @Test func aSchemesTestsRunAndOneThatNoStepNamesFailsTheGate() throws {
+    let tests = """
+      import Testing
+      import XCTest
+
+      @Test(arguments: [1, 2]) func numbers(n: Int) {}
+      @Suite struct Outer {
+        @Test func one() {}
+      }
+      class Base: XCTestCase {}
+      final class Old: Base {
+        func testOne() {}
+        func testAway() throws { throw XCTSkip("no server") }
+      }
+
+      """
+    try inRepository([
+      "project.yml": probe, "Tests/Tests.swift": tests, ".gitignore": "dd/\n*.xcodeproj/\n",
+      "onegate.json": described(step("all")),
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      let all = try runs(in: folder)
+      #expect(all.end == .exited(0), "\(all.text)")
+      #expect(
+        all.text.contains(
+          "all: 4 tests ran, as xcodebuild lists them, 1 of them skipped: ProbeTests/Old/testAway(); of no test: ProbeTests/Base"
+        ), "\(all.text)")
+
+      try write(
+        ["onegate.json": described(step("old", ", \"only-testing\": [\"ProbeTests/Old\"]"))],
+        in: folder)
+      let some = try runs(in: folder)
+      #expect(some.end == .exited(1))
+      #expect(
+        some.text.contains(
+          "ProbeTests/Outer/one() ProbeTests/numbers(n:)\nno \"xcodebuild-test\" of onegate.json runs the tests above"
+        ),
+        "\(some.text)")
+
+      try write(
+        [
+          "onegate.json": described(step("all")),
+          "Tests/Tests.swift": tests + "@Test func bad() { #expect(1 == 2) }\n",
+        ], in: folder)
+      let failed = try runs(in: folder)
+      #expect(failed.end == .exited(1))
+      #expect(failed.text.contains("xcodebuild ended with exit status 65"), "\(failed.text)")
+      #expect(failed.text.contains("the run's whole record: "), "\(failed.text)")
+    }
+  }
+
+  /// What a test that hangs was doing is read before it is ended, as nothing is left to ask afterwards.
+  @Test func aRunOfXcodebuildThatFallsSilentIsEnded() throws {
+    let silent = step("all").replacing(
+      "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 20")
+    try inRepository([
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "onegate.json": described(silent),
+      "Tests/Tests.swift":
+        "import Foundation\nimport Testing\n\n@Test func hangs() { Thread.sleep(forTimeInterval: 600) }\n",
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      let hung = try runs(in: folder)
+      #expect(hung.end == .exited(1))
+      #expect(
+        hung.text.contains("printed nothing for 20 s after these lines, so it was ended as hung"),
+        "\(hung.text)")
+      #expect(
+        hung.text.contains("no app of the run was running, so no stack was taken"), "\(hung.text)")
+    }
+  }
+#endif

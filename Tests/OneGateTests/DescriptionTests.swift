@@ -75,14 +75,15 @@ private func file(
   #expect(
     part.checks == [
       DescribedEntry(
-        name: "build", line: 8, run: ["swift", "build", ""], folder: "server",
+        name: "build", line: 8, kind: .run(["swift", "build", ""]), folder: "server",
         fix: "mend the errors",
         does: #"{"check":"build","in":"server","run":["swift","build",""]}"#)
     ])
   #expect(
     part.steps == [
       DescribedEntry(
-        name: "unit", line: 11, run: ["scripts/fuzz.sh", "{folder}"], under: ["scripts/with-db.sh"],
+        name: "unit", line: 11, kind: .run(["scripts/fuzz.sh", "{folder}"]),
+        under: ["scripts/with-db.sh"],
         environment: ["TZ": "UTC"], stopsAfter: 120, stopsWhenSilent: 60, onlyOn: .linux,
         mustFail: true,
         prints: ["no such"], leavesUnchanged: ["README.md"], says: "news: ",
@@ -90,11 +91,11 @@ private func file(
         onlyInAll: true, ships: DescribedShipping(files: ["out/a"], testedBy: ["smoke"]),
         does: part.steps[0].does),
       DescribedEntry(
-        name: "smoke", line: 19, run: ["swift", "run", "smoke"], onlyOn: .linux,
+        name: "smoke", line: 19, kind: .run(["swift", "run", "smoke"]), onlyOn: .linux,
         testedBy: ["build"],
         fix: "mend it", needs: ["unit"], does: part.steps[1].does),
       DescribedEntry(
-        name: "screens", line: 23, run: ["scripts/fuzz.sh", "{udid}"], onlyOn: .macOS,
+        name: "screens", line: 23, kind: .run(["scripts/fuzz.sh", "{udid}"]), onlyOn: .macOS,
         simulator: "iPhone 17",
         fix: "mend it", reads: ["scripts"], does: part.steps[2].does),
     ])
@@ -132,7 +133,8 @@ private func file(
   #expect(
     refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
       == "onegate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
-      + "one that a check takes: check, run, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
+      + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
+      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
       + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix")
   #expect(
     refusal(
@@ -354,7 +356,12 @@ private let wrong: [Wrong] = [
     "3: two entries of the part server are named unit: name each another way"),
   Wrong(
     file(steps: #"{"step": "unit", "always-runs": true, "fix": "b"}"#),
-    "2: the step server/unit does not say what it runs: add \"run\": [\"scripts/test.sh\", \"--all\"]"
+    "2: the step server/unit does not say what it runs: add \"run\": [\"scripts/test.sh\", \"--all\"], or "
+      + "\"swift-test\": { \"package\": \"server\", \"targets\": [\"ServerTests\"] }, or "
+      + [
+        DescriptionKey.xcodebuildTest, .gradleTest, .nodeTest, .detekt, .gradleDetekt, .refuseLines,
+      ].map(\.example)
+      .joined(separator: ", or ")
   ),
   Wrong(
     file(steps: #"{"step": "unit", "run": "a b", "always-runs": true, "fix": "b"}"#),
