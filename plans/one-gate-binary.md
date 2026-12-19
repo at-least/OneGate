@@ -320,8 +320,10 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
   `gate test-main` leaves out those with no `Gate/` today; it reads no pin. A machine's schedule starts both while
   repositories move, and they take the same lock, so one full run is under way at a time. Each looks for the other's
   gates too before it calls the machine free: `gate` 0.35.3 does not know of `onegate test`, so it is told here that a
-  run by hand of a moved repository may meet one of its runs. What GitHub ran is told by `gate test-main` alone until
-  stage 5, as it reads notes that do not change and two would alert twice.
+  run by hand of a moved repository may meet one of its runs. A subcommand prints the gates that run on the machine, so
+  that another program which waits for them, as commit-review does, asks it and looks for no process by its name. What
+  GitHub ran is told by `gate test-main` alone until stage 5, as it reads notes that do not change and two would alert
+  twice.
 - `gate-on-github.yml` builds from the commit it was called at. Whether the workflow can read that commit is tried in a
   run on GitHub before the branch `released` is made; where it cannot, the workflow asks for the newest tag.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
@@ -341,6 +343,30 @@ that name a command of its old gate corrected. The one whose gate tries its scri
 
 Once no repository has a `Gate/Package.swift`, on the machines and not in this repository, which holds nothing of it
 since stage 3: `gate` is uninstalled, its schedules go, and `onegate test-main` is given their `--ci`.
+
+### After stage 3, beside stages 4 and 5: `onegate review`
+
+The reviews of pushed commits by models, today a program outside OneGate (commit-review), become a subcommand, written
+anew and smaller. It gets a plan of its own once what is marked below as untried was tried. What is decided:
+
+- **One review is one session of the reviewing agent.** A range of commits is given to one session; what is kept is a
+  line: the repository, the range, the session's id and whether it ended. One that a stop or a spent quota ended is
+  resumed by its id. The agent divides a large range itself, so nothing shows that it read each file; a whole
+  repository is read only when someone asks, and no commit waits for that.
+- **It runs in a container**, of the image the repository's full run has, or of a plain Swift one where it has none.
+  Mounted are a copy of the tree without the files that hold secrets, the agent's program read-only, its sign-in, a
+  folder for its session and one for what it found with its proofs. Nothing else of the machine is there, so no list of
+  folders to hide is kept. The socket of docker is not given, as it would open the machine: a test that starts a
+  container of its own is read and not run. The container has limits of memory and of processor weight, and is
+  deleted after the review.
+- **It is apart from the gate:** a schedule of its own, and a model's failure or finding fails no gate. The one thing a
+  gate asks of it stays the review of a plan before the work the plan describes.
+- **What is one user's stays with the user:** the reviewers' commands to start and to resume, the prompts, the names of
+  keys, and the program that tells a session are read from a file of the machine. This repository names none.
+- Reviews run on Linux. A repository that builds on macOS alone is read and not built.
+
+Untried: whether each agent signs in and resumes a session in a container. One that cannot keeps the isolation it has
+today. The program outside OneGate goes once both reviewed the same commits and their findings were held side by side.
 
 ## What gets worse, and is accepted
 
