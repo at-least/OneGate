@@ -131,8 +131,10 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   again: the checks of its part, and the steps its `needs` and `tested-by` name.
 - A program of the repository that a step starts, in `run` or `under`, and that stands outside its `reads` is refused,
   with the path to add.
-- A step's pass, and a whole run's, holds for the version of OneGate that ran it, as what a kind does is the installed
-  program's: the version stands in the record beside Swift's. So the first run after an upgrade runs every step once.
+- A step's pass, and a whole run's, holds for the program that ran it, as what a kind does is the installed program's:
+  OneGate's version and the start of the program's own SHA-256 stand in the record beside Swift's. So the first run
+  after an upgrade runs every step once, and so does one by another build of the same version, as in stage 2, where
+  kinds are mended with nothing tagged.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
@@ -276,6 +278,8 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
   target; vigil, for programs of its own, planted faults, detekt by its jar and a simulator; one whose `reads` are
   computed and which reads files git ignores; and one that ships files and runs UI tests against a server of its own.
   `frozen` and `simulator-keepers` are held by OneGate's own tests.
+- The workflow of a trial's branch names `gate-on-github.yml@released`, as `onegate standard` asks by the words alone.
+  That branch of OneGate is made in stage 3, so nothing of a trial runs on GitHub, and no trial is merged before.
 - For each, on one tree, the old gate and the new one are compared: the same parts and steps, the same number of tests
   in each, and one fault planted per check and per step, which both refuse. A difference is mended in OneGate, or stated
   here with its reason.
