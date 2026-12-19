@@ -8,7 +8,7 @@ let plansFolder = "plans/"
 /// commit-review/Sources/CommitReviewCore/Notes.swift, `noteLine`).
 let reviewNotesOnOrigin = "refs/notes/commit-review/"
 
-/// Where gate test fetches origin's `reviewNotesOnOrigin`, forced, so a review's line is read as origin has it whatever
+/// Where onegate test fetches origin's `reviewNotesOnOrigin`, forced, so a review's line is read as origin has it whatever
 /// the checkout's own notes hold. Under refs/notes/, as git notes --ref reads a ref there alone.
 let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 
@@ -22,7 +22,7 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// failed as its quota is spent holds nothing back, which is said: a quota may be days away, and another reader is asked
 /// about the plan meanwhile. One that a reviewer failed on for any other reason holds the work, as that can be mended.
 /// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub,
-/// `gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and passes.
+/// `onegate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and passes.
 package func refuseWorkOnPlansNotReviewed(
   repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
 ) throws {

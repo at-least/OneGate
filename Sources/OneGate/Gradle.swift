@@ -208,9 +208,8 @@ func writeStandardFiles(namedIn words: [String]) throws {
 }
 
 /// The words that run Gradle by the project's wrapper with OneGate's init script first. `./gradlew` is the folder's
-/// own, so the words start in the Gradle project's folder: `passing(gradle([":app:detektDebug"]), in: "android",
-/// fix: …)`, never `-p` from elsewhere. A gate starts Gradle no other way, and gives it no init script of its own.
-public func gradle(_ arguments: [String]) -> [String] {
+/// own, so the words start in the Gradle project's folder, never with `-p` from elsewhere. A gate starts Gradle no other way, and gives it no init script of its own.
+package func gradle(_ arguments: [String]) -> [String] {
   ["./gradlew", "--init-script", initScriptFile] + arguments
 }
 
@@ -218,7 +217,7 @@ public func gradle(_ arguments: [String]) -> [String] {
 /// OneGate's configuration, every rule resolving types against `classpath`, by the JDK at `jdkHome`. `input` and
 /// `classpath` each take several paths separated by `:`, read in that order: a source set that declares what another
 /// declares (a runtime source set and main) is read as Gradle compiles them, in runs of its own.
-public func detekt(reading input: String, classpath: String, jdkHome: String, jvmTarget: String)
+package func detekt(reading input: String, classpath: String, jdkHome: String, jvmTarget: String)
   throws
   -> [String]
 {
@@ -238,22 +237,16 @@ private func initScriptGiven(_ word: String) -> Bool {
 }
 
 /// A Gradle started by its own words would take the project's settings, and detekt's program its own configuration:
-/// refused, naming `gradle(_:)` and `detekt(reading:classpath:jdkHome:jvmTarget:)`.
+/// refused, naming how `onegate.json` runs each.
 func gradleRefusal(_ words: [String]) -> String? {
   let shown = words.joined(separator: " ")
-  let described = TheGate.fromTheDescription
   let byGradle =
-    described
-    ? "start it by \"run\": [\"onegate\", \"gradle\", \"android\", \":app:lintDebug\"], the folder that holds gradlew and then "
-      + "Gradle's words, which gives every project OneGate's detekt configuration and compiler options, and its tests by "
-      + "\"\(DescriptionKey.gradleTest.rawValue)\""
-    : "start it by gradle(_:), which gives every project OneGate's detekt configuration and compiler options, as "
-      + "passing(gradle([\":app:detektDebug\"]), in: \"android\", fix: …)"
+    "start it by \"run\": [\"onegate\", \"gradle\", \"android\", \":app:lintDebug\"], the folder that holds gradlew and then "
+    + "Gradle's words, which gives every project OneGate's detekt configuration and compiler options, and its tests by "
+    + "\"\(DescriptionKey.gradleTest.rawValue)\""
   let byDetekt =
-    described
-    ? "write the entry as \(DescriptionKey.detekt.example), or as \(DescriptionKey.gradleDetekt.example) for a task of "
-      + "Gradle's"
-    : "run it by detekt(reading:classpath:jdkHome:jvmTarget:), adding nothing to its words"
+    "write the entry as \(DescriptionKey.detekt.example), or as \(DescriptionKey.gradleDetekt.example) for a task of "
+    + "Gradle's"
   for each in started(words) {
     switch each {
     case .command(let line):
@@ -270,8 +263,8 @@ func gradleRefusal(_ words: [String]) -> String? {
       }
       if let other = rest.dropFirst(2).first(where: initScriptGiven) {
         return
-          "\(shown) gives Gradle an init script of the gate's own (\(other)) after OneGate's, which could set the "
-          + "project's settings back: leave it out of gradle(_:)'s arguments"
+          "\(shown) gives Gradle a second init script (\(other)) after OneGate's, which could set the "
+          + "project's settings back: leave it out"
       }
     case .program(let name, let rest, _) where startsDetekt(name, rest):
       // detekt(reading:…)'s words, each value in its place; any other word (--excludes, --baseline, a second
@@ -333,5 +326,5 @@ func javaRefusal(
   guard let answer = homes.compactMap({ java($0) }).first else { return nil }
   return
     "\(words.joined(separator: " ")) needs a Java runtime, and none runs here (\(answer)): run this part where Java "
-    + "is (Android and Kotlin build on lab), or skip it on this system"
+    + "is (a Linux machine, where a JDK is a package of the system), or skip it on this system"
 }

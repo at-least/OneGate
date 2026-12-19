@@ -277,7 +277,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     "\(line)")
 }
 
-/// What `onegate-private-names --message` said and refused of HEAD's message, and whether it judged.
+/// What `onegate private-names --message` said and refused of HEAD's message, and whether it judged.
 private func messageChecked(
   _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
   isEmpty: Bool = false,
@@ -307,7 +307,7 @@ private func messageChecked(
   }
 }
 
-/// One commit's message is read as gate test reads it, for a hook right after the commit: a name is refused, one
+/// One commit's message is read as onegate test reads it, for a hook right after the commit: a name is refused, one
 /// origin's tree holds and the common word are not, and where nothing need be looked for it passes saying why.
 @Test func aCommitsMessageIsRefusedAPrivateRepositorysName() throws {
   let refused = try messageChecked("As kite's report says")
@@ -360,7 +360,7 @@ private func messageChecked(
       "as origin's branch is not fetched, so the words its tree holds are not known") == true)
 }
 
-/// `onegate-private-names --message <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
+/// `onegate private-names --message <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
 /// nothing is found or none need be looked for, 65 for a name found, 1 for other words or no commit, and 69 where
 /// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
 @Test func onegatePrivateNamesEndsWithAStatusForEachOutcome() throws {
@@ -393,7 +393,7 @@ private func messageChecked(
       return said
     }
     #expect(
-      "\(outside)".contains("run onegate-private-names inside the checkout of the commit"),
+      "\(outside)".contains("run onegate private-names inside the checkout of the commit"),
       "\(outside)")
     #expect(ending(["--message", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
     #expect(
@@ -404,7 +404,7 @@ private func messageChecked(
   }
 }
 
-/// What `onegate-private-names` ended with, its one line, and what is wrong with how it said it: each ending is one
+/// What `onegate private-names` ended with, its one line, and what is wrong with how it said it: each ending is one
 /// line, which names the program and ends with its time.
 private func ended(
   _ words: [String], in folder: String,
@@ -421,12 +421,12 @@ private func ended(
   let wrong =
     (texts.count == 1 ? [] : ["\(words): not one line: \(texts)"])
     + texts.filter {
-      !$0.hasPrefix("onegate-private-names: ") || $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) == nil
+      !$0.hasPrefix("onegate private-names: ") || $0.wholeMatch(of: /(?s).* \([0-9.]+s\)/) == nil
     }.map { "\(words): no program's name or no time: \($0)" }
   return (status, texts.joined(separator: "\n"), wrong)
 }
 
-/// `onegate-private-names --text <file>` reads a file's text as a commit's message is read, with the same names and
+/// `onegate private-names --text <file>` reads a file's text as a commit's message is read, with the same names and
 /// the same endings: 65 naming each name, beside bytes that are no UTF-8 too; 0 where none is found, a name origin's
 /// tree holds passed over; 0 in a private repository, saying why; 69 where GitHub gives no list; and 1, with its fix,
 /// for no file, a folder, and a file that holds a zero byte, as text in UTF-16 does. A link is read as the file it
@@ -450,7 +450,7 @@ private func ended(
     #expect(named.status == 65)
     #expect(
       named.line.hasPrefix(
-        "onegate-private-names: \(texts)/named.md:2: kite\neach place above names a private repository of the "
+        "onegate private-names: \(texts)/named.md:2: kite\neach place above names a private repository of the "
           + "owner's, which owner/tool, a public one, must not: say what it is in general words (an app, a user's "
           + "report, a server); a text is reworded before it is published, and read again ("),
       "\(named)")
@@ -461,14 +461,14 @@ private func ended(
     let bytes = ended(["--text", "\(texts)/bytes.md"], in: folder)
     #expect(bytes.status == 65)
     #expect(
-      bytes.line.hasPrefix("onegate-private-names: \(texts)/bytes.md:1: kite\n"), "\(bytes)"
+      bytes.line.hasPrefix("onegate private-names: \(texts)/bytes.md:1: kite\n"), "\(bytes)"
     )
 
     let clean = ended(["--text", "../../texts/clean.md"], in: "\(folder)/docs")
     #expect(clean.status == 0)
     #expect(
       clean.line.hasPrefix(
-        "onegate-private-names: ../../texts/clean.md (27 bytes) names none of the 2 private repositories GitHub gave, but "
+        "onegate private-names: ../../texts/clean.md (27 bytes) names none of the 2 private repositories GitHub gave, but "
           + "for reed, taken as words of the repository's own as origin's tree holds them"),
       "\(clean)")
 
@@ -478,7 +478,7 @@ private func ended(
     #expect(privateItself.status == 0)
     #expect(
       privateItself.line.hasPrefix(
-        "onegate-private-names: no private repository's name was looked for in \(texts)/named.md (31 bytes), as "
+        "onegate private-names: no private repository's name was looked for in \(texts)/named.md (31 bytes), as "
           + "owner/tool is private itself ("), "\(privateItself)")
     let noList = ended(["--text", "\(texts)/named.md"], in: folder) {
       throw Refused("gh: no network")
@@ -577,7 +577,7 @@ private func ended(
     let named = ended(["--text", "\(texts)/named.md"], in: mirror)
     #expect(named.status == 65)
     #expect(
-      named.line.hasPrefix("onegate-private-names: \(texts)/named.md:1: kite\n"),
+      named.line.hasPrefix("onegate private-names: \(texts)/named.md:1: kite\n"),
       "\(named)")
     let clean = ended(["--text", "\(texts)/clean.md"], in: mirror)
     #expect(clean.status == 0)
@@ -592,7 +592,7 @@ private func ended(
     #expect(ofAClone.status == 1)
     #expect(
       ofAClone.line.contains(
-        "as origin (\(mirror)) is no repository on GitHub: run onegate-private-names --text inside the checkout "
+        "as origin (\(mirror)) is no repository on GitHub: run onegate private-names --text inside the checkout "
           + "of the repository the text goes to, or a mirror of it (git clone --mirror), whose origin is its "
           + "address on GitHub: a clone of a mirror has the mirror's folder for its origin ("),
       "\(ofAClone)")
@@ -610,7 +610,7 @@ private func ended(
     #expect(inTheSnapshot.status == 65)
     #expect(
       inTheSnapshot.line.hasPrefix(
-        "onegate-private-names: \(texts)/issue.md:3: kite\n"),
+        "onegate private-names: \(texts)/issue.md:3: kite\n"),
       "\(inTheSnapshot)")
     let cleanInTheSnapshot = ended(["--text", "\(texts)/issue-clean.md"], in: snapshot)
     #expect(cleanInTheSnapshot.status == 0)
@@ -639,7 +639,7 @@ private func ended(
     #expect(
       notAMirror.line.contains(
         "is a bare repository but no mirror of origin (its remote.origin.mirror is not true), so its branches are "
-          + "not known to be origin's: run onegate-private-names inside the checkout of the repository the text "
+          + "not known to be origin's: run onegate private-names inside the checkout of the repository the text "
           + "goes to, or a mirror of it (git clone --mirror)"), "\(notAMirror)")
     #expect(
       [

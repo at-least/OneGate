@@ -278,11 +278,27 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       try run(["only-here"], environment: ["PATH": "/usr/bin:/bin"])
     } throws: {
       "\($0)".hasPrefix(
-        "cannot start only-here: no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its "
-          + "folder to the PATH")
+        "cannot start only-here: no folder of the PATH holds only-here (/usr/bin:/bin): ")
     }
     #expect(
       try answer(["only-here"], in: folder, environment: ["PATH": ".:/usr/bin:/bin"]) == "found")
+  }
+}
+
+/// A program that gave no answer is no refusal of its: a look at a repository that takes one for the other passes over what
+/// it could not read.
+@Test func aQuestionIsAnsweredWithNothingWhereTheProgramRefusesItAloneAndThrowsWhereItGaveNoAnswer()
+  throws
+{
+  try inFolder { folder in
+    let answered = try answerWhereItPasses(["echo", "yes"], in: folder)
+    #expect(answered == "yes")
+    let refused = try answerWhereItPasses(["false"], in: folder)
+    #expect(refused == nil)
+    #expect(throws: Refused.self) { try answerWhereItPasses(["no-such-program"], in: folder) }
+    #expect(throws: Refused.self) {
+      try answerWhereItPasses(["sh", "-c", "kill -KILL $$"], in: folder)
+    }
   }
 }
 
@@ -314,8 +330,8 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     #expect {
       try programOnPath("only-here", path: "/usr/bin:/bin")
     } throws: {
-      "\($0)"
-        == "no folder of the PATH holds only-here (/usr/bin:/bin): install it, or add its folder to the PATH"
+      // the way to have it is another in the container of a whole run
+      "\($0)".hasPrefix("no folder of the PATH holds only-here (/usr/bin:/bin): ")
     }
     let found = try answer(
       [try besideTheTests("interrupted-gate"), "finds", "only-here"],
@@ -488,6 +504,12 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
   #expect(end == .exited(0), "\(text)")
 }
 
+func recordsOfPasses(in folder: String) throws -> [String] {
+  let records = try gitAnswer(
+    ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
+  return (try? FileManager.default.contentsOfDirectory(atPath: records)) ?? []
+}
+
 @Test func aGateRunByAGitHookGatesTheRepositoryItRunsIn() throws {
   try inRepository(["b": "b"]) { other in
     try inRepository(["a": "a"]) { folder in
@@ -496,7 +518,9 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
         [try besideTheTests("interrupted-gate"), "passes"], in: folder,
         environment: ["GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index"])
       #expect(end == .exited(0), "\(text)")
-      #expect(try recordedPass(of: ["held", "next"], repository: folder) != nil)
+      // a pass is of the program that gave it, so it is looked for by its file: one of the tree, and none of the other's
+      #expect(try recordsOfPasses(in: folder).count == 1)
+      #expect(try recordsOfPasses(in: other) == [])
     }
   }
 }
@@ -559,7 +583,7 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
   #expect(
     refused?.description
       == "sleep 30 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
-      + "hangs, a lock another process holds), or give it longer (stoppingAfter:)")
+      + "hangs, a lock another process holds), or give it longer")
 }
 
 @Test func anAnswerKeepsTheErrorsApartAndARefusalSaysThemBeforeTheEnd() throws {

@@ -1,0 +1,61 @@
+{
+  "systems": ["linux", "macOS"],
+  "parts": [
+    {
+      "part": "onegate",
+      "checks": [
+        {
+          "check": "build",
+          "run": ["swift", "build", "--build-tests"],
+          "fix": "the package does not build: mend the errors above"
+        },
+        {
+          "check": "acceptance-sees-what-a-user-sees",
+          "why": "Tests/OneGateAcceptance runs the program, or calls the names the targets share",
+          "refuse-lines": { "pattern": "@testable", "among": ["Tests/OneGateAcceptance"] },
+          "fix": "move a test that needs @testable to Tests/OneGateTests"
+        },
+        {
+          "check": "machine-tests-are-apart",
+          "why": "a run of the gate by itself runs none of MachineTests, and says so",
+          "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],
+          "says": "MachineTests ",
+          "fix": "echo is no program here"
+        }
+      ],
+      "steps": [
+        {
+          "step": "unit",
+          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands",
+          "swift-test": { "package": ".", "targets": ["OneGateTests"] },
+          "reads": [
+            ".gitignore",
+            ".github",
+            "AGENTS.md",
+            "MachineTests",
+            "Makefile",
+            "README.md",
+            "Sources",
+            "Tests",
+            "onegate.Dockerfile",
+            "onegate.json"
+          ],
+          "reads-its-sources": true
+        },
+        {
+          "step": "background",
+          "swift-test": { "package": ".", "targets": ["OneGateBackgroundTests"] },
+          "reads": ["Package.resolved"],
+          "reads-its-sources": true
+        },
+        {
+          "step": "acceptance",
+          "why": "its tests run the program onegate and the gate a test interrupts, which are no target's sources",
+          "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
+          "reads": ["Package.resolved", "Sources", "Tests/InterruptedGate"],
+          "reads-its-sources": true
+        }
+      ]
+    }
+  ]
+}

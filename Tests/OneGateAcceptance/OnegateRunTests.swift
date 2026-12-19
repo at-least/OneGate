@@ -1,0 +1,468 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+@Test func onegateAloneNamesItsSubcommandsWhereverItIs() throws {
+  try inFolder { empty in
+    let alone = try onegate(in: empty)
+    #expect(alone.end == .exited(1))
+    #expect(
+      alone.text.hasPrefix("onegate: its subcommands are onegate test [--all "), "\(alone.text)")
+    let version = try onegate("version", in: empty)
+    #expect(version.end == .exited(0), "\(version.text)")
+    #expect(version.text.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
+    let word = try onegate("version", "x", in: empty)
+    #expect(word.text == "onegate: onegate version takes no x: onegate version")
+  }
+}
+
+/// A whole gate ended in a step by another program, its output in a file.
+@Test func aSignalInAStepIsSaidWithItsSenderAndWhatPassed() throws {
+  try inRepository([
+    "src/a": "2",
+    "onegate.json": describedGate(
+      describedStep("unit", "true"),
+      describedStep("held", "grep -q 1 src/a || { : >../held; sleep 60; }")),
+  ]) { folder in
+    let sender = try attempt(
+      [
+        "bash", "-c",
+        """
+        "$0" test >../said 2>&1 & gate=$!
+        until [ -e ../held ] || ! kill -0 $gate; do sleep 0.05; done
+        kill -INT $gate
+        status=0; wait $gate || status=$?
+        echo "process $$: $status"
+        """, try besideTheTests("onegate"),
+      ], in: folder)
+    let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    let sent = try #require(
+      sender.text.firstMatch(of: /^(process \d+): 130$/), "\(sender)\n\(said)")
+    #expect(said.contains("gate: SIGINT, sent by \(sent.output.1) (bash -c "), "\(said)")
+    let last = try #require(said.split(separator: "\n").last)
+    #expect(last.hasPrefix("gate: ended by SIGINT, exit status 130, "), "\(last)")
+    #expect(last.contains(" s into the step src/held. "), "\(last)")
+    // the step unit passed before it, and runs again
+    let recorded = " Recorded as passed: no step and no part, but before the signal the standard."
+    #expect(last.hasSuffix(recorded), "\(last)")
+  }
+}
+
+/// A subcommand of the checkout needs Swift, as what passed is recorded with its version; the others run without it.
+@Test func aMachineWithNoSwiftIsToldToInstallItWhereSwiftIsNeeded() throws {
+  try inFolder { home in
+    let none = ["HOME": home, "PATH": "\(home)/empty"]
+    let program = try besideTheTests("onegate")
+    let (end, text) = try attempt([program, "test"], in: home, environment: none)
+    #expect(end == .exited(1))
+    #expect(
+      text
+        == "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
+      "\(text)")
+    for name in ["private-names", "running", "test-main", "version"] {
+      let without = try attempt([program, name], in: home, environment: none)
+      #expect(!without.text.contains("no swift on the PATH"), "\(name): \(without.text)")
+      #expect(!without.text.contains("no git repository"), "\(name): \(without.text)")
+    }
+    let version = try attempt([program, "version"], in: home, environment: none)
+    #expect(version.end == .exited(0), "\(version.text)")
+  }
+}
+
+/// A git hook gives its own repository's variables, and a shell of no login may lack swiftly's folder.
+@Test func aStepIsGivenSwiftlysSwiftAndNoVariableOfAGitHook() throws {
+  let variables = gitVariablesOfAHook
+  let script =
+    "{ command -v swift; for v in \(variables.joined(separator: " ")); do eval \"echo $v=\\${$v-UNSET}\"; done; } "
+    + ">../said"
+  try inRepository([
+    "src/a": "1", "sub/a": "1", "onegate.json": describedGate(describedStep("says", script)),
+  ]) { folder in
+    try inFolder { home in
+      let swiftly = "\(home)/.local/share/swiftly/bin"
+      try FileManager.default.createDirectory(atPath: swiftly, withIntermediateDirectories: true)
+      try #require(
+        FileManager.default.createFile(
+          atPath: "\(swiftly)/swift", contents: Data("#!/bin/sh\necho Swift version 6.4.3\n".utf8),
+          attributes: [.posixPermissions: 0o755]))
+      // these alone on the PATH, as /bin holds swift on Linux images
+      let bin = "\(home)/bin"
+      try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+      var programs = ["cat", "env", "git", "sh", "uname"]
+      #if os(macOS)
+        programs.append("memory_pressure")
+      #endif
+      for program in programs {
+        try FileManager.default.createSymbolicLink(
+          atPath: "\(bin)/\(program)", withDestinationPath: try programOnPath(program))
+      }
+      var environment = ["HOME": home, "PATH": bin]
+      for variable in variables { environment[variable] = "/bogus/\(variable)" }
+      let (end, text) = try attempt(
+        [try besideTheTests("onegate"), "test", "src"], in: "\(folder)/sub",
+        environment: environment)
+      #expect(end == .exited(0), "\(text)")
+      let expected = ["\(swiftly)/swift"] + variables.map { "\($0)=UNSET" }
+      let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+      #expect(said == expected.joined(separator: "\n") + "\n", "\(text)")
+    }
+  }
+}
+
+/// git's own words say why, as a worktree whose main checkout moved is a checkout git cannot read.
+@Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
+  try inRepository(["a": "a"]) { folder in
+    try write(["moved/.git": "gitdir: /nowhere/x\n"], in: folder)
+    let refused = try onegate("test", in: "\(folder)/moved")
+    #expect(refused.end == .exited(1))
+    #expect(
+      refused.text.hasPrefix("onegate: no git repository holds "), "\(refused.text)")
+    #expect(refused.text.contains("fatal: not a git repository"), "\(refused.text)")
+  }
+}
+
+@Test func aRunUnderWayIsNamedByRunningAndAnotherProgramIsNot() throws {
+  try inRepository([
+    "src/a": "1", "onegate.json": describedGate(describedStep("held", ": >../held; sleep 60")),
+  ]) { folder in
+    let program = try besideTheTests("onegate")
+    let (_, text) = try attempt(
+      [
+        "bash", "-c",
+        """
+        "$0" test src >../said 2>&1 & gate=$!
+        until [ -e ../held ] || ! kill -0 $gate; do sleep 0.05; done
+        "$0" running >../running; echo "status $?"
+        kill -TERM $gate; wait $gate
+        "$0" running >../after
+        echo "process $gate"
+        """, program,
+      ], in: folder)
+    let found = try #require(text.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text)")
+    let line = "\(found.output.1) \(program) test src"
+    let running = try String(contentsOfFile: "\(folder)/../running", encoding: .utf8)
+    #expect(running.split(separator: "\n").contains(line[...]), "\(running)")
+    let after = try String(contentsOfFile: "\(folder)/../after", encoding: .utf8)
+    #expect(!after.contains(line), "\(after)")
+  }
+}
+
+/// What an upgrade refuses is met in every clone before it is installed, and no clone is written into.
+@Test func standardEachHoldsTheTipOfEachClonesMainAndWritesInNoClone() throws {
+  try inFolder { home in
+    let clones = "\(home)/clones"
+    let good = describedGate(describedStep("unit", "true"))
+    for (name, files) in [
+      ("good", ["src/a": "1", "onegate.json": good]),
+      ("bad", ["src/a": "1", "onegate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
+      ("package", ["Gate/Package.swift": ""]), ("plain", ["a": "1"]),
+    ] {
+      try inRepository(files) { origin in
+        try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/\(name)"], in: home)
+      }
+      try git(["clone", "--quiet", "\(home)/origins/\(name)", "\(clones)/\(name)"], in: home)
+    }
+    try git(["clone", "--quiet", "\(home)/origins/plain", "\(clones)/unpublished"], in: home)
+    try git(["remote", "remove", "origin"], in: "\(clones)/unpublished")
+    try write(["good/old.sh": "echo  'an agent is at work'\n"], in: clones)
+    let seen = try gitAnswer(["status", "--porcelain"], in: "\(clones)/good")
+    let (end, text) = try onegate("standard", "--each", "clones", in: home)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
+    #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
+    #expect(text.contains("old.sh"), "\(text)")
+    #expect(
+      text.contains("gate: package: left out, as its gate on main is still the package Gate/"))
+    #expect(text.contains("gate: plain: left out, as its main has no onegate.json"), "\(text)")
+    #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
+    #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
+    #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
+
+    try FileManager.default.removeItem(atPath: "\(clones)/bad")
+    let met = try onegate("standard", "--each", clones, in: home)
+    #expect(met.end == .exited(0), "\(met.text)")
+    // one that cannot be looked at is no clone that meets it
+    try FileManager.default.removeItem(atPath: "\(home)/origins/good")
+    let unseen = try onegate("standard", "--each", clones, in: home)
+    #expect(unseen.end == .exited(1), "\(unseen.text)")
+    #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
+    let none = try onegate("standard", "--each", in: home)
+    #expect(none.end == .exited(1))
+    #expect(none.text.contains("takes one folder"), "\(none.text)")
+  }
+}
+
+@Test func privateNamesIsRunInARepositoryWithNoDescription() throws {
+  try inRepository(["a": "1"]) { folder in
+    let refused = try onegate("private-names", in: folder)
+    #expect(refused.end != .exited(0))
+    #expect(
+      refused.text.hasPrefix("onegate private-names: takes --message <commit> or --text <file>"),
+      "\(refused.text)")
+  }
+}
+
+@Test func testMainRunsOutsideAnyCheckoutAndHandlesLockAndSignals() throws {
+  let program = try besideTheTests("onegate")
+  try inFolder { home in
+    let projects = "\(home)/projects"
+    try FileManager.default.createDirectory(atPath: projects, withIntermediateDirectories: true)
+    let usage = "onegate test-main <folder of the repositories>"
+    let refused = try attempt([program, "test-main"], in: home, environment: ["HOME": home])
+    #expect(refused.end == .exited(1))
+    #expect(refused.text.contains(usage), "\(refused.text)")
+    let words = [
+      program, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true",
+    ]
+    let ran = try attempt(words, in: home, environment: ["HOME": home])
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains("the gates may open"), "\(ran.text)")
+    #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/onegate/test-main/known"))
+    let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
+    #expect(FileManager.default.fileExists(atPath: lockPath))
+
+    // inside a checkout, whose description it does not read
+    try inRepository(["onegate.json": "not valid"]) { broken in
+      let fromThere = try attempt(words, in: broken, environment: ["HOME": home])
+      #expect(fromThere.end == .exited(0), "\(fromThere.text)")
+    }
+
+    // while another process holds the lock: invalid words are refused immediately, and a waiting run ended by SIGTERM
+    // exits 143 with the signal's line
+    let lock = unsafe open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    try #require(lock >= 0)
+    defer {
+      flock(lock, LOCK_UN)
+      close(lock)
+    }
+    try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
+    let refusedWhileLocked = try attempt(
+      [program, "test-main"], in: home, environment: ["HOME": home], stoppingAfter: 10)
+    #expect(refusedWhileLocked.end == .exited(1))
+    #expect(refusedWhileLocked.text.contains(usage))
+    let signalled = try attempt(
+      [
+        "bash", "-c",
+        """
+        HOME="$1" "$0" test-main "$2" --tell /usr/bin/true --alert /usr/bin/true >"$1/said" 2>&1 & pid=$!
+        SECONDS=0; until grep -qs "waiting for the other run of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 15)) || exit 3; sleep 0.05; done
+        kill -TERM $pid
+        status=0; wait $pid || status=$?
+        echo "status:$status"
+        """, program, home, projects,
+      ], in: home)
+    let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
+    #expect(signalled.text == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
+    #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
+  }
+}
+
+#if os(Linux)
+  /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
+  /// running that opens a file once the next step runs, and `made` reads what it wrote itself.
+  @Test func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
+    let steps = [
+      ("whole", "cat a"), ("misses", "cat a b"),
+      (
+        "left",
+        "setsid sh -c 'sleep 1; cat late; sleep 100; echo 1 >.build/outlived' >/dev/null 2>&1 &"
+      ),
+      ("native", "cd kit && swift test --build-system native"),
+      ("made", "echo 1 >made; cat made; echo 1 >c; sleep 2"),
+    ].map { describedStep($0.0, $0.1, reads: "a") }
+    try inRepository([
+      ".gitignore": ".build/\n", ".build/a": "", "a": "1", "b": "1", "c": "1", "late": "1",
+      "kit/Package.swift": """
+      // swift-tools-version: 6.2
+      import PackageDescription
+
+      let package = Package(name: "kit", targets: [.testTarget(name: "KitTests")])
+
+      """,
+      "kit/Tests/KitTests/KitTests.swift": "import Testing\n\n@Test func checks() {}\n",
+      "onegate.json": describedGate(steps.joined(separator: ",\n"), part: "p", systems: ["linux"]),
+    ]) { made in
+      let folder = "\(made)-é 'q"
+      try FileManager.default.moveItem(atPath: made, toPath: folder)
+      defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
+      let (end, text) = try onegate("reads", in: folder)
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("p/misses reads files its reads do not name:\n  b, which it opened\n"),
+        "\(text)")
+      #expect(
+        text.contains("p/left reads files its reads do not name:\n  late, which it opened\n"),
+        "\(text)")
+      let native = try #require(text.range(of: "p/native reads files its reads do not name:\n"))
+      #expect(
+        text[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "), "\(text)")
+      #expect(!text.contains("p/whole reads"))
+      #expect(!text.contains("p/made reads"))
+      // the program left running is not waited for
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build/outlived"))
+      let records = try gitAnswer(
+        ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
+      #expect(!FileManager.default.fileExists(atPath: records))
+    }
+  }
+
+  /// A traced run that ran no test step is told by its own end on the last line of onegate reads, which
+  /// `onegate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
+  /// part, here of a worktree's link that git would not ignore.
+  @Test func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
+    func lastLine(in folder: String) throws -> String {
+      let (end, text) = try onegate("reads", in: folder)
+      #expect(end == .exited(69), "\(text)")
+      return String(text.split(separator: "\n").last ?? "")
+    }
+    try inRepository([
+      ".gitignore": "/data/\n", "a": "1",
+      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+      "onegate.json": describedGate(
+        describedStep("s", "true", reads: "a"), part: "p", systems: ["linux"],
+        checks: [describedCheck("c", "echo the check fails; exit 1")]),
+    ]) { folder in
+      let stopped = try lastLine(in: folder)
+      #expect(
+        stopped.hasPrefix(
+          "gate: the run ended with exit status 1 (stopped at p/c) before any test step"),
+        "\(stopped)")
+      try write(["data/x": "1"], in: folder)
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      let refused = try lastLine(in: worktree)
+      #expect(
+        refused.hasPrefix("gate: the run ended with exit status 1 (refused: "), "\(refused)")
+      #expect(refused.contains("write /data in .gitignore"), "\(refused)")
+    }
+  }
+
+  /// `onegate test-main` runs onegate reads in a worktree git added, which holds none of the main checkout's ignored
+  /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
+  /// after it.
+  @Test func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
+    try inRepository([
+      ".gitignore": "/data\n*.bin\n", "a": "1",
+      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
+      "onegate.json": describedGate(
+        describedStep("data", "ls data && cat data/x rom.bin", reads: "a"), part: "p",
+        systems: ["linux"]),
+    ]) { folder in
+      try write(["data/x": "1", "rom.bin": "1"], in: folder)
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      let (end, text) = try onegate("reads", in: worktree)
+      #expect(end == .exited(0), "\(text)")
+      let here = try answer(["realpath", worktree])
+      #expect(
+        text.contains("gate: \(here)/data \(here)/rom.bin linked to the clone's main checkout "),
+        "\(text)")
+      #expect(
+        text.contains("gate: 1 test steps opened no file that their reads do not name"), "\(text)")
+      // the links stay, for the later runs here
+      let main = try answer(["realpath", folder])
+      #expect(
+        try FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")
+          == "\(main)/data")
+      // and a run of the changed steps there, on the machine itself
+      let tested = try onegate("test", in: worktree)
+      #expect(tested.end == .exited(0), "\(tested.text)")
+      #expect(tested.text.contains("p: data passed"), "\(tested.text)")
+      #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
+      #expect(!tested.text.contains(" linked to the clone's main checkout "), "\(tested.text)")
+    }
+  }
+
+  /// Two runs in one worktree: the first links what it lacks, the second reads through the link, and the first ends
+  /// while the second still reads. The links stay after a run, so no run takes away what another reads.
+  @Test func aRunInAWorktreeReadsTheLinkAnotherRunThereMadeAfterThatRunEnded() throws {
+    // the first run's step waits until the second's is in its step; the second's until the first has ended
+    let script = """
+      wait() { n=0; until [ -e "$ORDER/$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done; }
+      if [ "$ROLE" = first ]; then : >"$ORDER/first-linked"; wait second-reading
+      else : >"$ORDER/second-reading"; wait first-ended; fi
+      cat data/x
+      """
+    try inRepository([
+      ".gitignore": "/data\n", "a": "1",
+      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+      "onegate.json": describedGate(
+        describedStep("data", script, reads: "a"), part: "p", systems: ["linux"]),
+    ]) { folder in
+      let order = "\(folder)/../order"
+      try FileManager.default.createDirectory(atPath: order, withIntermediateDirectories: true)
+      try write(["data/x": "1"], in: folder)
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      let (end, text) = try attempt(
+        [
+          "bash", "-c",
+          """
+          ROLE=first "$0" test >"$ORDER/first.txt" 2>&1 & one=$!
+          SECONDS=0; until [ -e "$ORDER/first-linked" ] || ! kill -0 $one; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
+          ROLE=second "$0" test >"$ORDER/second.txt" 2>&1 & two=$!
+          status=0; wait $one || status=$?; echo "first ended with $status"
+          : >"$ORDER/first-ended"
+          status=0; wait $two || status=$?; echo "second ended with $status"
+          """, try besideTheTests("onegate"),
+        ], in: worktree, environment: ["ORDER": order])
+      let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
+      let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
+      #expect(end == .exited(0), "\(text)")
+      #expect(text == "first ended with 0\nsecond ended with 0", "\(text)\n\(first)\n\(second)")
+      #expect(
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")) != nil)
+    }
+  }
+
+  private func withFakeDocker(
+    _ script: String, _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
+  ) throws {
+    try inRepository([
+      ".gitignore": "/fakebin/\n", "src/a": "1",
+      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+      "onegate.json": describedGate(describedStep("unit", "true"), systems: ["linux"]),
+      "fakebin/docker": "#!/bin/sh\n\(script)\n",
+    ]) { folder in
+      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+      try work(folder, ["PATH": "\(folder)/fakebin:\(path)"])
+    }
+  }
+
+  @Test func aRefusedDockerNamesTheDockerGroupFix() throws {
+    try withFakeDocker(
+      "echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1"
+    ) { folder, environment in
+      let (end, text) = try onegate("test", "--all", in: folder, environment: environment)
+      #expect(end == .exited(1))
+      #expect(text.contains("this user needs to be in the group docker"), "\(text)")
+    }
+  }
+
+  /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first.
+  @Test func whatCannotBeDeletedOfADeadRunIsSaidAndStopsNoRun() throws {
+    let dead = try answer(["sh", "-c", "echo $$"])
+    let script = """
+      case "$1" in
+        ps) echo "gate-\(dead)-aaaaaaaa \(dead)" ;;
+        rm) echo "No such container" >&2; exit 1 ;;
+        images) echo "sha256:dead0000" ;;
+        image) echo "\(dead)" ;;
+        rmi) echo "image is being used" >&2; exit 1 ;;
+        build) echo "reached build" >&2; exit 1 ;;
+      esac
+      """
+    try withFakeDocker(script) { folder, environment in
+      let (_, text) = try onegate("test", "--all", in: folder, environment: environment)
+      #expect(text.contains("reached build"), "\(text)")
+      #expect(text.contains("is not deleted: No such container"), "\(text)")
+      #expect(text.contains("is not deleted: image is being used"), "\(text)")
+      #expect(!text.contains("gate: deleted"), "\(text)")
+    }
+  }
+#endif

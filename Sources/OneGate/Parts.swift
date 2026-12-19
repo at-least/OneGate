@@ -1,12 +1,12 @@
 import Foundation
 
 /// A system a gate runs on.
-public enum GateSystem: String, Sendable, CaseIterable {
+package enum GateSystem: String, Sendable, CaseIterable {
   case linux = "Linux"
   case macOS
 
   /// The one this process runs on.
-  public static var current: GateSystem {
+  package static var current: GateSystem {
     #if os(macOS)
       .macOS
     #else
@@ -15,14 +15,14 @@ public enum GateSystem: String, Sendable, CaseIterable {
   }
 }
 
-public struct Part: Sendable {
-  public let name: String
+package struct Part: Sendable {
+  package let name: String
   let system: GateSystem?
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
   /// where a part left out by `#if os(…)` is missed by nobody.
-  public init(
+  package init(
     _ name: String, on system: GateSystem? = nil,
     work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
   ) {
@@ -33,19 +33,14 @@ public struct Part: Sendable {
 }
 
 /// What a test step builds that ships, as a deploy takes it, and the test steps of its part that run on it after it: in
-/// a run of `gate test --all` that passes, each of them passed after it, and the files are kept for the tree
-/// (`gate shipped`). It is written with one suite at least.
-public struct Shipped: Sendable {
+/// a run of `onegate test --all` that passes, each of them passed after it, and the files are kept for the tree
+/// (`onegate shipped`). It is written with one suite at least.
+package struct Shipped: Sendable {
   /// Paths from the repository's root, as the step leaves them.
   let files: [String]
   let suites: [String]
 
-  public init(_ files: [String], testedBy suite: String, _ more: String...) {
-    self.files = files
-    suites = [suite] + more
-  }
-
-  init(_ files: [String], testedBy suites: [String]) {
+  package init(_ files: [String], testedBy suites: [String]) {
     self.files = files
     self.suites = suites
   }
@@ -63,8 +58,8 @@ struct ShippedFiles: Equatable, Sendable {
   let files: [ShippedFile]
 }
 
-public struct PartStopped: Error, CustomStringConvertible {
-  public let description: String
+package struct PartStopped: Error, CustomStringConvertible {
+  package let description: String
   let at: String?
 
   fileprivate init(_ description: String, at: String?) {
@@ -73,12 +68,12 @@ public struct PartStopped: Error, CustomStringConvertible {
   }
 }
 
-public enum Line: Equatable, Sendable {
+package enum Line: Equatable, Sendable {
   case passed(String)
   case failed(String)
 }
 
-public final class Steps: ~Sendable {
+package final class Steps: ~Sendable {
   private let part: String
   private let system: GateSystem?
   private let running: StepsRun
@@ -112,7 +107,7 @@ public final class Steps: ~Sendable {
     self.sayLine = say
   }
 
-  public var folder: String {
+  package var folder: String {
     get throws(PartStopped) {
       if let ownFolder { return ownFolder }
       let made = newFolder(for: part)
@@ -126,13 +121,12 @@ public final class Steps: ~Sendable {
     }
   }
 
-  public func say(_ text: String) {
+  package func say(_ text: String) {
     sayLine(.passed("\(part): \(text)"))
   }
 
-  /// The root of the checkout the parts run for: the folder a gate runs in, and the one `withRecordedPass` makes, which
-  /// its parts know only here.
-  public var repository: String { root }
+  /// The root of the checkout the parts run for.
+  package var repository: String { root }
 
   fileprivate func removeFolder() -> (folder: String, why: String)? {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
@@ -147,7 +141,7 @@ public final class Steps: ~Sendable {
   }
 
   @discardableResult
-  public func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
+  package func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
     if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
     let began = ContinuousClock.now
     let killed = killedForMemory()
@@ -169,46 +163,15 @@ public final class Steps: ~Sendable {
     return made
   }
 
-  /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `gate test` skips it, but
+  /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `onegate test` skips it, but
   /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
-  /// deploy takes, kept by a run of `gate test --all` that passed.
+  /// deploy takes, kept by a run of `onegate test --all` that passed. `says` is what the description says of the step and
+  /// of those it rests on, which is read too, as a change of them is a change of what it does; nothing of a step written
+  /// in Swift, as the tests' are.
   @discardableResult
-  public func step<Made>(
+  package func step<Made>(
     _ name: String, on system: GateSystem? = nil, reads: [String]? = nil, onlyInAll: Bool = false,
-    ships: Shipped? = nil, writtenIn file: String = #filePath, _ work: () throws -> Made
-  ) throws(PartStopped) -> Made? {
-    try step(
-      name, on: system, reads: reads, onlyInAll: onlyInAll, ships: ships,
-      // the step's own code is read too: what it runs, and with which words
-      written: .inCode(placeOfAStep(writtenIn: file, files: files, root: root)), work)
-  }
-
-  /// Where a step's words stand, which are read too, as a change of them is a change of what it does.
-  enum Written {
-    /// The file of the gate's code, by its path from the root.
-    case inCode(String)
-    /// `onegate.json`: what the step's entry and those it rests on say, as a change of another entry is none of it.
-    case inTheDescription(String)
-  }
-
-  /// A check or a step of the description that another system runs: said, and named in the record as left to it.
-  func leave(_ name: String, to system: GateSystem) {
-    sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
-    elsewhere.append((name, system))
-  }
-
-  /// A step that cannot run, for a reason of another entry: the part fails by it too.
-  func fail(_ name: String, _ why: String) {
-    sayLine(.failed("\(part): \(name) \(why)"))
-    // a step of the part all the same, which another may name as its suite
-    steps.append(name)
-    failed.append("\(part)/\(name)")
-  }
-
-  func step<Made>(
-    _ name: String, on system: GateSystem?, reads: [String]?, onlyInAll: Bool, ships: Shipped?,
-    written: Written,
-    _ work: () throws -> Made
+    ships: Shipped? = nil, saying says: String = "", _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     steps.append(name)
@@ -219,8 +182,8 @@ public final class Steps: ~Sendable {
     if let reads {
       if reads.isEmpty {
         throw PartStopped(
-          "the test step \(name) declares that it reads no path: name the paths it reads, or leave reads out so "
-            + "that it always runs", at: name)
+          "the test step \(name) declares that it reads no path: name the paths it reads, or write \"always-runs\": true "
+            + "in place of \"reads\"", at: name)
       }
       // one that names no file would never be seen to change; ./a and /a name none, as git lists every file from the
       // root, with no prefix
@@ -232,27 +195,21 @@ public final class Steps: ~Sendable {
     }
     if onlyInAll, reads == nil {
       throw PartStopped(
-        "the test step \(name) runs in gate test --all alone and declares no reads, which its last end is kept for: "
+        "the test step \(name) runs in onegate test --all alone and declares no reads, which its last end is kept for: "
           + "name the paths it reads", at: name)
     }
     if let system, let partSystem = self.system, system != partSystem {
       throw PartStopped(
         "the test step \(name) is for \(system.rawValue) in a part for \(partSystem.rawValue) alone, so it runs on "
-          + "none: give the part no system, or the step none", at: name)
+          + "none: take \"only-on\" out of the part, or out of the step", at: name)
     }
     if let system, system != .current {
       leave(name, to: system)
       return nil
     }
-    let place: String
-    let says: String?
-    switch written {
-    case .inCode(let file): (place, says) = (file, nil)
-    case .inTheDescription(let entries): (place, says) = (descriptionFile, entries)
+    let read = reads.map { paths in
+      paths.filter { path in files.contains { isInside($0, folder: path) } }
     }
-    // what a step of the description says is its own in the record, in place of the file it shares with every other
-    let read = reads.map { $0 + (says == nil ? [place] : []) }
-      .map { paths in paths.filter { path in files.contains { isInside($0, folder: path) } } }
     if case .changed(let since) = running, let read {
       let why: String? =
         switch passes?.passed(name, of: part, reading: read, saying: says) {
@@ -261,10 +218,10 @@ public final class Steps: ~Sendable {
         case false?: nil
         case nil where onlyInAll:
           passes?.failedForTheLastCommit(name, of: part, reading: read, saying: says) == true
-            ? nil : "it runs in gate test --all alone"
+            ? nil : "it runs in onegate test --all alone"
         case nil:
           since.flatMap { since in
-            since.paths.contains { readsHold(read + [place], $0) }
+            since.paths.contains { readsHold(read + [descriptionFile], $0) }
               ? nil
               : "nothing it reads changed since \(since.commit), the last commit every step passed for"
           }
@@ -286,7 +243,7 @@ public final class Steps: ~Sendable {
             StepRan(
               part: part, step: name, reads: read, began: beganAt,
               ended: Date().timeIntervalSince1970))
-        } catch { sayLine(.failed("\(part): \(name) is not noted for gate reads: \(error)")) }
+        } catch { sayLine(.failed("\(part): \(name) is not noted for onegate reads: \(error)")) }
       }
     }
     do {
@@ -311,7 +268,7 @@ public final class Steps: ~Sendable {
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
       if case .all(let since?) = running, let read,
-        !since.paths.contains(where: { readsHold(read + [place], $0) })
+        !since.paths.contains(where: { readsHold(read + [descriptionFile], $0) })
       {
         sayLine(
           .failed(
@@ -323,6 +280,20 @@ public final class Steps: ~Sendable {
       if let read { passes?.note(name, of: part, reading: read, saying: says, passed: false) }
       return nil
     }
+  }
+
+  /// A check or a step of the description that another system runs: said, and named in the record as left to it.
+  func leave(_ name: String, to system: GateSystem) {
+    sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
+    elsewhere.append((name, system))
+  }
+
+  /// A step that cannot run, for a reason of another entry: the part fails by it too.
+  func fail(_ name: String, _ why: String) {
+    sayLine(.failed("\(part): \(name) \(why)"))
+    // a step of the part all the same, which another may name as its suite
+    steps.append(name)
+    failed.append("\(part)/\(name)")
   }
 }
 
@@ -359,7 +330,8 @@ extension Steps {
         throw Refused(
           "the test step \(name) ships files, and \(containerFile) gives the run \(ignored.joined(separator: " ")) by "
             + "LABEL \(labelOfReads), which git ignores: what it builds from them is named by no tree, so it ships "
-            + "none; take ships out, or the label")
+            + "none; take \"ships\" out of the step in \(descriptionFile), or the LABEL out of \(containerFile)"
+        )
       }
       for path in ships.files where try !gitIgnores(path) {
         throw Refused(
@@ -441,7 +413,7 @@ typealias LastPass = (commit: String, paths: [String])?
 enum StepsRun: Sendable {
   case all(sinceLastPass: LastPass)
   case changed(sinceLastPass: LastPass)
-  /// Every step, its time noted for `gate reads`.
+  /// Every step, its time noted for `onegate reads`.
   case traced(StepsNoted)
   /// Every step, for work under way: nothing is recorded.
   case byHand

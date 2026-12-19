@@ -10,7 +10,7 @@ private func described(_ steps: String, checks: String = "") -> String {
     + (steps.isEmpty ? "" : ", \"steps\": [\(steps)]") + "}]}\n"
 }
 
-private func run(_ folder: String, _ run: Run = .changed(gate: descriptionFile)) throws -> (
+private func run(_ folder: String, _ run: Run = .changed) throws -> (
   status: Int32, said: [Line]
 ) {
   let repository = try Repository(holding: folder)
@@ -270,9 +270,13 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
       + "\"always-runs\": true, \"fix\": \"keep it with the change\"}")
   try inRepository(["a": "old\n", descriptionFile: file]) { folder in
     let first = try entriesSaid(in: folder)
+    let shown =
+      isInTheContainer
+      ? "run it in the checkout to have what it writes, as the copy this run is of is deleted"
+      : "git diff -- a shows it"
     #expect(
       first.first
-        == "p: generated failed: sh -c echo new > a wrote a anew, so it was not as it writes it (git diff -- a shows it): "
+        == "p: generated failed: sh -c echo new > a wrote a anew, so it was not as it writes it (\(shown)): "
         + "keep it with the change")
     let second = try entriesSaid(in: folder)
     #expect(second.first == "p: generated passed")

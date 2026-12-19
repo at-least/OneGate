@@ -377,7 +377,7 @@ package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -
   reportSignalsByTheGate()
   handleSignals()
   let status = work()
-  // a reader that went once it had what it wanted (gate times | head -1) ends no work that was done
+  // a reader that went once it had what it wanted (onegate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {
     return status
   }

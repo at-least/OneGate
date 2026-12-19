@@ -16,7 +16,9 @@ import Testing
     ],
     ["sh", "-c", "cd android && ./gradlew build"], ["bash", "-c", "gradle build"],
   ] {
-    #expect(gradleRefusal(words)?.contains("start it by gradle(_:)") == true, "\(words)")
+    #expect(
+      gradleRefusal(words)?.contains("start it by \"run\": [\"onegate\", \"gradle\"") == true,
+      "\(words)")
     #expect(throws: Refused.self) { try attempt(words) }
   }
   #expect(gradleRefusal(ours) == nil)
@@ -33,9 +35,7 @@ import Testing
   ] {
     #expect(
       gradleRefusal(gradle(later))?.hasSuffix(
-        "after OneGate's, which could set the project's settings back: leave it out of gradle(_:)'s arguments"
-      )
-        == true)
+        "after OneGate's, which could set the project's settings back: leave it out") == true)
   }
 }
 
@@ -61,7 +61,7 @@ import Testing
     run + ["--all-rules"], run + ["-Xplugin=x.jar"], Array(run.dropLast(2)),
   ] {
     #expect(
-      gradleRefusal(words)?.contains("detekt(reading:classpath:jdkHome:jvmTarget:)") == true,
+      gradleRefusal(words)?.contains("write the entry as \"detekt\": {") == true,
       "\(words)")
   }
 }
@@ -216,30 +216,36 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
 
 /// A shell given the wrapper as its script starts Gradle with the project's own settings.
 @Test func gradleRunAsAShellsScriptIsRefused() {
-  #expect(gradleRefusal(["sh", "./gradlew", "build"])?.contains("start it by gradle(_:)") == true)
   #expect(
-    gradleRefusal(["bash", "android/gradlew", "build"])?.contains("start it by gradle(_:)") == true)
+    gradleRefusal(["sh", "./gradlew", "build"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
+  #expect(
+    gradleRefusal(["bash", "android/gradlew", "build"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
 }
 
 /// `-lc` and `-ec` give a shell its command as `-c` does.
 @Test func gradleInAShellGivenItsCommandByCombinedFlagsIsRefused() {
   #expect(
-    gradleRefusal(["bash", "-lc", "./gradlew build"])?.contains("start it by gradle(_:)") == true)
+    gradleRefusal(["bash", "-lc", "./gradlew build"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
   #expect(
-    gradleRefusal(["sh", "-ec", "./gradlew build"])?.contains("start it by gradle(_:)") == true)
+    gradleRefusal(["sh", "-ec", "./gradlew build"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
 }
 
 /// A shell command that ends in `gradle` starts it as one that goes on does.
 @Test func gradleAtTheEndOfAShellCommandIsRefused() {
   #expect(
-    gradleRefusal(["sh", "-c", "cd android && gradle"])?.contains("start it by gradle(_:)") == true)
+    gradleRefusal(["sh", "-c", "cd android && gradle"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
 }
 
 /// env's `-C` takes a folder, as `-u` takes a name: the program comes after it.
 @Test func gradleStartedByEnvInAnotherFolderIsRefused() {
   #expect(
     gradleRefusal(["env", "-C", "android", "./gradlew", "build"])?.contains(
-      "start it by gradle(_:)") == true)
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
 }
 
 /// detekt's program started by its main class reads the words after it as it does by `-jar`.
@@ -248,7 +254,7 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
   #expect(
     gradleRefusal([
       "java", "-cp", jar, "dev.detekt.cli.Main", "--input", "src", "--baseline", "baseline.xml",
-    ])?.contains("detekt(reading:classpath:jdkHome:jvmTarget:)") == true)
+    ])?.contains("write the entry as \"detekt\": {") == true)
 }
 
 /// The plant is one file, DetektPlant.kt: a source whose name ends so is a source beside it.
@@ -275,11 +281,12 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
   let wrapper = ["sh", "-c", #"ulimit -v 4194304 && exec "$@""#, "sh"]
   #expect(gradleRefusal(wrapper + gradle(["build"])) == nil)
   #expect(
-    gradleRefusal(wrapper + ["./gradlew", "build"])?.contains("start it by gradle(_:)") == true)
+    gradleRefusal(wrapper + ["./gradlew", "build"])?.contains(
+      "start it by \"run\": [\"onegate\", \"gradle\"") == true)
   #expect(gradleRefusal(wrapper + ["./fuzz", "5"]) == nil)
   #expect(
     gradleRefusal(["sh", "-c", #"exec ${*}"#, "sh", "./gradlew"])?.contains(
-      "start it by gradle(_:)")
+      "start it by \"run\": [\"onegate\", \"gradle\"")
       == true)
   #expect(gradleRefusal(["bash", "-s", "./gradlew"]) == nil)
   #expect(gradleRefusal(["env", "-u", "ONERPC_UPDATE", "sh", "-e", "commands.sh"]) == nil)
@@ -312,11 +319,11 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
   #expect(
     gradleRefusal(["java", "-cp", "/j/lint.jar", "dev.detekt.cli.Main", "--input", "src"])?
       .contains(
-        "detekt(reading:classpath:jdkHome:jvmTarget:)") == true)
+        "write the entry as \"detekt\": {") == true)
 }
 
-/// gate gradle runs a Gradle task by hand as a gate runs it, OneGate's init script first, so a run by hand shows what
-/// gate test shows: Gradle's own status is the command's. The folder is the root's, or a whole path. Where no Java runs
+/// onegate gradle runs a Gradle task by hand as a gate runs it, OneGate's init script first, so a run by hand shows what
+/// onegate test shows: Gradle's own status is the command's. The folder is the root's, or a whole path. Where no Java runs
 /// (a Mac with none), the start is refused as a gate's is.
 @Test(arguments: [false, true])
 func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript(wholePath: Bool) throws {
@@ -330,8 +337,8 @@ func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript(wholePath: Bool) thr
     let words = ["testDebugUnitTest", "--offline", ""]
     let status = gateRun(
       ["gradle", wholePath ? "\(folder)/android" : "android"] + words, on: [.linux, .macOS],
-      test: TestCommand { _ in [] }, commands: [], repository: folder
-    ) { said.append($0) }
+      repository: folder, say: { said.append($0) }
+    ) { [] }
     if let noJava = javaRefusal(gradle(words)) {
       #expect(status == 1)
       #expect(said == [.failed("gate: \(noJava)")])
@@ -350,14 +357,13 @@ func gateGradleRefusesWhereNoProjectIsNamed(words: [String]) throws {
   try inRepository(["android/settings.gradle.kts": "\n", "ios/a.txt": "a\n"]) { folder in
     var said: [Line] = []
     let status = gateRun(
-      ["gradle"] + words, on: [.linux], test: TestCommand { _ in [] }, commands: [],
-      repository: folder
-    ) { said.append($0) }
+      ["gradle"] + words, on: [.linux], repository: folder, say: { said.append($0) }
+    ) { [] }
     #expect(status == 1)
     let refused = said.map { "\($0)" }.joined()
     #expect(
       refused.contains(
-        "gate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
+        "onegate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
       ),
       "\(said)")
   }

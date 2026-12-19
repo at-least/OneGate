@@ -133,7 +133,6 @@ import Testing
   ])
   #expect(end == .exited(0))
   #expect(swiftTestsPassed(text, counts: [1]), "\(text)")
-  #expect(swiftTestsPassedInAll(text) == 1, "\(text)")
   try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text)
 }
 
@@ -150,7 +149,6 @@ func aRunsLastLineCutAnywhereIsReadWhole(at cut: Int) {
   let failed = cutting(
     "✘ Test run with 12 tests in 3 suites failed after 4.5 seconds with 2 issues.")
   #expect(!swiftTestsPassed(failed, counts: [12]))
-  #expect(swiftTestsPassedInAll(failed) == 0)
   let refused = #expect(throws: Refused.self) {
     try refuseSwiftTestsOtherThan(["ATests": 12], end: .exited(0), output: failed)
   }
@@ -159,5 +157,4 @@ func aRunsLastLineCutAnywhereIsReadWhole(at cut: Int) {
   )
   let passed = cutting("✔ Test run with 12 tests in 3 suites passed after 4.5 seconds.")
   #expect(swiftTestsPassed(passed, counts: [12]), "\(passed)")
-  #expect(swiftTestsPassedInAll(passed) == 12, "\(passed)")
 }

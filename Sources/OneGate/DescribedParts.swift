@@ -135,7 +135,7 @@ private final class DescribedRun {
     let passed: Void? = try steps.step(
       step.name, on: step.onlyOn, reads: reads, onlyInAll: step.onlyInAll,
       ships: step.ships.map { Shipped($0.files, testedBy: $0.testedBy) },
-      written: .inTheDescription(part.says(of: step))
+      saying: part.says(of: step)
     ) {
       began = true
       try runSkipped(neededBy: step)

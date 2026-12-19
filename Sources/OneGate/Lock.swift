@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Set by `gate test --all --give-way`, before the gate's parts take their locks.
+/// Set by `onegate test --all --give-way`, before the gate's parts take their locks.
 private let givesWay = Atomic(false)
 
 func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
@@ -12,8 +12,8 @@ package let locksFolderInHome = ".cache/onegate/locks"
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
 /// at once share the machine's cores, containers and daemons. The file is in the home folder, as a cleaner of the
 /// temporary folder deletes a file it takes for old though a run holds it; it is closed on exec, so no program the
-/// gate starts holds it after the gate. A run that gives way (`gate test --all --give-way`) ends once another waits.
-public func holdTheGateLock(named name: String, say: (Line) -> Void = say) throws {
+/// gate starts holds it after the gate. A run that gives way (`onegate test --all --give-way`) ends once another waits.
+package func holdTheGateLock(named name: String, say: (Line) -> Void = say) throws {
   try holdTheGateLock(named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", say: say)
 }
 

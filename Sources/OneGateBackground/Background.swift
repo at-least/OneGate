@@ -1,13 +1,12 @@
 import Foundation
 import OneGate
 
-/// The first OneGate whose gate takes `--note` and names its systems.
-private let oldestPin = "0.25.0"
-/// The first OneGate with `gate reads`, which the schedule runs on Linux after a pass.
-private let oldestPinThatReads = "0.26.0"
-/// The background's folder in a machine's home, where `gate test-main` keeps what it knows and writes its sign of
+/// The background's folder in a machine's home, where `onegate test-main` keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
-public let backgroundFolderInHome = ".cache/onegate/background"
+///
+/// It is not `.cache/onegate/background`, where the program `gate`, of 0.35.3 and before, keeps its own: that one
+/// reads, changes and writes what it knows of every clone, the moved ones too, and would write over this one's.
+package let backgroundFolderInHome = ".cache/onegate/test-main"
 /// The file of the folder that holds the sign of life.
 let signOfLife = "sign"
 /// Origin's refs/notes/gate/<system> and refs/notes/gate-failed, in refs of this program's own.
@@ -18,13 +17,14 @@ private let longestRun = 3 * 3600
 private let graceOfAGate = 120
 private let logsKept: TimeInterval = 14 * 24 * 3600
 
-/// Runs `gate test --all` on the tip of origin's main of each repository of a folder that has a gate, one at a time,
+/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json`, one at a time,
 /// in a worktree of its own, whose records the repository's other checkouts read.
-public struct Background: Sendable {
+package struct Background: Sendable {
   let projects: String
   /// Where the worktrees, the logs and what is known of each repository are kept.
   let folder: String
-  /// Delivers a text to a repository's session: `<tell> --from OneGate <repository> <text>`.
+  /// Delivers a text to a repository's session of the system whose gate it is about, as sessions are held on machines of
+  /// both: `<tell> linux|macos --from OneGate <repository> <text>`.
   let tell: String
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
@@ -34,18 +34,16 @@ public struct Background: Sendable {
   let outside: [String: String]
   /// The repositories whose runs on GitHub's machines this machine tells of, by name, or `all` that it has.
   let ci: Set<String>
-  /// The `gate` launcher on the PATH.
-  var gate = "gate"
+  /// The program that runs a gate: the file of this one, so that the version that looks is the one that runs.
+  let onegate: String
   var ssh = "ssh"
   /// False in a test, which the load of its machine has no say in.
   var isEverBusy = true
 
-  public static let usage =
-    "gate test-main <folder of the repositories> --tell <program> --alert <program> "
-    + "[--watch <ssh host>] [--repository <folder of one elsewhere>]… [--ci all|<repository>]…"
+  static var usage: String { OneGate.usage(of: "test-main") }
 
   /// Reads the program's words.
-  public init(words arguments: [String], folder: String) throws {
+  package init(words arguments: [String], folder: String, onegate: String) throws {
     var left = arguments[...]
     var given: [String: [String]] = [:]
     guard let projects = left.popFirst(), projects.hasPrefix("/") else {
@@ -65,12 +63,12 @@ public struct Background: Sendable {
     var outside: [String: String] = [:]
     for path in given["--repository", default: []] {
       let name = (path as NSString).lastPathComponent
-      guard path.hasPrefix("/"), Self.isClone(path) else {
+      guard path.hasPrefix("/"), isClone(path) else {
         throw Refused(
           "--repository takes a clone's folder, from the root, and \(path) is none: \(Self.usage)")
       }
       // it is told of, and kept, by its name alone
-      guard outside[name] == nil, !Self.isClone("\(projects)/\(name)") else {
+      guard outside[name] == nil, !isClone("\(projects)/\(name)") else {
         throw Refused(
           "--repository \(path) has the name of another repository, \(name): give one of them alone"
         )
@@ -79,6 +77,7 @@ public struct Background: Sendable {
     }
     self.projects = projects
     self.folder = folder
+    self.onegate = onegate
     self.tell = tell[0]
     self.alert = alert[0]
     watched = given["--watch"]?.first
@@ -86,17 +85,10 @@ public struct Background: Sendable {
     ci = Set(given["--ci", default: []])
   }
 
-  /// A worktree's .git is a file, and its clone is looked at itself.
-  private static func isClone(_ path: String) -> Bool {
-    var isFolder: ObjCBool = false
-    return unsafe FileManager.default.fileExists(atPath: "\(path)/.git", isDirectory: &isFolder)
-      && isFolder.boolValue
-  }
-
   private func clone(of name: String) -> String { outside[name] ?? "\(projects)/\(name)" }
 
   /// Looks at every repository, and again after each run, until none is to be run now.
-  public func run() throws {
+  package func run() throws {
     raiseOpenFiles()
     if GateSystem.current != .linux, !ci.isEmpty {
       log(
@@ -108,7 +100,6 @@ public struct Background: Sendable {
         atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
     }
     try removeOldLogs(now: Date())
-    giveSigns()
     watch()
     // a look may take hours
     Thread.detachNewThread {
@@ -127,7 +118,7 @@ public struct Background: Sendable {
   /// passed over, as one that gave way would be run again at once.
   private func next(passingOver ran: Set<String>) throws -> String? {
     let names = try FileManager.default.contentsOfDirectory(atPath: projects) + outside.keys
-    for name in names.sorted() where !ran.contains(name) && Self.isClone(clone(of: name)) {
+    for name in names.sorted() where !ran.contains(name) && isClone(clone(of: name)) {
       try refuseIfInterrupted()
       var known = Known()
       let ranIt: Bool
@@ -153,7 +144,7 @@ public struct Background: Sendable {
 
   private func look(at name: String, _ known: inout Known) throws -> Bool {
     let clone = self.clone(of: name)
-    if (try? answer(git(["remote", "get-url", "origin"]), in: clone)) == nil {
+    if try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: clone) == nil {
       log("\(name): left out, as it has no origin")
       return false
     }
@@ -165,31 +156,28 @@ public struct Background: Sendable {
       ]), in: clone, stoppingAfter: 120)
     let tip = try answer(git(["rev-parse", backgroundsMain]), in: clone)
     known.see(tip, at: Date())
-    let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)
-    let pinned = resolved.flatMap(oneGatePinned(in:))
-    // before the pin is asked for, as a gate with none fails there and is to be told. GitHub's machines run Linux
+    let isDescribed =
+      try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)
+      != nil
+    // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux
     // alone: on macOS the gate of a repository with a workflow is run here, as one with none
     if GateSystem.current == .linux,
-      let workflow = try? answer(git(["show", "\(tip):\(gateWorkflow)"]), in: clone)
+      let workflow = try answerWhereItPasses(git(["show", "\(tip):\(gateWorkflow)"]), in: clone)
     {
       try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
-      // a gate that names macOS alone has no gate reads
-      guard let pinned, try systemsOfTheGateCall(workflow).contains(.linux) else { return false }
-      return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy(), &known)
+      // a gate that names macOS alone has no onegate reads
+      guard isDescribed, try systemsOfTheGateCall(workflow).contains(.linux) else { return false }
+      return try judgeReadsWhenDue(name, tip: tip, busy: busy(), &known)
     }
     known.seeNoCI()
-    guard let pinned else {
-      log("\(name): left out, as its main has no Gate/ that pins OneGate")
-      return false
-    }
-    if isOlder(pinned, than: oldestPin) {
-      log("\(name): left out, as it pins OneGate \(pinned) and the background needs \(oldestPin)")
+    guard isDescribed else {
+      log("\(name): left out, as its main has no \(descriptionFile)")
       return false
     }
     if known.owedNote == tip {
       // the steps are recorded, so this runs none
       let again = try test(
-        [gate, "test", "--all", "--note"], of: name,
+        [onegate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))
       if again.end == .exited(0) { known.owedNote = nil }
       log(
@@ -200,7 +188,7 @@ public struct Background: Sendable {
     switch decision(for: known, busy: busy, at: Date()) {
     case .leave(let why):
       log("\(name): \(why)")
-      return try judgeReadsWhenDue(name, tip: tip, pinned: pinned, busy: busy, &known)
+      return try judgeReadsWhenDue(name, tip: tip, busy: busy, &known)
     case .run(let why, let givesWay):
       log("\(name): \(why)")
       try run(name, tip: tip, givesWay: givesWay, &known)
@@ -219,15 +207,16 @@ public struct Background: Sendable {
         "+refs/notes/gate*:\(notesOfCI)*",
       ]), in: clone, stoppingAfter: 120)
     /// The commits a ref has a note on; none where origin has no such ref yet.
-    func noted(_ ref: String) -> Set<String> {
-      let list = (try? answer(git(["notes", "--ref=\(notesOfCI)\(ref)", "list"]), in: clone)) ?? ""
+    func noted(_ ref: String) throws -> Set<String> {
+      let list =
+        try answerWhereItPasses(git(["notes", "--ref=\(notesOfCI)\(ref)", "list"]), in: clone) ?? ""
       return Set(
         list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
     }
     // the call's own systems: a comment that names one is no system GitHub runs
     let systems = try systemsOfTheGateCall(workflow)
-    let passes = systems.map { noted("/\($0.rawValue.lowercased())") }
-    let failures = noted("-failed")
+    let passes = try systems.map { try noted("/\($0.rawValue.lowercased())") }
+    let failures = try noted("-failed")
     // back to the last that passed, so that a failure main left behind before this look is met too
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "200", tip]), in: clone
@@ -246,15 +235,16 @@ public struct Background: Sendable {
       log("\(name): \(commit.prefix(12)) passed on GitHub's machines")
     case .failed(let commit)?:
       let text =
-        (try? answer(git(["notes", "--ref=\(notesOfCI)-failed", "show", commit]), in: clone))
+        try answerWhereItPasses(
+          git(["notes", "--ref=\(notesOfCI)-failed", "show", commit]), in: clone)
         ?? "its note cannot be read"
       let at = whatFailedOnCI(text)
       log("\(name): \(commit.prefix(12)) failed on GitHub's machines\(teller): \(at)")
       if told, known.isToTell(failureOnCI: at, at: Date()) {
         known.undelivered = Known.Undelivered(
           """
-          GitHub's gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
-          Mend it before new work: gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
+          GitHub's onegate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
+          Mend it before new work: onegate test runs the steps that failed here, and what is no step's, as a package GitHub's \
           machine lacks, is mended in \(containerFile). Once the mend is on main, GitHub runs main again.
           The same failure is told again only after \(inWords(toldAgainAfter)).
           \(self.commits(of: name, since: before, to: commit))
@@ -268,7 +258,7 @@ public struct Background: Sendable {
     if told, known.isToTellOfNoEnd(at: Date()) {
       known.undeliveredNoEnd = Known.Undelivered(
         """
-        GitHub ended no run of gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
+        GitHub ended no run of onegate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
         \(tip.prefix(12)), so nobody knows whether main passes.
         gh run list --workflow \((gateWorkflow as NSString).lastPathComponent) in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
         organization's Actions settings, or in what it has left to spend, which the user alone can change.
@@ -278,14 +268,15 @@ public struct Background: Sendable {
   }
 
   private func judgeReadsWhenDue(
-    _ name: String, tip: String, pinned: String, busy: String?, _ known: inout Known
+    _ name: String, tip: String, busy: String?, _ known: inout Known
   ) throws -> Bool {
-    let gate = try answer(git(["rev-parse", "\(tip):Gate"]), in: clone(of: name))
-    // strace is Linux's, and an older gate has no such command
-    guard GateSystem.current == .linux, !isOlder(pinned, than: oldestPinThatReads), busy == nil,
-      readsAreDue(for: known, gate: gate, at: Date())
+    let description = try answer(
+      git(["rev-parse", "\(tip):\(descriptionFile)"]), in: clone(of: name))
+    // strace is Linux's
+    guard GateSystem.current == .linux, busy == nil,
+      readsAreDue(for: known, gate: description, at: Date())
     else { return false }
-    try judgeReads(name, tip: tip, gate: gate, &known)
+    try judgeReads(name, tip: tip, gate: description, &known)
     return true
   }
 
@@ -294,7 +285,9 @@ public struct Background: Sendable {
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
     let (asked, systems) = try attempt(
-      [gate, "systems"], in: worktree.path, environment: worktree.variables)
+      [onegate, "systems"], in: worktree.path, environment: worktree.variables)
+    // a signal ended it too, and a gate begun after one is not ended by it
+    try refuseIfInterrupted()
     // one that does not answer fails as the run does, and is told so
     if asked == .exited(0),
       !systems.split(whereSeparator: \.isWhitespace).contains(where: {
@@ -305,7 +298,7 @@ public struct Background: Sendable {
       _ = known.note(.notForThisSystem, of: tip, at: Date())
       return
     }
-    let all = [gate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : [])
+    let all = [onegate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : [])
     let first = try test(all, of: name, in: worktree)
     if first.gaveWay { return }
     let end: RunEnd
@@ -322,13 +315,13 @@ public struct Background: Sendable {
     } else {
       let failed = failure(of: first)
       failures = [failed]
-      // gate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
+      // onegate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
       // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
       // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
       // is not to take it as a pass
       let again =
         failed.key.hasPrefix("failed at ")
-        ? [gate, "test"] : [gate, "test", "--all"] + (givesWay ? ["--give-way"] : [])
+        ? [onegate, "test"] : [onegate, "test", "--all"] + (givesWay ? ["--give-way"] : [])
       let second = try test(again, of: name, in: worktree)
       if second.gaveWay { return }
       logs.append(second.log)
@@ -352,7 +345,7 @@ public struct Background: Sendable {
   func judgeReads(_ name: String, tip: String, gate tree: String, _ known: inout Known) throws {
     log("\(name): the reads of its steps are held against the files they open")
     let run = try test(
-      [gate, "reads", "--give-way"], of: name,
+      [onegate, "reads", "--give-way"], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
     let said = text(run.log)
@@ -368,8 +361,8 @@ public struct Background: Sendable {
       return
     }
     let told = """
-      gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
-        ? "A path missing from a step's reads lets gate test skip the step when that file changes: add it."
+      onegate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
+        ? "A path missing from a step's reads lets onegate test skip the step when that file changes: add it."
         : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in \(inWords(readsTriedAgainAfter)).")
       \(String(found ?? said.suffix(3000)).prefix(6000))
       All it printed: \(run.log)
@@ -377,11 +370,11 @@ public struct Background: Sendable {
     // the steps and the paths they miss, without the times a run prints
     let failure =
       found.map { lines in
-        "gate reads: "
+        "onegate reads: "
           + lines.split(separator: "\n").filter {
             $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
           }.joined(separator: "\n")
-      } ?? "gate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
+      } ?? "onegate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
     known.undeliveredReads = Known.Undelivered(
       told, of: failure, replacing: known.undeliveredReads)
   }
@@ -437,6 +430,8 @@ public struct Background: Sendable {
       words, in: worktree.path, environment: worktree.variables, output: path,
       endingWithin: graceOfAGate
     ).wait(stoppingAfter: longestRun)
+    // a signal to this program was passed on to the gate, whose end then says nothing of the commit
+    try refuseIfInterrupted()
     log("\(name): it ended with \(end) after \((ContinuousClock.now - began).components.seconds)s")
     let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
     if gaveWay { log("\(name): it gave way, and is begun again at a later look") }
@@ -561,19 +556,19 @@ public struct Background: Sendable {
             + "cause: find which. "
           : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
             + "output, and mend the test or what it waits for. ")
-        + "The commit has no note of a pass, which a release of it needs: gate test --all --note gives it one."
+        + "The commit has no note of a pass, which a release of it needs: onegate test --all --note gives it one."
     case .failed:
       what = failed
       wanted =
         "Mend it before new work: "
         + (namesNoStep
-          ? "what it printed last, below, says what to mend, and gate test may pass all the same, as gate test --all "
+          ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
             + "alone asks for some of it. "
-          : "gate test runs those steps until they pass. ")
+          : "onegate test runs those steps until they pass. ")
         + "Once the mend is on main, the background tries main again by itself."
     }
     return """
-      The background's gate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
+      The background's onegate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
       \(wanted)
       The same failure is told again only after \(inWords(toldAgainAfter)).
       All it printed: \(logs.joined(separator: " and "))
@@ -608,7 +603,8 @@ public struct Background: Sendable {
     sendTheUnsentAlert(&known.unsentAlert)
     for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
       guard let message = known[keyPath: kept] else { continue }
-      if tried([tell, "--from", "OneGate", name, message.text]) {
+      let system = GateSystem.current.rawValue.lowercased()
+      if tried([tell, system, "--from", "OneGate", name, message.text]) {
         log("\(name): what is to be mended was told to its session")
         known[keyPath: kept] = nil
       } else {
@@ -641,8 +637,11 @@ public struct Background: Sendable {
     return false
   }
 
-  /// A file with the time, written each minute while this runs: a look may take hours.
-  private func giveSigns() {
+  /// A file with the time, written each minute from here on, the wait for another schedule's run on this machine too: a
+  /// look may take hours.
+  package func giveSigns() throws {
+    try FileManager.default.createDirectory(
+      atPath: folder, withIntermediateDirectories: true)
     let path = "\(folder)/\(signOfLife)"
     Thread.detachNewThread {
       while true {
@@ -732,10 +731,7 @@ public struct Background: Sendable {
 
   private func busy() throws -> String? {
     if !isEverBusy { return nil }
-    // as the `gate` launcher starts each gate, from its repository's root
-    let program = gateProgram.replacing(".", with: #"\."#)
-    let (end, found) = try attempt(["pgrep", "-f", "^\(program) (test|reads)"])
-    let running = end == .exited(0) ? found.split(separator: "\n").count : 0
+    let running = try gatesRunning().count
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }
     return whyBusy(

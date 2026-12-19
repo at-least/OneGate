@@ -120,9 +120,9 @@ struct Known: Codable, Equatable {
     var commit: String
     var end: RunEnd
   }
-  /// The last run of gate reads that came to its end.
+  /// The last run of onegate reads that came to its end.
   struct Reads: Codable, Equatable {
-    /// The tree of Gate/, where the steps declare them.
+    /// Git's id of `onegate.json`, where the steps declare them.
     var gate: String
     var at: Date
     /// False where the run ended before it held every step.
@@ -169,7 +169,7 @@ struct Known: Codable, Equatable {
   var undelivered: Undelivered?
   /// That GitHub's run has no end: a failure of its own, which stands beside one of GitHub's runs that ended before.
   var undeliveredNoEnd: Undelivered?
-  /// What gate reads found, of its own: a later pass ends a failure and mends no reads.
+  /// What onegate reads found, of its own: a later pass ends a failure and mends no reads.
   var undeliveredReads: Undelivered?
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
@@ -317,7 +317,7 @@ private func minutes(_ seconds: TimeInterval) -> Int { Int(seconds / 60) }
 /// Why the machine is busy: an agent's gate is under way, twice as much waits for its cores as they take, or it has not
 /// the memory a run begins with, which the gate would wait for itself.
 func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> String? {
-  if gatesRunning > 0 { return "\(gatesRunning) other gate test runs are under way" }
+  if gatesRunning > 0 { return "\(gatesRunning) other onegate test runs are under way" }
   if load > Double(2 * cores) {
     return "the machine's load is \(Int(load)), over twice its \(cores) cores"
   }
@@ -378,28 +378,10 @@ func alertText(_ text: String) -> String {
 }
 
 /// The last line the gate printed of its own, `gate: ` and why it ended, which holds no time where it is a refusal of
-/// a gate that ended by itself; where it printed none, as a gate that did not build, the last line printed.
+/// a gate that ended by itself; where it printed none, as one that did not start, the last line printed.
 func lastLineOfTheGate(_ log: String) -> String {
   let lines = log.split(whereSeparator: \.isNewline)
   return String(
     lines.last { $0.hasPrefix("gate: ") }
       ?? lines.last.map { "no line of the gate's own, its last line: \($0)" } ?? "nothing printed")
-}
-
-/// The OneGate a repository's gate pins, from its Package.resolved.
-func oneGatePinned(in resolved: String) -> String? {
-  struct Resolved: Decodable {
-    struct Pin: Decodable {
-      struct State: Decodable { let version: String? }
-      let identity: String
-      let state: State
-    }
-    let pins: [Pin]
-  }
-  let read = try? JSONDecoder().decode(Resolved.self, from: Data(resolved.utf8))
-  return read?.pins.first { $0.identity == "onegate" }?.state.version
-}
-
-func isOlder(_ version: String, than other: String) -> Bool {
-  version.compare(other, options: .numeric) == .orderedAscending
 }

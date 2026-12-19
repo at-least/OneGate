@@ -1,16 +1,16 @@
 import Foundation
 
 /// A simulator made for one piece of work, on and with nothing installed.
-public struct Simulator: Sendable {
+package struct Simulator: Sendable {
   /// What `xcodebuild -destination id=…` and `simctl` take.
-  public let udid: String
-  public let device: String
+  package let udid: String
+  package let device: String
   /// The version of its iOS, as `27.2`.
-  public let iOS: String
+  package let iOS: String
 }
 
 /// The iOS a simulator runs, of those this Mac has that run its device.
-public enum SimulatorIOS: Sendable, Equatable {
+package enum SimulatorIOS: Sendable, Equatable {
   case newest
   /// `18`, the newest of 18's, or `18.4`, that one.
   case version(String)
@@ -19,7 +19,7 @@ public enum SimulatorIOS: Sendable, Equatable {
 /// Gives the work a simulator of its own, made and booted for it, and deletes it once the work has returned, however it
 /// ended: no other run, checkout or project ever has it, and nothing is left on it from a run before. `device` is a name
 /// `xcrun simctl list devicetypes` prints. One a killed gate left is deleted by the next work of any gate's.
-public func withSimulator<Result>(
+package func withSimulator<Result>(
   _ device: String, iOS: SimulatorIOS, say: (Line) -> Void = say,
   _ work: (Simulator) throws -> Result
 ) throws -> Result {
@@ -32,8 +32,8 @@ private func systemRefusal(of device: String) -> String? {
   #if os(macOS)
     nil
   #else
-    "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and give the part or the test "
-      + "step that needs it on: .macOS"
+    "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and give the part or the step "
+      + "that needs it \"only-on\": \"macOS\" in \(descriptionFile)"
   #endif
 }
 
@@ -331,7 +331,7 @@ private let cloneBound = 180
 /// After which a wait for simctl is said, as a service that answers no more was waited for without a word.
 private let secondsUnsaid = 30
 
-/// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `gate simulator` keeps its
+/// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `onegate simulator` keeps its
 /// standard output for the program it runs.
 @discardableResult
 private func deviceTool(_ words: [String], say: (Line) -> Void) throws -> String {
@@ -602,11 +602,11 @@ func simulatorChosen(_ device: String, iOS: SimulatorIOS, runtimes listed: Data)
 /// The place in a program's words the simulator's udid takes.
 let udidWord = "{udid}"
 
-let simulatorUsage =
-  "simulator <device> <newest|version> -- <program> <words, one holding \(udidWord)>"
+let simulatorWords =
+  "<device> <newest|version> -- <program> <words, one holding \(udidWord)>"
 
-/// `gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}`: what is no Swift of the gate's (npm, make, a
-/// script, a run by hand) is given a simulator as a part's work is. Answers the program's status, or 128 and the number
+/// `onegate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}`: a program (npm, make, a script, a
+/// run by hand) is given a simulator as a part's work is. Answers the program's status, or 128 and the number
 /// of the signal that ended it, as a shell does.
 func runOnASimulator(_ words: [String], say: (Line) -> Void) throws -> Int32 {
   let (device, iOS, program) = try simulatorAsked(by: words)
@@ -629,7 +629,7 @@ func runOnASimulator(
   case .signaled(let signal): return 128 + signal
   case .stopped(let seconds):
     throw Refused(
-      "\(program.joined(separator: " ")) ran for \(seconds) s and was ended, with all it started: gate simulator gives "
+      "\(program.joined(separator: " ")) ran for \(seconds) s and was ended, with all it started: onegate simulator gives "
         + "a program no longer, so split it, or end what it waited for")
   }
 }
@@ -645,7 +645,7 @@ func simulatorAsked(by words: [String]) throws -> (
         : "-- after \(at) words (\(words[..<at].joined(separator: ", "))), not after two: quote a device's name that "
           + "has spaces"
     }
-    throw Refused("\(found ?? "no -- among its words"): want gate \(simulatorUsage)")
+    throw Refused("\(found ?? "no -- among its words"): want \(usage(of: "simulator"))")
   }
   let iOS: SimulatorIOS
   if words[1] == "newest" {
@@ -654,8 +654,8 @@ func simulatorAsked(by words: [String]) throws -> (
     iOS = .version(words[1])
   } else {
     throw Refused(
-      "gate simulator takes newest or a version (18, 27.2) after the device, not \(words[1]): want gate "
-        + simulatorUsage)
+      "onegate simulator takes newest or a version (18, 27.2) after the device, not \(words[1]): want "
+        + usage(of: "simulator"))
   }
   let program = Array(words.dropFirst(3))
   guard program.contains(where: { $0.contains(udidWord) }) else {
@@ -727,15 +727,9 @@ func simulatorRefusal(_ words: [String]) -> String? {
 
 private var simulatorFix: String {
   let own = "OneGate gives each run a simulator of its own, and deletes it after. "
-  if TheGate.fromTheDescription {
-    return own
-      + "In \(descriptionFile): \(DescriptionKey.simulator.example) beside the entry's words, which hold its id as "
-      + "\(udidWord). Anywhere else: take the id as a word, and start the program by onegate simulator "
-      + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
-  }
-  return own + "In the gate's Swift: "
-    + "withSimulator(\"iPhone 17 Pro\", iOS: .newest) { simulator in … simulator.udid … }, the id handed on as a word or, "
-    + "to swift test, by environment:. Anywhere else: take the id as a word, and start the program by gate simulator "
+  return own
+    + "In \(descriptionFile): \(DescriptionKey.simulator.example) beside the entry's words, which hold its id as "
+    + "\(udidWord). Anywhere else: take the id as a word, and start the program by onegate simulator "
     + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
 }
 
@@ -812,7 +806,7 @@ func refuseSimulatorsOfItsOwn(
   let idle = try keepers.filter { try !files.contains($0) || simulators(in: $0).isEmpty }
   if !idle.isEmpty {
     throw Refused(
-      "\(TheGate.said(.simulatorKeepers)) names \(idle.joined(separator: ", ")), which is no file of the repository or makes, "
+      "\(said(.simulatorKeepers)) names \(idle.joined(separator: ", ")), which is no file of the repository or makes, "
         + "boots, ends or picks no simulator: delete it from the list, or write its path from the root"
     )
   }

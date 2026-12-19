@@ -1,6 +1,21 @@
 import Foundation
-// again, so that a gate that imports OneGate alone has its names: a package's gate goes with the library product
+// again, so that a target that imports OneGate has the names of both by one import, and of those that both declare
+// (run, attempt, answer, Running) this module's, which refuse what no gate may start: with an import of its own beside
+// it, such a name is ambiguous, or is the library's unseen
 @_exported public import ProcessRunner
+
+/// What a question to a program answers, and nil where the program refuses it, which is an end of its own with another
+/// status than 0. It throws where the program gave no answer: it did not start, ran past its bound or was ended by a
+/// signal, the gate's own too.
+package func answerWhereItPasses(_ words: [String], in folder: String) throws -> String? {
+  do {
+    return try answer(words, in: folder)
+  } catch let refused as Refused {
+    try refuseIfInterrupted()
+    guard case .exited? = refused.end else { throw refused }
+    return nil
+  }
+}
 
 /// Why OneGate starts no such words, or nil.
 func startRefusal(_ words: [String], environment: [String: String]) -> String? {
@@ -30,23 +45,23 @@ private func started(
 private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused? {
   guard isInTheContainer, let missing = refused.notOnThePath else { return nil }
   return Refused(
-    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of gate test --all runs in "
+    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of onegate test --all runs in "
       + "a container, which has what \(containerFile) puts there: \(debianPackageToAdd(for: missing.program))"
   )
 }
 
-public enum Waited: ~Copyable, Sendable {
+package enum Waited: ~Copyable, Sendable {
   case ended(End)
   case running(Running)
 }
 
 /// `ProcessRunner`'s, for a program `started` lets start.
-public struct Running: ~Copyable, Sendable {
+package struct Running: ~Copyable, Sendable {
   private let program: ProcessRunner.Running
 
   private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
-  public init(
+  package init(
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
   ) throws {
@@ -82,11 +97,11 @@ public struct Running: ~Copyable, Sendable {
     }
   }
 
-  public consuming func wait(stoppingAfter seconds: Int = programBound) throws -> End {
+  package consuming func wait(stoppingAfter seconds: Int = programBound) throws -> End {
     try program.wait(stoppingAfter: seconds)
   }
 
-  public consuming func wait(upTo seconds: Double) throws -> Waited {
+  package consuming func wait(upTo seconds: Double) throws -> Waited {
     switch try program.wait(upTo: seconds) {
     case .ended(let end): .ended(end)
     case .running(let still): .running(Running(still))
@@ -97,11 +112,11 @@ public struct Running: ~Copyable, Sendable {
 }
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
-/// (node for basedpyright, java for detekt) and ps (`theDebianPackagesARefusalNamesHoldTheirPrograms` installs each
-/// and finds the program).
+/// (node for basedpyright, java for detekt) and ps (MachineTests'
+/// `anImageWithThePackagesTheRefusalsNameHoldsTheirPrograms` installs each and starts the program).
 let debianPackages = ["java": "default-jre-headless", "node": "nodejs", "ps": "procps"]
 
-/// What Gate/Dockerfile is told to add for a program its container lacks: the package by its own name where it is
+/// What onegate.Dockerfile is told to add for a program its container lacks: the package by its own name where it is
 /// known, else how to find it, as a package of another name than its program's is not guessed.
 func debianPackageToAdd(for program: String) -> String {
   if let package = debianPackages[program] {
@@ -113,7 +128,7 @@ func debianPackageToAdd(for program: String) -> String {
 }
 
 /// The file a program of that name is started from. In the full run's container the refusal says what to install there.
-public func programOnPath(_ program: String, path: String? = nil) throws -> String {
+package func programOnPath(_ program: String, path: String? = nil) throws -> String {
   do {
     return try ProcessRunner.programOnPath(program, path: path)
   } catch let refused as Refused {
@@ -123,29 +138,19 @@ public func programOnPath(_ program: String, path: String? = nil) throws -> Stri
 
 func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: words) }
 
-/// A program's end to the caller that may give it a longer bound: in a package's gate by the argument, named here; a
-/// described step names its key itself.
-private func said(of end: End) -> String {
-  if case .stopped = end, !TheGate.fromTheDescription {
-    "\(end) (stoppingAfter:)"
-  } else {
-    "\(end)"
-  }
-}
-
-public func run(
+package func run(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
   stoppingAfter seconds: Int = programBound
 ) throws {
   let end = try Running(words, in: folder, environment: environment).wait(stoppingAfter: seconds)
   guard end == .exited(0) else {
-    throw Refused("\(named(words)) ended with \(said(of: end))", end: end)
+    throw Refused("\(named(words)) ended with \(end)", end: end)
   }
 }
 
 /// What the program printed, its errors apart: refused, they come before how it ended (its output when it wrote no
 /// error); passed, they are dropped.
-public func answer(
+package func answer(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
   stoppingAfter seconds: Int = programBound
 ) throws -> String {
@@ -159,14 +164,14 @@ public func answer(
       // a program that writes its errors to its output is read there
       let errorsText = try trimmedText(ofFile: errors)
       let lines = why(errorsText.isEmpty ? try trimmedText(ofFile: output) : errorsText)
-      let said = "\(named(words)) ended with \(OneGate.said(of: end))"
+      let said = "\(named(words)) ended with \(end)"
       throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
     }
     return try trimmedText(ofFile: output)
   }
 }
 
-public func attempt(
+package func attempt(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
   stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: String) {
@@ -183,7 +188,7 @@ public func attempt(
 }
 
 @discardableResult
-public func passing(
+package func passing(
   _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
   stoppingAfter seconds: Int = programBound, marks: [String] = failureMarks, fix: String,
   passed: (String) -> Bool = { _ in true }
@@ -200,7 +205,7 @@ public func passing(
 }
 
 /// What a line that says why a build or a test run failed holds, Swift's and Go's.
-public let failureMarks = [
+package let failureMarks = [
   "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
 ]
 
@@ -213,7 +218,7 @@ private func isOfNoFailure(_ line: Substring) -> Bool {
 
 /// How many lines of an issue's description past its own line are kept with it: the first, as a program's own words
 /// come first, and the whole output stays in the file `kept` names.
-public let issueLinesKept = 100
+package let issueLinesKept = 100
 
 /// The lines Swift Testing starts with a mark of its own, which end the description of the issue before them.
 private let swiftTestingMarks: [Character] = ["✘", "◇", "↳", "✔", "⚠", "􀢄", "􀟈", "􀄵", "􀁡"]
@@ -232,7 +237,7 @@ private func descriptions(of issues: [Int], in lines: [Substring]) -> [Int] {
 /// The lines that hold a mark, the first 60 and the last 20 of them, each issue's description after it, and the last
 /// lines whatever they hold, as a cause no mark names is printed last: 10 beside marked ones, 30 when none is marked.
 /// What is left out is said first.
-public func why(_ output: String, marks: [String] = failureMarks) -> String {
+package func why(_ output: String, marks: [String] = failureMarks) -> String {
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
   let marked = lines.indices.filter { at in
     marks.contains { lines[at].contains($0) } && !isOfNoFailure(lines[at])
@@ -249,7 +254,7 @@ public func why(_ output: String, marks: [String] = failureMarks) -> String {
   return ([left] + said).joined(separator: "\n")
 }
 
-public func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
+package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
   let folder = newFolder(for: nil)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let result: Result

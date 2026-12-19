@@ -1,5 +1,4 @@
 import Foundation
-import GateLauncher
 import OneGateFixtures
 import Testing
 
@@ -88,11 +87,11 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   }
 }
 
-/// The `gate` launcher, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
-@Test func gateLauncherAndTheMakefileNameOneFolderOfSwiftly() throws {
+/// `onegate`, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
+@Test func onegateAndTheMakefileNameOneFolderOfSwiftly() throws {
   let make = try String(contentsOf: makefile, encoding: .utf8)
   let ofMake = make.components(separatedBy: "$(HOME)/").dropFirst().compactMap {
     $0.components(separatedBy: ":$(PATH)").first.flatMap { $0.contains("swiftly") ? $0 : nil }
   }
-  #expect(ofMake == [swiftlyBinInHome], "GateLauncher: \(swiftlyBinInHome), Makefile: \(ofMake)")
+  #expect(ofMake == [swiftlyBinInHome], "onegate: \(swiftlyBinInHome), Makefile: \(ofMake)")
 }

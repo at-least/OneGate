@@ -18,7 +18,6 @@ import Testing
   #expect(!swiftTestsPassed(output, counts: [3]))
   #expect(!swiftTestsPassed(output, counts: []))
   #expect(!swiftTestsPassed(output + "\n✔ Test run with 0 tests passed", counts: [5, 3]))
-  #expect(swiftTestsPassedInAll(output) == 8)
 }
 
 @Test func oneRunCannotStandForTwoTargetsOfOneCount() {
@@ -49,7 +48,6 @@ import Testing
 @Test func aRunThatFailedIsNoPass() {
   let output = "✘ Test run with 3 tests in 0 suites failed after 0.1 seconds with 1 issue."
   #expect(!swiftTestsPassed(output, counts: [3]))
-  #expect(swiftTestsPassedInAll(output) == 0)
 }
 
 @Test func theTestsOfEachTargetAreCountedAsTheCompilerBuiltThem() throws {
@@ -82,7 +80,6 @@ import Testing
     )
     let empty = try attempt(["swift", "test", "--skip-build"], in: package)
     #expect(empty.end == .exited(0))
-    #expect(swiftTestsPassedInAll(empty.text) == 0)
 
     try write(
       [
@@ -104,7 +101,6 @@ import Testing
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
     let ran = try attempt(["swift", "test", "--skip-build"], in: package)
     try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text)
-    #expect(swiftTestsPassedInAll(ran.text) == 3)
     let short = #expect(throws: Refused.self) {
       try refuseSwiftTestsOtherThan(
         ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text)
@@ -118,7 +114,6 @@ import Testing
     try run(["swift", "build", "--build-tests", "--quiet"] + native, in: package)
     #expect(try swiftTests(package: package, options: native) == counts)
     let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
-    #expect(swiftTestsPassedInAll(one.text) == 3)
     try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text)
   }
 }
@@ -190,19 +185,6 @@ import Testing
   #expect(throws: Refused.self) {
     try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .signaled(11), output: output)
   }
-}
-
-@Test func someTestsRanOnlyWhenEveryRunPassedAndHeldATest() {
-  let passed = "✔ Test run with 5 tests in 1 suite passed after 0.2 seconds."
-  #expect(swiftTestsPassedInAll(passed) == 5)
-  #expect(
-    swiftTestsPassedInAll(
-      passed + "\n✘ Test run with 3 tests in 1 suite failed after 0.1 seconds with 1 issue.") == 0)
-  #expect(
-    swiftTestsPassedInAll(
-      passed + "\n✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.") == 0
-  )
-  #expect(swiftTestsPassedInAll("") == 0)
 }
 
 @Test func aFailedRunBesideThePassedOnesIsNoPass() {

@@ -96,8 +96,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
         try refuseWhatIsNotTheStandard(repository: folder)
       } throws: {
         "\($0)"
-          == "\(name): OneGate holds the one configuration of every repository, which gate test, gate format, "
-          + "gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line that names one"
+          == "\(name): OneGate holds the one configuration of every repository, which onegate test, onegate format "
+          + "and onegate gradle give the tools: delete these, and a build file's line that names one"
       }
     }
   }
@@ -137,7 +137,7 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
     } throws: {
       "\($0)".hasPrefix("Sources/A.swift:1:")
         && "\($0)".hasSuffix(
-          "gate format rewrites the layout, and a finding it leaves, its rule in brackets, is mended by hand as the "
+          "onegate format rewrites the layout, and a finding it leaves, its rule in brackets, is mended by hand as the "
             + "rule asks")
     }
     #expect(try rewriteToTheStandard(repository: folder) == ["Sources/A.swift"])
@@ -252,24 +252,6 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   }
 }
 
-/// What an agent copies from the README, or from a refusal, passes the standard as it is.
-@Test func theSwiftTheREADMEAndTheSettingsRefusalShowMeetTheStandard() throws {
-  let readme = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent("README.md")
-  let text = try String(contentsOf: readme, encoding: .utf8)
-  let blocks = text.components(separatedBy: "```swift\n").dropFirst().compactMap {
-    $0.components(separatedBy: "```").first
-  }
-  #expect(blocks.count >= 3)
-  let shown = blocks.enumerated().reduce(into: [
-    "Settings.swift": standardSwiftSettingsWritten + "\n"
-  ]) {
-    $0["Shown\($1.offset).swift"] = $1.element
-  }
-  try inRepository(shown) { folder in try refuseWhatIsNotTheStandard(repository: folder) }
-}
-
 /// An exception a file writes for itself is one OneGate did not decide.
 @Test func aSwiftFormatIgnoreCommentIsRefused() throws {
   _ = try inRepository([
@@ -314,7 +296,7 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 }
 
 private func gateWorkflow(
-  version: String = oneGateVersion, systems: String = "\"Linux\"", on: String = "push",
+  at: String = "released", systems: String = "\"Linux\"", on: String = "push",
   with: String = "minutes: 60"
 ) -> String {
   """
@@ -325,7 +307,7 @@ private func gateWorkflow(
     contents: write
   jobs:
     gate:
-      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(version)
+      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@\(at)
       with:
         systems: '[\(systems)]'
         \(with)
@@ -333,7 +315,7 @@ private func gateWorkflow(
 }
 
 @Test(arguments: [
-  (gateWorkflow(), nil), (gateWorkflow(version: "0.1.0"), "gate-on-github.yml@v\(oneGateVersion)"),
+  (gateWorkflow(), nil), (gateWorkflow(at: "v0.35.3"), "gate-on-github.yml@released"),
   (gateWorkflow(systems: "\"Linux\", \"macOS\""), "systems: '[\"Linux\"]'"),
   (gateWorkflow(on: "pull_request_target"), "names pull_request"),
   (gateWorkflow(with: "# the JDK\n      jdk: 21"), "gives jdk under with:"),
@@ -347,7 +329,7 @@ private func gateWorkflow(
     "gives key under secrets:"
   ),
   (gateWorkflow(with: "minutes: 30\n    secrets: inherit"), "name the one that is needed"),
-  ("on: push\njobs: {}", "gate-on-github.yml@v\(oneGateVersion)"),
+  ("on: push\njobs: {}", "gate-on-github.yml@released"),
   // inherit in quotes or after two spaces, and a flow mapping's names, are read too
   (gateWorkflow(with: "minutes: 30\n    secrets: 'inherit'"), "name the one that is needed"),
   (gateWorkflow(with: "minutes: 30\n    secrets:  \"inherit\""), "name the one that is needed"),
@@ -365,7 +347,7 @@ private func gateWorkflow(
     nil
   ),
 ])
-func gitHubsRunIsOfTheGateAsItIsPinned(workflow: String, refusal: String?) throws {
+func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) throws {
   try inRepository([".github/workflows/gate.yml": workflow]) { folder in
     func check() throws {
       try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.macOS, .linux])
@@ -474,7 +456,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
         with: # options
           systems: '["Linux"]'
           apt: curl
@@ -489,7 +471,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
         secrets: # deploy key
@@ -505,7 +487,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
         secrets: inherit # all
@@ -526,7 +508,7 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
 /// The systems GitHub runs are those the gate's call gives: a comment that names one is none of them.
 @Test func theSystemsOfTheGateCallAreItsSystemsLine() throws {
   let workflow = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
-    of: "jobs:\n", with: "jobs:\n  # \"Linux\" runs on Linux, by gate test-main\n")
+    of: "jobs:\n", with: "jobs:\n  # \"Linux\" runs on Linux, by onegate test-main\n")
   #expect(workflow.contains("\"Linux\""))
   #expect(try systemsOfTheGateCall(workflow) == [.macOS])
   #expect(
@@ -555,7 +537,7 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
   #expect(names == taken)
 }
 
-/// GitHub's run builds `gate` of the version pinned, and the README's caller names the one it is of.
+/// The README's caller of GitHub's run is one the standard takes.
 @Test func theREADMEsWorkflowIsTheOneAGateTakes() throws {
   let readme = try String(
     contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -704,16 +686,6 @@ func aPackageWrittenForIOSNamesIt(swift: String, refused: Bool) throws {
           "the package names no iOS it is for, and Sources/A/a.swift is written for it: add .iOS(.v18) or newer to its "
             + "platforms: [ … ]"
         ] : []))
-}
-
-@Test func theReadmeNamesEachCommandThatIsOneGates() throws {
-  let readme = try String(
-    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().appending(path: "README.md"),
-    encoding: .utf8)
-  let names = ownCommands.map { "`\($0)`" }
-  let said = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
-  #expect(readme.contains("command \(said), which are OneGate's"))
 }
 
 @Test func aLibraryTargetReachedByTwoPathsStillWritesSendableOut() throws {

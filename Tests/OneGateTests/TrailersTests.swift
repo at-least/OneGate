@@ -132,7 +132,7 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   }
 }
 
-/// What `gate test-main` fetched of origin's main is origin's, though the clone's origin/main lags it: the
+/// What `onegate test-main` fetched of origin's main is origin's, though the clone's origin/main lags it: the
 /// background's run of origin's tip publishes nothing.
 @Test func whatTheBackgroundFetchedOfOriginIsNotRead() throws {
   try withUnpushed([]) { folder in

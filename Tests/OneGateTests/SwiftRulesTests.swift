@@ -250,7 +250,7 @@ func aStringOfCVarargsInAClauseNoAppleSDKBuildsPasses(text: String, found: [Stri
   #expect(rules("import Foundation\n\(text)\n", of: "Sources/A/A.swift") == found)
 }
 
-/// The rule follows `gateMain(on:)`'s systems through the standard's check: a gate that builds on Linux alone takes
+/// The rule follows `onegate.json`'s systems through the standard's check: a gate that builds on Linux alone takes
 /// String(format:).
 @Test func aStringOfCVarargsIsRefusedByTheStandardOnlyWhereTheGateBuildsOnMacOS() throws {
   try inRepository(["Sources/A/A.swift": "import Foundation\n\nlet s = String(format: \"%x\", 1)\n"]

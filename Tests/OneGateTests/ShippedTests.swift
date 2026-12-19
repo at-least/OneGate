@@ -24,7 +24,7 @@ private func shipping(
       }
       try suite()
     }
-    try steps.step("build", ships: Shipped([path], testedBy: "uses")) {
+    try steps.step("build", ships: Shipped([path], testedBy: ["uses"])) {
       try FileManager.default.createDirectory(
         atPath: "\(root)/\((path as NSString).deletingLastPathComponent)",
         withIntermediateDirectories: true)
@@ -67,7 +67,7 @@ private func text(_ lines: [Line]) -> [String] {
       // nothing ran yet
       #expect(
         refusal { try giveShipped(into: target, repository: folder) { _ in } }.hasPrefix(
-          "no run of gate test --all passed on this machine for the tree "))
+          "no run of onegate test --all passed on this machine for the tree "))
       var said: [Line] = []
       #expect(runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0)
       #expect(said.contains(.passed("p: passed build uses")), "\(said)")
@@ -104,7 +104,7 @@ private func text(_ lines: [Line]) -> [String] {
       #expect(
         unrecorded.hasSuffix(
           "records no pass of it: delete \(try gitFolder(of: folder))/gate-shipped/\(tree)-"
-            + "\(GateSystem.current.rawValue), then run gate test --all"),
+            + "\(GateSystem.current.rawValue), then run onegate test --all"),
         "\(unrecorded)")
     }
   }
@@ -127,11 +127,11 @@ private func text(_ lines: [Line]) -> [String] {
   }
 }
 
-/// A suite misspelled is refused by gate test too, which keeps nothing.
+/// A suite misspelled is refused by onegate test too, which keeps nothing.
 @Test func aSuiteThatIsNoStepOfThePartIsRefusedInEachRun() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in
-      try steps.step("build", ships: Shipped(["out/app"], testedBy: "usse")) {
+      try steps.step("build", ships: Shipped(["out/app"], testedBy: ["usse"])) {
         try write(["out/app": "app"], in: folder)
       }
       try steps.step("uses") {}
@@ -151,7 +151,7 @@ private func text(_ lines: [Line]) -> [String] {
   }
 }
 
-/// gate test runs a step that ships as any other and keeps nothing: the full run alone ships.
+/// onegate test runs a step that ships as any other and keeps nothing: the full run alone ships.
 @Test func gateTestKeepsNothing() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     var said: [Line] = []
@@ -186,7 +186,7 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
 @Test func aShippedFileALaterStepOfItsPartChangesFailsThePart() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in
-      try steps.step("build", ships: Shipped(["out/app"], testedBy: "uses")) {
+      try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
         try write(["out/app": "release"], in: folder)
       }
       try steps.step("uses") { try write(["out/app": "rebuilt for the tests"], in: folder) }
@@ -214,7 +214,7 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     #expect(
       text(said).contains {
         $0.hasPrefix(
-          "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for gate shipped: "
+          "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for onegate shipped: "
             + "\(root)/out/app is not the file that passed")
       }, "\(said)")
     // the copy refused leaves no half-made folder behind
@@ -276,14 +276,14 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   try inRepository(
     [
       ".gitignore": "/out/\n/kept/\n", "a": "1",
-      "Gate/Dockerfile": "FROM swift\nLABEL onegate.reads=\"kept/file\"\n",
+      "onegate.Dockerfile": "FROM swift\nLABEL onegate.reads=\"kept/file\"\n",
     ]
   ) { folder in
     var said: [Line] = []
     #expect(runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 1)
     #expect(
       "\(said)".contains(
-        "the test step build ships files, and Gate/Dockerfile gives the run kept/file by LABEL onegate.reads, "
+        "the test step build ships files, and onegate.Dockerfile gives the run kept/file by LABEL onegate.reads, "
           + "which git ignores"), "\(said)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/out/app"))
   }
@@ -357,14 +357,14 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   }
 }
 
-/// A reword or a rebase to the same tree makes another commit: what the tree's run built names the old one, so gate
-/// shipped refuses it, naming both, and the full run of the new commit runs again, saying why, with no record deleted.
+/// A reword or a rebase to the same tree makes another commit: what the tree's run built names the old one, so
+/// onegate shipped refuses it, naming both, and the full run of the new commit runs again, saying why, with no record deleted.
 @Test func aRewordedCommitOfAPassedTreeRunsAgainAndIsGivenItsOwnBuild() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     try inFolder { target in
       // the build writes the commit it was built from into what ships
       let naming = Part("p") { (steps) throws(PartStopped) in
-        try steps.step("build", ships: Shipped(["out/app"], testedBy: "uses")) {
+        try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
           try write(["out/app": try gitAnswer(["rev-parse", "HEAD"], in: folder)], in: folder)
         }
         try steps.step("uses") {
@@ -405,7 +405,7 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     #expect(runGate([plain], repository: folder, run: .all) { _ in } == 0)
     let said = refusal { try giveShipped(into: "/nowhere", repository: folder) { _ in } }
     #expect(said.contains("has a pass recorded here"), "\(said)")
-    #expect(said.hasSuffix(", then run gate test --all"), "\(said)")
+    #expect(said.hasSuffix(", then run onegate test --all"), "\(said)")
   }
 }
 
@@ -440,17 +440,20 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
         $0.hasSuffix(
           "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' that "
             + "\(root) kept: to deploy that tree, delete "
-            + "\(records)/t4 and run gate test --all on a commit of it"
+            + "\(records)/t4 and run onegate test --all on a commit of it"
         )
       }, "\(said)")
   }
 }
 
 @Test(arguments: [
-  (Shipped([], testedBy: "uses"), "the test step build ships no file"),
-  (Shipped(["/abs/app"], testedBy: "uses"), "the test step build ships /abs/app, which is no path"),
-  (Shipped(["../app"], testedBy: "uses"), "the test step build ships ../app, which is no path"),
-  (Shipped(["app"], testedBy: "build"), "the test step build ships files tested by itself"),
+  (Shipped([], testedBy: ["uses"]), "the test step build ships no file"),
+  (
+    Shipped(["/abs/app"], testedBy: ["uses"]),
+    "the test step build ships /abs/app, which is no path"
+  ),
+  (Shipped(["../app"], testedBy: ["uses"]), "the test step build ships ../app, which is no path"),
+  (Shipped(["app"], testedBy: ["build"]), "the test step build ships files tested by itself"),
 ])
 func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: String) throws {
   var said: [Line] = []
@@ -476,7 +479,7 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
   #expect(
     said
       == "/k/manifest has the line not a file, which is neither entry <entry> nor <sha256>  <path>: delete /k "
-      + "and the record of its tree, then run gate test --all")
+      + "and the record of its tree, then run onegate test --all")
 }
 
 /// SwiftPM's .build/release is a link to the folder of the target's triple, and git asks about no path past a link:
@@ -508,7 +511,8 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
       toFile: record, atomically: true, encoding: .utf8)
     let said = refusal { try giveShipped(into: "/nowhere", repository: folder) { _ in } }
     #expect(
-      said.hasPrefix("no run of gate test --all passed on this machine for the tree "), "\(said)")
+      said.hasPrefix("no run of onegate test --all passed on this machine for the tree "), "\(said)"
+    )
   }
 }
 
@@ -526,7 +530,7 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
       #expect(said.first == .passed("\(target)/out/app"), "\(said)")
       #expect(
         text(said).last?.hasSuffix(
-          "; the run left app to \(other.rawValue), which did not pass here: gate passed tells whether it passed "
+          "; the run left app to \(other.rawValue), which did not pass here: onegate passed tells whether it passed "
             + "there") == true, "\(said)")
     }
   }
@@ -560,5 +564,14 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
     #expect(
       try FileManager.default.contentsOfDirectory(atPath: shipped).sorted()
         == ["m3", "m4", "m5"].map { "\($0)-\(system)" })
+  }
+}
+
+/// The words a deploy relays where the run passed and shipped nothing.
+@Test func aPassThatShippedNothingGivesADeployNothing() throws {
+  try inRepository(["a": "1"]) { folder in
+    #expect(runGate([Part("unit") { _ in }], repository: folder, run: .all) { _ in } == 0)
+    let said = refusal { try giveShipped(into: "\(folder)/../deploy", repository: folder) { _ in } }
+    #expect(said.contains("no shipped file is kept for it"), "\(said)")
   }
 }

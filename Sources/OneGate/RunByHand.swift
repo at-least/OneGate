@@ -7,7 +7,8 @@ struct RunByHand {
   static let step = "--step"
   static let filter = "--filter"
   static let here = "--here"
-  static let usage = "test <part>..., onegate test \(step) <part>/<step> [\(filter) <text>]"
+  static let ofParts = "<part>..."
+  static let ofAStep = "\(step) <part>/<step> [\(filter) <text>]"
 
   let described: Description
   private let whole: Description

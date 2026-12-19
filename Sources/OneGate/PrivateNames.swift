@@ -4,8 +4,8 @@ import Foundation
 /// gives the names at each run (`privateRepositories`, `owner/name` each), so no list of them is written anywhere;
 /// what a push would publish (each commit origin lacks, with its message, and what is not yet committed) is read for
 /// them, and a name that stands in origin's tree already, in a file or a path, is taken as a word of the repository's own (a common word
-/// that names a repository too). Where they cannot be had, as on GitHub's machines or in a container, the check says
-/// so and passes. A commit's message is read by a run made after the commit and before its push, as a stack's on its
+/// that names a repository too). Where they cannot be had, as on GitHub's machines, the check says
+/// so and passes; a run in a container is looked at by the gate that starts it, on the machine. A commit's message is read by a run made after the commit and before its push, as a stack's on its
 /// tip; one committed after the run and pushed at once is read by no run.
 package func refuseNamesOfPrivateRepositories(
   repository: String, say: (Line) -> Void,
@@ -35,12 +35,12 @@ package func refuseNamesOfPrivateRepositories(
         + butFor(ordinary) + " (\(seconds(since: began))s)"))
 }
 
-/// The program `onegate-private-names`, run inside the repository the words go to, which reads them as `gate test`
+/// `onegate private-names`, run inside the repository the words go to, which reads them as `onegate test`
 /// reads a commit's message: `--message <commit>` one commit's message, for a hook that runs right after the commit;
 /// `--text <file>` the text of a file (`textToRead` says how), for a text about to be published where the
 /// repository's readers see it, as an issue. The repository is a checkout, or a mirror of origin (`git clone
-/// --mirror`, bare), whose HEAD stands for origin's branch (`originsBranch`). It is installed on each machine apart
-/// from any repository's pin, as it needs git and gh alone, so a repository with no Gate/ is read too. It ends with 0
+/// --mirror`, bare), whose HEAD stands for origin's branch (`originsBranch`). It needs git and gh
+/// alone, so a repository with no `onegate.json` is read too. It ends with 0
 /// where no name is found or none need be looked for (origin is a private repository, or, for a message, no
 /// repository on GitHub), saying which; `privateNameFound` naming each name found at its line, as `<file>:<line>:
 /// <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where GitHub gives no list or origin's branch is
@@ -61,7 +61,7 @@ package func privateNamesMain(
     do {
       guard words.count == 2, ["--message", "--text"].contains(words[0]) else {
         throw Refused(
-          "onegate-private-names takes --message <commit> or --text <file>, and was given \(words) "
+          "takes --message <commit> or --text <file>, and was given \(words) "
             + "(\(seconds(since: began))s)")
       }
       let goesTo =
@@ -77,7 +77,7 @@ package func privateNamesMain(
       return 0
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("onegate-private-names: \(error)"))
+      say(.failed("onegate private-names: \(error)"))
       return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
     }
   }
@@ -89,7 +89,7 @@ private func repositoryRead(in folder: String, goesTo: String, began: Continuous
   throws -> String
 {
   let place =
-    "run onegate-private-names inside the checkout of \(goesTo), or a mirror of it (git clone --mirror)"
+    "run onegate private-names inside the checkout of \(goesTo), or a mirror of it (git clone --mirror)"
   let (end, said) = try attempt(
     git(["rev-parse", "--is-bare-repository", "--absolute-git-dir"]), in: folder)
   let lines = end == .exited(0) ? said.split(separator: "\n") : []
@@ -117,7 +117,7 @@ private func repositoryRead(in folder: String, goesTo: String, began: Continuous
 }
 
 /// One commit's message read for the names, as `privateNamesMain` says.
-package func refusePrivateNamesInTheMessage(
+func refusePrivateNamesInTheMessage(
   of commit: String, repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
 ) throws {
@@ -148,7 +148,7 @@ private func refusePrivateNamesInTheText(
     in: text, at: file, read: " (\(bytes) bytes)",
     mended: "a text is reworded before it is published, and read again",
     offGitHub:
-      "run onegate-private-names --text inside the checkout of the repository the text goes to, or a mirror of "
+      "run onegate private-names --text inside the checkout of the repository the text goes to, or a mirror of "
       + "it (git clone --mirror), whose origin is its address on GitHub: a clone of a mirror has the mirror's "
       + "folder for its origin",
     repository: repository, began: began, say: say, privateRepositories: listed)
@@ -218,13 +218,13 @@ private func refusePrivateNames(
   case .notNeeded(let why):
     return say(
       .passed(
-        "onegate-private-names: no private repository's name was looked for in \(place), as \(why)"
+        "onegate private-names: no private repository's name was looked for in \(place), as \(why)"
           + took()))
   case .offGitHub(let url):
     guard let fix = offGitHub else {
       return say(
         .passed(
-          "onegate-private-names: no private repository's name was looked for in \(place), as "
+          "onegate private-names: no private repository's name was looked for in \(place), as "
             + originOffGitHub + took()))
     }
     throw Refused(
@@ -267,11 +267,11 @@ private func refusePrivateNames(
   }
   say(
     .passed(
-      "onegate-private-names: \(place) names none of the \(names.count) private repositories GitHub gave"
+      "onegate private-names: \(place) names none of the \(names.count) private repositories GitHub gave"
         + butFor(ordinary.sorted()) + took()))
 }
 
-/// `onegate-private-names`' exit status when the words it reads name a private repository, apart from 1, any other
+/// `onegate private-names`' exit status when the words it reads name a private repository, apart from 1, any other
 /// refusal (a word that names no commit, no file), so its caller reads no words: sysexits' EX_DATAERR.
 let privateNameFound: Int32 = 65
 
@@ -297,13 +297,7 @@ private enum NamesSought {
 private func namesSought(repository: String, privateRepositories listed: () throws -> [String])
   throws -> NamesSought
 {
-  let url: String?
-  do {
-    url = try answer(git(["remote", "get-url", "origin"]), in: repository)
-  } catch {
-    try refuseIfInterrupted()
-    url = nil
-  }
+  let url = try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: repository)
   guard let url, let name = gitHubName(ofOrigin: url) else {
     return .offGitHub(url)
   }
@@ -338,7 +332,7 @@ private func butFor(_ ordinary: [String]) -> String {
 }
 
 /// The `owner/name` of each private repository the user gh is logged in as can see, of every owner; a network that
-/// stalls ends it in seconds, as each gate test asks it.
+/// stalls ends it in seconds, as each run asks it.
 package func privateRepositoriesGitHubGives() throws -> [String] {
   guard (try? programOnPath("gh")) != nil else {
     throw Refused("this machine has no gh, which asks GitHub for them")
@@ -439,7 +433,7 @@ private func untrackedPublished(in repository: String) throws -> (
   }
 }
 
-/// Where `gate test-main` fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
+/// Where `onegate test-main` fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
 /// is origin's though origin/main lags.
 package let backgroundsMain = "refs/onegate/background"
 
@@ -478,7 +472,7 @@ func publishedBranch(of repository: String) throws -> String? {
   }
 }
 
-/// origin's branch as `onegate-private-names` reads its words: in a mirror of origin (`isMirror`), which has no
+/// origin's branch as `onegate private-names` reads its words: in a mirror of origin (`isMirror`), which has no
 /// origin/…, HEAD, as its fetch (+refs/*:refs/*) sets each branch to origin's; in a checkout `publishedBranch`.
 private func originsBranch(in repository: String) throws -> String? {
   guard try isMirror(repository) else { return try publishedBranch(of: repository) }

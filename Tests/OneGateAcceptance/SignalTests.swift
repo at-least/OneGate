@@ -6,7 +6,8 @@ import Testing
 private struct Ended {
   let end: End
   let text: String
-  let passed: RecordedPass?
+  /// The files of the passes recorded: a pass is of the program that gave it, so this one would not find it as its own.
+  let records: [String]
 }
 
 /// A gate whose step `held/waits` is under way when the signal comes, its lines and its errors in one file.
@@ -15,7 +16,7 @@ private func ended(by word: String) throws -> Ended {
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "ended-by", word], in: folder)
     return Ended(
-      end: end, text: text, passed: try recordedPass(of: ["held"], repository: folder))
+      end: end, text: text, records: try recordsOfPasses(in: folder))
   }
 }
 
@@ -43,7 +44,7 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(last.contains("Left: nothing it knows of."), "\(last)")
   #expect(last.hasSuffix("Recorded as passed: no step and no part."), "\(last)")
   #expect(!FileManager.default.fileExists(atPath: String(folder)))
-  #expect(ran.passed == nil)
+  #expect(ran.records == [])
 }
 
 @Test func aGateThatEndsItselfSaysThatItSentTheSignal() throws {

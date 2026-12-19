@@ -19,7 +19,7 @@ import Testing
       let said = try #require(refused).description
       try #require(
         said.hasPrefix(
-          "cannot start only-here: no folder of the PATH holds only-here (.:/usr/bin:/bin): every step of gate test "
+          "cannot start only-here: no folder of the PATH holds only-here (.:/usr/bin:/bin): every step of onegate test "
             + "--all runs in a container, "), "\(said)")
     }
   }

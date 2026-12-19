@@ -1,17 +1,25 @@
-.PHONY: test format mac
+.PHONY: build test format mac
 
 # a shell of no login may lack swiftly's folder; one swiftly started already put its toolchain first, and its proxy would
 # refuse to start again inside it; the redirect has macOS's make 3.81 run the line in a shell, as with no character of
 # the shell's it starts `command` as a program, found on no short PATH
 export PATH := $(if $(shell command -v swift 2>/dev/null),$(PATH),$(HOME)/.local/share/swiftly/bin:$(PATH))
 
-test:
-	swift run --quiet onegate-standard check
-	@! grep -rn '@testable' Tests/OneGateAcceptance || { echo "Tests/OneGateAcceptance tests what a gate sees, OneGate's public names alone: move a test that needs @testable to Tests/OneGateTests" >&2; exit 1; }
-	swift test
+# the program the gate is run by is the one this checkout builds; on Linux a whole run copies it into a container, which
+# has none of Swift's libraries, and only the native build system links them all into it
+static := $(if $(filter Linux,$(shell uname -s)),--static-swift-stdlib)
+onegate := $(CURDIR)/.build/debug/onegate
 
-format:
-	swift run --quiet onegate-standard format
+build:
+	swift build --quiet --build-system native $(static) --product onegate
+
+# what no run of the program itself can hold first, then the whole gate by it
+test: build
+	ONEGATE="$(onegate)" swift test --package-path MachineTests
+	"$(onegate)" test --all
+
+format: build
+	"$(onegate)" format
 
 # a copy kept with its build, so the next run builds what changed; a space in the folder's path is a hyphen there too, so
 # the path is one word in each command below

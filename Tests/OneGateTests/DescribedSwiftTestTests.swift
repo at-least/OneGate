@@ -393,7 +393,7 @@ private func manifest(_ name: String, _ rest: String) -> String {
         files: repository.files())
       var said: [String] = []
       let status = runGate(
-        made.gateParts(), repository: folder, run: .changed(gate: descriptionFile)
+        made.gateParts(), repository: folder, run: .changed
       ) { said.append("\($0)") }
       return (status, said)
     }

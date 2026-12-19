@@ -1,9 +1,9 @@
-# gate test --all --note on Linux on GitHub's standard machine, for the public repository whose workflow calls this one:
-# its pass is a note on the commit, refs/notes/gate/linux, which gate passed reads, and a run that failed, hung or never
+# onegate test --all --note on Linux on GitHub's standard machine, for the public repository whose workflow calls this one:
+# its pass is a note on the commit, refs/notes/gate/linux, which onegate passed reads, and a run that failed, hung or never
 # began is a note in refs/notes/gate-failed, which the machine that tells the sessions reads. The run's own token pushes
 # both, so the caller gives it `contents: write`; a key is needed for a private package alone (package-key). It is
 # called by a push or a schedule and never on a pull request, whose code is a stranger's. macOS's full gate runs on the
-# macOS machine's gate test-main, as GitHub's standard Mac has no Xcode that builds OneGate.
+# macOS machine's onegate test-main, as GitHub's standard Mac has no Xcode that builds OneGate.
 name: gate
 on:
   workflow_call:
@@ -55,7 +55,7 @@ jobs:
             case $system in
               Linux) ;;
               *)
-                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's gate test-main"
+                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's onegate test-main"
                 exit 1
                 ;;
             esac
@@ -67,14 +67,14 @@ jobs:
               left+=("$system")
             fi
           done
-          # a failure noted before any gate began (the line "-- <system>" heads each system's part of the note) is no
-          # gate's, so a schedule, or a rerun of this job, runs the gate
+          # the line "-- <system>" heads what a gate that failed printed; a note with none is of no gate's failure (none
+          # began, or its machine was lost), so a schedule, or a rerun of this job, runs the gate
           if [[ $EVENT == schedule ]] && failure=$(git notes --ref=gate-failed show HEAD 2>/dev/null); then
             if grep -qE '^-- (Linux|macOS)$' <<<"$failure"; then
               echo "this commit's gate failed already, and nothing changed since: gh workflow run runs it again"
               left=()
             else
-              echo "this commit's failure is noted from before any gate began, so the gate is run"
+              echo "this commit's failure is noted as no gate's, so the gate is run"
             fi
           fi
           echo "systems=$(jq -cn '$ARGS.positional' --args "${left[@]}")" >>"$GITHUB_OUTPUT"
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # the steps run in the container Gate/Dockerfile makes, with what that names
+      # the steps run in the container onegate.Dockerfile makes, with what that names
       - name: the key of the private package
         env:
           KEY: ${{ secrets.package-key }}
@@ -120,6 +120,13 @@ jobs:
             exit 1
           }
           echo "git@github.com: is read with package-key: $greeting"
+      # the tag of this workflow's own version, which a test holds to it: the two are of one version wherever the branch
+      # released stands by the time a run starts
+      - uses: actions/checkout@v7
+        with:
+          repository: at-least/OneGate
+          ref: v0.36.0
+          path: onegate-source
       - name: the machine is made ready
         run: |
           set -euo pipefail
@@ -127,33 +134,22 @@ jobs:
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-          version=$(jq -er '.pins[] | select(.identity == "onegate").state.version' Gate/Package.resolved) || {
-            echo "::error::Gate/Package.resolved pins no released OneGate: pin a version in Gate/Package.swift"
-            exit 1
-          }
           mkdir -p "$HOME/.local/bin"
-          for attempt in 1 2 3; do
-            rm -rf "$RUNNER_TEMP/onegate"
-            if git clone --quiet --depth 1 --branch "v$version" https://github.com/at-least/OneGate.git "$RUNNER_TEMP/onegate"; then
-              break
-            fi
-            if ((attempt == 3)); then exit 1; fi
-            sleep 2
-          done
-          swift build --package-path "$RUNNER_TEMP/onegate" --build-system native --static-swift-stdlib --product gate-launcher
-          install "$RUNNER_TEMP/onegate/.build/debug/gate-launcher" "$HOME/.local/bin/gate"
+          swift build --package-path onegate-source --build-system native --static-swift-stdlib --product onegate
+          install onegate-source/.build/debug/onegate "$HOME/.local/bin/onegate"
+          rm -rf onegate-source
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          echo "OneGate $version"
-      - name: gate test --all --note
+          echo "OneGate $("$HOME/.local/bin/onegate" version), built from its tag"
+      - name: onegate test --all --note
         timeout-minutes: ${{ inputs.minutes }}
         run: |
           set -euo pipefail
           echo "$(swift --version 2>&1 | grep -m 1 'Swift version')"
           for attempt in 1 2 3; do
             status=0
-            gate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
+            onegate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
             # every step passed and the note alone was not pushed: again, which runs no step
             if ((status != 75)); then break; fi
             echo "attempt $attempt passed and could not push its note"
@@ -165,12 +161,18 @@ jobs:
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/failed"
-          if [[ -s $RUNNER_TEMP/gate.txt ]]; then
+          if [[ ! -s $RUNNER_TEMP/gate.txt ]]; then
+            # no gate's failure, so the note gives it no line "-- <system>", by which a schedule passes the commit over
+            echo "${{ matrix.system }}: its machine was not made ready, so no gate began: the run's page says why" \
+              >"$RUNNER_TEMP/failed/${{ matrix.system }}.not-begun"
+            exit 0
+          fi
+          {
             sed $'s/\x1b\\[[0-9;]*m//g' "$RUNNER_TEMP/gate.txt" | cut -c 1-400 >"$RUNNER_TEMP/plain.txt"
             # what failed early is no longer among the last lines once the other steps have run
             grep -E '^[^ ]+: .+ failed after [0-9]+s: ' "$RUNNER_TEMP/plain.txt" | head -c 3000 || true
             if [[ -s $RUNNER_TEMP/status ]]; then
-              echo "gate test --all --note ended with exit status $(<"$RUNNER_TEMP/status")"
+              echo "onegate test --all --note ended with exit status $(<"$RUNNER_TEMP/status")"
             else
               echo "it came to no end of its own: it was ended after ${{ inputs.minutes }} minutes"
             fi
@@ -179,13 +181,11 @@ jobs:
               echo "the whole output of each program that failed, whose path a line of this note names under" \
                 "$HOME/.cache/onegate/failures, is in this run's artifact failures-${{ matrix.system }}"
             fi
-            # last, so that the note's last line is the gate's own: gate test-main tells two failures of no step
+            # last, so that the note's last line is the gate's own: onegate test-main tells two failures of no step
             # apart by it
             echo "-- its last lines"
             tail -c 4000 "$RUNNER_TEMP/plain.txt"
-          else
-            echo "its machine was not made ready, so no gate began: the run's page says why"
-          fi >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
+          } >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -233,15 +233,19 @@ jobs:
             else
               git fetch --quiet origin '+refs/notes/*:refs/notes/*'
               # the systems whose gate printed what failed come last, so that the note's last line is a gate's own:
-              # gate test-main tells two failures of no step apart by it
+              # onegate test-main tells two failures of no step apart by it
               for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
                 [[ -f $RUNNER_TEMP/failed/$system.txt ]] && continue
-                echo "-- $system"
+                if [[ -f $RUNNER_TEMP/failed/$system.not-begun ]]; then
+                  cat "$RUNNER_TEMP/failed/$system.not-begun"
+                  continue
+                fi
+                # in no line "-- <system>", as above: none of these is a gate's failure
                 ref=gate/$(tr '[:upper:]' '[:lower:]' <<<"$system")
                 if git notes --ref="$ref" show HEAD 2>/dev/null; then
-                  echo "it passed"
+                  echo "$system: it passed"
                 else
-                  echo "it left no output: its machine was lost, or it was cancelled"
+                  echo "$system: it left no output: its machine was lost, or it was cancelled"
                 fi
               done
               for system in $(jq -r '.[]' <<<"$SYSTEMS"); do

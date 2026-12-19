@@ -5,16 +5,16 @@ let notesFolder = "refs/notes/gate/"
 /// Each system writes a ref of its own, so that neither's push meets the other's.
 func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
 
-/// `gate test --all --note`'s exit status when every step passed and origin has no note of it: the push is what to try
+/// `onegate test --all --note`'s exit status when every step passed and origin has no note of it: the push is what to try
 /// again, and no step failed.
-public let passedWithNoNote: Int32 = 75
+package let passedWithNoNote: Int32 = 75
 
 struct NotNoted: Error, CustomStringConvertible {
   let description: String
 }
 
 /// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
-/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `gate passed` reads it on any machine.
+/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `onegate passed` reads it on any machine.
 func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
@@ -24,14 +24,14 @@ func notePass(
       in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
   else {
     throw Refused(
-      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run gate test "
+      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run onegate test "
         + "--all --note again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
     )
   }
   for system in GateSystem.allCases
   where !systems.contains(system) && line.contains(leftMark + system.rawValue) {
     throw Refused(
-      "\(line): yet the gate does not say that it runs on \(system.rawValue): add \(TheGate.written(system)) to \(TheGate.said(.systems))"
+      "\(line): yet the gate does not say that it runs on \(system.rawValue): add \"\(system.described)\" to \(said(.systems))"
     )
   }
   let ref = noteRef(of: .current)
@@ -44,7 +44,7 @@ func notePass(
   if let refusal {
     throw NotNoted(
       description:
-        "every step passed and is recorded here, but origin has no note of it, so gate passed does not know: run gate "
+        "every step passed and is recorded here, but origin has no note of it, so onegate passed does not know: run onegate "
         + "test --all --note again, which runs no step: \(refusal)")
   }
   say(
@@ -133,7 +133,7 @@ func refuseUnlessPassed(
     if nowhere.isEmpty { return }
     throw Refused(
       "each system passed, but \(nowhere.joined(separator: " ")) ran on none: the one that left it says the other runs "
-        + "it, and the other has no such part or left it too: give the part to both, with on: where one alone runs it"
+        + "it, and the other has no such part or left it too: give the part to both, with \"only-on\" in \(descriptionFile) where one alone runs it"
     )
   }
   let names = missing.map(\.rawValue).joined(separator: " and ")
@@ -142,12 +142,12 @@ func refuseUnlessPassed(
     throw Refused(
       "\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
         + "this machine, and the runs of GitHub and of the machines' backgrounds note theirs on that one's origin: ask "
-        + "there, gate passed "
+        + "there, onegate passed "
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): gate test-main on a machine of each system "
+    "\(commit.prefix(12)) has no pass of every step on \(names): onegate test-main on a machine of each system "
       + "missing, or for Linux GitHub's run of \(gateWorkflow) where the repository has one, notes main's newest "
-      + "commit once it passed: wait for it, or run gate test --all --note on this commit on a machine of each"
+      + "commit once it passed: wait for it, or run onegate test --all --note on this commit on a machine of each"
   )
 }

@@ -12,12 +12,7 @@ let strict: [SwiftSetting] = [
 let package = Package(
   name: "OneGate",
   platforms: [.macOS(.v26)],
-  products: [
-    .library(name: "OneGate", targets: ["OneGate"]),
-    .executable(name: "gate-launcher", targets: ["gate-launcher"]),
-    .executable(name: "onegate-private-names", targets: ["onegate-private-names"]),
-    .executable(name: "onegate", targets: ["onegate-command"]),
-  ],
+  products: [.executable(name: "onegate", targets: ["onegate-command"])],
   dependencies: [
     // starts each program a gate runs, and ends it with every process it started; a library of the owner's, which
     // knows nothing of a gate
@@ -36,23 +31,14 @@ let package = Package(
         .product(name: "SwiftParser", package: "swift-syntax"),
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
-      ], swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
-    // the gate launcher that builds and runs each repository's Gate/, and handles `gate test-main`; target name is
-    // not "gate", as every repository's own Gate/Package.swift declares an executable target named "gate"
-    .target(
-      name: "GateLauncher", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
-    .executableTarget(name: "gate-launcher", dependencies: ["GateLauncher"], swiftSettings: strict),
+      ], swiftSettings: strict),
+    // what runs onegate test --all for every repository of a machine, by `onegate test-main`
+    .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
     // the program onegate, which runs a repository's onegate.json; the target is not named onegate, as beside the
     // library's OneGate that differs by case alone, and macOS's default build system then does not find the library
     .executableTarget(
-      name: "onegate-command", dependencies: ["GateLauncher", "OneGate"], swiftSettings: strict),
-    // OneGate's own check of the standard, as it has no Gate/
-    .executableTarget(name: "onegate-standard", dependencies: ["OneGate"], swiftSettings: strict),
-    // what runs gate test --all for every repository of a machine, started by `gate test-main`
-    .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
-    // one commit's message read for private repositories' names, for a hook right after the commit
-    .executableTarget(
-      name: "onegate-private-names", dependencies: ["OneGate"], swiftSettings: strict),
+      name: "onegate-command", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict
+    ),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
@@ -61,13 +47,8 @@ let package = Package(
       name: "OneGateFixtures", dependencies: ["OneGate"], path: "Tests/Fixtures",
       swiftSettings: strict),
     .testTarget(
-      name: "GateLauncherTests",
-      dependencies: ["GateLauncher", "OneGate", "OneGateFixtures"], swiftSettings: strict),
-    .testTarget(
       name: "OneGateAcceptance",
-      dependencies: [
-        "OneGate", "OneGateFixtures", "gate-launcher", "interrupted-gate", "onegate-command",
-      ],
+      dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate", "onegate-command"],
       swiftSettings: strict),
     .testTarget(
       name: "OneGateBackgroundTests",
@@ -75,7 +56,7 @@ let package = Package(
     .testTarget(
       name: "OneGateTests",
       dependencies: [
-        "GateLauncher", "OneGate", "OneGateFixtures", "onegate-command",
+        "OneGate", "OneGateFixtures", "onegate-command",
         .product(name: "Yams", package: "Yams"),
       ],
       swiftSettings: strict),

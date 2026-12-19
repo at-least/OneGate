@@ -2,6 +2,20 @@ import Foundation
 
 @testable import OneGate
 
+/// What `work` makes, and where it throws, the end of this process with the error said.
+func exitOnError<Made>(_ work: () throws -> Made) -> Made {
+  do {
+    return try work()
+  } catch {
+    if let status = interruptedStatus {
+      sayHowASignalEndedIt()
+      exit(status)
+    }
+    say(.failed("gate: \(error)"))
+    exit(1)
+  }
+}
+
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
@@ -38,25 +52,6 @@ if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
   exit(0)
 }
-if place == "answers" {
-  print("answered \(exitOnError { 7 })")
-  exit(0)
-}
-if place == "throws" {
-  exitOnError { throw Refused("planted") }
-  print("after ran")
-  exit(0)
-}
-if place == "throws-signalled" {
-  exitOnError {
-    // a program first, as the first program started handles the signals
-    try run(["true"])
-    raise(SIGINT)
-    try refuseIfInterrupted()
-  }
-  print("after ran")
-  exit(0)
-}
 if place == "says-then-killed" {
   say(.passed("said before the kill"))
   raise(SIGKILL)
@@ -80,7 +75,7 @@ if place == "says" {
 }
 /// What a signal's lines are read of: a step that waits for a program, sent the signal by its name, or by the gate itself.
 if place == "private-names" {
-  // a commit's message read as onegate-private-names reads it, GitHub's list given
+  // a commit's message read as onegate private-names reads it, GitHub's list given
   exit(
     privateNamesMain(
       Array(CommandLine.arguments.dropFirst(2)), say: say, privateRepositories: { ["owner/kite"] }))

@@ -2,7 +2,7 @@ import Foundation
 
 /// `options` are the build's, the build system's among them: the list reads what that build made. `seconds` bound each
 /// of the two programs it runs.
-public func swiftTests(
+package func swiftTests(
   package: String, options: [String] = [], stoppingAfter seconds: Int = programBound
 )
   throws -> [String: Int]
@@ -83,14 +83,14 @@ func xcTests(in list: String) -> [String] {
 
 /// A test target that ran no test would exit 0 too, and one run cannot stand for two targets of one count. The default
 /// build system runs each target in a run of its own, the native one every target in one.
-public func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
+package func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
   RunTimer.current?.tests(in: output)
   let runs = swiftTestRuns(in: output).map(\.tests)
   return !counts.isEmpty && swiftTestRuns(in: output).allSatisfy { $0.passed && $0.tests > 0 }
     && (runs.sorted() == counts.sorted() || runs == [counts.reduce(0, +)])
 }
 
-public func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output: String) throws {
+package func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output: String) throws {
   RunTimer.current?.tests(in: output)
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
   let runs = swiftTestRuns(in: output)
@@ -209,12 +209,6 @@ private func testName(_ written: Substring) -> String? {
     !name.contains(") recorded a"), !name.contains("\" recorded a")
   else { return nil }
   return String(name)
-}
-
-public func swiftTestsPassedInAll(_ output: String) -> Int {
-  RunTimer.current?.tests(in: output)
-  let runs = swiftTestRuns(in: output)
-  return runs.allSatisfy { $0.passed && $0.tests > 0 } ? runs.map(\.tests).reduce(0, +) : 0
 }
 
 private func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool)] {

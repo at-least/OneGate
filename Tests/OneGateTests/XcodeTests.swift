@@ -181,7 +181,7 @@ private let meeting = Dictionary(
   }
 }
 
-/// A local package's path is found from the spec's folder given from where the run is, as gate test gives ".", and
+/// A local package's path is found from the spec's folder given from where the run is, as onegate test gives ".", and
 /// a path given whole stays.
 @Test func aLocalPackageIsFoundFromASpecFolderGivenFromHere() throws {
   let pbxproj = """

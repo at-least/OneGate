@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -63,4 +64,16 @@ private func laidOutAgain(_ text: String) throws -> String {
   #expect(
     refused?.description.hasPrefix(
       "\(containerFile):2: copy  tools /tools\nthe image is built from no file") == true)
+}
+
+/// The descriptions the other tests write pass the look at the layout, whatever the length of a script.
+@Test func theFixturesDescriptionIsLaidOutWithAShortScriptAndALongOne() throws {
+  for script in ["true", String(repeating: "a", count: 100)] {
+    let description = describedGate(
+      describedStep("s", script), describedStep("t", script),
+      checks: [describedCheck("c", script), describedCheck("d", script)])
+    try inRepository([descriptionFile: description]) {
+      try refuseADescriptionNotLaidOut(repository: $0)
+    }
+  }
 }

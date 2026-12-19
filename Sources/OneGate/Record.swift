@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `gate test` was asked by its words that start with `--`.
+/// What `onegate test` was asked by its words that start with `--`.
 struct Asked: Equatable {
   var run: Run
   var givesWay = false
@@ -9,45 +9,39 @@ struct Asked: Equatable {
 
 enum Run: Sendable, Equatable {
   case all
-  case changed(gate: String)
+  case changed
   /// Every step under strace, when each ran noted in the file.
   case traced(to: String)
 
-  /// The flag by which `gate reads` starts its own traced run, before the file.
+  /// The flag by which `onegate reads` starts its own traced run, before the file.
   static let stepsTo = "--steps-to="
 
-  /// What `gate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it, and the test's
-  /// own words in their order, those taken out wherever they stood. Another word that starts with `--` is refused, as a
-  /// mistyped one would run the changed steps unseen.
-  static func askedWithWords(by arguments: [String], gate: String) throws -> (
-    asked: Asked, words: [String]
-  ) {
-    let flags = arguments.filter { $0.hasPrefix("--") }
-    let noted = flags.first { $0.hasPrefix(stepsTo) }.map { String($0.dropFirst(stepsTo.count)) }
-    if let unknown = flags.first(where: {
+  /// What `onegate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it. Any other word
+  /// is refused, as a mistyped one would run the changed steps unseen.
+  static func asked(by arguments: [String]) throws -> Asked {
+    let noted = arguments.first { $0.hasPrefix(stepsTo) }.map {
+      String($0.dropFirst(stepsTo.count))
+    }
+    if let unknown = arguments.first(where: {
       !["--all", "--give-way", "--note"].contains($0) && !$0.hasPrefix(stepsTo)
     }) {
       throw noSuchWord(unknown)
     }
-    let all = flags.contains("--all")
-    if !all, let alone = flags.first {
+    let all = arguments.contains("--all")
+    if !all, let alone = arguments.first {
       throw Refused(
-        "gate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
-          + "--note tells of its pass: gate test --all \(alone), or gate test alone")
+        "onegate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
+          + "--note tells of its pass: onegate test --all \(alone), or onegate test alone")
     }
-    return (
-      Asked(
-        run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed(gate: gate)),
-        givesWay: flags.contains("--give-way"),
-        notes: flags.contains("--note")),
-      arguments.filter { !$0.hasPrefix("--") }
-    )
+    return Asked(
+      run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed),
+      givesWay: arguments.contains("--give-way"), notes: arguments.contains("--note"))
   }
 
   private static func noSuchWord(_ word: String) -> Refused {
     Refused(
-      "gate test takes no \(word): --all runs every step (gate test --all), and with none the steps that read a "
-        + "change run (gate test)")
+      "onegate test takes no \(word): --all runs every step (onegate test --all), and with none the steps that read a "
+        + "change run (onegate test)")
   }
 }
 
@@ -69,9 +63,8 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   }
   // a pass on one system says nothing of the other, whose parts differ
   let on = "\(GateSystem.current.rawValue), Swift \(version)"
-  // what a step does is OneGate's own too, where a description says it, so a pass holds for the program that ran it
-  return TheGate.fromTheDescription
-    ? "\(on), OneGate \(oneGateVersion) (\(try hashOfTheProgram.get()))" : on
+  // what a step does is OneGate's own too, so a pass holds for the program that ran it
+  return "\(on), OneGate \(oneGateVersion) (\(try hashOfTheProgram.get()))"
 }
 
 /// The start of the program's own SHA-256, read once for the process: two builds of one version, as of a commit that is
@@ -303,8 +296,9 @@ func untrustedBecause(
 }
 
 /// The variables a git hook sets, which would have git read another repository than the folder's: every git OneGate
-/// and its tests' fixtures start has them unset, and the `gate` launcher unsets the same.
-public let gitVariablesOfAHook = [
+/// and its tests' fixtures start has them unset, and `preparedEnvironment` takes them from what the program
+/// itself was started with.
+package let gitVariablesOfAHook = [
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 ]
 
@@ -326,7 +320,7 @@ func runGate(
     let status =
       switch run {
       case .all: try runAll(parts, in: repository, say: say)
-      case .changed(let gate): try runChanged(parts, in: repository, gate: gate, say: say)
+      case .changed: try runChanged(parts, in: repository, say: say)
       case .traced(let file): try runTraced(parts, in: repository, notedIn: file, say: say)
       }
     // a signal while the pass was recorded is an end of the run too
@@ -413,7 +407,7 @@ private func runAll(
         say(
           .failed(
             "gate: every part passed, and the pass is not recorded, as "
-              + "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) cannot be kept for gate shipped: \(error)"
+              + "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) cannot be kept for onegate shipped: \(error)"
           ))
         return 1
       }
@@ -428,16 +422,17 @@ private func runAll(
         "gate: the pass is recorded for no tree, as recording it failed: \(error)"
           + (shipped.isEmpty
             ? ""
-            : "; gate shipped gives none of what its steps shipped, as it is no recorded run's")))
+            : "; onegate shipped gives none of what its steps shipped, as it is no recorded run's"))
+    )
     return 0
   }
   say(.passed("gate: recorded for the tree \(tree)"))
   return 0
 }
 
-/// The line that says the files shipped are not kept, so that `gate shipped` gives none.
+/// The line that says the files shipped are not kept, so that `onegate shipped` gives none.
 func notKept(_ shipped: [ShippedFiles]) -> String {
-  "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so gate shipped gives none of them"
+  "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so onegate shipped gives none of them"
 }
 
 /// Whether nothing is to run, as `record` holds `entry`, a pass of every step for the files as they are, and no other
@@ -533,78 +528,29 @@ func isPass(_ line: String, of entry: String) -> Bool {
 }
 
 /// What a run of all recorded of the parts asked for.
-public struct RecordedPass: Equatable, Sendable {
+package struct RecordedPass: Equatable, Sendable {
   /// What that run left to the other system and nobody ran here: a part by its name, a step as `<part>/<step>`.
-  public let leftToTheOtherSystem: [String]
+  package let leftToTheOtherSystem: [String]
 }
 
-/// The pass of the parts named that a run of all recorded on this system for the files as they are, or with `commit` for
-/// that commit's tree, as a release that builds a commit asks; nil when there is none. What it left to the other system
-/// did not pass here: a release of it asks there, or `gate passed`.
-public func recordedPass(
-  of names: [String], repository: String, commit: String? = nil
+/// The pass of the parts named that a run of all recorded on this system for the files as they are; nil when there is none. What it left to the other system
+/// did not pass here: a release of it asks there, or `onegate passed`.
+package func recordedPass(
+  of names: [String], repository: String
 ) throws -> RecordedPass? {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
-  let tree: String
-  if let commit {
-    guard let id = repository.tree(of: commit) else {
-      throw Refused("\(commit) names no commit of \(repository.root): give a commit's name or hash")
-    }
-    tree = id
-  } else {
-    let (files, untrusted) = try repository.writeTree()
-    if let untrusted {
-      throw Refused(
-        "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until "
-          + "that is mended")
-    }
-    tree = files
+  let (tree, untrusted) = try repository.writeTree()
+  if let untrusted {
+    throw Refused(
+      "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until "
+        + "that is mended")
   }
   let entry = entry(of: names, on: try toolchain())
   guard let pass = try passRecorded(in: try repository.recordFile(of: tree), for: entry) else {
     return nil
   }
   return RecordedPass(leftToTheOtherSystem: leftToTheOther(in: pass))
-}
-
-/// For a gate's own test of what reads the record (a release's check): runs the parts as `gate test --all` does, in a
-/// repository of its own that holds `files`, committed, and gives `work` its folder once the pass is recorded there.
-/// The repository is made here and gone after, so no pass is written for a repository's files but by its gate; parts
-/// that fail are refused with the gate's lines.
-public func withRecordedPass<Result>(
-  of parts: [Part], files: [String: String] = ["a": "a\n"], _ work: (String) throws -> Result
-) throws -> Result {
-  try inFolder { folder in
-    let words = [
-      "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false",
-    ]
-    // the git variables a hook sets unset as everywhere: one list, git(_:index:)'s
-    func git(_ more: [String]) throws {
-      try run(OneGate.git(["-C", folder] + words + more))
-    }
-    try git(["init", "--quiet", "--initial-branch=main"])
-    for (path, text) in files {
-      let file = URL(fileURLWithPath: "\(folder)/\(path)")
-      try FileManager.default.createDirectory(
-        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(text.utf8).write(to: file)
-    }
-    try git(["add", "--all"])
-    try git(["commit", "--quiet", "--message", "the files the parts passed for"])
-    var lines: [Line] = []
-    guard runGate(parts, repository: folder, run: .all, say: { lines.append($0) }) == 0 else {
-      throw Refused(
-        lines.map {
-          switch $0 {
-          case .passed(let text), .failed(let text): text
-          }
-        }.joined(separator: "\n")
-          + "\nthe parts given failed, so no pass is recorded: "
-          + "give parts that pass")
-    }
-    return try work(folder)
-  }
 }
 
 /// The line and its newline in one write at the file's end (`O_APPEND`), as another gate, of this worktree or another,
@@ -661,14 +607,9 @@ private func lastPass(
 }
 
 private func runChanged(
-  _ parts: [Part], in repository: Repository, gate: String, say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
-  if !files.contains(where: { isInside($0, folder: gate) }), !TheGate.fromTheDescription {
-    throw Refused(
-      "the repository holds no file under \(gate)/, the gate's own package: put it at \(gate)/ in the checkout's root, "
-        + "where gate finds it")
-  }
   let (tree, untrusted) = try repository.writeTree()
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
@@ -682,7 +623,7 @@ private func runChanged(
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
       record: try repository.recordFile(of: tree), entry: entry,
-      // gate test keeps no shipped files
+      // onegate test keeps no shipped files
       again: nil, say: say)
   {
     return 0

@@ -49,10 +49,10 @@ func memoryKillsSaid(before: Int?, after: Int?) -> String {
 
 /// The memory a run of the gate begins with at least, in bytes: with less, the machine moves what every program holds to
 /// its disk, and stands still for all of them.
-public let memoryForARun = 4 << 30
+package let memoryForARun = 4 << 30
 
 /// The memory programs may take before the system must move any to its disk, in bytes.
-public func freeMemory() throws -> Int {
+package func freeMemory() throws -> Int {
   #if os(Linux)
     let said = try String(contentsOfFile: "/proc/meminfo", encoding: .utf8)
     guard let kilobytes = said.firstMatch(of: /MemAvailable: +([0-9]+) kB/).flatMap({ Int($0.1) })
@@ -66,7 +66,7 @@ public func freeMemory() throws -> Int {
   #endif
 }
 
-public func gigabytes(_ bytes: Int) -> String {
+package func gigabytes(_ bytes: Int) -> String {
   let tenths = (bytes * 10) >> 30
   return "\(tenths / 10).\(tenths % 10) GB"
 }
@@ -95,7 +95,7 @@ func waitForMemory(
       throw Refused(
         "\(gigabytes(now)) of the machine's memory is free, and it was under the \(gigabytes(memoryForARun)) a run begins "
           + "with for \(longest / 60) min, so nothing ran: end what holds it (ps aux, by its RSS) that is yours, or tell the "
-          + "user who holds it, and run gate test again")
+          + "user who holds it, and run onegate test again")
     }
     if !waited || told.duration(to: .now) >= .seconds(300) {
       say(

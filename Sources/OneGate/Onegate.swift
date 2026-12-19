@@ -1,14 +1,65 @@
 import Foundation
 
-/// The program `onegate`: `words` are its subcommand and that one's own, run for the checkout that holds `folder`, whose
-/// root becomes this process's folder. The environment is to have `swift` on its PATH already.
-package func onegate(_ words: [String], in folder: String) -> Int32 {
-  TheGate.runFromTheDescription()
-  if words == ["version"] {
-    say(.passed(oneGateVersion))
-    return 0
+/// The folder of a gate that is still a package, from its repository's root, which the program `gate` of OneGate 0.35.3
+/// and before runs.
+let gateFolder = "Gate"
+
+/// The program `onegate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
+/// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
+/// PATH then. `testMain` runs `test-main`, given its own words.
+package func onegate(_ words: [String], in folder: String, testMain: ([String]) -> Int32) -> Int32 {
+  guard let name = words.first else {
+    say(.failed("onegate: its subcommands are \(usage())"))
+    return 1
   }
+  guard subcommands.contains(where: { $0.name == name }) else {
+    say(.failed("onegate: OneGate \(oneGateVersion) has no subcommand \(name): \(usage())"))
+    return 1
+  }
+  let rest = Array(words.dropFirst())
+  switch name {
+  case "test-main": return testMain(rest)
+  case "private-names": return privateNamesMain(rest, in: folder, say: say)
+  case "version", "running":
+    guard rest.isEmpty else {
+      say(.failed("onegate: onegate \(name) takes no \(rest[0]): \(usage(of: name))"))
+      return 1
+    }
+    return saidWhenSignalled {
+      ending {
+        let lines = name == "version" ? [oneGateVersion] : try gatesRunning()
+        for line in lines { say(.passed(line)) }
+        return 0
+      }
+    }
+  case "standard" where rest.first == eachClone:
+    return saidWhenSignalled {
+      ending {
+        guard rest.count == 2, !rest[1].isEmpty else {
+          throw Refused("onegate standard \(eachClone) takes one folder: \(usage(of: name))")
+        }
+        let clones = URL(
+          fileURLWithPath: rest[1], relativeTo: URL(fileURLWithPath: folder, isDirectory: true))
+        return try holdEachCloneToTheStandard(in: clones.path, program: try ownProgram(), say: say)
+      }
+    }
+  default: return onegateOfTheCheckout(words, in: folder)
+  }
+}
+
+/// The status `work` answers; an error it throws is said, unless a signal ended it, and ends with 1.
+private func ending(_ work: () throws -> Int32) -> Int32 {
   do {
+    return try work()
+  } catch {
+    if let status = interruptedStatus { return status }
+    say(.failed("onegate: \(error)"))
+    return 1
+  }
+}
+
+private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32 {
+  ending {
     let root = try Repository(holding: folder).root
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
       throw Refused("cannot enter \(root), the checkout's root")
@@ -21,28 +72,29 @@ package func onegate(_ words: [String], in folder: String) -> Int32 {
       return saidWhenSignalled { byHand.run(in: root, lock: described.lock) }
     }
     if words == ["passed", RunByHand.here] {
-      return try refuseUnlessPassedHere(described.parts.map(\.name), in: root)
+      return saidWhenSignalled {
+        ending { try refuseUnlessPassedHere(described.parts.map(\.name), in: root) }
+      }
     }
     return gateRun(
       words, on: described.systems, frozen: described.frozen,
-      simulatorKeepers: described.simulatorKeepers,
-      test: TestCommand { _ in
-        // before the first part, as each shares the machine with another run of it
-        if let lock = described.lock { try holdTheGateLock(named: lock) }
-        // the pass is recorded for the files as they stand after the wait for memory and for that lock
-        guard try descriptionOfTheGate(in: root, asked: words) == described else {
-          throw Refused(
-            "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
-              + words.joined(separator: " "))
-        }
-        return described.gateParts()
-      }, commands: [])
-  } catch {
-    if let status = interruptedStatus { return status }
-    say(.failed("onegate: \(error)"))
-    return 1
+      simulatorKeepers: described.simulatorKeepers
+    ) {
+      // before the first part, as each shares the machine with another run of it
+      if let lock = described.lock { try holdTheGateLock(named: lock) }
+      // the pass is recorded for the files as they stand after the wait for memory and for that lock
+      guard try descriptionOfTheGate(in: root, asked: words) == described else {
+        throw Refused(
+          "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
+            + words.joined(separator: " "))
+      }
+      return described.gateParts()
+    }
   }
 }
+
+/// What the description says under a key, as a refusal names it.
+func said(_ key: DescriptionKey) -> String { "\"\(key.rawValue)\" of \(descriptionFile)" }
 
 /// What `onegate.json` at `root` says. A checkout whose gate is still a package is the program `gate`'s to run.
 func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Description {

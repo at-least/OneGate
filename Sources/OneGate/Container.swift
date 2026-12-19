@@ -1,9 +1,8 @@
 import Foundation
+import ProcessRunner
 
 /// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
-package var containerFile: String {
-  TheGate.fromTheDescription ? "onegate.Dockerfile" : "\(gateFolder)/Dockerfile"
-}
+package let containerFile = "onegate.Dockerfile"
 
 /// Set inside the container to what it runs for, so that the gate there runs the steps itself.
 let insideVariable = "ONEGATE_CONTAINER"
@@ -14,14 +13,14 @@ private let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
-/// The files a run's processes may hold open, in the container and in `gate test-main`'s runs, as a build of many
+/// The files a run's processes may hold open, in the container and in `onegate test-main`'s runs, as a build of many
 /// targets opens more than a system's default.
 package let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
-private var gateInHome: String { ".local/bin/\(TheGate.program)" }
+private var gateInHome: String { ".local/bin/onegate" }
 
-/// Runs `gate test --all` with `words` in a container made for this run alone from the repository's `containerFile`, and
+/// Runs `onegate test --all` in a container made for this run alone from the repository's `containerFile`, and
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
 /// whatever the machine has.
 ///
@@ -31,7 +30,7 @@ private var gateInHome: String { ".local/bin/\(TheGate.program)" }
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is.
 func runInAContainer(
-  _ words: [String], repository: Repository, names: [String], say: @escaping (Line) -> Void
+  repository: Repository, names: [String], say: @escaping (Line) -> Void
 ) throws -> (status: Int32, on: String, times: RunTimes?) {
   let began = ContinuousClock.now
   let (tree, untrusted) = try repository.writeTree()
@@ -95,8 +94,8 @@ func runInAContainer(
     ))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     let running = try started(
-      ["\(NSHomeDirectory())/\(gateInHome)", "test", "--all"] + words, in: name, of: image,
-      inside: inside, asked: asked, repository: repository)
+      ["\(NSHomeDirectory())/\(gateInHome)", "test", "--all"], in: name, of: image, inside: inside,
+      asked: asked, repository: repository)
     // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
     try refuseIfInterrupted()
     return try running.wait(stoppingAfter: containerBound)
@@ -122,7 +121,7 @@ func runInAContainer(
   } catch {
     throw Refused(
       "every part passed in the container, and what its steps shipped is not kept in this clone, so the pass is not "
-        + "recorded and gate shipped gives none: \(error)")
+        + "recorded and onegate shipped gives none: \(error)")
   }
   try add(line, toRecord: record)
   tellOfTheRecord("every part, for the tree \(tree)")
@@ -138,7 +137,7 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
   let packages = (python ? ["curl", "nodejs", "python3"] : ["curl", "python3"]).joined(
     separator: " ")
   return """
-    \(containerFile) is not there, and gate test --all runs every step on Linux in a container made from it: write it, \
+    \(containerFile) is not there, and onegate test --all runs every step on Linux in a container made from it: write it, \
     with each Debian package a step needs beside Swift\(python ? ", and nodejs, as the standard checks the Python files with basedpyright, which runs on node" : ""), as
     FROM swift:\(version)-trixie
     RUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages) && rm -rf /var/lib/apt/lists/*
@@ -189,7 +188,8 @@ private func left(_ what: String, say: (Line) -> Void) {
   if !isInterrupted {
     say(
       .failed(
-        "gate: left \(what), which a later run of gate test --all deletes once this run is gone"))
+        "gate: left \(what), which a later run of onegate test --all deletes once this run is gone")
+    )
   }
 }
 
@@ -230,7 +230,7 @@ private struct ContainerLabels {
     }
     boots = said == "systemd"
     let named = try label(Self.readsLabel).split(separator: " ").map(String.init)
-    // the file is read without docker too, by gate reads and the standard
+    // the file is read without docker too, by onegate reads and the standard
     let written = try readsNamed(repository: repository.root)
     guard named == written else {
       throw Refused(
@@ -307,7 +307,7 @@ func readsNamed(repository root: String) throws -> [String] {
 
 /// A path `LABEL onegate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
 /// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
-/// the main checkout's ignored files (`gate test-main` runs in one).
+/// the main checkout's ignored files (`onegate test-main` runs in one).
 struct ReadPlace: Equatable {
   let path: String
   let from: String
@@ -342,7 +342,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
           + (main.map { ", nor in the clone's main checkout \($0)" } ?? "")
           + (onGitHub
             ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
-              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by gate test-main, and no "
+              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by onegate test-main, and no "
               + gateWorkflow
             : ": put it there"))
     }
@@ -398,7 +398,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
   }
 }
 
-/// A run on the machine (gate test, gate test --all on macOS, gate reads) runs the steps in the checkout, where a
+/// A run on the machine (onegate test, onegate test --all on macOS, onegate reads) runs the steps in the checkout, where a
 /// worktree git added holds none of the main checkout's ignored files: each path of `LABEL onegate.reads` it lacks is
 /// linked to the main checkout's. The links stay after the run, as another run in the worktree may read through them,
 /// and are read as the main checkout's by every later one. A link git does not ignore would go into the tree the run
@@ -686,10 +686,8 @@ private struct Inside {
     if let origin = try? answer(git(["remote", "get-url", "origin"]), in: repository.root) {
       try inCopy(["remote", "set-url", "origin", origin])
     }
-    let launcher =
-      TheGate.fromTheDescription
-      ? try ownProgramForTheContainer() : try hostGateLauncher(home: real)
-    try FileManager.default.copyItem(atPath: launcher, toPath: "\(home)/\(gateInHome)")
+    try FileManager.default.copyItem(
+      atPath: try ownProgramForTheContainer(), toPath: "\(home)/\(gateInHome)")
   }
 
   /// The image's own users and groups with this one, by whose number the files are owned: git and ssh refuse a user
@@ -762,7 +760,7 @@ private struct Inside {
 }
 
 /// The file of the program this process runs, past any link: the run in the container is by the same version.
-func ownProgram() throws -> String {
+package func ownProgram() throws -> String {
   guard let path = Bundle.main.executablePath else {
     throw Refused(
       "the system does not say which file this program runs from, and the container needs a copy of it"
@@ -791,31 +789,6 @@ func refusalOfSwiftsLibraries(mapped: String, by program: String) -> String? {
     "\(program) reads Swift's libraries from this machine (\(library)), and the full run on Linux copies it into a "
     + "container that has none there: build OneGate's onegate product with --build-system native "
     + "--static-swift-stdlib and run that one"
-}
-
-/// The `gate` launcher the host runs, resolved past any symbolic link so the container gets the program itself rather
-/// than a link to a path the container does not hold.
-func hostGateLauncher(home: String) throws -> String {
-  let installed = "\(home)/\(gateInHome)"
-  let resolved = URL(fileURLWithPath: installed).resolvingSymlinksInPath().path
-  var isFolder: ObjCBool = false
-  guard unsafe FileManager.default.fileExists(atPath: resolved, isDirectory: &isFolder),
-    !isFolder.boolValue, FileManager.default.isExecutableFile(atPath: resolved)
-  else {
-    let target: String
-    if resolved != installed {
-      target = " (resolved to \(resolved))"
-    } else if let linked = try? FileManager.default.destinationOfSymbolicLink(atPath: installed) {
-      target = " (link to \(linked))"
-    } else {
-      target = ""
-    }
-    throw Refused(
-      "\(installed)\(target) is no program that runs, and a full run on Linux copies the host's gate launcher into "
-        + "its container: build OneGate's gate-launcher product with --build-system native --static-swift-stdlib and "
-        + "install it into \(installed)")
-  }
-  return resolved
 }
 
 /// Refuses an instruction of `containerFile` that copies a file of the repository, as the image is built from no file
@@ -868,26 +841,21 @@ private func instructions(ofADockerfile text: String) -> [(line: Int, text: Stri
 
 /// Before a full run meets it, which is long after the other mistakes of the files are told.
 func refuseADockerfileThatCopies(repository: String) throws {
-  guard TheGate.fromTheDescription,
-    let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)")
-  else { return }
+  guard let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)") else {
+    return
+  }
   try refuseCopiesIntoTheImage(String(decoding: text, as: UTF8.self))
 }
 
-/// Built from the copy's Gate/, which holds what git does, so a file only this machine has cannot go into it, or, of a
-/// description, from no file. Every
-/// line of it is run, as on a machine that never built it: a layer kept would hold the packages of the day it was made.
+/// Built from no file of the repository. Every line of it is run, as on a machine that never built it: a layer kept would hold the packages of the day it was made.
 private func builtImage(of checkout: String, in folder: String, say: (Line) -> Void) throws
   -> String
 {
   let began = ContinuousClock.now
-  // a description has no folder of its own that the image could copy from
-  let context = TheGate.fromTheDescription ? "\(folder)/context" : "\(checkout)/\(gateFolder)"
-  if TheGate.fromTheDescription {
-    try refuseCopiesIntoTheImage(
-      try String(contentsOfFile: "\(checkout)/\(containerFile)", encoding: .utf8))
-    try FileManager.default.createDirectory(atPath: context, withIntermediateDirectories: true)
-  }
+  let context = "\(folder)/context"
+  try refuseCopiesIntoTheImage(
+    try String(contentsOfFile: "\(checkout)/\(containerFile)", encoding: .utf8))
+  try FileManager.default.createDirectory(atPath: context, withIntermediateDirectories: true)
   try passing(
     [
       "docker", "build", "--quiet", "--pull", "--no-cache", "--label",

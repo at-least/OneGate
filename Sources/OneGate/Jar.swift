@@ -2,11 +2,11 @@ import Foundation
 
 /// A jar fetched at a pinned version, so that the project's build gains no plugin: a library detekt resolves types
 /// against (`detekt(reading:classpath:…)`'s classpath), and OneGate's own ktfmt and detekt.
-public struct Jar: Sendable {
-  public let url: String
-  public let sha256: String
+package struct Jar: Sendable {
+  package let url: String
+  package let sha256: String
 
-  public init(url: String, sha256: String) {
+  package init(url: String, sha256: String) {
     self.url = url
     self.sha256 = sha256
   }
@@ -25,7 +25,7 @@ public struct Jar: Sendable {
   static let detektVersion = "2.0.0-alpha.8"
 
   /// A file kept there was checked when it was kept.
-  public func fetched(into folder: String) throws -> String {
+  package func fetched(into folder: String) throws -> String {
     let kept = "\(folder)/\(url.split(separator: "/").last ?? "")"
     if FileManager.default.fileExists(atPath: kept) { return kept }
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -42,7 +42,10 @@ public struct Jar: Sendable {
     let sum = try OneGate.sha256(of: part)
     guard sum == sha256 else {
       throw Refused(
-        "\(url) is not the file its sha256 names, \(sha256), but \(sum): give the Jar the sha256 of the file at that URL, from its release page"
+        "\(url) is not the file its sha256 names, \(sha256), but \(sum): "
+          + "a jar of \(descriptionFile) has the one its release page gives as its \"sha256\"; any other file is "
+          + "one this version of OneGate names, so what was fetched is not it: run it again, and if it stays so, "
+          + "tell OneGate's repository"
       )
     }
     guard unsafe rename(part, kept) == 0 else {

@@ -33,7 +33,7 @@ private func run(
     let repository = try Repository(holding: folder)
     let part = Part("server") { (steps) throws(PartStopped) in
       try steps.step("unit") {
-        _ = swiftTestsPassedInAll("✔ Test quick() passed after 0.011 seconds.")
+        _ = swiftTestsPassed("✔ Test quick() passed after 0.011 seconds.", counts: [1])
       }
       try steps.step("broken") { throw Refused("no") }
     }
@@ -161,22 +161,7 @@ private func run(
 
 @Test func aRunWhoseFilesChangedWhileItRanNotesNoTimesOnHEAD() throws {
   try inRepository([
-    "Gate/Package.swift": """
-    // swift-tools-version: 6.2
-    import PackageDescription
-
-    let strict: [SwiftSetting] = [
-      .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
-      .enableUpcomingFeature("MemberImportVisibility"),
-      .enableUpcomingFeature("InternalImportsByDefault"), .strictMemorySafety(),
-    ]
-
-    let package = Package(
-      name: "Gate", platforms: [.macOS(.v26)],
-      targets: [.testTarget(name: "GateTests", swiftSettings: strict)])
-
-    """,
-    "Gate/Tests/GateTests/GateTests.swift": "import Testing\n\n@Test func checks() {}\n",
+    "a": "1\n",
     ".gitignore": ".build/\n",
   ]) { folder in
     let origin = "\(folder)/../origin"
@@ -191,9 +176,9 @@ private func run(
       }
     }
     let status = gateRun(
-      ["test", "--all", "--note"], on: [.current], test: TestCommand { _ in [part] }, commands: [],
-      repository: folder, inAContainer: true
-    ) { _ in }
+      ["test", "--all", "--note"], on: [.current], repository: folder, inAContainer: true,
+      say: { _ in }
+    ) { [part] }
     #expect(status == 1)
     let repository = try Repository(holding: folder)
     let head = try #require(repository.commit("HEAD"))

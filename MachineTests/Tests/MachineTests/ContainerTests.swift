@@ -1,0 +1,272 @@
+#if os(Linux)
+  import Foundation
+  import ProcessRunner
+  import Testing
+
+  /// The steps of the whole run, as their script or their words, by what the image and the checkout hold.
+  private func described(mark: String, boots: Bool, keeps: Bool) throws -> String {
+    var steps = [
+      try step(
+        "home",
+        """
+        [ ! -e ~/.cache/\(mark) ] || { echo "the machine's home folder is here"; exit 1; }
+        echo x > ~/written
+        [ "$(id -u)" != 0 ] || { echo a step runs as root; exit 1; }
+        mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod # as Go leaves its modules
+        """),
+      try step("tool", ["tree", "--version"]),
+      // what ships, built in the container and kept on the machine: in a run that reads no file git ignores
+      try step(
+        "build", "mkdir -p out && echo app >out/app",
+        keeps ? "" : ", \"ships\": {\"files\": [\"out/app\"], \"tested-by\": [\"uses\"]}"),
+      try step("uses", ["grep", "-q", "app", "out/app"], ", \"needs\": [\"build\"]"),
+      try step("held", "grep -q 1 src/a || exec sleep 600"),
+      // the label gives it, for an emulator
+      try step("device", "exec 3<>/dev/kvm"),
+    ]
+    if boots {
+      steps += [
+        try step("broken", "echo why it failed; exit 1"),
+        try step(
+          "unit",
+          """
+          [ "$SET_BY" = dockerfile ] || { echo "the Dockerfile's ENV is not a step's"; exit 1; }
+          in_a_unit() { systemd-run --user --quiet --wait --pipe --collect "$@"; }
+          score=$(in_a_unit cat /proc/self/oom_score_adj)
+          [ "$score" -lt 1000 ] || { echo "a unit has the score $score, so a step can mark none to be killed first"; exit 1; }
+          \(heldToItsLimits)
+          """),
+      ]
+    }
+    if keeps {
+      steps.append(
+        try step(
+          "kept",
+          """
+          [ "$(cat kept/file)" = "of no commit" ] || { echo kept/file is another; exit 1; }
+          [ ! -w kept/file ] || { echo kept/file can be written; exit 1; }
+          """))
+    }
+    return describedGate(steps)
+  }
+
+  /// A unit of the user's manager is held to the limits it is given, as a wall round a program is.
+  private let heldToItsLimits = """
+    held=$(systemd-run --user --quiet --wait --pipe --collect -p MemoryMax=1073741824 -p TasksMax=30 sh -c \
+    'c=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); echo $(cat $c/memory.max $c/pids.max)')
+    [ "$held" = "1073741824 30" ] || { echo "a unit given 1 GiB and 30 tasks has $held"; exit 1; }
+    """
+
+  private func image(_ packages: String, _ more: String = "") throws -> String {
+    let swift = try answer(["swift", "--version"]).split(separator: " ")
+      .first { $0.first?.isNumber == true }
+    return """
+      FROM swift:\(try #require(swift))-trixie
+      RUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages)
+      \(more)
+      """
+  }
+
+  /// The whole way of a full run, from no Dockerfile to its pass recorded in the clone.
+  @Test func aFullRunSeesWhatItsDockerfileNamesAndNothingElseOfTheMachine() throws {
+    let name = "a-test-\(UUID().uuidString)"
+    let mark = "\(NSHomeDirectory())/.cache/\(name)"
+    try "of this machine".write(toFile: mark, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(atPath: mark) }
+    try inRepository([".gitignore": "/kept/\n/out/\n/said\n", "src/a": "1"]) { folder in
+      func describe(boots: Bool = false, keeps: Bool = false, in folder: String) throws {
+        try write(
+          ["onegate.json": try described(mark: name, boots: boots, keeps: keeps)], in: folder)
+        let laidOut = try onegate("format", in: folder)
+        #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      }
+      func all() throws -> (end: End, text: String) { try onegate("test", "--all", in: folder) }
+      try describe(boots: true, keeps: true, in: folder)
+      let none = try all()
+      #expect(none.end == .exited(1))
+      #expect(none.text.contains("onegate.Dockerfile is not there"), "\(none.text)")
+      #expect(none.text.contains("\nFROM swift:"), "\(none.text)")
+
+      let device = "LABEL onegate.devices=\"/dev/kvm\"\n"
+      let boots = "LABEL onegate.boots=systemd\nENV SET_BY=dockerfile\n"
+      let reads = "LABEL onegate.reads=\"kept/file\"\n"
+      try write(
+        [
+          "kept/file": "of no commit",
+          "onegate.Dockerfile": try image(
+            "curl systemd systemd-sysv dbus-user-session", boots + reads + device),
+        ], in: folder)
+      let booted = try all()
+      #expect(booted.end == .exited(1))
+      #expect(booted.text.contains("; it is given this machine's /dev/kvm"), "\(booted.text)")
+      for step in ["home", "unit", "kept", "device"] {
+        #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
+      }
+      #expect(
+        booted.text.contains("add the Debian package that holds tree to its apt-get install"),
+        "\(booted.text)")
+      let printed = try #require(booted.text.firstMatch(of: /all it printed: (\S+)/)).output.1
+      #expect(
+        try String(contentsOfFile: String(printed), encoding: .utf8).contains("why it failed"))
+
+      try FileManager.default.removeItem(atPath: "\(folder)/kept")
+      try describe(in: folder)
+      try write(["onegate.Dockerfile": try image("curl tree", device)], in: folder)
+      // what ships is a commit's, and a note is kept on its origin
+      try commit("the Dockerfile", in: folder)
+      let origin = "\(folder)/../origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+        try git(["config", key, value], in: folder)
+      }
+      let passed = try onegate("test", "--all", "--note", in: folder)
+      #expect(passed.end == .exited(0), "\(passed.text)")
+      #expect(
+        passed.text.contains("made from onegate.Dockerfile and gone once it ends"), "\(passed.text)"
+      )
+      #expect(
+        passed.text.contains("gate: out/app, shipped by the run in the container, are kept in "),
+        "\(passed.text)")
+      let noted = try onegate("passed", in: folder)
+      #expect(noted.end == .exited(0), "\(noted.text)")
+      let target = "\(folder)/../target"
+      try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: true)
+      let given = try onegate("shipped", target, in: folder)
+      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
+      let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+      #expect(
+        !FileManager.default.fileExists(
+          atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
+      let again = try all()
+      #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
+
+      // the run that found its pass ran no step, and has no times
+      let (_, times) = try onegate("times", in: folder)
+      #expect(times.contains("the last 2 runs of every step"), "\(times)")
+      #expect(times.contains(" s, none before: src/tool"), "\(times)")
+      #expect(times.contains(" s before: src/home"), "\(times)")
+      #expect(times.contains(": gate/image"), "\(times)")
+
+      // given up as a run that gives way is: as its container starts, in a step, and in one of a container that systemd
+      // boots, where no signal reaches the gate inside
+      try write(["src/a": "2"], in: folder)
+      for (line, step, isBooted) in [
+        ("every step runs in a container", "", false), ("", "src/held", false),
+        ("", "src/held", true),
+      ] {
+        if isBooted {
+          try write(
+            [
+              "onegate.Dockerfile": try image(
+                "curl tree systemd systemd-sysv dbus-user-session", boots)
+            ], in: folder)
+        }
+        // by a shell, as a program Foundation starts from a test's thread has every signal blocked
+        let given = try attempt(
+          [
+            "bash", "-c",
+            """
+            "$0" test --all >said 2>&1 & pid=$!
+            under_way() {
+              if [ -n "$1" ]; then grep -qs "$1" said; return; fi
+              # a step's output is shown once it has ended, so its program is looked for in the container
+              docker top "$(grep -oE 'gate-[0-9]+-[0-9a-f]{8}' said | head -1)" 2>/dev/null | grep -q 'sleep 600'
+            }
+            until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
+            kill -TERM $pid
+            SECONDS=0; status=0; wait $pid || status=$?
+            echo "ended with $status"
+            ((SECONDS < 30)) || echo "after $SECONDS s"
+            """, try programUnderTest(), line,
+          ], in: folder)
+        let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+        #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
+        let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+        #expect(
+          try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
+        let left = try answer([
+          "docker", "ps", "--all", "--filter", "label=onegate.gate", "--format", "{{.Mounts}}",
+        ])
+        #expect(!left.contains(folder))
+        let last = try #require(said.split(separator: "\n").last)
+        #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(said)")
+        #expect(last.contains(" s into the run in the container \(name)"), "\(said)")
+        for deleted in ["the container \(name)", "the image sha256:", "/containers/\(name)"] {
+          #expect(last.contains(deleted), "\(said)")
+        }
+        #expect(last.contains(" Left: nothing it knows of."), "\(said)")
+        // the gate in the container says its own, and the one outside where that was
+        if !step.isEmpty {
+          let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c grep ")
+          #expect(isSaidInside == !isBooted, "\(said)")
+          #expect(last.contains("container \(name) (which was in the step \(step))."), "\(said)")
+        }
+      }
+
+      // `onegate test-main` runs in a worktree git added, which holds no file git ignores: there kept/file is the main
+      // checkout's. Its src/a is the commit's, so no step is held
+      let worktree = "\(folder)-worktree"
+      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
+      defer { try? FileManager.default.removeItem(atPath: worktree) }
+      try write(["kept/file": "of no commit"], in: folder)
+      try describe(keeps: true, in: worktree)
+      try write(["onegate.Dockerfile": try image("curl tree", reads + device)], in: worktree)
+      let added = try onegate("test", "--all", in: worktree)
+      #expect(added.end == .exited(0), "\(added.text)")
+      #expect(added.text.contains("src: kept passed"), "\(added.text)")
+      #expect(
+        added.text.contains(
+          "kept/file of the clone's main checkout \(folder), as this worktree has none"),
+        "\(added.text)")
+    }
+  }
+
+  /// A process in the container's root cgroup while its systemd boots keeps systemd from giving the root its controllers,
+  /// and the user's manager, made then, has none: no unit of it is held to a limit. So nothing is started in the container
+  /// before they are given. Its systemd here starts 3 s late, as on a busy machine, and a docker beside the real one notes
+  /// what the root had been given at each docker exec.
+  @Test func nothingIsStartedInAContainerSystemdBootsBeforeItsRootHasItsControllers() throws {
+    let docker = try programOnPath("docker")
+    try inRepository([
+      ".gitignore": "/fakebin/\n", "src/a": "1",
+      "onegate.json": describedGate([try step("unit", heldToItsLimits)]),
+      "onegate.Dockerfile": try image(
+        "curl systemd systemd-sysv dbus-user-session",
+        """
+        RUN rm /sbin/init && printf '#!/bin/sh\\nsleep 3\\nexec /lib/systemd/systemd "$@"\\n' >/sbin/init && chmod +x /sbin/init
+        LABEL onegate.boots=systemd
+
+        """),
+    ]) { folder in
+      #expect(try onegate("format", in: folder).end == .exited(0))
+      try write(
+        [
+          "fakebin/docker": """
+          #!/bin/sh
+          if [ "$1" = exec ]; then
+            for word in "$@"; do
+              case $word in gate-*-*) name=$word ;; esac
+            done
+            pid=$(\(docker) inspect --format '{{.State.Pid}}' "$name")
+            cgroup=$(sed -n 's/^0:://p' /proc/$pid/cgroup)
+            echo "[$(cat /sys/fs/cgroup${cgroup%/init.scope}/cgroup.subtree_control)]" >>"\(folder)/fakebin/execs"
+          fi
+          exec \(docker) "$@"
+
+          """
+        ], in: folder)
+      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+      let ran = try onegate(
+        "test", "--all", in: folder, environment: ["PATH": "\(folder)/fakebin:\(path)"])
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.text.contains("src: unit passed"), "\(ran.text)")
+      let execs = try String(contentsOfFile: "\(folder)/fakebin/execs", encoding: .utf8)
+        .split(separator: "\n")
+      #expect(!execs.isEmpty)
+      #expect(execs.allSatisfy { $0.contains("memory") && $0.contains("pids") }, "\(execs)")
+    }
+  }
+#endif

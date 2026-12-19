@@ -132,7 +132,7 @@ private struct Ran {
   let left: [String]
 }
 
-/// Runs the words as `gate simulator` does, on the stand-in, after what is planted in its folder.
+/// Runs the words as `onegate simulator` does, on the stand-in, after what is planted in its folder.
 private func onTheStandIn(
   _ words: [String], plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {

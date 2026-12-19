@@ -1,17 +1,20 @@
 import Foundation
-import GateLauncher
 import OneGate
+import OneGateBackground
 
 let folder = FileManager.default.currentDirectoryPath
 let given = ProcessInfo.processInfo.environment
+let home = given["HOME"] ?? NSHomeDirectory()
+let words = Array(CommandLine.arguments.dropFirst())
 // a hook's git variables taken away, and swiftly's folder put on a PATH with no swift: for this process and all it starts
-let (environment, swift) = preparedEnvironment(
-  given, home: given["HOME"] ?? NSHomeDirectory(), currentDirectory: folder)
+let (environment, swift) = preparedEnvironment(given, home: home, currentDirectory: folder)
 for name in given.keys where environment[name] == nil { unsafe unsetenv(name) }
 for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
-guard swift != nil else {
-  writeStandardError(
-    "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)\n")
+if swift == nil, subcommands.contains(where: { $0.name == words.first && $0.place == .checkout }) {
+  say(
+    .failed(
+      "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)")
+  )
   exit(1)
 }
-exit(onegate(Array(CommandLine.arguments.dropFirst()), in: folder))
+exit(onegate(words, in: folder) { testMain($0, home: home) })

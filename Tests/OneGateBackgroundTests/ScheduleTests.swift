@@ -183,9 +183,3 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
     lastLineOfTheGate("p/s: out\nKilled\n") == "no line of the gate's own, its last line: Killed")
   #expect(lastLineOfTheGate("") == "nothing printed")
 }
-
-@Test func aVersionIsOlderByItsNumbers() {
-  #expect(isOlder("0.9.1", than: "0.24.0"))
-  #expect(!isOlder("0.24.0", than: "0.24.0"))
-  #expect(!isOlder("0.100.0", than: "0.24.0"))
-}

@@ -1,6 +1,6 @@
 import Foundation
 
-public func refuseADetektThatMissesThePlant(
+package func refuseADetektThatMissesThePlant(
   package: String, in folder: String, detekt: (_ plant: String) throws -> (end: End, text: String)
 ) throws {
   guard !package.isEmpty else {
@@ -36,9 +36,7 @@ public func refuseADetektThatMissesThePlant(
       "detekt passed with a println and a Java platform type planted in \(plant): its type-resolving rules are "
       + "silent, as they are without the build's classpath and JDK, or detekt is not given OneGate's "
       + "configuration; give detekt both, "
-      + (TheGate.fromTheDescription
-        ? "by the \"jars\" of a \"detekt\", or by the task of the Gradle build that compiles them"
-        : "by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)")
+      + "by the \"jars\" of a \"detekt\", or by the task of the Gradle build that compiles them"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
   if let blind = analysisRefusal(text) { throw Refused(blind) }
@@ -108,7 +106,7 @@ private func analysisRefusal(_ text: String) -> String? {
 /// Runs detekt's program on `input` by `detekt(reading:classpath:jdkHome:jvmTarget:)`'s words and refuses what it
 /// reports, and a run whose analysis could not resolve some lines: each source set is read so once, but the one
 /// `refuseADetektThatMissesThePlant` reads with the plant, whose run refuses the same.
-public func refuseWhatDetektReports(
+package func refuseWhatDetektReports(
   reading input: String, classpath: String, jdkHome: String, jvmTarget: String
 )
   throws

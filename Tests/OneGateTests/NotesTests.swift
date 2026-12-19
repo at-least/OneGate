@@ -169,7 +169,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     let why = refusal {
       try notePass(of: ["site"], on: try toolchain(), for: [.current], in: clone) { _ in }
     }
-    #expect(why?.contains("add .\(other) to gateMain(on:)") == true)
+    #expect(why?.contains("add \"\(other.described)\" to \"systems\" of onegate.json") == true)
   }
 }
 
@@ -180,7 +180,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     try steps.step("any") {}
   }
   try withPassedClone(of: [steps]) { clone, folder in
-    try write(["Gate/x": "1"], in: clone.root)
+    try write(["b/x": "1"], in: clone.root)
     try commit("a gate", in: clone.root)
     try git(["config", "receive.denyCurrentBranch", "ignore"], in: "\(folder)/repository")
     try git(["push", "--quiet", "origin", "HEAD:refs/heads/main"], in: clone.root)
@@ -190,7 +190,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     try write(["c": "1"], in: there.root)
     var said: [Line] = []
     #expect(
-      runGate([steps], repository: there.root, run: .changed(gate: "Gate")) { said.append($0) } == 0
+      runGate([steps], repository: there.root, run: .changed) { said.append($0) } == 0
     )
     let lines = said.map { "\($0)" }
     #expect(lines.contains { $0.contains("server: a skipped: nothing it reads changed since") })

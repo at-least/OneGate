@@ -27,7 +27,7 @@ import Testing
 }
 
 /// detekt reports the plant though its analysis could not resolve some lines, whose rules then check nothing.
-/// The plant's run reads the sources beside it, so a finding of theirs is refused there, and a gate reads them once.
+/// The plant's run reads the sources beside it, so a finding of theirs is refused there, and they are read once.
 @Test func aFindingBesideThePlantIsRefused() throws {
   _ = try inFolder { folder in
     #expect {
@@ -74,7 +74,8 @@ import Testing
       "\($0)"
         == "detekt passed with a println and a Java platform type planted in \(folder)/DetektPlant.kt: its "
         + "type-resolving rules are silent, as they are without the build's classpath and JDK, or detekt is not given "
-        + "OneGate's configuration; give detekt both, by detekt(reading:classpath:jdkHome:jvmTarget:) or gradle(_:)"
+        + "OneGate's configuration; give detekt both, by the \"jars\" of a \"detekt\", or by the task of the "
+        + "Gradle build that compiles them"
     }
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/DetektPlant.kt"))
   }

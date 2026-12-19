@@ -34,7 +34,10 @@ private func source(in folder: String) throws -> (url: String, sha256: String) {
       try Jar(url: url, sha256: other).fetched(into: "\(folder)/jars")
     } throws: {
       "\($0)"
-        == "\(url) is not the file its sha256 names, \(other), but \(sha256): give the Jar the sha256 of the file at that URL, from its release page"
+        == "\(url) is not the file its sha256 names, \(other), but \(sha256): "
+        + "a jar of onegate.json has the one its release page gives as its \"sha256\"; any other file is "
+        + "one this version of OneGate names, so what was fetched is not it: run it again, and if it stays so, "
+        + "tell OneGate's repository"
     }
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(folder)/jars") == [])
   }

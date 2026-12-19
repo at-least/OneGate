@@ -21,6 +21,15 @@ private func script(ofStep name: String) throws -> String {
     .replacingOccurrences(of: "${{ matrix.system }}", with: "Linux")
 }
 
+/// The workflow and the program it builds are of one version: the tag is written in it, as a called workflow is told of
+/// no commit of its own that was tried here.
+@Test func theWorkflowBuildsTheTagOfItsOwnVersion() throws {
+  let workflow = try String(contentsOf: workflowFile, encoding: .utf8)
+  let checkout = try #require(
+    workflow.components(separatedBy: "repository: at-least/OneGate\n").dropFirst().first)
+  #expect(checkout.hasPrefix("          ref: v\(oneGateVersion)\n"))
+}
+
 /// The note of a failed run, as the step that keeps it writes it from what the gate printed and how it ended.
 private func failureNote(printed: String, status: String?) throws -> String {
   try inFolder { temp in
@@ -42,7 +51,7 @@ private func failureNote(printed: String, status: String?) throws -> String {
       "p: passed a\ngate: every step passed and is recorded here, but origin has no note of it\n",
     status: "75")
   #expect(!passedWithNoNote.contains("came to no end of its own"), "\(passedWithNoNote)")
-  #expect(passedWithNoNote.contains("gate test --all --note ended with exit status 75"))
+  #expect(passedWithNoNote.contains("onegate test --all --note ended with exit status 75"))
   let left = try failureNote(
     printed: "gate: left /tmp/x, which cannot be removed: delete it\n", status: "1")
   #expect(!left.contains("came to no end of its own"), "\(left)")
@@ -54,18 +63,48 @@ private func failureNote(printed: String, status: String?) throws -> String {
   #expect(ended.contains("it came to no end of its own: it was ended after 30 minutes"), "\(ended)")
 }
 
+/// A machine that was not made ready leaves no gate's failure, and the note says so in no system's name: a schedule
+/// passes over a commit whose note has a line of one, and is to run this one.
+@Test func aMachineNotMadeReadyIsNotedAsNoGatesFailure() throws {
+  try inFolder { temp in
+    let kept = try script(ofStep: "the end of what a failed run printed is kept")
+    try run(["bash", "-c", kept], environment: ["RUNNER_TEMP": temp, "HOME": temp])
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: "\(temp)/failed") == ["Linux.not-begun"])
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(
+      [
+        "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--quiet", "--allow-empty",
+        "-m", "a",
+      ], in: "\(temp)/origin")
+    try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
+    let noting = try script(ofStep: "the failure is noted on the commit")
+    try run(
+      ["bash", "-c", noting], in: "\(temp)/clone",
+      environment: [
+        "RUNNER_TEMP": temp, "HOME": temp, "DUE": "success", "SYSTEMS": "[\"Linux\", \"macOS\"]",
+        "RUN": "the run's page",
+      ])
+    let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: "\(temp)/origin")
+    #expect(
+      note
+        == "the run's page\nLinux: its machine was not made ready, so no gate began: the run's page says why\n"
+        + "macOS: it left no output: its machine was lost, or it was cancelled")
+  }
+}
+
 /// The step that runs the gate writes how it ended, for the step after it to read.
 @Test func theGatesStepWritesItsStatus() throws {
   try inFolder { temp in
     try FileManager.default.createDirectory(
       atPath: "\(temp)/bin", withIntermediateDirectories: true)
     for (name, text) in [
-      ("gate", "echo 'gate: failed at p/a'; exit 1"), ("swift", "echo 'Swift version 6'"),
+      ("onegate", "echo 'gate: failed at p/a'; exit 1"), ("swift", "echo 'Swift version 6'"),
     ] {
       try Data("#!/bin/sh\n\(text)\n".utf8).write(to: URL(fileURLWithPath: "\(temp)/bin/\(name)"))
       try run(["chmod", "+x", "\(temp)/bin/\(name)"])
     }
-    let gateStep = try script(ofStep: "gate test --all --note")
+    let gateStep = try script(ofStep: "onegate test --all --note")
     let path = "\(temp)/bin:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
     let (end, _) = try attempt(
       ["bash", "-c", gateStep],

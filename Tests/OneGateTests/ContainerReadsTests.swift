@@ -52,7 +52,7 @@ private func refusal(_ work: () throws -> Void) -> String {
   }
 }
 
-/// `gate test-main` runs in a worktree git added, which holds none of the main checkout's ignored files.
+/// `onegate test-main` runs in a worktree git added, which holds none of the main checkout's ignored files.
 @Test func aFileAWorktreeLacksIsReadFromTheClonesMainCheckout() throws {
   try inRepository([".gitignore": "/kept\n/data/\n", "a": "1"]) { folder in
     let main = try real(folder)
@@ -128,11 +128,11 @@ private func refusal(_ work: () throws -> Void) -> String {
 
 @Test func theLabelIsReadFromItsOwnLineOfTheDockerfile() throws {
   try inRepository([
-    "Gate/Dockerfile":
+    "onegate.Dockerfile":
       "FROM swift:6.4.3-trixie\n  LABEL onegate.reads=\"data rom.bin\"\nLABEL onegate.boots=systemd\n"
   ]) { folder in
     #expect(try readsNamed(repository: folder) == ["data", "rom.bin"])
-    try FileManager.default.removeItem(atPath: "\(folder)/Gate/Dockerfile")
+    try FileManager.default.removeItem(atPath: "\(folder)/onegate.Dockerfile")
     #expect(try readsNamed(repository: folder) == [])
   }
 }
@@ -141,7 +141,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 @Test func aRunOnTheMachineLinksWhatTheWorktreeLacksToTheMainCheckout() throws {
   try inRepository([
     ".gitignore": "/data\n/rom.bin\n", "a": "1",
-    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
+    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
   ]) { folder in
     let main = try real(folder)
     try FileManager.default.createDirectory(
@@ -179,7 +179,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 @Test func aLinkGitWouldNotIgnoreIsRefusedWithThePatternThatDoes() throws {
   try inRepository([
     ".gitignore": "/data/\n", "a": "1",
-    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
   ]) { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/data", withIntermediateDirectories: true)
@@ -202,7 +202,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 ])
 func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) throws {
   try inRepository([
-    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data \(path)\"\n"
+    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data \(path)\"\n"
   ]) { folder in
     #expect(
       refusal { _ = try readsNamed(repository: folder) }.contains(
@@ -212,7 +212,7 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
 
 @Test func aWorkflowThatRunsOnLinuxIsRefusedBesideTheLabel() throws {
   try inRepository([
-    "Gate/Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
     ".github/workflows/gate.yml": """
     name: gate
     on:
@@ -222,7 +222,7 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v\(oneGateVersion)
+        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
 
@@ -235,7 +235,7 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
       said.contains("has LABEL onegate.reads, whose files a full run needs: drop the workflow"),
       "\(said)")
     try "FROM swift:6.4.3-trixie\n".write(
-      toFile: "\(folder)/Gate/Dockerfile", atomically: true, encoding: .utf8)
+      toFile: "\(folder)/onegate.Dockerfile", atomically: true, encoding: .utf8)
     try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
   }
 }
@@ -250,57 +250,13 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
   #expect(try devicesGiven("") { machine[$0] }.isEmpty)
   #expect(
     refusal { _ = try devicesGiven("/dev/kvm") { _ in nil } }.hasPrefix(
-      "Gate/Dockerfile has LABEL onegate.devices with /dev/kvm, which this machine does not have, so no step ran: run "
+      "onegate.Dockerfile has LABEL onegate.devices with /dev/kvm, which this machine does not have, so no step ran: run "
         + "it on a machine that has it, KVM's: its processor's virtualization turned on in the firmware"
     ))
   for path in ["kvm", "/home/a", "/dev/../etc/shadow"] {
     #expect(
       refusal { _ = try devicesGiven(path) { machine[$0] } }.hasSuffix(
         "which is no device: write a path under /dev, as LABEL onegate.devices=\"/dev/kvm\""))
-  }
-}
-
-/// A full run on Linux copies the host's installed launcher resolved past any link, and refuses one that is absent,
-/// a directory, a broken link, or not executable.
-@Test func hostGateLauncherResolvesLinksAndRefusesAMissingLauncher() throws {
-  try inFolder { home in
-    let refused = refusal { _ = try hostGateLauncher(home: home) }
-    #expect(refused.contains("\(home)/.local/bin/gate is no program that runs"), "\(refused)")
-    #expect(!refused.contains("(resolved to"), "\(refused)")
-
-    let bin = "\(home)/.local/bin"
-    try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
-    let installed = "\(bin)/gate"
-
-    // directory
-    try FileManager.default.createDirectory(atPath: installed, withIntermediateDirectories: false)
-    #expect(refusal { _ = try hostGateLauncher(home: home) }.contains("is no program that runs"))
-    try FileManager.default.removeItem(atPath: installed)
-
-    // non-executable file
-    try #require(
-      FileManager.default.createFile(
-        atPath: installed, contents: Data("#!/bin/sh\n".utf8),
-        attributes: [.posixPermissions: 0o644]))
-    #expect(refusal { _ = try hostGateLauncher(home: home) }.contains("is no program that runs"))
-    try FileManager.default.removeItem(atPath: installed)
-
-    // broken symlink
-    try FileManager.default.createSymbolicLink(
-      atPath: installed, withDestinationPath: "\(home)/missing-gate")
-    let broken = refusal { _ = try hostGateLauncher(home: home) }
-    #expect(broken.contains("is no program that runs"), "\(broken)")
-    #expect(broken.contains("(link to \(home)/missing-gate)"), "\(broken)")
-    try FileManager.default.removeItem(atPath: installed)
-
-    // symlink to executable
-    let real = "\(home)/gate-real"
-    try #require(
-      FileManager.default.createFile(
-        atPath: real, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755]))
-    try FileManager.default.createSymbolicLink(atPath: installed, withDestinationPath: real)
-    let expected = URL(fileURLWithPath: real).resolvingSymlinksInPath().path
-    #expect(try hostGateLauncher(home: home) == expected)
   }
 }
 

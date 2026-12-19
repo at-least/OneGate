@@ -30,18 +30,9 @@ func theDockerfileToWriteHasNodejsWhereTheRepositoryHasPython(
   #expect(said.contains("basedpyright") == python, "\(said)")
 }
 
-#if os(Linux)
-  /// Each package the refusal names is installed in the image a Dockerfile starts from, and holds its program.
-  @Test func theDebianPackagesARefusalNamesHoldTheirPrograms() throws {
-    let swift = try #require(
-      try answer(["swift", "--version"]).split(separator: " ").first { $0.first?.isNumber == true })
-    let packages = debianPackages.values.sorted().joined(separator: " ")
-    let programs = debianPackages.keys.sorted().map { "command -v \($0)" }.joined(separator: " && ")
-    let found = try answer(
-      [
-        "docker", "run", "--rm", "swift:\(swift)-trixie", "sh", "-c",
-        "apt-get update -q >/dev/null && apt-get install -qy --no-install-recommends \(packages) >/dev/null && \(programs)",
-      ], stoppingAfter: 900)
-    #expect(found.split(separator: "\n").count == debianPackages.count, "\(found)")
-  }
-#endif
+/// The package named for each holds its program: MachineTests follows the refusal of each of these in an image of its own.
+@Test func eachProgramWithAPackageOfAnotherNameIsTriedInAnImage() {
+  #expect(
+    debianPackages.keys.sorted() == ["java", "node", "ps"],
+    "name the same programs in MachineTests/Tests/MachineTests/DebianPackagesTests.swift")
+}

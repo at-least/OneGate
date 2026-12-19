@@ -5,7 +5,7 @@ import Testing
 @testable import OneGate
 
 // The README says a value once by naming the code that holds it, as `name` in Sources/…/File.swift; what it must show
-// (a pin, a block to paste) these tests hold to the code.
+// (a tag, a block to paste) these tests hold to the code.
 
 private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(
   path: "../..")
@@ -66,12 +66,12 @@ func pointersAstray(in text: String, root: URL) -> [String] {
     ])
 }
 
-/// Each version of OneGate the README shows (a pin, a tag to fetch, a folder) is this one.
+/// Each version of OneGate the README shows (a tag to fetch, a folder) is this one.
 @Test func everyVersionOfOneGateTheREADMEShowsIsThisOne() throws {
   let versions = try readme().matches(of: /(?:^|[^0-9.])(0\.[0-9]+\.[0-9]+)/).map {
     String($0.output.1)
   }
-  #expect(versions.count >= 5)
+  #expect(versions.count >= 4)
   #expect(versions.filter { $0 != oneGateVersion } == [])
 }
 
@@ -86,8 +86,8 @@ func pointersAstray(in text: String, root: URL) -> [String] {
       .split(separator: "\n").map { "\(file): \($0)" }
   }
   for path in [
-    ".github/workflows/gate.yml", ".cache/onegate/background", "debug/gate",
-    "refs/onegate/background",
+    ".github/workflows/gate.yml", ".cache/onegate/test-main", "refs/onegate/background",
+    ".local/share/swiftly/bin",
   ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
     #expect(writing.count == 1, "\(path):\n\(writing.joined(separator: "\n"))")
@@ -96,18 +96,95 @@ func pointersAstray(in text: String, root: URL) -> [String] {
 
 /// The Package.swift the README shows has every target built as the standard asks.
 @Test func theREADMEsPackageMeetsTheStandard() throws {
-  let blocks = try readme().components(separatedBy: "```swift\n").dropFirst().compactMap {
-    $0.components(separatedBy: "```").first
-  }
-  let manifest = try #require(blocks.first { $0.contains("import PackageDescription") })
+  let manifest = try #require(
+    try blocks(of: "swift", in: try readme()).first { $0.contains("import PackageDescription") })
   let off = try inRepository([
-    "Package.swift": manifest, "Sources/ServerGate/a.swift": "let a = 1\n",
-    "Sources/gate/main.swift": "print(1)\n",
-    "Tests/ServerGateTests/a.swift": "let b = 1\n",
+    "Package.swift": manifest, "Sources/Server/a.swift": "let a = 1\n",
+    "Tests/ServerTests/a.swift": "let b = 1\n",
   ]) { folder in
     try swiftTargetsOffTheStandard(package: folder)
   }
   #expect(off == [])
+}
+
+/// Each block of `language` the README shows, its lines from the block's own margin.
+private func blocks(of language: String, in text: String) throws -> [String] {
+  let fence = try Regex("(?m)^( *)```\(language)\n((?:.*\n)*?) *```")
+  return text.matches(of: fence).map { found in
+    let margin = found.output[1].substring?.count ?? 0
+    return (found.output[2].substring ?? "").split(
+      separator: "\n", omittingEmptySubsequences: false
+    ).map { String($0.dropFirst(margin)) }.joined(separator: "\n")
+  }
+}
+
+/// What an agent copies from the README, or from a refusal, passes the standard as it is.
+@Test func theSwiftTheREADMEAndTheSettingsRefusalShowMeetTheStandard() throws {
+  let shown = try blocks(of: "swift", in: try readme())
+  #expect(!shown.isEmpty)
+  let files = shown.enumerated().reduce(into: [
+    "Settings.swift": standardSwiftSettingsWritten + "\n"
+  ]) { $0["Shown\($1.offset).swift"] = $1.element }
+  try inRepository(files) { folder in try refuseWhatIsNotTheStandard(repository: folder) }
+}
+
+/// The description the README begins with is read, and laid out as the standard has it.
+@Test func theREADMEsDescriptionIsRead() throws {
+  let shown = try #require(try blocks(of: "json", in: try readme()).first)
+  #expect(
+    try description(reading: Data(shown.utf8), files: ["server/Package.swift"]).parts.map(\.name)
+      == [
+        "server"
+      ])
+  #expect(laidOut(try jsonWithLines(Data(shown.utf8))) == shown)
+}
+
+/// The README's table of the keys is the one the reader takes them by.
+@Test func theREADMEHoldsEachKeyOfTheDescription() throws {
+  let rows = DescriptionKey.allCases.map { key in
+    let places = DescribedPlace.allCases.filter(key.places.contains).map(\.rawValue)
+    return "| \(places.joined(separator: ", ")) | `\(key.example)` |"
+  }
+  let table = (["| in | written as |", "| --- | --- |"] + rows).joined(separator: "\n")
+  #expect(
+    try readme().contains("\n\n\(table)\n\n"),
+    "README.md's table of onegate.json's keys is to be:\n\(table)")
+}
+
+/// The README speaks of each subcommand the program has, and of no other.
+@Test func theREADMENamesEachSubcommand() throws {
+  let named = Set(try readme().matches(of: /`onegate ([a-z-]+)/).map { String($0.output.1) })
+  #expect(named == Set(subcommands.map(\.name)))
+}
+
+/// What a person or an agent is told to run is this program's: `gate` runs the repositories whose gate is still a
+/// package, and the one text that names it there makes its words as it is asked.
+@Test func noTextNamesASubcommandOfTheOldProgram() throws {
+  let files = try Repository(holding: root.path).files().filter {
+    !$0.hasPrefix("plans/") && !$0.hasSuffix("/ReadmeTests.swift")
+      // git lists one that is deleted and not committed
+      && FileManager.default.fileExists(atPath: root.appending(path: $0).path)
+  }
+  // a name may stand at the end of a line of text, or after a line's end written in a string
+  let old = try Regex(
+    "(?:^|[^A-Za-z0-9_\\-./]|\\\\n)(gate)[ \\n](?: *(?:///?|#) )? *(\(subcommands.map(\.name).joined(separator: "|")))\\b"
+  )
+  let found = try files.flatMap { file in
+    let text = try String(contentsOf: root.appending(path: file), encoding: .utf8)
+    return try text.matches(of: old).map { match in
+      // its line is the word's, as the character matched before it may be the end of the line above
+      let word = try #require(match.output[1].range).lowerBound
+      let line = text[..<word].count { $0 == "\n" } + 1
+      return "\(file):\(line): \(text[word..<match.range.upperBound])"
+    }
+  }
+  #expect(found == [], "write onegate <subcommand>, or run gate where a run of it is meant")
+  let gone = ["onegate-private-names", "onegate-standard", "gate-launcher", "gateMain"]
+  #expect(
+    try files.filter { file in
+      let text = try String(contentsOf: root.appending(path: file), encoding: .utf8)
+      return gone.contains { text.contains($0) }
+    } == [], "each is of OneGate 0.35.3 and before: write what onegate has in its place")
 }
 
 /// The README shows the settings a project.yml writes, as the refusal prints them.

@@ -3,50 +3,11 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-private func described(_ steps: String, systems: String = "[\"linux\", \"macOS\"]") -> String {
-  """
-  {
-    "systems": \(systems),
-    "parts": [
-      {
-        "part": "src",
-        "steps": [
-  \(steps)
-        ]
-      }
-    ]
-  }
-
-  """
-}
-
-private func step(_ name: String, _ script: String, reads: String = "src") -> String {
-  """
-          {
-            "step": "\(name)",
-            "run": ["sh", "-c", "\(script)"],
-            "reads": ["\(reads)"],
-            "fix": "mend \(name)"
-          }
-  """
-}
-
-private func onegate(
-  _ words: String..., in folder: String, environment: [String: String] = [:]
-) throws -> (end: End, text: String) {
-  // by its name, as it is called: the program then has no path of its own among its words
-  let holding = (try besideTheTests("onegate") as NSString).deletingLastPathComponent
-  let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-  return try attempt(
-    ["env", "PATH=\(holding):\(path)", "onegate"] + words, in: folder, environment: environment)
-}
-
 @Test func onegateRunsTheStepsOnegateJSONDescribesFromTheCheckoutsRoot() throws {
   try inRepository([
     "src/a": "1", "other": "1",
-    "onegate.json": described(
-      [step("unit", "grep -q 1 src/a"), step("more", "true", reads: "other")].joined(
-        separator: ",\n")),
+    "onegate.json": describedGate(
+      describedStep("unit", "grep -q 1 src/a"), describedStep("more", "true", reads: "other")),
   ]) { folder in
     let version = try onegate("version", in: folder).text
     // from a folder below the root, and from a git hook, whose GIT_DIR names the repository another way
@@ -91,7 +52,7 @@ private func onegate(
     #expect(unknown.end == .exited(1))
     #expect(
       unknown.text.hasPrefix(
-        "gate: onegate \(version) has no command tests: the gate's commands are onegate test [--all "
+        "onegate: OneGate \(version) has no subcommand tests: onegate test [--all [--give-way] [--note]], "
       ),
       "\(unknown.text)")
     #expect(unknown.text.contains(", onegate format, "), "\(unknown.text)")
@@ -102,7 +63,7 @@ private func onegate(
 /// What the file says beside its parts is held, and a run waits for another that holds its lock.
 @Test func theFrozenFilesAndTheLockOfTheDescriptionAreHeld() throws {
   let name = "test-\(UUID().uuidString)"
-  let file = described(step("unit", "echo ran")).replacing(
+  let file = describedGate(describedStep("unit", "echo ran")).replacing(
     "  \"parts\"",
     with: "  \"lock\": \"\(name)\",\n  \"frozen\": { \"src/a\": \"00\" },\n  \"parts\"")
   try inRepository(["src/a": "1", "onegate.json": file]) { folder in
@@ -149,7 +110,8 @@ private func onegate(
     #expect(package.end == .exited(1))
     #expect(
       package.text
-        == "onegate: \(root) has its gate in Gate/, a package, and no onegate.json: run gate test --all"
+        == "onegate: \(root) has its gate in Gate/, a package, and no onegate.json: "
+        + "run \("gate") test --all"
     )
     try write(["onegate.json": "{}"], in: folder)
     #expect(
@@ -160,26 +122,18 @@ private func onegate(
   try inRepository(["server/a": "1"]) { folder in
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
     let none = try onegate("test", in: folder).text
-    let launcher = try besideTheTests("gate-launcher")
     let told =
       "onegate: \(root) holds no onegate.json, which says what its gate runs: write it at the root, as\n"
     try #require(none.hasPrefix(told), "\(none)")
     try write(["onegate.json": String(none.dropFirst(told.count)) + "\n"], in: folder)
     // what it was told to write is taken
     #expect(try onegate("systems", in: folder).text == "Linux")
-    for (words, run) in [(["test", "--all"], "onegate test --all"), ([], "onegate")] {
-      let sent = try attempt([launcher] + words, in: folder)
-      #expect(sent.end == .exited(1))
-      #expect(
-        sent.text.hasSuffix(
-          "gate: \(root) has its gate in onegate.json, which another program runs: run \(run)"),
-        "\(sent.text)")
-    }
   }
 }
 
 @Test func aMistakeInTheDescriptionIsRefusedBeforeAnythingRunsAndItsLayoutIsFormats() throws {
-  let wrong = described(step("unit", "touch ran")).replacing("\"reads\"", with: "\"read\"")
+  let wrong = describedGate(describedStep("unit", "touch ran")).replacing(
+    "\"reads\"", with: "\"read\"")
   try inRepository(["src/a": "1", ".gitignore": "ran\n", "onegate.json": wrong]) { folder in
     let refused = try onegate("test", in: folder)
     #expect(refused.end == .exited(1))
@@ -208,9 +162,9 @@ private func onegate(
   @Test func onegateReadsNamesTheLineOfTheStepWhoseReadsMissAFile() throws {
     try inRepository([
       "src/a": "1", "other": "1",
-      "onegate.json": described(
-        [step("whole", "cat src/a"), step("misses", "cat src/a other")].joined(separator: ",\n"),
-        systems: "[\"linux\"]"),
+      "onegate.json": describedGate(
+        describedStep("whole", "cat src/a"), describedStep("misses", "cat src/a other"),
+        systems: ["linux"]),
     ]) { folder in
       let (end, text) = try onegate("reads", in: folder)
       #expect(end == .exited(1), "\(text)")
@@ -223,77 +177,14 @@ private func onegate(
       #expect(!text.contains("src/whole reads"), "\(text)")
     }
   }
-
-  /// The program in the container is a copy of the one that started it, and its pass, its times and what it built to
-  /// ship are kept in the clone, where each subcommand that reads them finds them.
-  @Test func aFullRunIsInAContainerMadeFromOnegateDockerfile() throws {
-    try inRepository([
-      "src/a": "1", ".gitignore": "/out/\n",
-      "onegate.json": described(
-        [
-          step(
-            "inside",
-            "test -n \\\"$ONEGATE_CONTAINER\\\" && tree --version && mkdir -p out && echo app > out/app"
-          ).replacing(
-            "\"reads\"",
-            with:
-              "\"ships\": { \"files\": [\"out/app\"], \"tested-by\": [\"smoke\"] },\n            \"reads\""
-          ),
-          step("smoke", "grep app out/app").replacing(
-            "\"reads\"", with: "\"needs\": [\"inside\"],\n            \"reads\""),
-        ].joined(separator: ",\n"),
-        systems: "[\"linux\"]"),
-    ]) { folder in
-      let none = try onegate("test", "--all", in: folder)
-      #expect(none.text.contains("onegate.Dockerfile is not there"), "\(none.text)")
-      let swift = try #require(
-        try answer(["swift", "--version"]).split(separator: " ").first {
-          $0.first?.isNumber == true
-        })
-      // the program the tests build finds Swift's libraries by the machine's path, where the one installed holds them
-      try write(
-        [
-          "onegate.Dockerfile": """
-          FROM swift:\(swift)-trixie
-          ENV LD_LIBRARY_PATH=/usr/lib/swift/linux
-          RUN apt-get update -q && apt-get install -qy --no-install-recommends curl tree
-
-          """
-        ], in: folder)
-      #expect(try onegate("format", in: folder).end == .exited(0))
-      // what ships is a commit's, and a note is kept on its origin
-      let origin = "\(folder)/.git/origin"
-      try git(["init", "--quiet", "--bare", origin], in: folder)
-      try git(["remote", "add", "origin", origin], in: folder)
-      try git(["add", "--all"], in: folder)
-      try git(["commit", "--quiet", "--message", "the Dockerfile"], in: folder)
-      let passed = try onegate("test", "--all", "--note", in: folder)
-      #expect(passed.end == .exited(0), "\(passed.text)")
-      #expect(
-        passed.text.contains("made from onegate.Dockerfile and gone once it ends"), "\(passed.text)"
-      )
-      #expect(passed.text.contains("src: passed inside smoke"), "\(passed.text)")
-      #expect(passed.text.contains("in this clone too"), "\(passed.text)")
-      #expect(try onegate("test", "--all", in: folder).text.contains("src already passed on Linux"))
-      let noted = try onegate("passed", in: folder)
-      #expect(noted.end == .exited(0), "\(noted.text)")
-      let times = try onegate("times", in: folder)
-      #expect(times.text.contains(": src/inside"), "\(times.text)")
-      try inFolder { target in
-        let given = try onegate("shipped", target, in: folder)
-        #expect(given.end == .exited(0), "\(given.text)")
-        #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
-      }
-    }
-  }
 #endif
 
 /// Work under way runs a part or a step by its name, whatever passed, and leaves no pass behind it.
 @Test func aPartOrAStepIsRunByHandAndNoPassIsRecorded() throws {
   try inRepository([
     "src/a": "1", ".gitignore": "ran\n",
-    "onegate.json": described(
-      [step("unit", "echo unit >> ran"), step("more", "echo more >> ran")].joined(separator: ",\n")),
+    "onegate.json": describedGate(
+      describedStep("unit", "echo unit >> ran"), describedStep("more", "echo more >> ran")),
   ]) { folder in
     func ran() -> String { (try? String(contentsOfFile: "\(folder)/ran", encoding: .utf8)) ?? "" }
     #expect(try onegate("test", in: folder).end == .exited(0))
@@ -330,7 +221,8 @@ private func onegate(
 }
 
 @Test func thisMachinesPassOfTheFilesAsTheyAreIsAskedFor() throws {
-  try inRepository(["src/a": "1", "onegate.json": described(step("unit", "true"))]) { folder in
+  try inRepository(["src/a": "1", "onegate.json": describedGate(describedStep("unit", "true"))]) {
+    folder in
     let none = try onegate("passed", "--here", in: folder)
     #expect(none.end == .exited(1))
     #expect(none.text.contains("recorded no pass of every step for the files as they are"))

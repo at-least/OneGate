@@ -1,7 +1,7 @@
 import Foundation
 
 /// How many trees' shipped files a clone keeps on each system: the newest, by when they were kept. Older ones come back
-/// by a run of `gate test --all` of their tree, once its record is deleted.
+/// by a run of `onegate test --all` of their tree, once its record is deleted.
 let shippedTreesKept = 3
 
 /// The folder of the files the runs of all of the tree shipped on this system.
@@ -57,7 +57,7 @@ struct ShippedManifest: Equatable {
     entries = []
     files = []
     let fix =
-      "delete \((file as NSString).deletingLastPathComponent) and the record of its tree, then run gate test --all"
+      "delete \((file as NSString).deletingLastPathComponent) and the record of its tree, then run onegate test --all"
     for line in text.split(separator: "\n").map(String.init) {
       if line.hasPrefix("entry ") {
         entries.append(String(line.dropFirst("entry ".count)))
@@ -171,7 +171,7 @@ func keepShipped(
     .passed(
       "gate: kept \(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) for the tree \(tree) in \(place)"
         + (manifest.entries.count > 1 ? ", beside what the runs of other parts kept for it" : "")
-        + ": gate shipped <folder> gives them to a deploy of a commit of that tree"))
+        + ": onegate shipped <folder> gives them to a deploy of a commit of that tree"))
   try forgetOlderShipped(in: folder, of: repository, say: say)
 }
 
@@ -282,7 +282,8 @@ private func forgetOlderShipped(
       say(
         .passed(
           "gate: deleted \(folder)/\(name), the shipped files of the tree \(tree), \(why): to deploy that tree, delete "
-            + "\(try repository.recordFile(of: tree)) and run gate test --all on a commit of it"))
+            + "\(try repository.recordFile(of: tree)) and run onegate test --all on a commit of it")
+      )
     } catch {
       say(
         .failed(
@@ -291,14 +292,13 @@ private func forgetOlderShipped(
   }
 }
 
-/// `gate shipped <folder>`: the files the runs of all kept for the tree of HEAD's commit on this system, copied into
+/// `onegate shipped <folder>`: the files the runs of all kept for the tree of HEAD's commit on this system, copied into
 /// the folder, then the copies' hashes checked, for a deploy that builds nothing again. Refused where the checkout's
 /// files are not HEAD's, where no run of all passed for its tree here, and where the ones that passed kept none. Each
 /// file given is said on a line of its own, its whole path and nothing else, then what the runs left to the other
-/// system; they are answered too. A deploy's own test runs it in the repository `withRecordedPass` makes, whose run
-/// keeps what its parts ship.
+/// system; they are answered too.
 @discardableResult
-public func giveShipped(
+package func giveShipped(
   into target: String, repository folder: String, say: (Line) -> Void = say
 ) throws -> [String] {
   let repository = try Repository(holding: folder)
@@ -310,13 +310,13 @@ public func giveShipped(
   }
   guard let commit = repository.commit("HEAD") else {
     throw Refused(
-      "the clone has no commit at HEAD, and what ships is a commit's: commit the files, then run gate test --all"
+      "the clone has no commit at HEAD, and what ships is a commit's: commit the files, then run onegate test --all"
     )
   }
   guard tree == repository.tree(of: commit) else {
     throw Refused(
       "the checkout's files are not HEAD's commit's (git status --porcelain lists them), and what ships is a "
-        + "commit's: commit them or put them away, then run gate test --all")
+        + "commit's: commit them or put them away, then run onegate test --all")
   }
   let place = shippedPlace(in: try repository.shippedFolder(), tree: tree)
   let record = try repository.recordFile(of: tree)
@@ -326,16 +326,16 @@ public func giveShipped(
       try !runsOfAll(in: record, on: try toolchain()).isEmpty
         ? "the tree \(tree) of \(commit.prefix(12)) has a pass recorded here (\(record)), and no shipped file is "
           + "kept for it on \(GateSystem.current.rawValue) (\(place)): its run shipped none, or its files were "
-          + "deleted as older; delete \(record), then run gate test --all"
-        : "no run of gate test --all passed on this machine for the tree \(tree) of \(commit.prefix(12)), so "
-          + "nothing it ships is kept: run gate test --all")
+          + "deleted as older; delete \(record), then run onegate test --all"
+        : "no run of onegate test --all passed on this machine for the tree \(tree) of \(commit.prefix(12)), so "
+          + "nothing it ships is kept: run onegate test --all")
   }
   let manifest = try ShippedManifest(
     parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
   guard manifest.builtFrom == commit else {
     throw Refused(
       "the files kept for the tree \(tree) (\(place)) were built from \(builtFrom(manifest.builtFrom)), and HEAD is "
-        + "\(commit.prefix(12)), of the same tree: what ships may name the commit it was built from, so run gate test "
+        + "\(commit.prefix(12)), of the same tree: what ships may name the commit it was built from, so run onegate test "
         + "--all, which builds them again from \(commit.prefix(12))")
   }
   var passes: [String] = []
@@ -343,7 +343,7 @@ public func giveShipped(
     guard let pass = try passRecorded(in: record, for: entry) else {
       throw Refused(
         "\(place) holds files shipped by the run \(entry), and \(record) records no pass of it: delete \(place), "
-          + "then run gate test --all")
+          + "then run onegate test --all")
     }
     passes.append(pass)
   }
@@ -352,7 +352,7 @@ public func giveShipped(
     if FileManager.default.fileExists(atPath: into) {
       if isFolder(into) {
         throw Refused(
-          "\(into) is a folder, where gate shipped puts the file \(file.path): give it a folder that holds none"
+          "\(into) is a folder, where onegate shipped puts the file \(file.path): give it a folder that holds none"
         )
       }
       try FileManager.default.removeItem(atPath: into)
@@ -366,7 +366,7 @@ public func giveShipped(
   for file in manifest.files where try sha256(of: "\(target)/\(file.path)") != file.sha256 {
     throw Refused(
       "\(target)/\(file.path) is not the file its run kept, as its sha256 differs from \(manifestFile)'s: delete "
-        + "\(place) and \(record), then run gate test --all")
+        + "\(place) and \(record), then run onegate test --all")
   }
   let given = manifest.files.map { "\(target)/\($0.path)" }
   for file in given { say(.passed(file)) }
@@ -381,11 +381,11 @@ public func giveShipped(
   say(
     .passed(
       "gate: \(manifest.files.map(\.path).joined(separator: " ")) of the tree \(tree) of \(commit.prefix(12)), built "
-        + "and tested by the run of gate test --all that passed here (\(manifest.entries.joined(separator: "; "))), "
+        + "and tested by the run of onegate test --all that passed here (\(manifest.entries.joined(separator: "; "))), "
         + "are in \(target)"
         + (left.isEmpty
           ? ""
-          : "; the run left \(left.joined(separator: ", ")), which did not pass here: gate passed tells whether it "
+          : "; the run left \(left.joined(separator: ", ")), which did not pass here: onegate passed tells whether it "
             + "passed there")))
   return given
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Refuses a frozen file that is gone or holds other bytes than those its SHA-256 names. `frozen` is each file's path
-/// from the repository's root and its SHA-256, as `gateMain(frozen:)` is given them: what ran somewhere and is compared
+/// from the repository's root and its SHA-256, as `onegate.json` gives them: what ran somewhere and is compared
 /// there byte for byte, as a database's migration. The standard asks nothing else of such a file, as the mend of any
 /// finding would change it.
 func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) throws {
@@ -13,19 +13,19 @@ func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) th
         guard listed.contains(path), FileManager.default.fileExists(atPath: "\(repository)/\(path)")
         else {
           throw Refused(
-            "\(path) is frozen by \(TheGate.said(.frozen)) and is not in the repository: put it back, as git log "
+            "\(path) is frozen by \(said(.frozen)) and is not in the repository: put it back, as git log "
               + "--diff-filter=D -- \(path) names the commit that deleted it; a path written wrong is mended in "
-              + "\(TheGate.said(.frozen))")
+              + "\(said(.frozen))")
         }
         let found = try sha256(of: "\(repository)/\(path)")
         guard sum.wholeMatch(of: /[0-9a-f]{64}/) != nil else {
           throw Refused(
-            "\(TheGate.said(.frozen)) gives \(path) \"\(sum)\", which is no SHA-256: the file's is \(found)"
+            "\(said(.frozen)) gives \(path) \"\(sum)\", which is no SHA-256: the file's is \(found)"
           )
         }
         if found != sum {
           throw Refused(
-            "\(path) is frozen by \(TheGate.said(.frozen)) and was changed: its SHA-256 is \(found), wanted \(sum): put it back "
+            "\(path) is frozen by \(said(.frozen)) and was changed: its SHA-256 is \(found), wanted \(sum): put it back "
               + "as it was, git log --oneline -- \(path) names the commits that changed it and git checkout <commit> -- "
               + "\(path) takes one's; what is to change goes in a new file")
         }

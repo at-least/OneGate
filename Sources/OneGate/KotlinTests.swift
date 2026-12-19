@@ -2,7 +2,7 @@ import Foundation
 
 /// Each line that starts with `@Test`, after spaces or tabs, is one, as JUnit runs each such method once; a line ends
 /// at an LF or a CRLF. Swift's are counted by `swiftTests`, as a Swift test file can hold `@Test` inside a string.
-public func kotlinTestsDeclared(in text: String) -> Int {
+package func kotlinTestsDeclared(in text: String) -> Int {
   text.split(whereSeparator: \.isNewline).filter {
     let words = $0.drop { $0 == " " || $0 == "\t" }
     return words == "@Test" || words.hasPrefix("@Test ") || words.hasPrefix("@Test(")
@@ -10,7 +10,7 @@ public func kotlinTestsDeclared(in text: String) -> Int {
 }
 
 /// A test Gradle did not find or compile is in no report, and the run still passes.
-public func refuseKotlinTestsOtherThan(
+package func refuseKotlinTestsOtherThan(
   _ declared: Int, end: End, output: String, reports: [String]
 ) throws {
   guard declared > 0 else {

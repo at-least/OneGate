@@ -62,8 +62,8 @@ func quotedInJSON(_ text: String) -> String {
   return quoted + "\""
 }
 
-/// Writes the repository's `onegate.json` as it is laid out, where it stands another way, and answers whether it did; one
-/// that is not there, or that `gate` runs no gate by, is none of it.
+/// Writes the repository's `onegate.json` as it is laid out, where it stands another way, and answers whether it did; a
+/// repository that has none is left as it is.
 func layOutTheDescription(repository: String) throws -> Bool {
   guard let (text, wanted) = try descriptionsLayout(repository: repository), text != wanted else {
     return false
@@ -84,13 +84,13 @@ func refuseADescriptionNotLaidOut(repository: String) throws {
     ?? min(lines.count, others.count)
   throw Refused(
     "\(descriptionFile):\(first + 1): the file is not laid out as the standard has it, from this line on: run "
-      + "\(TheGate.program) format")
+      + "onegate format")
 }
 
 private func descriptionsLayout(repository: String) throws -> (text: Data, wanted: Data)? {
-  guard TheGate.fromTheDescription,
-    let text = FileManager.default.contents(atPath: "\(repository)/\(descriptionFile)")
-  else { return nil }
+  guard let text = FileManager.default.contents(atPath: "\(repository)/\(descriptionFile)") else {
+    return nil
+  }
   do {
     return (text, Data(laidOut(try jsonWithLines(text)).utf8))
   } catch {

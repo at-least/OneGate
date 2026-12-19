@@ -1,4 +1,5 @@
 import Foundation
+import ProcessRunner
 
 /// One test step of a run whose programs' opened files are written down, by the machine's clock.
 struct StepRan: Codable, Equatable {
@@ -44,7 +45,7 @@ struct TracedEnd: Codable {
   /// How a refusal's end begins: no step after it ran.
   static let refused = "refused: "
 
-  /// A traced run refused before its parts ended: the refusal, on one line, is its end, which gate reads names.
+  /// A traced run refused before its parts ended: the refusal, on one line, is its end, which onegate reads names.
   static func write(refusal error: any Error, beside steps: String, say: (Line) -> Void) {
     let line = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
     do {
@@ -60,8 +61,8 @@ struct TracedEnd: Codable {
   }
 }
 
-/// The exit status of a command that could not judge and found nothing wrong: `gate reads` with no strace, or a run that
-/// ended before its last step; `onegate-private-names` when GitHub gave no list.
+/// The exit status of a command that could not judge and found nothing wrong: `onegate reads` with no strace, or a run that
+/// ended before its last step; `onegate private-names` when GitHub gave no list.
 let notJudged: Int32 = 69
 
 struct NotJudged: Error, CustomStringConvertible {
@@ -382,20 +383,20 @@ final class BuiltOf: ~Sendable {
   }
 }
 
-/// `gate reads`: runs every step once more under strace and refuses a step that opened a file, or ran tests built of
-/// one, that its reads do not name, as `gate test` would skip it when that file alone changed. `words` are the test's
-/// own and `--give-way`; `program` is the gate's.
+/// `onegate reads`: runs every step once more under strace and refuses a step that opened a file, or ran tests built of
+/// one, that its reads do not name, as `onegate test` would skip it when that file alone changed. `words` are
+/// none or `--give-way`; `program` is the file of this one.
 func refuseReadsThatMissAFile(
   words: [String], program: String, repository folder: String, say: (Line) -> Void
 ) throws -> Int32 {
   #if os(macOS)
     throw Refused(
-      "gate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
-        + "held by gate test --all")
+      "onegate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
+        + "held by onegate test --all")
   #else
     guard (try? answer(["strace", "--version"])) != nil else {
       throw NotJudged(
-        description: "gate reads needs strace on the PATH: sudo apt-get install strace")
+        description: "onegate reads needs strace on the PATH: sudo apt-get install strace")
     }
     let repository = try Repository(holding: folder)
     let root = try answer(["realpath", repository.root])
@@ -403,7 +404,7 @@ func refuseReadsThatMissAFile(
       throw NotJudged(
         description:
           "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
-          + "end: run gate reads in a clone at another path")
+          + "end: run onegate reads in a clone at another path")
     }
     // before the run, as what a step writes is no file its reads could name
     let files = try repository.files()
@@ -434,12 +435,12 @@ func refuseReadsThatMissAFile(
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
-        // its own end first, as `gate test-main` tells one such run from another by this line
+        // its own end first, as `onegate test-main` tells one such run from another by this line
         let own = ended.flatMap { $0.ends.isEmpty ? nil : " (\($0.ends.joined(separator: "; ")))" }
         throw NotJudged(
           description:
             "the run ended with \(end)\(own ?? "") before any test step ran, so no reads are judged: the lines above say "
-            + "why, and gate test --all says whether it ends so untraced")
+            + "why, and onegate test --all says whether it ends so untraced")
       }
       let size = try FileManager.default.attributesOfItem(atPath: log)[.size] as? Int ?? 0
       let began = ContinuousClock.now
@@ -481,10 +482,9 @@ func refuseReadsThatMissAFile(
       }
       guard found.isEmpty else {
         throw Refused(
-          "\(TheGate.program) test skips each step above when only such a file changed: add the file, or the folder it is in, "
+          "onegate test skips each step above when only such a file changed: add the file, or the folder it is in, "
             + "to the step's reads; "
-            + (try placesOfTheSteps(found.map(\.0), repository: repository)
-              ?? "its reads now are in its steps.step(_:reads:) in \(gateFolder)/"))
+            + (try placesOfTheSteps(found.map(\.0), repository: repository)))
       }
       if !stopped.isEmpty {
         throw NotJudged(
@@ -498,9 +498,8 @@ func refuseReadsThatMissAFile(
   #endif
 }
 
-/// Where `onegate.json` says each step's reads, nil where the gate is a program of the repository's.
-private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws -> String? {
-  guard TheGate.fromTheDescription else { return nil }
+/// Where `onegate.json` says each step's reads.
+private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws -> String {
   let described = try descriptionOfTheGate(in: repository.root, asked: [])
   return "they stand at "
     + steps.compactMap { ran in

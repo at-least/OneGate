@@ -50,7 +50,7 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
       )
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
-          "\(withoutThePath(output))\nshfmt would change the files above, which gate format rewrites, or cannot read one, "
+          "\(withoutThePath(output))\nshfmt would change the files above, which onegate format rewrites, or cannot read one, "
             + "as it says of it, which is mended by hand")
       }
     },

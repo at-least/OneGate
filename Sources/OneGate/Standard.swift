@@ -216,13 +216,13 @@ func firstLines(ofFile file: String) -> [Substring] {
   return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }
 
-/// Refuses what is not the standard every gate holds a repository to, in `gate test`: a configuration of its own, an
+/// Refuses what is not the standard every gate holds a repository to, in `onegate test`: a configuration of its own, an
 /// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
 /// target built without the standard settings, an Xcode project held but as a project.yml, and on macOS an Xcode target
 /// that resolves to other settings. README's section on the standard lists them.
 ///
-/// `frozen` is `gateMain(frozen:)`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
-/// `gateMain(simulatorKeepers:)`'s, which the rule on simulators leaves, and `systems` `gateMain(on:)`'s.
+/// `frozen` is `onegate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
+/// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`.
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
   frozen sums: [String: String] = [:], simulatorKeepers: [String] = []
@@ -285,7 +285,7 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
   if !own.isEmpty {
     throw Refused(
       "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, which "
-        + "gate test, gate format, gradle(_:) and detekt(reading:…) give the tools: delete these, and a build file's line "
+        + "onegate test, onegate format and onegate gradle give the tools: delete these, and a build file's line "
         + "that names one")
   }
 }
@@ -386,7 +386,7 @@ private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String)
         in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
-          "\(output)\nthe files above are not as swift-format's standard has them: gate format rewrites the layout, "
+          "\(output)\nthe files above are not as swift-format's standard has them: onegate format rewrites the layout, "
             + "and a finding it leaves, its rule in brackets, is mended by hand as the rule asks")
       }
     }
@@ -419,7 +419,7 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
   if !kotlin.isEmpty {
     let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
     if let changed = try ktfmtChanged(attempt(words, in: repository), files: kotlin) {
-      throw Refused("\(changed)\nktfmt would change the files above: gate format rewrites them")
+      throw Refused("\(changed)\nktfmt would change the files above: onegate format rewrites them")
     }
   }
 }
@@ -475,7 +475,7 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
   }
 }
 
-/// `gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
+/// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt.
 /// Answers the files it changed, as their bytes before and after tell.
 package func rewriteToTheStandard(
@@ -710,8 +710,8 @@ func isFolder(_ path: String) -> Bool {
 }
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
-/// README's pin to it.
-let oneGateVersion = "0.35.3"
+/// versions the README shows to it.
+let oneGateVersion = "0.36.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or
