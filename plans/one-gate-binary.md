@@ -275,8 +275,10 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 - The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
   `xcodebuild-test` samples on a Mac what an app that hangs was doing, before it ends it, as its process is none that
   `run` started.
-- To try on the Mac first, as `xcodebuild-test` rests on it: whether `xcodebuild -enumerate-tests` lists a scheme's
-  tests without running them. Where it does not, the count is of the tests the sources declare, as two gates count now.
+- `xcodebuild-test` counts by `xcodebuild test-without-building -enumerate-tests -test-enumeration-style flat
+  -test-enumeration-format json`, tried on a Mac (Xcode 27.2) on an app's UI tests: after the build it took 1.5 s, ran no
+  test, and listed the 33 tests compiled for that system and none of the 14 compiled for iOS alone, which a count of the
+  sources takes in. Tests by Swift Testing and those of an iOS simulator are not tried yet.
 - `ProcessRunner`, in this order: a target of OneGate that imports nothing of OneGate's, with OneGate on it and the
   tests of signals unchanged, passed on both systems; then its repository, a copy of that target with its tests; then
   OneGate on its tag. The tag comes before any version of OneGate, as SwiftPM refuses a package required by version that
