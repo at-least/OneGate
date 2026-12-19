@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.1")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.2")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -607,7 +607,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.1")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.2")
 ```
 
 and install `gate` on the machine, as below.
@@ -620,10 +620,10 @@ Foundation there); the launcher has a version, and its contract with `Gate/` doe
 installed again only when a version's notes say `gate` changed:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.35.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.1
-swift build --package-path ~/.cache/onegate/source-0.35.1 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.35.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.2
+swift build --package-path ~/.cache/onegate/source-0.35.2 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.35.1/.build/release/gate-launcher ~/.local/bin/gate
+install ~/.cache/onegate/source-0.35.2/.build/release/gate-launcher ~/.local/bin/gate
 ```
 
 Where `~/.local/bin/gate` is a link to a program that a script of one's own installs, that script is what installs the
@@ -646,7 +646,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.35.1
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.35.2
     with:
       systems: '["Linux"]'
 ```
@@ -744,10 +744,10 @@ Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit stat
 alone and no Gate/, so it is built from a version's tag on each machine, apart from any repository's pin:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.35.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.1
-swift build --package-path ~/.cache/onegate/source-0.35.1 --configuration release --product onegate-private-names
+git clone --quiet --depth 1 --branch v0.35.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.2
+swift build --package-path ~/.cache/onegate/source-0.35.2 --configuration release --product onegate-private-names
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.35.1/.build/release/onegate-private-names ~/.local/bin/
+install ~/.cache/onegate/source-0.35.2/.build/release/onegate-private-names ~/.local/bin/
 ```
 
 `make test` is this repository's gate: the Makefile's `test` target names its steps, and AGENTS.md says on which
