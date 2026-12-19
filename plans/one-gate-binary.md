@@ -173,11 +173,11 @@ Each is what several gates wrote for themselves, taken into OneGate:
 | kind | does | replaces |
 |---|---|---|
 | `run` | runs the words; `must-fail`, `prints` (texts its output holds) and `leaves-unchanged` (files it writes again and may not change, which the step reads) say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
-| `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options. It builds nothing, so a check of its part before it builds the same package's tests by the same build system, or it is refused | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
-| `xcodebuild-test` | builds and runs a scheme's tests in the folder `derived-data`, and compares the names in its result bundle with those xcodebuild lists: each ran, none failed, the skipped are named | the ways four gates count xcodebuild's tests |
-| `gradle-test` | runs a Gradle test task and reads its reports against the tests declared | `refuseKotlinTestsOtherThan` and the reading of its folder |
-| `node-test` | runs files of node's tests, and refuses a run of none | the two gates that read node's counts |
-| `detekt`, `gradle-detekt` | detekt with its plant, by its jar and the jars named with their sha256, or by a Gradle task; each jar, and the Android platform, names the `file` of the project that sets its version and the text that file `holds`, so a version raised there alone is refused | `refuseADetektThatMissesThePlant`, `refuseWhatDetektReports` |
+| `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options. It builds nothing, so a check of its part before it builds the same package's tests by the same build system, with no option that puts the build elsewhere, or it is refused. A run that skipped each of its tests is refused, as `swift test` counts a skipped test as one that passed; the skipped are named | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
+| `xcodebuild-test` | builds and runs a scheme's tests in the folder `derived-data`, and compares the names in its result bundle with those xcodebuild lists: each ran, none failed, the skipped, those that fail as they say they do, and those the test plan switched off are named; a test that failed a try and passed the next is refused | the ways four gates count xcodebuild's tests |
+| `gradle-test` | deletes the task's reports, as an old one would stand for a test that did not run, runs the task and reads its reports against the tests its `.kt` and `.java` files declare | `refuseKotlinTestsOtherThan` and the reading of its folder |
+| `node-test` | runs files of node's tests and holds each file to node's own summary of it: one that holds no test, that ended early (`process.exit`), or whose test marked `todo` failed is refused, each of which node lets pass | the two gates that read node's counts |
+| `detekt`, `gradle-detekt` | detekt with its plant, by its jar and the jars named with their sha256, or by a Gradle task; each jar, and the Android platform, names the `file` of the project that sets its version and the text that file `holds`, so a version raised there alone is refused (`1.2` is not held by `1.20`). Gradle goes on past the plant's own failure (`--continue`), so every module is read, and a task that failed by anything but a finding is refused | `refuseADetektThatMissesThePlant`, `refuseWhatDetektReports` |
 | `refuse-lines` | refuses each line that a pattern takes in the files of `among`, `.` for the whole repository, whose names end in one of `endings`, but for those of `except`; a file whose lines cannot be read is refused by its name, as it would pass unseen | the line rules six gates wrote |
 
 Every test that `swift test list` gives for a package has to be in a step of some system: a target or a suite no step
@@ -192,6 +192,12 @@ git lists, the folder of each target named and of those it depends on, and, of e
 by path, and those that one takes, every target but the tests. `"reads-its-sources": true` adds them to a step's
 `reads`, and a step that writes its `reads` out is refused while they leave one out. A step that another `needs` writes
 them out, as what it reads has to be known before a manifest is read.
+
+A step of another kind is refused while its `reads` leave out what its kind reads by its description: the folders of
+`among` and `sources`, the source sets and the files that choose a version; the Gradle project's folder, or for one at
+the root its wrapper and build files; the Xcode project's own files and the `project.yml` beside it. Which folders an
+Xcode project's targets are built from is not held: the project alone names them, in a file most repositories do not
+keep. A step that leaves one out is found as today, by the run of every step on the tip of main, which says so.
 
 ### What the 15 gates do, and where it goes
 
