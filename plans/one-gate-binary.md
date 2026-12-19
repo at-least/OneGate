@@ -173,18 +173,25 @@ Each is what several gates wrote for themselves, taken into OneGate:
 | kind | does | replaces |
 |---|---|---|
 | `run` | runs the words; `must-fail`, `prints` (texts its output holds) and `leaves-unchanged` (files it writes again and may not change, which the step reads) say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
-| `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
-| `xcodebuild-test` | runs a scheme's tests and reads its result bundle: none failed, as many ran as are declared, the skipped named | the ways four gates count xcodebuild's tests |
+| `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options. It builds nothing, so a check of its part before it builds the same package's tests by the same build system, or it is refused | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
+| `xcodebuild-test` | builds and runs a scheme's tests in the folder `derived-data`, and compares the names in its result bundle with those xcodebuild lists: each ran, none failed, the skipped are named | the ways four gates count xcodebuild's tests |
 | `gradle-test` | runs a Gradle test task and reads its reports against the tests declared | `refuseKotlinTestsOtherThan` and the reading of its folder |
 | `node-test` | runs files of node's tests, and refuses a run of none | the two gates that read node's counts |
-| `detekt`, `gradle-detekt` | detekt with its plant, by its jar and the jars named with their sha256, or by a Gradle task | `refuseADetektThatMissesThePlant`, `refuseWhatDetektReports` |
-| `refuse-lines` | refuses each line that a pattern takes under some folders, but for the files named as exceptions | the line rules six gates wrote |
+| `detekt`, `gradle-detekt` | detekt with its plant, by its jar and the jars named with their sha256, or by a Gradle task; each jar, and the Android platform, names the `file` of the project that sets its version and the text that file `holds`, so a version raised there alone is refused | `refuseADetektThatMissesThePlant`, `refuseWhatDetektReports` |
+| `refuse-lines` | refuses each line that a pattern takes in the files of `among`, `.` for the whole repository, whose names end in one of `endings`, but for those of `except`; a file whose lines cannot be read is refused by its name, as it would pass unseen | the line rules six gates wrote |
 
 Every test that `swift test list` gives for a package has to be in a step of some system: a target or a suite no step
 names is refused. A name that the list does not hold is refused where its step runs on this system, as a target for the
 Mac alone is not listed on Linux. Three gates hold this for targets by hand today. A step for each target is written
-out, one entry each, as length costs nothing and each has its own `reads`. `"reads-its-sources": true`, beside `reads`,
-adds the folders of the targets named and of those they depend on, from `swift package dump-package`.
+out, one entry each, as length costs nothing and each has its own `reads`. The list is read just before a package's
+first `swift-test`, by a check of OneGate's own named `test-list` and the package, as the check that builds it stands
+before it; the check says how many tests built there are left to the other system.
+
+What a package's tests are built from is asked of SwiftPM, `swift package describe` and `dump-package`: the manifests
+git lists, the folder of each target named and of those it depends on, and, of each package of the repository it takes
+by path, and those that one takes, every target but the tests. `"reads-its-sources": true` adds them to a step's
+`reads`, and a step that writes its `reads` out is refused while they leave one out. A step that another `needs` writes
+them out, as what it reads has to be known before a manifest is read.
 
 ### What the 15 gates do, and where it goes
 
@@ -237,7 +244,9 @@ case by case trial of its scripts. They stay compiled Swift, but as that project
 - A check of the project's files or scripts is an ordinary test in a test target of the project, run by `swift-test`
   with its own `reads`. The largest gate, 7,251 lines that try a repository's scripts one by one, becomes such a
   package.
-- A program that judges sources is a product of the project's own package, run by `run`. Two gates already do this.
+- A program that judges sources is a product of the project's own package, run by `run`. Two gates already do this. What
+  such a program needs alone (swift-syntax, ProcessRunner) is kept from the server's and the app's build by a package of
+  its own, as the trials have it in `checks/`, built and tested by the first checks of the part that runs it.
 - `tested-by` holds that such a program is tested before it is trusted, as `gate test` holds today for all of `Gate/`.
 
 That code starts programs through OneGate's library today: in the largest gate `attempt` 34 times, `answer` 23 and
@@ -275,10 +284,12 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 - The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
   `xcodebuild-test` samples on a Mac what an app that hangs was doing, before it ends it, as its process is none that
   `run` started.
-- `xcodebuild-test` counts by `xcodebuild test-without-building -enumerate-tests -test-enumeration-style flat
-  -test-enumeration-format json`, tried on a Mac (Xcode 27.2) on an app's UI tests: after the build it took 1.5 s, ran no
-  test, and listed the 33 tests compiled for that system and none of the 14 compiled for iOS alone, which a count of the
-  sources takes in. Tests by Swift Testing and those of an iOS simulator are not tried yet.
+- `xcodebuild-test` lists by `xcodebuild test-without-building -enumerate-tests -test-enumeration-style flat
+  -test-enumeration-format json`, tried on a Mac (Xcode 27.2) with XCTest and Swift Testing, nested suites, raw names,
+  arguments, and tests switched off and skipped, on macOS and on an iOS simulator: each name is the one that `xcrun
+  xcresulttool get test-results tests` gives the test, so names are compared, not counts. It took 1.5 s after a build
+  and ran no test. It ends with 0 where the build failed, saying so in the `errors` of its JSON alone, so those are
+  read.
 - `ProcessRunner`, in this order: a target of OneGate that imports nothing of OneGate's, with OneGate on it and the
   tests of signals unchanged, passed on both systems; then its repository, a copy of that target with its tests; then
   OneGate on its tag. The tag comes before any version of OneGate, as SwiftPM refuses a package required by version that
