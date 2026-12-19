@@ -610,7 +610,11 @@ Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the p
 .package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.1")
 ```
 
-and `gate` onto the PATH of the machine, built from a version's tag (`--build-system native --static-swift-stdlib` on
+and install `gate` on the machine, as below.
+
+### Install `gate`
+
+`gate` goes onto the PATH of the machine, built from a version's tag (`--build-system native --static-swift-stdlib` on
 Linux, as a full run on Linux copies it into its container and Swift 6.4's default build system does not link static
 Foundation there); the launcher has a version, and its contract with `Gate/` does not change with it, so it is
 installed again only when a version's notes say `gate` changed:
@@ -618,8 +622,15 @@ installed again only when a version's notes say `gate` changed:
 ```sh
 git clone --quiet --depth 1 --branch v0.35.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.1
 swift build --package-path ~/.cache/onegate/source-0.35.1 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
+install -d ~/.local/bin
 install ~/.cache/onegate/source-0.35.1/.build/release/gate-launcher ~/.local/bin/gate
 ```
+
+Where `~/.local/bin/gate` is a link to a program that a script of one's own installs, that script is what installs the
+new version: `install`, Linux's and macOS's alike, puts a file in the link's place and leaves the linked program as it
+was.
+
+### Where the full gate runs
 
 A public repository's `gate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of one's
 own does it, where the repository has this file as `.github/workflows/gate.yml`. macOS's runs on a Mac of one's own, by
@@ -721,7 +732,7 @@ A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): 
 got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
 Sources/OneGateBackground/Background.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
 
-`gate test-main` is part of the `gate` launcher installed above.
+`gate test-main` is part of the `gate` launcher (Install `gate`, above).
 
 ### A commit's message, or a text to publish
 
@@ -735,6 +746,7 @@ alone and no Gate/, so it is built from a version's tag on each machine, apart f
 ```sh
 git clone --quiet --depth 1 --branch v0.35.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.1
 swift build --package-path ~/.cache/onegate/source-0.35.1 --configuration release --product onegate-private-names
+install -d ~/.local/bin
 install ~/.cache/onegate/source-0.35.1/.build/release/onegate-private-names ~/.local/bin/
 ```
 
