@@ -18,9 +18,11 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// HEAD or origin's branch holds it, or where a commit a push would publish added it, so the commit that builds the
 /// plan and deletes it is held too. A file there that is no Markdown, which commit-review reviews no plan in, is refused
 /// while the working tree or the index holds it, and not once it is deleted or moved out. Notes are written for what
-/// origin holds alone, so a plan not yet pushed is refused with that fix. Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished
-/// (on GitHub, `gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and
-/// passes.
+/// origin holds alone, so a plan not yet pushed is refused with that fix. A plan whose every reviewer's newest review
+/// failed as its quota is spent holds nothing back, which is said: a quota may be days away, and another reader is asked
+/// about the plan meanwhile. One that a reviewer failed on for any other reason holds the work, as that can be mended.
+/// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub,
+/// `gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and passes.
 package func refuseWorkOnPlansNotReviewed(
   repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
 ) throws {
@@ -79,6 +81,7 @@ package func refuseWorkOnPlansNotReviewed(
   var fetched: String?
   var off: [String] = []
   var reviewed: [String] = []
+  var unreviewed: [String] = []
   for plan in plans.sorted() {
     guard isMarkdown(plan) else {
       off.append(
@@ -150,8 +153,12 @@ package func refuseWorkOnPlansNotReviewed(
       reviewed.append("\(plan) (\(short.prefix { $0 != " " }))")
       continue
     }
-    let failed = lines.filter {
-      $0.split(separator: " ").count > 4 && $0.split(separator: " ")[2] == "plan"
+    let failed = lines.filter(isOfAPlan)
+    let newest = newestOfEachReviewer(failed)
+    if !newest.isEmpty, newest.allSatisfy(isAPlanReviewWithNoQuota) {
+      unreviewed.append(
+        "\(plan) (\(short.prefix { $0 != " " })): \(newest.joined(separator: "; "))")
+      continue
     }
     off.append(
       "\(plan), added by commit \(short), has no finished plan review noted on it in origin's \(reviewNotesOnOrigin)*"
@@ -172,10 +179,38 @@ package func refuseWorkOnPlansNotReviewed(
         + "beside code is reviewed as code and never as a plan), push it, and its review is noted on origin once it "
         + "ends")
   }
-  say(
-    .passed(
-      "gate: each plan in \(plansFolder) has a finished plan review noted on the commit that added it: "
-        + "\(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)"))
+  for plan in unreviewed {
+    say(
+      .passed(
+        "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: \(plan); ask "
+          + "another reader about it before it is built"))
+  }
+  if !reviewed.isEmpty {
+    say(
+      .passed(
+        "gate: each \(unreviewed.isEmpty ? "" : "other ")plan in \(plansFolder) has a finished plan review noted on the "
+          + "commit that added it: \(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)")
+    )
+  }
+}
+
+/// A review's line that is a plan's, finished or failed.
+private func isOfAPlan(_ line: String) -> Bool {
+  let words = line.split(separator: " ")
+  return words.count > 4 && words[2] == "plan"
+}
+
+/// The last of each reviewer's lines, in its reviewers' order. Lines stand in the order of time in one reviewer's ref
+/// alone, so the last line of all is the newest of nothing but the ref that is read last.
+func newestOfEachReviewer(_ lines: [String]) -> [String] {
+  Dictionary(
+    lines.map { (String($0.prefix { $0 != " " }), $0) }, uniquingKeysWith: { _, later in later }
+  ).sorted { $0.key < $1.key }.map(\.value)
+}
+
+/// A plan's review that never started, in commit-review's words: `… failed: <reviewer>'s quota is spent`.
+func isAPlanReviewWithNoQuota(_ line: String) -> Bool {
+  isOfAPlan(line) && line.wholeMatch(of: /\S+ \S+ plan \S+ failed: \S+'s quota is spent/) != nil
 }
 
 /// A review's line that is a plan's and ended with its points: `<reviewer> <model> plan <excluded>..<tip> <points>`.

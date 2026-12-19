@@ -72,7 +72,8 @@ does nothing in a second when nothing changed, and a build left by a folder the 
   and where it looks for none. And every repository is refused a commit a push would publish whose message does not
   end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them:
   `refuseMessagesWithoutTheirTrailers` there says the form. And while a plan stands in `plans/`, a change outside it
-  waits until the commit that added the plan has a finished plan review noted on origin by commit-review:
+  waits until the commit that added the plan has a finished plan review noted on origin by commit-review, or one that
+  failed for its reviewer's spent quota, which the run says:
   `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says what counts and what it fetches.
 - `gate passed [<commit>]` (HEAD unless given) asks whether the whole gate passed for a commit, on every system
   `gateMain(on:)` names: it says each system's pass and refuses when one is missing, naming it, so a release or a

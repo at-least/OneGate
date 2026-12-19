@@ -314,6 +314,65 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
+/// A reviewer with no quota left reviews nothing for days, so its plan holds no work back, and the run says which plan
+/// stands unreviewed. A failure after it of another kind, which can be mended, holds the work again.
+@Test func aPlanWhoseReviewerHasNoQuotaHoldsNothingBack() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n", "plans/20261218-b.md": "# B\n"]) {
+    folder in
+    let spent = try adding("plans/20261218-a.md", in: folder)
+    let finished = try adding("plans/20261218-b.md", in: folder)
+    let line = "agy m plan \(spent)^..\(spent) failed: agy's quota is spent"
+    try noteOnOrigin(line, kind: "agy", on: spent, in: folder)
+    try noteOnOrigin(
+      "glm m plan \(finished)^..\(finished) 2", kind: "glm", on: finished, in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let (said, refusal) = looked(folder)
+    #expect(refusal == nil)
+    try #require(said.count == 2, "\(said)")
+    #expect(
+      said[0]
+        == .passed(
+          "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: "
+            + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built"
+        ))
+    guard case .passed(let other) = said[1] else {
+      Issue.record("\(said[1])")
+      return
+    }
+    #expect(
+      other.hasPrefix(
+        "gate: each other plan in plans/ has a finished plan review noted on the commit that added it: "
+          + "plans/20261218-b.md (\(finished.prefix(7)))"), "\(other)")
+    try git(
+      ["fetch", "--quiet", "origin", "refs/notes/commit-review/agy:refs/notes/commit-review/agy"],
+      in: folder)
+    try noteOnOrigin(
+      "agy m plan \(spent)^..\(spent) failed: the reviewer exited 3", kind: "agy", on: spent,
+      in: folder)
+    #expect(
+      looked(folder).refusal?.hasPrefix("plans/20261218-a.md, added by commit ") == true,
+      "\(looked(folder))")
+  }
+}
+
+/// The refs are read in the order of their names, not of time: a reviewer whose quota is spent, read last, hides no
+/// failure of another that can be mended.
+@Test func anotherReviewersFailureHoldsThePlanOfOneWithNoQuota() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let plan = try adding("plans/20261218-a.md", in: folder)
+    try noteOnOrigin(
+      "agy m plan \(plan)^..\(plan) failed: the reviewer exited 3", kind: "agy", on: plan,
+      in: folder)
+    try noteOnOrigin(
+      "glm m plan \(plan)^..\(plan) failed: glm's quota is spent", kind: "glm", on: plan, in: folder
+    )
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    #expect(
+      looked(folder).refusal?.hasPrefix("plans/20261218-a.md, added by commit ") == true,
+      "\(looked(folder))")
+  }
+}
+
 /// The commit that builds a plan and deletes it is held as the work beside it is.
 @Test func theWorkThatDeletesAPlanIsHeld() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
@@ -375,4 +434,13 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
 ])
 func aFinishedPlanReviewIsAPlansLineWithItsPoints(line: String, finished: Bool) {
   #expect(isAFinishedPlanReview(line) == finished)
+}
+
+@Test(arguments: [
+  ("agy m plan a^..a failed: agy's quota is spent", true),
+  ("agy m plan a^..a failed: the reviewer said its quota is spent", false),
+  ("agy m range a..b failed: agy's quota is spent", false), ("agy m plan a^..a 0", false),
+])
+func aPlanReviewWithNoQuotaIsCommitReviewsOwnWords(line: String, spent: Bool) {
+  #expect(isAPlanReviewWithNoQuota(line) == spent)
 }
