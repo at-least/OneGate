@@ -4,7 +4,7 @@
 
   /// The programs whose Debian package has another name: an image with the packages the refusals name holds them all.
   @Test func anImageWithThePackagesTheRefusalsNameHoldsTheirPrograms() throws {
-    let programs = ["java", "node", "ps"]
+    let programs = ["java", "node", "pgrep"]
     let swift = try #require(
       try answer(["swift", "--version"]).split(separator: " ").first { $0.first?.isNumber == true })
     func image(_ packages: [String]) -> String {

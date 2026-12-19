@@ -1,8 +1,8 @@
 import Foundation
 
-/// The folder of a gate that is still a package, from its repository's root, which the program `gate` of OneGate 0.35.3
-/// and before runs.
-let gateFolder = "Gate"
+/// The folder of a gate that is still a package, from its repository's root, which the program `gate`, of the
+/// versions before 0.36, runs.
+package let gateFolder = "Gate"
 
 /// The program `onegate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its

@@ -112,9 +112,9 @@ package struct Running: ~Copyable, Sendable {
 }
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
-/// (node for basedpyright, java for detekt) and ps (MachineTests'
+/// (node for basedpyright, java for detekt, pgrep for `onegate running`) (MachineTests'
 /// `anImageWithThePackagesTheRefusalsNameHoldsTheirPrograms` installs each and starts the program).
-let debianPackages = ["java": "default-jre-headless", "node": "nodejs", "ps": "procps"]
+let debianPackages = ["java": "default-jre-headless", "node": "nodejs", "pgrep": "procps"]
 
 /// What onegate.Dockerfile is told to add for a program its container lacks: the package by its own name where it is
 /// known, else how to find it, as a package of another name than its program's is not guessed.

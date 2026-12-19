@@ -9,13 +9,12 @@ import Testing
 /// and its folder's `state` to `ran`, and exits as the script says; asked its systems, it runs `asked` first. `tell` and
 /// `alert` write what they are given.
 private func withApp(
-  gate script: String, isDescribed: Bool = true, systems: String = "Linux macOS",
+  gate script: String, files: [String: String] = ["onegate.json": "{}"],
+  systems: String = "Linux macOS",
   asked: String = "", watching: String? = nil, ci: [String] = [],
   _ work: (_ folder: String, _ background: inout Background) throws -> Void
 ) throws {
-  try inRepository(
-    ["state": "1"].merging(isDescribed ? ["onegate.json": "{}"] : ["Gate/Package.swift": ""]) { $1 }
-  ) { origin in
+  try inRepository(["state": "1"].merging(files) { $1 }) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
     try git(["clone", "--quiet", origin, "\(folder)/projects/app"], in: folder)
     let systems = "if [ \"$1\" = systems ]; then \(asked)\necho \(systems); exit 0; fi"
@@ -296,11 +295,23 @@ private func text(_ path: String) -> String {
 }
 
 /// A repository whose gate is still a package of its own is run by the program that package is built with.
-@Test func aRepositoryWithNoDescriptionIsLeftOut() throws {
-  try withApp(gate: "exit 0", isDescribed: false) { folder, background in
+/// GitHub runs it by that program too, whose schedule tells of it.
+@Test func aRepositoryWhoseGateIsStillAPackageIsLeftOut() throws {
+  let package = ["Gate/Package.swift": ""]
+  try withApp(gate: "exit 0", files: package) { folder, background in
     try runLate(background)
     #expect(text("\(folder)/ran").isEmpty)
   }
+  #if os(Linux)
+    try withApp(gate: "exit 0", files: package, ci: ["all"]) { folder, background in
+      let tip = try commitTheWorkflow(in: folder)
+      try note("unit failed", "gate-failed", on: tip, in: folder)
+      try runLate(background)
+      #expect(text("\(folder)/ran").isEmpty)
+      #expect(text("\(folder)/told").isEmpty)
+      #expect(try background.read("app").endedOnCI == nil)
+    }
+  #endif
 }
 
 @Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {
@@ -790,7 +801,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
   /// A commit with no description fails on GitHub's machines before any step, which is to be told all the same, and
   /// nothing is run for it here.
   @Test func aFailureBeforeAnyStepIsTold() throws {
-    try withApp(gate: "exit 1", isDescribed: false, ci: ["app"]) { folder, background in
+    try withApp(gate: "exit 1", files: [:], ci: ["app"]) { folder, background in
       let tip = try commitTheWorkflow(in: folder)
       try note("its machine was not made ready", "gate-failed", on: tip, in: folder)
       try background.run()

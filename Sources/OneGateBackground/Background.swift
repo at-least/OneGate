@@ -4,7 +4,7 @@ import OneGate
 /// The background's folder in a machine's home, where `onegate test-main` keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
 ///
-/// It is not `.cache/onegate/background`, where the program `gate`, of 0.35.3 and before, keeps its own: that one
+/// It is not `.cache/onegate/background`, where the program `gate`, of the versions before 0.36, keeps its own: that one
 /// reads, changes and writes what it knows of every clone, the moved ones too, and would write over this one's.
 package let backgroundFolderInHome = ".cache/onegate/test-main"
 /// The file of the folder that holds the sign of life.
@@ -159,6 +159,17 @@ package struct Background: Sendable {
     let isDescribed =
       try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)
       != nil
+    // before GitHub's run is told of, whose mend would be told in the words of a program its repository does not have
+    if !isDescribed,
+      try answerWhereItPasses(
+        git(["cat-file", "-e", "\(tip):\(gateFolder)/Package.swift"]), in: clone)
+        != nil
+    {
+      log(
+        "\(name): left out, as its main has its gate in \(gateFolder)/, which the program gate's own schedule looks at"
+      )
+      return false
+    }
     // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux
     // alone: on macOS the gate of a repository with a workflow is run here, as one with none
     if GateSystem.current == .linux,

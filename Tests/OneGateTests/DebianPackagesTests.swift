@@ -33,6 +33,6 @@ func theDockerfileToWriteHasNodejsWhereTheRepositoryHasPython(
 /// The package named for each holds its program: MachineTests follows the refusal of each of these in an image of its own.
 @Test func eachProgramWithAPackageOfAnotherNameIsTriedInAnImage() {
   #expect(
-    debianPackages.keys.sorted() == ["java", "node", "ps"],
+    debianPackages.keys.sorted() == ["java", "node", "pgrep"],
     "name the same programs in MachineTests/Tests/MachineTests/DebianPackagesTests.swift")
 }

@@ -70,6 +70,26 @@ import Testing
   }
 }
 
+/// A program that waits for the machine's gates may ask from a sandbox, where macOS starts no setuid program. The gate that
+/// runs here is the one whose step asks.
+@Test func onegateRunningNamesTheGatesThatRunFromInsideASandboxToo() throws {
+  let program = try besideTheTests("onegate")
+  var words = "'\(program)' running"
+  #if os(macOS)
+    words = "sandbox-exec -p '(version 1)(allow default)' \(words)"
+  #endif
+  let gate = describedGate(describedStep("asks", "\(words) >../said"))
+  try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
+    // the step by its name, as no other gate of the machine has it
+    let (end, text) = try onegate("test", "--step", "src/asks", in: folder)
+    #expect(end == .exited(0), "\(text)")
+    let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    #expect(
+      said.split(separator: "\n").contains { $0.hasSuffix("onegate test --step src/asks") },
+      "\(said)")
+  }
+}
+
 /// A git hook gives its own repository's variables, and a shell of no login may lack swiftly's folder.
 @Test func aStepIsGivenSwiftlysSwiftAndNoVariableOfAGitHook() throws {
   let variables = gitVariablesOfAHook

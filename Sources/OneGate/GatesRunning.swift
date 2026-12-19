@@ -3,7 +3,17 @@
 /// on Linux has a second line, of the program in its container. A run by a repository's `Gate/` package counts too, as
 /// repositories move one at a time.
 package func gatesRunning() throws -> [String] {
-  gatesRunning(among: try answer(["ps", "-A", "-ww", "-o", "pid=,args="]))
+  // not ps, which on macOS no program in a sandbox may start, as it is setuid root; -a takes in on macOS what started
+  // this program, which a gate may be
+  let words = ["pgrep", "-afl", " (test|reads)( |$)"]
+  let (end, text) = try attempt(words)
+  // what pgrep ends with where it finds none
+  if end == .exited(1) { return [] }
+  guard end == .exited(0) else {
+    throw Refused(
+      "the gates that run are not known: \(words.joined(separator: " ")) \(end): \(text)")
+  }
+  return gatesRunning(among: text)
 }
 
 /// `processes` is a line for each, its number and its words. `onegate test-main` and what starts a gate (a shell, strace)
