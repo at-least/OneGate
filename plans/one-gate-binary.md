@@ -1,58 +1,72 @@
-# Plan: one `gate` binary with subcommands, and a description of each repository's parts in place of its own program
+# Plan: one program, `onegate`, with subcommands, and a description of each repository's gate in place of a program
 
 Status: direction approved by the user, not built. For the agent that builds it: read AGENTS.md and README.md first;
-this plan says what changes and why, and the code and its tests say the rest once it is built. When a stage lands,
-this file says so; when the last one lands, this file goes.
+this plan says what changes and why, and the code and its tests say the rest once it is built. When a stage lands, this
+file says so; when the last one lands, this file goes.
 
 ## Why
 
-Today `gate` builds a Swift package, `Gate/`, in each repository and runs the program it makes. Read on 2026-12-19, 15
-repositories have one, and this is what that costs:
+Today the command `gate` builds a Swift package, `Gate/`, in each repository and runs the program it makes. Read on
+2026-12-19, 15 repositories have one, and this is what that costs:
 
 - The standard is not one. The 15 pin 10 versions of OneGate, from 0.26.0 to 0.35.2, and each holds its files to the
-  rules of its pin: 10 of them lack the check for private repositories' names (0.33.7), though some of those are
-  public.
+  rules of its pin: 10 of them lack the check for private repositories' names (0.33.7), though some of those are public.
 - The same program is compiled in each: the standard, the runner and swift-syntax. On one machine 13 of the `.build`
   folders take 6.4 GB.
 - The same steps are written in each: build, list the tests, run them, refuse a run that held fewer.
-- Two programs are named `gate`, the launcher and each repository's. SwiftPM refuses a package graph with two targets
-  of that name, and where only a product of OneGate has it, `swift build --product gate` in a repository's `Gate/`
-  builds OneGate's program and says nothing (tried with Swift 6.4.3, native build system).
+- Two programs are named `gate`, the launcher and each repository's. SwiftPM refuses a package graph with two targets of
+  that name, and where only a product of OneGate has it, `swift build --product gate` in a repository's `Gate/` builds
+  OneGate's program and says nothing (tried with Swift 6.4.3, native build system).
 
 ## The design
 
-### One program
+### One program, `onegate`
 
-`gate` is OneGate's one product, installed on a machine, and every feature is a subcommand of it: `test`, `format`,
-`standard`, `passed`, `reads`, `shipped`, `times`, `systems`, `simulator`, `gradle`, `test-main` and `private-names`.
+`onegate` is OneGate's one product, installed on a machine, and every feature is a subcommand of it: `test`, `format`,
+`standard`, `passed`, `reads`, `shipped`, `times`, `systems`, `simulator`, `gradle`, `test-main`, `private-names` and
+`version`.
 
+- It is not named `gate`, a common word: of 2,199 lines that hold it in 13 repositories, 308 are the command. `onegate`
+  is found by search and is taken for nothing else. The gate stays the word for what a repository has to pass, so the
+  `Gate:` trailer and the notes under `refs/notes/gate` keep their names, and a pass noted before a repository moves
+  still counts after it.
+- `gate` and `onegate` stand beside each other while repositories move: a repository with a `Gate/` is run by the
+  installed `gate` 0.35.3 and the OneGate it pins, one with an `onegate.json` by `onegate`. Neither runs the other's,
+  and each, asked to, names the one to call. So no program holds both ways, and `gate` is deleted once nothing needs it.
 - The library product `OneGate` goes, with `gateMain`, `TestCommand`, `Command` and every `public` made for a gate's
-  code. `gate-launcher` becomes `gate`.
-- `onegate-private-names` becomes `gate private-names`, with the same words, output and exit statuses. It was a program
-  of its own so that no pin held it back, and there is no pin any more.
-- `onegate-standard` goes: this repository gets a description too, and `make test` becomes `gate test` run by the
+  code, and so does `gate-launcher`. A repository not yet moved keeps its pin, whose tag holds them. A fault met in that
+  time in what they use is mended on a branch off the tag `v0.35.3`, as main no longer holds it.
+- The executable's target is named `onegate-command` and its product `onegate`. A target `onegate` beside the library's,
+  `OneGate`, differs by case alone, and on a Mac the default build system then does not find the library; with the
+  target named apart, both of SwiftPM's build systems build it there (tried on the Mac with Swift 6.4.2).
+- `onegate-private-names` becomes `onegate private-names`, with the same words, output and exit statuses. It was a
+  program of its own so that no pin held it back, and there is no pin any more.
+- `onegate-standard` goes: this repository gets a description too, and `make test` becomes `onegate test` run by the
   program just built from the checkout, so that a fault in OneGate is met by its own gate.
-- A repository adds no subcommand. What four of them have today (generate an API, serve test data, build a release) is
-  a script or a program of that project, run by its own name. Two things they each wrote become OneGate's:
-  - `gate test <part>...` runs the parts named, and `gate test --step <part>/<step> [--filter <text>]` one step, for
-    work under way. Neither is recorded as a pass, and a filter that matches no test is refused.
-  - `gate passed --here` asks whether this machine recorded a pass of the whole gate for the files as they are.
+- A repository adds no subcommand. What four of them have today (generate an API, serve test data, build a release) is a
+  script or a program of that project, run by its own name. Two things they each wrote become OneGate's:
+  - `onegate test <part>...` runs the parts named, and `onegate test --step <part>/<step> [--filter <text>]` one step,
+    for work under way. Neither is recorded as a pass, and a filter that matches no test is refused.
+  - `onegate passed --here` asks whether this machine recorded a pass of the whole gate for the files as they are.
 
 ### One version on a machine
 
-- No repository names a version of OneGate. The installed `gate` is the one that counts, `gate version` prints it, and
-  each run's first line says it.
+- No repository names a version of OneGate. The installed `onegate` is the one that counts, `onegate version` prints it,
+  and each run's first line says it.
 - An upgrade therefore holds every repository to the new rules at once. So that this is met before and not after,
-  `gate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
-  findings by repository; it runs before a version is tagged, and the version's notes give its counts.
-- On GitHub, `gate-on-github.yml` is called at the branch `released`, which moves to each version's tag as the tag is
-  pushed, and builds `gate` from the commit it was itself called at. A repository's workflow then names no version.
+  `onegate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
+  findings by repository. The order of a version is: the candidate's `standard --each`, its findings mended on each
+  main, the tag, the machines' `onegate`, and then `released`.
+- A key that the installed version does not know is refused with that version's number, as a newer one may know it.
+- On GitHub, `gate-on-github.yml` is called at the branch `released`, which moves to a version's tag last, and builds
+  `onegate` from the commit it was itself called at. A repository's workflow then names no version, and OneGate's rule
+  on that workflow, which asks for the version the gate pins, asks for `released`.
 
-### What a repository keeps: `gate.json`
+### What a repository keeps: `onegate.json`
 
-`gate.json` at the repository's root, named as the command that reads it. The container of the full run is made from
-`gate.Dockerfile` beside it, where there is one: today's `Gate/Dockerfile` moved, its lines unchanged. `Gate/` goes, as
-no Swift is left in it. The image is built with an empty folder as its context, as none of the six there are copies a
+`onegate.json` at the repository's root, named as the command that reads it. The container of the full run is made from
+`onegate.Dockerfile` beside it, where there is one: today's `Gate/Dockerfile` moved, its lines unchanged. `Gate/` goes,
+as no Swift is left in it. The image is built with an empty folder as its context, as none of the six there are copies a
 file in, and a `COPY` or `ADD` from the context is refused: the run's files reach the container as they do today.
 
 ```json
@@ -80,7 +94,7 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
         {
           "step": "unit",
           "why": "its tests compare README.md's example with the library's",
-          "swift-test": "server",
+          "swift-test": { "package": "server", "targets": ["ServerTests"] },
           "reads": ["server", "README.md"]
         },
         {
@@ -100,7 +114,7 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
 
 - JSON, as agents write it and read it: it has one way to write a value, its types are seen, no indentation carries
   meaning, and what an agent knows of it holds here with no exception. YAML would need rules of OneGate's own on what it
-  may not hold (anchors, tags, `016` as 14), each to be learnt by being refused. `gate format` lays the file out.
+  may not hold (anchors, tags, `016` as 14), each to be learnt by being refused. `onegate format` lays the file out.
 - A reason stands in a `why`, which a part, a check and a step may have, as JSON holds no comment. It is better than
   one: it belongs to one entry, and the gate prints it with that entry's failure.
 - The reader is strict JSON that keeps each value's line, as Foundation's decoder names no line for a key it does not
@@ -108,14 +122,33 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
 - Parts, checks and steps are lists, as they run in the order written, and JSON gives an object's keys no order.
 - A key that is not known is refused with the known ones nearest to it. So are a step with two kinds or none, a name
   used twice, a `reads` that names no file, and a `needs` that names no earlier step. Each refusal gives the file, the
-  line, what stands there, what was wanted and the text to write. `gate standard` reads the file first, so a mistake
+  line, what stands there, what was wanted and the text to write. `onegate standard` reads the file first, so a mistake
   costs seconds.
-- `reads` is required of every step. `"reads": "everything"` says that a step always runs, which leaving it out says
-  today.
+- A step has `reads` or `"always-runs": true`, and one with neither or both is refused. Leaving `reads` out says the
+  second today, in silence.
 - What a step does is part of what it reads: its own entry, so that a change of another entry does not run it again.
-  Today that is the whole source file that writes it.
-- `{folder}` is the step's own temporary folder and `{udid}` the simulator made for it, as `gate simulator` has it.
-  There is no other substitution, no condition and no loop: a step that needs one calls a program of the project.
+  Today that is the whole source file that writes it. With it go the entries it rests on, so a change of one runs it
+  again: the checks of its part, and the steps its `needs` and `tested-by` name.
+- A program of the repository that a step starts, in `run` or `under`, and that stands outside its `reads` is refused,
+  with the path to add.
+- A step's pass holds for the version of OneGate that ran it, as what a kind does is the installed program's. So the
+  first run after an upgrade runs every step once, and its first line says why.
+- A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
+  one.
+- `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
+  simulator made for the step, as `onegate simulator` has it. They are read in the words and in `environment`. There is
+  no other substitution, no condition and no loop: what needs one calls a program of the project.
+- No entry hands a value to another. A program that needs what an earlier one found asks for it again, as
+  `swift build --show-bin-path` answers at once.
+
+Keys of the whole file, beside `parts`:
+
+| key | says |
+|---|---|
+| `systems` | every system the gate's test runs on |
+| `lock` | the name runs on one machine wait for each other by; left out, they go side by side |
+| `frozen` | each file that may never change, and its SHA-256 |
+| `simulator-keepers` | the files of the one repository that keeps a Mac's own simulators |
 
 Keys of a check and a step, beside its kind:
 
@@ -123,9 +156,11 @@ Keys of a check and a step, beside its kind:
 |---|---|
 | `in`, `environment`, `stops-after` | the folder, variables added, the bound in seconds |
 | `only-on`, `only-in-all`, `reads`, `ships` | as `on:`, `onlyInAll:`, `reads:` and `ships:` say today; `reads`, `only-in-all` and `ships` are a step's alone |
-| `needs` | earlier steps of the part; where one failed, this one is not run and the run says why |
+| `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone |
+| `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, and a program under `.build` is refused with the `swift run` to write |
+| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung, and on a Mac what the app was doing is sampled first |
 | `simulator` | the device, made for the step and deleted after it |
-| `under` | a program of the project that the words are given to, for what must run beside them (a database, a server) |
+| `under` | a program of the project that is given the words, adds what it has to (a variable, a setting, a server or database beside them) and runs them |
 | `why` | the reason for the entry, or for what it reads; printed when it fails |
 | `fix` | what to do when it fails; required of `run` |
 
@@ -135,17 +170,45 @@ Each is what several gates wrote for themselves, taken into OneGate:
 
 | kind | does | replaces |
 |---|---|---|
-| `run` | runs the words; `ends`, `prints` and `leaves-unchanged` say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
-| `swift-test` | runs a package's built tests, and refuses a run that held other than `swift test list` lists | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
+| `run` | runs the words; `must-fail`, `prints` (texts its output holds) and `leaves-unchanged` (files it may not change) say what else a pass is; `says` is the start of the output lines shown in the gate's own output | `passing`, `attempt` and a comparison, the stale-file checks, the planted fault a compiler must refuse |
+| `swift-test` | runs the built tests of the `targets` named, or of the `suites` named of one target, and refuses a run that held other than `swift test list` lists; `one-at-a-time`, `tests-per-core` and `build-system` are its options | the pair `swiftTests` and `refuseSwiftTestsOtherThan`, in all 13 gates of a Swift package |
 | `xcodebuild-test` | runs a scheme's tests and reads its result bundle: none failed, as many ran as are declared, the skipped named | the ways four gates count xcodebuild's tests |
 | `gradle-test` | runs a Gradle test task and reads its reports against the tests declared | `refuseKotlinTestsOtherThan` and the reading of its folder |
-| `detekt` | detekt with its plant | `refuseADetektThatMissesThePlant` |
+| `node-test` | runs files of node's tests, and refuses a run of none | the two gates that read node's counts |
+| `detekt`, `gradle-detekt` | detekt with its plant, by its jar and the jars named with their sha256, or by a Gradle task | `refuseADetektThatMissesThePlant`, `refuseWhatDetektReports` |
 | `refuse-lines` | refuses each line that a pattern takes under some folders, but for the files named as exceptions | the line rules six gates wrote |
 
-`swift-test` also takes `targets`, which makes one step of each test target. Each names its `reads`, or
-`"reads": "its-sources"`, which is the target's folder and those of the targets it depends on, from
-`swift package dump-package`, with `also` for the rest. A target the package has and the file does not name is refused,
-as is one named that is gone; three gates hold this by hand today.
+Every test that `swift test list` gives for a package has to be in a step of some system: a target or a suite no step
+names is refused. A name that the list does not hold is refused where its step runs on this system, as a target for the
+Mac alone is not listed on Linux. Three gates hold this for targets by hand today. A step for each target is written
+out, one entry each, as length costs nothing and each has its own `reads`. `"reads-its-sources": true`, beside `reads`,
+adds the folders of the targets named and of those they depend on, from `swift package dump-package`.
+
+### What the 15 gates do, and where it goes
+
+Read step by step. What is not named here is a build, a test run or a script, which `run` and the test kinds say as they
+stand.
+
+| what a gate does | where |
+|---|---|
+| tests one target or a group of targets in each step, with their own `reads` (seven gates) | `swift-test`, `targets` |
+| tries some 30 scripts, a step each, with its own `reads` and some on Linux alone | one test package, a suite for each, `swift-test` with `suites` |
+| computes a target's `reads` from the manifest | `reads-its-sources` |
+| bounds how many tests run at once by the machine's cores, or runs one at a time | `tests-per-core`, `one-at-a-time` |
+| tests against a Postgres, a stats server, a fixture's server | `under` |
+| signs the app ad hoc on a Mac that lacks the certificate | `under`, whose program adds the setting |
+| runs the same tests against one program for each architecture | a step each, the program in `environment` |
+| plants a fault that the compiler must refuse in stated words | `run`, `must-fail`, `prints` |
+| writes generated files again and refuses one that was stale | `run`, `leaves-unchanged` |
+| asks a tool of another network, and says its news without judging it | `always-runs`, `says` |
+| builds what ships, tests it after, and builds it first where a run skipped it | `ships`, `needs` |
+| ends a UI run that prints nothing for minutes, or samples an app that hangs | `stops-when-silent` |
+| copies sources into a folder several steps build in | `{folder}` |
+| finds files git ignores, checked against the sums of a tracked file | a script of the project, which each step that reads them runs |
+| reads a release build for what only tests may hold, reads Playwright's report, judges a manifest | a program of the project, `swift run` with `tested-by` |
+| refuses lines that hold a word, but for some files | `refuse-lines` |
+| holds a migration's bytes | `frozen` |
+| runs some parts, or a few tests by a filter, or asks for this machine's pass | `onegate test <part>`, `--step`, `--filter`, `passed --here` |
 
 ### Names
 
@@ -159,7 +222,7 @@ after depends on what it is:
   (`node-test`, `playwright-test`).
 - A kind that is OneGate's own says what it does, a verb first: `run`, `refuse-lines`. `refuse-` says that what it finds
   fails the gate.
-- A subcommand that runs one tool has the tool's name too (`gate gradle`). The others keep the names they have, which
+- A subcommand that runs one tool has the tool's name too (`onegate gradle`). The others keep the names they have, which
   the repositories' documents and the machines' schedules hold.
 - A part is named for what it holds of the project (`server`), and a check or a step for what it shows (`unit`,
   `generated`), never for the tool, which its kind says already.
@@ -173,61 +236,84 @@ case by case trial of its scripts. They stay compiled Swift, but as that project
   with its own `reads`. The largest gate, 7,251 lines that try a repository's scripts one by one, becomes such a
   package.
 - A program that judges sources is a product of the project's own package, run by `run`. Two gates already do this.
-- That such a program is itself tested before it is trusted, which `gate test` does today for all of `Gate/`, is then
-  for the project to write: a check that runs its tests, above the check that uses it. OneGate cannot see that it is
-  missing, so the README says it.
+- `tested-by` holds that such a program is tested before it is trusted, as `gate test` holds today for all of `Gate/`.
+
+That code starts programs through OneGate's library today: in the largest gate `attempt` 34 times, `answer` 23 and
+`Running` 8. It still needs a way to run one with a bound, read its output with its errors, and end it with all it
+started. It cannot be OneGate's library, or each repository would pin OneGate again.
+
+swiftlang's `Subprocess` 1.0.3 is not enough (tried on the Mac, a bound of 1 s, its signals sent to the whole session):
+it stops ending things once the program itself has ended, so a grandchild that ignores SIGTERM is left running, and so
+is one in a process group of its own, which is how `swift test` starts the process that holds the tests. OneGate's own
+code ends both, each held by a test (Tests/OneGateAcceptance/ProgramTests.swift). So that code (Programs.swift,
+Descendants.swift, Signals.swift) becomes a library in a repository of its own, with no dependency, which OneGate uses
+too. Its name and its making are the user's to decide before stage 2.
 
 ## Stages
 
 Each is committed once `make test` passes, and the Mac's part by `make mac`.
 
-### Stage 1: `gate` runs `gate.json`
+### Stage 1: `onegate` runs `onegate.json`
 
 - The reader of the file, each refusal above held by a test that gives the text and compares the whole message.
-- `gate` with a `gate.json` runs it itself. With a `Gate/Package.swift` it builds and starts that program as
-  today, so a repository not yet moved goes on with its pin. With both it refuses and names the one to delete.
-- The kind `run`, every key of the first table, and records and passes kept for a step by its entry and its `reads`.
-- The full run's container from `gate.Dockerfile` for a repository with a `gate.json`, from `Gate/Dockerfile` for one
-  not yet moved.
-- `gate reads` names `gate.json` and the line of the step whose `reads` miss a path.
+- The program `onegate`, which runs the `onegate.json` of the checkout it is called in. In one with a
+  `Gate/Package.swift` it refuses: where there is no `onegate.json` it names `gate` as the command, and where there are
+  both, the folder to delete.
+- The kind `run`, every key of the two tables of keys, and records and passes kept for a step by its entry, the entries
+  it rests on, its `reads` and OneGate's version.
+- The full run's container from `onegate.Dockerfile`, with the running `onegate` copied in, as the launcher is today.
+- `onegate reads` names `onegate.json` and the line of the step whose `reads` miss a path.
 
-### Stage 2: the other kinds, tried on three repositories before anything is tagged
+### Stage 2: the other kinds, tried on four repositories before anything is tagged
 
-- The kinds of the second table, and `gate test <part>`, `--step`, `--filter` and `gate passed --here`.
-- To try on the Mac first, as `xcodebuild-test` rests on it: whether `xcodebuild -enumerate-tests` lists a scheme's tests
-  without running them. Where it does not, the count is of the tests the sources declare, as two gates count now.
-- Three repositories are written as descriptions, each on a branch: TypedHTML, the simplest of those with per-target
-  steps; vigil, with the most code of its own among the public ones; and one whose `reads` are computed.
+- The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
+- To try on the Mac first, as `xcodebuild-test` rests on it: whether `xcodebuild -enumerate-tests` lists a scheme's
+  tests without running them. Where it does not, the count is of the tests the sources declare, as two gates count now.
+- The library that starts programs, made as above, with OneGate on it.
+- Four repositories are written as descriptions, each on a branch, chosen by the keys they use: TypedHTML, for steps by
+  target; vigil, for programs of its own, planted faults, detekt by its jar and a simulator; one whose `reads` are
+  computed and which reads files git ignores; and one that ships files and runs UI tests against a server of its own.
+  `frozen` and `simulator-keepers` are held by OneGate's own tests.
 - For each, on one tree, the old gate and the new one are compared: the same parts and steps, the same number of tests
-  in each, and one fault planted per check and per step, which both refuse. A difference is mended in OneGate, or
-  stated here with its reason. What any of the 15 gates does that the tables do not cover is added here before stage 3.
+  in each, and one fault planted per check and per step, which both refuse. A difference is mended in OneGate, or stated
+  here with its reason.
 
 ### Stage 3: the version
 
-- The products and names that go, as above, and `gate private-names`, `gate standard --each` and `gate version`.
-- `gate test-main` reads no pin of a moved repository; `oldestPin` stays for the others until stage 5.
+- The products and names that go, as above, and `onegate private-names`, `onegate standard --each` and
+  `onegate version`.
+- `onegate test-main` looks at the clones whose main has an `onegate.json` and leaves the others out, as
+  `gate test-main` leaves out those with no `Gate/` today; it reads no pin. A machine's schedule starts both while
+  repositories move, and they take the same lock, so one full run is under way at a time. Each looks for the other's
+  gates too before it calls the machine free: `gate` 0.35.3 does not know of `onegate test`, so it is told here that a
+  run by hand of a moved repository may meet one of its runs. What GitHub ran is told by `gate test-main` alone until
+  stage 5, as it reads notes that do not change and two would alert twice.
 - `gate-on-github.yml` builds from the commit it was called at. Whether the workflow can read that commit is tried in a
   run on GitHub before the branch `released` is made; where it cannot, the workflow asks for the newest tag.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
   held to it by a test.
-- A minor version is tagged. Its notes say in this order: install `gate`, change each call of `onegate-private-names`,
-  then move each repository.
+- A minor version is tagged. Its notes say in this order: install `onegate` beside `gate`, change each call of
+  `onegate-private-names`, then move each repository.
 
 ### Stage 4: the repositories move
+
+Before the first: the user's instructions to every agent name `gate test`, `gate test-main` and `gate simulator`. Their
+new wording is drafted and approved by the user first, as they hold for moved and unmoved repositories alike meanwhile.
 
 Each by its own session, one at a time, with the comparison of stage 2, its workflow at `released`, and its documents
 that name a command of its old gate corrected. The one whose gate tries its scripts goes last, as it is the most work.
 
 ### Stage 5: what is left goes
 
-Once no repository has a `Gate/Package.swift`: the building of a repository's program, `oldestPin` and its like, and the
-record of a gate's own tests. `gate` then refuses a `Gate/Package.swift` and names the description to write.
+Once no repository has a `Gate/Package.swift`, on the machines and not in this repository, which holds nothing of it
+since stage 3: `gate` is uninstalled, its schedules go, and `onegate test-main` is given their `--ci`. What names `gate`
+as a command in OneGate's refusals goes with them.
 
 ## What gets worse, and is accepted
 
-- A mistake in `gate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
+- A mistake in `onegate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
   exact as a compiler's. That is why stage 1 compares whole messages.
-- A new rule can stop every repository on the day of an upgrade. `gate standard --each` before the tag makes that day a
-  known amount of work.
+- A new rule holds every repository from the day of an upgrade, so its findings are mended in all of them before the
+  tag.
 - A repository's old commit is gated by today's rules, so an old tree that passed may be refused when run again. A pass
-  recorded on origin stands, as `gate passed` reads the note and runs nothing.
+  recorded on origin stands, as `onegate passed` reads the note and runs nothing.
