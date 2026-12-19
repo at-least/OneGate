@@ -313,8 +313,6 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 
 ### Stage 3: the version
 
-- Before it, plans/several-machines.md is built and tagged, so that the machines' schedules share their runs while the
-  repositories still have a `Gate/`.
 - The products and names that go, as above, and with them `TheGate`, which says which of the two programs runs, and each
   `gate <subcommand>` in a refusal, which becomes `onegate <subcommand>`; and `onegate private-names`,
   `onegate standard --each` and `onegate version`.

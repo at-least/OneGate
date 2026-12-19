@@ -1,108 +1,94 @@
-# Plan: several machines of one system share the background runs, each taking what it has room for
+# Plan: one machine gives out the gates and the reviews, and the others run what ssh starts on them
 
 ## Why
 
-`test-main` runs the whole gate on the tip of each repository's main, on one machine for each system. Each machine
-decides by what it alone knows (`decision` in Sources/OneGateBackground/Schedule.swift). With a second machine of the
-same system in use:
+Three kinds of work want the same cores and memory: `test` before a commit, the whole gate on the tip of main, and the
+reviews of commits, which build too. Today each decides by itself, by what it sees of the one machine it runs on:
 
-- both run the same commit, as neither reads that the other began or ended it;
-- a failure is told to the repository's session twice, as a failed run leaves nothing on origin;
-- `--watch` takes one machine, so a third is watched by nobody.
+- the background gate looks for other gates, the load and the free memory (`whyBusy` in
+  Sources/OneGateBackground/Schedule.swift);
+- a reviewer's builds take turns among themselves and wait for a gate (a program of the user's own, outside OneGate);
+- `gate test` waits for memory and for the gate's lock, and for nothing else.
 
-Nothing breaks by it: a pass is the same note pushed twice. So a second machine can be used before this plan is built,
-without a schedule of its own.
-
-## What it does not do
-
-It shares the background runs of `gate test --all` alone. `gate test`, run before a commit, stays where it was called:
-it is quick by the build products its checkout holds, and what it tests is not pushed yet. A machine is relieved of
-that work by moving the sessions that do it. Sending a commit of a branch to a free machine is no part of this plan.
+None sees another machine, so one is full while another has nothing to do.
 
 ## The design
 
-### A machine takes a run; nobody assigns one
+### One machine holds the queue
 
-No machine keeps a list of the others or of their load. Each looks at its clones as today, leaves a commit while it is
-busy (`whyBusy`), and takes one that nobody has. A machine is added by giving it clones and a schedule, and one that is
-off takes nothing. An assigning machine would have to know each other's load at that moment and whether it answers, and
-would be one more thing that stops all runs when it stops.
+The machine where the Linux sessions are open is the dispatcher. It alone keeps the list of what waits, what runs and
+where, and it alone decides. The others are runners: an account that ssh reaches, with the toolchains and `onegate`
+installed. A runner has no schedule, no queue and no list of machines, and asks for nothing.
 
-What a machine may run is the clones it has: one whose gate needs files that git ignores is cloned only where they are.
+An earlier form of this plan had every machine take its own work, by a claim pushed to origin. That is for machines of
+which none leads. Here the work begins on the machine that leads, so its own file is the one record: nothing is renewed,
+goes stale or is read by anyone on origin, and the kinds of work can be put in one order.
 
-### The claim is a ref on origin
+### What is given out
 
-`refs/onegate/runs/<system>/<commit>` points at a commit object of no files, whose message holds a random id of the run
-and its state: `running`, or how it ended. It names no machine, as a public repository's refs are read by anyone.
+| Kind | Where it runs | Order |
+|---|---|---|
+| `onegate test`, a session waits for it | the machine it was called on, while that has room; stage 3 tries a runner | first |
+| `onegate test --all` on the tip of main | a runner of the system, the dispatcher itself where none has room | by how long it has waited |
+| another program of the user's, as a review | where its job says | last |
 
-- **Take:** a push that origin accepts only where the ref is absent (`--force-with-lease=<ref>:`). Of two machines one is
-  accepted. Tried with git 2.47 against a bare repository: the second is rejected as `stale info`; but a push of the
-  *same* object ends with 0 as up to date, so the random id is what makes one of two win.
-- **Renew:** while the run goes on, the claim is replaced every 5 minutes by one of the same id, on the condition that
-  the ref still holds the last one.
-- **Take over:** a machine that has seen the same object for 30 minutes by its own clock replaces it, on the condition
-  that the ref still holds that object. No time is compared between two machines' clocks.
-- **Lost:** a run whose renewal is refused, as the ref holds another's claim, goes on to its end. A pass it notes is
-  true. It tells no failure, as the run that holds the claim does.
-- **Unreachable:** a renewal origin did not answer is tried again at the next, and the run goes on.
-- **Release:** a run that gave way, or was ended by a signal, deletes its claim, so that another machine takes the commit
-  at its next look.
+- A job says its system, the memory it begins with, and the program. OneGate knows no reviews: the program that makes
+  them asks the same queue for a place, and gives its own command. The turns it keeps today go.
+- A machine is given a job when its free memory and its load allow, asked over ssh at that moment by what `whyBusy`
+  asks now, less what the dispatcher has just given it and is not yet seen there.
+- The runners are words of the command (`--runner <ssh host>`, once for each), as `--watch` is: no machine is named in
+  this repository.
+- `onegate queue` prints what runs, where and since when, what waits, and why.
 
-It is no git note: a push of notes that meets another's is fetched and tried again, so both would be accepted.
+### What ssh starts ends with ssh
 
-### How a run ended is read by every machine
+Tried between Linux and macOS: after the connection was cut, a program that ssh started with no terminal went on
+running on the other machine. A gate left so would hold its lock, its memory and its container with nobody to read its
+end. So the dispatcher starts `onegate serve -- <program>` there, which is no service: it runs the one program, passes
+on its output and exit status, and ends it as a signal does, with its clean-up, once its standard input closes. What
+it starts is under the limits the runner's schedule has today (memory, and the idle weight for what nobody waits for).
 
-- **Passed:** the note of `--note`, as now. Before it takes a commit, a machine reads `refs/notes/gate/<system>`, and
-  leaves one that has the note. The claim is deleted once the note is on origin; while the note could not be pushed the
-  claim says `passed, not noted`, and the machine that ran it tries the note again, as now.
-- **Failed, or passed only at the second run:** the claim stays and says so, with the key of what failed and when its
-  session was told. Another machine leaves the commit, and tells the same failure of a later commit only once
-  `toldAgainAfter` has gone by, which is today read from the machine's own file.
-- **The last full pass**, from which a message lists the commits, is the newest of main's commits with the note, as it
-  is for GitHub's runs.
-- **Clean-up:** the machine that notes a pass deletes the refs of its system whose run has ended and whose commit comes
-  before the one that passed.
+A cut connection is no failure of the gate: the job goes back to the queue, and the look says so.
 
-The order of `decision`: already noted, already ended, claimed by a run that is renewed, then today's rules. A commit
-that waited for `longestWait` is run by a busy machine as now, but never beside a live claim.
+### The whole gate on a runner
 
-Origin out of reach when a claim is to be taken: the repository is not run, and the look says so, as a fetch that fails
-does today.
+- The dispatcher fetches main, picks the commit by today's rules, and pushes it over ssh into the runner's clone, at
+  the ref `backgroundsMain`. The runner's worktree, its build products and its notes of passes stay as they are now.
+- The output comes back through ssh and is kept by the dispatcher, with what is known of each repository. A failure is
+  told by it, on the machine where the sessions are.
+- A repository is given only to a runner that has a clone of it. One whose gate needs files git ignores has a clone
+  only where those files are.
 
-### What one machine alone does
+### macOS
 
-- The telling of GitHub's runs, by `--ci` on one machine, as now.
-- `reads` of a repository that GitHub runs, which each Linux machine would judge: the machine whose `--ci` names it.
-  For the others it is the machine whose run passed, as now.
+The Mac is a runner for the gates of macOS, and holds sessions too, whose `onegate test` runs on it as now. A program
+that ssh starts there has no login keychain, and a UI test needs the screen. Whether ssh can start one in the session
+of the user who is logged in, through a job of launchd that it starts and waits for, is tried before anything is
+built. Where it cannot, the Mac keeps a schedule of its own for macOS, as today, and the dispatcher leaves macOS to it.
 
-### `--watch` may be given more than once
+### When the dispatcher is off
 
-Each machine watched has its own file of what is known of it. With three machines, each is watched by one other at
-least.
-
-### `--tell` from a machine that holds no session
-
-OneGate runs the program given and needs no change: on a machine where no session is open, the program is one that
-passes the text to the machine where they are. A text that reaches nobody goes to the user after `alertAfter`, as now.
+No whole gate and no review is begun until it is back; a session on the Mac commits by its own `onegate test`. This is
+accepted, as the Linux sessions are on the same machine. The Mac's `--watch` tells the user of its silence.
 
 ## Stages
 
-Each is committed once `make test` and `make mac` pass.
+Each is committed once `make test` and `make mac` pass. They come after stage 3 of plans/one-gate-binary.md, so that
+this is written for `onegate` alone. Until then one Linux machine alone has the schedule of `gate test-main`.
 
-1. **The claim and what is read of it.** `decision` is given the state of the claim and of the note as values. Tests on a
-   bare repository as origin: the second of two machines is let in after the first claimed and before it ran; a claim
-   renewed is not taken over, one no longer renewed is; a run that gave way or was ended by a signal leaves no claim; a
-   failure one machine told is not told by the other; a lost claim tells nothing.
-2. **`--watch` more than once, and `reads` by `--ci`.**
-3. **Tried on GitHub**, as a bare repository is not: that it takes refs outside `refs/heads` and `refs/tags`, starts no
-   workflow by them, and refuses the second of two claims.
-4. **A version, before the removals of stage 3 of plans/one-gate-binary.md.** The background is one code for
-   `gate test-main` and `onegate test-main`, and the repositories have their `Gate/` still when the second machine
-   begins, so `gate test-main` needs this too. The version waits for that plan's four trials, as main holds their code.
-   All machines of one system take it before the second has a schedule, as an older one reads no claim.
+1. **The whole gate over ssh.** `onegate serve`, `--runner`, and the parts of `Background` that touch their own machine
+   go through one door, which is this machine or ssh: the worktree, the gate's run and its log, `systems`, `reads`, and
+   what makes a machine busy. Tests run a stand-in for ssh: a connection cut in the middle leaves no program, and the
+   job is run again; a runner that does not answer is passed over; two jobs begun at once are not both given the room
+   of one. First the Mac's question above is tried.
+2. **The queue takes jobs of others**, and `onegate queue`. The program that makes the reviews moves to it.
+3. **`onegate test` on a runner**, only where it is shown to be quicker for the one who waits. The tree is not
+   committed, so it is sent as a commit of its own straight to the runner, never to origin; the pass comes back to the
+   records of the checkout. Formatting and the rule checks stay where the files are. Measured first on two
+   repositories: a second round after a small change, here and there, with the copy and the runner's own build products.
+   Where the runner is slower, the kind stays local, and the queue gives it room by holding the others back.
 
 ## What gets worse, and is accepted
 
-- A run under way pushes to origin every 5 minutes.
-- A machine that loses its power leaves its commit untested for half an hour longer.
-- Origin holds refs a person does not see in a list of branches: `git ls-remote origin 'refs/onegate/*'` lists them.
+- The dispatcher is one machine whose stop stops the whole gates and the reviews.
+- Its account can run anything on every runner.
