@@ -1,8 +1,8 @@
 # Plan: one program, `onegate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: direction approved by the user; stage 1 is built, and is in no version yet. For the agent that builds it: read
-AGENTS.md and README.md first; this plan says what changes and why, and the code and its tests say the rest once it is
-built. When a stage lands, this file says so; when the last one lands, this file goes.
+Status: direction approved by the user; stages 1 and 2 are built, and are in no version yet. For the agent that builds
+it: read AGENTS.md and README.md first; this plan says what changes and why, and the code and its tests say the rest
+once it is built. When a stage lands, this file says so; when the last one lands, this file goes.
 
 ## Why
 
@@ -285,7 +285,7 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 - The full run's container from `onegate.Dockerfile`, with the running `onegate` copied in, as the launcher is today.
 - `onegate reads` names `onegate.json` and the line of the step whose `reads` miss a path.
 
-### Stage 2: the other kinds, tried on four repositories before anything is tagged
+### Stage 2, landed: the other kinds, tried on four repositories before anything is tagged
 
 - The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
   `xcodebuild-test` samples on a Mac what an app that hangs was doing, before it ends it, as its process is none that
@@ -311,6 +311,20 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
   in each, and one fault planted per check and per step, which both refuse. A difference is mended in OneGate, or stated
   here with its reason.
 
+What the four trials came to: each passes by `onegate` on every system its gate runs on, a whole run in a container
+among them, and no planted fault that the old gate refuses passes the new one. What differs, and stays:
+
+- A test target that no step names is refused by `onegate` at the check that lists the package's tests (`test-list`),
+  before any step runs; an old gate refused it by a rule of its own, or ran all its steps and did not see it.
+- A fault in what tests the project's own rules is refused at the step that runs those tests, which stands before the
+  rules it tests; in an old gate they were the gate's own tests, or one step with the rules.
+- The tests of an old gate that read its Swift (that the package as it is passes every check, that an allowance allows
+  something) have nothing left to read, and go with it. Those of a rule the project keeps stay with that rule.
+
+A fault for each step shows a difference only where the step is reached: one that a general rule refuses first says
+nothing of the steps after it, so each fault was planted past the rules, and the steps that failed were compared by
+name.
+
 ### Stage 3: the version
 
 - The products and names that go, as above, and with them `TheGate`, which says which of the two programs runs, and each
@@ -324,6 +338,14 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
   that another program which waits for them, as commit-review does, asks it and looks for no process by its name. What
   GitHub ran is told by `gate test-main` alone until stage 5, as it reads notes that do not change and two would alert
   twice.
+- `onegate test-main` keeps what it knows in a folder of its own, as `gate test-main` reads and writes what it knows of
+  every clone; the lock is one. It gives the program that tells a session the system whose gate it is about, as sessions
+  are held on machines of both.
+- OneGate's own gate is an `onegate.json` too, which `make test` runs by the program it has just built. What a run of
+  the program cannot hold of itself is a package of its own, `MachineTests/`, run by `swift test` on the machine: the
+  tests that start containers, as the container of a whole run has no docker, and that a failing step is refused at all.
+- A step's pass is kept by what `onegate.json` says of it and by nothing of a file its code stands in, as no step has
+  code in the gate any more.
 - `gate-on-github.yml` builds from the commit it was called at. Whether the workflow can read that commit is tried in a
   run on GitHub before the branch `released` is made; where it cannot, the workflow asks for the newest tag.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
@@ -365,8 +387,26 @@ anew and smaller. It gets a plan of its own once what is marked below as untried
   keys, and the program that tells a session are read from a file of the machine. This repository names none.
 - Reviews run on Linux. A repository that builds on macOS alone is read and not built.
 
-Untried: whether each agent signs in and resumes a session in a container. One that cannot keeps the isolation it has
-today. The program outside OneGate goes once both reviewed the same commits and their findings were held side by side.
+Tried on 2026-12-20 with one of the two reviewing agents: a first turn in a container, the container deleted, a file
+changed, and a new container of the same image and the same folder for the session, which resumed by the id, knew what
+it had been told and read the file as it was now. With an empty folder the id is not found, so the folder is the
+session. What that asks of the design:
+
+- The repository stands at the same path in each container of a review, as a session is kept by the path it ran in.
+- The sign-in is a copy, made before a turn and deleted after it: an agent writes its own anew by a rename, which a
+  mounted file refuses. What an agent looks for in a container is not all that it looks for outside one, so each agent
+  is signed in there once, by a command of its own, before a schedule starts it.
+- The reviewer's home is a folder in the container with an account of its own in `/etc/passwd`. One of the agents looks
+  there for another file beside its sign-in than it does outside a container, and without it asks for a login.
+- Three reviews of one change ran side by side so, each of one part of it (its tests, its documents, its sources), with
+  the tree before, the tree after and the difference mounted read-only and nothing built: 10 to 13 minutes each, some
+  30 findings of which all but a few held, among them faults that no test and no comparison had met.
+- A review stopped by a signal takes what it had started with it, as its container is deleted. One resumed outside a
+  container, after its agent was killed, ran beside the check that the first had left running.
+
+Untried: the same with the other agent, and a session that a spent quota ended. One that cannot resume in a container
+keeps the isolation it has today. The program outside OneGate goes once both reviewed the same commits and their
+findings were held side by side.
 
 ## What gets worse, and is accepted
 
