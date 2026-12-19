@@ -3,6 +3,9 @@ import Foundation
 /// The folder of a repository's gate, from its root, where `gate`, the command, finds the package.
 package let gateFolder = "Gate"
 
+/// What a repository has at its root in place of that package once it moved to the program `onegate`.
+package let descriptionFile = "onegate.json"
+
 /// The program the `gate` launcher builds from the gate's package and runs from the repository's root, which the
 /// background looks for to see a gate at work.
 package let gateProgram = "\(gateFolder)/.build/debug/gate"

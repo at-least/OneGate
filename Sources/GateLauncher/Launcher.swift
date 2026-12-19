@@ -32,6 +32,9 @@ public func launchGate(
     switch gitToplevel(in: currentDirectory, environment: prepared, writeError: writeError) {
     case .root(let found) where isRegularFile("\(found)/\(gateFolder)/Package.swift"):
       root = found
+    case .root(let found) where isRegularFile("\(found)/\(descriptionFile)"):
+      writeError(isDescribed(found, words: []))
+      return 1
     case .root, .notInRepository:
       writeError(
         "gate: there is no repository with a \(gateFolder)/ here (\(currentDirectory)), so no repository command\n"
@@ -66,6 +69,10 @@ public func launchGate(
       return status
     }
     guard isRegularFile("\(root)/\(gateFolder)/Package.swift") else {
+      if isRegularFile("\(root)/\(descriptionFile)") {
+        writeError(isDescribed(root, words: words))
+        return 1
+      }
       writeError(
         "gate: \(root) holds no \(gateFolder)/Package.swift: a repository's gate is a Swift package on OneGate at "
           + "\(gateFolder)/\n")
@@ -89,6 +96,8 @@ private func runTestMain(
   do {
     background = try Background(
       words: arguments, folder: "\(home)/\(backgroundFolderInHome)")
+    // from before the wait for the lock, which a run of onegate test-main holds too, for hours
+    try background.giveSigns()
   } catch {
     writeError("gate: \(error)\n")
     return 1
@@ -549,4 +558,9 @@ private func trimmedOutput(ofFile path: String) throws -> String {
     text.removeLast()
   }
   return String(text)
+}
+
+private func isDescribed(_ root: String, words: [String]) -> String {
+  "gate: \(root) has its gate in \(descriptionFile), which another program runs: run "
+    + "\((["onegate"] + words).joined(separator: " "))\n"
 }

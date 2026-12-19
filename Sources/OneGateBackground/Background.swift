@@ -108,7 +108,6 @@ public struct Background: Sendable {
         atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
     }
     try removeOldLogs(now: Date())
-    giveSigns()
     watch()
     // a look may take hours
     Thread.detachNewThread {
@@ -165,6 +164,13 @@ public struct Background: Sendable {
       ]), in: clone, stoppingAfter: 120)
     let tip = try answer(git(["rev-parse", backgroundsMain]), in: clone)
     known.see(tip, at: Date())
+    // before GitHub's run is told of, whose mend is told in the words of its own program
+    if (try? answer(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)) != nil {
+      log(
+        "\(name): left out, as its main has an \(descriptionFile), which onegate test-main looks at"
+      )
+      return false
+    }
     let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)
     let pinned = resolved.flatMap(oneGatePinned(in:))
     // before the pin is asked for, as a gate with none fails there and is to be told. GitHub's machines run Linux
@@ -641,8 +647,10 @@ public struct Background: Sendable {
     return false
   }
 
-  /// A file with the time, written each minute while this runs: a look may take hours.
-  private func giveSigns() {
+  /// A file with the time, written each minute from here on, the wait for another schedule's run on this machine too: a
+  /// look may take hours.
+  package func giveSigns() throws {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let path = "\(folder)/\(signOfLife)"
     Thread.detachNewThread {
       while true {
@@ -732,9 +740,11 @@ public struct Background: Sendable {
 
   private func busy() throws -> String? {
     if !isEverBusy { return nil }
-    // as the `gate` launcher starts each gate, from its repository's root
+    // as the `gate` launcher starts each gate, from its repository's root, and as onegate runs a moved one's
     let program = gateProgram.replacing(".", with: #"\."#)
-    let (end, found) = try attempt(["pgrep", "-f", "^\(program) (test|reads)"])
+    let (end, found) = try attempt([
+      "pgrep", "-f", "^(\(program)|([^ ]*/)?onegate) (test|reads)( |$)",
+    ])
     let running = end == .exited(0) ? found.split(separator: "\n").count : 0
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }

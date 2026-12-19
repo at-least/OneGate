@@ -99,6 +99,20 @@ import Testing
         noGateErrors
           == "gate: \(root) holds no Gate/Package.swift: a repository's gate is a Swift package on OneGate at Gate/\n"
       )
+
+      // a repository that moved to the program onegate is told its words, not to write a package
+      try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(folder)/onegate.json"))
+      for (words, run) in [(["test", "--all"], "onegate test --all"), ([], "onegate")] {
+        var movedErrors = ""
+        let moved = launchGate(
+          words: words, environment: ["PATH": bin], home: home, currentDirectory: folder
+        ) { movedErrors += $0 }
+        #expect(moved == 1)
+        #expect(
+          movedErrors.hasSuffix(
+            "gate: \(root) has its gate in onegate.json, which another program runs: run \(run)\n"),
+          "\(movedErrors)")
+      }
     }
   }
 }

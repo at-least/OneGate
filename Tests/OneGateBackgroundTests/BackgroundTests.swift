@@ -56,6 +56,22 @@ private func text(_ path: String) -> String {
   (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
 }
 
+/// A repository that moved to onegate is its schedule's alone, with a workflow GitHub runs or none: two would run it
+/// twice, and tell its session of a failure in the words of a program it no longer has.
+@Test func aRepositoryThatMovedToOnegateIsLeftToItsSchedule() throws {
+  for more in [[:], [gateWorkflow: "jobs: {}\n"]] {
+    try withApp(gate: "exit 0", ci: ["all"]) { folder, background in
+      let origin = "\(folder)/repository"
+      try write(more.merging(["onegate.json": "{}\n"]) { $1 }, in: origin)
+      try commit("moved", in: origin)
+      try runLate(background)
+      #expect(text("\(folder)/ran").isEmpty)
+      #expect(text("\(folder)/told").isEmpty)
+      #expect(try background.read("app").ran == nil)
+    }
+  }
+}
+
 @Test func theTipOfOriginsMainIsRunInAWorktreeOfItsOwn() throws {
   try withApp(gate: "exit 0") { folder, background in
     let clone = "\(folder)/projects/app"
@@ -351,6 +367,7 @@ private func text(_ path: String) -> String {
 
 @Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
   try withApp(gate: "exit 0", watching: "mini") { folder, background in
+    try background.giveSigns()
     try runLate(background)
     #expect(text("\(folder)/asked").contains("mini cat \(backgroundFolderInHome)/\(signOfLife)"))
     let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
