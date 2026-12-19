@@ -26,9 +26,14 @@ let package = Package(
     .package(url: "https://github.com/jpsim/Yams.git", exact: "6.4.1"),
   ],
   targets: [
+    // starts and ends programs, and knows nothing of a gate: it becomes a package of its own
+    .target(
+      name: "ProcessRunner", swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]
+    ),
     .target(
       name: "OneGate",
       dependencies: [
+        "ProcessRunner",
         .product(name: "SwiftParser", package: "swift-syntax"),
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
@@ -68,6 +73,8 @@ let package = Package(
     .testTarget(
       name: "OneGateBackgroundTests",
       dependencies: ["OneGate", "OneGateBackground", "OneGateFixtures"], swiftSettings: strict),
+    .testTarget(
+      name: "ProcessRunnerTests", dependencies: ["ProcessRunner"], swiftSettings: strict),
     .testTarget(
       name: "OneGateTests",
       dependencies: [

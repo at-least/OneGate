@@ -484,7 +484,7 @@ func runParts(
       left.append(unremoved.folder)
     }
     // a signal after the part's last step, in a check or a defer, ends the run before the next part
-    if isInterrupted { throw interruptedRefusal() }
+    try refuseIfInterrupted()
     failed += steps.failed
     if let stopped {
       say(.failed("\(part.name): \(stopped)"))

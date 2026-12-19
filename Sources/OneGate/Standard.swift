@@ -264,7 +264,7 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
       refused.append(Refused("\(error)"))
     }
     // what a signal ended says nothing of the files
-    if isInterrupted { throw interruptedRefusal() }
+    try refuseIfInterrupted()
   }
   if refused.count == 1, let only = refused.first { throw only }
   if !refused.isEmpty {

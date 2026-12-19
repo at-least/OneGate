@@ -1,37 +1,6 @@
 import Foundation
-import Synchronization
-
-public struct Refused: Error, CustomStringConvertible {
-  public let description: String
-  let end: End?
-
-  public init(_ description: String) {
-    self.init(description, end: nil)
-  }
-
-  init(_ description: String, end: End?) {
-    self.description = description
-    self.end = end
-  }
-}
-
-/// A signal's number is never read as an exit status.
-public enum End: Equatable, Sendable, CustomStringConvertible {
-  case exited(Int32)
-  case signaled(Int32)
-  /// Run past its bound, and ended with every process of its group.
-  case stopped(after: Int)
-
-  public var description: String {
-    switch self {
-    case .exited(let status): "exit status \(status)"
-    case .signaled(let signal): "signal \(signal)"
-    case .stopped(let seconds):
-      "its stop past its bound of \(seconds) s, with its group: end what it waited for (a test that hangs, a lock "
-        + "another process holds), or give it longer (\(TheGate.fromTheDescription ? "\"stops-after\"" : "stoppingAfter:"))"
-    }
-  }
-}
+// again, so that a gate that imports OneGate alone has its names: a package's gate goes with the library product
+@_exported public import ProcessRunner
 
 /// Why OneGate starts no such words, or nil.
 func startRefusal(_ words: [String], environment: [String: String]) -> String? {
@@ -39,37 +8,53 @@ func startRefusal(_ words: [String], environment: [String: String]) -> String? {
     ?? javaRefusal(words, environment: environment) ?? simulatorRefusal(words)
 }
 
-/// The seconds a program runs before it is taken as hung, unless its caller gives its own: one that waits for a lock
-/// another process holds (SwiftPM's build folder) or for a thread blocked for good would hold the gate without end. A
-/// step known to take longer, or one whose hang should end sooner, is given its own.
-public let programBound = 3600
+/// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
+/// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
+/// its simctl. `start` is given the variables to leave out: this gate's place, which a gate among its programs would
+/// write over.
+private func started(
+  _ words: [String], environment: [String: String] = [:], isOwn: Bool = false,
+  by start: (_ without: [String]) throws -> ProcessRunner.Running
+) throws -> ProcessRunner.Running {
+  if !isOwn, let why = startRefusal(words, environment: environment) { throw Refused(why) }
+  try writeStandardFiles(namedIn: words)
+  reportSignalsByTheGate()
+  do {
+    return try start([placeVariable])
+  } catch let refused as Refused {
+    throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
+  }
+}
+
+/// A refusal of a program no folder of the PATH holds, with what to install where the gate is in its container, else nil.
+private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused? {
+  guard isInTheContainer, let missing = refused.notOnThePath else { return nil }
+  return Refused(
+    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of gate test --all runs in "
+      + "a container, which has what \(containerFile) puts there: \(debianPackageToAdd(for: missing.program))"
+  )
+}
 
 public enum Waited: ~Copyable, Sendable {
   case ended(End)
   case running(Running)
 }
 
+/// `ProcessRunner`'s, for a program `started` lets start.
 public struct Running: ~Copyable, Sendable {
-  private let pid: pid_t
-  private let signalsBefore: Int32
-  /// The seconds its group has to end by itself once asked to.
-  private let grace: Int
+  private let program: ProcessRunner.Running
 
-  deinit {
-    let others = otherGroups(startedBy: pid)
-    kill(-pid, SIGTERM)
-    endGroup(of: pid, reaped: false, within: grace)
-    end(others, within: grace)
-  }
+  private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
   public init(
     _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
     input: String = "/dev/null", output: String? = nil, errors: String? = nil
   ) throws {
-    if let why = startRefusal(words, environment: environment) { throw Refused(why) }
-    try self.init(
-      starting: words, in: folder, environment: environment, input: input, output: output,
-      errors: errors)
+    program = try started(words, environment: environment) {
+      try ProcessRunner.Running(
+        words, in: folder, environment: environment, without: $0, input: input, output: output,
+        errors: errors)
+    }
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
@@ -78,355 +63,37 @@ public struct Running: ~Copyable, Sendable {
     _ words: [String], in folder: String, environment: [String: String], output: String,
     endingWithin grace: Int
   ) throws {
-    try self.init(
-      starting: words, in: folder, environment: environment, output: output, errors: output,
-      endingWithin: grace)
+    program = try started(words, environment: environment, isOwn: true) {
+      try ProcessRunner.Running(
+        words, in: folder, environment: environment, without: $0, output: output, errors: output,
+        endingWithin: grace)
+    }
   }
 
-  /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl.
+  /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl, and the gate itself under strace.
   init(
-    starting words: [String], in folder: String? = nil, environment: [String: String] = [:],
-    input: String = "/dev/null", output: String? = nil, errors: String? = nil,
-    endingWithin grace: Int = groupEndSeconds
+    starting words: [String], in folder: String? = nil, output: String? = nil,
+    errors: String? = nil,
+    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd
   ) throws {
-    guard let first = words.first else {
-      throw Refused("no program to start: the words given are empty")
+    program = try started(words, isOwn: true) {
+      try ProcessRunner.Running(
+        words, in: folder, without: $0, output: output, errors: errors, endingWithin: grace)
     }
-    try writeStandardFiles(namedIn: words)
-    _ = handlersInstalled
-    #if canImport(Darwin)
-      var actions: posix_spawn_file_actions_t?
-    #else
-      var actions = unsafe posix_spawn_file_actions_t()
-    #endif
-    var steps = unsafe [posix_spawn_file_actions_init(&actions)]
-    defer { unsafe posix_spawn_file_actions_destroy(&actions) }
-    // a descriptor this process opened without close-on-exec (a lock, a library's file) is not the program's: on
-    // macOS by the flag below, which closes every one the actions do not open or name
-    #if !canImport(Darwin)
-      unsafe steps.append(posix_spawn_file_actions_addclosefrom_np(&actions, 3))
-    #endif
-    unsafe steps.append(posix_spawn_file_actions_addopen(&actions, 0, input, O_RDONLY, 0))
-    // emptied first, as what an earlier program left there would be read as this one's; appended to, so a program's
-    // output and its errors can share a file
-    let write = O_WRONLY | O_CREAT | O_TRUNC | O_APPEND
-    for (descriptor, file) in [(Int32(1), output), (2, errors)] {
-      if let file {
-        unsafe steps.append(
-          posix_spawn_file_actions_addopen(&actions, descriptor, file, write, 0o644))
-      } else {
-        #if canImport(Darwin)
-          unsafe steps.append(posix_spawn_file_actions_addinherit_np(&actions, descriptor))
-        #endif
-      }
-    }
-    if let folder {
-      #if canImport(Darwin)
-        unsafe steps.append(posix_spawn_file_actions_addchdir(&actions, folder))
-      #else
-        unsafe steps.append(posix_spawn_file_actions_addchdir_np(&actions, folder))
-      #endif
-    }
-    // no signal blocked and none ignored: the mask and the ignored signals of this process would pass to the program
-    #if canImport(Darwin)
-      var attributes: posix_spawnattr_t?
-    #else
-      var attributes = posix_spawnattr_t()
-    #endif
-    unsafe steps.append(posix_spawnattr_init(&attributes))
-    defer { unsafe posix_spawnattr_destroy(&attributes) }
-    var none = sigset_t()
-    var all = sigset_t()
-    unsafe sigemptyset(&none)
-    unsafe sigfillset(&all)
-    unsafe steps.append(posix_spawnattr_setsigmask(&attributes, &none))
-    unsafe steps.append(posix_spawnattr_setsigdefault(&attributes, &all))
-    var flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP
-    #if canImport(Darwin)
-      flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
-    #endif
-    unsafe steps.append(posix_spawnattr_setflags(&attributes, Int16(flags)))
-    // a group of its own, led by it, so that a signal passed on reaches every process it starts
-    unsafe steps.append(posix_spawnattr_setpgroup(&attributes, 0))
-    if let failed = steps.first(where: { $0 != 0 }) {
-      throw Refused(unsafe "cannot prepare \(named(words)): \(String(cString: strerror(failed)))")
-    }
-    var variables = environmentOfTheGate.merging(environment) { $1 }
-    // this gate's own, which a gate among its programs would write over
-    variables[placeVariable] = nil
-    if let folder {
-      var isFolder: ObjCBool = false
-      guard unsafe FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder),
-        isFolder.boolValue
-      else {
-        throw Refused(
-          "cannot start \(named(words)): the folder \(folder) it is to start in is not there or is no folder"
-        )
-      }
-    }
-    let program: String
-    do {
-      program = try found(first, on: variables["PATH"], startingIn: folder)
-    } catch {
-      throw Refused("cannot start \(named(words)): \(error)")
-    }
-    let argv = unsafe words.map { unsafe strdup($0) } + [nil]
-    let envp = unsafe variables.map { unsafe strdup("\($0)=\($1)") } + [nil]
-    defer {
-      for unsafe pointer in unsafe argv + envp {
-        unsafe free(pointer)
-      }
-    }
-    // what this process printed stays before what the program prints
-    fflush(nil)
-    // held from this thread until the program is in the list the handler passes a signal on to; another thread may
-    // take one meanwhile (--give-way's, `gate test-main`'s), whose handler passes it on before the program is in the
-    // list: the count is taken before the program starts, so wait sees that signal and ends the program's group
-    let signalsAtTheStart = signalsSoFar
-    var before = sigset_t()
-    var handled = signalsHandled()
-    unsafe pthread_sigmask(SIG_BLOCK, &handled, &before)
-    defer { unsafe pthread_sigmask(SIG_SETMASK, &before, nil) }
-    // a slot is picked and claimed by one thread at a time, so two programs started at once never take one
-    let started = try slotsTaken.withLock { known throws(Refused) in
-      guard let slot = (0..<programSlots).first(where: { unsafe programs[$0] == 0 }) else {
-        throw Refused(
-          "cannot start \(named(words)): \(programSlots) programs are started and not waited for")
-      }
-      var started = pid_t()
-      let status = scoredToDieFirst {
-        unsafe posix_spawn(&started, program, &actions, &attributes, argv, envp)
-      }
-      guard status == 0 else {
-        let place = folder.map { " in \($0)" } ?? ""
-        // the files it is given are opened as it starts, and one that cannot be is reported as the program
-        let files = ([input] + [output, errors].compactMap { $0 }).filter { $0 != "/dev/null" }
-        let opened = files.isEmpty ? "" : " or open \(Set(files).sorted().joined(separator: " "))"
-        throw Refused(
-          unsafe "cannot start \(named(words))\(place)\(opened): \(String(cString: strerror(status)))"
-        )
-      }
-      unsafe programs[slot] = started
-      known[started] = ProgramOfASlot(words: named(words), afterTheSignal: isInterrupted)
-      return started
-    }
-    pid = started
-    self.grace = grace
-    signalsBefore = signalsAtTheStart
   }
 
-  /// One that ignores the signal is not waited for to its own end. One past its bound is given up, which ends it with
-  /// every process of its group before its end is answered.
   public consuming func wait(stoppingAfter seconds: Int = programBound) throws -> End {
-    let waited = try wait(upTo: Double(seconds))
-    switch consume waited {
-    case .ended(let end): return end
-    case .running(let still):
-      _ = consume still
-      return .stopped(after: seconds)
-    }
+    try program.wait(stoppingAfter: seconds)
   }
 
   public consuming func wait(upTo seconds: Double) throws -> Waited {
-    let pid = self.pid
-    let grace = self.grace
-    let limit = ContinuousClock.now + .seconds(seconds)
-    // short at first, as most programs a gate runs (git, a version) end in a few milliseconds
-    var pause: useconds_t = 1_000
-    while true {
-      // a poll sees no EINTR: a signal is told by the count
-      if signalsSoFar != signalsBefore {
-        discard self
-        endGroup(of: pid, reaped: false, within: grace)
-        throw interruptedRefusal()
-      }
-      let end: End?
-      do {
-        end = try Self.ended(pid, options: WNOHANG)
-      } catch {
-        // a refused wait is of no child of this process, none to end; its number may be given to another's, which a
-        // signal passed on would reach
-        discard self
-        forget(pid)
-        throw error
-      }
-      if let end {
-        discard self
-        // the gate, asked to end, ends the group too, so the cleanup after finds no process writing
-        if isInterrupted { endGroup(of: pid, reaped: true, within: grace) } else { forget(pid) }
-        return .ended(end)
-      }
-      // polled once more after the time, so a program that ended within it is not given back
-      if ContinuousClock.now > limit { return .running(self) }
-      usleep(pause)
-      pause = min(pause * 2, 20_000)
+    switch try program.wait(upTo: seconds) {
+    case .ended(let end): .ended(end)
+    case .running(let still): .running(Running(still))
     }
   }
 
-  /// Ends the program alone, at once, and waits for the rest of its group to end by itself: a filter it writes to
-  /// meets the end of its input and writes what it holds.
-  consuming func killAlone() {
-    let pid = self.pid
-    let grace = self.grace
-    discard self
-    let others = otherGroups(startedBy: pid)
-    kill(pid, SIGKILL)
-    endGroup(of: pid, reaped: false, within: grace)
-    end(others, within: grace)
-  }
-
-  static func ended(_ pid: pid_t, options: Int32) throws -> End? {
-    var raw: Int32 = 0
-    let waited = unsafe waitpid(pid, &raw, options)
-    if waited == -1 {
-      guard errno == EINTR else {
-        throw Refused(
-          unsafe "cannot wait for the program \(pid): \(String(cString: strerror(errno)))")
-      }
-      return nil
-    }
-    guard waited == pid else { return nil }
-    let signal = raw & 0x7f
-    return signal == 0 ? .exited((raw >> 8) & 0xff) : .signaled(signal)
-  }
-}
-
-/// So that the cleanup after a signal finds no process still writing in what it removes.
-private func endGroup(of pid: pid_t, reaped: Bool, within seconds: Int) {
-  var reaped = reaped
-  var limit = ContinuousClock.now + .seconds(seconds)
-  var killed = false
-  var stillRuns = false
-  while true {
-    if !reaped {
-      var raw: Int32 = 0
-      let waited = unsafe waitpid(pid, &raw, WNOHANG)
-      reaped = waited == pid || (waited == -1 && errno == ECHILD)
-    }
-    // a process of the group not yet waited for still counts, so the program is waited for first
-    if reaped, kill(-pid, 0) == -1, errno == ESRCH { break }
-    if ContinuousClock.now > limit {
-      if killed {
-        stillRuns = true
-        break
-      }
-      kill(-pid, SIGKILL)
-      killed = true
-      // a busy machine takes a while to end what was killed, and a cleanup would meet it still writing
-      limit = ContinuousClock.now + .seconds(seconds)
-    }
-    usleep(2_000)
-  }
-  if let program = forget(pid), isInterrupted, !program.afterTheSignal {
-    let name = "\(program.words) (process \(pid)"
-    if stillRuns {
-      tellOfTheEnd(left: "\(name), which still runs \(seconds) s after it was killed)")
-    } else {
-      tellOfTheEnd(
-        ended: name + (killed ? ", killed as it still ran \(seconds) s after)" : ")"))
-    }
-  }
-}
-
-/// Ends the groups a program started beside its own, once its own has ended: a gate among its programs ends what it
-/// started itself, and a second signal would cut its cleanup short.
-private func end(_ groups: Set<pid_t>, within seconds: Int) {
-  for signal in [SIGTERM, SIGKILL] {
-    var left = groups.filter { kill(-$0, 0) == 0 }
-    for group in left { kill(-group, signal) }
-    let limit = ContinuousClock.now + .seconds(seconds)
-    while !left.isEmpty, ContinuousClock.now < limit {
-      usleep(2_000)
-      left = left.filter { kill(-$0, 0) == 0 }
-    }
-    if left.isEmpty { return }
-  }
-}
-
-let groupEndSeconds = 10
-
-@discardableResult
-private func forget(_ pid: pid_t) -> ProgramOfASlot? {
-  slotsTaken.withLock { known in
-    for slot in 0..<programSlots where unsafe programs[slot] == pid {
-      unsafe programs[slot] = 0
-    }
-    return known.removeValue(forKey: pid)
-  }
-}
-
-private let programSlots = 256
-
-/// The programs started and not yet waited for, 0 where none is: a block made once, as a signal handler may not
-/// allocate. The handler passes the signal on to each, as a signal sent to the gate alone would leave them running. It
-/// reads each slot as one word; every thread that writes one holds `slotsTaken`, which the handler never takes.
-private nonisolated(unsafe) let programs: UnsafeMutablePointer<pid_t> = {
-  let block = UnsafeMutablePointer<pid_t>.allocate(capacity: programSlots)
-  unsafe block.initialize(repeating: 0, count: programSlots)
-  return unsafe block
-}()
-
-/// A program that holds a slot, as the gate's end by a signal names it.
-private struct ProgramOfASlot {
-  let words: String
-  /// Begun after the signal, by the cleanup, so none the signal ended.
-  let afterTheSignal: Bool
-}
-
-private let slotsTaken = Mutex<[pid_t: ProgramOfASlot]>([:])
-
-func makeProgramSlots() { _ = unsafe programs }
-
-/// From a signal handler: a word read of each slot, and a call to the system.
-func signalPrograms(_ signal: Int32) {
-  for slot in 0..<programSlots {
-    let pid = unsafe programs[slot]
-    if pid > 0 { kill(-pid, signal) }
-  }
-}
-
-func candidates(_ program: String, on path: String?, in folder: String?, from here: String)
-  -> [String]
-{
-  let start = folder.map { $0.hasPrefix("/") ? $0 : "\(here)/\($0)" } ?? here
-  if program.contains("/") { return [program.hasPrefix("/") ? program : "\(start)/\(program)"] }
-  let path = path ?? "/usr/bin:/bin"
-  return path.split(separator: ":", omittingEmptySubsequences: false).map { entry in
-    let place = entry.isEmpty ? start : entry.hasPrefix("/") ? String(entry) : "\(start)/\(entry)"
-    return "\(place)/\(program)"
-  }
-}
-
-private func found(_ program: String, on path: String?, startingIn folder: String?) throws -> String
-{
-  let folders = path ?? "/usr/bin:/bin"
-  let files = candidates(
-    program, on: folders, in: folder, from: FileManager.default.currentDirectoryPath)
-  for file in files {
-    // a folder of the program's name is passed over, as the system passes over it
-    let target = URL(fileURLWithPath: file).resolvingSymlinksInPath().path
-    let kind =
-      try? FileManager.default.attributesOfItem(atPath: target)[.type] as? FileAttributeType
-    if kind == .typeRegular, FileManager.default.isExecutableFile(atPath: file) {
-      // a path is given to the system as it is, which reads it in the folder the program starts in
-      return program.contains("/") ? program : file
-    }
-  }
-  if program.hasPrefix("/") {
-    throw Refused("\(program) is no file that runs: give the path of one")
-  }
-  if program.contains("/") {
-    throw Refused(
-      "\(files[0]), \(program) read in the folder it starts in, is no file that runs: give its path from that "
-        + "folder, or from the root")
-  }
-  throw Refused(
-    "no folder of the PATH holds \(program) (\(folders)): "
-      + (isInTheContainer
-        ? "every step of gate test --all runs in a container, which has what \(containerFile) puts there: "
-          + debianPackageToAdd(for: program)
-        : "install it, or add its folder to the PATH")
-  )
+  consuming func killAlone() { program.killAlone() }
 }
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
@@ -445,14 +112,25 @@ func debianPackageToAdd(for program: String) -> String {
     + "search --regexp 'bin/\(program)$' names it)"
 }
 
+/// The file a program of that name is started from. In the full run's container the refusal says what to install there.
 public func programOnPath(_ program: String, path: String? = nil) throws -> String {
-  try found(program, on: path ?? environmentOfTheGate["PATH"], startingIn: nil)
+  do {
+    return try ProcessRunner.programOnPath(program, path: path)
+  } catch let refused as Refused {
+    throw refusedInTheContainer(refused) ?? refused
+  }
 }
 
-func named(_ words: [String]) -> String {
-  let shown = 12
-  let more = words.count > shown ? " and \(words.count - shown) more words" : ""
-  return words.prefix(shown).joined(separator: " ") + more
+func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: words) }
+
+/// A program's end to the caller that may give it a longer bound: in a package's gate by the argument, named here; a
+/// described step names its key itself.
+private func said(of end: End) -> String {
+  if case .stopped = end, !TheGate.fromTheDescription {
+    "\(end) (stoppingAfter:)"
+  } else {
+    "\(end)"
+  }
 }
 
 public func run(
@@ -460,7 +138,9 @@ public func run(
   stoppingAfter seconds: Int = programBound
 ) throws {
   let end = try Running(words, in: folder, environment: environment).wait(stoppingAfter: seconds)
-  guard end == .exited(0) else { throw Refused("\(named(words)) ended with \(end)", end: end) }
+  guard end == .exited(0) else {
+    throw Refused("\(named(words)) ended with \(said(of: end))", end: end)
+  }
 }
 
 /// What the program printed, its errors apart: refused, they come before how it ended (its output when it wrote no
@@ -479,7 +159,7 @@ public func answer(
       // a program that writes its errors to its output is read there
       let errorsText = try trimmedText(ofFile: errors)
       let lines = why(errorsText.isEmpty ? try trimmedText(ofFile: output) : errorsText)
-      let said = "\(named(words)) ended with \(end)"
+      let said = "\(named(words)) ended with \(OneGate.said(of: end))"
       throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
     }
     return try trimmedText(ofFile: output)

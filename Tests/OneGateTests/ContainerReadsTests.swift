@@ -303,3 +303,17 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
     #expect(try hostGateLauncher(home: home) == expected)
   }
 }
+
+/// Started in the container, such a program ends with the system's line of a library not found, which says no fix.
+@Test func aProgramThatReadsSwiftsLibrariesFromThisMachineIsRefusedAFullRunOnLinux() throws {
+  let own = "55d0-55e0 r-xp 00000000 08:01 42                         /home/me/onegate\n"
+  let libc =
+    "7f10-7f20 r-xp 00000000 08:01 43                         /usr/lib/x86_64-linux-gnu/libc.so.6\n"
+  #expect(refusalOfSwiftsLibraries(mapped: own + libc, by: "/home/me/onegate") == nil)
+  let swift =
+    "7f30-7f40 r-xp 00000000 08:01 44                         /opt/swift/usr/lib/swift/linux/libswiftCore.so\n"
+  let refusal = try #require(
+    refusalOfSwiftsLibraries(mapped: own + libc + swift, by: "/home/me/onegate"))
+  #expect(refusal.contains("/opt/swift/usr/lib/swift/linux/libswiftCore.so"))
+  #expect(refusal.hasSuffix("--build-system native --static-swift-stdlib and run that one"))
+}

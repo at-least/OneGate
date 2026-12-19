@@ -524,7 +524,7 @@ private func started(
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         + [image] + program,
       // the gate in it gives its own programs as long as any has, kills them, and cleans up
-      endingWithin: 3 * groupEndSeconds)
+      endingWithin: 3 * ProcessRunner.Running.secondsToEnd)
   }
   _ = try answer(
     run + [
@@ -686,7 +686,9 @@ private struct Inside {
     if let origin = try? answer(git(["remote", "get-url", "origin"]), in: repository.root) {
       try inCopy(["remote", "set-url", "origin", origin])
     }
-    let launcher = TheGate.fromTheDescription ? try ownProgram() : try hostGateLauncher(home: real)
+    let launcher =
+      TheGate.fromTheDescription
+      ? try ownProgramForTheContainer() : try hostGateLauncher(home: real)
     try FileManager.default.copyItem(atPath: launcher, toPath: "\(home)/\(gateInHome)")
   }
 
@@ -767,6 +769,28 @@ func ownProgram() throws -> String {
     )
   }
   return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+}
+
+/// This program's file, refused where it reads Swift's libraries from this machine, whose paths no container has.
+private func ownProgramForTheContainer() throws -> String {
+  let program = try ownProgram()
+  let mapped = try String(contentsOfFile: "/proc/self/maps", encoding: .utf8)
+  if let why = refusalOfSwiftsLibraries(mapped: mapped, by: program) { throw Refused(why) }
+  return program
+}
+
+/// `mapped` is the text of /proc/self/maps, which names each file the process runs from.
+func refusalOfSwiftsLibraries(mapped: String, by program: String) -> String? {
+  guard
+    let library = mapped.split(separator: "\n").lazy
+      .compactMap({ $0.split(separator: " ").last }).first(where: {
+        $0.hasSuffix("/libswiftCore.so")
+      })
+  else { return nil }
+  return
+    "\(program) reads Swift's libraries from this machine (\(library)), and the full run on Linux copies it into a "
+    + "container that has none there: build OneGate's onegate product with --build-system native "
+    + "--static-swift-stdlib and run that one"
 }
 
 /// The `gate` launcher the host runs, resolved past any symbolic link so the container gets the program itself rather

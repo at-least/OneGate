@@ -53,11 +53,6 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   #expect(said == [.passed("clean: unit passed (0s)"), .passed("clean: passed unit")])
 }
 
-@Test func aWaitTheSystemRefusesIsNoEnd() {
-  // this process's own pid is no child of it
-  #expect(throws: Refused.self) { try Running.ended(getpid(), options: 0) }
-}
-
 @Test func aCheckSaysItsSecondsAndAFailingOneEndsTheGate() throws {
   let checked = Part("p") { (steps) throws(PartStopped) in
     try steps.check("layout") {}
@@ -107,20 +102,4 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
 
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {
   #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
-}
-
-@Test func aProgramsCandidatesFollowThePATHAndAFolderNotFromTheRootIsReadInTheFolderItStartsIn() {
-  #expect(candidates("tool/x", on: nil, in: nil, from: "/here") == ["/here/tool/x"])
-  #expect(candidates("./x", on: "/two", in: "sub", from: "/here") == ["/here/sub/./x"])
-  #expect(candidates("/a/x", on: nil, in: "sub", from: "/here") == ["/a/x"])
-  #expect(candidates("tool", on: nil, in: nil, from: "/here") == ["/usr/bin/tool", "/bin/tool"])
-  #expect(
-    candidates("tool", on: "one:/two:", in: nil, from: "/here")
-      == ["/here/one/tool", "/two/tool", "/here/tool"])
-  #expect(
-    candidates("tool", on: "one:/two:", in: "sub", from: "/here")
-      == ["/here/sub/one/tool", "/two/tool", "/here/sub/tool"])
-  #expect(
-    candidates("tool", on: "one:/two:", in: "/there", from: "/here")
-      == ["/there/one/tool", "/two/tool", "/there/tool"])
 }

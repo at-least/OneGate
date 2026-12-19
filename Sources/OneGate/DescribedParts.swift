@@ -163,7 +163,8 @@ private final class DescribedRun {
     switch end {
     case .exited(0): wrong = entry.mustFail ? "passed, where it has to fail" : nil
     case .exited: wrong = entry.mustFail ? nil : "ended with \(end)"
-    case .signaled, .stopped: wrong = "ended with \(end)"
+    case .signaled: wrong = "ended with \(end)"
+    case .stopped: wrong = "ended with \(end) (\"\(DescriptionKey.stopsAfter.rawValue)\")"
     }
     let missing = entry.prints.filter { !output.contains($0) }
     guard wrong != nil || !missing.isEmpty else { return }

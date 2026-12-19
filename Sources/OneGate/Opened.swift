@@ -515,7 +515,7 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
   private func endOfTheTraced(
     _ words: [String], in folder: String, noted: String
   ) throws -> (End, TracedEnd?) {
-    // the gate asks its own programs to end and gives them groupEndSeconds, then removes its folders
+    // the gate asks its own programs to end and gives them ProcessRunner.Running.secondsToEnd, then removes its folders
     var running = try Running(starting: words, in: folder, endingWithin: 30)
     let limit = ContinuousClock.now + .seconds(3 * programBound)
     while true {

@@ -338,7 +338,8 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
   try inRepository(["a": "1", descriptionFile: file]) { folder in
     let said = try entriesSaid(in: folder)
     #expect(said.first?.contains("ended with its stop past its bound of 1 s, ") == true, "\(said)")
-    #expect(said.first?.hasSuffix(": mend it") == true, "\(said)")
+    #expect(
+      said.first?.hasSuffix("or give it longer (\"stops-after\"): mend it") == true, "\(said)")
   }
 }
 

@@ -3,37 +3,7 @@ import Synchronization
 
 // MARK: The signal that came
 
-/// Written by the signal handler and read between programs: the first signal, set once for good, and how many came.
-private let interruption = Atomic<Int32>(0)
-private let interruptions = Atomic<Int32>(0)
-
-var isInterrupted: Bool { interruption.load(ordering: .sequentiallyConsistent) != 0 }
-
-package var interruptedStatus: Int32? {
-  isInterrupted ? 128 + interruption.load(ordering: .sequentiallyConsistent) : nil
-}
-
-var signalsSoFar: Int32 { interruptions.load(ordering: .sequentiallyConsistent) }
-
-public func refuseIfInterrupted() throws {
-  if isInterrupted { throw interruptedRefusal() }
-}
-
-func interruptedRefusal() -> Refused {
-  Refused("ended by signal \(interruption.load(ordering: .sequentiallyConsistent))")
-}
-
-/// SIGPIPE too, as a gate whose reader is gone ends with its cleanup done.
-private let signalsThatEnd = [SIGINT, SIGTERM, SIGHUP, SIGPIPE]
-
-func signalsHandled() -> sigset_t {
-  var set = sigset_t()
-  unsafe sigemptyset(&set)
-  for signal in signalsThatEnd {
-    unsafe sigaddset(&set, signal)
-  }
-  return set
-}
+package var interruptedStatus: Int32? { interruptingSignal.map { 128 + $0 } }
 
 private func name(of signal: Int32) -> StaticString {
   switch signal {
@@ -44,71 +14,48 @@ private func name(of signal: Int32) -> StaticString {
   }
 }
 
-/// The first signal is passed on to the programs and said at once, who sent it and where the gate was, as a second may
-/// come before the cleanup is over; `saidWhenSignalled` says the rest. A second ends this process at once, its cleanup
-/// undone, as it would with no handler: a test process that starts programs stops on it.
-let handlersInstalled: Void = {
+/// Has the gate's lines said of a signal: at the first at once, who sent it and where the gate was, as a second may come
+/// before the cleanup is over; `saidWhenSignalled` says the rest.
+func reportSignalsByTheGate() { _ = toldByTheGate }
+
+private let toldByTheGate: Void = {
   // each made here, as making one in the handler would allocate or wait for the thread that makes it
-  makeProgramSlots()
-  _ = isInterrupted
-  _ = signalsSoFar
   _ = placeNow()
   _ = placeAtTheSignal
   _ = firstLine
   _ = secondLine
-  var action = sigaction()
-  let handler:
-    @convention(c) (Int32, UnsafeMutablePointer<siginfo_t>?, UnsafeMutableRawPointer?) -> Void = {
-      signal, info, _ in
-      let errorBefore = errno
-      defer { errno = errorBefore }
-      let (isFirst, _) = interruption.compareExchange(
-        expected: 0, desired: signal, ordering: .sequentiallyConsistent)
-      // each line the cleanup says after its reader is gone raises one more, which asks for nothing new
-      if !isFirst, signal == SIGPIPE {
-        signalPrograms(signal)
-        return
-      }
-      if isFirst { placeAtTheSignal.addPlace() }
-      // put together before the signal is passed on, which ends a sender that the gate itself started
-      let line = isFirst ? firstLine : secondLine
-      line.add("gate: ")
-      line.add(name(of: signal))
-      if !isFirst { line.add(" after another signal") }
-      unsafe line.addSender(info)
-      line.add(placeAtTheSignal)
-      signalPrograms(signal)
-      if isFirst {
-        interruptions.wrappingAdd(1, ordering: .sequentiallyConsistent)
+  unsafe setSignalReport(
+    SignalReport(
+      came: { signal, isFirst, info in
+        if isFirst { placeAtTheSignal.addPlace() }
+        let line = isFirst ? firstLine : secondLine
+        line.add("gate: ")
+        line.add(name(of: signal))
+        if !isFirst { line.add(" after another signal") }
+        unsafe line.addSender(info)
+        line.add(placeAtTheSignal)
+      },
+      passedOn: { signal, isFirst in
         // no reader is left to tell of a SIGPIPE
         if signal == SIGPIPE { return }
+        let line = isFirst ? firstLine : secondLine
         line.add(
-          ": it is passed on to the programs that run, and what the gate made is deleted; a second signal ends the gate at once\n"
+          isFirst
+            ? ": it is passed on to the programs that run, and what the gate made is deleted; a second signal ends the gate at once\n"
+            : ": the programs are killed and the gate ends at once, its cleanup undone: what its steps made may be left\n"
         )
         line.write()
-        return
-      }
-      signalPrograms(SIGKILL)
-      line.add(
-        ": the programs are killed and the gate ends at once, its cleanup undone: what its steps made may be left\n"
-      )
-      line.write()
-      var none = sigaction()
-      unsafe sigaction(signal, &none, nil)
-      raise(signal)
-    }
-  #if canImport(Darwin)
-    unsafe action.__sigaction_u.__sa_sigaction = handler
-  #else
-    unsafe action.__sigaction_handler.sa_sigaction = handler
-  #endif
-  // without SA_RESTART: a wait under way ends with EINTR
-  action.sa_flags = Int32(SA_SIGINFO)
-  // one at a time on a thread, as both write their lines
-  action.sa_mask = signalsHandled()
-  for signal in signalsThatEnd {
-    unsafe sigaction(signal, &action, nil)
-  }
+      },
+      ended: { program in
+        let name = "\(program.words) (process \(program.pid)"
+        if program.stillRuns {
+          tellOfTheEnd(left: "\(name), which still runs \(program.seconds) s after it was killed)")
+        } else {
+          tellOfTheEnd(
+            ended: name
+              + (program.isKilled ? ", killed as it still ran \(program.seconds) s after)" : ")"))
+        }
+      }))
 }()
 
 // MARK: Where the gate is
@@ -427,7 +374,8 @@ func tellOfTheRecord(_ what: String, isOfTheGateItself: Bool = false) {
 /// Runs a gate's work, which answers its exit status. When a signal ended it, says so last, once all is cleaned up, and
 /// answers the status a shell gives that signal's end.
 package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
-  _ = handlersInstalled
+  reportSignalsByTheGate()
+  handleSignals()
   let status = work()
   // a reader that went once it had what it wanted (gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {
