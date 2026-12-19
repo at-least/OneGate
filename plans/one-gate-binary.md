@@ -31,10 +31,10 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   `Gate:` trailer and the notes under `refs/notes/gate` keep their names, and a pass noted before a repository moves
   still counts after it.
 - `gate` and `onegate` stand beside each other while repositories move: a repository with a `Gate/` is run by the
-  installed `gate` 0.35.3 and the OneGate it pins, one with an `onegate.json` by `onegate`. Neither runs the other's.
-  `onegate` names `gate` for a `Gate/`; `gate` 0.35.3 knows nothing of `onegate.json`, so a version of it that names
-  `onegate` comes before the first repository moves (stage 4). So no program holds both ways, and `gate` is deleted once
-  nothing needs it.
+  installed `gate` and the OneGate it pins, one with an `onegate.json` by `onegate`. Neither runs the other's. Each
+  names the other where it is asked in the wrong kind of repository, `gate` from 0.35.4, which is tagged off v0.35.3 for
+  this alone and is installed with `onegate`, as two repositories have an `onegate.json` already. So no program holds
+  both ways, and `gate` is deleted once nothing needs it.
 - The library product `OneGate` goes, with `gateMain`, `TestCommand`, `Command` and every `public` made for a gate's
   code, and so does `gate-launcher`. A repository not yet moved keeps its pin, whose tag holds them. A fault met in that
   time in what they use is mended on a branch off the tag `v0.35.3`, as main no longer holds it.
@@ -43,8 +43,8 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   target named apart, both of SwiftPM's build systems build it there (tried on the Mac with Swift 6.4.2).
 - `onegate-private-names` becomes `onegate private-names`, with the same words, output and exit statuses. It was a
   program of its own so that no pin held it back, and there is no pin any more.
-- `onegate-standard` goes: this repository gets a description too, and `make test` becomes `onegate test` run by the
-  program just built from the checkout, so that a fault in OneGate is met by its own gate.
+- `onegate-standard` goes: this repository gets a description too, and `make test` becomes `onegate test --all` run by
+  the program just built from the checkout, so that a fault in OneGate is met by its own gate.
 - A repository adds no subcommand. What four of them have today (generate an API, serve test data, build a release) is a
   script or a program of that project, run by its own name. Two things they each wrote become OneGate's:
   - `onegate test <part>...` runs the parts named, and `onegate test --step <part>/<step> [--filter <text>]` one step,
@@ -61,8 +61,8 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   main, the tag, the machines' `onegate`, and then `released`.
 - A key that the installed version does not know is refused with that version's number, as a newer one may know it.
 - On GitHub, `gate-on-github.yml` is called at the branch `released`, which moves to a version's tag last, and builds
-  `onegate` from the commit it was itself called at. A repository's workflow then names no version, and OneGate's rule
-  on that workflow, which asks for the version the gate pins, asks for `released`.
+  `onegate` from the tag of its own version, which is written in it. A repository's workflow then names no version, and
+  OneGate's rule on that workflow, which asks for the version the gate pins, asks for `released`.
 
 ### What a repository keeps: `onegate.json`
 
@@ -335,17 +335,16 @@ name.
 - `onegate test-main` looks at the clones whose main has an `onegate.json` and leaves the others out, as `gate
   test-main` leaves out those with no `Gate/` today; it reads no pin. A machine's schedule starts both while
   repositories move, and they take the same lock, so one full run is under way at a time. Each looks for the other's
-  gates too before it calls the machine free: `gate` 0.35.3 does not know of `onegate test`, so it is told here that a
-  run by hand of a moved repository may meet one of its runs. A subcommand prints the gates that run on the machine, so
-  that another program which waits for them, as commit-review does, asks it and looks for no process by its name. What
-  GitHub ran is told by `gate test-main` alone until stage 5, as it reads notes that do not change and two would alert
-  twice.
+  gates too before it calls the machine free. A subcommand prints the gates that run on the machine, so that another
+  program which waits for them, as commit-review does, asks it and looks for no process by its name. Both are given
+  `--ci`: `gate test-main` leaves a moved repository out before it reads what GitHub ran, as it would tell its session
+  of a command and a file that are gone there, so each tells of its own repositories alone.
 - `onegate test-main` keeps what it knows in a folder of its own, as `gate test-main` reads and writes what it knows of
   every clone; the lock is one. Both are given `--watch`: each reads the sign its own kind gives on the other machine,
   so neither stops unseen, and a machine that is gone is alerted of twice. A sign is given from before the wait for the
-  lock, as the other program may hold it for hours; `gate` does so from 0.35.4. Without `--ci` it still reads what
-  GitHub ran, tells nobody, and takes a pass there for the run that `onegate reads` waits for, so a moved public
-  repository's reads are judged on Linux too.
+  lock, as the other program may hold it for hours; `gate` does both from 0.35.4, so that is installed before a schedule
+  starts `onegate test-main`. Without `--ci` it still reads what GitHub ran, tells nobody, and takes a pass there for
+  the run that `onegate reads` waits for, so a moved public repository's reads are judged on Linux too.
 - It gives the program that tells a session the system whose gate it is about, as sessions are held on machines of both:
   its first word is `linux` or `macos`, before the arguments `gate test-main` gives. So the program of `--tell` takes
   both forms before a schedule starts `onegate test-main`.
@@ -354,25 +353,27 @@ name.
   tests that start containers, as the container of a whole run has no docker, and that a failing step is refused at all.
   A run of OneGate's gate by itself, as `onegate test-main` starts it, says that it ran none of them. It is also by the
   `onegate` installed, so OneGate's own `onegate.json` uses a new key only once the version that reads it is installed,
-  and a commit that changes the standard and follows it is refused there until its version is. A pass noted so is of
-  `onegate.json` alone: what OneGate is tagged on is `make test` on both systems.
+  and a commit that changes the standard and follows it is refused there until its version is. So such a commit is
+  pushed to main with its version, tagged and installed the same day, as 0.36.0 was pushed; one that has to stand there
+  longer is refused by the schedule, and its session is told what it knows. A pass noted so is of `onegate.json` alone:
+  what OneGate is tagged on is `make test` on both systems.
 - A step's pass is kept by what `onegate.json` says of it and by nothing of a file its code stands in, as no step has
   code in the gate any more.
 - `gate-on-github.yml` builds the tag of its own version, which is written in it and held to it by a test. So it and the
   program are of one version wherever `released` stands by the time a run starts. Its first run on GitHub is the first
-  public repository's that moves: `released` is made at the tag while nothing calls it yet, and moves on with a mend
-  where that run shows a fault.
+  public repository's that moves: `released` is made at the tag while nothing calls it yet, and moves on where that run
+  shows a fault: to a new version's tag, whether the fault is the program's or the workflow's, as the two are of one
+  version.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
   held to it by a test.
-- A minor version is tagged. Its notes say in this order: install `onegate` beside `gate`, change each call of
-  `onegate-private-names`, then move each repository.
+- A minor version is tagged. Its notes say in this order: install `onegate` beside `gate`, and `gate` 0.35.4 with it,
+  change each call of `onegate-private-names`, then move each repository.
 
 ### Stage 4: the repositories move
 
 Before the first: the user's instructions to every agent name `gate test`, `gate test-main` and `gate simulator`. Their
 new wording is drafted and approved by the user first, as they hold for moved and unmoved repositories alike meanwhile.
-And `gate`, asked in a repository that has moved, says that a gate is a Swift package at `Gate/`, which an agent would
-then write: a version off the tag `v0.35.3` that names `onegate` there is tagged and installed.
+And `gate` 0.35.4 is installed on each machine.
 
 Each by its own session, one at a time, with the comparison of stage 2, its workflow at `released`, and its documents
 that name a command of its old gate corrected. The one whose gate tries its scripts goes last, as it is the most work.
@@ -380,7 +381,7 @@ that name a command of its old gate corrected. The one whose gate tries its scri
 ### Stage 5: what is left goes
 
 Once no repository has a `Gate/Package.swift`, on the machines and not in this repository, which holds nothing of it
-since stage 3: `gate` is uninstalled, its schedules go, and `onegate test-main` is given their `--ci`.
+since stage 3: `gate` is uninstalled and its schedules go.
 
 ### After stage 3, beside stages 4 and 5: `onegate review`
 
@@ -430,6 +431,13 @@ What its own plan has to answer, found by a review of this one:
   a quota is noted as that at once. A commit that also holds code, or a merge, is no such commit. The notes' ref stays
   `refs/notes/commit-review/`, as standing plans and the repositories that have not moved read it; the command a refusal
   names changes with the program.
+- While both programs review the same commits for the comparison, the new one writes no note: a gate reads every note
+  under that ref, so one of a trial would let work on a plan pass, or hold it back. And a repository that has not moved
+  is told by its pinned OneGate to run `commit-review plan-again`, so that name stays on the machine until the last has
+  moved, as a call of the new program.
+- Which image: that of the Dockerfile at the range's last commit, `onegate.Dockerfile`, or `Gate/Dockerfile` in a
+  repository that has not moved. A full run deletes its image, so a review builds its own. One that does not build ends
+  no review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
