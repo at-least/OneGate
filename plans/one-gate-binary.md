@@ -59,10 +59,13 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   `onegate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
   findings by repository. It is run on each system, as some rules are asked on one alone (Kotlin's layout on Linux, an
   Xcode project's settings on macOS), and for each folder that holds clones.
-- A clone in no such folder is held by a folder with a link to it. `standard --each` runs no step, so it does not meet a
-  rule that a step or a whole run holds (detekt's configuration, the compiler's flags of a Gradle build, the list of a
-  package's tests, the labels of an image): a version that changes one is tried by `onegate test --all` of the candidate
-  in a copy of each repository that has such a step.
+- A clone in no such folder is named by `--repository`, as `onegate test-main` takes one: `standard --each` gets it in
+  the version before it is first needed, and until then such a clone is held by a run of `onegate standard` in a clean
+  checkout of its main. `standard --each` runs no step and asks nothing of GitHub or of commits, so it does not meet a
+  rule held there (detekt's configuration, the compiler's flags of a Gradle build, the list of a package's tests, the
+  labels of an image, a private repository's workflow): a version that changes one is tried by the candidate's `onegate
+  test --all` in a clone of each repository it is of, where the files that its image's label `onegate.reads` names are
+  put first.
 - The order of a version whose findings the installed one takes mended too, as most are: the candidate's `standard
   --each`, its findings mended on each main, the tag, the machines' `onegate`, and then `released`.
 - What the installed version refuses cannot be on a main before: a Swift setting that becomes required, a key of
@@ -154,7 +157,9 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   Linux whatever its Swift, and the first says which, as that run is in a container, whose image may have another Swift
   than the machine. On a Mac the Swift counts, as the run is the machine's own. `onegate test` takes a whole run's pass
   of the machine's own Swift alone on both systems: its steps run by that Swift, and one that passed by another says
-  nothing of it.
+  nothing of it. So where an image has another Swift than the machine, `onegate test` finds no whole run to go by: it
+  asks origin for one each time, some two seconds, and goes by each step's own pass. An image is kept at the machine's
+  Swift for that.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
@@ -460,11 +465,13 @@ What its own plan has to answer, found by a review of this one:
   provider's: where it does, the account has a folder of its own, mounted in place of a copy, and one turn of it runs at
   a time. Else a copy that a killed run left is deleted by the next.
 - `refuseWorkOnPlansNotReviewed` reads a note on the very commit that added a plan, of one finished plan review, or of a
-  quota spent. So such a commit is reviewed alone beside its range, and its note is written as today. A quota spent lets
-  work pass where no reviewer's note says otherwise, and the gate does not know how many reviewers there are: so it is
-  noted once each reviewer of the machine has ended or has no quota either, never while one is still to answer. A commit
-  that also holds code, or a merge, is no such commit. The notes' ref stays `refs/notes/commit-review/`, as standing
-  plans and the repositories that have not moved read it; the command a refusal names changes with the program.
+  quota spent. So such a commit is reviewed alone beside its range, and its note is written as today. The gate does not
+  know how many reviewers there are, and takes a quota spent for an answer where no other note says otherwise. So one
+  program writes the notes of all of them, from what it knows of each: a review that ended is noted at once, and the
+  others once none is still to answer, each as it stands then, a quota spent or a failure. One that waits for its quota
+  until it is given up is a quota spent. A commit that also holds code, or a merge, is no such commit. The notes' ref
+  stays `refs/notes/commit-review/`, as standing plans and the repositories that have not moved read it; the command a
+  refusal names changes with the program.
 - While both programs review the same commits for the comparison, the new one writes no note: a gate reads every note
   under that ref, so one of a trial would let work on a plan pass, or hold it back. And a repository that has not moved
   is told by its pinned OneGate to run `commit-review plan-again`, so that name stays on the machine until the last has
@@ -480,20 +487,21 @@ What its own plan has to answer, found by a review of this one:
   it does not have the label `onegate.gate`, as a full run deletes each image with that one whose program is gone. A
   review's container is of one turn, and is deleted by its program's number as a full run's is. One that does not build
   ends no review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
-- The copy of the repository is the review's and not its container's, as a resumed session goes on from the proofs and
-  the build it left there: it is kept beside the folder of the session and deleted once the review has ended, or
-  unfinished after a set time, which ends the review and is said. A turn holds a lock of its review while it runs, and
-  what deletes takes that lock, so none is deleted under a turn. A plan's review that ends so writes no note where a
-  quota spent is noted, as that still says what holds, and is noted as failed where nothing is, with the command that
-  begins it again. docker limits no folder of the machine that is mounted, so the review measures the copy while a turn
-  runs and ends the turn past a set size: a build may go past it for a moment.
+- All that a review may write is in one folder of its own on the machine, its container's other files being read-only:
+  the copy of the repository, the agent's home and session, the caches, what it found, `/tmp`. So a resumed session goes
+  on from the proofs and the build it left, and what is measured is all there is, as docker limits no mounted folder:
+  past a set size the review has failed and is said to have, for what it took. The folder is deleted once its review has
+  ended, failed or been given up after a set time. One turn of a reviewer runs at a time, under a lock of that reviewer
+  whose file stays; what deletes asks for it without waiting, and leaves what is in use to its next look.
 - The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that
-  file taken out of the checkout still gives it. Where no tree of the range, nor of a parent just outside it, holds such
-  a file, as in most, the copy is a shallow clone cut at those parents, with no remote: every commit keeps its id and
-  its parents, a merge and a first commit too. Where one does, no commit is given: the copy is a repository of one
-  commit, of the last tree without those files, and beside it stand each commit's message and its difference, without
-  them, named by the commit's own id. The agent is told of every path left out, whatever the messages say. A file
-  git-crypt holds stays as it is stored, its filter turned off as `onegate test-main` does.
+  file taken out of the checkout still gives it. Where the range is a line of commits on from its first one's parent, as
+  most are, and no tree of it or of that parent holds such a file, the copy is a shallow clone cut at that parent, with
+  no remote, and every commit keeps its id. Any other range (a merge of what left main before it, a branch written anew,
+  a secret) is given with no history, as a clone cut at several commits answers `A..B` with more than the range holds:
+  the copy is a repository of one commit, of the last tree without those files, and beside it stand the whole difference
+  and a file for each commit, numbered in their order, with its id, its parents, its message and its difference from its
+  first parent. The agent is told of every path left out. A file is a secret's by its path, but for one whose every blob
+  in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `onegate test-main` does.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
