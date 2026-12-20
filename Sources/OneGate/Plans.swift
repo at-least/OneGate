@@ -95,15 +95,7 @@ package func refuseWorkOnPlansNotReviewed(
       inHead.contains(plan) || addedUnpublished.contains(plan)
       ? "HEAD" : inPublished.contains(plan) ? published : nil
     let added =
-      try tip.map { tip in
-        try answer(
-          git([
-            "log", "-1", "--format=%H", "--no-patch", "--diff-filter=A", "--no-renames",
-            "--diff-merges=dense-combined", tip,
-            "--", plan,
-          ]),
-          in: repository)
-      } ?? ""
+      try tip.map { try commitThatAdded(plan, inHistoryOf: $0, repository: repository) } ?? ""
     guard !added.isEmpty else {
       off.append(
         "\(plan) is not committed: commit it alone and push it, as commit-review reviews a plan once origin holds it"
@@ -192,6 +184,22 @@ package func refuseWorkOnPlansNotReviewed(
           + "commit that added it: \(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)")
     )
   }
+}
+
+/// The newest commit of `tip`'s history that added `path`, whole, or "" where none did. A merge added it where no parent
+/// held it. git log's filter for added files also prints a merge that joined its parents' edits of the file, with no
+/// file after its hash: that one added nothing and is passed over.
+private func commitThatAdded(_ path: String, inHistoryOf tip: String, repository: String) throws
+  -> String
+{
+  let printed = try answer(
+    git([
+      "log", "--format=%x00%H", "--name-only", "--diff-filter=A", "--no-renames",
+      "--diff-merges=dense-combined", tip, "--", path,
+    ]), in: repository)
+  let added = printed.split(separator: "\0").lazy.map { $0.split(separator: "\n") }
+    .first { $0.count > 1 }
+  return added.map { String($0[0]) } ?? ""
 }
 
 /// A review's line that is a plan's, finished or failed.
