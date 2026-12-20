@@ -775,3 +775,7 @@ what it reads, where, and each exit status it ends with. It needs git and gh alo
 that it runs `MachineTests/` by `swift test` itself: what a run in a container cannot hold, as it has no docker, and
 that the program refuses what fails, which a program that passed whatever fails would not say of itself. AGENTS.md says
 on which systems it passes before a version is tagged.
+
+## License
+
+MIT (`LICENSE`).
