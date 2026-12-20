@@ -53,7 +53,19 @@ private final class DescribedRun {
   }
 
   func run() throws(PartStopped) {
+    var readingAlone: [DescribedEntry] = []
+    func runThoseReadingAlone() throws(PartStopped) {
+      let run = readingAlone
+      readingAlone = []
+      try steps.checks(run.map { check in (check.name, { try self.work(of: check) }) })
+    }
     for check in part.checks {
+      // those that stand together run whatever the others found, as each only reads
+      if case .refuseLines = check.kind, isHere(check) {
+        readingAlone.append(check)
+        continue
+      }
+      try runThoseReadingAlone()
       if let tests = check.swiftTest, isHere(check) { try listTests(for: tests) }
       if let system = check.onlyOn, system != .current {
         steps.leave(check.name, to: system)
@@ -61,6 +73,7 @@ private final class DescribedRun {
       }
       try steps.check(check.name) { try work(of: check) }
     }
+    try runThoseReadingAlone()
     for step in part.steps where isHere(step) {
       if let tests = step.swiftTest { try listTests(for: tests) }
     }
@@ -452,13 +465,13 @@ private final class DescribedRun {
     let changed = try before.filter { try contents(of: "\(root)/\($0.path)") != $0.held }.map(
       \.path)
     guard changed.isEmpty else {
-      let shown =
+      let files = changed.joined(separator: " ")
+      let keep =
         !isInTheContainer
-        ? "git diff -- \(changed.joined(separator: " ")) shows it"
-        : "run it in the checkout to have what it writes, as the copy this run is of is deleted"
+        ? "git diff -- \(files) shows what changed: keep it with the change"
+        : "the copy this run is of is deleted: run it in the checkout, and keep what it writes with the change"
       throw Refused(
-        "\(named(words)) wrote \(changed.joined(separator: " ")) anew, so \(changed.count == 1 ? "it was" : "they were") not as it "
-          + "writes \(changed.count == 1 ? "it" : "them") (\(shown)): \(entry.fix)"
+        "\(named(words)) wrote \(files) anew, which the checkout did not hold as it writes it; \(keep); \(entry.fix)"
       )
     }
     guard let says = entry.says else { return }

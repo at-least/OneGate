@@ -243,6 +243,29 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
+/// A writer mends the lines of every rule after one run.
+@Test func everyRuleOnLinesThatStandTogetherIsToldInOneRun() throws {
+  func rule(_ name: String, _ pattern: String) -> String {
+    "{\"check\": \"\(name)\", \"refuse-lines\": {\"pattern\": \"\(pattern)\", \"among\": [\"a\"]}, \"fix\": \"mend \(name)\"}"
+  }
+  let file = described(
+    step("unit"),
+    checks: [
+      rule("first", "one"), rule("second", "two"), rule("third", "three"),
+      "{\"check\": \"build\", \"run\": [\"true\"], \"fix\": \"mend it\"}", rule("fourth", "four"),
+    ].joined(separator: ","))
+  try inRepository(["a": "one three four\n", descriptionFile: file]) { folder in
+    let (_, said) = try run(folder)
+    #expect(
+      entries(said) == [
+        "p: second passed",
+        "p: first failed: a:1: one three four\neach line above holds what one takes: mend first",
+        "p: third failed: a:1: one three four\neach line above holds what three takes: mend third",
+      ], "the failures stand last, and the program after them does not run")
+    #expect(said.last == .failed("gate: stopped at p/first p/third"), "\(said)")
+  }
+}
+
 @Test func aPlantedFaultPassesOnlyByTheWordsItIsRefusedWith() throws {
   func said(_ script: String) throws -> [String] {
     let file = described(
@@ -267,17 +290,17 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
 @Test func aFileWrittenAnewIsRefusedOnceAndPassesAsItWasWritten() throws {
   let file = described(
     "{\"step\": \"generated\", \"run\": [\"sh\", \"-c\", \"echo new > a\"], \"leaves-unchanged\": [\"a\"], "
-      + "\"always-runs\": true, \"fix\": \"keep it with the change\"}")
+      + "\"always-runs\": true, \"fix\": \"mend the program\"}")
   try inRepository(["a": "old\n", descriptionFile: file]) { folder in
     let first = try entriesSaid(in: folder)
-    let shown =
+    let keep =
       isInTheContainer
-      ? "run it in the checkout to have what it writes, as the copy this run is of is deleted"
-      : "git diff -- a shows it"
+      ? "the copy this run is of is deleted: run it in the checkout, and keep what it writes with the change"
+      : "git diff -- a shows what changed: keep it with the change"
     #expect(
       first.first
-        == "p: generated failed: sh -c echo new > a wrote a anew, so it was not as it writes it (\(shown)): "
-        + "keep it with the change")
+        == "p: generated failed: sh -c echo new > a wrote a anew, which the checkout did not hold as it writes it; "
+        + "\(keep); mend the program")
     let second = try entriesSaid(in: folder)
     #expect(second.first == "p: generated passed")
   }

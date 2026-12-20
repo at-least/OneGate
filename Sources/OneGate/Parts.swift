@@ -60,9 +60,14 @@ struct ShippedFiles: Equatable, Sendable {
 
 package struct PartStopped: Error, CustomStringConvertible {
   package let description: String
-  let at: String?
+  /// The entries it stopped at, none where a signal ended it.
+  let at: [String]
 
   fileprivate init(_ description: String, at: String?) {
+    self.init(description, atEach: at.map { [$0] } ?? [])
+  }
+
+  fileprivate init(_ description: String, atEach at: [String]) {
     self.description = description
     self.at = at
   }
@@ -161,6 +166,23 @@ package final class Steps: ~Sendable {
     sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
     passed.append(name)
     return made
+  }
+
+  /// Checks of which none rests on one before it: each runs whatever the others found, so that one run shows every
+  /// failure of them, told after those that passed, and the part stops there.
+  func checks(_ all: [(name: String, work: () throws -> Void)]) throws(PartStopped) {
+    var failed: [PartStopped] = []
+    for one in all {
+      do {
+        try check(one.name, one.work)
+      } catch {
+        if isInterrupted { throw error }
+        failed.append(error)
+      }
+    }
+    guard let last = failed.popLast() else { return }
+    for one in failed { sayLine(.failed("\(part): \(one)")) }
+    throw PartStopped(last.description, atEach: failed.flatMap(\.at) + last.at)
   }
 
   /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `onegate test` skips it, but
@@ -462,7 +484,7 @@ func runParts(
     failed += steps.failed
     if let stopped {
       say(.failed("\(part.name): \(stopped)"))
-      ends.append("stopped at \(part.name)/\(stopped.at ?? "")")
+      ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
     }
     let untested = shippedUntested(by: steps, of: part.name, root: root, into: &shipped, say: say)

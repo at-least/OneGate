@@ -4,8 +4,9 @@ Agents write this project entirely, and it is fully optimized for agent vibe cod
 
 `onegate` is one program that runs the gate of every repository. A repository says what its gate is in `onegate.json`,
 at its root, and holds no code for it. A gate is a list of parts, and a part runs its checks (build, rule checks) first
-and its test steps after them. A check that fails ends the gate where it is, as its writer mends it in seconds; every
-test step runs to its end, so one run shows every failure, and the gate's last line names each step that failed. Each
+and its test steps after them. A check that fails ends the gate where it is, as its writer mends it in seconds, but for
+the `"refuse-lines"` that stand one after another, which all run; every test step runs to its end, so one run shows
+every failure, and the gate's last line names each step that failed. Each
 check and test step says how many seconds it took, and a part that passed names them in its last line.
 
 ```json
