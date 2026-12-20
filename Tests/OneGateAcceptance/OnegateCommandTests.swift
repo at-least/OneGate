@@ -220,6 +220,21 @@ import Testing
   }
 }
 
+/// The first gate of a repository just made runs before its first commit, with an origin that has no branch yet.
+@Test func theGateRunsBeforeTheFirstCommit() throws {
+  try inFolder { folder in
+    try git(["init", "--quiet", "--bare", "origin"], in: folder)
+    try git(["init", "--quiet", "--initial-branch=main", "new"], in: folder)
+    let new = "\(folder)/new"
+    try git(["remote", "add", "origin", "\(folder)/origin"], in: new)
+    try write(
+      ["src/a": "1", "onegate.json": describedGate(describedStep("unit", "true"))], in: new)
+    let ran = try onegate("test", in: new)
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains("src: passed unit"), "\(ran.text)")
+  }
+}
+
 @Test func thisMachinesPassOfTheFilesAsTheyAreIsAskedFor() throws {
   try inRepository(["src/a": "1", "onegate.json": describedGate(describedStep("unit", "true"))]) {
     folder in

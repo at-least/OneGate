@@ -300,7 +300,7 @@ private final class DescribedRun {
   private func test(_ tests: DescribedNodeTest, _ running: EntryRun) throws {
     let root = running.root
     let files = tests.files(among: try Repository(holding: root).files())
-      .filter { FileManager.default.fileExists(atPath: "\(root)/\($0)") }.map { "\(root)/\($0)" }
+      .map { "\(root)/\($0)" }
     // with no file, node would look for its own
     let gone = tests.among.filter { place in
       !files.contains { isInside($0, folder: "\(root)/\(place)") }

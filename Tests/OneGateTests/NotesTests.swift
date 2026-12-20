@@ -196,6 +196,15 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     #expect(lines.contains { $0.contains("server: a skipped: nothing it reads changed since") })
     #expect(lines.contains { $0.contains("server: any passed") })
 
+    // the program of another machine, or of GitHub's run, is of other bytes, though of one version
+    let own = try toolchain()
+    let program = try #require(own.firstMatch(of: #/ \(([0-9a-f]{12})\)$/#)).output.0
+    let another = own.replacing(program, with: " (000000000000)")
+    #expect(try there.lastPass(entry: entry(of: ["server"], on: another))?.after == 0)
+    #expect(
+      try there.lastPass(
+        entry: entry(of: ["server"], on: another.replacing("OneGate ", with: "OneGate 9"))) == nil)
+
     // origin gone, as with no network: what was fetched before still counts
     try git(["remote", "set-url", "origin", "\(folder)/gone"], in: there.root)
     #expect(try there.lastPass(entry: entry(of: ["server"], on: try toolchain()))?.after == 0)

@@ -84,6 +84,13 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
       #expect(fewer.text.contains("declare 2 tests"), "\(fewer.text)")
       #expect(fewer.text.contains(":app:test --rerun --console=plain"), "\(fewer.text)")
 
+      // a file of tests that is deleted and not yet committed declares none
+      try FileManager.default.removeItem(atPath: "\(folder)/sdk/app/src/test/BTest.java")
+      let deleted = try runs(in: folder)
+      #expect(deleted.end == .exited(0), "\(deleted.text)")
+      #expect(deleted.text.contains("unit: 1 tests ran"), "\(deleted.text)")
+      try git(["checkout", "--quiet", "sdk/app/src/test/BTest.java"], in: folder)
+
       // the reports of the run before are still there, and are none of this one's
       try write(["sdk/report": report(2)], in: folder)
       #expect(try runs(in: folder).end == .exited(0))

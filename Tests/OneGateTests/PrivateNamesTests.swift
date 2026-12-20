@@ -165,6 +165,28 @@ private func checked(
   #expect(refused.contains("notes.md:1, not committed: kite"), "\(refused)")
 }
 
+/// Before its first commit, what the checkout holds is read all the same: the paths and lines of what git has been
+/// told of and of what it has not.
+@Test func aRepositoryWithNoCommitYetIsReadToo() throws {
+  try inFolder { folder in
+    let new = "\(folder)/new"
+    try git(["init", "--quiet", "--initial-branch=main", new], in: folder)
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: new)
+    try reachAnEmptyOrigin(in: new)
+    try write(["added.md": "of reed\n"], in: new)
+    try git(["add", "added.md"], in: new)
+    try write(["notes.md": "of kite\n"], in: new)
+    let refused = #expect(throws: Refused.self) {
+      try refuseNamesOfPrivateRepositories(
+        repository: new, say: { _ in }, privateRepositories: { ["owner/kite", "other/reed"] })
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        "added.md:1, not committed: reed\nnotes.md:1, not committed: kite\n") == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
 /// Where the names cannot be had or need not be looked for, the check says why and passes.
 @Test(
   arguments: [
@@ -549,6 +571,16 @@ private func ended(
     #expect(
       unborn.line.contains("git symbolic-ref HEAD refs/heads/<origin's branch>"), "\(unborn)")
     #expect(unborn.wrong == [])
+    // one that names an object which is no commit, as where the commit was deleted on origin, is answered alike
+    let tree = try gitAnswer(["rev-parse", "refs/heads/main^{tree}"], in: mirror)
+    try git(["symbolic-ref", "HEAD", "refs/heads/main"], in: mirror)
+    try (tree + "\n").write(toFile: "\(mirror)/HEAD", atomically: true, encoding: .utf8)
+    let detached = ended(["--text", "\(folder)/text.md"], in: mirror)
+    #expect(detached.status == 69)
+    #expect(
+      detached.line.contains("/mirror.git names no commit by its HEAD (detached at \(tree))"),
+      "\(detached)")
+    #expect(detached.wrong == [])
     // the fix it gives is enough
     try git(["symbolic-ref", "HEAD", "refs/heads/main"], in: mirror)
     #expect(ended(["--text", "\(folder)/text.md"], in: mirror).status == 65)

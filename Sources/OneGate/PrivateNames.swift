@@ -237,7 +237,9 @@ private func refusePrivateNames(
   }
   guard let published = try originsBranch(in: repository) else {
     if try isMirror(repository) {
-      let head = try answer(git(["symbolic-ref", "--quiet", "HEAD"]), in: repository)
+      let head =
+        try answerWhereItPasses(git(["symbolic-ref", "--quiet", "HEAD"]), in: repository)
+        ?? "detached at \(answer(git(["rev-parse", "HEAD"]), in: repository))"
       throw NotJudged(
         description:
           "no private repository's name was looked for in \(place), as the mirror \(repository) names no commit by "
@@ -376,13 +378,14 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
       found(line.text, at: "commit \(short), \(line.file):\(line.at)")
     }
   }
+  let head = try headOrNoFile(of: repository)
   let uncommittedPaths = try answer(
-    git(["diff"] + addedPathsWords + ["HEAD"]), in: repository)
+    git(["diff"] + addedPathsWords + [head]), in: repository)
   for path in uncommittedPaths.split(separator: "\0").map(String.init) {
     places += found(path, at: "\(path), not committed, its path")
   }
   let uncommitted = try answer(
-    git(["diff"] + patchWords + ["HEAD"]), in: repository)
+    git(["diff"] + patchWords + [head]), in: repository)
   places += try added(in: uncommitted).flatMap { line in
     found(line.text, at: "\(line.file):\(line.at), not committed")
   }
@@ -438,9 +441,11 @@ private func untrackedPublished(in repository: String) throws -> (
 package let backgroundsMain = "refs/onegate/background"
 
 /// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds, as origin/… or
-/// `backgroundsMain` has it; every one where origin has no branch yet. Nil where `publishedBranch` is.
+/// `backgroundsMain` has it; every one where origin has no branch yet, and none before the first commit. Nil where
+/// `publishedBranch` is.
 func unpublishedCommits(repository: String) throws -> [String]? {
   guard try publishedBranch(of: repository) != nil else { return nil }
+  guard try headOrNoFile(of: repository) == "HEAD" else { return [] }
   let (fetched, _) = try attempt(
     git(["rev-parse", "--verify", "--quiet", backgroundsMain]), in: repository)
   return try answer(
@@ -453,6 +458,14 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 
 /// The tree that holds no file, which git knows in every repository.
 private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+/// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
+/// made yet.
+func headOrNoFile(of repository: String) throws -> String {
+  let (end, _) = try attempt(
+    git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]), in: repository)
+  return end == .exited(0) ? "HEAD" : emptyTree
+}
 
 /// origin's branch that the push goes to: its HEAD's, else main. Where none is fetched origin is asked: one with no
 /// branch, as a repository just made has, holds `emptyTree`, as the first push publishes all there is. Nil where it has

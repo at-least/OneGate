@@ -348,8 +348,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/onegate/tools`, so a
   repository keeps none of them among its packages. Stylelint runs on node, so a repository that holds CSS needs node
   and npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked
-  and no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so. A `node_modules` that is
-  there is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
+  and no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so; where that install fails
+  or a signal ends it, the gate deletes what it had made. A `node_modules` that is there is never replaced: one that is
+  not what the lock names is refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the
   configuration OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why,
   checked for the Python `pythonVersion` in Sources/OneGate/Python.swift names, Debian's; that is not laid out as `ruff
@@ -362,8 +363,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   machine's and a module git ignores are none of these, so every checkout gives the same. The packages are read from the
   `.venv` beside the `uv.lock`, the `pyproject.toml`'s own or its workspace's: where there is none the gate runs `uv
   sync --locked` with every group and no extra, the repository's own projects not built, and says so, which needs uv on
-  the PATH, and one that lacks what `uv.lock` names is refused. A package with no types, or of another system's alone,
-  has those of the names used written in `typings/<package>/__init__.pyi`. basedpyright runs on node.
+  the PATH, and deletes what it had made where that install fails or a signal ends it; one that lacks what `uv.lock`
+  names is refused. A package with no types, or of another system's alone, has those of the names used written in
+  `typings/<package>/__init__.pyi`. basedpyright runs on node.
 - Shell (`.sh`, `.bash`, and any file whose first line names a shell, but Gradle's `gradlew`) that shellcheck reports,
   its optional checks on but those listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as shfmt does
   by `shfmtStyle` in Sources/OneGate/Shell.swift, which `onegate format` rewrites; or whose first line is another
@@ -591,10 +593,10 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
-  simulators, containers, images and parts' folders were deleted, and which are left, with why; and what had been
-  recorded as passed before it. SIGPIPE has no first line, as its reader is gone. SIGKILL can be told by no program: a
-  run whose output stops with neither an end nor these lines was killed so, or its machine stopped; a simulator, a
-  container or an image it made is deleted by the next run that makes one.
+  simulators, containers, images, parts' folders and packages half installed were deleted, and which are left, with why;
+  and what had been recorded as passed before it. SIGPIPE has no first line, as its reader is gone. SIGKILL can be told
+  by no program: a run whose output stops with neither an end nor these lines was killed so, or its machine stopped; a
+  simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -637,10 +639,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.36.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.36.1
-swift build --package-path ~/.cache/onegate/source-0.36.1 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.36.2 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.36.2
+swift build --package-path ~/.cache/onegate/source-0.36.2 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.36.1/.build/release/onegate ~/.local/bin/onegate
+install ~/.cache/onegate/source-0.36.2/.build/release/onegate ~/.local/bin/onegate
 ```
 
 Where `~/.local/bin/onegate` is a link to a program that a script of one's own installs, that script is what installs

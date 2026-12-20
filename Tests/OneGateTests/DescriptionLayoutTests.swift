@@ -56,7 +56,7 @@ private func laidOutAgain(_ text: String) throws -> String {
 @Test func aDockerfileThatCopiesAFileOfTheRepositoryIsRefusedByItsLine() throws {
   try refuseCopiesIntoTheImage(
     "FROM swift:6.4-trixie\nCOPY --from=node:24 /usr/bin/node /usr/bin/\nADD https://example.com/a /a\nADD http://example.com/a /a\nRUN echo COPY\n"
-      + "# COPY a /a\nRUN cat <<EOF >b && echo \\\n  ADD a /a\nCOPY a /a\nEOF\nCOPY <<-'END' /c\nADD a /a\n  END\n"
+      + "# COPY a /a\nRUN cat <<EOF >b && echo \\\n  ADD a /a\nCOPY a /a\nEOF\nCOPY <<-'END' /c\nADD a /a\n\tEND\n"
   )
   let refused = #expect(throws: Refused.self) {
     try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\ncopy \\\n  tools /tools\n")
@@ -64,6 +64,33 @@ private func laidOutAgain(_ text: String) throws -> String {
   #expect(
     refused?.description.hasPrefix(
       "\(containerFile):2: copy  tools /tools\nthe image is built from no file") == true)
+}
+
+/// Docker joins an instruction's lines first and reads its here-documents after the last of them, parts words at tabs
+/// too, and takes a file of Windows' line ends.
+@Test(arguments: [
+  ("RUN cat <<EOF >b && echo \\\n  ok\nCOPY a /a\nEOF\nCOPY tools /tools\n", 6),
+  ("COPY\ttools /tools\n", 2),
+  ("RUN cat <<EOF >b\r\nhi\r\nEOF\r\nCOPY tools /tools\r\n", 5),
+  // the shell's own <<< and a shift are no here-document, and neither is one of another instruction
+  ("RUN cat <<<word && echo $((1<<n))\nENV A=a <<b\nCOPY tools /tools\n", 4),
+  // its end is the whole word, and what no later line ends is none, which docker would refuse
+  ("RUN cat <<END-OF-FILE >b\nhi\nEND-OF-FILE\nCOPY tools /tools\n", 5),
+  ("RUN echo \"see <<EOF\"\nCOPY tools /tools\n", 3),
+  ("RUN cat <<A <<'D' >b\nCOPY a /a\nA\nCOPY d /d\nD\nCOPY tools /tools\n", 7),
+])
+func aCopyIsFoundWhereverDockerReadsOne(instructions: String, line: Int) throws {
+  let refused = #expect(throws: Refused.self) {
+    try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\n\(instructions)")
+  }
+  #expect(
+    refused?.description.hasPrefix("\(containerFile):\(line): COPY") == true,
+    "\(refused?.description ?? "not refused")")
+}
+
+@Test func noCopyIsReadInAHereDocumentOfWhatAnotherImageIsToRun() throws {
+  try refuseCopiesIntoTheImage(
+    "FROM swift:6.4-trixie\nONBUILD RUN cat <<EOF >b\nCOPY a /a\nEOF\n")
 }
 
 /// The descriptions the other tests write pass the look at the layout, whatever the length of a script.

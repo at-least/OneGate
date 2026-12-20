@@ -266,13 +266,15 @@ struct DescriptionReader {
     for key in [DescriptionKey.files, .testedBy] where ships.members[key] == nil {
       refuse(ships.line, "\(ships.what) has no \"\(key.rawValue)\": add \(key.example)")
     }
-    for path in texts(.files, of: ships) ?? [] where !isAPathFromTheRoot(path) {
+    // each asked for once, whatever the other is, so that each mistake is said and said once
+    let (files, testedBy) = (texts(.files, of: ships), texts(.testedBy, of: ships))
+    for path in files ?? [] where !isAPathFromTheRoot(path) {
       refuse(
         ships.line(of: .files),
         "\(ships.what) names \"\(path)\", which is no path from the repository's root: write it as the step leaves it there, "
           + "as \(DescriptionKey.files.example)")
     }
-    if let files = texts(.files, of: ships), let testedBy = texts(.testedBy, of: ships) {
+    if let files, let testedBy {
       entry.ships = DescribedShipping(files: files, testedBy: testedBy)
     }
   }

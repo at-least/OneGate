@@ -167,6 +167,8 @@ private func run(
     let origin = "\(folder)/../origin"
     try git(["init", "--quiet", "--bare", origin], in: folder)
     try git(["remote", "add", "origin", origin], in: folder)
+    // a commit origin does not hold is refused for its message before any step runs
+    try git(["push", "--quiet", "origin", "main"], in: folder)
     for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
       try git(["config", key, value], in: folder)
     }
@@ -180,6 +182,7 @@ private func run(
       say: { _ in }
     ) { [part] }
     #expect(status == 1)
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/dirty"), "the step did not run")
     let repository = try Repository(holding: folder)
     let head = try #require(repository.commit("HEAD"))
     try repository.fetchNotes(timesFolder)

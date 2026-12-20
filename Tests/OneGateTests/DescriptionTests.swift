@@ -501,6 +501,15 @@ private let wrong: [Wrong] = [
   Wrong(
     file(
       steps:
+        #"{"step": "unit", "run": ["a"], "ships": {"files": [], "tested-by": []}, "always-runs": true, "fix": "b"}"#
+    ),
+    "2: \"files\" of \"ships\" of the step server/unit is a list, empty, and takes a list that is not empty: write it as "
+      + "\"files\": [\"server/.build/release/server\"]\nonegate.json:2: \"tested-by\" of \"ships\" of the step server/unit "
+      + "is a list, empty, and takes a list that is not empty: write it as \"tested-by\": [\"unit\"]"
+  ),
+  Wrong(
+    file(
+      steps:
         #"{"step": "unit", "run": ["a"], "ships": {"files": ["b"], "tested-by": ["smoke"]}, "always-runs": true, "fix": "b"}"#
     ),
     "2: the step server/unit ships files tested by \"smoke\", which is no step of server after it: name a step, and write it "

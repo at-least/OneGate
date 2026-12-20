@@ -534,8 +534,10 @@ private func installPackages(for checked: [String], repository: String) throws {
         "\(named)node_modules is not in .gitignore: add node_modules/ there, as the gate installs the packages whose "
           + "types it reads")
     }
-    try passing(
-      npmInstall, in: path, fix: "the packages of \(named)package-lock.json were not installed")
+    try installingWhole("\(path)/node_modules", named: "\(named)node_modules") {
+      try passing(
+        npmInstall, in: path, fix: "the packages of \(named)package-lock.json were not installed")
+    }
     say(
       .passed(
         "gate: installed \(named)node_modules, which was not there, from its package-lock.json, no package's script run"

@@ -181,7 +181,7 @@ struct Repository {
       let words = line.split(separator: " ", maxSplits: 2).map(String.init)
       guard words.count >= 2 else { continue }
       let note = words.count == 3 ? words[2].split(separator: "\n").map(String.init) : []
-      if note.contains(where: { isPass($0, of: entry) }) {
+      if note.contains(where: { isPass(ofAnyBuild($0), of: ofAnyBuild(entry)) }) {
         return Pass(commit: words[0], tree: words[1], after: after)
       }
       if try passRecorded(in: "\(folder)/\(words[1])", for: entry) != nil {
@@ -256,9 +256,12 @@ struct Repository {
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
   }
 
-  /// Every path a step may read is one of them or a folder of them.
+  /// Every path a step may read is one of them or a folder of them. One that git lists and the checkout lacks, as it is
+  /// deleted and that not yet committed, or left out of a sparse checkout, is none.
   func files() throws -> [String] {
     paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
+      // a link that leads nowhere is there
+      .filter { (try? FileManager.default.attributesOfItem(atPath: "\(root)/\($0)")) != nil }
   }
 
   /// A failure is named by its git words, not by what runs git.
@@ -513,12 +516,29 @@ func standardEntry(on toolchain: String, version: String = oneGateVersion) -> St
   "\(toolchain): the standard of OneGate \(version)"
 }
 
-/// The lines of a tree's record that are passes of a run of all with the toolchain, the standard's pass left out.
+/// A note's or an entry's line without the program's own SHA-256. The programs of two machines differ in their bytes,
+/// and each that notes a pass on origin is of its version's tag, as GitHub's run builds it, so the version says what
+/// passed. In this clone's own record the program counts, as one built from no tag writes there too.
+private func ofAnyBuild(_ line: String) -> String {
+  line.replacing(#/ \([0-9a-f]{12}\): /#, with: ": ", maxReplacements: 1)
+}
+
+/// A line of this clone's record, or the start or the whole of the one looked for there, as a whole run of this machine
+/// is found by it: on Linux without its Swift, as the run is in a container, whose Swift is its image's and may be another than the machine's.
+func ofAWholeRunHere(_ line: String) -> String {
+  GateSystem.current == .linux
+    ? line.replacing(#/, Swift [^,]+/#, with: "", maxReplacements: 1) : line
+}
+
+/// The lines of a tree's record that are passes of a whole run here (`ofAWholeRunHere`) with the toolchain, the
+/// standard's pass left out.
 func runsOfAll(in record: String, on toolchain: String) throws -> [String] {
   guard FileManager.default.fileExists(atPath: record) else { return [] }
   return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
-    .filter {
-      $0.hasPrefix("\(toolchain): ") && !$0.hasPrefix(standardEntry(on: toolchain, version: ""))
+    .filter { line in
+      let (line, toolchain) = (ofAWholeRunHere(line), ofAWholeRunHere(toolchain))
+      return line.hasPrefix("\(toolchain): ")
+        && !line.hasPrefix(standardEntry(on: toolchain, version: ""))
     }
 }
 
@@ -529,12 +549,15 @@ func isPass(_ line: String, of entry: String) -> Bool {
 
 /// What a run of all recorded of the parts asked for.
 package struct RecordedPass: Equatable, Sendable {
+  /// The system, the Swift and the OneGate it passed on, as its record has them.
+  package let on: String
   /// What that run left to the other system and nobody ran here: a part by its name, a step as `<part>/<step>`.
   package let leftToTheOtherSystem: [String]
 }
 
 /// The pass of the parts named that a run of all recorded on this system for the files as they are; nil when there is none. What it left to the other system
-/// did not pass here: a release of it asks there, or `onegate passed`.
+/// did not pass here: a release of it asks there, or `onegate passed`. On Linux a pass of any Swift counts
+/// (`ofAWholeRunHere`), and `on` says which it was.
 package func recordedPass(
   of names: [String], repository: String
 ) throws -> RecordedPass? {
@@ -546,11 +569,14 @@ package func recordedPass(
       "no pass is recorded for the files of \(repository.root), as \(untrusted): no run records one until "
         + "that is mended")
   }
-  let entry = entry(of: names, on: try toolchain())
-  guard let pass = try passRecorded(in: try repository.recordFile(of: tree), for: entry) else {
+  let on = try toolchain()
+  let entry = ofAWholeRunHere(entry(of: names, on: on))
+  let passes = try runsOfAll(in: try repository.recordFile(of: tree), on: on)
+  guard let pass = passes.last(where: { isPass(ofAWholeRunHere($0), of: entry) }) else {
     return nil
   }
-  return RecordedPass(leftToTheOtherSystem: leftToTheOther(in: pass))
+  return RecordedPass(
+    on: String(pass.prefix { $0 != ":" }), leftToTheOtherSystem: leftToTheOther(in: pass))
 }
 
 /// The line and its newline in one write at the file's end (`O_APPEND`), as another gate, of this worktree or another,

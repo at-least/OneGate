@@ -283,7 +283,7 @@ func readsNamed(repository root: String) throws -> [String] {
   let file = "\(root)/\(containerFile)"
   guard FileManager.default.fileExists(atPath: file) else { return [] }
   let start = "LABEL \(labelOfReads)="
-  let paths = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n")
+  let paths = try String(contentsOfFile: file, encoding: .utf8).split(whereSeparator: \.isNewline)
     .map { $0.trimmingCharacters(in: .whitespaces) }
     .filter { $0.hasPrefix(start) }
     .flatMap { line in
@@ -796,7 +796,7 @@ func refusalOfSwiftsLibraries(mapped: String, by program: String) -> String? {
 /// address or the Dockerfile's own text stands.
 func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
   let copies = instructions(ofADockerfile: text).filter { _, instruction in
-    let words = instruction.split(separator: " ")
+    let words = instruction.split(whereSeparator: \.isWhitespace)
     guard let first = words.first?.uppercased(), ["COPY", "ADD"].contains(first) else {
       return false
     }
@@ -813,28 +813,37 @@ func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
   }
 }
 
-/// Each instruction with the line it starts on: lines that a \ joins are one, and a here-document's and the comments' are
-/// none.
+/// Each instruction with the line it starts on: lines that a \ joins are one, and the comments' are none, nor are those
+/// of its here-documents, which start after the last line joined. Docker refuses a here-document that no line ends, so
+/// what only looks like the start of one, as in a text in quotes, is told by that.
 private func instructions(ofADockerfile text: String) -> [(line: Int, text: String)] {
   var found: [(line: Int, text: String)] = []
-  var ends: [Substring] = []
   var joined = false
-  for (index, whole) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-    let line = whole.trimmingCharacters(in: .whitespaces)
-    if let end = ends.first {
-      if line == end { ends.removeFirst() }
-      continue
-    }
+  // one of Windows' line ends is one Character, which is no "\n"
+  let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+  var next = 0
+  while next < lines.count {
+    let line = lines[next].trimmingCharacters(in: .whitespaces)
+    next += 1
     if line.isEmpty || line.hasPrefix("#") { continue }
     let goesOn = line.hasSuffix("\\")
     let words = goesOn ? String(line.dropLast()) : line
     if joined, let last = found.indices.last {
       found[last].text += " \(words)"
     } else {
-      found.append((index + 1, words))
+      found.append((next, words))
     }
     joined = goesOn
-    ends += words.matches(of: #/<<-?["']?([A-Za-z_][A-Za-z0-9_]*)/#).map(\.output.1)
+    guard !joined, let last = found.last?.text,
+      last.prefixMatch(of: #/(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s/#.ignoresCase()) != nil
+    else { continue }
+    for start in last.matches(of: #/\s\d*<<(-?)([^\s<]+)/#) {
+      let name = start.output.2.filter { !"\"'".contains($0) }
+      let end = lines[next...].firstIndex {
+        (start.output.1.isEmpty ? $0 : $0.drop { $0 == "\t" }) == name
+      }
+      if let end { next = end + 1 }
+    }
   }
   return found
 }

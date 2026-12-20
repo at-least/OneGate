@@ -45,7 +45,8 @@ package func refuseWorkOnPlansNotReviewed(
   func plansIn(_ tree: String) throws -> Set<String> {
     try paths(["ls-tree", "-r", "-z", "--name-only", tree, "--", plansFolder])
   }
-  let inHead = try plansIn("HEAD")
+  let head = try headOrNoFile(of: repository)
+  let inHead = try plansIn(head)
   let inPublished = try plansIn(published)
   // a commit's files, a merge's those it took from no parent as it is
   let ofCommits = [
@@ -67,7 +68,7 @@ package func refuseWorkOnPlansNotReviewed(
     say(.passed("gate: no plan stands in \(plansFolder), so no review of one was looked for"))
     return
   }
-  var changed = try paths(["diff", "HEAD", "--name-only", "-z", "--no-renames"])
+  var changed = try paths(["diff", head, "--name-only", "-z", "--no-renames"])
     .union(try paths(["ls-files", "-z", "--others", "--exclude-standard"]))
   if !commits.isEmpty { changed.formUnion(try paths(ofCommits + commits)) }
   guard let outside = changed.sorted().first(where: { !$0.hasPrefix(plansFolder) }) else {
@@ -183,7 +184,7 @@ package func refuseWorkOnPlansNotReviewed(
     say(
       .passed(
         "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: \(plan); ask "
-          + "another reader about it before it is built"))
+          + "another reader about it before it is built (\(seconds(since: began))s)"))
   }
   if !reviewed.isEmpty {
     say(

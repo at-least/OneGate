@@ -314,6 +314,22 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
+/// A repository just made, whose origin has no branch and whose first commit is not made yet.
+@Test func beforeTheFirstCommitAPlanIsAskedForAsInAnyRepository() throws {
+  try inFolder { folder in
+    try git(["init", "--quiet", "--bare", "origin"], in: folder)
+    try git(["init", "--quiet", "--initial-branch=main", "new"], in: folder)
+    let new = "\(folder)/new"
+    try git(["remote", "add", "origin", "\(folder)/origin"], in: new)
+    try write(["src/a.swift": "let a = 1\n"], in: new)
+    #expect(passed(new)?.hasPrefix("gate: no plan stands in plans/") == true, "\(looked(new))")
+    try write(["plans/20261218-a.md": "# A\n"], in: new)
+    let refusal = try #require(looked(new).refusal)
+    #expect(
+      refusal.hasPrefix("plans/20261218-a.md is not committed: commit it alone"), "\(refusal)")
+  }
+}
+
 /// A reviewer with no quota left reviews nothing for days, so its plan holds no work back, and the run says which plan
 /// stands unreviewed. A failure after it of another kind, which can be mended, holds the work again.
 @Test func aPlanWhoseReviewerHasNoQuotaHoldsNothingBack() throws {
@@ -329,12 +345,17 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     let (said, refusal) = looked(folder)
     #expect(refusal == nil)
     try #require(said.count == 2, "\(said)")
+    guard case .passed(let stands) = said[0] else {
+      Issue.record("\(said[0])")
+      return
+    }
     #expect(
-      said[0]
-        == .passed(
-          "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: "
-            + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built"
-        ))
+      stands.hasPrefix(
+        "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: "
+          + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built ("
+      ),
+      "\(stands)")
+    #expect(stands.contains(#/\(\d+s\)$/#), "\(stands)")
     guard case .passed(let other) = said[1] else {
       Issue.record("\(said[1])")
       return

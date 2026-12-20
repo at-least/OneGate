@@ -140,16 +140,15 @@ struct RunByHand {
 func refuseUnlessPassedHere(
   _ parts: [String], in root: String, say: (Line) -> Void = say
 ) throws -> Int32 {
-  let on = try toolchain()
   guard let pass = try recordedPass(of: parts, repository: root) else {
     throw Refused(
-      "this machine recorded no pass of every step for the files as they are (\(on)): onegate test --all runs them"
-    )
+      "this machine recorded no pass of every step for the files as they are (\(ofAWholeRunHere(try toolchain()))): "
+        + "onegate test --all runs them")
   }
   let left = pass.leftToTheOtherSystem
   say(
     .passed(
-      "gate: this machine recorded a pass of every step for the files as they are (\(on))"
+      "gate: this machine recorded a pass of every step for the files as they are (\(pass.on))"
         + (left.isEmpty
           ? "" : ", but for what it left to the other system: \(left.joined(separator: " "))")))
   return 0

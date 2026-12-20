@@ -53,6 +53,19 @@ import Testing
   }
 }
 
+/// What is not there is given to no test's runner: a file deleted and not yet committed, and one a sparse checkout leaves
+/// out. A link that leads nowhere is a file git holds.
+@Test func aFileThatIsNotInTheCheckoutIsNoneOfItsFiles() throws {
+  try inRepository(["a": "a", "b": "b", "c": "c"]) { folder in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/d", withDestinationPath: "nowhere")
+    try commit("link", in: folder)
+    try git(["update-index", "--skip-worktree", "b"], in: folder)
+    for name in ["b", "c"] { try FileManager.default.removeItem(atPath: "\(folder)/\(name)") }
+    #expect(try Repository(holding: folder).files() == ["a", "d"])
+  }
+}
+
 @Test func aFileWhoseNameBeginsWithACombiningMarkIsInsideItsFolder() {
   #expect(isInside("a/\u{301}x", folder: "a"))
   #expect(!isInside("ab/x", folder: "a"))

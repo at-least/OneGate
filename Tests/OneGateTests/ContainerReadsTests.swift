@@ -132,6 +132,9 @@ private func refusal(_ work: () throws -> Void) -> String {
       "FROM swift:6.4.3-trixie\n  LABEL onegate.reads=\"data rom.bin\"\nLABEL onegate.boots=systemd\n"
   ]) { folder in
     #expect(try readsNamed(repository: folder) == ["data", "rom.bin"])
+    let text = try String(contentsOfFile: "\(folder)/onegate.Dockerfile", encoding: .utf8)
+    try write(["onegate.Dockerfile": text.replacing("\n", with: "\r\n")], in: folder)
+    #expect(try readsNamed(repository: folder) == ["data", "rom.bin"], "with Windows' line ends")
     try FileManager.default.removeItem(atPath: "\(folder)/onegate.Dockerfile")
     #expect(try readsNamed(repository: folder) == [])
   }
