@@ -57,6 +57,7 @@ private func laidOutAgain(_ text: String) throws -> String {
   try refuseCopiesIntoTheImage(
     "FROM swift:6.4-trixie\nCOPY --from=node:24 /usr/bin/node /usr/bin/\nADD https://example.com/a /a\nADD http://example.com/a /a\nRUN echo COPY\n"
       + "# COPY a /a\nRUN cat <<EOF >b && echo \\\n  ADD a /a\nCOPY a /a\nEOF\nCOPY <<-'END' /c\nADD a /a\n\tEND\n"
+      + "RUN cat <<\\EOF >b\nCOPY a /a\nEOF\n"
   )
   let refused = #expect(throws: Refused.self) {
     try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\ncopy \\\n  tools /tools\n")
@@ -77,6 +78,8 @@ private func laidOutAgain(_ text: String) throws -> String {
   // its end is the whole word, and what no later line ends is none, which docker would refuse
   ("RUN cat <<END-OF-FILE >b\nhi\nEND-OF-FILE\nCOPY tools /tools\n", 5),
   ("RUN echo \"see <<EOF\"\nCOPY tools /tools\n", 3),
+  // in quotes it starts none, though an empty line stands after it
+  ("RUN grep \" <<\" /etc/a && grep ' <<' /etc/a\nCOPY tools /tools\n\n", 3),
   ("RUN cat <<A <<'D' >b\nCOPY a /a\nA\nCOPY d /d\nD\nCOPY tools /tools\n", 7),
 ])
 func aCopyIsFoundWhereverDockerReadsOne(instructions: String, line: Int) throws {

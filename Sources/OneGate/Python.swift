@@ -171,6 +171,8 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
   let locks = Set(try files(named: "uv.lock", repository: repository).map(folder(of:)))
   let byProject = Dictionary(grouping: python) { nearest(of: projects, above: $0) }
   var said: [String] = []
+  // a lock's packages are installed, or refused, once for all the projects that share it
+  var locksInstalled: [String: Bool] = [:]
   try inFolder { scratch in
     // as the paths of its findings start: every link followed, macOS's /private too
     let scratch = try answer(["pwd", "-P"], in: scratch).trimmingCharacters(in: .newlines)
@@ -196,10 +198,17 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
               + "means is not written: run uv lock in \(place) and commit it")
           continue
         }
-        do { try installPythonPackages(ofLockIn: lock, repository: repository) } catch {
-          said.append("\(error)")
-          continue
+        if locksInstalled[lock] == nil {
+          do {
+            try installPythonPackages(ofLockIn: lock, repository: repository)
+            locksInstalled[lock] = true
+          } catch {
+            try refuseIfInterrupted()
+            said.append("\(error)")
+            locksInstalled[lock] = false
+          }
         }
+        if locksInstalled[lock] == false { continue }
         environment = lock.isEmpty ? root : "\(root)/\(lock)"
         workspace = projects.filter { nearest(of: locks, above: "\($0)/a") == lock }.sorted()
       }

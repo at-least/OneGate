@@ -814,8 +814,8 @@ func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
 }
 
 /// Each instruction with the line it starts on: lines that a \ joins are one, and the comments' are none, nor are those
-/// of its here-documents, which start after the last line joined. Docker refuses a here-document that no line ends, so
-/// what only looks like the start of one, as in a text in quotes, is told by that.
+/// of its here-documents, which start after the last line joined. As docker reads it, a word that begins with << starts
+/// one, and a text in quotes is one word with what it touches. Docker refuses a here-document that no line ends.
 private func instructions(ofADockerfile text: String) -> [(line: Int, text: String)] {
   var found: [(line: Int, text: String)] = []
   var joined = false
@@ -837,8 +837,9 @@ private func instructions(ofADockerfile text: String) -> [(line: Int, text: Stri
     guard !joined, let last = found.last?.text,
       last.prefixMatch(of: #/(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s/#.ignoresCase()) != nil
     else { continue }
-    for start in last.matches(of: #/\s\d*<<(-?)([^\s<]+)/#) {
-      let name = start.output.2.filter { !"\"'".contains($0) }
+    for word in last.matches(of: #/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\])+/#) {
+      guard let start = word.output.wholeMatch(of: #/\d*<<(-?)([^<]+)/#) else { continue }
+      let name = start.output.2.filter { !"\"'\\".contains($0) }
       let end = lines[next...].firstIndex {
         (start.output.1.isEmpty ? $0 : $0.drop { $0 == "\t" }) == name
       }

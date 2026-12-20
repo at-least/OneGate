@@ -71,6 +71,28 @@ private func withUv(
   try with("npm", saying: "\(npm); \(fault)", in: web) { try failed("web/node_modules", $0, $1) }
 }
 
+/// The members of a workspace share one .venv: an install of it that ended is begun again for none of them, after a signal
+/// least of all.
+@Test func anInstallThatEndedIsNotBegunAgainForAnotherMemberOfItsWorkspace() throws {
+  let files = [
+    "pyproject.toml": "[tool.uv.workspace]\nmembers = [\"a\", \"b\"]\n", "uv.lock": "version = 1\n",
+    "a/a.py": "print(1)\n", "a/pyproject.toml": "[project]\nname = \"a\"\n",
+    "b/b.py": "print(1)\n", "b/pyproject.toml": "[project]\nname = \"b\"\n",
+    ".gitignore": ".venv/\nsyncs\n",
+  ]
+  for end in ["kill -TERM $PPID; while :; do :; done", "echo no network; exit 2"] {
+    let uv = "echo sync >> syncs; mkdir -p .venv/lib; [ $(wc -l < syncs) = 1 ] || exit 0; \(end)"
+    try with("uv", saying: uv, in: files) { folder, environment in
+      let refused = try onegate("standard", in: folder, environment: environment)
+      #expect(refused.end != .exited(0), "\(refused.text)")
+      #expect(
+        try String(contentsOfFile: "\(folder)/syncs", encoding: .utf8) == "sync\n",
+        "\(refused.text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/.venv"), "\(refused.text)")
+    }
+  }
+}
+
 private let install =
   "uv sync --locked --all-packages --all-groups --no-install-workspace --inexact in a"
 
