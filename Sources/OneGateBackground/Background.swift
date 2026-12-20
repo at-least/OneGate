@@ -169,6 +169,10 @@ public struct Background: Sendable {
       log(
         "\(name): left out, as its main has an \(descriptionFile), which onegate test-main looks at"
       )
+      // what waits to be told names the gate that went
+      known.undelivered = nil
+      known.undeliveredNoEnd = nil
+      known.undeliveredReads = nil
       return false
     }
     let resolved = try? answer(git(["show", "\(tip):Gate/Package.resolved"]), in: clone)

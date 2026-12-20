@@ -64,6 +64,12 @@ private func text(_ path: String) -> String {
       let origin = "\(folder)/repository"
       try write(more.merging(["onegate.json": "{}\n"]) { $1 }, in: origin)
       try commit("moved", in: origin)
+      try FileManager.default.createDirectory(
+        atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+      var known = try background.read("app")
+      known.undelivered = Known.Undelivered(
+        text: "gate test failed before it moved", since: Date())
+      try background.write(known, of: "app")
       try runLate(background)
       #expect(text("\(folder)/ran").isEmpty)
       #expect(text("\(folder)/told").isEmpty)
