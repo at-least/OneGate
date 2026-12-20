@@ -254,6 +254,37 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
     }
   }
 
+  /// The tests of the process that was started again may all pass, and the crash is then in this one line alone.
+  @Test func aRunThatXcodebuildStartedAgainAfterACrashIsRefusedThoughItPassed() throws {
+    try inRepository([
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n/tools/\n",
+      "onegate.json": described(step("all")),
+      "Tests/Tests.swift": "import Testing\n\n@Test func a() {}\n",
+      "tools/xcodebuild": """
+      #!/bin/sh
+      for word; do
+        case "$word" in
+        *.xcresult) echo "Restarting after unexpected exit, crash, or test timeout; summary will include totals" ;;
+        esac
+      done
+      exec "\(try programOnPath("xcodebuild"))" "$@"
+
+      """,
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(["chmod", "+x", "tools/xcodebuild"], in: folder)
+      let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+      let again = try attempt(
+        [try besideTheTests("onegate"), "test", "p"], in: folder,
+        environment: ["PATH": "\(folder)/tools:\(path)"])
+      #expect(again.end == .exited(1))
+      #expect(
+        again.text.contains(
+          "xcodebuild ended with exit status 0, and it had started the tests' process again"),
+        "\(again.text)")
+    }
+  }
+
   /// xcodebuild starts the app to list its tests, and a launch may hang there too, the tests having passed.
   @Test func aListingOfXcodebuildThatFallsSilentIsEndedAndSaysThatTheRunPassed() throws {
     let silent = step("all").replacing(

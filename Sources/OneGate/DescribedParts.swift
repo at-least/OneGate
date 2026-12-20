@@ -377,6 +377,12 @@ private final class DescribedRun {
           why(output, marks: xcodeMarks),
           "xcodebuild ended with \(end): mend what the lines above say")
       }
+      guard !output.contains(startedAgain) else {
+        throw refused(
+          why(output, marks: xcodeMarks),
+          "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
+            + "mend what the test that ran before the line above does")
+      }
       // after the run, which built them: the list is of the build whose tests ran
       let listed: XcodeTestsListed
       do {
@@ -519,8 +525,12 @@ private func contents(of path: String) throws -> [String: Data] {
 /// What xcodebuild's log marks a failure by: a signing failure says its cause on lines with no "error:".
 private let xcodeMarks =
   failureMarks + [
-    "errSec", "CodeSign failed", "** TEST", "Restarting after unexpected exit", "Failing tests:",
+    "errSec", "CodeSign failed", "** TEST", startedAgain, "Failing tests:",
   ]
+
+/// How xcodebuild's log begins the one line that tells of a test process that went before its tests were done. Of one
+/// that crashes after its last test, as it exits, the log and the result bundle say nothing.
+private let startedAgain = "Restarting after unexpected exit"
 
 /// What this Mac's own xcodebuild prints as it waits for another project's tests, which is no silence of these.
 private let waitsForTheScreen = "waiting for another project's macOS UI tests"
