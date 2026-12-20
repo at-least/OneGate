@@ -513,34 +513,47 @@ What its own plan has to answer, found by a review of this one:
   first parent. The agent is told of every path left out. A file is a secret's by its path, but for one whose every blob
   in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `onegate test-main` does.
 - Which steps read a file is the question `onegate test` asks of a change, and is answered by the same code, by the
-  folders a step's `reads` name, but for three things. A step of `"reads-its-sources"` counts for the whole folder of
-  its package: the folders of its targets are known only on a system that runs the step, and by running the commit's
-  `Package.swift`. So Linux divides the files alone, from `onegate.json`, and asks the Mac nothing. A file the range
-  deleted is looked for in the `onegate.json` the range began from, as a commit that deletes the last file of a `reads`
-  takes its entry out too; every other file in that of the range's last commit. And `onegate.json` itself, which each
-  step reads, is Linux's in a repository of both systems.
-- An `onegate.json` that the installed version refuses divides nothing: the range is Linux's whole, and what it found
-  says so and why.
+  folders a step's `reads` name, but for three things. A step of `"reads-its-sources"` counts for the folder of its
+  package, and where that is the repository's root for its `Package.swift`, `Sources` and `Tests` alone, as `"."` would
+  hold every file: the folders of its targets are known only on a system that runs the step, and by running the commit's
+  `Package.swift`. So Linux divides the files alone, from `onegate.json`, and asks the Mac nothing. What that misses
+  goes to Linux, to be read and not built, and the review says so: the targets of macOS alone in a package that Linux
+  tests too, and a package beside it that only a macOS package depends on. A file the range deleted is looked for in the
+  `onegate.json` the range began from, read with the files of that commit, as a commit that deletes the last file of a
+  `reads` takes its entry out too; every other file in that of the range's last commit. And `onegate.json` itself, which
+  each step reads, is Linux's in a repository of both systems.
+- An `onegate.json` of the range's last commit that the installed version refuses divides nothing: the range is Linux's
+  whole, and what it found says so and why. Where the range began from none that can be read (a repository that moved in
+  it, one of an older version, a branch with no commit before it), or a merge brought the deletion, a deleted file is
+  looked for in the last commit's, and the rest of the range is divided as ever.
 - A range is divided once, when it is made, and its line for each system keeps the files that are its own. So a part
   that waits for the Mac is judged by the division its other part had, however `onegate.json` changed since, and the
   ranges after it wait behind it on the Mac alone. One given up after the set time is said to be, with its files.
 - To ask the user: in a repository of macOS alone, a file that no step reads (its documents, a file only a check or a
   step of `"always-runs"` holds) would go to Linux by the rule above, which builds nothing of that repository, and one
-  commit would have two reviews. Proposed: every file of such a repository is macOS's, but for its plans.
-- A reviewer's quota is one account's, whichever machine spends it. So one machine starts the reviews of both systems
-  and keeps their lines, and the state stands in one place. What becomes of the macOS part while the Mac does not answer
-  is said: it waits, as one whose quota is spent does, and the Linux part does not wait for it. A lock on Linux alone
-  does not hold the Mac: a connection that drops leaves the machine there running, and the next look would start a
-  second turn of the same reviewer. So the turn on the Mac holds a lock there too, and a machine whose holder is gone is
-  deleted before another is made.
+  commit would have two reviews. Proposed: a range of such a repository is never divided. One of documents alone, a plan
+  among them or not, is Linux's, as no machine is started to read Markdown; any other is macOS's whole, with what it
+  changes of plans and documents.
+- A quota is an account's, whichever machine spends it, so the lock that lets one turn run at a time and the time a
+  spent quota comes back are kept by account, not by reviewer. One machine starts the reviews of both systems and keeps
+  their lines, and the state stands in one place. While the Mac does not answer, the macOS part waits, as one whose
+  quota is spent does, and the Linux part does not wait for it.
+- A connection that drops leaves the turn on the Mac running. So the turn is a program there that does not depend on the
+  connection, and it writes the session's id as soon as there is one, and how it ended, to a file of its review on the
+  Mac. The line on Linux stands as under way there until that file was read or the Mac answers that the program is gone,
+  and the account's lock is not free until then: the next look asks for that turn and starts no other. The program
+  deletes its virtual machine as it ends, and each look deletes one whose program is gone, whether or not another is
+  to be made.
 - The sign-in of an account whose renewal ends the older one cannot be on both machines. Such a reviewer has an account
-  for each, or reviews on one system alone.
+  for each, or reviews on one system alone, and then no line of the other system is made for it. A system for which no
+  reviewer is left gives its files to Linux, where they are read and not built, and the review says so.
 - The virtual machine: the image it is made from holds Xcode and the simulators, so who makes it anew for a new Xcode,
-  what it costs to start one for each turn, and where the session's folder stands, as a resumed turn needs it. What is
-  written there is on its own disk and not in one measured folder, so its size is bounded by that disk's. What a
-  repository's tests need beside Xcode (xcodegen, node, packages read with a key) is named by no file of the repository
-  for macOS, as `onegate.Dockerfile` does for Linux. And one that runs takes memory and processors from a gate on the
-  Mac, so each has to see the other, as `onegate running` tells of gates alone.
+  and what it costs to start one for each turn. The review's one folder stands on the Mac and is mounted, as a resumed
+  turn needs it after its machine is deleted, so the Mac measures it and ends a review past the set size, as Linux does;
+  the machine's own disk holds nothing that is kept. What a repository's tests need beside Xcode (xcodegen, node,
+  packages read with a key) is named by no file of the repository for macOS, as `onegate.Dockerfile` does for Linux. And
+  one that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `onegate running`
+  tells of gates alone.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
