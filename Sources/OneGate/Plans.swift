@@ -183,7 +183,7 @@ package func refuseWorkOnPlansNotReviewed(
     say(
       .passed(
         "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: \(plan); ask "
-          + "another reader about it before it is built"))
+          + "another reader about it before it is built (\(seconds(since: began))s)"))
   }
   if !reviewed.isEmpty {
     say(

@@ -1,0 +1,95 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+/// A repository of `files`, and a PATH on which `program` is a script of the tests' own.
+private func with(
+  _ program: String, saying script: String, in files: [String: String],
+  _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
+) throws {
+  try inRepository(files) { folder in
+    let programs = "\(folder)/../programs"
+    try write([program: "#!/bin/sh\n\(script)\n"], in: programs)
+    try run(["chmod", "+x", "\(programs)/\(program)"])
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    try work(folder, ["PATH": "\(programs):\(path)"])
+  }
+}
+
+/// A repository of one Python project: `sync` is what its `uv` does when it is to install, and `lock` the status `uv lock
+/// --check` ends with.
+private func withUv(
+  sync: String, lock: Int = 0,
+  _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
+) throws {
+  let uv = """
+    case "$*" in
+      "lock --check") echo "uv says why"; exit \(lock) ;;
+      *--check*) echo "Would install 1 package"; exit 1 ;;
+    esac
+    \(sync)
+    """
+  let files = [
+    "a/a.py": "print(1)\n", "a/pyproject.toml": "[project]\nname = \"a\"\n",
+    "a/uv.lock": "version = 1\n", ".gitignore": ".venv/\n",
+  ]
+  try with("uv", saying: uv, in: files, work)
+}
+
+private func check(
+  _ folder: String, _ environment: [String: String]
+) throws -> (end: End, text: String) {
+  try attempt(
+    [try besideTheTests("onegate-standard"), "check"], in: folder, environment: environment)
+}
+
+/// One half made would be taken by the next run for the writer's own, and refused.
+@Test func whatAnInstallLeftUnfinishedIsDeletedAndSaid() throws {
+  func failed(_ made: String, _ folder: String, _ environment: [String: String]) throws {
+    let failed = try check(folder, environment)
+    #expect(failed.end == .exited(1), "\(failed.text)")
+    #expect(
+      failed.text.contains("deleted \(made), whose install did not finish"),
+      "\(failed.text)")
+    #expect(failed.text.contains("no network"), "\(failed.text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/\(made)"))
+  }
+  let fault = "echo no network; exit 2"
+  try withUv(sync: "mkdir -p .venv/lib; \(fault)") { try failed("a/.venv", $0, $1) }
+  let web = [
+    "web/package.json": "{ \"type\": \"module\" }\n",
+    "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+    "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+  ]
+  let npm = "[ \"$1\" = ci ] || exit 1; mkdir -p node_modules/a"
+  try with("npm", saying: "\(npm); \(fault)", in: web) { try failed("web/node_modules", $0, $1) }
+}
+
+private let install =
+  "uv sync --locked --all-packages --all-groups --no-install-workspace --inexact in a"
+
+/// The lock is the writer's to make again only where it is not what pyproject.toml asks for, which uv ends with 1 for.
+/// One that is right stands beside a `.venv` that lacks a package, as a run killed while it installed one leaves it. Where
+/// uv cannot tell, as with no Python the project takes, its own words do.
+@Test(arguments: [
+  (
+    0,
+    "a/.venv lacks what a/uv.lock names, which is what its pyproject.toml asks for: run \(install)"
+  ),
+  (1, "a/uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"),
+  (
+    2,
+    "uv says why\nwhether a/.venv is what a/uv.lock names is not known, as uv lock --check ended with exit status 2: mend "
+      + "what uv says above, in a"
+  ),
+])
+func aVenvThatLacksAPackageIsToldByWhetherTheLockIsRight(lock: Int, why: String) throws {
+  try withUv(sync: "exit 3", lock: lock) { folder, uv in
+    try write(["a/.venv/pyvenv.cfg": "\n"], in: folder)
+    let refused = try check(folder, uv)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(refused.text.contains(why), "\(refused.text)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/a/.venv/pyvenv.cfg"))
+  }
+}

@@ -25,7 +25,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Gate", platforms: [.macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.5")],
+  dependencies: [.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.6")],
   targets: [
     .target(name: "ServerGate", dependencies: ["OneGate"], swiftSettings: strict),
     .executableTarget(
@@ -219,8 +219,9 @@ layout or for tsc):
   The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/onegate/tools`, so a
   repository keeps none of them among its packages. Stylelint runs on node, so a repository that holds CSS needs node and
   npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked and
-  no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so. A `node_modules` that is there
-  is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
+  no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so; where that install fails or a
+  signal ends it, the gate deletes what it had made. A `node_modules` that is there is never replaced: one that is not
+  what the lock names is refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the configuration
   OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why, checked for
   the Python `pythonVersion` in Sources/OneGate/Python.swift names, Debian's; that is not laid out as `ruff format`
@@ -233,8 +234,9 @@ layout or for tsc):
   and a module git ignores are none of these, so every checkout gives the same. The packages are read from the `.venv`
   beside the `uv.lock`, the `pyproject.toml`'s own or its workspace's: where there is none the gate runs `uv sync --locked`
   with every group and no extra, the repository's own projects not built, and says so, which needs uv on the PATH, and
-  one that lacks what `uv.lock` names is refused. A package with no types, or of another system's alone, has those of the names used written in `typings/<package>/__init__.pyi`.
-  basedpyright runs on node.
+  deletes what it had made where that install fails or a signal ends it; one that lacks what `uv.lock` names is refused.
+  A package with no types, or of another system's alone, has those of the names used written in
+  `typings/<package>/__init__.pyi`. basedpyright runs on node.
 - Shell (`.sh`, `.bash`, and any file whose first line names a shell, but Gradle's `gradlew`) that shellcheck
   reports, its optional checks on but those listed with why in `Sources/OneGate/Shell.swift`; that is not laid out as
   shfmt does by `shfmtStyle` in Sources/OneGate/Shell.swift, which `gate format` rewrites; or whose first line is another shell's than `sh`'s and not `#!/usr/bin/env bash`. A
@@ -504,11 +506,12 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that sent
   it and its command, where the system names one, and how long the gate had been in which step, check or other work. The
   last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which simulators,
-  containers, images and parts' folders were deleted, and which are left, with why; and what had been recorded as passed before
-  it. After a second signal a line of that one takes the last one's place. SIGPIPE has no first line, as its reader is
-  gone. A signal while `gate` still builds the gate's program ends the build, and is told by `gate` without its sender.
-  SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so, or its
-  machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
+  containers, images, parts' folders and packages half installed were deleted, and which are left, with why; and what
+  had been recorded as passed before it. After a second signal a line of that one takes the last one's place. SIGPIPE
+  has no first line, as its reader is gone. A signal while `gate` still builds the gate's program ends the build, and is
+  told by `gate` without its sender. SIGKILL can be told by no program: a run whose output stops with neither an end nor
+  these lines was killed so, or its machine stopped; a simulator, a container or an image it made is deleted by the next
+  run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in Sources/OneGate/Memory.swift), and all it starts with it, so that a test dies and not the session the gate was run from. A check
   or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -608,7 +611,7 @@ part's own, passed, after the part's name as its other lines are (`server: 412 t
 Add it to a gate's own package, which declares `.macOS(.v26)` or later, so the project's package does not resolve it:
 
 ```swift
-.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.5")
+.package(url: "https://github.com/at-least/OneGate.git", exact: "0.35.6")
 ```
 
 and install `gate` on the machine, as below.
@@ -621,10 +624,10 @@ Foundation there); the launcher has a version, and its contract with `Gate/` doe
 installed again only when a version's notes say `gate` changed:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.35.5 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.5
-swift build --package-path ~/.cache/onegate/source-0.35.5 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.35.6 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.6
+swift build --package-path ~/.cache/onegate/source-0.35.6 --configuration release --build-system native --static-swift-stdlib --product gate-launcher # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.35.5/.build/release/gate-launcher ~/.local/bin/gate
+install ~/.cache/onegate/source-0.35.6/.build/release/gate-launcher ~/.local/bin/gate
 ```
 
 Where `~/.local/bin/gate` is a link to a program that a script of one's own installs, that script is what installs the
@@ -647,7 +650,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.35.5
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v0.35.6
     with:
       systems: '["Linux"]'
 ```
@@ -745,10 +748,10 @@ Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit stat
 alone and no Gate/, so it is built from a version's tag on each machine, apart from any repository's pin:
 
 ```sh
-git clone --quiet --depth 1 --branch v0.35.5 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.5
-swift build --package-path ~/.cache/onegate/source-0.35.5 --configuration release --product onegate-private-names
+git clone --quiet --depth 1 --branch v0.35.6 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.35.6
+swift build --package-path ~/.cache/onegate/source-0.35.6 --configuration release --product onegate-private-names
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.35.5/.build/release/onegate-private-names ~/.local/bin/
+install ~/.cache/onegate/source-0.35.6/.build/release/onegate-private-names ~/.local/bin/
 ```
 
 `make test` is this repository's gate: the Makefile's `test` target names its steps, and AGENTS.md says on which

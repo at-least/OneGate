@@ -237,7 +237,10 @@ private func refusePrivateNames(
   }
   guard let published = try originsBranch(in: repository) else {
     if try isMirror(repository) {
-      let head = try answer(git(["symbolic-ref", "--quiet", "HEAD"]), in: repository)
+      let (end, branch) = try attempt(git(["symbolic-ref", "--quiet", "HEAD"]), in: repository)
+      let head =
+        try end == .exited(0)
+        ? branch : "detached at \(answer(git(["rev-parse", "HEAD"]), in: repository))"
       throw NotJudged(
         description:
           "no private repository's name was looked for in \(place), as the mirror \(repository) names no commit by "

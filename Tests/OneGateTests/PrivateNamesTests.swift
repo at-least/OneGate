@@ -503,6 +503,16 @@ private func ended(
     #expect(
       unborn.line.contains("git symbolic-ref HEAD refs/heads/<origin's branch>"), "\(unborn)")
     #expect(unborn.wrong == [])
+    // one that names an object which is no commit, as where the commit was deleted on origin, is answered alike
+    let tree = try gitAnswer(["rev-parse", "refs/heads/main^{tree}"], in: mirror)
+    try git(["symbolic-ref", "HEAD", "refs/heads/main"], in: mirror)
+    try (tree + "\n").write(toFile: "\(mirror)/HEAD", atomically: true, encoding: .utf8)
+    let detached = ended(["--text", "\(folder)/text.md"], in: mirror)
+    #expect(detached.status == 69)
+    #expect(
+      detached.line.contains("/mirror.git names no commit by its HEAD (detached at \(tree))"),
+      "\(detached)")
+    #expect(detached.wrong == [])
     // the fix it gives is enough
     try git(["symbolic-ref", "HEAD", "refs/heads/main"], in: mirror)
     #expect(ended(["--text", "\(folder)/text.md"], in: mirror).status == 65)

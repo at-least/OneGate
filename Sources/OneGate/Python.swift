@@ -365,9 +365,24 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     let (end, output) = try attempt(
       uv + sync + ["--inexact", "--check"], in: folder, environment: environment)
     if end == .exited(0) { return }
-    throw Refused(
-      "\(output)\n\(named).venv lacks what \(named)uv.lock names, or uv.lock is not what pyproject.toml asks for: run uv "
-        + "lock and then \(sync.joined(separator: " ")) --inexact in \(place)")
+    let install = "\(sync.joined(separator: " ")) --inexact in \(place)"
+    // uv sync says the same of a lock to make again and of a package that is not there
+    let (lockEnd, lockSaid) = try attempt(
+      uv + ["uv", "lock", "--check"], in: folder, environment: environment)
+    switch lockEnd {
+    case .exited(0):
+      throw Refused(
+        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+          + install)
+    case .exited(1):
+      throw Refused(
+        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+      )
+    default:
+      throw Refused(
+        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+          + "\(lockEnd): mend what uv says above, in \(place)")
+    }
   }
   guard try attempt(git(["check-ignore", "--quiet", ".venv/a"]), in: folder).end == .exited(0)
   else {
@@ -375,9 +390,11 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
       "\(named).venv is not in .gitignore: add .venv/ there, as the gate installs the packages whose types it reads"
     )
   }
-  try passing(
-    uv + sync, in: folder, environment: environment,
-    fix: "the packages of \(named)uv.lock were not installed, for what uv says above")
+  try installingWhole("\(folder)/.venv", named: "\(named).venv") {
+    try passing(
+      uv + sync, in: folder, environment: environment,
+      fix: "the packages of \(named)uv.lock were not installed, for what uv says above")
+  }
   say(
     .passed(
       "gate: installed \(named).venv, which was not there, from its uv.lock, the repository's own projects left out"

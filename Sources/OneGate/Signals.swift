@@ -451,7 +451,7 @@ func sayHowASignalEndedIt(say: (Line) -> Void = say) {
     .failed(
       "gate: ended by \(name(of: status - 128)), exit status \(status)\(placeAtTheSignal.text). "
         + "Ended: \(list(all.ended, none: "no program, as none ran")). "
-        + "Deleted: \(list(all.deleted, none: "no simulator, container or part's folder")). "
+        + "Deleted: \(list(all.deleted, none: "no simulator, container, part's folder or package half installed")). "
         + "Left: \(list(all.left, none: "nothing it knows of")). "
         + "Recorded as passed: \(recorded)."))
 }
