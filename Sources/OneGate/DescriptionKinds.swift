@@ -402,7 +402,7 @@ extension DescriptionReader {
     }
     guard let pattern = text(.pattern, of: own) else { return nil }
     do {
-      if try Regex(pattern).firstMatch(in: "") != nil {
+      if try expression(of: pattern).firstMatch(in: "") != nil {
         refuse(
           own.line(of: .pattern),
           "\"pattern\" of \(own.what) takes a part of no length, so it would refuse every line: write one that takes at least a "

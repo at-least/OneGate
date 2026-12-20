@@ -31,7 +31,7 @@ package let subcommands: [Subcommand] = [
   Subcommand("running", at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),
-  Subcommand("standard", "", "\(eachClone) <folder of clones>"),
+  Subcommand("standard", "", wordsOfEachClone),
   Subcommand("systems"),
   Subcommand(
     "test-main",
@@ -111,8 +111,8 @@ private func gateAnswer(
         if inAContainer {
           say(
             .passed(
-              "gate: private repositories' names, the workflow of a private repository and the plans' reviews were looked "
-                + "for by the gate that started this container"))
+              "gate: private repositories' names, the workflow of a private repository, the plans' reviews and the "
+                + "commits' trailers were looked at by the gate that started this container"))
         } else {
           // before the standard, which would have the workflow mended first
           try workflowLookedAt()
@@ -122,28 +122,28 @@ private func gateAnswer(
             repository: repository, systems: systems, frozen: frozen,
             simulatorKeepers: simulatorKeepers, say: say)
         }
-        if !inAContainer { try namesAndPlansLookedAt() }
-        try during("the look at the commits' trailers") {
-          try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
-        }
+        if !inAContainer { try commitsLookedAt() }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      // these ask GitHub and origin with the machine's keys, which no container is given
+      // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
+      // holds: so each is looked at on each run, and before a container is begun
       func workflowLookedAt() throws {
         try during("the look at a private repository's workflow") {
           try refuseAWorkflowOfAPrivateRepository(
             repository: repository, say: say, privateRepositories: privateRepositories)
         }
       }
-      // of the commits, the list GitHub gives and origin's notes, which no record of the tree holds, so on each run
-      func namesAndPlansLookedAt() throws {
+      func commitsLookedAt() throws {
         try during("the look for private repositories' names") {
           try refuseNamesOfPrivateRepositories(
             repository: repository, say: say, privateRepositories: privateRepositories)
         }
         try during("the look for the plans' reviews") {
           try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+        }
+        try during("the look at the commits' trailers") {
+          try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
         }
       }
       guard asked.run == .all else { return try checked() }
@@ -153,7 +153,7 @@ private func gateAnswer(
       let times: RunTimes?
       if GateSystem.current == .linux, !inAContainer {
         try workflowLookedAt()
-        try namesAndPlansLookedAt()
+        try commitsLookedAt()
         (status, on, times) = try runInAContainer(
           repository: holding, names: parts.map(\.name), say: say)
       } else {

@@ -63,7 +63,9 @@ func xcodeTestsListed(_ json: Data) throws -> XcodeTestsListed {
   guard listed.errors.isEmpty else {
     throw Refused(
       "xcodebuild could not list the tests it built: \(listed.errors.joined(separator: "\n")): mend what it says; where a "
-        + "test bundle is missing, the scheme's test action names a target its build action does not build"
+        + "test bundle is missing, the scheme's test action names a target its build action does not build; where a runner "
+        + "hung before it established a connection, the app did not start, so look on the machine's screen for a question "
+        + "of macOS's that waits for an answer, and run it again"
     )
   }
   // a test's name ends in its parameters, a class's in none

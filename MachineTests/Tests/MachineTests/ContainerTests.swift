@@ -15,6 +15,8 @@
         mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod # as Go leaves its modules
         """),
       try step("tool", ["tree", "--version"]),
+      // a subcommand of the gate's own, as onegate gradle, which no package of the image holds
+      try step("own-program", ["onegate", "version"]),
       // what ships, built in the container and kept on the machine: in a run that reads no file git ignores
       try step(
         "build", "mkdir -p out && echo app >out/app",
@@ -99,7 +101,7 @@
       let booted = try all()
       #expect(booted.end == .exited(1))
       #expect(booted.text.contains("; it is given this machine's /dev/kvm"), "\(booted.text)")
-      for step in ["home", "unit", "kept", "device"] {
+      for step in ["home", "own-program", "unit", "kept", "device"] {
         #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
       }
       #expect(
@@ -120,6 +122,16 @@
       for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
         try git(["config", key, value], in: folder)
       }
+      // the first push would publish both commits: they are refused before a container is begun, in which origin, a
+      // folder of this machine, is not there to be asked
+      let unpublished = try all()
+      #expect(unpublished.end == .exited(1), "\(unpublished.text)")
+      #expect(
+        unpublished.text.contains("the Dockerfile: git reads no Gate: and Untested: trailer"),
+        "\(unpublished.text)")
+      #expect(!unpublished.text.contains("every step runs in a container"), "\(unpublished.text)")
+      try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+      try git(["fetch", "--quiet", "origin"], in: folder)
       let passed = try onegate("test", "--all", "--note", in: folder)
       #expect(passed.end == .exited(0), "\(passed.text)")
       #expect(
@@ -130,6 +142,14 @@
         "\(passed.text)")
       let noted = try onegate("passed", in: folder)
       #expect(noted.end == .exited(0), "\(noted.text)")
+      // a message is of the commit and not of the tree, so a tree that passed has its commits' read all the same
+      try git(["commit", "--quiet", "--allow-empty", "--message", "No trailer"], in: folder)
+      let untrailed = try onegate("test", "--all", in: folder)
+      #expect(untrailed.end == .exited(1), "\(untrailed.text)")
+      #expect(
+        untrailed.text.contains("No trailer: git reads no Gate: and Untested: trailer"),
+        "\(untrailed.text)")
+      try git(["reset", "--quiet", "--hard", "HEAD~1"], in: folder)
       let target = "\(folder)/../target"
       try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: true)
       let given = try onegate("shipped", target, in: folder)

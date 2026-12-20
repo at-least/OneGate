@@ -564,7 +564,8 @@ private func ended(
     try write(["text.md": "As kite says\n"], in: folder)
     let unborn = ended(["--text", "\(folder)/text.md"], in: mirror)
     #expect(unborn.status == 69)
-    #expect(!unborn.line.contains("worktree"), "\(unborn)")
+    // the line holds the checkout's path too, which may be in a folder of any name
+    #expect(!unborn.line.contains("a worktree of the mirror"), "\(unborn)")
     #expect(
       unborn.line.contains("/mirror.git names no commit by its HEAD (refs/heads/gone)"), "\(unborn)"
     )

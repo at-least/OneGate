@@ -340,10 +340,12 @@ private final class DescribedRun {
     // the Xcode a DEVELOPER_DIR names lists and reads what it ran
     let environment = running.entry.environment.mapValues(running.filled)
     let bundle = "\(folder)/\(name).xcresult"
+    func stacks() -> String {
+      stacksOfTheApps(builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder)
+    }
     let (end, output) = try running.attempt(
       tests.words(["test", "-resultBundlePath", bundle] + tests.chosen, destination: destination),
-      in: root, fix: "mend the test that hangs"
-    ) { stacksOfTheApps(builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder) }
+      in: root, fix: "mend the test that hangs", asItHangs: stacks)
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
       let record = "\(failuresFolder)/\(name).xcresult"
@@ -362,20 +364,19 @@ private final class DescribedRun {
           why(output, marks: xcodeMarks),
           "xcodebuild ended with \(end): mend what the lines above say")
       }
-      let list = "\(folder)/\(name).json"
       // after the run, which built them: the list is of the build whose tests ran
-      let (listEnd, said) = try attempt(
-        tests.words(
-          [
-            "test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
-            "-test-enumeration-format", "json", "-test-enumeration-output-path", list,
-          ], destination: destination), in: root, environment: environment)
-      guard listEnd == .exited(0) else {
-        throw Refused(
-          "\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(listEnd) as it listed the tests it built"
-        )
+      let listed: XcodeTestsListed
+      do {
+        listed = try listing(
+          tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
+          asItHangs: stacks)
+      } catch {
+        try refuseIfInterrupted()
+        throw refused(
+          "\(error)",
+          "this was the listing of the tests alone: the tests ran before it and xcodebuild ended with exit status 0, but "
+            + "whether each of them ran cannot be told without the list")
       }
-      let listed = try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
       let ran = try xcodeTestsRan(
         Data(
           try answer(
@@ -404,6 +405,27 @@ private final class DescribedRun {
           + (listed.empty.isEmpty
             ? "" : "; of no test: \(listed.empty.sorted().joined(separator: ", "))"))
     }
+  }
+
+  /// The tests xcodebuild built, for which it starts the app they run in: so it has the run's bounds, and the app's
+  /// stacks are taken where it hangs.
+  private func listing(
+    _ tests: DescribedXcodebuildTest, to list: String, at destination: String, _ running: EntryRun,
+    environment: [String: String], asItHangs: @escaping () -> String
+  ) throws -> XcodeTestsListed {
+    let (end, said) = try attempt(
+      tests.words(
+        [
+          "test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
+          "-test-enumeration-format", "json", "-test-enumeration-output-path", list,
+        ], destination: destination), in: running.root, environment: environment,
+      stoppingAfter: running.entry.stopsAfter ?? programBound,
+      orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
+      asItHangs: asItHangs)
+    guard end == .exited(0) else {
+      throw Refused("\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end)")
+    }
+    return try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
   }
 
   private func run(_ given: [String], _ running: EntryRun) throws {

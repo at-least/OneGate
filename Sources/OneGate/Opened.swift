@@ -317,7 +317,8 @@ private struct Described: Decodable {
 }
 
 /// The repository's files that a Swift test target is built of: its own, those of each target it links, through the
-/// packages it takes by a path too, and their manifests.
+/// packages it takes by a path too, and their manifests. None of a package whose folder is gone: the run made it and
+/// built it, so each file of the repository it is built of is in the log as one its build opened.
 final class BuiltOf: ~Sendable {
   private let root: String
   private let files: [String]
@@ -332,6 +333,7 @@ final class BuiltOf: ~Sendable {
   func files(ofTests target: String, inPackage folder: String) throws -> [String] {
     let key = "\(folder)\n\(target)"
     if let known = answers[key] { return known }
+    guard FileManager.default.fileExists(atPath: folder) else { return [] }
     var paths: Set<String> = []
     var seen: Set<String> = []
     try follow(target, in: folder, paths: &paths, seen: &seen)
@@ -344,7 +346,8 @@ final class BuiltOf: ~Sendable {
   }
 
   func testTargets(ofPackage folder: String) throws -> [String] {
-    try described(folder).targets.filter { $0.type == "test" }.map(\.c99name)
+    guard FileManager.default.fileExists(atPath: folder) else { return [] }
+    return try described(folder).targets.filter { $0.type == "test" }.map(\.c99name)
   }
 
   private func follow(

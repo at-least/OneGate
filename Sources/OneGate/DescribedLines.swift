@@ -1,5 +1,11 @@
 import Foundation
 
+/// `pattern` as a `refuse-lines` reads it: `\b` stands between a letter, a digit or a _ and any other character, where
+/// Swift's own is a border of a language's words, of which it finds none after the dot of `app.wait`.
+func expression(of pattern: String) throws -> Regex<AnyRegexOutput> {
+  try Regex(pattern).wordBoundaryKind(.simple)
+}
+
 /// What a `refuse-lines` refuses: each line `pattern` takes a part of, in the files of `among` but those of `except`.
 struct DescribedLines: Equatable, Sendable {
   /// The whole repository, in `among`.
@@ -19,7 +25,7 @@ struct DescribedLines: Equatable, Sendable {
   /// Refuses each such line by its place, and an exception whose files hold none, as one left behind would let the next
   /// such line pass unseen. `files` is every file of the repository, `text` what one holds, nil for one that is gone.
   func refuse(in files: [String], fix: String, text: (String) throws -> String?) throws {
-    let expression = try Regex(pattern)
+    let expression = try expression(of: pattern)
     var found: [String] = []
     var unused = Set(except)
     var unread: [String] = []

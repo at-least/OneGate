@@ -1,30 +1,80 @@
 import Foundation
 
 let eachClone = "--each"
+private let cloneElsewhere = "--repository"
+let wordsOfEachClone =
+  "\(eachClone) <folder of clones> [\(cloneElsewhere) <folder of one elsewhere>]…"
 
 /// A worktree's .git is a file, and its clone is looked at itself.
 package func isClone(_ path: String) -> Bool { isFolder("\(path)/.git") }
 
-/// `onegate standard --each <folder>`: the tip of origin's main of each clone in the folder held to this version's
-/// standard, so that what an upgrade refuses is met before it is installed. Each is looked at in a copy made here, so no
-/// clone is written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` meets it.
-func holdEachCloneToTheStandard(
-  in folder: String, program: String, say: (Line) -> Void
-) throws -> Int32 {
-  let names = try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
-    .filter { isClone("\(folder)/\($0)") }
-  guard !names.isEmpty else {
+/// The paths of the clones that `words`, what stands after `--each`, name: those of the folder given first, in the order
+/// of their names, then each given by itself. A path is read from `folder`.
+private func clones(named words: [String], from folder: String) throws -> [String] {
+  func path(_ word: String) -> String {
+    URL(fileURLWithPath: word, relativeTo: URL(fileURLWithPath: folder, isDirectory: true)).path
+  }
+  let usage = "onegate standard \(wordsOfEachClone)"
+  var left = words[...]
+  guard let first = left.popFirst(), !first.isEmpty, !first.hasPrefix("--") else {
+    throw Refused("onegate standard \(eachClone) is given no folder of clones: \(usage)")
+  }
+  let together = path(first)
+  var clones = try FileManager.default.contentsOfDirectory(atPath: together).sorted()
+    .map { "\(together)/\($0)" }.filter(isClone)
+  guard !clones.isEmpty else {
     throw Refused(
-      "\(folder) holds no clone: give onegate standard \(eachClone) the folder they are in")
+      "\(together) holds no clone: give onegate standard \(eachClone) the folder they are in")
+  }
+  while let word = left.popFirst() {
+    guard word == cloneElsewhere, let named = left.popFirst(), !named.isEmpty else {
+      throw Refused(
+        "onegate standard \(eachClone) takes one folder of clones and after it each clone elsewhere by "
+          + "\(cloneElsewhere), and was given \(words.joined(separator: " ")): \(usage)")
+    }
+    let clone = path(named)
+    guard isClone(clone) else {
+      throw Refused("\(cloneElsewhere) takes a clone's folder, and \(clone) is none: \(usage)")
+    }
+    // each is told of by its name alone
+    guard !clones.contains(where: { nameOfClone($0) == nameOfClone(clone) }) else {
+      throw Refused(
+        "\(cloneElsewhere) \(clone) has the name of another clone given, \(nameOfClone(clone)): give one of them alone"
+      )
+    }
+    clones.append(clone)
+  }
+  return clones
+}
+
+private func nameOfClone(_ path: String) -> String { (path as NSString).lastPathComponent }
+
+/// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
+/// version's standard, and a private repository's to having no workflow, so that what an upgrade refuses of the files is
+/// met before it is installed. Each is looked at in a copy made here, so no clone is written into; `program` is the file
+/// that holds them. 0 where every one that has an `onegate.json` meets it.
+func holdEachCloneToTheStandard(
+  _ words: [String], from folder: String, program: String, say: (Line) -> Void
+) throws -> Int32 {
+  let clones = try clones(named: words, from: folder)
+  // GitHub is asked once, and only where a workflow stands
+  var listed: Result<[String], any Error>?
+  func privateRepositories() throws -> [String] {
+    let answer = listed ?? Result { try privateRepositoriesGitHubGives() }
+    listed = answer
+    return try answer.get()
   }
   var met: [String] = []
   var found: [String] = []
-  for name in names {
+  for clone in clones {
+    let name = nameOfClone(clone)
     try refuseIfInterrupted()
     let began = ContinuousClock.now
     do {
       switch try inFolder({ copy in
-        try endOfTheStandard(ofTheTipOf: "\(folder)/\(name)", copiedTo: copy, program: program)
+        try endOfTheStandard(
+          ofTheTipOf: clone, copiedTo: copy, program: program, say: say,
+          privateRepositories: privateRepositories)
       }) {
       case .leftOut(let why): say(.passed("gate: \(name): left out, as \(why)"))
       case .met(let tip):
@@ -50,7 +100,8 @@ func holdEachCloneToTheStandard(
   say(
     .passed(
       met.isEmpty
-        ? "gate: no clone in \(folder) has an \(descriptionFile) on main, so none was held to the standard"
+        ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) has an \(descriptionFile) on main, so none "
+          + "was held to the standard"
         : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"))
   return 0
 }
@@ -62,7 +113,8 @@ private enum EndOfTheStandard {
 }
 
 private func endOfTheStandard(
-  ofTheTipOf clone: String, copiedTo copy: String, program: String
+  ofTheTipOf clone: String, copiedTo copy: String, program: String, say: (Line) -> Void,
+  privateRepositories: () throws -> [String]
 ) throws -> EndOfTheStandard {
   guard let origin = try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: clone)
   else {
@@ -86,6 +138,13 @@ private func endOfTheStandard(
         : "its main has no \(descriptionFile)")
   }
   _ = try answer(git(["checkout", "--quiet", "--detach", tip]), in: copy)
+  do {
+    try refuseAWorkflowOfAPrivateRepository(
+      repository: copy, say: say, privateRepositories: privateRepositories)
+  } catch {
+    try refuseIfInterrupted()
+    return .refused(tip: tip, "\(error)")
+  }
   let (end, text) = try attempt([program, "standard"], in: copy)
   // a signal ended it too, which says nothing of the clone
   try refuseIfInterrupted()

@@ -117,6 +117,18 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   }
 }
 
+/// A test of a step makes a package in a folder of its own, runs its tests and removes it, all before the log is read.
+@Test func aPackageMadeAndRemovedInTheRunIsDescribedByNobody() throws {
+  try inRepository(["a": "1"]) { folder in
+    let gone = "\(folder)/../gone"
+    let built = BuiltOf(root: folder, files: ["a"])
+    let files = try built.files(ofTests: "KitTests", inPackage: gone)
+    #expect(files.isEmpty)
+    let targets = try built.testTargets(ofPackage: gone)
+    #expect(targets.isEmpty)
+  }
+}
+
 @Test func aTracedRunNotesEachStepAndRecordsNothing() throws {
   try inRepository(["a": "1"]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in

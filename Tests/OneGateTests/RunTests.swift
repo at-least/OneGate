@@ -123,8 +123,10 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     try git(["fetch", "--quiet", "origin"], in: folder)
     try write(["notes.md": "a\n"], in: folder)
     try commit("Notes\n\nA body run into them.\nGate: none\nUntested: none", in: folder)
-    let untrailed = gate(["test"])
+    // whatever the record holds of the tree, and before a container is begun, so the gate that starts one looks
+    let untrailed = gate(["test"], inAContainer: false)
     #expect(untrailed.status == 1)
+    #expect(gate(["test"]).status == 0, "a run in a container reads no message")
     #expect(
       untrailed.lines.contains {
         guard case .failed(let said) = $0 else { return false }
@@ -148,8 +150,8 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     #expect(
       gate(["test"]).lines.contains(
         .passed(
-          "gate: private repositories' names, the workflow of a private repository and the plans' reviews were looked "
-            + "for by the gate that started this container"))
+          "gate: private repositories' names, the workflow of a private repository, the plans' reviews and the commits' "
+            + "trailers were looked at by the gate that started this container"))
     )
     try FileManager.default.removeItem(atPath: "\(folder)/src.txt")
     try git(["rm", "--quiet", "plans/20261218-a.md"], in: folder)

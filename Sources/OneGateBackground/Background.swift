@@ -576,7 +576,8 @@ package struct Background: Sendable {
           ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
             + "alone asks for some of it. "
           : "onegate test runs those steps until they pass. ")
-        + "Once the mend is on main, the background tries main again by itself."
+        + "Once the mend is on main, the background tries main again by itself. A mend that makes no commit, of a file "
+        + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
     }
     return """
       The background's onegate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).

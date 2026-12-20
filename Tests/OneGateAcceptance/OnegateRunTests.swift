@@ -209,7 +209,71 @@ import Testing
     #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
     let none = try onegate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
-    #expect(none.text.contains("takes one folder"), "\(none.text)")
+    #expect(none.text.contains("is given no folder of clones"), "\(none.text)")
+  }
+}
+
+/// A clone in no such folder is held too, and a private repository to having no workflow, as onegate test holds it.
+@Test func standardEachHoldsACloneElsewhereAndAPrivateRepositorysWorkflow() throws {
+  try inFolder { home in
+    let program = try besideTheTests("onegate")
+    try FileManager.default.createDirectory(
+      atPath: "\(home)/clones", withIntermediateDirectories: true)
+    let files = [
+      "src/a": "1", "onegate.json": describedGate(describedStep("unit", "true")),
+      ".github/workflows/gate.yml": "a: 1\n",
+    ]
+    for place in ["clones/in", "elsewhere/out", "elsewhere/in"] {
+      let name = (place as NSString).lastPathComponent
+      let origin = "\(home)/origins/o/\(name).git"
+      if !FileManager.default.fileExists(atPath: origin) {
+        try inRepository(files) { made in
+          try git(["clone", "--quiet", "--bare", made, origin], in: home)
+        }
+      }
+      try git(["clone", "--quiet", origin, "\(home)/\(place)"], in: home)
+      try git(
+        ["remote", "set-url", "origin", "git@github.com:o/\(name).git"], in: "\(home)/\(place)")
+    }
+    // GitHub's list, and its ssh, which is given the host and git-upload-pack '<owner>/<name>.git'
+    let tools = "\(home)/tools"
+    try write(
+      [
+        "gh": "#!/bin/sh\necho asked >>\(home)/asked\necho o/in\necho o/out\n",
+        "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
+      ], in: tools)
+    for tool in ["gh", "ssh"] {
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(tools)/\(tool)")
+    }
+    let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+    func each(_ words: String...) throws -> (end: End, text: String) {
+      try attempt(
+        [program, "standard", "--each", "clones"] + words, in: home,
+        environment: ["PATH": "\(tools):\(path)", "GIT_SSH_COMMAND": "\(tools)/ssh"])
+    }
+    let (end, text) = try each("--repository", "elsewhere/out")
+    #expect(end == .exited(1), "\(text)")
+    for name in ["in", "out"] {
+      #expect(
+        text.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
+        "\(text)")
+    }
+    #expect(text.contains(" refuses in out, for what each says above"), "\(text)")
+    #expect(try String(contentsOfFile: "\(home)/asked", encoding: .utf8) == "asked\n")
+
+    // as the program names it: on macOS a temporary folder's path is a link's, and its folder's own begins with /private
+    let real = try answer(["realpath", home])
+    for (words, refusal) in [
+      (["--repository", "elsewhere"], "takes a clone's folder, and \(real)/elsewhere is none"),
+      (["--repository", "elsewhere/in"], "has the name of another clone given, in"),
+      (["--repository"], "takes one folder of clones and after it each clone elsewhere"),
+      (["elsewhere"], "takes one folder of clones and after it each clone elsewhere"),
+    ] {
+      let refused = try attempt([program, "standard", "--each", "clones"] + words, in: home)
+      #expect(refused.end == .exited(1), "\(refused.text)")
+      #expect(refused.text.contains(refusal), "\(refused.text)")
+    }
   }
 }
 

@@ -59,15 +59,12 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   `onegate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
   findings by repository. It is run on each system, as some rules are asked on one alone (Kotlin's layout on Linux, an
   Xcode project's settings on macOS), and for each folder that holds clones.
-- A clone in no such folder is named by `--repository`, as `onegate test-main` takes one: `standard --each` gets it in
-  the version before it is first needed, and until then such a clone is held by a run of `onegate standard` in a clean
-  checkout of its main. `standard --each` runs no step and asks nothing of GitHub or of commits, so it does not meet a
-  rule held there (detekt's configuration, the compiler's flags of a Gradle build, the list of a package's tests, the
-  labels of an image, a private repository's workflow): a version that changes one is tried by the candidate's `onegate
-  test --all` in a clone of each repository it is of, where the files that its image's label `onegate.reads` names are
-  put first, and whose origin is GitHub's address, as a private repository's workflow is told by it. Main has no commit
-  that waits for a push, so a rule on commits (a name, a trailer, a plan's review) is tried on a commit made in that
-  clone.
+- A clone in no such folder is named by `--repository`, as `onegate test-main` takes one. `standard --each` runs no step
+  and reads no commit, so it does not meet a rule held there (detekt's configuration, the compiler's flags of a Gradle
+  build, the list of a package's tests, the labels of an image): a version that changes one is tried by the candidate's
+  `onegate test --all` in a clone of each repository it is of, where the files that its image's label `onegate.reads`
+  names are put first. Main has no commit that waits for a push, so a rule on commits (a name, a trailer, a plan's
+  review) is tried on a commit of code made in that clone.
 - The order of a version whose findings the installed one takes mended too, as most are: the candidate's `standard
   --each`, its findings mended on each main, the tag, the machines' `onegate`, and then `released`.
 - What the installed version refuses cannot be on a main before: a Swift setting that becomes required, a key of
@@ -371,7 +368,7 @@ name.
   every clone; the lock is one. Both are given `--watch`: each reads the sign its own kind gives on the other machine,
   so neither stops unseen, and a machine that is gone is alerted of twice. A sign is given from before the wait for the
   lock, as the other program may hold it for hours; `gate` looks for the other's gates, leaves the moved out and gives
-  its sign before the wait from 0.35.5, so `gate` 0.35.6 and `onegate` 0.36.3 are installed before a schedule starts
+  its sign before the wait from 0.35.5, so the newest `gate` and `onegate` are installed before a schedule starts
   `onegate test-main`. Without `--ci`, as on the machine that is not to tell, `onegate test-main` still reads what
   GitHub ran, tells nobody, and takes a pass there for the run that `onegate reads` waits for, so a moved public
   repository's reads are judged on Linux too.
@@ -396,14 +393,14 @@ name.
   version.
 - README.md is written anew around the description. Its keys and kinds are generated from the reader's own table, or
   held to it by a test.
-- A minor version is tagged. The order on a machine: install `onegate` 0.36.3 and `gate` 0.35.6 beside each other,
+- A minor version is tagged. The order on a machine: install the newest `onegate` and `gate` beside each other,
   change each call of `onegate-private-names`, then move each repository.
 
 ### Stage 4: the repositories move
 
 Before the first: the user's instructions to every agent have the wording that the user approved, which holds for moved
 and unmoved repositories alike meanwhile.
-And `onegate` 0.36.3 and `gate` 0.35.6 are installed on each machine.
+And the newest `onegate` and `gate` are installed on each machine, with each new tag of either after its approval.
 
 Each by its own session, one at a time, with the comparison of stage 2, its workflow at `released`, and its documents
 that name a command of its old gate corrected. The one whose gate tries its scripts goes last, as it is the most work.

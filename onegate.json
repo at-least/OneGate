@@ -32,6 +32,7 @@
             ".gitignore",
             ".github",
             "AGENTS.md",
+            "LICENSE",
             "MachineTests",
             "Makefile",
             "README.md",

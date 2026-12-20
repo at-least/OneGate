@@ -253,4 +253,42 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
         hung.text.contains("no app of the run was running, so no stack was taken"), "\(hung.text)")
     }
   }
+
+  /// xcodebuild starts the app to list its tests, and a launch may hang there too, the tests having passed.
+  @Test func aListingOfXcodebuildThatFallsSilentIsEndedAndSaysThatTheRunPassed() throws {
+    let silent = step("all").replacing(
+      "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 5")
+    try inRepository([
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n/tools/\n",
+      "onegate.json": described(silent),
+      "Tests/Tests.swift": "import Testing\n\n@Test func a() {}\n",
+      "tools/xcodebuild": """
+      #!/bin/sh
+      for word; do
+        case "$word" in
+        -enumerate-tests) exec sleep 60 ;;
+        *.xcresult) mkdir "$word" && echo ran && exit ;;
+        esac
+      done
+      exec /usr/bin/xcodebuild "$@"
+
+      """,
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(["chmod", "+x", "tools/xcodebuild"], in: folder)
+      let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+      let hung = try attempt(
+        [try besideTheTests("onegate"), "test", "p"], in: folder,
+        environment: ["PATH": "\(folder)/tools:\(path)"])
+      #expect(hung.end == .exited(1))
+      for said in [
+        "printed nothing for 5 s after these lines, so it was ended as hung",
+        "no app of the run was running, so no stack was taken",
+        "the tests ran before it and xcodebuild ended with exit status 0",
+        "the run's whole record: ",
+      ] {
+        #expect(hung.text.contains(said), "\(hung.text)")
+      }
+    }
+  }
 #endif

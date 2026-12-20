@@ -52,8 +52,9 @@ cleared, so a git hook's finds the folder's repository.
   its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says what counts
   and what it fetches. And every repository is refused a commit a push would publish whose message does not end with the
   trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them: `refuseMessagesWithoutTheirTrailers`
-  there says the form. What asks GitHub and origin with the machine's keys, the workflow, the names and the plans, is
-  looked at by the gate that starts a container before it does, and the one inside says so.
+  there says the form. What asks GitHub and origin with the machine's keys (the workflow, the names and the plans), and
+  the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
+  so.
 - `onegate test <part>...` and `onegate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
   under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded.
 - `onegate passed [<commit>]` (HEAD unless given) asks whether the whole gate has passed for a commit, on every system
@@ -86,8 +87,9 @@ cleared, so a git hook's finds the folder's repository.
 - `onegate format` lays out `onegate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the
   Python and the shell the standard checks, as the standard has them. `onegate standard` holds the files to the standard
   as `onegate test` does first, for a mend's next look in seconds, and runs no step. `onegate standard --each <folder of
-  clones>` holds the tip of origin's main of each clone there to the version that runs it, in a copy, so that what an
-  upgrade refuses is met before it is installed.
+  clones>` holds the tip of origin's main of each clone there, and of each that a `--repository <folder>` names, to the
+  version that runs it, in a copy, and a private repository to having no workflow, so that what an upgrade refuses of
+  the files is met before it is installed.
 - `onegate systems` prints the systems the gate runs on, `onegate version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them.
@@ -190,14 +192,18 @@ is `true` is left out where it is not so.
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them.
   - `"xcodebuild-test"` builds and runs a scheme's tests, and holds the result bundle to the tests xcodebuild lists. The
-    bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it started.
+    bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it started. A test the
+    build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
+    It needs node 26, and names the tests that were skipped.
   - `"detekt"` runs detekt's own program over sets of sources no Gradle build of the repository compiles, each by the
     `"jars"` it names with their SHA-256; `"gradle-detekt"` runs a task of a Gradle build. Each plants a println and a
     Java platform type, removes them after, and refuses a detekt that does not report both, as its type-resolving rules
     are silent when its classpath or JDK is wrong.
-  - `"refuse-lines"` refuses each line a pattern matches in some files, and an exception whose file holds none.
+  - `"refuse-lines"` refuses each line a pattern matches in some files, and an exception whose file holds none. The
+    pattern is a regular expression as Swift's `Regex` reads one, with `\b` between a letter, a digit or a `_` and any
+    other character.
 - `"reads"` are what a step is run again for; `"reads-its-sources"` adds the folders its `swift-test`'s targets are
   built from, and `"always-runs"` stands in place of both. `"why"` is told with a failure, and `"fix"` ends it, which a
   `"run"` and a `"refuse-lines"` must have, as nobody else knows it.
@@ -209,7 +215,7 @@ is `true` is left out where it is not so.
 - `{folder}`, in a word or a value of `"environment"`, is a folder of the part's own, empty as the part starts, shared
   by its checks and steps and deleted after it: a step that needs an empty one makes it there. `{udid}` is the simulator
   `"simulator"` gives, there and in an `"xcodebuild-test"`'s `"destination"`. `"under"` are words put before the
-  program's, as one that starts a database for it.
+  program's, as one that starts a database for it, and may add words of its own, as an address it alone knows.
 
 A part, a check or a step that one system alone can run says `"only-on"`, and the other system says that it did not run
 it, on its line and at the end of the line that tells how the gate ended (`; left to macOS: app site/screens`). A step
@@ -513,15 +519,18 @@ FROM swift:6.4.3-trixie
 RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python3 && rm -rf /var/lib/apt/lists/*
 ```
 
+- It has `onegate` itself on its PATH, the program that started it, so a step may run a subcommand, as `onegate gradle`.
 - It needs `curl`, by which OneGate fetches its pinned tools, and, where the repository has Python files, `nodejs`, as
-  the standard checks them with basedpyright, which runs on node. A run with no such file is refused with the text to
-  write, and a program that is not there with the line its package belongs in, by the package's own name where it is
-  another than the program's (`debianPackages` in Sources/OneGate/Programs.swift). That is a program a step starts: one
-  a test starts itself the gate never sees, and it says its own refusal.
+  the standard checks them with basedpyright, which runs on node, and `npm` where it has a `package-lock.json`, whose
+  packages the standard installs. A run with no such file is refused with the text to write, and a program that is not
+  there with the line its package belongs in, by the package's own name where it is another than the program's
+  (`debianPackages` in Sources/OneGate/Programs.swift). That is a program a step starts: one a test starts itself the
+  gate never sees, and it says its own refusal.
 - It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
   the machine, and the files git ignores that `LABEL onegate.reads` names (below). Of the machine it sees nothing else:
-  no other file of the home folder, no key, no service. A package read by ssh is fetched before it starts, with the
-  user's own key, which stays outside.
+  no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
+  copies them from it in `onegate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
+  key, which stays outside.
 - What stays on the machine after it: Swift packages as fetched (in the clone's git folder, so no other repository's run
   reads them), what failed programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
   clone for the Swift of the container, and what its steps ship ("What ships", above), kept in the clone. Everything is
@@ -639,10 +648,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.36.3 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.36.3
-swift build --package-path ~/.cache/onegate/source-0.36.3 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.36.4 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.36.4
+swift build --package-path ~/.cache/onegate/source-0.36.4 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.36.3/.build/release/onegate ~/.local/bin/onegate
+install ~/.cache/onegate/source-0.36.4/.build/release/onegate ~/.local/bin/onegate
 ```
 
 Where `~/.local/bin/onegate` is a link to a program that a script of one's own installs, that script is what installs

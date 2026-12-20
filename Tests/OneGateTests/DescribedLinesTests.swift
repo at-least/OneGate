@@ -27,6 +27,15 @@ private func refusal(_ lines: DescribedLines) -> String? {
   #expect(refusal(DescribedLines(pattern: "^Task.await", among: ["Sources"])) == nil)
 }
 
+/// Swift reads \b by the words of a language, and finds no border after the dot of a call.
+@Test func aWordBeginsAfterADot() {
+  for pattern in [#"\bdetached\b"#, #"\bTask\b"#, #"^Task\.\bdetached"#] {
+    #expect(
+      refusal(DescribedLines(pattern: pattern, among: ["Sources/Main.swift"]))?.hasPrefix(
+        "Sources/Main.swift:1: Task.detached {}\n") == true, "\(pattern)")
+  }
+}
+
 /// What cannot be read cannot be told to hold no such line.
 @Test func aFileThatCannotBeReadIsRefusedByItsName() throws {
   try inFolder { folder in

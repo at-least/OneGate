@@ -35,12 +35,8 @@ package func onegate(_ words: [String], in folder: String, testMain: ([String]) 
   case "standard" where rest.first == eachClone:
     return saidWhenSignalled {
       ending {
-        guard rest.count == 2, !rest[1].isEmpty else {
-          throw Refused("onegate standard \(eachClone) takes one folder: \(usage(of: name))")
-        }
-        let clones = URL(
-          fileURLWithPath: rest[1], relativeTo: URL(fileURLWithPath: folder, isDirectory: true))
-        return try holdEachCloneToTheStandard(in: clones.path, program: try ownProgram(), say: say)
+        try holdEachCloneToTheStandard(
+          Array(rest.dropFirst()), from: folder, program: try ownProgram(), say: say)
       }
     }
   default: return onegateOfTheCheckout(words, in: folder)

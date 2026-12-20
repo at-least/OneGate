@@ -18,7 +18,8 @@ private let containerBound = 6 * 3600
 package let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
-private var gateInHome: String { ".local/bin/onegate" }
+/// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
+private let gateInTheContainer = "/usr/local/bin/onegate"
 
 /// Runs `onegate test --all` in a container made for this run alone from the repository's `containerFile`, and
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
@@ -94,7 +95,7 @@ func runInAContainer(
     ))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     let running = try started(
-      ["\(NSHomeDirectory())/\(gateInHome)", "test", "--all"], in: name, of: image, inside: inside,
+      [gateInTheContainer, "test", "--all"], in: name, of: image, inside: inside,
       asked: asked, repository: repository)
     // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
     try refuseIfInterrupted()
@@ -499,7 +500,8 @@ private func started(
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
-    "\(inside.passwd):/etc/passwd:ro", "\(inside.group):/etc/group:ro",
+    "\(inside.program):\(gateInTheContainer):ro", "\(inside.passwd):/etc/passwd:ro",
+    "\(inside.group):/etc/group:ro",
   ]
   for read in asked.reads {
     try inside.makePlace(for: read)
@@ -642,6 +644,8 @@ private func refuseAManagerWithoutControllers(in root: String) throws {
 private struct Inside {
   let home: String
   let checkout: String
+  /// The copy of this program.
+  let program: String
   /// This repository's alone, as another's may be of a private package.
   let downloads: String
   let failures: String
@@ -656,13 +660,14 @@ private struct Inside {
     let real = NSHomeDirectory()
     home = "\(folder)/home"
     checkout = "\(folder)/checkout"
+    program = "\(folder)/onegate"
     downloads = try repository.recordFile(of: "packages")
     failures = failuresKept(ofContainer: (folder as NSString).lastPathComponent)
     passwd = "\(folder)/passwd"
     group = "\(folder)/group"
     // docker makes a folder to mount at that is not there, as root, which this user could not delete after
     var folders = [
-      "\(home)/.local/bin", "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/onegate/failures",
+      "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/onegate/failures",
       downloads, failures,
     ]
     if repository.root.hasPrefix("\(real)/") {
@@ -687,7 +692,7 @@ private struct Inside {
       try inCopy(["remote", "set-url", "origin", origin])
     }
     try FileManager.default.copyItem(
-      atPath: try ownProgramForTheContainer(), toPath: "\(home)/\(gateInHome)")
+      atPath: try ownProgramForTheContainer(), toPath: program)
   }
 
   /// The image's own users and groups with this one, by whose number the files are owned: git and ssh refuse a user
@@ -813,6 +818,18 @@ func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
   }
 }
 
+/// A word as docker reads it, its quotes taken out: a \ quotes any character outside quotes, in double quotes a ", a $ or
+/// a \ alone, and nothing in single quotes, where it stands for itself.
+private func withoutItsQuotes(_ word: Substring) -> String {
+  word.replacing(#/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/#) { quoted in
+    if let single = quoted.output.1 { return String(single) }
+    if let double = quoted.output.2 {
+      return double.replacing(#/\\(["$\\])/#) { String($0.output.1) }.description
+    }
+    return quoted.output.3.map(String.init) ?? ""
+  }.description
+}
+
 /// Each instruction with the line it starts on: lines that a \ joins are one, and the comments' are none, nor are those
 /// of its here-documents, which start after the last line joined. As docker reads it, a word that begins with << starts
 /// one, and a text in quotes is one word with what it touches. Docker refuses a here-document that no line ends.
@@ -839,7 +856,7 @@ private func instructions(ofADockerfile text: String) -> [(line: Int, text: Stri
     else { continue }
     for word in last.matches(of: #/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\])+/#) {
       guard let start = word.output.wholeMatch(of: #/\d*<<(-?)([^<]+)/#) else { continue }
-      let name = start.output.2.filter { !"\"'\\".contains($0) }
+      let name = withoutItsQuotes(start.output.2)
       let end = lines[next...].firstIndex {
         (start.output.1.isEmpty ? $0 : $0.drop { $0 == "\t" }) == name
       }

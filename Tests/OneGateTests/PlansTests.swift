@@ -125,6 +125,33 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
 }
 
+/// A merge that joins two sides' edits of a plan differs from both and adds nothing: the plan's commit is the one that
+/// added it, though git log's filter for added files prints the merge too, with no file.
+@Test func aPlanAMergeJoinedTheEditsOfIsFoundWhereItWasAdded() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "1\n2\n3\n4\n5\n6\n7\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
+    try git(["checkout", "--quiet", "-b", "side"], in: folder)
+    try write(["plans/20261218-a.md": "one\n2\n3\n4\n5\n6\n7\n"], in: folder)
+    try commit("Side", in: folder)
+    try git(["checkout", "--quiet", "-"], in: folder)
+    try write(["plans/20261218-a.md": "1\n2\n3\n4\n5\n6\nseven\n"], in: folder)
+    try commit("Main", in: folder)
+    try git(["merge", "--quiet", "--no-edit", "side"], in: folder)
+    let joined = try String(contentsOfFile: "\(folder)/plans/20261218-a.md", encoding: .utf8)
+    #expect(joined == "one\n2\n3\n4\n5\n6\nseven\n")
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let reviewed =
+      "gate: each plan in plans/ has a finished plan review noted on the commit that added it: "
+      + "plans/20261218-a.md (\(added.prefix(7)))"
+    // the merge is still to be pushed, then origin holds it
+    #expect(passed(folder)?.hasPrefix(reviewed) == true, "\(looked(folder))")
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    #expect(passed(folder)?.hasPrefix(reviewed) == true, "\(looked(folder))")
+  }
+}
+
 /// A plan a merge brought that neither parent held is added by the merge, which commit-review reads no file of (git
 /// diff-tree prints none for a merge): it reviews no plan there and plan-again refuses it, so the refusal says what works.
 @Test func aPlanAMergeAddedIsFoundOnTheMerge() throws {

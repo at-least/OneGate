@@ -58,6 +58,9 @@ private func laidOutAgain(_ text: String) throws -> String {
     "FROM swift:6.4-trixie\nCOPY --from=node:24 /usr/bin/node /usr/bin/\nADD https://example.com/a /a\nADD http://example.com/a /a\nRUN echo COPY\n"
       + "# COPY a /a\nRUN cat <<EOF >b && echo \\\n  ADD a /a\nCOPY a /a\nEOF\nCOPY <<-'END' /c\nADD a /a\n\tEND\n"
       + "RUN cat <<\\EOF >b\nCOPY a /a\nEOF\n"
+      + "RUN cat <<'E\\OF' >b\nCOPY a /a\nE\\OF\n"
+      + "RUN cat <<\"E\\OF\" >b\nCOPY a /a\nE\\OF\n"
+      + "RUN cat <<\"E\\\\OF\" >b\nCOPY a /a\nE\\OF\n"
   )
   let refused = #expect(throws: Refused.self) {
     try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\ncopy \\\n  tools /tools\n")
