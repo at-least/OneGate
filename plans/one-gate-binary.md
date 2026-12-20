@@ -59,6 +59,10 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   `onegate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
   findings by repository. It is run on each system, as some rules are asked on one alone (Kotlin's layout on Linux, an
   Xcode project's settings on macOS), and for each folder that holds clones.
+- A clone in no such folder is held by a folder with a link to it. `standard --each` runs no step, so it does not meet a
+  rule that a step or a whole run holds (detekt's configuration, the compiler's flags of a Gradle build, the list of a
+  package's tests, the labels of an image): a version that changes one is tried by `onegate test --all` of the candidate
+  in a copy of each repository that has such a step.
 - The order of a version whose findings the installed one takes mended too, as most are: the candidate's `standard
   --each`, its findings mended on each main, the tag, the machines' `onegate`, and then `released`.
 - What the installed version refuses cannot be on a main before: a Swift setting that becomes required, a key of
@@ -146,8 +150,11 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   after an upgrade runs every step once, and so does one by another build of the same version, as in stage 2, where
   kinds are mended with nothing tagged. A note on origin is taken by the version alone: it is made by an installed
   program or by GitHub's run, each built from the version's tag, and the builds of two machines differ in their bytes.
-- `onegate passed --here` takes the pass of a whole run in a container whatever Swift the image has, and says which, as
-  the image's may be another than the machine's.
+- `onegate passed --here`, and `onegate shipped` where it says why it gives nothing, take the pass of a whole run on
+  Linux whatever its Swift, and the first says which, as that run is in a container, whose image may have another Swift
+  than the machine. On a Mac the Swift counts, as the run is the machine's own. `onegate test` takes a whole run's pass
+  of the machine's own Swift alone on both systems: its steps run by that Swift, and one that passed by another says
+  nothing of it.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
@@ -405,7 +412,9 @@ Once no repository has a `Gate/Package.swift`:
   running` looks for `gate`'s programs, what README.md says of `gate`, and this file. A search for `gateFolder`, `Gate/`
   and `gate test` finds each. The branch `mends-of-0.35` goes on the user's word, and its tags stay.
 - The user's instructions to every agent lose what they say of a repository not yet moved, in a wording the user
-  approves, and the name `commit-review plan-again` goes from the machine.
+  approves. The name `commit-review plan-again` goes from the machine once `onegate review` has also taken
+  commit-review's place and a version names its own command in `refuseWorkOnPlansNotReviewed`, whichever of the two
+  comes last.
 
 ### After stage 3, beside stages 4 and 5: `onegate review`
 
@@ -463,21 +472,28 @@ What its own plan has to answer, found by a review of this one:
 - Which image: that of the Dockerfile at the range's last commit, `onegate.Dockerfile`, or `Gate/Dockerfile` in a
   repository that has not moved. A full run deletes its image, so a review has its own, named by the hash of the
   Dockerfile's bytes alone, as it is built from an empty folder and one that copies a file is refused, as for a full
-  run. One that is there is used, and one that is not is built. A review holds a lock of that name, shared, from its look
-  for the image until its container is made, and building or deleting the image takes the lock alone: so none is deleted
-  between the look and the start. Reviewers, ranges and a resumed turn share it with nothing counted, and one that was
-  deleted is built again. It is deleted once it is older than a set time and no container uses it, and it does not have
-  the label `onegate.gate`, as a full run deletes each image with that one whose program is gone. A review's container
-  is of one turn, and is deleted by its program's number as a full run's is. One that does not build ends no review: it
-  goes on in the plain Swift image, and what it found says that nothing could be built and why.
+  run. One lock of that name is held alone by a review from its look for the image, through the build of one that is not
+  there, until its container is made by `docker create`, and by what deletes the image: so none is built twice or
+  deleted between the look and the start. The turn itself runs by `docker start` with no lock held, so reviews of one
+  image wait for each other's build and no longer. Reviewers, ranges and a resumed turn share it with nothing counted,
+  and one that was deleted is built again. It is deleted once it is older than a set time and no container uses it, and
+  it does not have the label `onegate.gate`, as a full run deletes each image with that one whose program is gone. A
+  review's container is of one turn, and is deleted by its program's number as a full run's is. One that does not build
+  ends no review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
 - The copy of the repository is the review's and not its container's, as a resumed session goes on from the proofs and
-  the build it left there: it is kept beside the folder of the session, deleted once the review has ended, and deleted
-  unfinished after a set time, which ends the review and is said. What a build may take there has a limit.
-- The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that file
-  taken out of the checkout still gives it. The copy is a new repository made of the trees before and after and of each
-  commit between, with those files left out of every one, and with no remote; a file git-crypt holds stays as it is
-  stored, its filter turned off as `onegate test-main` does. Where the messages name a file left out, the agent is told
-  that it was.
+  the build it left there: it is kept beside the folder of the session and deleted once the review has ended, or
+  unfinished after a set time, which ends the review and is said. A turn holds a lock of its review while it runs, and
+  what deletes takes that lock, so none is deleted under a turn. A plan's review that ends so writes no note where a
+  quota spent is noted, as that still says what holds, and is noted as failed where nothing is, with the command that
+  begins it again. docker limits no folder of the machine that is mounted, so the review measures the copy while a turn
+  runs and ends the turn past a set size: a build may go past it for a moment.
+- The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that
+  file taken out of the checkout still gives it. Where no tree of the range, nor of a parent just outside it, holds such
+  a file, as in most, the copy is a shallow clone cut at those parents, with no remote: every commit keeps its id and
+  its parents, a merge and a first commit too. Where one does, no commit is given: the copy is a repository of one
+  commit, of the last tree without those files, and beside it stand each commit's message and its difference, without
+  them, named by the commit's own id. The agent is told of every path left out, whatever the messages say. A file
+  git-crypt holds stays as it is stored, its filter turned off as `onegate test-main` does.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
