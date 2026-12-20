@@ -83,9 +83,46 @@ import Testing
   let output =
     "◇ Test hangs() started.\n◇ Test ends() started.\n✔ Test ends() passed after 0.1 seconds."
   let refused = #expect(throws: Refused.self) {
-    try refuseSwiftTestsOtherThan(["A": 2], end: .signaled(11), output: output)
+    try refuseSwiftTestsOtherThan(["A": 2], end: .signaled(11), output: output, listed: [])
   }
   #expect(refused?.description.hasSuffix("\nthe tests started and not ended: hangs()") == true)
+}
+
+/// swift test's output ended in the middle of a line at its bound, and the test that hung was one it had not written of.
+@Test func aRunEndedFromOutsideNamesTheTestsItsOutputDoesNotShowStarted() {
+  let listed = listedSwiftTests(
+    in:
+      "ATests.One/ends()\nATests.One/cut(a:)\nBTests.ends()\nBTests.hangs()\nBTests.`a raw/name`()")
+  let output = """
+    ◇ Test ends() started.
+    ✔ Test ends() passed after 0.1 seconds.
+    ◇ Test cut(a:) started.
+    ◇ Test case passing 1 argument a → 1 to cut(
+    """
+  let refused = #expect(throws: Refused.self) {
+    try refuseSwiftTestsOtherThan(
+      ["ATests": 2, "BTests": 3], end: .signaled(9), output: output, listed: listed)
+  }
+  let said = refused?.description ?? ""
+  #expect(said.contains("\nthe tests started and not ended: cut(a:)\n"), "\(said)")
+  #expect(
+    said.contains(
+      "does not show started, 3: BTests.ends(), BTests.hangs(), BTests.`a raw/name`(). "), "\(said)"
+  )
+}
+
+@Test func aRunThatShowsEveryTestOrNoneNamesNoneThatDidNotStart() {
+  let listed = listedSwiftTests(in: "ATests.One/ends()\nBTests.ends()")
+  let both = "◇ Test ends() started.\n◇ Test ends() started."
+  #expect(saidOfTestsNotStarted(both, listed: listed) == "")
+  #expect(saidOfTestsNotStarted("error: the build failed", listed: listed) == "")
+}
+
+@Test func aTestShownByItsDisplayNameIsSaidToBeAmongThoseNotStarted() {
+  let listed = listedSwiftTests(in: "ATests.ends()\nATests.shown()\nATests.hangs()")
+  let said = saidOfTestsNotStarted(
+    "◇ Test ends() started.\n◇ Test \"a name\" started.", listed: listed)
+  #expect(said.contains("started, 2 (1 that started show a display name"), "\(said)")
 }
 
 /// Swift Testing's own lines of a test of arguments: each case has a start and no end, so the test's end is theirs.
@@ -133,7 +170,7 @@ import Testing
   ])
   #expect(end == .exited(0))
   #expect(swiftTestsPassed(text, counts: [1]), "\(text)")
-  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text)
+  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text, listed: [])
 }
 
 /// Cut at any point after its first sign, as a block ends where it ends.
@@ -150,7 +187,7 @@ func aRunsLastLineCutAnywhereIsReadWhole(at cut: Int) {
     "✘ Test run with 12 tests in 3 suites failed after 4.5 seconds with 2 issues.")
   #expect(!swiftTestsPassed(failed, counts: [12]))
   let refused = #expect(throws: Refused.self) {
-    try refuseSwiftTestsOtherThan(["ATests": 12], end: .exited(0), output: failed)
+    try refuseSwiftTestsOtherThan(["ATests": 12], end: .exited(0), output: failed, listed: [])
   }
   #expect(
     refused.map { "\($0)".contains("swift test ended with exit status 0 and a run failed") } == true

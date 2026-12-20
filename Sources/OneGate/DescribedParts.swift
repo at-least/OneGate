@@ -262,7 +262,7 @@ private final class DescribedRun {
       in: inPackage(root, tests.package), fix: "mend the test that hangs")
     let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
     try running.withFix {
-      try refuseSwiftTestsOtherThan(counts, end: end, output: output)
+      try refuseSwiftTestsOtherThan(counts, end: end, output: output, listed: chosen)
     }
     let atOnce = tests.testsPerCore.map { ", at most \($0 * cores) at once" } ?? ""
     let skipped = swiftTestsSkipped(output)

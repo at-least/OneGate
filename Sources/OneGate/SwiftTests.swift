@@ -90,7 +90,11 @@ package func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
     && (runs.sorted() == counts.sorted() || runs == [counts.reduce(0, +)])
 }
 
-package func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output: String) throws {
+/// `listed` are the tests the run was to run, as `swift test list` lists them, of which those that never started are
+/// named beside those that started and did not end.
+package func refuseSwiftTestsOtherThan(
+  _ counts: [String: Int], end: End, output: String, listed: [ListedSwiftTest]
+) throws {
   RunTimer.current?.tests(in: output)
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
   let runs = swiftTestRuns(in: output)
@@ -121,7 +125,8 @@ package func refuseSwiftTestsOtherThan(_ counts: [String: Int], end: End, output
   // the last lines of hundreds run side by side seldom hold the start of the one that hung or crashed the run
   let unended = end == .exited(0) ? [] : testsStartedAndNotEnded(output)
   let named =
-    unended.isEmpty ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))"
+    (unended.isEmpty ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))")
+    + (end == .exited(0) ? "" : saidOfTestsNotStarted(output, listed: listed))
   throw Refused(
     failure(output, why: why(output), said: said + named), end: end == .exited(0) ? nil : end)
 }
@@ -143,6 +148,40 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
     ended[name] = times - 1
     return false
   }
+}
+
+/// How many tests that never started are named; the list of all is swift test list's.
+private let notStartedNamed = 40
+
+/// Empty where every test listed started, and where none did, as of a build that failed. A run ended from outside loses
+/// what it had not written yet: the test that hung may have no line at all.
+func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest]) -> String {
+  var started: [String: Int] = [:]
+  for line in output.split(separator: "\n") {
+    if case .started(let name)? = testLine(line) { started[name, default: 0] += 1 }
+  }
+  let displayed = started.filter { $0.key.hasPrefix("\"") }.values.reduce(0, +)
+  // a run says a test's own name, the end of the one listed: Target.Suite/name() and Target.name()
+  let left = listed.filter { test in
+    for at in test.name.indices where test.name[at] == "/" || test.name[at] == "." {
+      let name = String(test.name[test.name.index(after: at)...])
+      if let times = started[name], times > 0 {
+        started[name] = times - 1
+        return false
+      }
+    }
+    return true
+  }
+  if left.isEmpty || left.count == listed.count { return "" }
+  let names = left.prefix(notStartedNamed).map(\.name).joined(separator: ", ")
+  let more = left.count > notStartedNamed ? " and \(left.count - notStartedNamed) more" : ""
+  let byDisplayName =
+    displayed == 0
+    ? ""
+    : " (\(displayed) that started show a display name, which the list does not hold, so are among these)"
+  return
+    "\nthe tests listed that the output does not show started, \(left.count)\(byDisplayName): \(names)\(more). A test writes its "
+    + "lines to a file in blocks, so the last of them are lost when the run is ended: the one that hung may be among these"
 }
 
 /// Each test a run skipped, whose total counts it as one that passed.

@@ -30,7 +30,7 @@ import Testing
   #expect(swiftTestsPassed(output, counts: [5, 3]))
   #expect(!swiftTestsPassed(output, counts: [5, 2]))
   let short = #expect(throws: Refused.self) {
-    try refuseSwiftTestsOtherThan(["A": 5, "B": 4], end: .exited(0), output: output)
+    try refuseSwiftTestsOtherThan(["A": 5, "B": 4], end: .exited(0), output: output, listed: [])
   }
   #expect(
     short?.description.hasSuffix(
@@ -100,10 +100,10 @@ import Testing
     let counts = try swiftTests(package: package)
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
     let ran = try attempt(["swift", "test", "--skip-build"], in: package)
-    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text)
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text, listed: [])
     let short = #expect(throws: Refused.self) {
       try refuseSwiftTestsOtherThan(
-        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text)
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text, listed: [])
     }
     #expect(
       short?.description.hasSuffix(
@@ -114,7 +114,7 @@ import Testing
     try run(["swift", "build", "--build-tests", "--quiet"] + native, in: package)
     #expect(try swiftTests(package: package, options: native) == counts)
     let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
-    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text)
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text, listed: [])
   }
 }
 
@@ -146,7 +146,7 @@ import Testing
     """
   let refused = #expect(throws: Refused.self) {
     try refuseSwiftTestsOtherThan(
-      ["CountedTests": 2, "OtherTests": 1], end: .exited(1), output: output)
+      ["CountedTests": 2, "OtherTests": 1], end: .exited(1), output: output, listed: [])
   }
   #expect(
     refused.flatMap { afterTheFileNamed(in: $0.description) } == """
@@ -162,7 +162,7 @@ import Testing
   let output = "✔ Test run with 2 tests in 1 suite passed after 0.2 seconds."
   let extra = #expect(throws: Refused.self) {
     try refuseSwiftTestsOtherThan(
-      ["CountedTests": 2], end: .exited(0), output: output + "\n" + output)
+      ["CountedTests": 2], end: .exited(0), output: output + "\n" + output, listed: [])
   }
   #expect(
     extra?.description.hasSuffix(
@@ -171,19 +171,20 @@ import Testing
   let failed = #expect(throws: Refused.self) {
     try refuseSwiftTestsOtherThan(
       ["CountedTests": 2], end: .exited(0),
-      output: output + "\n✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue."
-    )
+      output: output
+        + "\n✘ Test run with 1 test in 0 suites failed after 0.1 seconds with 1 issue.", listed: [])
   }
   #expect(
     failed?.description.hasSuffix(
       "ended with exit status 0 and a run failed: mend what failed, as each test target's tests were to run and pass, CountedTests 2"
     ) == true)
   #expect(throws: Never.self) {
-    try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .exited(0), output: output)
+    try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .exited(0), output: output, listed: [])
   }
   // a run that crashed prints no count of its own
   #expect(throws: Refused.self) {
-    try refuseSwiftTestsOtherThan(["CountedTests": 2], end: .signaled(11), output: output)
+    try refuseSwiftTestsOtherThan(
+      ["CountedTests": 2], end: .signaled(11), output: output, listed: [])
   }
 }
 

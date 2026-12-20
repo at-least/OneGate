@@ -67,7 +67,7 @@ func inPackage(_ package: String, _ path: String) -> String {
 }
 
 /// A test as `swift test list` lists it.
-struct ListedSwiftTest: Equatable {
+package struct ListedSwiftTest: Equatable {
   let target: String
   /// The outermost type that holds it; nil for a function of the file's own.
   let suite: String?
