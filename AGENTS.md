@@ -14,7 +14,7 @@
 ## On macOS
 
 What the Mac alone can do, each started from the Linux machine's main checkout by `make mac`, which copies the tree to
-the Mac and runs `make test` there (the Makefile names the copy's folder):
+the Mac that `ONEGATE_MAC` names, as ssh takes it, and runs `make test` there (the Makefile names the copy's folder):
 
 - the macOS branches of the code (`#if os(macOS)`, `#if canImport(Darwin)`) built and tested;
 - the tests of Xcode projects and of iOS simulators (`#if os(macOS)` in Tests/OneGateAcceptance), which Linux does not

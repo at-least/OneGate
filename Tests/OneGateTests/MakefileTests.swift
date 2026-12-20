@@ -5,7 +5,7 @@ import Testing
 @testable import OneGate
 
 // This repository's Makefile run in a folder of the test's own, by make itself; `mac` is refused or printed (-n), so
-// nothing reaches the mini.
+// nothing reaches a Mac.
 
 private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .appending(path: "../../Makefile")
@@ -13,6 +13,7 @@ private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent
 /// make, run by make test, gives the make it starts its level and flags, which then says each folder it enters
 /// before the recipe's lines and shares its parent's jobs: a run of its own takes none.
 private let outsideAnyMake = ["MAKELEVEL": "", "MAKEFLAGS": "", "MFLAGS": ""]
+private let withAMac = outsideAnyMake.merging(["ONEGATE_MAC": "a-mac"]) { $1 }
 
 private func withMakefile(in name: String, _ work: (String) throws -> Void) throws {
   try inFolder { scratch in
@@ -23,7 +24,7 @@ private func withMakefile(in name: String, _ work: (String) throws -> Void) thro
   }
 }
 
-/// A worktree's .git is a file naming a folder of this machine, and with no .git the mini's copy is no repository:
+/// A worktree's .git is a file naming a folder of this machine, and with no .git the Mac's copy is no repository:
 /// either is refused before anything is copied.
 @Test(arguments: [".git file", "no .git"])
 func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
@@ -43,10 +44,26 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     }
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
-      environment: outsideAnyMake.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 })
+      environment: withAMac.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 })
     #expect(end == .exited(2))
     #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
     #expect(!text.contains("ssh"), "\(text)")
+  }
+}
+
+/// This repository is public, so the Mac's name is in none of its files: the caller's environment has it.
+@Test func makeMacAsksForTheNameOfTheMac() throws {
+  try withMakefile(in: "checkout") { folder in
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/.git", withIntermediateDirectories: true)
+    let (end, text) = try attempt(
+      ["/usr/bin/make", "mac"], in: folder,
+      environment: outsideAnyMake.merging(["ONEGATE_MAC": ""]) { $1 })
+    #expect(end == .exited(2))
+    #expect(
+      text.hasPrefix(
+        "make mac: ONEGATE_MAC is not set, which names the Mac as ssh takes it: run ONEGATE_MAC=<the Mac's ssh name> "
+          + "make mac\n"), "\(text)")
   }
 }
 
@@ -55,12 +72,12 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
   try withMakefile(in: "a checkout") { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
-    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder, environment: outsideAnyMake)
+    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder, environment: withAMac)
     let host = try answer(["hostname", "-s"])
     let real = try answer(["pwd", "-P"], in: folder)
     let copy =
       ".cache/onegate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
-    #expect(text.contains("rsync -a --delete --exclude .build ./ mini:\(copy)/\n"), "\(text)")
+    #expect(text.contains("rsync -a --delete --exclude .build ./ a-mac:\(copy)/\n"), "\(text)")
   }
 }
 
