@@ -425,11 +425,13 @@ Once no repository has a `Gate/Package.swift`:
 The reviews of pushed commits by models, today a program outside OneGate (commit-review), become a subcommand, written
 anew and smaller. It gets a plan of its own once what is marked below as untried was tried. What is decided:
 
-- **One review is one session of the reviewing agent.** A range of commits is given to one session; what is kept is a
-  line: the repository, the range, the session's id and whether it ended. One that a stop or a spent quota ended is
+- **One review is one session of the reviewing agent.** A range of commits is given to one session on each system that
+  has files of it to judge; what is kept is a line: the repository, the range, the system, the session's id and whether
+  it ended. One that a stop or a spent quota ended is
   resumed by its id. The agent divides a large range itself, so nothing shows that it read each file; a whole repository
   is read only when someone asks, and no commit waits for that.
-- **It runs in a container**, of the image the repository's full run has, or of a plain Swift one where it has none.
+- **It runs in a container** on Linux, of the image the repository's full run has, or of a plain Swift one where it has
+  none.
   Mounted are a copy of the tree without the files that hold secrets, the agent's program read-only, its sign-in, a
   folder for its session and one for what it found with its proofs. Nothing else of the machine is there, so no list of
   folders to hide is kept. The socket of docker is not given, as it would open the machine: a test that starts a
@@ -439,7 +441,16 @@ anew and smaller. It gets a plan of its own once what is marked below as untried
   gate asks of it stays the review of a plan before the work the plan describes.
 - **What is one user's stays with the user:** the reviewers' commands to start and to resume, the prompts, the names of
   keys, and the program that tells a session are read from a file of the machine. This repository names none.
-- Reviews run on Linux. A repository that builds on macOS alone is read and not built.
+- **Linux reviews the Linux part of a repository, and macOS the macOS part**, as a reviewer builds and runs the tests
+  that check its points, and Linux cannot build what macOS alone builds: the apps of repositories whose servers run on
+  Linux are reviewed today by reading alone. Whose a file is, `onegate.json` says: macOS's where steps of macOS alone
+  read it, and Linux's in every other case, which are a step of Linux that reads it, steps of both, and none. So a
+  repository with no `onegate.json` is Linux's whole, and a plan, which no step reads, is too. A range, or a whole
+  repository that someone asked for, with files of both is two reviews, one on each system: each is given the whole
+  tree and the whole difference to read, is told which files are its own to judge, and is a session and a kept line of
+  its own.
+- On macOS, which has no containers, a review runs in a virtual machine made for it and deleted after, with what a
+  container is given on Linux and nothing else of the Mac.
 
 Tried on 2026-12-20 with one of the two reviewing agents: a first turn in a container, the container deleted, a file
 changed, and a new container of the same image and the same folder for the session, which resumed by the id, knew what
@@ -501,14 +512,26 @@ What its own plan has to answer, found by a review of this one:
   and a file for each commit, numbered in their order, with its id, its parents, its message and its difference from its
   first parent. The agent is told of every path left out. A file is a secret's by its path, but for one whose every blob
   in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `onegate test-main` does.
+- Which steps read a file is the question `onegate test` asks of a change, and is answered by the same code: by the
+  folders a step's `reads` name, so a file the range deleted has its answer too, from the `onegate.json` of the range's
+  last commit. A check and a step of `"always-runs"` name no file, and count for none. The folders that
+  `"reads-its-sources"` stands for are asked of the package's manifest on a system that runs the step, so neither system
+  knows the whole split alone: the files are divided once, with what each system answers for its own steps, and both
+  reviews are told the one division, so that no file is judged twice or by nobody.
+- A reviewer's quota is one account's, whichever machine spends it, and the rule that one turn of a reviewer runs at a
+  time is one lock on one machine. So one machine starts the reviews of both systems and keeps their lines, the other's
+  by ssh as `make mac` runs this gate, and the state stands in one place. What becomes of the macOS part while the Mac
+  does not answer is to be said: it waits, as one whose quota is spent does, and the Linux part does not wait for it.
+- The virtual machine: the image it is made from holds Xcode and the simulators, so who makes it anew for a new Xcode,
+  what it costs to start one for each turn, and where the session's folder stands, as a resumed turn needs it.
 - An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
   are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
   `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
   and says which tests it could not run.
 
-Untried: the same with the other agent, and a session that a spent quota ended. One that cannot resume in a container
-keeps the isolation it has today. The program outside OneGate goes once both reviewed the same commits and their
-findings were held side by side.
+Untried: the same with the other agent, a session that a spent quota ended, and any of it in a virtual machine on macOS.
+An agent that cannot resume in a container keeps the isolation it has today. The program outside OneGate goes once both
+reviewed the same commits and their findings were held side by side.
 
 ## What gets worse, and is accepted
 
