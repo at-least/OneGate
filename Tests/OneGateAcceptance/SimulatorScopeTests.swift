@@ -47,13 +47,15 @@ import Testing
 
 /// An xcrun whose simulators are files of a folder, each named by its id and holding its name, and listed as booted while
 /// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once, and do no more: a create after
-/// the simulator is made. A file `boots-nothing` has the next bootstatus answer that it is up and boot nothing.
+/// the simulator is made. A file `hangs-<verb>` has that verb never end. A file `boots-nothing` has the next bootstatus
+/// answer that it is up and boot nothing.
 private let standIn = """
   #!/bin/sh
   state=${0%/*}
   echo "$*" >>"$state/log"
   [ "$1" = simctl ] || exit 0
   verb=$2
+  [ ! -e "$state/hangs-$verb" ] || exec sleep 60
   signals() {
     [ -e "$state/$verb-signals" ] || return 0
     rm "$state/$verb-signals"
@@ -132,9 +134,10 @@ private struct Ran {
   let left: [String]
 }
 
-/// Runs the words as `onegate simulator` does, on the stand-in, after what is planted in its folder.
+/// Runs the words as `onegate simulator` does, or as another `place` of the test program, on the stand-in, after what is
+/// planted in its folder.
 private func onTheStandIn(
-  _ words: [String], plant: (String) throws -> Void = { _ in }
+  _ words: [String], place: String = "simulator", plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {
   try inRepository(["a": "a"]) { folder in
     let state = "\(folder)/state"
@@ -149,7 +152,7 @@ private func onTheStandIn(
     try plant(state)
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     let (end, text) = try attempt(
-      [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds"] + words, in: folder,
+      [try besideTheTests("interrupted-gate"), place, "\(state)/holds"] + words, in: folder,
       environment: ["PATH": "\(state):\(path)"])
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
@@ -329,6 +332,30 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices") == [".keep"])
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
+}
+
+/// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's
+/// turn for tries that each wait anew.
+@Test func aDeletionThatIsNeverAnsweredIsGivenUpInSecondsAndSaid() throws {
+  let began = ContinuousClock.now
+  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+    try write(
+      ["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "hangs-delete": ""], in: $0)
+  }
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains("simulator: try 1 of 6 to delete onegate-a-b-1 failed: "), "\(ran.text)")
+  #expect(ran.text.contains("no further try is made, as 1 took "), "\(ran.text)")
+  #expect(ran.left == ["onegate-a-b-1\n"])
+  #expect(ContinuousClock.now - began < .seconds(30))
+}
+
+@Test func aSimulatorWhoseShutdownIsNeverAnsweredIsDeletedAllTheSame() throws {
+  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+    try write(["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": ""], in: $0)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
 }
 
 /// One of a gate that is gone is deleted by its name; one a running gate holds, and one with no hold, are not OneGate's

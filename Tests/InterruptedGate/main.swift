@@ -66,6 +66,13 @@ if place == "simulator" {
         say: say)
     })
 }
+if place == "deletes-simulator" {
+  // deletes the simulator named after the folder, as a gate does, in a few seconds where nothing answers
+  let name = CommandLine.arguments.dropFirst(3).first ?? ""
+  let left = deleteAll(named: name, bounds: DeletionBounds(act: 1, whole: 2), say: say).left
+  print(left ?? "none is left")
+  exit(left == nil ? 0 : 1)
+}
 if place == "says" {
   let part = Part("said") { (steps) throws(PartStopped) in
     try steps.check("passes") {}

@@ -328,30 +328,42 @@ private let deviceToolBound = 600
 /// A copy of one that is off takes seconds; one that Apple's service is deadlocked over never ends.
 private let cloneBound = 180
 
+/// Seconds a deletion is given, as a service that is stuck over one simulator answers neither its shutdown nor its
+/// deletion, and the gates of every repository that takes turns on this Mac wait meanwhile.
+struct DeletionBounds {
+  /// For each shutdown and each delete, which take seconds.
+  var act = 120
+  /// After which none is begun.
+  var whole = 240
+}
+
 /// After which a wait for simctl is said, as a service that answers no more was waited for without a word.
 private let secondsUnsaid = 30
 
 /// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `onegate simulator` keeps its
 /// standard output for the program it runs.
 @discardableResult
-private func deviceTool(_ words: [String], say: (Line) -> Void) throws -> String {
+private func deviceTool(
+  _ words: [String], stoppingAfter given: Int? = nil, say: (Line) -> Void
+) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
     let all = ["xcrun", "simctl"] + words
-    let bound = words.first == "clone" ? cloneBound : deviceToolBound
+    let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
+    let unsaid = min(secondsUnsaid, bound)
     let end: End
     switch try Running(starting: all, output: output, errors: errors)
-      .wait(upTo: Double(secondsUnsaid))
+      .wait(upTo: Double(unsaid))
     {
     case .ended(let ended): end = ended
     case .running(let still):
       say(
         .passed(
-          "simulator: \(all.joined(separator: " ")) has run for \(secondsUnsaid)s and is waited for, at most \(bound)s"
+          "simulator: \(all.joined(separator: " ")) has run for \(unsaid)s and is waited for, at most \(bound)s"
         ))
       // stopped at the bound said above, counted from the start, not from this second wait
-      let rest = try still.wait(stoppingAfter: bound - secondsUnsaid)
+      let rest = try still.wait(stoppingAfter: bound - unsaid)
       end = if case .stopped = rest { .stopped(after: bound) } else { rest }
     }
     guard end == .exited(0) else {
@@ -418,12 +430,19 @@ private func listedSimulators(say: (Line) -> Void) throws -> [ListedSimulator] {
 
 /// Deletes the simulators of the name, as a signal may have ended what made one before it printed an id, and looks again
 /// until they are gone: a signal ends one try, a program started after the signal runs to its end, and one just made or
-/// ended is for some seconds in a state that refuses.
-private func deleteAll(named name: String, say: (Line) -> Void) -> (wereThere: Bool, left: String?)
-{
+/// ended is for some seconds in a state that refuses. Each try that failed is said.
+func deleteAll(
+  named name: String, bounds: DeletionBounds = DeletionBounds(), say: (Line) -> Void
+) -> (wereThere: Bool, left: String?) {
+  let began = ContinuousClock.now
+  let tries = 6
   var last = "it is still listed"
   var wereThere = false
-  for attempt in 0..<6 {
+  for attempt in 0..<tries {
+    if attempt > 0, began.duration(to: .now) >= .seconds(bounds.whole) {
+      last += "\nno further try is made, as \(attempt) took \(seconds(since: began))s"
+      break
+    }
     if attempt > 1 { sleep(1) }
     do {
       let there = try listedSimulators(say: say).filter { $0.name == name }
@@ -431,11 +450,12 @@ private func deleteAll(named name: String, say: (Line) -> Void) -> (wereThere: B
       wereThere = true
       for one in there {
         // refused of one that is off already, as one whose boot failed is
-        _ = try? deviceTool(["shutdown", one.udid], say: say)
-        try deviceTool(["delete", one.udid], say: say)
+        _ = try? deviceTool(["shutdown", one.udid], stoppingAfter: bounds.act, say: say)
+        try deviceTool(["delete", one.udid], stoppingAfter: bounds.act, say: say)
       }
     } catch {
       last = "\(error)"
+      say(.failed("simulator: try \(attempt + 1) of \(tries) to delete \(name) failed: \(last)"))
     }
   }
   return (wereThere, "the simulator \(name) is left, for the next run on one to delete: \(last)")
