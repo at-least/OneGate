@@ -61,6 +61,7 @@ private func laidOutAgain(_ text: String) throws -> String {
       + "RUN cat <<'E\\OF' >b\nCOPY a /a\nE\\OF\n"
       + "RUN cat <<\"E\\OF\" >b\nCOPY a /a\nE\\OF\n"
       + "RUN cat <<\"E\\\\OF\" >b\nCOPY a /a\nE\\OF\n"
+      + "RUN cat <<\"E\\`OF\" >b\nCOPY a /a\nE`OF\n"
   )
   let refused = #expect(throws: Refused.self) {
     try refuseCopiesIntoTheImage("FROM swift:6.4-trixie\ncopy \\\n  tools /tools\n")

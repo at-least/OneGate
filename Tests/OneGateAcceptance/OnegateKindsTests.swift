@@ -270,7 +270,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
         *.xcresult) mkdir "$word" && echo ran && exit ;;
         esac
       done
-      exec /usr/bin/xcodebuild "$@"
+      exec "\(try programOnPath("xcodebuild"))" "$@"
 
       """,
     ]) { folder in

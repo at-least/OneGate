@@ -818,13 +818,13 @@ func refuseCopiesIntoTheImage(_ text: String) throws(Refused) {
   }
 }
 
-/// A word as docker reads it, its quotes taken out: a \ quotes any character outside quotes, in double quotes a ", a $ or
-/// a \ alone, and nothing in single quotes, where it stands for itself.
+/// A word as docker reads it, its quotes taken out: a \ quotes any character outside quotes, in double quotes a ", a $, a
+/// ` or a \ alone, and nothing in single quotes, where it stands for itself.
 private func withoutItsQuotes(_ word: Substring) -> String {
   word.replacing(#/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/#) { quoted in
     if let single = quoted.output.1 { return String(single) }
     if let double = quoted.output.2 {
-      return double.replacing(#/\\(["$\\])/#) { String($0.output.1) }.description
+      return double.replacing(#/\\(["$`\\])/#) { String($0.output.1) }.description
     }
     return quoted.output.3.map(String.init) ?? ""
   }.description
