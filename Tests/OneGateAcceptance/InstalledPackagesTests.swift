@@ -71,6 +71,40 @@ private func withUv(
   try with("npm", saying: "\(npm); \(fault)", in: web) { try failed("web/node_modules", $0, $1) }
 }
 
+/// The record of a pass is the tree's, which each worktree of the clone reads, and the packages are the checkout's.
+@Test func aTreeThatMetTheStandardHasItsPackagesInstalledWhereTheyAreNot() throws {
+  let lock = "{ \"lockfileVersion\": 3, \"packages\": {} }\n"
+  let web = [
+    "web/package.json": "{ \"type\": \"module\" }\n", "web/package-lock.json": lock,
+    "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+  ]
+  let npm =
+    "[ \"$1\" = ci ] || exit 1; mkdir node_modules; cp package-lock.json node_modules/.package-lock.json"
+  try with("npm", saying: npm, in: web) { folder, environment in
+    let first = try onegate("test", in: folder, environment: environment)
+    #expect(first.end == .exited(0), "\(first.text)")
+    try FileManager.default.removeItem(atPath: "\(folder)/web/node_modules")
+    let again = try onegate("test", in: folder, environment: environment)
+    #expect(again.end == .exited(0), "\(again.text)")
+    #expect(again.text.contains("so it was not checked again"), "\(again.text)")
+    #expect(
+      again.text.contains("gate: installed web/node_modules, which was not there"), "\(again.text)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/web/node_modules"))
+
+    // and one that is not the lock's is refused there too
+    try write(
+      [
+        "web/node_modules/.package-lock.json": lock.replacing(
+          "{}", with: "{ \"node_modules/p\": { \"version\": \"1.0.0\" } }")
+      ],
+      in: folder)
+    let other = try onegate("test", in: folder, environment: environment)
+    #expect(other.end == .exited(1), "\(other.text)")
+    #expect(
+      other.text.contains("node_modules/p is there, and the lock names none"), "\(other.text)")
+  }
+}
+
 /// The members of a workspace share one .venv: an install of it that ended is begun again for none of them, after a signal
 /// least of all.
 @Test func anInstallThatEndedIsNotBegunAgainForAnotherMemberOfItsWorkspace() throws {

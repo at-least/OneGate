@@ -509,6 +509,14 @@ private struct ShownConfiguration {
   }
 }
 
+/// The packages npm installs for the standard, installed where the standard itself is not looked at, as its pass is the
+/// tree's and they are the checkout's: a step may run one in a worktree made of a tree that passed. Python's need none of
+/// this, as `uv run` installs them.
+func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
+  try installPackages(
+    for: scriptsAndStylesheets(repository: repository, frozen: frozen), repository: repository)
+}
+
 /// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked whose
 /// folder has no node_modules, and says so. One that is there is never replaced, as a package's script may have built
 /// in it what another step runs: one that is not what the lock names is refused, with the command.

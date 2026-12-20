@@ -355,7 +355,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/onegate/tools`, so a
   repository keeps none of them among its packages. Stylelint runs on node, so a repository that holds CSS needs node
   and npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked
-  and no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so; where that install fails
+  and no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so, in a checkout of a tree that
+  met the standard elsewhere too, as a step may run what it installs; where that install fails
   or a signal ends it, the gate deletes what it had made. A `node_modules` that is there is never replaced: one that is
   not what the lock names is refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the

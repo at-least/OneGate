@@ -286,6 +286,7 @@ private func refuseWhatIsNotTheStandardOnce(
   let (tree, untrusted) = try repository.writeTree()
   if untrusted == nil, try recordHolds(try repository.recordFile(of: tree), entry: entry) {
     say(.passed("gate: the files met the standard as they are, so it was not checked again"))
+    try installPackagesOfTheLocks(repository: folder, frozen: Set(frozen.keys))
     return
   }
   try refuseWhatIsNotTheStandard(
