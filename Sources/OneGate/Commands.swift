@@ -29,6 +29,9 @@ package let subcommands: [Subcommand] = [
   Subcommand("private-names", "--message <commit>", "--text <file>", at: .anywhere),
   Subcommand("reads", "[--give-way]"),
   Subcommand("running", at: .anywhere),
+  Subcommand(
+    "review", "findings [--all]", "close <id> mended <commit>", "close <id> no-fault \"<why>\"",
+    at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),
   Subcommand("standard", "", wordsOfEachClone),

@@ -40,19 +40,37 @@ package func holdTheGateLock(named name: String, in folder: String, say: (Line) 
   if gives { try endOnceAnotherWaits(for: name, at: waitingPath) }
 }
 
-private func opened(_ path: String) throws -> Int32 {
+/// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the
+/// file guards.
+func whileHolding<Made>(
+  _ path: String, what: String, say: (Line) -> Void, _ work: () throws -> Made
+) throws -> Made {
+  let descriptor = try opened(path, what: "the lock of \(what)")
+  defer { close(descriptor) }
+  if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+    say(.passed("onegate: waiting for the other process that holds \(what) (\(path))"))
+    try during("the wait for \(what)") {
+      try take(descriptor, LOCK_EX, path, what: "the lock of \(what)")
+    }
+  }
+  return try work()
+}
+
+private func opened(_ path: String, what: String = "the gate's lock") throws -> Int32 {
   let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open the gate's lock \(path): \(String(cString: strerror(errno)))")
+    throw Refused(unsafe "cannot open \(what) \(path): \(String(cString: strerror(errno)))")
   }
   return descriptor
 }
 
-private func take(_ descriptor: Int32, _ lock: Int32, _ path: String) throws {
+private func take(
+  _ descriptor: Int32, _ lock: Int32, _ path: String, what: String = "the gate's lock"
+) throws {
   while flock(descriptor, lock) != 0 {
     guard errno == EINTR else {
       throw Refused(
-        unsafe "cannot take the gate's lock \(path): \(String(cString: strerror(errno)))")
+        unsafe "cannot take \(what) \(path): \(String(cString: strerror(errno)))")
     }
     try refuseIfInterrupted()
   }

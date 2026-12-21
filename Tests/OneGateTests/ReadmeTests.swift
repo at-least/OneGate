@@ -151,6 +151,17 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "README.md's table of onegate.json's keys is to be:\n\(table)")
 }
 
+/// The README gives the numbers and paths of onegate review as the code has them.
+@Test func theREADMEGivesWhatOnegateReviewGoesBy() throws {
+  let text = try readme().replacingOccurrences(of: "\n  ", with: " ")
+  for said in [
+    "each of them up to \(findingsShownWhole), past that their number, the first \(findingsShownPastTheMost)",
+    "`~/\(reviewFileInHome)`", "`~/\(findingsCloneInHome)`",
+  ] {
+    #expect(text.contains(said), "README.md is to say: \(said)")
+  }
+}
+
 /// The README speaks of each subcommand the program has, and of no other.
 @Test func theREADMENamesEachSubcommand() throws {
   let named = Set(try readme().matches(of: /`onegate ([a-z-]+)/).map { String($0.output.1) })

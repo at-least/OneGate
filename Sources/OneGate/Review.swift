@@ -1,0 +1,375 @@
+import Foundation
+
+/// The machine's file that `onegate review` goes by, under the home folder: a JSON object whose one key, `findings`, is
+/// the git address of the private repository of findings, which this public repository does not name.
+package let reviewFileInHome = ".config/onegate/review.json"
+/// OneGate's own clone of the findings, under the home folder, which nobody works in: each command makes it origin's
+/// main again before it reads or writes, so what a killed run left is gone.
+package let findingsCloneInHome = ".cache/onegate/findings"
+/// Past this many open findings a session's start is shown their number and the newest `findingsShownPastTheMost`.
+package let findingsShownWhole = 20
+package let findingsShownPastTheMost = 10
+
+/// A file of the repository of findings: `<repository>/<name>.md`, its id `<repository>/<name>`, its proofs in the
+/// folder `<id>/` beside it. The file is a line `---`, a line `<field>: <value>` for each field, a line `---`, the title
+/// as `# <title>`, and the text. The fields a session is shown or that closing changes are read here; the others
+/// (reviewer, model, reviewed, point, failures, machine) are kept as they stand.
+package struct Finding: Equatable, Sendable {
+  package let id: String
+  package let title: String
+  /// The header's lines in their order, as `field: value`.
+  private(set) var header: [String]
+  /// What follows the title, its blank lines at the end left out.
+  private(set) var text: String
+
+  package init?(id: String, file: String) {
+    let lines = file.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else {
+      return nil
+    }
+    let after = lines[(end + 1)...].drop { $0.isEmpty }
+    guard let title = after.first, title.hasPrefix("# ") else { return nil }
+    var text = Array(after.dropFirst())
+    while text.last?.isEmpty == true { text.removeLast() }
+    self.id = id
+    self.title = String(title.dropFirst(2))
+    self.header = Array(lines[1..<end])
+    self.text = text.joined(separator: "\n")
+    guard self["state"] != nil else { return nil }
+  }
+
+  package subscript(_ field: String) -> String? {
+    header.lazy.compactMap { line -> String? in
+      guard line.hasPrefix("\(field):") else { return nil }
+      return String(line.dropFirst(field.count + 1).drop { $0 == " " })
+    }.first
+  }
+
+  package var isOpen: Bool { self["state"] == "open" }
+
+  package var file: String {
+    (["---"] + header + ["---", "# \(title)"]).joined(separator: "\n") + "\n" + text + "\n"
+  }
+
+  /// Closed, at `time`: its state, the outcome and the time in the header, and what was said of it at its end.
+  func closed(_ closing: Closing, at time: String) -> Finding {
+    var closed = self
+    closed.header =
+      header.map { $0.hasPrefix("state:") ? "state: closed" : $0 }
+      + ["outcome: \(closing.outcome)", "closed: \(time)"]
+    closed.text = "\(text)\n\n## Closed\n\n\(closing.words)"
+    return closed
+  }
+}
+
+/// What a session did about a finding.
+package enum Closing: Equatable, Sendable {
+  /// It held, and the commit, whole, mends it.
+  case mended(commit: String)
+  /// It did not hold, and why.
+  case noFault(why: String)
+
+  var outcome: String {
+    switch self {
+    case .mended(let commit): "mended \(commit)"
+    case .noFault: "no-fault"
+    }
+  }
+
+  var words: String {
+    switch self {
+    case .mended(let commit): "Held, and mended in commit \(commit)."
+    case .noFault(let why): "Did not hold: \(why)"
+    }
+  }
+}
+
+/// How a finding is closed, as a session is told it.
+func closingCommands(_ id: String) -> String {
+  "`onegate review close \(id) mended <commit>`, the commit of this checkout that mends it, or "
+    + "`onegate review close \(id) no-fault \"<why>\"`"
+}
+
+/// The open findings in the order a session is shown them: the points, the newest first, then the reviews that failed,
+/// whose fault is the review's and not the repository's.
+package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
+  findings.sorted { a, b in
+    let (x, y) = (a["kind"] == "failed", b["kind"] == "failed")
+    if x != y { return y }
+    let (s, t) = (a["raised"] ?? "", b["raised"] ?? "")
+    return s != t ? s > t : a.id.compare(b.id, options: .numeric) == .orderedAscending
+  }
+}
+
+/// `onegate review findings [--all]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in `folder`,
+/// which a checkout holds, with `home` the user's home folder.
+package func review(
+  _ words: [String], in folder: String, home: String = NSHomeDirectory(), say: (Line) -> Void
+) throws {
+  let began = ContinuousClock.now
+  let usage = usage(of: "review")
+  switch words.first {
+  case "findings" where words.count == 1 || words == ["findings", "--all"]:
+    let checkout = try ReviewedCheckout(holding: folder)
+    let (open, from, clone) = try withFindings(home: home, say: say) { findings in
+      (
+        inTheOrderToHandle(try findings.of(checkout.name).filter(\.isOpen)),
+        "\(findings.origin) at \(findings.tip)", findings.clone
+      )
+    }
+    guard !open.isEmpty else {
+      say(
+        .passed(
+          "onegate review: no open finding of \(checkout.name) in \(from) (\(seconds(since: began))s)"
+        ))
+      return
+    }
+    let shown =
+      words.count == 2 || open.count <= findingsShownWhole
+      ? open : Array(open.prefix(findingsShownPastTheMost))
+    let lines = shown.map { finding in
+      let of = [finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" }]
+        .compactMap { $0 }.joined(separator: ", ")
+      return "- \(finding.id) (\(of)): \(finding.title)"
+    }
+    let more =
+      shown.count < open.count
+      ? [
+        "- and \(open.count - shown.count) more: onegate review findings --all lists them all"
+      ] : []
+    say(
+      .passed(
+        (([
+          "onegate review: \(open.count) open finding\(open.count == 1 ? "" : "s") of \(checkout.name) in \(from) "
+            + "(\(seconds(since: began))s): handle them before new work. Each is the file "
+            + "\(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
+            + "\(closingCommands("<id>"))."
+        ] + lines + more).joined(separator: "\n"))))
+  case "close" where words.count >= 3:
+    let checkout = try ReviewedCheckout(holding: folder)
+    let id = try findingId(words[1], of: checkout.name)
+    let closing = try closingRead(Array(words.dropFirst(2)), in: checkout.root)
+    try withFindings(home: home, say: say) { findings in
+      guard let finding = try findings.finding(id) else {
+        throw Refused(
+          "nothing closed: there is no \(findings.clone)/\(id).md in \(findings.origin) at \(findings.tip): an id is "
+            + "the path of its file there, without .md, as onegate review findings lists it")
+      }
+      guard finding.isOpen else {
+        throw Refused(
+          "nothing closed: \(id) was closed at \(finding["closed"] ?? "a time not written") as "
+            + "\(finding["outcome"] ?? "no outcome written")")
+      }
+      let pushed = try findings.change(
+        finding.closed(closing, at: timestamp()), message: "\(id): \(closing.outcome)")
+      say(
+        .passed(
+          "onegate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
+            + "(\(seconds(since: began))s)"))
+    }
+  default:
+    throw Refused(
+      "onegate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
+    )
+  }
+}
+
+/// The checkout a session works in, and the name its findings are filed by: the last part of its origin's address,
+/// with no .git, so that a worktree or a clone in any folder is filed with the repository.
+private struct ReviewedCheckout {
+  let root: String
+  let name: String
+
+  init(holding folder: String) throws {
+    root = try Repository(holding: folder).root
+    let origin = try attempt(git(["remote", "get-url", "origin"]), in: root)
+    guard origin.end == .exited(0), !origin.text.isEmpty else {
+      throw Refused(
+        "\(root) has no origin, whose name its findings are filed by: git remote add origin <address>"
+      )
+    }
+    var address = Substring(origin.text)
+    while address.hasSuffix("/") { address = address.dropLast() }
+    var last = String(address.split(whereSeparator: { "/:".contains($0) }).last ?? "")
+    if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
+    guard isAName(last) else {
+      throw Refused(
+        "\(root)'s origin \(origin.text) ends in no repository's name, which is letters, digits, ., _ and -, not "
+          + "first a dot")
+    }
+    name = last
+  }
+}
+
+private func isAName(_ name: String) -> Bool {
+  !name.isEmpty && !name.hasPrefix(".") && name.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
+}
+
+/// The id given, as the list names it, or as the path of its file: one of `repository`'s findings.
+private func findingId(_ given: String, of repository: String) throws -> String {
+  var id = Substring(given)
+  if let at = id.range(of: "/\(findingsCloneInHome)/") { id = id[at.upperBound...] }
+  if id.hasSuffix(".md") { id = id.dropLast(3) }
+  let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+  guard parts.count == 2, parts.allSatisfy(isAName) else {
+    throw Refused(
+      "nothing closed: \(given) is no finding's id, which is <repository>/<name>, as onegate review findings lists it"
+    )
+  }
+  guard parts[0] == repository else {
+    throw Refused(
+      "nothing closed: \(given) is a finding of \(parts[0]), and this checkout is of \(repository): close it in a "
+        + "checkout of \(parts[0])")
+  }
+  return parts.joined(separator: "/")
+}
+
+/// `mended <commit>`, the commit looked up in `root` and given whole, or `no-fault <why>`.
+private func closingRead(_ words: [String], in root: String) throws -> Closing {
+  let wanted =
+    "write `mended <commit>` for one that held, or `no-fault \"<why>\"` for one that did not"
+  switch words.first {
+  case "mended" where words.count == 2:
+    let found = try attempt(
+      git(["rev-parse", "--verify", "--quiet", "\(words[1])^{commit}"]), in: root)
+    guard found.end == .exited(0), !found.text.isEmpty else {
+      throw Refused(
+        "nothing closed: there is no commit \(words[1]) in \(root): run it in the checkout that holds the commit"
+      )
+    }
+    return .mended(commit: found.text)
+  case "no-fault" where words.dropFirst().contains(where: { !$0.allSatisfy(\.isWhitespace) }):
+    return .noFault(why: words.dropFirst().joined(separator: " "))
+  case "mended": throw Refused("nothing closed: mended takes one commit: \(wanted)")
+  case "no-fault": throw Refused("nothing closed: no-fault takes why it is none: \(wanted)")
+  default:
+    throw Refused(
+      "nothing closed: \(words.first.map { "`\($0)`" } ?? "nothing") says no outcome: \(wanted)")
+  }
+}
+
+/// The time of a header, as `2026-12-21T00:44:05+0800`.
+private func timestamp() -> String {
+  let format = DateFormatter()
+  format.locale = Locale(identifier: "en_US_POSIX")
+  format.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
+  return format.string(from: Date())
+}
+
+/// `work`'s answer, given OneGate's clone of the findings made origin's main again, which no other process changes
+/// while it works.
+private func withFindings<Made>(
+  home: String, say: (Line) -> Void, _ work: (FindingsClone) throws -> Made
+) throws -> Made {
+  let origin = try findingsOrigin(home: home)
+  let clone = "\(home)/\(findingsCloneInHome)"
+  try FileManager.default.createDirectory(
+    atPath: (clone as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+  return try whileHolding("\(clone).lock", what: "OneGate's clone of the findings", say: say) {
+    try work(FindingsClone(origin: origin, clone: clone))
+  }
+}
+
+/// OneGate's clone of the findings, made origin's main again.
+private struct FindingsClone {
+  let origin: String
+  let clone: String
+  /// Origin's main as it was taken, by its short hash.
+  let tip: String
+
+  init(origin: String, clone: String) throws {
+    self.origin = origin
+    self.clone = clone
+    if !FileManager.default.fileExists(atPath: "\(clone)/.git") {
+      let cloned = try attempt(
+        git(["clone", "--quiet", "--no-checkout", origin, clone]), stoppingAfter: 120)
+      guard cloned.end == .exited(0) else {
+        throw Refused(
+          "git clone \(origin) ended with \(cloned.end): \(why(cloned.text)); look at the address `findings` in the "
+            + "machine's file ~/\(reviewFileInHome), and at this machine's sign-in to it")
+      }
+    }
+    let configured = try answer(git(["-C", clone, "remote", "get-url", "origin"]))
+    guard configured == origin else {
+      throw Refused(
+        "\(clone) is a clone of \(configured), and the machine's file \(reviewFileInHome) names \(origin): delete "
+          + "\(clone), which onegate makes again")
+    }
+    _ = try answer(
+      git(["-C", clone, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]),
+      stoppingAfter: 120)
+    // forced, so that a file a killed run wrote, which origin has changed since, does not stop the checkout
+    _ = try answer(
+      git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]))
+    _ = try answer(git(["-C", clone, "clean", "--quiet", "-d", "--force", "-x"]))
+    tip = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
+  }
+
+  func of(_ repository: String) throws -> [Finding] {
+    let folder = "\(clone)/\(repository)"
+    guard FileManager.default.fileExists(atPath: folder) else { return [] }
+    return try FileManager.default.contentsOfDirectory(atPath: folder).filter {
+      $0.hasSuffix(".md")
+    }
+    .sorted().compactMap { try finding("\(repository)/\($0.dropLast(3))") }
+  }
+
+  /// The finding of the file `<id>.md`, nil where there is none; a file that is no finding is refused.
+  func finding(_ id: String) throws -> Finding? {
+    let path = "\(clone)/\(id).md"
+    guard FileManager.default.fileExists(atPath: path) else { return nil }
+    guard let finding = Finding(id: id, file: try String(contentsOfFile: path, encoding: .utf8))
+    else {
+      throw Refused(
+        "\(path), in \(origin) at \(tip), is no finding: a finding's file is a line ---, a line <field>: <value> for "
+          + "each field with state among them, a line ---, then # <title> and the text, each line ending with LF; "
+          + "mend the file in the repository of findings")
+    }
+    return finding
+  }
+
+  /// Writes the finding, commits it as `message` and pushes it to origin's main: the commit's short hash. A push origin
+  /// refuses (another machine pushed first) leaves the clone as origin has it, and says to run the command again.
+  func change(_ finding: Finding, message: String) throws -> String {
+    try Data(finding.file.utf8).write(to: URL(fileURLWithPath: "\(clone)/\(finding.id).md"))
+    // the program's own author, and no hook: the user's hooks are for what a session commits, and this repository is
+    // private, so no message of it is read for private names
+    let own = [
+      "-C", clone, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c",
+      "user.name=onegate",
+      "-c", "user.email=onegate@localhost",
+    ]
+    _ = try answer(git(own + ["add", "--", "\(finding.id).md"]))
+    _ = try answer(git(own + ["commit", "--quiet", "--message", message]))
+    let pushed = try attempt(
+      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: 120)
+    guard pushed.end == .exited(0) else {
+      _ = try answer(git(["-C", clone, "reset", "--quiet", "--hard", "origin/main"]))
+      throw Refused(
+        "nothing closed: git push to \(origin) ended with \(pushed.end): \(why(pushed.text)); the clone is origin's "
+          + "main again, so where git's words say that another push came first, run the same command again, and "
+          + "else mend what they name first")
+    }
+    return try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
+  }
+}
+
+/// The address of the findings, from the machine's file.
+private func findingsOrigin(home: String) throws -> String {
+  let path = "\(home)/\(reviewFileInHome)"
+  let wanted =
+    "write \(path) as {\"findings\": \"<the git address of the private repository of findings>\"}"
+  guard let data = FileManager.default.contents(atPath: path) else {
+    throw Refused("there is no \(path): \(wanted)")
+  }
+  guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    throw Refused("\(path) is no JSON object: \(wanted)")
+  }
+  if let other = object.keys.sorted().first(where: { $0 != "findings" }) {
+    throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
+  }
+  guard let origin = object["findings"] as? String, !origin.isEmpty else {
+    throw Refused("\(path) gives no findings: \(wanted)")
+  }
+  return origin
+}

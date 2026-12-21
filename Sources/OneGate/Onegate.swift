@@ -20,6 +20,13 @@ package func onegate(_ words: [String], in folder: String, testMain: ([String]) 
   switch name {
   case "test-main": return testMain(rest)
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
+  case "review":
+    return saidWhenSignalled {
+      ending {
+        try review(rest, in: folder, say: say)
+        return 0
+      }
+    }
   case "version", "running":
     guard rest.isEmpty else {
       say(.failed("onegate: onegate \(name) takes no \(rest[0]): \(usage(of: name))"))
