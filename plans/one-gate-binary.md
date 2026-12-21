@@ -450,11 +450,64 @@ review of either is held beside the other's: it goes once the first of the stage
   it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review plans` on the Linux machine that
   reviews, and the hook of a session's start) is dotfiles'.
 - **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
-  their notes. Each repository's first range starts after the newest commit that a finished review of a range noted,
-  so a range whose review failed, or that nobody reviewed, is in it. No repository is read whole again unless someone
-  asks.
+  their notes. A range begins after the newest commit that a finished review of a range by the same reviewer noted, so
+  a range whose review failed is in the next; a hole the old program left behind a later finished range of the same
+  reviewer is not looked for. No repository is read whole again unless someone asks.
 - **R3:** the macOS part in a virtual machine on the Mac. Until it runs, the macOS files are read on Linux and not built,
   and the review says so.
+
+#### R2's build
+
+What R2 is made of, in the order it is built; the points under "What is decided" and "What its own plan has to answer"
+hold where this says nothing.
+
+- **Which commits.** Those of origin's default branch alone, of each clone `onegate review ranges --each` is given, as
+  `plans --each` is: a branch is reviewed once it is merged, and a branch's plan is still reviewed alone by R1.
+- **Where a range begins.** After every commit that a finished line of the same reviewer covers: the old program wrote
+  `<reviewer> <model> range <A>[,<A>…]..<B> <points>`, the same for each part `range-part-<i>-of-<k>` of one range, on
+  each commit of the range, and R2 writes the first form on B. So the range is the default branch's tip less what each
+  B of such a line reaches (`git rev-list <tip> ^<B>…`), a range whose review failed being in the next. A hole that the
+  old program left behind a later finished range of the same reviewer is not looked for. The old program's baselines
+  wrote no note on the commits looked at (their findings name the commit read), so no line of a baseline is read. A repository with no finished line of the reviewer has its
+  ranges begin where R2 first finds its default branch: a line `<reviewer> <model> start <B>` is noted on that tip, and
+  the history before it waits for someone to ask. The gate takes plan lines alone (`isOfAPlan`, `isAPlanReviewWithNoQuota`
+  read the word `plan`), so a range's line on a commit that added a plan, and a `start` line, release no plan; a test
+  holds that.
+- **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
+  first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
+  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run reviews the plans waiting
+  first, as a plan holds work back, then the ranges, and a range's turn has a bound of its own, longer than a plan's.
+- **What the reviewer is given.** The copy "What its own plan has to answer" describes: a shallow clone cut at A, with no
+  remote, where the range is a line of commits on from A and no tree of A or of the range holds a file of a secret's
+  path (R1's `leftOutOfAReview`); else a repository of one commit of the last tree without those files, beside it the
+  whole difference and a file for each commit. The prompt names the range, the paths left out, and that the review reads
+  and builds nothing: R2's container is R1's image (git and ripgrep), so its points are proved by reading, and each
+  finding says so. The repository's own image, in which a reviewer builds and runs tests, is the next stage of R2, once
+  this one runs; until R3, the macOS files are read here too, as every file is Linux's.
+- **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
+  proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
+  sections the old findings have (Where, What is wrong, How checked, Proof). Only regular files are taken from `found/`:
+  a link or anything else there is left out and named, as a link would bring a file of the machine into the findings'
+  repository; a folder of proofs past 1 MiB is left out and the finding says so. The reader of findings lists the `.md`
+  files of a repository's folder alone, so a proof's own `.md` in its folder is never read as a finding.
+- **What is kept.** Each point becomes a finding in the findings' repository, written by `withFindings` and `change`, the
+  one path that writes there: `<repository>/range-<B12>-<reviewer>-<n>.md` with the old front matter (`kind: range`,
+  `reviewed: <A>..<B>`, `point: <n> of <k>`, `machine`, `system: linux`, `raised`) and its proofs beside it in
+  `range-<B12>-<reviewer>-<n>/`, in the same commit. A review that failed is one finding `kind: failed` of the range, which
+  says why and when it is tried again, and which the next finished review of a range holding B closes with a third
+  outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The note on B is written as R1 writes its own
+  (`appendNote`). Findings of ranges are shown at a session's start and sent to no session.
+- **A failure, a spent quota.** Either is noted on B with its time, `<reviewer> <model> range <A>..<B> failed at
+  <time>: <why>`, a spent quota with `<reviewer>'s quota is spent` as its why and no finding. Either is tried again only
+  with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
+  noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
+  begun again, and resuming is the stage after the repository's own image.
+- **The machine's file.** The key `plans` becomes `reviewer`, the same object, as it reviews plans and ranges; the
+  version that reads it refuses `plans` and names the change, and dotfiles changes the file of the Linux machine that
+  reviews with that version. A list comes with the second agent, and with it which of their notes releases a plan.
+- **Its tests.** As R1's: a fake reviewer in a real container in MachineTests (the copy, its left-out paths, the found
+  files, the findings written and closed, the note), the rest without docker: where a range begins, when it is taken,
+  which copy, the front matter, the closing of a failed one. A name of a private repository stands in none of them.
 
 commit-review goes from the machines, its data with it (all of it can be made again), once a version with R1 is
 installed on each, the hook of a session's start runs `onegate review findings`, and the last repository with a `Gate/`
