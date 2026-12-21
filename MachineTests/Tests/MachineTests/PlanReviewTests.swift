@@ -31,8 +31,8 @@
           "sign/in": "signed in\n",
           "tell.sh": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"\(home)/told\"\n",
           ".config/onegate/review.json": """
-          {"plans": {"reviewer": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
-            "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "prompt": "\(home)/prompt.md",
+          {"reviewer": {"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
+            "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "plan-prompt": "\(home)/prompt.md",
             "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}}
           """,
         ], in: home)

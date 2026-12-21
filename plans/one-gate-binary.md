@@ -502,9 +502,10 @@ hold where this says nothing.
   with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
   noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
   begun again, and resuming is the stage after the repository's own image.
-- **The machine's file.** The key `plans` becomes `reviewer`, the same object, as it reviews plans and ranges; the
-  version that reads it refuses `plans` and names the change, and dotfiles changes the file of the Linux machine that
-  reviews with that version. A list comes with the second agent, and with it which of their notes releases a plan.
+- **The machine's file.** The key `plans` becomes `reviewer`, as it reviews plans and ranges, and in it the reviewer's
+  own name is `name` and the prompt of plans `plan-prompt`, beside which ranges take a `range-prompt` of their own, as
+  the machine's words for a plan ask what a plan misses; the version that reads it refuses `plans` and names the change,
+  and dotfiles changes the file of the Linux machine that reviews with that version. A list comes with the second agent, and with it which of their notes releases a plan.
 - **Its tests.** As R1's: a fake reviewer in a real container in MachineTests (the copy, its left-out paths, the found
   files, the findings written and closed, the note), the rest without docker: where a range begins, when it is taken,
   which copy, the front matter, the closing of a failed one. A name of a private repository stands in none of them.

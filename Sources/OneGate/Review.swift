@@ -374,12 +374,13 @@ private struct FindingsClone {
 }
 
 /// The machine's file, `reviewFileInHome`: a JSON object whose keys are `findings`, the git address of the private
-/// repository of findings, and `plans`, the reviewer of plans (`PlanReviewer`). Each command needs its own key alone, and
-/// a key that is not one of these is refused, so a misspelt one is not passed over.
+/// repository of findings, and `reviewer`, the agent that reviews plans (`Reviewer`). Each command needs its own key
+/// alone, and a key that is not one of these is refused, so a misspelt one is not passed over; `plans`, the key of the
+/// reviewer before 0.38.0, is refused with its new name.
 struct ReviewMachineFile {
   let path: String
   let findings: String?
-  let plans: PlanReviewer?
+  let reviewer: Reviewer?
 
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
@@ -387,15 +388,20 @@ struct ReviewMachineFile {
   init(home: String) throws {
     path = "\(home)/\(reviewFileInHome)"
     let wanted =
-      "write \(path) as a JSON object of \(Self.findingsWanted), and \"plans\": \(PlanReviewer.wanted) on a machine "
-      + "that reviews plans"
+      "write \(path) as a JSON object of \(Self.findingsWanted), and \"reviewer\": \(Reviewer.wanted) on a machine "
+      + "that reviews"
     guard let data = FileManager.default.contents(atPath: path) else {
       throw Refused("there is no \(path): \(wanted)")
     }
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw Refused("\(path) is no JSON object: \(wanted)")
     }
-    if let other = object.keys.sorted().first(where: { !["findings", "plans"].contains($0) }) {
+    if object["plans"] != nil {
+      throw Refused(
+        "\(path) has the key plans, which is reviewer since OneGate 0.38.0, and the reviewer's own key reviewer is "
+          + "name, and its prompt plan-prompt: \(wanted)")
+    }
+    if let other = object.keys.sorted().first(where: { !["findings", "reviewer"].contains($0) }) {
       throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
     }
     if let given = object["findings"] {
@@ -407,7 +413,7 @@ struct ReviewMachineFile {
       findings = nil
     }
     let file = path
-    plans = try object["plans"].map { try PlanReviewer($0, in: file) }
+    reviewer = try object["reviewer"].map { try Reviewer($0, in: file) }
   }
 
   func findingsOrigin() throws -> String {
@@ -417,13 +423,13 @@ struct ReviewMachineFile {
     return findings
   }
 
-  func planReviewer() throws -> PlanReviewer {
-    guard let plans else {
+  func givenReviewer() throws -> Reviewer {
+    guard let reviewer else {
       throw Refused(
-        "\(path) gives no plans, so this machine reviews no plan: write \"plans\": \(PlanReviewer.wanted) in it, on "
-          + "a Linux machine where the reviewer is signed in")
+        "\(path) gives no reviewer, so this machine reviews nothing: write \"reviewer\": \(Reviewer.wanted) in it, "
+          + "on a Linux machine where the reviewer is signed in")
     }
-    return plans
+    return reviewer
   }
 }
 

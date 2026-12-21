@@ -109,7 +109,7 @@ cleared, so a git hook's finds the folder's repository.
   repository's git address, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's main
   again by each command; a push that origin refuses closes nothing and says to run the command again.
 - `onegate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
-  in `plans/`, by the reviewer of plans that the machine's file gives by its key `plans` (`PlanReviewer` in
+  in `plans/`, by the reviewer that the machine's file gives by its key `reviewer` (`Reviewer` in
   Sources/OneGate/PlanReview.swift says its keys), one review of a reviewer at a time: in a container of its own, of
   an image built once for reviews, given the commit's tree read-only without the paths that may hold secrets or an
   agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, docker's own network

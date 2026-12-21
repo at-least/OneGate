@@ -4,9 +4,9 @@ import Testing
 
 @testable import OneGate
 
-private let reviewer = PlanReviewer(
+private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
-  prompt: "/dev/null", quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+  planPrompt: "/dev/null", quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
 
 /// Each line a plan's review notes is one the gate's check of plans reads as the end it was: a count of points as a
 /// finished review, a spent quota as one that holds nothing back, and any other failure as neither.
@@ -48,14 +48,15 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewE
 /// would not stand as one word of a note's line, and where a word the review needs is not among its words.
 @Test func aWrongReviewerOfPlansIsRefusedWithWhatToWrite() {
   let all: [String: Any] = [
-    "reviewer": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
-    "marks": [], "prompt": "/p", "quota-spent": "q", "tell": ["t", "{repository}", "{message}"],
+    "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
+    "marks": [], "plan-prompt": "/p", "quota-spent": "q",
+    "tell": ["t", "{repository}", "{message}"],
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
     var object = all
     change(&object)
     do {
-      _ = try PlanReviewer(object, in: "review.json")
+      _ = try Reviewer(object, in: "review.json")
       return "no refusal"
     } catch {
       return "\(error)"
@@ -63,7 +64,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewE
   }
   #expect(refusal { _ in } == "no refusal")
   for (said, change) in [
-    ("gives no reviewer", { (object: inout [String: Any]) in object["reviewer"] = nil }),
+    ("gives no name", { (object: inout [String: Any]) in object["name"] = nil }),
     ("a model letters, digits", { object in object["model"] = "a model" }),
     ("has the key modle", { object in object["modle"] = "m" }),
     ("has no {prompt} among its words", { object in object["words"] = ["-p"] }),
@@ -72,7 +73,29 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewE
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
     if !said.contains("model") {
-      #expect(refused.contains("write \"plans\": {\"reviewer\""), "\(refused)")
+      #expect(refused.contains("write \"reviewer\": {\"name\""), "\(refused)")
+    }
+  }
+}
+
+/// The machine's file of a version before 0.38.0, whose reviewer stood under `plans`, is refused with the names it has
+/// now, so that a machine that kept the old file is told what to change.
+@Test func theReviewerUnderItsOldKeyIsRefusedWithItsNewNames() throws {
+  try inRepository(["README.md": "a\n"]) { home in
+    try write(
+      [
+        ".config/onegate/review.json":
+          "{\"findings\": \"x\", \"plans\": {\"reviewer\": \"fake\"}}\n"
+      ],
+      in: home)
+    do {
+      _ = try ReviewMachineFile(home: home)
+      Issue.record("the reviewer under plans was taken")
+    } catch {
+      #expect(
+        "\(error)".contains(
+          "has the key plans, which is reviewer since OneGate 0.38.0, and the reviewer's own key reviewer is name, "
+            + "and its prompt plan-prompt"), "\(error)")
     }
   }
 }

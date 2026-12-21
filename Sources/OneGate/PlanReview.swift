@@ -1,9 +1,9 @@
 import Foundation
 
-/// The reviewer of plans that the machine's file gives as `plans`: one agent, run in a container of its own for each
+/// The reviewer that the machine's file gives as `reviewer`: one agent, run in a container of its own for each
 /// review. What is one user's (its program, its words, its sign-in, the prompt, the program that tells a session) is the
 /// machine's to give, and this repository names none of it.
-struct PlanReviewer: Equatable {
+struct Reviewer: Equatable {
   /// Its name, which its notes' ref and their lines carry: `refs/notes/commit-review/<name>`.
   let name: String
   /// The model, which each note's line names, of no blank.
@@ -18,22 +18,22 @@ struct PlanReviewer: Equatable {
   let copied: [String]
   /// Empty files made in the reviewer's home, which the agent looks for beside its sign-in.
   let marks: [String]
-  /// The file of the prompt's own words; OneGate adds what is reviewed and how to answer.
-  let prompt: String
+  /// The file of the own words of a plan's prompt; OneGate adds what is reviewed and how to answer.
+  let planPrompt: String
   /// Words of the reviewer's output that say its quota is spent.
   let quotaSpent: String
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
   let tell: [String]
 
   static let wanted =
-    "{\"reviewer\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
+    "{\"name\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
     + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
-    + "\"prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
+    + "\"plan-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
     + "\"{repository}\", \"{message}\"]}"
 
   init(
     name: String, model: String, program: String, words: [String], copied: [String],
-    marks: [String], prompt: String, quotaSpent: String, tell: [String]
+    marks: [String], planPrompt: String, quotaSpent: String, tell: [String]
   ) {
     self.name = name
     self.model = model
@@ -41,62 +41,62 @@ struct PlanReviewer: Equatable {
     self.words = words
     self.copied = copied
     self.marks = marks
-    self.prompt = prompt
+    self.planPrompt = planPrompt
     self.quotaSpent = quotaSpent
     self.tell = tell
   }
 
   init(_ value: Any, in path: String) throws {
-    let wanted = "write \"plans\": \(Self.wanted) in \(path)"
+    let wanted = "write \"reviewer\": \(Self.wanted) in \(path)"
     guard let object = value as? [String: Any] else {
-      throw Refused("\(path)'s plans is no object: \(wanted)")
+      throw Refused("\(path)'s reviewer is no object: \(wanted)")
     }
     let keys = [
-      "reviewer", "model", "program", "words", "copied", "marks", "prompt", "quota-spent", "tell",
+      "name", "model", "program", "words", "copied", "marks", "plan-prompt", "quota-spent", "tell",
     ]
     if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
       throw Refused(
-        "\(path)'s plans has the key \(other), which onegate review does not read: \(wanted)")
+        "\(path)'s reviewer has the key \(other), which onegate review does not read: \(wanted)")
     }
     func text(_ key: String) throws -> String {
       guard let given = object[key] as? String, !given.isEmpty else {
-        throw Refused("\(path)'s plans gives no \(key): \(wanted)")
+        throw Refused("\(path)'s reviewer gives no \(key): \(wanted)")
       }
       return given
     }
     func texts(_ key: String) throws -> [String] {
       guard let given = object[key] as? [String] else {
-        throw Refused("\(path)'s plans gives no \(key) as a list of words: \(wanted)")
+        throw Refused("\(path)'s reviewer gives no \(key) as a list of words: \(wanted)")
       }
       return given
     }
-    let name = try text("reviewer")
+    let name = try text("name")
     let model = try text("model")
     guard name.wholeMatch(of: /[a-z0-9-]+/) != nil, model.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
     else {
       throw Refused(
-        "\(path)'s plans names the reviewer \(name) and the model \(model): a reviewer is a-z, 0-9 and -, and a model "
+        "\(path)'s reviewer names the reviewer \(name) and the model \(model): a reviewer is a-z, 0-9 and -, and a model "
           + "letters, digits, ., _ and -, as each stands as one word in a note's line")
     }
     let words = try texts("words")
     let tell = try texts("tell")
     guard words.contains("{prompt}") else {
-      throw Refused("\(path)'s plans has no {prompt} among its words: \(wanted)")
+      throw Refused("\(path)'s reviewer has no {prompt} among its words: \(wanted)")
     }
     guard tell.contains("{repository}"), tell.contains("{message}") else {
       throw Refused(
-        "\(path)'s plans has no {repository} and {message} among the words of tell: \(wanted)")
+        "\(path)'s reviewer has no {repository} and {message} among the words of tell: \(wanted)")
     }
     let inHome = try texts("copied") + texts("marks")
     if let outside = inHome.first(where: {
       $0.hasPrefix("/") || $0.split(separator: "/").contains("..")
     }) {
       throw Refused(
-        "\(path)'s plans names \(outside), which is no path under the home folder: \(wanted)")
+        "\(path)'s reviewer names \(outside), which is no path under the home folder: \(wanted)")
     }
     self.init(
       name: name, model: model, program: try text("program"), words: words,
-      copied: try texts("copied"), marks: try texts("marks"), prompt: try text("prompt"),
+      copied: try texts("copied"), marks: try texts("marks"), planPrompt: try text("plan-prompt"),
       quotaSpent: try text("quota-spent"), tell: tell)
   }
 }
@@ -132,7 +132,7 @@ enum PlanReviewEnd: Equatable {
 /// (`isAFinishedPlanReview`, `isAPlanReviewWithNoQuota`): `<reviewer> <model> plan <parent>..<commit> <points>`, or
 /// `failed: <why>` in place of the points; the parent is `<commit>^`, or `none` for a first commit.
 func planNoteLine(
-  _ reviewer: PlanReviewer, commit: String, isFirst: Bool, end: PlanReviewEnd
+  _ reviewer: Reviewer, commit: String, isFirst: Bool, end: PlanReviewEnd
 ) -> String {
   let given =
     switch end {
@@ -187,7 +187,7 @@ func reviewPlan(
   _ given: String, in folder: String, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
-  let reviewer = try ReviewMachineFile(home: home).planReviewer()
+  let reviewer = try ReviewMachineFile(home: home).givenReviewer()
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
   say(
@@ -236,11 +236,11 @@ func reviewPlan(
           + "plan is reviewed in a commit of documents alone, so delete it in a commit, add it again in a commit of "
           + "its own, push that, and review that commit")
   }
-  for (key, path) in [("program", reviewer.program), ("prompt", reviewer.prompt)] {
+  for (key, path) in [("program", reviewer.program), ("plan-prompt", reviewer.planPrompt)] {
     guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
     else {
       throw Refused(
-        "the machine's file \(reviewFileInHome) gives plans the \(key) \(path), which is no file by its whole path "
+        "the machine's file \(reviewFileInHome) gives the reviewer the \(key) \(path), which is no file by its whole path "
           + "on this machine: write the path of the file")
     }
   }
@@ -293,7 +293,7 @@ package let reviewsFolderInHome = ".cache/onegate/reviews"
 /// folders of reviews, which no review outlives), then the tree, the reviewer, the answer kept, and the note.
 private func reviewedAndNoted(
   _ commit: String, isFirst: Bool, plans: [String], of repository: String, in root: String,
-  by reviewer: PlanReviewer, home: String, began: ContinuousClock.Instant, say: (Line) -> Void
+  by reviewer: Reviewer, home: String, began: ContinuousClock.Instant, say: (Line) -> Void
 ) throws -> PlanReviewEnd {
   try removeWhatEndedRunsLeft(say: say)
   let reviews = "\(home)/\(reviewsFolderInHome)"
@@ -316,7 +316,7 @@ private func reviewedAndNoted(
   _ = try answer(["tar", "--extract", "--file", tar, "--directory", tree])
   try FileManager.default.removeItem(atPath: tar)
   let prompt = planPrompt(
-    own: try String(contentsOfFile: reviewer.prompt, encoding: .utf8), repository: repository,
+    own: try String(contentsOfFile: reviewer.planPrompt, encoding: .utf8), repository: repository,
     commit: commit, plans: plans)
   let image = try reviewImage(home: home, say: say)
   let (ended, said) = try runReviewer(
@@ -381,7 +381,7 @@ private func reviewImage(home: String, say: (Line) -> Void) throws -> String {
 /// The reviewer run in a container of its own: the tree read-only, its home with a copy of its sign-in, docker's own
 /// network, and nothing else of the machine. The container is deleted after it.
 private func runReviewer(
-  _ reviewer: PlanReviewer, prompt: String, image: String, tree: String, repository: String,
+  _ reviewer: Reviewer, prompt: String, image: String, tree: String, repository: String,
   home: String, reviewersHome: String, say: (Line) -> Void
 ) throws -> (End, String) {
   for file in reviewer.copied {
@@ -433,7 +433,7 @@ private func runReviewer(
 /// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
 /// gate would read as a review.
 private func appendNote(
-  _ line: String, on commit: String, of reviewer: PlanReviewer, in root: String
+  _ line: String, on commit: String, of reviewer: Reviewer, in root: String
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
@@ -504,7 +504,7 @@ func reviewPlans(
   _ words: [String], from folder: String, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
-  let reviewer = try ReviewMachineFile(home: home).planReviewer()
+  let reviewer = try ReviewMachineFile(home: home).givenReviewer()
   let clones = try clones(named: words, from: folder, command: "onegate review plans")
   var failed: [String] = []
   var reviewed = 0
