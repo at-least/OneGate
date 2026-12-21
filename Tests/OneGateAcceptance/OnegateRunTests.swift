@@ -28,7 +28,9 @@ import Testing
     let sender = try attempt(
       [
         "bash", "-c",
+        // job control, as a background job of a script that has none starts with SIGINT ignored, which it keeps
         """
+        set -m
         "$0" test >../said 2>&1 & gate=$!
         until [ -e ../held ] || ! kill -0 $gate; do sleep 0.05; done
         kill -INT $gate
