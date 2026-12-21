@@ -148,9 +148,11 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
       ".gitattributes": "secrets/** filter=git-crypt-me\n", "secrets/key.ts": wrong,
       "a.ts": "export const a = 1;\n",
     ]) { $1 })
+  // the refusal is shown whole, as one that names a fetch which failed is another failure than one that names no secret
   #expect(
-    shown?.contains("secrets/key.ts\ntsconfig.json's program holds the secrets above") == true)
-  #expect(shown?.contains("PLANTED") == false)
+    shown?.contains("secrets/key.ts\ntsconfig.json's program holds the secrets above") == true,
+    "\(shown ?? "no refusal")")
+  #expect(shown?.contains("PLANTED") == false, "\(shown ?? "no refusal")")
 
   try inRepository(
     project.merging(["migrations/1.ts": wrong, "a.ts": "export const a = 1;\n"]) { $1 }
