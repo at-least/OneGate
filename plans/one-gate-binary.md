@@ -424,8 +424,37 @@ Once no repository has a `Gate/Package.swift`:
 
 ### After stage 3, beside stages 4 and 5: `onegate review`
 
-The reviews of pushed commits by models, today a program outside OneGate (commit-review), become a subcommand, written
-anew and smaller. It gets a plan of its own once what is marked below as untried was tried. What is decided:
+The reviews of pushed commits by models, until now a program outside OneGate (commit-review), become a subcommand,
+written anew and smaller, and take over that program's findings. commit-review runs nowhere since 2026-12-21, so no
+review of either is held beside the other's: it goes once the first of the stages below is installed on every machine.
+
+#### Its stages
+
+- **R1, what commit-review has to be gone for.** With no reviewer, a plan committed in a moved repository holds back all
+  work outside `plans/` in it, as no note of a finished review or of a spent quota is written, and the refusal names a
+  command of the old program. So this stage comes first, and holds three things.
+  - The findings stay where they are and as they are: the private repository the machine's file names, a file for each
+    point with its proofs beside it, and the same front matter. One field is added, the system the review was of
+    (`linux` or `macos`), written into every file there by one commit of a program that takes it from the file's machine,
+    so there is one format and no reader of two. The repository's address is the machine's to give, as this one is public.
+  - `onegate review findings`, which a session's start runs, shows the open findings of the repository it runs in and
+    how each is closed: each of them up to 20, and past that their number, the newest 10 and the command that shows them
+    all. `onegate review close <id> mended <commit>` and `onegate review close <id> no-fault "<why>"` close one, from any
+    machine, by a commit pushed to the findings' repository from a clone of OneGate's own.
+  - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine by one agent in a
+    container, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
+    holds nothing back. The refusal of a plan with no review names `onegate review plan-again`. The second agent joins
+    once its sign-in in a container is tried.
+- **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
+  their notes. No repository is read whole again unless someone asks.
+- **R3:** the macOS part in a virtual machine on the Mac. Until it runs, the macOS files are read on Linux and not built,
+  and the review says so.
+
+commit-review goes from the machines, its data with it (all of it can be made again), once a version with R1 is
+installed on each, the hook of a session's start runs `onegate review findings`, and the last repository with a `Gate/`
+has moved, as the OneGate it pins names the old program's command in its refusal.
+
+#### What is decided
 
 - **One review is one session of the reviewing agent.** A range of commits is given to one session on each system that
   has files of it to judge; what is kept is a line: the repository, the range, the system, the session's id and whether
@@ -486,10 +515,8 @@ What its own plan has to answer, found by a review of this one:
   until it is given up is a quota spent. A commit that also holds code, or a merge, is no such commit. The notes' ref
   stays `refs/notes/commit-review/`, as standing plans and the repositories that have not moved read it; the command a
   refusal names changes with the program.
-- While both programs review the same commits for the comparison, the new one writes no note: a gate reads every note
-  under that ref, so one of a trial would let work on a plan pass, or hold it back. And a repository that has not moved
-  is told by its pinned OneGate to run `commit-review plan-again`, so that name stays on the machine until the last has
-  moved, as a call of the new program.
+- A repository that has not moved is told by its pinned OneGate to run `commit-review plan-again`, so the old program
+  stays on the machines until the last has moved.
 - Which image: that of the Dockerfile at the range's last commit, `onegate.Dockerfile`, or `Gate/Dockerfile` in a
   repository that has not moved. A full run deletes its image, so a review has its own, named by the hash of the
   Dockerfile's bytes alone, as it is built from an empty folder and one that copies a file is refused, as for a full
@@ -562,8 +589,7 @@ What its own plan has to answer, found by a review of this one:
   and says which tests it could not run.
 
 Untried: the same with the other agent, a session that a spent quota ended, and any of it in a virtual machine on macOS.
-An agent that cannot resume in a container keeps the isolation it has today. The program outside OneGate goes once both
-reviewed the same commits and their findings were held side by side.
+An agent that cannot resume in a container reviews nothing until it can.
 
 ## What gets worse, and is accepted
 
