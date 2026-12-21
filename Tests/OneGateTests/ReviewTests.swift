@@ -17,7 +17,7 @@ private func findingFile(
   model: a-model
   reviewed: 1111111..2222222
   point: 1 of 1
-  machine: chit
+  machine: linux-box
   system: linux
   raised: \(raised)
   ---
