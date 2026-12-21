@@ -5,7 +5,7 @@ import Testing
 @testable import OneGate
 
 private let reviewer = PlanReviewer(
-  name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], signIn: [], marks: [],
+  name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
   prompt: "/dev/null", quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
 
 /// Each line a plan's review notes is one the gate's check of plans reads as the end it was: a count of points as a
@@ -48,7 +48,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewE
 /// would not stand as one word of a note's line, and where a word the review needs is not among its words.
 @Test func aWrongReviewerOfPlansIsRefusedWithWhatToWrite() {
   let all: [String: Any] = [
-    "reviewer": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "sign-in": [],
+    "reviewer": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
     "marks": [], "prompt": "/p", "quota-spent": "q", "tell": ["t", "{repository}", "{message}"],
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
@@ -67,7 +67,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewE
     ("a model letters, digits", { object in object["model"] = "a model" }),
     ("has the key modle", { object in object["modle"] = "m" }),
     ("has no {prompt} among its words", { object in object["words"] = ["-p"] }),
-    ("is no path under the home folder", { object in object["sign-in"] = ["../x"] }),
+    ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")

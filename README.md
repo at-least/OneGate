@@ -111,7 +111,7 @@ cleared, so a git hook's finds the folder's repository.
   in `plans/`, by the reviewer of plans that the machine's file gives by its key `plans` (`PlanReviewer` in
   Sources/OneGate/PlanReview.swift says its keys), one review of a reviewer at a time: in a container of its own, of
   an image built once for reviews, given the commit's tree read-only without the paths that may hold secrets or an
-  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in in a home of its own, docker's own network
+  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, docker's own network
   and nothing else of the machine. The review's end is appended to the commit's note on origin's
   `refs/notes/commit-review/<reviewer>`, which the check of plans reads, its points are told to the repository's
   session by the program the machine's file gives, and its answer alone is kept, as

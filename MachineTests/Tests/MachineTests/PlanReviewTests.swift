@@ -32,10 +32,14 @@
           "tell.sh": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"\(home)/told\"\n",
           ".config/onegate/review.json": """
           {"plans": {"reviewer": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
-            "words": ["{prompt}"], "sign-in": ["sign/in"], "marks": ["sign/mark"], "prompt": "\(home)/prompt.md",
+            "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "prompt": "\(home)/prompt.md",
             "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}}
           """,
         ], in: home)
+      // the instructions, a link to another agent's file outside the home, as the machine's home holds them
+      try write(["CLAUDE.md": "the user's rules\n"], in: "\(folder)/elsewhere")
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(home)/rules.md", withDestinationPath: "\(folder)/elsewhere/CLAUDE.md")
       for script in ["reviewer.sh", "tell.sh"] {
         try FileManager.default.setAttributes(
           [.posixPermissions: 0o755], ofItemAtPath: "\(home)/\(script)")
@@ -53,7 +57,7 @@
   }
 
   /// A plan's review runs the reviewer in a container, in the tree of the commit without the paths that may hold
-  /// secrets, with a copy of its sign-in and its marks in a home of its own and no docker; its count of points is
+  /// secrets, with a copy of its sign-in and of its instructions (a link's file) and its marks in a home of its own and no docker; its count of points is
   /// noted on origin as the check of plans reads it, its answer is told to the repository's session, and the review's
   /// folder is gone after it, its answer alone kept.
   @Test func aPlanIsReviewedInAContainerNotedOnOriginAndTold() throws {
@@ -65,6 +69,7 @@
         [ ! -e $left ] || { echo $left is given; exit 1; }
       done
       [ "$(cat ~/sign/in)" = "signed in" ] && [ -f ~/sign/mark ] || { echo no sign-in; exit 1; }
+      [ "$(cat ~/rules.md)" = "the user's rules" ] || { echo "no rules: $(ls -l ~/rules.md)"; exit 1; }
       [ ! -e /var/run/docker.sock ] || { echo docker is given; exit 1; }
       ! touch plans/b.md 2>/dev/null || { echo the tree is written; exit 1; }
       case "$1" in *"commit"*"plans/a.md"*"Points raised: <n>"*) ;; *) echo "the prompt is $1"; exit 1;; esac

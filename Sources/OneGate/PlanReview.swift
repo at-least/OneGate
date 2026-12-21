@@ -12,9 +12,10 @@ struct PlanReviewer: Equatable {
   let program: String
   /// Its words in the container, in which `{prompt}` is the prompt.
   let words: [String]
-  /// Files under the home folder, copied into the reviewer's home before the review and deleted with it: an agent
-  /// writes its sign-in anew by a rename, which a mounted file refuses.
-  let signIn: [String]
+  /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
+  /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
+  /// instructions, which the machine's own home holds as a link to another agent's.
+  let copied: [String]
   /// Empty files made in the reviewer's home, which the agent looks for beside its sign-in.
   let marks: [String]
   /// The file of the prompt's own words; OneGate adds what is reviewed and how to answer.
@@ -26,19 +27,19 @@ struct PlanReviewer: Equatable {
 
   static let wanted =
     "{\"reviewer\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
-    + "\"{prompt}\"], \"sign-in\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
+    + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
     + "\"prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
     + "\"{repository}\", \"{message}\"]}"
 
   init(
-    name: String, model: String, program: String, words: [String], signIn: [String],
+    name: String, model: String, program: String, words: [String], copied: [String],
     marks: [String], prompt: String, quotaSpent: String, tell: [String]
   ) {
     self.name = name
     self.model = model
     self.program = program
     self.words = words
-    self.signIn = signIn
+    self.copied = copied
     self.marks = marks
     self.prompt = prompt
     self.quotaSpent = quotaSpent
@@ -51,7 +52,7 @@ struct PlanReviewer: Equatable {
       throw Refused("\(path)'s plans is no object: \(wanted)")
     }
     let keys = [
-      "reviewer", "model", "program", "words", "sign-in", "marks", "prompt", "quota-spent", "tell",
+      "reviewer", "model", "program", "words", "copied", "marks", "prompt", "quota-spent", "tell",
     ]
     if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
       throw Refused(
@@ -86,7 +87,7 @@ struct PlanReviewer: Equatable {
       throw Refused(
         "\(path)'s plans has no {repository} and {message} among the words of tell: \(wanted)")
     }
-    let inHome = try texts("sign-in") + texts("marks")
+    let inHome = try texts("copied") + texts("marks")
     if let outside = inHome.first(where: {
       $0.hasPrefix("/") || $0.split(separator: "/").contains("..")
     }) {
@@ -95,7 +96,7 @@ struct PlanReviewer: Equatable {
     }
     self.init(
       name: name, model: model, program: try text("program"), words: words,
-      signIn: try texts("sign-in"), marks: try texts("marks"), prompt: try text("prompt"),
+      copied: try texts("copied"), marks: try texts("marks"), prompt: try text("prompt"),
       quotaSpent: try text("quota-spent"), tell: tell)
   }
 }
@@ -383,16 +384,18 @@ private func runReviewer(
   _ reviewer: PlanReviewer, prompt: String, image: String, tree: String, repository: String,
   home: String, reviewersHome: String, say: (Line) -> Void
 ) throws -> (End, String) {
-  for file in reviewer.signIn {
+  for file in reviewer.copied {
     let copy = "\(reviewersHome)/\(file)"
     try FileManager.default.createDirectory(
       atPath: (copy as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     guard FileManager.default.fileExists(atPath: "\(home)/\(file)") else {
       throw Refused(
-        "there is no \(home)/\(file), the sign-in of \(reviewer.name) that the machine's file names: sign it in on "
-          + "this machine first")
+        "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
+          + "this machine first where it is its sign-in, else write the file")
     }
-    try FileManager.default.copyItem(atPath: "\(home)/\(file)", toPath: copy)
+    // the file a link names, as the link's own path is not in the container
+    let resolved = URL(fileURLWithPath: "\(home)/\(file)").resolvingSymlinksInPath().path
+    try FileManager.default.copyItem(atPath: resolved, toPath: copy)
   }
   for mark in reviewer.marks {
     let path = "\(reviewersHome)/\(mark)"
