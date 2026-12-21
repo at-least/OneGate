@@ -451,8 +451,8 @@ review of either is held beside the other's: it goes once the first of the stage
   reviews, and the hook of a session's start) is dotfiles'.
 - **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
   their notes. Each repository's first range starts after the newest commit that a finished review of a range noted,
-  so a range whose review failed, or that nobody reviewed, is in it (muse's 999216494cf8..5232673b7bdb, whose review by
-  GLM failed, is one). No repository is read whole again unless someone asks.
+  so a range whose review failed, or that nobody reviewed, is in it. No repository is read whole again unless someone
+  asks.
 - **R3:** the macOS part in a virtual machine on the Mac. Until it runs, the macOS files are read on Linux and not built,
   and the review says so.
 
