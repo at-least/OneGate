@@ -528,6 +528,25 @@ import Testing
     }
   }
 
+  /// A line of onegate.Dockerfile that fails is told by what it printed, as a package gone and a mirror away for a moment
+  /// end apt-get with the same status. The build is said before it begins, as it prints nothing for minutes.
+  @Test func anImageWhoseLineFailsIsRefusedWithWhatThatLinePrinted() throws {
+    try inRepository([
+      "src/a": "1",
+      "onegate.Dockerfile":
+        "FROM busybox:1.37\nRUN echo the planted line speaks before it fails >&2 && exit 3\n",
+      "onegate.json": describedGate(describedStep("unit", "true"), systems: ["linux"]),
+    ]) { folder in
+      let (end, text) = try onegate("test", "--all", in: folder)
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("gate: building the container's image from onegate.Dockerfile"), "\(text)")
+      #expect(text.contains("the planted line speaks before it fails"), "\(text)")
+      #expect(text.contains("exit code: 3"), "\(text)")
+      #expect(text.contains("the image of the gate's container is not built"), "\(text)")
+    }
+  }
+
   /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first.
   @Test func whatCannotBeDeletedOfADeadRunIsSaidAndStopsNoRun() throws {
     let dead = try answer(["sh", "-c", "echo $$"])

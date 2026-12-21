@@ -883,12 +883,20 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   try refuseCopiesIntoTheImage(
     try String(contentsOfFile: "\(checkout)/\(containerFile)", encoding: .utf8))
   try FileManager.default.createDirectory(atPath: context, withIntermediateDirectories: true)
+  // a build takes minutes and prints nothing until it ends, so what it does is said before
+  say(
+    .passed(
+      "gate: building the container's image from \(containerFile), every line of it run anew; its output is shown if "
+        + "it fails"))
+  // plain, and not quiet, which drops what the failing line printed: the id comes from the file iidfile names
   try passing(
     [
-      "docker", "build", "--quiet", "--pull", "--no-cache", "--label",
+      "docker", "build", "--progress=plain", "--pull", "--no-cache", "--label",
       "\(ownerLabel)=\(getpid())", "--iidfile", imageFile(in: folder), "--file",
       "\(checkout)/\(containerFile)", context,
     ],
+    // docker's own mark of the line that failed and of the build's end, beside the marks of a program in a RUN
+    marks: failureMarks + ["ERROR:"],
     fix:
       "the image of the gate's container is not built from \(containerFile), so no step ran: mend that file"
   )
