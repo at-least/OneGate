@@ -57,7 +57,10 @@ private func reviewed(
     try commit("findings", in: seed)
     try git(["push", "--quiet", origin, "main"], in: seed)
     try write([".config/onegate/review.json": "{\"findings\": \"\(origin)\"}\n"], in: home)
-    try git(["remote", "add", "origin", "git@github.com:owner/kite.git"], in: checkout)
+    let kite = "\(folder)/kite.git"
+    try git(["init", "--quiet", "--bare", "--initial-branch=main", kite], in: folder)
+    try git(["remote", "add", "origin", kite], in: checkout)
+    try git(["push", "--quiet", "origin", "main"], in: checkout)
     let folders = Folders(checkout: checkout, origin: origin, home: home)
     try prepare(folders)
     var said: [String] = []
@@ -272,10 +275,14 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
 }
 
 /// Each mistake in a close is refused and nothing is pushed: a commit the checkout lacks, another repository's
-/// finding, one that is not there, one already closed, and no outcome.
+/// finding, one that is not there, one already closed, a commit origin does not hold, and no outcome.
 @Test(
   arguments: [
     (["close", "kite/range-a-agy-1", "mended", "abcdef1"], "there is no commit abcdef1 in "),
+    (
+      ["close", "kite/range-a-agy-1", "mended", "HEAD"],
+      "is on no branch of origin: push it, then close"
+    ),
     (
       ["close", "reed/range-e-agy-1", "no-fault", "why"],
       "is a finding of reed, and this checkout is of kite"
@@ -303,7 +310,12 @@ func aMistakenCloseIsRefusedAndNothingIsPushed(words: [String], refusal: String)
       "kite/range-a-agy-1.md": findingFile(raised: "2026-12-20T10:00:00+0800", title: "Older"),
       "kite/range-d-agy-1.md": closed,
       "reed/range-e-agy-1.md": findingFile(raised: "2026-12-21T12:00:00+0800", title: "Of reed"),
-    ], readBack: "kite/range-a-agy-1.md")
+    ], readBack: "kite/range-a-agy-1.md"
+  ) { folders in
+    // a commit of the checkout that origin does not hold
+    try write(["mend.txt": "mended\n"], in: folders.checkout)
+    try commit("mends it", in: folders.checkout)
+  }
   #expect(refused?.contains(refusal) == true, "\(refused ?? "no refusal")")
   #expect(refused?.hasPrefix("nothing closed: ") == true)
   #expect(back.contains("state: open"))

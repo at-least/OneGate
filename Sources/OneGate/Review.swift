@@ -86,7 +86,7 @@ package enum Closing: Equatable, Sendable {
 
 /// How a finding is closed, as a session is told it.
 func closingCommands(_ id: String) -> String {
-  "`onegate review close \(id) mended <commit>`, the commit of this checkout that mends it, or "
+  "`onegate review close \(id) mended <commit>`, the commit of this checkout that mends it, pushed, or "
     + "`onegate review close \(id) no-fault \"<why>\"`"
 }
 
@@ -236,6 +236,21 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
       throw Refused(
         "nothing closed: there is no commit \(words[1]) in \(root): run it in the checkout that holds the commit"
       )
+    }
+    // on origin, so that the finding names a commit others can read, which no amend or rebase takes away
+    let fetched = try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: 120)
+    guard fetched.end == .exited(0) else {
+      throw Refused(
+        "nothing closed: git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text)); the commit "
+          + "is looked for on origin, so mend the fetch and run the command again")
+    }
+    let holding = try answer(
+      git(["branch", "--remotes", "--contains", found.text, "--format=%(refname)"]), in: root)
+    guard holding.split(separator: "\n").contains(where: { $0.hasPrefix("refs/remotes/origin/") })
+    else {
+      throw Refused(
+        "nothing closed: commit \(found.text.prefix(12)) is on no branch of origin: push it, then close the finding, "
+          + "so that it names a commit others can read")
     }
     return .mended(commit: found.text)
   case "no-fault" where words.dropFirst().contains(where: { !$0.allSatisfy(\.isWhitespace) }):

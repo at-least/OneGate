@@ -102,7 +102,7 @@ cleared, so a git hook's finds the folder's repository.
   last part of its origin's address, for a session's start: the points, the newest first, then the reviews that failed;
   each of them up to 20, past that their number, the first 10 and `onegate review findings --all`, which shows them
   all. `onegate review close <id> mended <commit>`, the commit
-  of the checkout that mends it, or `onegate review close <id> no-fault "<why>"` closes one of them and pushes that. The
+  of the checkout that mends it, on a branch of origin, or `onegate review close <id> no-fault "<why>"` closes one of them and pushes that. The
   findings are a private repository, which the machine's file `~/.config/onegate/review.json` names as
   `{"findings": "<git address>"}`, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's
   main again by each command; a push that origin refuses closes nothing and says to run the command again.
