@@ -267,13 +267,16 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
   }
 }
 
-/// The time of a header, as `2026-12-21T00:44:05+0800`.
-private func timestamp() -> String {
+/// The form of the time of a finding's header and of a range's line, as `2026-12-21T00:44:05+0800`.
+func reviewTimeFormat() -> DateFormatter {
   let format = DateFormatter()
   format.locale = Locale(identifier: "en_US_POSIX")
   format.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
-  return format.string(from: Date())
+  return format
 }
+
+/// Now, in `reviewTimeFormat`.
+func timestamp() -> String { reviewTimeFormat().string(from: Date()) }
 
 /// `work`'s answer, given OneGate's clone of the findings made origin's main again, which no other process changes
 /// while it works.
