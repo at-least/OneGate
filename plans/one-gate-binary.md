@@ -445,6 +445,10 @@ review of either is held beside the other's: it goes once the first of the stage
     container, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
     holds nothing back. The refusal of a plan with no review names `onegate review plan-again`. The second agent joins
     once its sign-in in a container is tried.
+  Built in 0.37.0. Tried with the agent of plans in a container: it was signed in there by a copy, and answered that
+  its quota was spent, which was noted so; a finished answer by it waits for its quota. What the machines are to give
+  it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review plans` on the Linux machine that
+  reviews, and the hook of a session's start) is dotfiles'.
 - **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
   their notes. No repository is read whole again unless someone asks.
 - **R3:** the macOS part in a virtual machine on the Mac. Until it runs, the macOS files are read on Linux and not built,
