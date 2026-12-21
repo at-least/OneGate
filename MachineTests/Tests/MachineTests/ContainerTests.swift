@@ -289,4 +289,24 @@
       #expect(execs.allSatisfy { $0.contains("memory") && $0.contains("pids") }, "\(execs)")
     }
   }
+
+  /// A line of onegate.Dockerfile that fails is told by what it printed, as a package gone and a mirror away for a moment
+  /// end apt-get with the same status. The build is said before it begins, as it prints nothing for minutes. The words
+  /// looked for are made by printf, so docker's quote of the line, which its refusal always holds, has them not.
+  @Test func anImageWhoseLineFailsIsRefusedWithWhatThatLinePrinted() throws {
+    try inRepository([
+      "src/a": "1",
+      "onegate.json": describedGate([try step("unit", "true")]),
+      "onegate.Dockerfile":
+        "FROM busybox:1.37\nRUN printf 'the planted line %s\\n' speaks >&2 && exit 3\n",
+    ]) { folder in
+      let (end, text) = try onegate("test", "--all", in: folder)
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("gate: building the container's image from onegate.Dockerfile"), "\(text)")
+      #expect(text.contains("the planted line speaks"), "\(text)")
+      #expect(text.contains("exit code: 3"), "\(text)")
+      #expect(text.contains("the image of the gate's container is not built"), "\(text)")
+    }
+  }
 #endif
