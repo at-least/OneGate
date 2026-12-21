@@ -475,18 +475,30 @@ hold where this says nothing.
   holds that.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
   first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
-  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run reviews the plans waiting
-  first, as a plan holds work back, then the ranges, and a range's turn has a bound of its own, longer than a plan's.
+  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `onegate review waiting
+  --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
+  plans waiting first, as a plan holds work back, then one range alone, the one due longest, so that a plan waits for
+  one range's turn at most; a range's turn has a bound of its own, longer than a plan's. `onegate review range`, in a
+  checkout, reviews its range now, due or not, for a run by hand.
+- **Which B counts.** A finished line counts where its B is a commit of the clone that the default branch's tip
+  reaches (`git merge-base --is-ancestor`), its hash given whole or short; a line whose B is gone, or stands only on
+  another branch (one rebased or squashed before its merge), is passed over and said, so its commits are reviewed in
+  the default branch's range, as the old program noted every branch.
 - **What the reviewer is given.** The copy "What its own plan has to answer" describes: a shallow clone cut at A, with no
-  remote, where the range is a line of commits on from A and no tree of A or of the range holds a file of a secret's
-  path (R1's `leftOutOfAReview`); else a repository of one commit of the last tree without those files, beside it the
-  whole difference and a file for each commit. The prompt names the range, the paths left out, and that the review reads
+  remote, where the range is a line of commits on from A (one A, no merge in it) and no tree of A or of the range holds
+  a file of a secret's path (R1's `leftOutOfAReview`); else a repository of one commit of the last tree without those
+  files, beside it the whole difference and a file for each commit, each made with the same paths left out, as a commit
+  that adds and removes a secret's file carries it in its patch. The shallow clone is fetched over `file://` with the
+  depth of the range, as a clone of a local path takes every object and may link them; a test holds that the copy has
+  no object of a file that stands only before A, none of a secret's path, no alternates and no remote, read over every
+  object of the copy and every file beside it. The prompt names the range, the paths left out, and that the review reads
   and builds nothing: R2's container is R1's image (git and ripgrep), so its points are proved by reading, and each
   finding says so. The repository's own image, in which a reviewer builds and runs tests, is the next stage of R2, once
   this one runs; until R3, the macOS files are read here too, as every file is Linux's.
 - **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
   proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
-  sections the old findings have (Where, What is wrong, How checked, Proof). Only regular files are taken from `found/`:
+  sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
+  `found/*.md` files is a failure, as one of the two is wrong. Only regular files are taken from `found/`:
   a link or anything else there is left out and named, as a link would bring a file of the machine into the findings'
   repository; a folder of proofs past 1 MiB is left out and the finding says so. The reader of findings lists the `.md`
   files of a repository's folder alone, so a proof's own `.md` in its folder is never read as a finding.
@@ -495,13 +507,18 @@ hold where this says nothing.
   `reviewed: <A>..<B>`, `point: <n> of <k>`, `machine`, `system: linux`, `raised`) and its proofs beside it in
   `range-<B12>-<reviewer>-<n>/`, in the same commit. A review that failed is one finding `kind: failed` of the range, which
   says why and when it is tried again, and which the next finished review of a range holding B closes with a third
-  outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The note on B is written as R1 writes its own
-  (`appendNote`). Findings of ranges are shown at a session's start and sent to no session.
+  outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The findings of a review are one commit, its points
+  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); the answer and
+  `found/` are kept under the reviews' folder until both are pushed. A run that finds findings of B and its reviewer
+  standing with no note on B (the last run ended between its two pushes) writes the note from them, the count of their
+  points, closed ones too, and reviews nothing. Findings of ranges are shown at a session's start and sent to no
+  session.
 - **A failure, a spent quota.** Either is noted on B with its time, `<reviewer> <model> range <A>..<B> failed at
   <time>: <why>`, a spent quota with `<reviewer>'s quota is spent` as its why and no finding. Either is tried again only
   with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
   noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
-  begun again, and resuming is the stage after the repository's own image.
+  begun again, and resuming is the stage after the repository's own image. A spent quota ends the run's ranges, as each
+  turn would be spent too, and the next run tries the range again.
 - **The machine's file.** The key `plans` becomes `reviewer`, as it reviews plans and ranges, and in it the reviewer's
   own name is `name` and the prompt of plans `plan-prompt`, beside which ranges take a `range-prompt` of their own, as
   the machine's words for a plan ask what a plan misses; the version that reads it refuses `plans` and names the change,
