@@ -28,13 +28,17 @@ import Testing
     untrustedBecause(
       added: (.exited(0), ""),
       staged: ["160000 0123456789abcdef0123456789abcdef01234567\tsub/clone"], tagged: []
-    ) == "sub/clone is a repository inside the files, whose files no tree holds")
+    )
+      == "sub/clone is a repository inside the files, whose files no tree holds (where a tool left it, remove it: "
+      + "rm -rf sub/clone; where it is to stay, ignore it in .gitignore)")
   #expect(
     untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["h a/x"])
-      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree)")
+      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
+      + "--no-assume-unchanged --no-skip-worktree a/x)")
   #expect(
     untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["S a/x"])
-      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree)")
+      == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
+      + "--no-assume-unchanged --no-skip-worktree a/x)")
   #expect(
     untrustedBecause(
       added: (.exited(0), ""), staged: ["100644 0123456789abcdef0123456789abcdef01234567\ta/x"],

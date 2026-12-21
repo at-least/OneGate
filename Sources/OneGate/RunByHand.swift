@@ -16,6 +16,12 @@ struct RunByHand {
   private let words: [String]
   /// The entries left out that test the program the step runs.
   private var testers: [String] = []
+  /// The other parts that run on this system, whose checks may build what a step here takes.
+  private var partsLeftOut: [String] {
+    whole.parts.filter { part in
+      (part.onlyOn ?? .current) == .current && !described.parts.contains { $0.name == part.name }
+    }.map(\.name)
+  }
 
   /// Nil where the words ask for the gate's own run.
   init?(asked words: [String], of description: Description) throws(Refused) {
@@ -111,6 +117,13 @@ struct RunByHand {
             + words.joined(separator: " "))
       }
       try linkReadsTheWorktreeLacks(repository: root, say: say)
+      if !partsLeftOut.isEmpty {
+        let (parts, its) = partsLeftOut.count == 1 ? ("the part", "its") : ("the parts", "their")
+        say(
+          .passed(
+            "gate: not run: \(parts) \(partsLeftOut.joined(separator: ", ")), with \(its) checks, so what a step "
+              + "here takes from one of them is what an earlier run left"))
+      }
       if !testers.isEmpty {
         say(
           .passed(

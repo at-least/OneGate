@@ -112,7 +112,8 @@ private func ranUnit(in folder: String) -> Bool {
         again.said.first
           == .passed(
             "gate: no record is read or written, as git is told to take a/x as unchanged (assume-unchanged or "
-              + "skip-worktree)"))
+              + "skip-worktree; undone by git update-index --no-assume-unchanged --no-skip-worktree a/x)"
+          ))
     }
   }
 }
@@ -140,7 +141,8 @@ private func withInnerRepository(tracked: Bool, _ work: (String, String) throws 
         again.said.first
           == .passed(
             "gate: no record is read or written, as inner is a repository inside the files, whose files no tree "
-              + "holds"))
+              + "holds (where a tool left it, remove it: rm -rf inner; where it is to stay, ignore it in .gitignore)"
+          ))
     }
   }
 }
@@ -470,8 +472,8 @@ private let twoStepsFiles = [
     #expect(
       changed.said.first
         == .passed(
-          "gate: git is told to take a/x as unchanged (assume-unchanged or skip-worktree), so every test step "
-            + "runs"))
+          "gate: git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
+            + "--no-assume-unchanged --no-skip-worktree a/x), so every test step runs"))
     #expect(
       changed.said.last
         == .passed(
@@ -510,7 +512,8 @@ private let twoStepsFiles = [
       try recordedPass(of: ["clean"], repository: folder)
     } throws: {
       "\($0)".hasSuffix(
-        "as git is told to take a/x as unchanged (assume-unchanged or skip-worktree): no run "
+        "as git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
+          + "--no-assume-unchanged --no-skip-worktree a/x): no run "
           + "records one until that is mended")
     }
   }

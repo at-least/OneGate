@@ -58,7 +58,8 @@ cleared, so a git hook's finds the folder's repository.
   the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
   so.
 - `onegate test <part>...` and `onegate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
-  under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded.
+  under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the other
+  parts that run on this system are named as left out, with their checks.
 - `onegate passed [<commit>]` (HEAD unless given) asks whether the whole gate has passed for a commit, on every system
   `"systems"` names: it says each system's pass and refuses when one is missing, naming it, so a release or a library's
   tag asks it. It reads what `onegate test --all --note` wrote on each system: a git note on the commit, the record's

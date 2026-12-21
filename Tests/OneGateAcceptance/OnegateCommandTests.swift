@@ -249,3 +249,62 @@ import Testing
     #expect(try onegate("passed", "--here", in: folder).end == .exited(1))
   }
 }
+
+/// What a run by hand leaves out is said: each other part that runs on this system, its checks with it, as a step here
+/// may take what one of them builds, which an earlier run then left.
+@Test func aRunByHandSaysThePartsItLeavesOut() throws {
+  let other = GateSystem.current == .linux ? "macOS" : "linux"
+  try inRepository([
+    "src/a": "1",
+    "onegate.json": """
+    {
+      "systems": ["linux", "macOS"],
+      "parts": [
+        {
+          "part": "src",
+          "steps": [
+    \(describedStep("unit", "true"))
+          ]
+        },
+        {
+          "part": "server",
+          "checks": [
+    \(describedCheck("server-build", "true"))
+          ],
+          "steps": [
+    \(describedStep("api", "true"))
+          ]
+        },
+        {
+          "part": "docs",
+          "steps": [
+    \(describedStep("links", "true"))
+          ]
+        },
+        {
+          "part": "app",
+          "only-on": "\(other)",
+          "steps": [
+    \(describedStep("ui", "true"))
+          ]
+        }
+      ]
+    }
+
+    """,
+  ]) { folder in
+    let one = try onegate("test", "--step", "src/unit", in: folder)
+    #expect(one.end == .exited(0), "\(one.text)")
+    let leftOut = ", so what a step here takes from one of them is what an earlier run left"
+    let two = "gate: not run: the parts server, docs, with their checks" + leftOut
+    #expect(one.text.contains(two), "\(one.text)")
+    #expect(!one.text.contains("docs, app"), "\(one.text)")
+    let parts = try onegate("test", "src", in: folder)
+    #expect(parts.text.contains(two), "\(parts.text)")
+    let both = try onegate("test", "src", "server", in: folder)
+    #expect(
+      both.text.contains("gate: not run: the part docs, with its checks" + leftOut), "\(both.text)")
+    let all = try onegate("test", "src", "server", "docs", in: folder)
+    #expect(!all.text.contains("gate: not run: the part"), "\(all.text)")
+  }
+}

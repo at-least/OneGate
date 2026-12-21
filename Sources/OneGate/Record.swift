@@ -289,11 +289,14 @@ func untrustedBecause(
   }
   if let inner = staged.first(where: { $0.hasPrefix("160000 ") }) {
     let path = inner.split(separator: "\t").last ?? ""
-    return "\(path) is a repository inside the files, whose files no tree holds"
+    return
+      "\(path) is a repository inside the files, whose files no tree holds (where a tool left it, remove it: rm -rf "
+      + "\(path); where it is to stay, ignore it in .gitignore)"
   }
   if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true }) {
     return
-      "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree)"
+      "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree; undone by git "
+      + "update-index --no-assume-unchanged --no-skip-worktree \(unread.dropFirst(2)))"
   }
   return nil
 }
