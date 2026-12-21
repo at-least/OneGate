@@ -32,9 +32,9 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   still counts after it.
 - `gate` and `onegate` stand beside each other while repositories move: a repository with a `Gate/` is run by the
   installed `gate` and the OneGate it pins, one with an `onegate.json` by `onegate`. Neither runs the other's. Each
-  names the other where it is asked in the wrong kind of repository, `gate` from 0.35.6, a version of the branch
-  `mends-of-0.35` with what the installed `gate` needs beside `onegate`, which is installed with it, as two repositories
-  have an `onegate.json` already. So no program holds both ways, and `gate` is deleted once nothing needs it.
+  names the other where it is asked in the wrong kind of repository, `gate` from 0.35.6, a version off the tag `v0.35.3`
+  with what the installed `gate` needs beside `onegate`, which is installed with it, as two repositories have an
+  `onegate.json` already. Its branch is deleted; its tags, to v0.35.7, stay. So no program holds both ways, and `gate` is deleted once nothing needs it.
 - The library product `OneGate` goes, with `gateMain`, `TestCommand`, `Command` and every `public` made for a gate's
   code, and so does `gate-launcher`. A repository not yet moved keeps its pin, whose tag holds them. A fault met in that
   time in what they use is mended on a branch off the tag `v0.35.3`, as main no longer holds it.
@@ -396,7 +396,7 @@ name.
 - A minor version is tagged. The order on a machine: install the newest `onegate` and `gate` beside each other,
   change each call of `onegate-private-names`, then move each repository.
 
-### Stage 4: the repositories move
+### Stage 4, under way: the repositories move
 
 Before the first: the user's instructions to every agent have the wording that the user approved, which holds for moved
 and unmoved repositories alike meanwhile.
@@ -404,6 +404,8 @@ And the newest `onegate` and `gate` are installed on each machine, with each new
 
 Each by its own session, one at a time, with the comparison of stage 2, its workflow at `released`, and its documents
 that name a command of its old gate corrected. The one whose gate tries its scripts goes last, as it is the most work.
+
+Every repository has moved but that last one, which has not begun: an `onegate.json` on origin's main tells which.
 
 ### Stage 5: what is left goes
 
@@ -414,7 +416,7 @@ Once no repository has a `Gate/Package.swift`:
 - In this repository, a version drops what knows of the other program: that `onegate` names `gate` to a repository with a
   `Gate/` (`gateFolder`), that `onegate test-main` and `onegate standard --each` leave such a clone out, that `onegate
   running` looks for `gate`'s programs, what README.md says of `gate`, and this file. A search for `gateFolder`, `Gate/`
-  and `gate test` finds each. The branch `mends-of-0.35` goes on the user's word, and its tags stay.
+  and `gate test` finds each.
 - The user's instructions to every agent lose what they say of a repository not yet moved, in a wording the user
   approves. The name `commit-review plan-again` goes from the machine once `onegate review` has also taken
   commit-review's place and a version names its own command in `refuseWorkOnPlansNotReviewed`, whichever of the two
@@ -435,8 +437,10 @@ anew and smaller. It gets a plan of its own once what is marked below as untried
   Mounted are a copy of the tree without the files that hold secrets, the agent's program read-only, its sign-in, a
   folder for its session and one for what it found with its proofs. Nothing else of the machine is there, so no list of
   folders to hide is kept. The socket of docker is not given, as it would open the machine: a test that starts a
-  container of its own is read and not run. The container has limits of memory and of processor weight, and is deleted
-  after the review.
+  container of its own is read and not run. Its network is docker's own, never the machine's, and its home is its own: a
+  build a reviewer starts reaches no daemon the machine runs (Gradle's and Kotlin's, which a reviewer's Gradle build
+  reached through commit-review's wall) and no port the machine listens on at its loopback address. The container has
+  limits of memory and of processor weight, and is deleted after the review.
 - **It is apart from the gate:** a schedule of its own, and a model's failure or finding fails no gate. The one thing a
   gate asks of it stays the review of a plan before the work the plan describes.
 - **What is one user's stays with the user:** the reviewers' commands to start and to resume, the prompts, the names of
@@ -529,11 +533,9 @@ What its own plan has to answer, found by a review of this one:
 - A range is divided once, when it is made, and its line for each system keeps the files that are its own. So a part
   that waits for the Mac is judged by the division its other part had, however `onegate.json` changed since, and the
   ranges after it wait behind it on the Mac alone. One given up after the set time is said to be, with its files.
-- To ask the user: in a repository of macOS alone, a file that no step reads (its documents, a file only a check or a
-  step of `"always-runs"` holds) would go to Linux by the rule above, which builds nothing of that repository, and one
-  commit would have two reviews. Proposed: a range of such a repository is never divided. One of documents alone, a plan
-  among them or not, is Linux's, as no machine is started to read Markdown; any other is macOS's whole, with what it
-  changes of plans and documents.
+- A range of a repository of macOS alone is never divided, and is macOS's whole, documents and plans with the rest: a
+  file no step reads (its documents, a file only a check or a step of `"always-runs"` holds) would go to Linux by the
+  rule above, which builds nothing of that repository, and one commit would have two reviews.
 - A quota is an account's, whichever machine spends it, so the lock that lets one turn run at a time and the time a
   spent quota comes back are kept by account, not by reviewer. One machine starts the reviews of both systems and keeps
   their lines, and the state stands in one place. While the Mac does not answer, the macOS part waits, as one whose
