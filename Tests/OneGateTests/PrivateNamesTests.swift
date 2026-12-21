@@ -142,8 +142,9 @@ private func checked(
   #expect(
     refused.refused
       == "notes.md:1, not committed: kite\neach place above names a private repository of the owner's, which owner/tool, a public one, must not: say "
-      + "what it is in general words (an app, a user's report, a server); a message is reworded before the push, by "
-      + "git commit --amend for HEAD's and git rebase's reword for an older one's")
+      + "what it is in general words (an app, a user's report, a server); a file not yet committed is reworded "
+      + "before its commit, and a commit before the push, by git commit --amend for HEAD and git rebase's edit or "
+      + "reword for an older one")
   let passed = try checked(origin: "git@github.com:owner/tool.git")
   #expect(passed.refused == nil)
   guard case .passed(let line)? = passed.said.first, passed.said.count == 1 else {
@@ -299,7 +300,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     "\(line)")
 }
 
-/// What `onegate private-names --message` said and refused of HEAD's message, and whether it judged.
+/// What `onegate private-names --commit` said and refused of HEAD's message, and whether it judged.
 private func messageChecked(
   _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
   isEmpty: Bool = false,
@@ -318,7 +319,7 @@ private func messageChecked(
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     var said: [Line] = []
     do {
-      try refusePrivateNamesInTheMessage(
+      try refusePrivateNamesInTheCommit(
         of: "HEAD", repository: folder, say: { said.append($0) }, privateRepositories: listed)
       return (said, nil, true, tip)
     } catch let found as PrivateNameFound {
@@ -346,12 +347,36 @@ private func messageChecked(
   }
   #expect(
     line.contains(
-      "'s message names none of the 2 private repositories GitHub gave, but for reed, taken as words of the "
+      "commit \(passed.commit) names none of the 2 private repositories GitHub gave, but for reed, taken as words of the "
         + "repository's own as origin's tree holds them: one that names the private repository there is mended in "
         + "the tree"), "\(line)")
   let elsewhere = try messageChecked("As kite says", origin: "/srv/tool.git")
   #expect(elsewhere.refused == nil)
   #expect(elsewhere.said.count == 1)
+}
+
+/// A commit is read whole, as a push publishes it: its message, the paths it adds and the lines it adds.
+@Test func aCommitIsReadForItsMessageItsPathsAndItsLines() throws {
+  try inRepository(["README.md": "a tool, with reed\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try reachOrigin(by: "false", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["docs/kite/notes.md": "a\n", "b.md": "one\nas kite does\n"], in: folder)
+    try commit("Of nothing", in: folder)
+    let short = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.status == 65, "\(read)")
+    #expect(
+      read.line.hasPrefix(
+        "onegate private-names: commit \(short), docs/kite/notes.md, its path: kite\ncommit \(short), b.md:2: kite\n"
+      ), "\(read)")
+    try write(["c.md": "of reed\n"], in: folder)
+    try commit("Of reed alone", in: folder)
+    let clean = ended(["--commit", "HEAD"], in: folder)
+    #expect(clean.status == 0, "\(clean)")
+    #expect(clean.line.contains("commit "), "\(clean)")
+    #expect([read, clean].flatMap(\.wrong) == [], "each ending is one line, with its time")
+  }
 }
 
 /// A hook before the first push to a repository just made judges the message, so the push needs no way round it.
@@ -373,7 +398,8 @@ private func messageChecked(
   #expect(!noList.judged)
   #expect(
     noList.refused?.contains(
-      "'s message, as GitHub did not give them: gh: Requires authentication (HTTP 401)") == true,
+      "in commit \(noList.commit), as GitHub did not give them: gh: Requires authentication (HTTP 401)"
+    ) == true,
     "\(noList)")
   let notFetched = try messageChecked("As kite says", fetched: false)
   #expect(!notFetched.judged)
@@ -382,7 +408,7 @@ private func messageChecked(
       "as origin's branch is not fetched, so the words its tree holds are not known") == true)
 }
 
-/// `onegate private-names --message <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
+/// `onegate private-names --commit <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
 /// nothing is found or none need be looked for, 65 for a name found, 1 for other words or no commit, and 69 where
 /// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
 @Test func onegatePrivateNamesEndsWithAStatusForEachOutcome() throws {
@@ -402,26 +428,26 @@ private func messageChecked(
       wrong += result.wrong
       return result.status
     }
-    #expect(ending(["--message", "HEAD"]) == 69, "origin's branch is not fetched")
+    #expect(ending(["--commit", "HEAD"]) == 69, "origin's branch is not fetched")
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~2"], in: folder)
-    #expect(ending(["--message", "HEAD~1"]) == 65, "a name found")
-    #expect(ending(["--message", "HEAD"]) == 0, "none found")
-    #expect(ending(["--message", "nowhere"]) == 1, "no commit")
+    #expect(ending(["--commit", "HEAD~1"]) == 65, "a name found")
+    #expect(ending(["--commit", "HEAD"]) == 0, "none found")
+    #expect(ending(["--commit", "nowhere"]) == 1, "no commit")
     #expect(ending(["HEAD"]) == 1, "other words")
-    #expect(try inFolder { ending(["--message", "HEAD"], in: $0) } == 1, "no checkout")
+    #expect(try inFolder { ending(["--commit", "HEAD"], in: $0) } == 1, "no checkout")
     let outside = try inFolder { nowhere in
       var said: [Line] = []
-      _ = privateNamesMain(["--message", "HEAD"], in: nowhere, say: { said.append($0) })
+      _ = privateNamesMain(["--commit", "HEAD"], in: nowhere, say: { said.append($0) })
       return said
     }
     #expect(
       "\(outside)".contains("run onegate private-names inside the checkout of the commit"),
       "\(outside)")
-    #expect(ending(["--message", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
+    #expect(ending(["--commit", "HEAD~1"]) { throw Refused("gh: no network") } == 69, "no list")
     #expect(
-      ending(["--message", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
+      ending(["--commit", "HEAD~1"]) { ["owner/kite", "owner/tool"] } == 0, "private itself")
     try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
-    #expect(ending(["--message", "HEAD~1"]) == 0, "origin is not on GitHub")
+    #expect(ending(["--commit", "HEAD~1"]) == 0, "origin is not on GitHub")
     #expect(wrong == [], "each ending is one line, of the program's name, with how long it took")
   }
 }
@@ -615,7 +641,7 @@ private func ended(
     let clean = ended(["--text", "\(texts)/clean.md"], in: mirror)
     #expect(clean.status == 0)
     #expect(clean.line.contains("GitHub gave, but for reed, taken as words"), "\(clean)")
-    let message = ended(["--message", "HEAD"], in: mirror)
+    let message = ended(["--commit", "HEAD"], in: mirror)
     #expect(message.status == 0)
 
     // a clone of the mirror has the mirror's folder for its origin, so where a text goes is not known there
@@ -629,7 +655,7 @@ private func ended(
           + "of the repository the text goes to, or a mirror of it (git clone --mirror), whose origin is its "
           + "address on GitHub: a clone of a mirror has the mirror's folder for its origin ("),
       "\(ofAClone)")
-    let messageOfAClone = ended(["--message", "HEAD"], in: clone)
+    let messageOfAClone = ended(["--commit", "HEAD"], in: clone)
     #expect(messageOfAClone.status == 0, "a message off GitHub passes, as before")
 
     // commit-review's place: a clone of the mirror with no files checked out, its origin set to GitHub's address, so
@@ -671,13 +697,22 @@ private func ended(
     #expect(notAMirror.status == 1)
     #expect(
       notAMirror.line.contains(
-        "is a bare repository but no mirror of origin (its remote.origin.mirror is not true), so its branches are "
-          + "not known to be origin's: run onegate private-names inside the checkout of the repository the text "
+        "is a bare repository but no mirror of origin, and origin's branch is not fetched into it, so what origin "
+          + "holds is not known: fetch it there (git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*', "
+          + "then git fetch origin), or run onegate private-names inside the checkout of the repository the text "
           + "goes to, or a mirror of it (git clone --mirror)"), "\(notAMirror)")
+    // a bare repository that pushes its own branches is read once origin's branch is fetched into origin/…
+    try git(["update-ref", "refs/remotes/origin/main", "main"], in: bare)
+    let ofABare = ended(["--text", "\(texts)/named.md"], in: bare)
+    #expect(ofABare.status == 65, "\(ofABare)")
+    let cleanOfABare = ended(["--text", "\(texts)/clean.md"], in: bare)
+    #expect(cleanOfABare.status == 0, "\(cleanOfABare)")
+    #expect(
+      cleanOfABare.line.contains("GitHub gave, but for reed, taken as words"), "\(cleanOfABare)")
     #expect(
       [
         named, clean, message, ofAClone, messageOfAClone, inTheSnapshot, cleanInTheSnapshot,
-        inAWorktree, notAMirror,
+        inAWorktree, notAMirror, ofABare, cleanOfABare,
       ].flatMap(\.wrong) == [],
       "each ending is one line, with its time")
   }

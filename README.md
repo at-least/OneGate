@@ -797,13 +797,15 @@ A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): 
 got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
 Sources/OneGateBackground/Background.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
 
-### A commit's message, or a text to publish
+### A commit, or a text to publish
 
-`onegate private-names --message <commit>` reads one commit's message for the names of the owner's private repositories,
-for a hook right after the commit; `onegate private-names --text <file>` reads a file's text for them, for a text about
-to be published where the repository's readers see it (an issue). Each runs inside the checkout of the repository the
-words go to, or a mirror of it (`git clone --mirror`): `privateNamesMain` in Sources/OneGate/PrivateNames.swift says
-what it reads, where, and each exit status it ends with. It needs git and gh alone, and no `onegate.json`.
+`onegate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
+the lines it adds) for the names of the owner's private repositories, for a hook before each push; `onegate
+private-names --text <file>` reads a file's text for them, for a text about to be published where the repository's
+readers see it (an issue). Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone
+--mirror`), or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
+Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git and gh
+alone, and no `onegate.json`.
 
 ### This repository's own gate
 

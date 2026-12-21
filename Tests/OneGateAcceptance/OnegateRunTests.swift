@@ -284,7 +284,7 @@ import Testing
     let refused = try onegate("private-names", in: folder)
     #expect(refused.end != .exited(0))
     #expect(
-      refused.text.hasPrefix("onegate private-names: takes --message <commit> or --text <file>"),
+      refused.text.hasPrefix("onegate private-names: takes --commit <commit> or --text <file>"),
       "\(refused.text)")
   }
 }
