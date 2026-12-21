@@ -533,8 +533,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
   copies them from it in `onegate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
   key, which stays outside.
-- What stays on the machine after it: Swift packages as fetched (in the clone's git folder, so no other repository's run
-  reads them), what failed programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
+- What stays on the machine after it: Swift packages, OneGate's pinned tools and its jars as fetched (in the clone's git
+  folder, so no other repository's run reads them, and the next run of this one fetches none of them again), what failed
+  programs printed (`~/.cache/onegate/failures`), and the pass and the times, recorded in the
   clone for the Swift of the container, and what its steps ship ("What ships", above), kept in the clone. Everything is
   built anew.
 - It has the memory limit of the session that starts it, where one is set on its cgroup, and says so as it begins: a

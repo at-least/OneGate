@@ -500,6 +500,7 @@ private func started(
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
+    "\(inside.tools):\(home)/.cache/onegate/tools", "\(inside.jars):\(home)/.cache/onegate/jars",
     "\(inside.program):\(gateInTheContainer):ro", "\(inside.passwd):/etc/passwd:ro",
     "\(inside.group):/etc/group:ro",
   ]
@@ -648,6 +649,11 @@ private struct Inside {
   let program: String
   /// This repository's alone, as another's may be of a private package.
   let downloads: String
+  /// The pinned tools and jars its steps fetched, kept for the next run: fetched anew by each test that needs one, at
+  /// once, in a new container each time, a fetch that does not connect for a moment fails a run. This repository's alone,
+  /// as `downloads`, since its steps write there: a file one of them changed stays in the runs of this one alone.
+  let tools: String
+  let jars: String
   let failures: String
   /// Where the gate in the container says what it is doing.
   static let placeInHome = ".cache/onegate/place"
@@ -662,13 +668,16 @@ private struct Inside {
     checkout = "\(folder)/checkout"
     program = "\(folder)/onegate"
     downloads = try repository.recordFile(of: "packages")
+    tools = try repository.recordFile(of: "tools")
+    jars = try repository.recordFile(of: "jars")
     failures = failuresKept(ofContainer: (folder as NSString).lastPathComponent)
     passwd = "\(folder)/passwd"
     group = "\(folder)/group"
     // docker makes a folder to mount at that is not there, as root, which this user could not delete after
     var folders = [
       "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/onegate/failures",
-      downloads, failures,
+      "\(home)/.cache/onegate/tools", "\(home)/.cache/onegate/jars", downloads, tools, jars,
+      failures,
     ]
     if repository.root.hasPrefix("\(real)/") {
       folders.append(home + repository.root.dropFirst(real.count))

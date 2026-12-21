@@ -309,4 +309,38 @@
       #expect(text.contains("the image of the gate's container is not built"), "\(text)")
     }
   }
+
+  /// What a run's steps fetched into the tools' and the jars' folders is there in the next run of the same repository, in
+  /// a folder of that repository's own and not the machine's.
+  @Test func whatARunFetchedIsKeptForTheNextRunOfTheSameRepositoryAlone() throws {
+    let script = """
+      if [ "$(cat src/a)" = 1 ]; then
+        mkdir -p ~/.cache/onegate/tools ~/.cache/onegate/jars
+        touch ~/.cache/onegate/tools/fetched ~/.cache/onegate/jars/fetched
+      else
+        [ -e ~/.cache/onegate/tools/fetched ] && [ -e ~/.cache/onegate/jars/fetched ] ||
+          { echo the run before fetched nothing that this one has; exit 1; }
+      fi
+      """
+    try inRepository([
+      "src/a": "1", "onegate.json": describedGate([try step("unit", script)]),
+      "onegate.Dockerfile": try image("curl"),
+    ]) { folder in
+      #expect(try onegate("format", in: folder).end == .exited(0))
+      let first = try onegate("test", "--all", in: folder)
+      #expect(first.end == .exited(0), "\(first.text)")
+      try write(["src/a": "2"], in: folder)
+      let second = try onegate("test", "--all", in: folder)
+      #expect(second.end == .exited(0), "\(second.text)")
+      #expect(second.text.contains("src: unit passed"), "\(second.text)")
+      let records = try answer(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], in: folder)
+      for kept in ["tools", "jars"] {
+        #expect(FileManager.default.fileExists(atPath: "\(records)/gate-records/\(kept)/fetched"))
+        #expect(
+          !FileManager.default.fileExists(
+            atPath: "\(NSHomeDirectory())/.cache/onegate/\(kept)/fetched"))
+      }
+    }
+  }
 #endif
