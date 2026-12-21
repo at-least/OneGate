@@ -126,11 +126,9 @@ func xcodeTestsRan(_ json: Data) throws -> [String: String] {
 }
 
 extension DescribedXcodebuildTest {
-  /// Why a run that xcodebuild passed is refused, nil where it is not: a name that names no test, a test of the scheme
-  /// that no entry runs, and one that was to run and did not. `others` are every entry's, this one's among them.
-  func refusal(
-    listed: Set<String>, ran: [String: String], others: [DescribedXcodebuildTest]
-  ) -> String? {
+  /// Why the tests chosen of a build are refused before any of them runs, nil where they are not: a name that names no
+  /// test, and a test of the scheme that no entry runs. `others` are every entry's, this one's among them.
+  func refusalOfTheChoice(listed: Set<String>, others: [DescribedXcodebuildTest]) -> String? {
     var refusals: [String] = []
     for name in onlyTesting + skipTesting
     where !listed.contains(where: { isInside($0, folder: name) }) {
@@ -147,6 +145,13 @@ extension DescribedXcodebuildTest {
         "\(left.joined(separator: " "))\nno \"\(DescriptionKey.xcodebuildTest.rawValue)\" of \(descriptionFile) runs the tests above "
           + "of the scheme \(scheme) for \(destination): name them in a step")
     }
+    return refusals.isEmpty ? nil : refusals.joined(separator: "\n")
+  }
+
+  /// Why a run that xcodebuild passed is refused, nil where it is not: a test that was to run and did not, one that ran
+  /// and was not listed, one that did not pass, and a run where none passed.
+  func refusal(listed: Set<String>, ran: [String: String]) -> String? {
+    var refusals: [String] = []
     let missing = listed.filter { holds($0) && ran[$0] == nil }.sorted()
     if !missing.isEmpty {
       refusals.append(

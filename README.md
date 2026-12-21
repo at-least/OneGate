@@ -214,9 +214,11 @@ is `true` is left out where it is not so.
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them.
-  - `"xcodebuild-test"` builds and runs a scheme's tests, and holds the result bundle to the tests xcodebuild lists. The
-    bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it started. A test the
-    build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such list.
+  - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
+    none before any test runs; then it runs them (`"under"` is put before this run alone) and holds the result bundle to
+    the list. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it
+    started. A test the build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in
+    no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped.

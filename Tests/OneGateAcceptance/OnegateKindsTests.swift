@@ -221,6 +221,9 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
           "ProbeTests/Outer/one() ProbeTests/numbers(n:)\nno \"xcodebuild-test\" of onegate.json runs the tests above"
         ),
         "\(some.text)")
+      #expect(
+        some.text.contains("this was refused after the build and its listing, before any test ran"),
+        "\(some.text)")
 
       try write(
         [
@@ -285,8 +288,8 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
     }
   }
 
-  /// xcodebuild starts the app to list its tests, and a launch may hang there too, the tests having passed.
-  @Test func aListingOfXcodebuildThatFallsSilentIsEndedAndSaysThatTheRunPassed() throws {
+  /// xcodebuild starts the app to list its tests, and a launch may hang there too, before any test runs.
+  @Test func aListingOfXcodebuildThatFallsSilentIsEndedBeforeAnyTestRuns() throws {
     let silent = step("all").replacing(
       "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 5")
     try inRepository([
@@ -298,7 +301,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
       for word; do
         case "$word" in
         -enumerate-tests) exec sleep 60 ;;
-        *.xcresult) mkdir "$word" && echo ran && exit ;;
+        *.xcresult) mkdir "$word" && echo "the tests ran" && exit ;;
         esac
       done
       exec "\(try programOnPath("xcodebuild"))" "$@"
@@ -315,11 +318,10 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
       for said in [
         "printed nothing for 5 s after these lines, so it was ended as hung",
         "no app of the run was running, so no stack was taken",
-        "the tests ran before it and xcodebuild ended with exit status 0",
-        "the run's whole record: ",
       ] {
         #expect(hung.text.contains(said), "\(hung.text)")
       }
+      #expect(!hung.text.contains("the tests ran"), "\(hung.text)")
     }
   }
 #endif

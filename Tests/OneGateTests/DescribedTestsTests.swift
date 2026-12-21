@@ -46,7 +46,8 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
   #expect(listed.off == ["AppTests/Old/off()"])
   // a class others inherit from, which the list names though it holds no test
   #expect(listed.empty == ["AppTests/Base"])
-  #expect(probe.refusal(listed: listed.on, ran: ran, others: [probe]) == nil)
+  #expect(probe.refusalOfTheChoice(listed: listed.on, others: [probe]) == nil)
+  #expect(probe.refusal(listed: listed.on, ran: ran) == nil)
 }
 
 /// It ends with 0 though the app did not build, and names the target alone.
@@ -88,17 +89,25 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
     chosen(only: ["T"]), ["T/a()": "Passed", "T/b()": "Passed", "T/new()": "Passed"],
     "T/new()\nxcodebuild ran the tests above and lists none of them"
   ),
-  (
-    chosen(only: ["T", "V"]), ["T/a()": "Passed", "T/b()": "Passed"],
-    "V names no test that the scheme App builds"
-  ),
 ])
 func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   tests: DescribedXcodebuildTest, ran: [String: String], why: String
 ) {
-  let refusal = tests.refusal(
-    listed: ["T/a()", "T/b()", "U/c()"], ran: ran, others: [tests, probe])
+  let refusal = tests.refusal(listed: ["T/a()", "T/b()", "U/c()"], ran: ran)
   #expect(refusal?.contains(why) == true, "\(refusal ?? "passed")")
+}
+
+/// A name of no test is refused from the build's list, before any test runs.
+@Test func aNameOfNoTestIsRefusedBeforeTheRun() {
+  let tests = chosen(only: ["T", "V"])
+  let refusal = tests.refusalOfTheChoice(
+    listed: ["T/a()", "T/b()", "U/c()"], others: [tests, probe])
+  #expect(
+    refusal?.contains("V names no test that the scheme App builds") == true,
+    "\(refusal ?? "passed")")
+  #expect(
+    chosen(only: ["T"]).refusalOfTheChoice(
+      listed: ["T/a()", "U/c()"], others: [chosen(only: ["T"]), probe]) == nil)
 }
 
 /// A plan may run a failed test again, and gives it the result of its last try.
@@ -115,7 +124,7 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
           {"name": "a.swift:2: known", "nodeType": "Failure Message", "result": "Failed"}]}]}]}
       """#.utf8))
   #expect(ran == ["T/a()": "failed a try and passed another", "T/b()": "Expected Failure"])
-  let refusal = probe.refusal(listed: ["T/a()", "T/b()"], ran: ran, others: [probe])
+  let refusal = probe.refusal(listed: ["T/a()", "T/b()"], ran: ran)
   #expect(
     refusal?.hasPrefix("T/a(): failed a try and passed another\nthe tests above did not pass")
       == true)
@@ -125,13 +134,12 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
     ])
 }
 
-/// A new class of a test target is in the list at once, and in no step until one names it.
+/// A new class of a test target is in the list at once, and in no step until one names it: refused before any test runs.
 @Test func aTestOfTheSchemeThatNoEntryRunsIsRefused() {
   let (one, other) = (chosen(only: ["T/One"]), chosen(skip: ["T"]))
   let listed: Set = ["T/One/a()", "U/b()"]
-  let ran = ["T/One/a()": "Passed"]
-  #expect(one.refusal(listed: listed, ran: ran, others: [one, other]) == nil)
-  let refusal = one.refusal(listed: listed.union(["T/Two/c()"]), ran: ran, others: [one, other])
+  #expect(one.refusalOfTheChoice(listed: listed, others: [one, other]) == nil)
+  let refusal = one.refusalOfTheChoice(listed: listed.union(["T/Two/c()"]), others: [one, other])
   #expect(
     refusal?.hasPrefix("T/Two/c()\nno \"xcodebuild-test\" of onegate.json runs the tests above")
       == true)

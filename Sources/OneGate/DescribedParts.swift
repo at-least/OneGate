@@ -356,8 +356,37 @@ private final class DescribedRun {
     func stacks() -> String {
       stacksOfTheApps(builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder)
     }
+    let others = description.parts.flatMap { $0.checks + $0.steps }.compactMap { entry in
+      if case .xcodebuildTest(let tests) = entry.kind { tests } else { nil }
+    }
+    // built and listed first, so a test that no entry runs, or a name of none, is refused before any test runs; the
+    // run is of that build, so its list is the run's
+    let (built, buildOutput) = try OneGate.attempt(
+      tests.words(["build-for-testing"], destination: destination), in: root,
+      environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
+      orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
+      asItHangs: nil)
+    var listed = XcodeTestsListed()
+    try running.withFix {
+      guard built == .exited(0) else {
+        throw Refused(
+          failure(
+            buildOutput, why: why(buildOutput, marks: xcodeMarks),
+            said: "xcodebuild build-for-testing ended with \(built): mend what the lines above say"),
+          end: built)
+      }
+      listed = try listing(
+        tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
+        asItHangs: stacks)
+      if let refusal = tests.refusalOfTheChoice(listed: listed.on, others: others) {
+        throw Refused(
+          "\(refusal)\nthis was refused after the build and its listing, before any test ran")
+      }
+    }
     let (end, output) = try running.attempt(
-      tests.words(["test", "-resultBundlePath", bundle] + tests.chosen, destination: destination),
+      tests.words(
+        ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
+        destination: destination),
       in: root, fix: "mend the test that hangs", asItHangs: stacks)
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
@@ -383,19 +412,6 @@ private final class DescribedRun {
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
             + "mend what the test that ran before the line above does")
       }
-      // after the run, which built them: the list is of the build whose tests ran
-      let listed: XcodeTestsListed
-      do {
-        listed = try listing(
-          tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
-          asItHangs: stacks)
-      } catch {
-        try refuseIfInterrupted()
-        throw refused(
-          "\(error)",
-          "this was the listing of the tests alone: the tests ran before it and xcodebuild ended with exit status 0, but "
-            + "whether each of them ran cannot be told without the list")
-      }
       let ran = try xcodeTestsRan(
         Data(
           try answer(
@@ -404,10 +420,7 @@ private final class DescribedRun {
               "--compact",
             ], environment: environment
           ).utf8))
-      let others = description.parts.flatMap { $0.checks + $0.steps }.compactMap { entry in
-        if case .xcodebuildTest(let tests) = entry.kind { tests } else { nil }
-      }
-      if let refusal = tests.refusal(listed: listed.on, ran: ran, others: others) {
+      if let refusal = tests.refusal(listed: listed.on, ran: ran) {
         throw refused(why(output, marks: xcodeMarks), refusal)
       }
       let skipped = ran.filter { $0.value == "Skipped" }.keys.sorted()
