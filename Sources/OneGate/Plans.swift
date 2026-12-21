@@ -3,9 +3,9 @@ import Foundation
 /// The folder at a repository's root whose files are plans: each is reviewed as a plan before the work it plans is built.
 let plansFolder = "plans/"
 
-/// Where commit-review writes on origin a line for each review of a commit, one ref for each kind of reviewer:
-/// `<reviewer> <model> <ask> <excluded>..<tip> <points>`, or `failed: <why>` in place of the points (dotfiles'
-/// commit-review/Sources/CommitReviewCore/Notes.swift, `noteLine`).
+/// Where a review writes on origin a line for each review of a commit, one ref for each reviewer:
+/// `<reviewer> <model> <ask> <excluded>..<tip> <points>`, or `failed: <why>` in place of the points (`planNoteLine`
+/// writes a plan's). The ref keeps the name of the program that wrote them first, as every standing note is there.
 let reviewNotesOnOrigin = "refs/notes/commit-review/"
 
 /// Where onegate test fetches origin's `reviewNotesOnOrigin`, forced, so a review's line is read as origin has it whatever
@@ -16,7 +16,7 @@ let reviewNotesFetched = "refs/notes/onegate-commit-review/"
 /// refused until the commit that added the plan has a finished plan review noted on it, by any reviewer: a line whose
 /// ask is `plan` and whose last word is its count of points, not `failed: …`. A plan stands where the working tree,
 /// HEAD or origin's branch holds it, or where a commit a push would publish added it, so the commit that builds the
-/// plan and deletes it is held too. A file there that is no Markdown, which commit-review reviews no plan in, is refused
+/// plan and deletes it is held too. A file there that is no Markdown, which onegate review reviews no plan in, is refused
 /// while the working tree or the index holds it, and not once it is deleted or moved out. Notes are written for what
 /// origin holds alone, so a plan not yet pushed is refused with that fix. A plan whose every reviewer's newest review
 /// failed as its quota is spent holds nothing back, which is said: a quota may be days away, and another reader is asked
@@ -59,7 +59,7 @@ package func refuseWorkOnPlansNotReviewed(
   let inCheckout = try paths([
     "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", plansFolder,
   ])
-  // commit-review reviews as a plan a Markdown file in a folder named plans
+  // onegate review reviews as a plan a Markdown file in a folder named plans
   func isMarkdown(_ path: String) -> Bool { path.hasSuffix(".md") || path.hasSuffix(".markdown") }
   let plans = inCheckout.union(inHead).union(inPublished).union(addedUnpublished).filter {
     isMarkdown($0) || inCheckout.contains($0)
@@ -86,7 +86,7 @@ package func refuseWorkOnPlansNotReviewed(
   for plan in plans.sorted() {
     guard isMarkdown(plan) else {
       off.append(
-        "\(plan) is no Markdown file, so commit-review reviews no plan in it: write the plan as "
+        "\(plan) is no Markdown file, so onegate review reviews no plan in it: write the plan as "
           + "\(plansFolder)<name>.md, and anything else outside \(plansFolder)")
       continue
     }
@@ -99,12 +99,12 @@ package func refuseWorkOnPlansNotReviewed(
       try tip.map { try commitThatAdded(plan, inHistoryOf: $0, repository: repository) } ?? ""
     guard !added.isEmpty else {
       off.append(
-        "\(plan) is not committed: commit it alone and push it, as commit-review reviews a plan once origin holds it"
+        "\(plan) is not committed: commit it alone and push it, as onegate review reviews a plan once origin holds it"
       )
       continue
     }
     let short = try answer(git(["log", "-1", "--format=%h %s", added]), in: repository)
-    // the files of the commit as commit-review reads them, which are none for a merge: it reviews no plan there
+    // the files of the commit as onegate review reads them, which are none for a merge: it reviews no plan there
     let ofAdded = try paths([
       "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
     ])
@@ -118,8 +118,8 @@ package func refuseWorkOnPlansNotReviewed(
         : "git branch after-\(merge) HEAD, git reset --keep \(merge), git rm --cached \(plan), git commit --amend "
           + "--no-edit, then git cherry-pick \(merge)..after-\(merge) and git branch -D after-\(merge)"
       off.append(
-        "\(plan), added by commit \(short), a merge: commit-review reads no file of a merge, so it reviews no plan a "
-          + "merge adds, and plan-again refuses it: "
+        "\(plan), added by commit \(short), a merge: onegate review reads no file of a merge, so it reviews no plan a "
+          + "merge adds, and onegate review plan refuses it: "
           + (commits.contains(added)
             ? "take the plan out of the merge before it is pushed (\(takenOut)), so that it stands uncommitted, then "
               + "commit it alone"
@@ -127,15 +127,15 @@ package func refuseWorkOnPlansNotReviewed(
       )
       continue
     }
-    // a commit with files that are no documents beside the plan is reviewed as code, and plan-again refuses it;
-    // which are documents is commit-review's to say
+    // a commit with files that are no documents beside the plan is reviewed as code, and onegate review plan refuses it;
+    // which are documents is onegate review's to say
     let beside = ofAdded.filter { !$0.hasPrefix(plansFolder) }.sorted()
     guard !commits.contains(added) else {
       off.append(
         "\(plan) is added by commit \(short), which origin does not hold: "
           + (beside.isEmpty
-            ? "push it before the work it plans, as commit-review reviews only what origin holds"
-            : "it also changes \(beside.joined(separator: ", ")), and commit-review reviews as a plan only a commit of "
+            ? "push it before the work it plans, as onegate review reviews only what origin holds"
+            : "it also changes \(beside.joined(separator: ", ")), and onegate review reviews as a plan only a commit of "
               + "documents alone, so where one of those is no document, take it out of that commit, so that the plan "
               + "is committed alone, then push that commit before the work it plans"))
       continue
@@ -158,12 +158,12 @@ package func refuseWorkOnPlansNotReviewed(
         + (failed.isEmpty ? "" : " (\(failed.joined(separator: "; ")))")
         + (fetched.map { $0.isEmpty ? "" : "; \($0)" } ?? "")
         + (beside.isEmpty
-          ? ": run its review again with commit-review plan-again \(root) \(added), on the machine that reviews "
-            + "the repository's commits"
-          : ", and that commit also changes \(beside.joined(separator: ", ")): commit-review reviews as a plan only "
-            + "a commit of documents alone, and plan-again refuses any other, so where one of those is no document, "
+          ? ": review it with onegate review plan \(added) in a clone of it on the Linux machine that reviews "
+            + "plans, whose ~/\(reviewFileInHome) gives plans"
+          : ", and that commit also changes \(beside.joined(separator: ", ")): onegate review reviews as a plan only "
+            + "a commit of documents alone, and onegate review plan refuses any other, so where one of those is no document, "
             + "delete the plan in a commit, then add it again in a commit of its own and push that; else run its "
-            + "review again with commit-review plan-again \(root) \(added)"))
+            + "review with onegate review plan \(added) in \(root)"))
   }
   guard off.isEmpty else {
     throw Refused(
@@ -190,7 +190,7 @@ package func refuseWorkOnPlansNotReviewed(
 /// The newest commit of `tip`'s history that added `path`, whole, or "" where none did. A merge added it where no parent
 /// held it. git log's filter for added files also prints a merge that joined its parents' edits of the file, with no
 /// file after its hash: that one added nothing and is passed over.
-private func commitThatAdded(_ path: String, inHistoryOf tip: String, repository: String) throws
+func commitThatAdded(_ path: String, inHistoryOf tip: String, repository: String) throws
   -> String
 {
   let printed = try answer(
@@ -204,7 +204,7 @@ private func commitThatAdded(_ path: String, inHistoryOf tip: String, repository
 }
 
 /// A review's line that is a plan's, finished or failed.
-private func isOfAPlan(_ line: String) -> Bool {
+func isOfAPlan(_ line: String) -> Bool {
   let words = line.split(separator: " ")
   return words.count > 4 && words[2] == "plan"
 }
@@ -217,7 +217,7 @@ func newestOfEachReviewer(_ lines: [String]) -> [String] {
   ).sorted { $0.key < $1.key }.map(\.value)
 }
 
-/// A plan's review that never started, in commit-review's words: `… failed: <reviewer>'s quota is spent`.
+/// A plan's review that never started, in onegate review's words: `… failed: <reviewer>'s quota is spent`.
 func isAPlanReviewWithNoQuota(_ line: String) -> Bool {
   isOfAPlan(line) && line.wholeMatch(of: /\S+ \S+ plan \S+ failed: \S+'s quota is spent/) != nil
 }
@@ -231,7 +231,7 @@ func isAFinishedPlanReview(_ line: String) -> Bool {
 
 /// Origin's review notes fetched into `reviewNotesFetched`: "" when fetched, else what git said, with its status.
 /// The flags and bound are fetchNotes's, as for origin's gate notes.
-private func fetchReviewNotes(repository: String, bound: Int) throws -> String {
+func fetchReviewNotes(repository: String, bound: Int) throws -> String {
   let (end, said) = try attempt(
     git(
       [
@@ -243,7 +243,7 @@ private func fetchReviewNotes(repository: String, bound: Int) throws -> String {
 }
 
 /// Every line of the review notes on `commit`, of each ref of the checkout's own and each fetched from origin.
-private func reviewLines(of commit: String, repository: String) throws -> [String] {
+func reviewLines(of commit: String, repository: String) throws -> [String] {
   let refs = try answer(
     git(["for-each-ref", "--format=%(refname)", reviewNotesOnOrigin, reviewNotesFetched]),
     in: repository

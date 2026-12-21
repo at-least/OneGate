@@ -9,7 +9,7 @@ let insideVariable = "ONEGATE_CONTAINER"
 
 var isInTheContainer: Bool { environmentOfTheGate[insideVariable] != nil }
 
-private let ownerLabel = "onegate.gate"
+let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
@@ -939,7 +939,7 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
 private let systemdStartsWithin = 60
 
 /// A run the kernel killed deletes neither its container, its image nor its folder.
-private func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
+func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
   func isGone(_ pid: Substring?) -> Bool {
     guard let number = pid.flatMap({ pid_t($0) }) else { return false }
     return kill(number, 0) == -1 && errno == ESRCH

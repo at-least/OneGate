@@ -81,14 +81,14 @@ private func adding(_ path: String, in folder: String) throws -> String {
 }
 
 /// A plan committed beside files that are no documents is reviewed as code and never as a plan, and one that is no
-/// Markdown file is no plan to commit-review: plan-again refuses either, so the refusal says what does work.
+/// Markdown file is no plan to onegate review, and onegate review plan refuses either, so the refusal says what does work.
 @Test func aPlanThatCanGetNoPlanReviewIsToldWhatWorks() throws {
   try withOrigin(pushed: ["plans/20261218-a.json": "{}\n"]) { folder in
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
     #expect(
       refusal.hasPrefix(
-        "plans/20261218-a.json is no Markdown file, so commit-review reviews no plan in it: write the plan as "
+        "plans/20261218-a.json is no Markdown file, so onegate review reviews no plan in it: write the plan as "
           + "plans/<name>.md"), "\(refusal)")
   }
   try withOrigin { folder in
@@ -102,8 +102,8 @@ private func adding(_ path: String, in folder: String) throws -> String {
     #expect(
       refusal.hasPrefix(
         "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and code, has no finished plan review noted "
-          + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: commit-review "
-          + "reviews as a plan only a commit of documents alone, and plan-again refuses any other, so where one of "
+          + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: onegate review "
+          + "reviews as a plan only a commit of documents alone, and onegate review plan refuses any other, so where one of "
           + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "
           + "that"), "\(refusal)")
   }
@@ -152,8 +152,8 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
 }
 
-/// A plan a merge brought that neither parent held is added by the merge, which commit-review reads no file of (git
-/// diff-tree prints none for a merge): it reviews no plan there and plan-again refuses it, so the refusal says what works.
+/// A plan a merge brought that neither parent held is added by the merge, which onegate review reads no file of (git
+/// diff-tree prints none for a merge): it reviews no plan there and onegate review plan refuses it, so the refusal says what works.
 @Test func aPlanAMergeAddedIsFoundOnTheMerge() throws {
   try withOrigin { folder in
     try git(["checkout", "--quiet", "-b", "side"], in: folder)
@@ -173,16 +173,17 @@ private func adding(_ path: String, in folder: String) throws -> String {
       refusal.hasPrefix("plans/20261218-a.md, added by commit \(merge.prefix(7)) "), "\(refusal)")
     #expect(
       refusal.contains(
-        ", a merge: commit-review reads no file of a merge, so it reviews no plan a merge adds, and plan-again "
+        ", a merge: onegate review reads no file of a merge, so it reviews no plan a merge adds, and onegate review plan "
           + "refuses it: delete the plan in a commit, then add it again in a commit of its own and push that"
       ),
       "\(refusal)")
-    #expect(!refusal.contains("commit-review plan-again"), "\(refusal)")
+    // no command to run, as the review refuses a merge
+    #expect(refusal.firstMatch(of: /onegate review plan [0-9a-f]/) == nil, "\(refusal)")
   }
 }
 
 /// A plan a merge or a commit beside code adds, not yet pushed, is told the fix that works once it is pushed, not only
-/// to push it: commit-review would review no plan there.
+/// to push it: onegate review would review no plan there.
 @Test func aPlanThatCanGetNoPlanReviewIsToldWhatWorksBeforeItIsPushed() throws {
   try withOrigin { folder in
     try git(["checkout", "--quiet", "-b", "side"], in: folder)
@@ -195,7 +196,7 @@ private func adding(_ path: String, in folder: String) throws -> String {
     try git(["commit", "--quiet", "--no-edit"], in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
-    #expect(refusal.contains(", a merge: commit-review reads no file of a merge"), "\(refusal)")
+    #expect(refusal.contains(", a merge: onegate review reads no file of a merge"), "\(refusal)")
     // a commit that deletes the plan would leave the merge the commit that added it, so the fix takes it out of the
     // merge itself, which origin does not hold yet
     #expect(
@@ -251,7 +252,7 @@ private func adding(_ path: String, in folder: String) throws -> String {
     let refusal = try #require(looked(folder).refusal)
     #expect(
       refusal.contains(
-        "which origin does not hold: it also changes src/b.swift, and commit-review reviews as a plan only a commit "
+        "which origin does not hold: it also changes src/b.swift, and onegate review reviews as a plan only a commit "
           + "of documents alone, so where one of those is no document, take it out of that commit"),
       "\(refusal)")
   }
@@ -306,12 +307,11 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     let added = try adding("plans/20261218-a.md", in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
-    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
     #expect(
       refusal.hasPrefix(
         "plans/20261218-a.md, added by commit \(added.prefix(7)) Add plans/20261218-a.md, has no finished plan "
-          + "review noted on it in origin's refs/notes/commit-review/*: run its review again with commit-review "
-          + "plan-again \(root) \(added), on the machine"), "\(refusal)")
+          + "review noted on it in origin's refs/notes/commit-review/*: review it with onegate review plan "
+          + "\(added) in a clone of it on the Linux machine that reviews plans"), "\(refusal)")
     #expect(refusal.contains("commit a plan alone, in a commit of documents alone"), "\(refusal)")
     try noteOnOrigin(
       "\(kind) a-model plan \(added)^..\(added) 0", kind: kind, on: added, in: folder)

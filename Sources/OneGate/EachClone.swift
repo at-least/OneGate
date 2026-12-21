@@ -9,27 +9,29 @@ let wordsOfEachClone =
 package func isClone(_ path: String) -> Bool { isFolder("\(path)/.git") }
 
 /// The paths of the clones that `words`, what stands after `--each`, name: those of the folder given first, in the order
-/// of their names, then each given by itself. A path is read from `folder`.
-private func clones(named words: [String], from folder: String) throws -> [String] {
+/// of their names, then each given by itself. A path is read from `folder`; `command` is what is refused.
+func clones(
+  named words: [String], from folder: String, command: String = "onegate standard"
+) throws -> [String] {
   func path(_ word: String) -> String {
     URL(fileURLWithPath: word, relativeTo: URL(fileURLWithPath: folder, isDirectory: true)).path
   }
-  let usage = "onegate standard \(wordsOfEachClone)"
+  let usage = "\(command) \(wordsOfEachClone)"
   var left = words[...]
   guard let first = left.popFirst(), !first.isEmpty, !first.hasPrefix("--") else {
-    throw Refused("onegate standard \(eachClone) is given no folder of clones: \(usage)")
+    throw Refused("\(command) \(eachClone) is given no folder of clones: \(usage)")
   }
   let together = path(first)
   var clones = try FileManager.default.contentsOfDirectory(atPath: together).sorted()
     .map { "\(together)/\($0)" }.filter(isClone)
   guard !clones.isEmpty else {
     throw Refused(
-      "\(together) holds no clone: give onegate standard \(eachClone) the folder they are in")
+      "\(together) holds no clone: give \(command) \(eachClone) the folder they are in")
   }
   while let word = left.popFirst() {
     guard word == cloneElsewhere, let named = left.popFirst(), !named.isEmpty else {
       throw Refused(
-        "onegate standard \(eachClone) takes one folder of clones and after it each clone elsewhere by "
+        "\(command) \(eachClone) takes one folder of clones and after it each clone elsewhere by "
           + "\(cloneElsewhere), and was given \(words.joined(separator: " ")): \(usage)")
     }
     let clone = path(named)

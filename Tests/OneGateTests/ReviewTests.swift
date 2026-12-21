@@ -330,7 +330,8 @@ func aMachineFileThatIsNotThereOrWrongIsRefusedWithWhatToWrite(file: String?) th
   }
   #expect(
     refused?.contains(
-      "review.json as {\"findings\": \"<the git address of the private repository of findings>\"}")
+      "review.json as a JSON object of \"findings\": \"<the git address of the private repository of findings>\""
+    )
       == true,
     "\(refused ?? "no refusal")")
 }

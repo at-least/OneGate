@@ -49,11 +49,12 @@ cleared, so a git hook's finds the folder's repository.
   standard. Then a public repository is refused what would name one of its owner's private ones once pushed:
   `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and
   where it looks for none. And while a plan stands in `plans/`, a change outside it waits until the commit that added
-  the plan has a finished plan review noted on origin by commit-review, or the newest review of each reviewer failed for
-  its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says what counts
-  and what it fetches. And every repository is refused a commit a push would publish whose message does not end with the
-  trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them: `refuseMessagesWithoutTheirTrailers`
-  there says the form. What asks GitHub and origin with the machine's keys (the workflow, the names and the plans), and
+  the plan has a finished plan review noted on origin by `onegate review plan`, or the newest review of each reviewer
+  failed for its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
+  what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
+  not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them:
+  `refuseMessagesWithoutTheirTrailers` there says the form. What asks GitHub and origin with the machine's keys (the
+  workflow, the names and the plans), and
   the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
   so.
 - `onegate test <part>...` and `onegate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
@@ -99,13 +100,25 @@ cleared, so a git hook's finds the folder's repository.
 - `onegate private-names` reads a commit's message or a text for the names of private repositories ("A commit's message,
   or a text to publish", below).
 - `onegate review findings` shows the open findings of the models' reviews of the checkout's repository, filed by the
-  last part of its origin's address, for a session's start: the points, the newest first, then the reviews that failed;
-  each of them up to 20, past that their number, the first 10 and `onegate review findings --all`, which shows them
-  all. `onegate review close <id> mended <commit>`, the commit
-  of the checkout that mends it, on a branch of origin, or `onegate review close <id> no-fault "<why>"` closes one of them and pushes that. The
-  findings are a private repository, which the machine's file `~/.config/onegate/review.json` names as
-  `{"findings": "<git address>"}`, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's
-  main again by each command; a push that origin refuses closes nothing and says to run the command again.
+  last part of its origin's address, for a session's start: the points, the newest first, then the reviews that
+  failed; each of them up to 20, past that their number, the first 10 and `onegate review findings --all`, which shows
+  them all. `onegate review close <id> mended <commit>`, the commit of the checkout that mends it, on a branch of
+  origin, or `onegate review close <id> no-fault "<why>"` closes one of them and pushes that. The findings are a
+  private repository, which the machine's file `~/.config/onegate/review.json` names by its key `findings`, the
+  repository's git address, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's main
+  again by each command; a push that origin refuses closes nothing and says to run the command again.
+- `onegate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
+  in `plans/`, by the reviewer of plans that the machine's file gives by its key `plans` (`PlanReviewer` in
+  Sources/OneGate/PlanReview.swift says its keys), one review of a reviewer at a time: in a container of its own, of
+  an image built once for reviews, given the commit's tree read-only without the paths that may hold secrets or an
+  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in in a home of its own, docker's own network
+  and nothing else of the machine. The review's end is appended to the commit's note on origin's
+  `refs/notes/commit-review/<reviewer>`, which the check of plans reads, its points are told to the repository's
+  session by the program the machine's file gives, and its answer alone is kept, as
+  `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. A spent quota is noted so and holds no work
+  back; any other failure is noted in OneGate's words and refused. `onegate review plans --each <folder of clones>
+  [--repository <folder>]…`, for a timer, reviews each plan that a branch of origin holds in a commit of documents
+  alone with no plan's review of its reviewer noted.
 
 ### `onegate.json`
 

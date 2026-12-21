@@ -6,8 +6,11 @@ package let gateFolder = "Gate"
 
 /// The program `onegate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
-/// PATH then. `testMain` runs `test-main`, given its own words.
-package func onegate(_ words: [String], in folder: String, testMain: ([String]) -> Int32) -> Int32 {
+/// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
+/// `testMain` runs `test-main`, given its own words.
+package func onegate(
+  _ words: [String], in folder: String, home: String, testMain: ([String]) -> Int32
+) -> Int32 {
   guard let name = words.first else {
     say(.failed("onegate: its subcommands are \(usage())"))
     return 1
@@ -23,7 +26,7 @@ package func onegate(_ words: [String], in folder: String, testMain: ([String]) 
   case "review":
     return saidWhenSignalled {
       ending {
-        try review(rest, in: folder, say: say)
+        try review(rest, in: folder, home: home, say: say)
         return 0
       }
     }

@@ -17,4 +17,4 @@ if swift == nil, subcommands.contains(where: { $0.name == words.first && $0.plac
   )
   exit(1)
 }
-exit(onegate(words, in: folder) { testMain($0, home: home) })
+exit(onegate(words, in: folder, home: home) { testMain($0, home: home) })

@@ -31,6 +31,7 @@ package let subcommands: [Subcommand] = [
   Subcommand("running", at: .anywhere),
   Subcommand(
     "review", "findings [--all]", "close <id> mended <commit>", "close <id> no-fault \"<why>\"",
+    "plan <commit>", "plans \(wordsOfEachClone)",
     at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),
@@ -251,7 +252,7 @@ private func gateAnswer(
       }
     }
     preconditionFailure(
-      "onegate(_:in:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
+      "onegate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(error)"))

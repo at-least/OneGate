@@ -104,7 +104,7 @@ package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
 /// `onegate review findings [--all]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in `folder`,
 /// which a checkout holds, with `home` the user's home folder.
 package func review(
-  _ words: [String], in folder: String, home: String = NSHomeDirectory(), say: (Line) -> Void
+  _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let usage = usage(of: "review")
@@ -167,6 +167,10 @@ package func review(
           "onegate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
             + "(\(seconds(since: began))s)"))
     }
+  case "plan" where words.count == 2:
+    try reviewPlan(words[1], in: folder, home: home, say: say)
+  case "plans" where words.first == "plans" && words.dropFirst().first == eachClone:
+    try reviewPlans(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
     throw Refused(
       "onegate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
@@ -369,22 +373,61 @@ private struct FindingsClone {
   }
 }
 
+/// The machine's file, `reviewFileInHome`: a JSON object whose keys are `findings`, the git address of the private
+/// repository of findings, and `plans`, the reviewer of plans (`PlanReviewer`). Each command needs its own key alone, and
+/// a key that is not one of these is refused, so a misspelt one is not passed over.
+struct ReviewMachineFile {
+  let path: String
+  let findings: String?
+  let plans: PlanReviewer?
+
+  static let findingsWanted =
+    "\"findings\": \"<the git address of the private repository of findings>\""
+
+  init(home: String) throws {
+    path = "\(home)/\(reviewFileInHome)"
+    let wanted =
+      "write \(path) as a JSON object of \(Self.findingsWanted), and \"plans\": \(PlanReviewer.wanted) on a machine "
+      + "that reviews plans"
+    guard let data = FileManager.default.contents(atPath: path) else {
+      throw Refused("there is no \(path): \(wanted)")
+    }
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw Refused("\(path) is no JSON object: \(wanted)")
+    }
+    if let other = object.keys.sorted().first(where: { !["findings", "plans"].contains($0) }) {
+      throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
+    }
+    if let given = object["findings"] {
+      guard let origin = given as? String, !origin.isEmpty else {
+        throw Refused("\(path)'s findings is no address: write \(Self.findingsWanted)")
+      }
+      findings = origin
+    } else {
+      findings = nil
+    }
+    let file = path
+    plans = try object["plans"].map { try PlanReviewer($0, in: file) }
+  }
+
+  func findingsOrigin() throws -> String {
+    guard let findings else {
+      throw Refused("\(path) gives no findings: write \(Self.findingsWanted) in it")
+    }
+    return findings
+  }
+
+  func planReviewer() throws -> PlanReviewer {
+    guard let plans else {
+      throw Refused(
+        "\(path) gives no plans, so this machine reviews no plan: write \"plans\": \(PlanReviewer.wanted) in it, on "
+          + "a Linux machine where the reviewer is signed in")
+    }
+    return plans
+  }
+}
+
 /// The address of the findings, from the machine's file.
 private func findingsOrigin(home: String) throws -> String {
-  let path = "\(home)/\(reviewFileInHome)"
-  let wanted =
-    "write \(path) as {\"findings\": \"<the git address of the private repository of findings>\"}"
-  guard let data = FileManager.default.contents(atPath: path) else {
-    throw Refused("there is no \(path): \(wanted)")
-  }
-  guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-    throw Refused("\(path) is no JSON object: \(wanted)")
-  }
-  if let other = object.keys.sorted().first(where: { $0 != "findings" }) {
-    throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
-  }
-  guard let origin = object["findings"] as? String, !origin.isEmpty else {
-    throw Refused("\(path) gives no findings: \(wanted)")
-  }
-  return origin
+  try ReviewMachineFile(home: home).findingsOrigin()
 }
