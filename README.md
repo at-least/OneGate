@@ -102,10 +102,11 @@ cleared, so a git hook's finds the folder's repository.
   each push, in a bare repository too: `onegate test` reads those alone that no branch of origin holds.
 - `onegate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
   with each written as other words ("A commit's message, or a text to publish", below).
-- `onegate review findings` shows the open findings of the models' reviews of the checkout's repository, filed by the
-  last part of its origin's address, for a session's start: the points, the newest first, then the reviews that
-  failed; each of them up to 20, past that their number, the first 10 and `onegate review findings --all`, which shows
-  them all. `onegate review close <id> mended <commit>`, the commit of the checkout that mends it, on a branch of
+- `onegate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the
+  last part of its origin's address: the points, the newest first, then the reviews that failed.
+  `onegate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was raised,
+  in that same order; its first line says how many are open and how many of them it shows, and its last, which begins
+  as no finding's does, how many it does not. `onegate review close <id> mended <commit>`, the commit of the checkout that mends it, on a branch of
   origin, or `onegate review close <id> no-fault "<why>"` closes one of them and pushes that. The findings are a
   private repository, which the machine's file `~/.config/onegate/review.json` names by its key `findings`, the
   repository's git address, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's main

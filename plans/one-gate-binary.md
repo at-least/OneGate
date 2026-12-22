@@ -438,8 +438,8 @@ review of either is held beside the other's: it goes once the first of the stage
     (`linux` or `macos`), written into every file there by one commit of a program that takes it from the file's machine,
     so there is one format and no reader of two. The repository's address is the machine's to give, as this one is public.
   - `onegate review findings`, which a session's start runs, shows the open findings of the repository it runs in and
-    how each is closed: each of them up to 20, and past that their number, the newest 10 and the command that shows them
-    all. `onegate review close <id> mended <commit>` and `onegate review close <id> no-fault "<why>"` close one, from any
+    how each is closed: every one, or with `--newest <n>` the newest n, their number and the command that shows them all.
+    `onegate review close <id> mended <commit>` and `onegate review close <id> no-fault "<why>"` close one, from any
     machine, by a commit pushed to the findings' repository from a clone of OneGate's own.
   - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine that reviews,
     away from the rest of it, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
