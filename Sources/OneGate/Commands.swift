@@ -31,7 +31,8 @@ package let subcommands: [Subcommand] = [
   Subcommand("reads", "[--give-way]"),
   Subcommand("running", at: .anywhere),
   Subcommand(
-    "review", "findings [--all]", "close <id> mended <commit>", "close <id> no-fault \"<why>\"",
+    "review", "findings [--newest <n>]", "close <id> mended <commit>",
+    "close <id> no-fault \"<why>\"",
     "plan <commit>", "range", "waiting \(wordsOfEachClone)",
     at: .anywhere),
   Subcommand("shipped", "<folder>"),

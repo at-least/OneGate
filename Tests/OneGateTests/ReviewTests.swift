@@ -102,7 +102,7 @@ private func reviewed(
     ])
   #expect(refused == nil)
   let lines = said.joined(separator: "\n").split(separator: "\n").map(String.init)
-  #expect(lines.first?.contains("3 open findings of kite in ") == true)
+  #expect(lines.first?.contains("3 open findings of kite, all shown here, in ") == true)
   #expect(lines.first?.contains("onegate review close <id> mended <commit>") == true)
   #expect(
     Array(lines.dropFirst()) == [
@@ -112,33 +112,78 @@ private func reviewed(
     ])
 }
 
-/// Up to `findingsShownWhole` open findings a session is shown each; past that their number, the newest
-/// `findingsShownPastTheMost` and the command that lists them all, which lists all: a long list at a session's start
-/// buries the work it is started for.
-@Test(arguments: [
-  (findingsShownWhole, ["findings"], findingsShownWhole),
-  (findingsShownWhole + 1, ["findings"], findingsShownPastTheMost + 1),
-  (findingsShownWhole + 1, ["findings", "--all"], findingsShownWhole + 1),
-])
-func pastTheMostASessionIsShownTheNewest(open: Int, words: [String], lines: Int) throws {
-  let many = Dictionary(
-    uniqueKeysWithValues: (1...open).map { day in
-      (
-        "kite/range-\(day)-agy-1.md",
-        findingFile(raised: "2026-12-\(10 + day)T10:00:00+0800", title: "Of day \(10 + day)")
+/// `count` open findings of `kite`, one raised each minute, the last of them a review that failed.
+private func findingsRaisedEachMinute(_ count: Int) -> [String: String] {
+  Dictionary(
+    uniqueKeysWithValues: (1...count).map { minute in
+      let two = minute < 10 ? "0\(minute)" : "\(minute)"
+      return (
+        "kite/range-\(two)-agy-1.md",
+        findingFile(
+          kind: minute == count ? "failed" : "range", raised: "2026-12-20T10:\(two):00+0800",
+          title: "Of minute \(minute)")
       )
     })
-  let (said, refused, _) = try reviewed(words, findings: many)
+}
+
+/// The findings are counted by whoever reads the list, so it is whole unless a number is asked for; then the first line
+/// says both numbers, and the last, which begins as no finding does, how many are not shown and what shows them. The
+/// newest are taken of the points and the failed reviews alike, and those shown stand in the order to handle them: here
+/// the newest is a failed review, which stands last.
+@Test(
+  arguments: [
+    (
+      ["findings"], 25, "25 open findings of kite, all shown here, in ",
+      Array((1...24).reversed()) + [25], nil
+    ),
+    (
+      ["findings", "--newest", "3"], 25, "25 open findings of kite, the newest 3 shown here, in ",
+      [24, 23, 25], "Not shown: 22 more open findings. onegate review findings lists all 25."
+    ),
+    (
+      ["findings", "--newest", "2"], 3, "3 open findings of kite, the newest 2 shown here, in ",
+      [2, 3], "Not shown: 1 more open finding. onegate review findings lists all 3."
+    ),
+    (
+      ["findings", "--newest", "3"], 3, "3 open findings of kite, all shown here, in ", [2, 1, 3],
+      nil
+    ),
+    (["findings", "--newest", "10"], 1, "1 open finding of kite, all shown here, in ", [1], nil),
+  ] as [([String], Int, String, [Int], String?)])
+func theListIsWholeUnlessTheNewestAreAskedForAndSaysWhatItLeavesOut(
+  words: [String], open: Int, first: String, minutes: [Int], last: String?
+) throws {
+  let (said, refused, _) = try reviewed(words, findings: findingsRaisedEachMinute(open))
   #expect(refused == nil)
-  let shown = said.joined(separator: "\n").split(separator: "\n").dropFirst()
-  #expect(shown.first?.hasSuffix("Of day \(10 + open)") == true)
-  #expect(shown.count == lines)
-  if lines < open {
-    #expect(
-      shown.last
-        == "- and \(open - findingsShownPastTheMost) more: onegate review findings --all lists them all"
-    )
-  }
+  let lines = said.joined(separator: "\n").split(separator: "\n").map(String.init)
+  #expect(lines.first?.hasPrefix("onegate review: \(first)") == true, "\(lines.first ?? "")")
+  let listed = lines.filter { $0.hasPrefix("- ") }
+  #expect(listed.map { $0.split(separator: " ").last.flatMap { Int($0) } } == minutes)
+  #expect(Array(lines.dropFirst(1 + listed.count)) == (last.map { [$0] } ?? []))
+}
+
+/// A word the list does not take is refused with the ways it is called, and --all, which it once took, with
+/// what does its work now.
+@Test(arguments: [
+  (
+    ["findings", "--all"],
+    "onegate review findings takes no --all, as it lists every open finding by itself: "
+  ),
+  (["findings", "--newest"], "--newest takes one number, 1 or more, and was given nothing: "),
+  (["findings", "--newest", "0"], "--newest takes one number, 1 or more, and was given 0: "),
+  (["findings", "--newest", "ten"], "--newest takes one number, 1 or more, and was given ten: "),
+  (
+    ["findings", "--newest", "3", "4"], "--newest takes one number, 1 or more, and was given 3 4: "
+  ),
+  (["findings", "10"], "onegate review findings takes no 10: "),
+])
+func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why: String) throws {
+  let (said, refused, _) = try reviewed(words, findings: findingsRaisedEachMinute(2))
+  #expect(said == [])
+  #expect(
+    refused
+      == "\(why)run onegate review findings for every open finding, or onegate review findings --newest <n> for the "
+      + "newest n")
 }
 
 /// A file a killed run wrote in OneGate's clone, which origin changed since, is put back as origin has it, and so is a

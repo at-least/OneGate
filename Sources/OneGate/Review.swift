@@ -6,9 +6,6 @@ package let reviewFileInHome = ".config/onegate/review.json"
 /// OneGate's own clone of the findings, under the home folder, which nobody works in: each command makes it origin's
 /// main again before it reads or writes, so what a killed run left is gone.
 package let findingsCloneInHome = ".cache/onegate/findings"
-/// Past this many open findings a session's start is shown their number and the newest `findingsShownPastTheMost`.
-package let findingsShownWhole = 20
-package let findingsShownPastTheMost = 10
 
 /// A file of the repository of findings: `<repository>/<name>.md`, its id `<repository>/<name>`, its proofs in the
 /// folder `<id>/` beside it. The file is a line `---`, a line `<field>: <value>` for each field, a line `---`, the title
@@ -101,10 +98,33 @@ func closingCommands(_ id: String) -> String {
 package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
   findings.sorted { a, b in
     let (x, y) = (a["kind"] == "failed", b["kind"] == "failed")
-    if x != y { return y }
-    let (s, t) = (a["raised"] ?? "", b["raised"] ?? "")
-    return s != t ? s > t : a.id.compare(b.id, options: .numeric) == .orderedAscending
+    return x != y ? y : isNewer(a, b)
   }
+}
+
+private func isNewer(_ a: Finding, _ b: Finding) -> Bool {
+  let (s, t) = (a["raised"] ?? "", b["raised"] ?? "")
+  return s != t ? s > t : a.id.compare(b.id, options: .numeric) == .orderedAscending
+}
+
+/// How many of the open findings `onegate review findings`, given the words after it, is asked for: the newest so many,
+/// or nil for every one.
+private func newestAskedFor(by words: [String]) throws -> Int? {
+  let ways =
+    "run onegate review findings for every open finding, or onegate review findings --newest <n> for the newest n"
+  guard let first = words.first else { return nil }
+  guard first == "--newest" else {
+    throw Refused(
+      "onegate review findings takes no \(first)"
+        + (first == "--all" ? ", as it lists every open finding by itself" : "") + ": \(ways)")
+  }
+  let given = words.dropFirst()
+  guard given.count == 1, let count = given.first.flatMap({ Int($0) }), count >= 1 else {
+    throw Refused(
+      "--newest takes one number, 1 or more, and was given "
+        + "\(given.isEmpty ? "nothing" : given.joined(separator: " ")): \(ways)")
+  }
+  return count
 }
 
 /// The end of a command some of whose reviewers failed, each said before.
@@ -114,19 +134,20 @@ private func refuse(failed: [String]) throws {
   }
 }
 
-/// `onegate review findings [--all]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in `folder`,
-/// which a checkout holds, with `home` the user's home folder.
+/// `onegate review findings [--newest <n>]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in
+/// `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let usage = usage(of: "review")
   switch words.first {
-  case "findings" where words.count == 1 || words == ["findings", "--all"]:
+  case "findings":
+    let asked = try newestAskedFor(by: Array(words.dropFirst()))
     let checkout = try ReviewedCheckout(holding: folder)
     let (open, from, clone) = try withFindings(home: home, say: say) { findings in
       (
-        inTheOrderToHandle(try findings.of(checkout.name).filter(\.isOpen)),
+        try findings.of(checkout.name).filter(\.isOpen),
         "\(findings.origin) at \(findings.tip)", findings.clone
       )
     }
@@ -137,27 +158,33 @@ package func review(
         ))
       return
     }
-    let shown =
-      words.count == 2 || open.count <= findingsShownWhole
-      ? open : Array(open.prefix(findingsShownPastTheMost))
+    func counted(_ count: Int, _ kind: String) -> String {
+      "\(count) \(kind) finding\(count == 1 ? "" : "s")"
+    }
+    let shown = inTheOrderToHandle(
+      // a failed review is as new as a point raised then
+      Array(open.sorted(by: isNewer).prefix(asked ?? open.count)))
+    let left = open.count - shown.count
     let lines = shown.map { finding in
       let of = [finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" }]
         .compactMap { $0 }.joined(separator: ", ")
       return "- \(finding.id) (\(of)): \(finding.title)"
     }
-    let more =
-      shown.count < open.count
+    // begun as no finding's line is, as the lines of findings are counted
+    let notShown =
+      left > 0
       ? [
-        "- and \(open.count - shown.count) more: onegate review findings --all lists them all"
+        "Not shown: \(counted(left, "more open")). onegate review findings lists all \(open.count)."
       ] : []
     say(
       .passed(
         (([
-          "onegate review: \(open.count) open finding\(open.count == 1 ? "" : "s") of \(checkout.name) in \(from) "
+          "onegate review: \(counted(open.count, "open")) of \(checkout.name), "
+            + "\(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) "
             + "(\(seconds(since: began))s): handle them before new work. Each is the file "
             + "\(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
             + "\(closingCommands("<id>"))."
-        ] + lines + more).joined(separator: "\n"))))
+        ] + lines + notShown).joined(separator: "\n"))))
   case "close" where words.count >= 3:
     let checkout = try ReviewedCheckout(holding: folder)
     let id = try findingId(words[1], of: checkout.name)

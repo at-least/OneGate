@@ -1,3 +1,5 @@
+import Foundation
+
 /// How many passes of a formatter a file may take before it is left as it is: one pass can leave a file the next pass
 /// changes again.
 private let formatterPasses = 4
@@ -28,4 +30,73 @@ func ktfmtChanged(_ run: (end: End, text: String), files: [String]) throws -> St
     throw Refused(why.isEmpty ? said : "\(why)\n\(said)")
   }
   return run.text
+}
+
+/// Runs a formatter on `files` files, which its words name, and refuses a run that did not read each
+/// (`refuseARunThatDidNotRead`).
+func attemptLayout(by formatter: String, _ words: [String], files: Int, in repository: String)
+  throws
+  -> (end: End, text: String)
+{
+  let run = try attempt(words, in: repository)
+  try refuseARunThatDidNotRead(formatter, run, files: files, openAtOnce: try openFilesAllowed())
+  return run
+}
+
+/// Runs a formatter that writes the files its words name, `files` of them, as it lays them out; `fix` is for what it
+/// says it cannot.
+func layOut(
+  by formatter: String, _ words: [String], files: Int, in repository: String, fix: String
+) throws {
+  let run = try attemptLayout(by: formatter, words, files: files, in: repository)
+  guard run.end == .exited(0) else {
+    throw Refused(
+      failure(run.text, why: why(run.text), said: "\(formatter) ended with \(run.end): \(fix)"),
+      end: run.end)
+  }
+}
+
+/// Refuses the run of a formatter that crashed, was ended or could not open a file, with its own words: what it says
+/// then is not to be told as files to lay out another way. A crash may show in its words alone, as the `swift` a
+/// toolchain's manager puts on the PATH ends with 1 after one.
+func refuseARunThatDidNotRead(
+  _ formatter: String, _ run: (end: End, text: String), files: Int, openAtOnce: rlim_t
+) throws {
+  // what swift-format says of a file that does not open, shfmt, ruff as it checks and as it writes, and Biome's findings
+  let unopened = run.text.contains(
+    /(?m)^(?:<unknown>: error: Unable to open |open \.\/.*: |(?:.*: io: |error: Failed to (?:read|write) ).* \(os error \d+\)$|.* \[fs\/io\]$)/
+  )
+  let crashed =
+    switch run.end {
+    // over 128 is a shell's status for a program a signal ended; Swift's backtrace begins with that line, whether it
+    // comes to its end or not
+    case .exited(let status): status > 128 || run.text.contains(/(?m)^\*\*\* Signal \d+:/)
+    case .signaled: true
+    case .stopped: false
+    }
+  let what: String
+  switch (run.end, crashed, unopened) {
+  case (.stopped, _, _): what = "\(formatter) ended with \(run.end)"
+  case (_, true, true):
+    what = "\(formatter) could not open a file and crashed, and ended with \(run.end)"
+  case (_, true, false): what = "\(formatter) crashed, and ended with \(run.end)"
+  case (_, false, true): what = "\(formatter) could not open a file, and ended with \(run.end)"
+  case (_, false, false): return
+  }
+  let next =
+    if case .stopped = run.end {
+      ""
+    } else if run.text.isEmpty {
+      ". It printed nothing, so its cause is not known: look at whether the machine's memory ran out, as a signal 9 often "
+        + "comes of that"
+    } else {
+      ". It was given \(files) files, and a program of this run may hold \(openAtOnce) open at once: where the files are "
+        + "nearly as many or more, \(howToAllowMoreOpenFiles); otherwise the cause is in its own words above, as a file it "
+        + "may not read"
+    }
+  throw Refused(
+    failure(
+      run.text, why: why(run.text),
+      said: "\(what); this run does not tell how the files are laid out\(next)"),
+    end: run.end)
 }

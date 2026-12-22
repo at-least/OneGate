@@ -289,8 +289,10 @@ private func biome(
     }
     try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copy)/biome.json"))
     let report = "\(scratch)/report.json"
-    let (end, output) = try attempt(
-      [program] + words + ["--reporter=json", "--reporter-file=\(report)"] + files, in: copy)
+    let (end, output) = try attemptLayout(
+      by: "Biome",
+      [program] + words + ["--reporter=json", "--reporter-file=\(report)"] + files,
+      files: files.count, in: copy)
     guard let written = FileManager.default.contents(atPath: report),
       let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
     else {
@@ -301,6 +303,10 @@ private func biome(
         + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
         + " [\($0.category ?? "biome")]"
     }
+    // its report alone holds a file it could not open
+    try refuseARunThatDidNotRead(
+      "Biome", (end, findings.joined(separator: "\n")), files: files.count,
+      openAtOnce: try openFilesAllowed())
     if findings.isEmpty, end != .exited(0) {
       throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
     }

@@ -386,10 +386,10 @@ private func refuseSwiftOffTheStandard(
 private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
   try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
     if !swift.isEmpty {
-      let (end, output) = try attempt(
+      let (end, output) = try attemptLayout(
+        by: "swift-format",
         ["swift", "format", "lint", "--strict", "--parallel", "--configuration", configuration]
-          + swift,
-        in: repository)
+          + swift, files: swift.count, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
           "\(output)\nthe files above are not as swift-format's standard has them: onegate format rewrites the layout, "
@@ -424,7 +424,9 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   if !kotlin.isEmpty {
     let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
-    if let changed = try ktfmtChanged(attempt(words, in: repository), files: kotlin) {
+    if let changed = try ktfmtChanged(
+      attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+    {
       throw Refused("\(changed)\nktfmt would change the files above: onegate format rewrites them")
     }
   }
@@ -509,13 +511,13 @@ package func rewriteToTheStandard(
     {
       try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
         if !swift.isEmpty {
-          try passing(
+          try layOut(
+            by: "swift-format",
             [
               "swift", "format", "format", "--in-place", "--parallel", "--configuration",
               configuration,
             ]
-              + swift,
-            in: repository, fix: "mend what swift-format says above")
+              + swift, files: swift.count, in: repository, fix: "mend what swift-format says above")
         }
       }
     },
@@ -523,7 +525,8 @@ package func rewriteToTheStandard(
       if !kotlin.isEmpty {
         let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
         try rewriteUntilUnchanged(by: "ktfmt") {
-          try ktfmtChanged(attempt(words, in: repository), files: kotlin)
+          try ktfmtChanged(
+            attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
         }
       }
     },

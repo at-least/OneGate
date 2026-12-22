@@ -348,7 +348,11 @@ import Testing
     ]
     let ran = try attempt(words, in: home, environment: ["HOME": home])
     #expect(ran.end == .exited(0), "\(ran.text)")
-    #expect(ran.text.contains("the gates may open"), "\(ran.text)")
+    // the first line says that where none follows, the open of its files has not returned
+    #expect(
+      ran.text.split(separator: "\n").dropFirst().first
+        == "onegate test-main: its files are open, and it looks at the clones now, in \(projects)",
+      "\(ran.text)")
     #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/onegate/test-main/known"))
     let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
     #expect(FileManager.default.fileExists(atPath: lockPath))

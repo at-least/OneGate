@@ -155,7 +155,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
 @Test func theREADMEGivesWhatOnegateReviewGoesBy() throws {
   let text = try readme().replacingOccurrences(of: "\n  ", with: " ")
   for said in [
-    "each of them up to \(findingsShownWhole), past that their number, the first \(findingsShownPastTheMost)",
+    "`onegate review findings` lists every open finding", "`onegate review findings --newest <n>`",
     "`~/\(reviewFileInHome)`", "`~/\(findingsCloneInHome)`",
   ] {
     #expect(text.contains(said), "README.md is to say: \(said)")

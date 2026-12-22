@@ -45,9 +45,10 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
     { try refuseWhatShellcheckReports(shell, repository: repository) },
     {
       if shell.isEmpty { return }
-      let (end, output) = try attempt(
-        [try PinnedTool.shfmt.fetched(), "--list"] + shfmtStyle + shell.map(asAPath), in: repository
-      )
+      let (end, output) = try attemptLayout(
+        by: "shfmt",
+        [try PinnedTool.shfmt.fetched(), "--list"] + shfmtStyle + shell.map(asAPath),
+        files: shell.count, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
           "\(withoutThePath(output))\nshfmt would change the files above, which onegate format rewrites, or cannot read one, "
@@ -172,9 +173,10 @@ private let shellcheckFixes = [
 
 func layOutShell(_ files: [String], repository: String) throws {
   if files.isEmpty { return }
-  try passing(
-    [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle + files.map(asAPath), in: repository,
-    fix: "shfmt cannot lay out the files above: mend them")
+  try layOut(
+    by: "shfmt", [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle + files.map(asAPath),
+    files: files.count, in: repository,
+    fix: "it cannot lay out the files above: mend them")
 }
 
 /// A file named from the repository's root, so that one that starts with a dash is no option.

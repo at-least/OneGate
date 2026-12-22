@@ -231,7 +231,7 @@ private struct RangeUnderReview {
 /// The refusal of a failed review of a range.
 private func refusal(ofAFailureAs why: String) -> String {
   "the review failed, as \(why), which is noted and written as the range's failed finding: onegate review findings "
-    + "--all names it"
+    + "names it"
 }
 
 /// `onegate review range`, in a checkout: its range reviewed now by each of the machine's reviewers, due or not, after

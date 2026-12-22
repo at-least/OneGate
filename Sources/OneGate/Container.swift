@@ -13,9 +13,9 @@ let ownerLabel = "onegate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
-/// The files a run's processes may hold open, in the container and in `onegate test-main`'s runs, as a build of many
-/// targets opens more than a system's default.
-package let openFilesOfARun = 65536
+/// The files a run's processes may hold open in the container, as a build of many targets opens more than docker's
+/// default.
+private let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
 /// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
