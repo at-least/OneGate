@@ -44,6 +44,7 @@ func runInAContainer(
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
   try refuseUnlessDockerAnswers()
+  try LookBeforeTheParts.isUnderWay(nil)
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -54,6 +55,7 @@ func runInAContainer(
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
+  try LookBeforeTheParts.isUnderWay(.image)
   let image = try during("the build of the container's image") {
     try builtImage(of: inside.checkout, in: folder, say: say)
   }
@@ -65,8 +67,7 @@ func runInAContainer(
   let record = try repository.recordFile(of: tree)
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
-  try inside.fetchPackagesReadWithAKey(say: say)
-  try LookBeforeTheParts.isUnderWay(nil)
+  try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
   // ended docker's way, as ending docker run ends nothing in the container when it is killed
   defer { removeContainer(name, say: say) }
   say(
@@ -796,7 +797,8 @@ package func ownProgram() throws -> String {
 }
 
 /// This program's file, refused where it reads Swift's libraries from this machine, whose paths no container has.
-private func ownProgramForTheContainer() throws -> String {
+@discardableResult
+func ownProgramForTheContainer() throws -> String {
   let program = try ownProgram()
   let mapped = try String(contentsOfFile: "/proc/self/maps", encoding: .utf8)
   if let why = refusalOfSwiftsLibraries(mapped: mapped, by: program) { throw Refused(why) }

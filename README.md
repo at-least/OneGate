@@ -105,7 +105,8 @@ system does not let it.
   check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
   of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
   in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade refuses
-  of the files is met before it is installed.
+  of the files is met before it is installed. A folder whose name begins with a dot is looked at where a `--repository`
+  names it alone.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them. A run of every step on Linux has a second one, of the gate in its container; one that is
@@ -917,7 +918,8 @@ with what is left out and why. Each object has the first three keys, and those o
   tip. Linux's is left to GitHub where `.github/workflows/gate.yml` has GitHub run it.
 - A failure is the commit's where the gate ended by itself at each try, at a step or with a refusal before the first (the
   standard's, a missing trailer's, the container's image that is not built), as GitHub's run notes it too. An image that
-  the network alone failed is noted so as well, and stands until the gate is run by hand.
+  the network alone failed, or a docker that went away in the run, is noted so as well, and stands until the gate is run
+  by hand.
 - A run that decides nothing of the commit is neither: its failed steps passed when they ran once more, or a try did not
   end by itself, but by a signal, as the kernel's for memory, at its bound or with a status over 128. It is noted by
   itself, a line for each such run in `refs/notes/gate-undecided/<system>`, and the commit stays due until
@@ -940,11 +942,11 @@ with what is left out and why. Each object has the first three keys, and those o
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
-  refused, and a folder whose name begins with a dot is none.
+  refused, and a folder whose name begins with a dot is looked at where a `--repository` names it alone.
 
 `onegate test --all --note --unattended` runs in a clone, or a worktree of its own, where the commit is checked out and
 the files are as the commit has them; its origin takes the push of a note, and git has a name and an address for one
-(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift, that name) is looked at first, and is no
+(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift, that name, an `onegate` a container can run) is looked at first, and is no
 failure of the commit. All that the gate prints goes into files of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift,
 named as each run begins. After a failure the failed steps run once more, as after `onegate test-main`'s. The last lines
 say what failed each time, the end of what each run printed, the files with the rest and the commits since the last pass
@@ -965,11 +967,12 @@ system's under a line `-- <system>`, with the gate's own lines of what failed (`
 a public repository is public, a run on a machine of one's own writes nothing there of what the gate printed but the
 names of its steps; of a gate refused before its first part it writes which look refused it, by the words of
 `LookBeforeTheParts` in Sources/OneGate/LookBeforeTheParts.swift, and its exit status (`gate: stopped at the standard,
-before its first part, with exit status 1`).
+before its first part, with exit status 1`); of one that ended at neither, that and its exit status alone.
 
 `onegate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its words
 or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did not
-take its note. A machine with no `strace` ends it with 69 and nothing noted, so that another may do it.
+take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it; on macOS it
+ends with 1, notes nothing and says to run it on Linux.
 
 ### A commit, or a text to publish
 

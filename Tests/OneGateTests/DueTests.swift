@@ -132,7 +132,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(try app.due().lines == [try app.wholeGate(on: "macOS")])
 
     // macOS's, by a machine of the owner's, is none of GitHub's
-    let own = "-- macOS\nonegate\ngate: failed at src/unit"
+    let own = "-- macOS\n\(FailureNote.ofAMachine)0.42.0\ngate: failed at src/unit"
     try app.note(own, in: "gate-failed")
     #expect(try app.due().lines == [])
 

@@ -712,7 +712,8 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       let linux = workflow.replacingOccurrences(of: "[\"Linux\", \"macOS\"]", with: "[\"Linux\"]")
       try #require(linux != workflow)
       let tip = try commitTheWorkflow(linux, in: folder)
-      let own = "-- macOS\nonegate test --all --note --unattended\ngate: failed at app/ui"
+      let own =
+        "-- macOS\nonegate test --all --note --unattended, OneGate 0.42.0, ended now\ngate: failed at app/ui"
       try note(own, "gate-failed", on: tip, in: folder)
       try runLate(background)
       #expect(text("\(folder)/told").isEmpty)
@@ -723,6 +724,15 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       let told = text("\(folder)/told")
       #expect(told.contains(" did not pass: failed at p/a\n"), "\(told)")
       #expect(!told.contains("app/ui"), "\(told)")
+      // a section GitHub's own run left is told, though main's workflow names its system no more
+      let named = "https://github.com/o/app/actions/runs/8\n-- macOS\ngate: failed at p/earlier"
+      try write(["state": "2"], in: "\(folder)/repository")
+      try commit("second", in: "\(folder)/repository")
+      try note("\(named)\n\(own)", "gate-failed", on: "main", in: folder)
+      try background.run()
+      let later = text("\(folder)/told")
+      #expect(later.contains(" did not pass: failed at p/earlier\n"), "\(later)")
+      #expect(!later.contains("app/ui"), "\(later)")
     }
   }
 

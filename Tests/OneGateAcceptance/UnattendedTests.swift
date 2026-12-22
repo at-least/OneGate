@@ -25,11 +25,17 @@ private struct Sent {
     return (ran.end, ran.text, String(ran.text.split(separator: "\n").last ?? ""))
   }
 
-  /// `env`'s words that start the program without those of git's variables that name the committer.
-  func withNoNameOfGits(_ words: String...) throws -> (end: End, text: String) {
+  /// With nothing that names a committer to git but the clone's own configuration and `given`, variables as env takes
+  /// them.
+  func withNoNameOfGits(naming given: [String], _ words: String...) throws -> (
+    end: End, text: String
+  ) {
     try attempt(
-      ["env"] + ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"].flatMap { ["-u", $0] }
-        + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+      ["env"]
+        + ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "XDG_CONFIG_HOME"].flatMap {
+          ["-u", $0]
+        }
+        + given + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
       environment: ["ONEGATE_CONTAINER": "a test", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1"])
   }
 
@@ -200,35 +206,6 @@ private func refuseEachPush(to origin: String) throws {
   }
 }
 
-#if os(Linux)
-  /// What the gate that starts the container looks at, and the image, which the network may have failed as well: that is
-  /// the commit's failure all the same, until it is run by hand.
-  @Test func anUnattendedRunRefusedOutsideItsContainerIsNotedByTheLookThatRefused() throws {
-    let answers = "[ \"$1\" = version ] && exit 0; echo a-customers-name; exit 1"
-    try withAGate("true", files: ["onegate.Dockerfile": "FROM swift:6.4.3-trixie\n"]) { sent in
-      let ran = try sent.onegate(withDocker: answers, "test", "--all", "--note", "--unattended")
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
-      #expect(
-        try sent.failure() == [
-          "gate: stopped at the container's image, before its first part, with exit status 1"
-        ])
-
-      try write(["src/a": "2"], in: sent.clone)
-      try commit("a commit of a-customers-name with no trailers", in: sent.clone)
-      let untold = try sent.onegate(withDocker: answers, "test", "--all", "--note", "--unattended")
-      #expect(untold.end == .exited(1), "\(untold.text)")
-      let head = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
-      let note = try gitAnswer(["show", "refs/notes/gate-failed:\(head)"], in: sent.origin)
-      #expect(
-        note.hasSuffix(
-          "\ngate: stopped at the look at the commits' trailers, before its first part, with exit status 1"
-        ), "\(note)")
-      #expect(!note.contains("a-customers-name"), "\(note)")
-    }
-  }
-#endif
-
 /// As the kernel ends it for memory: whose fault it is nobody knows, so the commit is run once more on another night.
 @Test func anUnattendedRunASignalEndsIsNotedAsUndecided() throws {
   try withAGate("kill -KILL $PPID; sleep 5") { sent in
@@ -268,11 +245,15 @@ private func refuseEachPush(to origin: String) throws {
     }
     // else git makes a name of the machine's user
     try git(["config", "user.useConfigOnly", "true"], in: sent.clone)
-    let ran = try sent.withNoNameOfGits("test", "--all", "--note", "--unattended")
-    #expect(ran.end == .exited(77), "\(ran.text)")
-    #expect(ran.text.contains("\ngit config user.name \""), "\(ran.text)")
-    #expect(ran.text.contains("\ngit config user.email \""), "\(ran.text)")
-    #expect(!FileManager.default.fileExists(atPath: "\(sent.clone)/../ran"))
+    // a note has an author beside its committer, and a variable names one alone
+    let committer = ["GIT_COMMITTER_NAME=gate", "GIT_COMMITTER_EMAIL=gate@example.com"]
+    for named in [[], committer] {
+      let ran = try sent.withNoNameOfGits(naming: named, "test", "--all", "--note", "--unattended")
+      #expect(ran.end == .exited(77), "\(ran.text)")
+      #expect(ran.text.contains("\ngit config user.name \""), "\(ran.text)")
+      #expect(ran.text.contains("\ngit config user.email \""), "\(ran.text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(sent.clone)/../ran"))
+    }
   }
 }
 

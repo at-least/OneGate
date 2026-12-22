@@ -45,12 +45,15 @@ package struct FailureNote: Equatable {
     return ((ofGitHubsRun.isEmpty ? [] : [ofGitHubsRun]) + parts).joined(separator: "\n")
   }
 
-  /// The note as GitHub's run of these systems left it, without what a machine of one's own noted of another; nil where
-  /// no run of GitHub's noted a failure.
-  package func ofGitHub(running systems: [GateSystem]) -> String? {
+  /// How a section begins that a machine of one's own wrote (`noteFailure`), which GitHub's run writes none of.
+  static let ofAMachine = "onegate test --all --note \(Run.unattended), OneGate "
+
+  /// The note as GitHub's run left it, whole but for the sections a machine of one's own wrote; nil where no run of
+  /// GitHub's noted a failure.
+  package var ofGitHub: String? {
     if ofGitHubsRun.isEmpty { return nil }
     var kept = self
-    kept.sections.removeAll { !systems.contains($0.system) }
+    kept.sections.removeAll { $0.text.hasPrefix(Self.ofAMachine) }
     return kept.text
   }
 
@@ -114,7 +117,7 @@ func noteFailure(
   _ failures: [Failure], of commit: String, in repository: Repository
 ) throws -> String? {
   var lines = [
-    "onegate test --all --note --unattended, OneGate \(oneGateVersion), ended \(Date().formatted(.iso8601))"
+    "\(FailureNote.ofAMachine)\(oneGateVersion), ended \(Date().formatted(.iso8601))"
   ]
   for line in failures.map({ "gate: \(published($0))" }) where !lines.contains(line) {
     lines.append(line)

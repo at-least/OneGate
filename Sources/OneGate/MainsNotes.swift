@@ -101,7 +101,7 @@ package final class MainsNotes {
     // the newest end's alone is read, and before it those a machine of one's own left, which are no end of GitHub's
     var noteOfTheEnd: String?
     let ended = try newestEnd(of: commits, passed: passed) { commit in
-      noteOfTheEnd = try failure(of: commit)?.ofGitHub(running: systems)
+      noteOfTheEnd = try failure(of: commit)?.ofGitHub
       return noteOfTheEnd != nil
     }
     return OnGitHub(

@@ -11,6 +11,8 @@ enum LookBeforeTheParts: String, CaseIterable {
   case trailers = "the look at the commits' trailers"
   /// Docker's answer, the build of the image and what the Dockerfile asks of the machine.
   case image = "the container's image"
+  /// Of the Swift packages this machine reads with a key, for a container that has none.
+  case packages = "the fetch of the packages read with a key"
 
   /// The variable that names the file a gate says its look in, for the program that started it: a refusal leaves its
   /// look there. A gate in a container is given one for the gate outside, and no program of a step has it.

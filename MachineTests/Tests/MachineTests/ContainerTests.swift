@@ -310,6 +310,48 @@
     }
   }
 
+  /// What the gate that starts the container looks at, by a docker that answers all but the build of an image, which the
+  /// network may have failed as well: that is the commit's failure all the same, until it is run by hand.
+  @Test func anUnattendedRunRefusedOutsideItsContainerIsNotedByTheLookThatRefused() throws {
+    let gate = describedGate([try step("unit", "true")])
+    try inRepository([
+      "src/a": "1", "onegate.json": gate, "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+    ]) { folder in
+      let origin = "\(folder)/../origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+        try git(["config", key, value], in: folder)
+      }
+      try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+      try git(["fetch", "--quiet", "origin"], in: folder)
+      let bin = "\(folder)/../bin"
+      try write(
+        ["docker": "#!/bin/sh\n[ \"$1\" = build ] || exit 0\necho a-customers-name; exit 1\n"],
+        in: bin)
+      try run(["chmod", "755", "\(bin)/docker"])
+      let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+      func noted() throws -> String {
+        let ran = try onegate(
+          "test", "--all", "--note", "--unattended", in: folder, environment: ["PATH": path])
+        #expect(ran.end == .exited(1), "\(ran.text)")
+        #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+        let head = try answer(["git", "rev-parse", "HEAD"], in: folder)
+        let note = try answer(["git", "show", "refs/notes/gate-failed:\(head)"], in: origin)
+        #expect(!note.contains("a-customers-name"), "\(note)")
+        return note.split(separator: "\n").last.map(String.init) ?? ""
+      }
+      #expect(
+        try noted()
+          == "gate: stopped at the container's image, before its first part, with exit status 1")
+      try git(["commit", "--quiet", "--allow-empty", "--message", "a-customers-name"], in: folder)
+      #expect(
+        try noted()
+          == "gate: stopped at the look at the commits' trailers, before its first part, with exit status 1"
+      )
+    }
+  }
+
   /// The standard is held in the container, whose gate says to the one outside which look refused, and that to the run
   /// nobody watches, whose note names it and nothing of the refusal.
   @Test func anUnattendedRunRefusedInItsContainerIsNotedByTheLookThatRefused() throws {

@@ -25,7 +25,7 @@ private struct Ready {
 /// where it passed then or a try did not end by itself (`isOfTheCommit`), in `undecidedRef`. `program` is the file of
 /// this one, which runs the gate, and `words` are those after `test`.
 ///
-/// What a machine lacks (docker, memory, a name for git) is looked at before the first run, and ends with `couldNotRun`:
+/// What a machine lacks (docker, memory, a name for git, a program a container can run) is looked at before the first run, and ends with `couldNotRun`:
 /// noted as the commit's failure, it would keep the gate from a machine that has it.
 func runUnattended(
   _ words: [String], in folder: String, home: String, program: String, say: @escaping (Line) -> Void
@@ -47,7 +47,8 @@ func runUnattended(
       }
       guard let run else {
         fatalError(
-          "wholeRun(by:givesWay:_:) answers nil for a run that gives way, and none was asked to")
+          "wholeRun(by:givesWay:firstEnded:_:) answers nil for a run that gives way, and none was asked to"
+        )
       }
       return try told(run, ready, say: say)
     } catch {
@@ -80,7 +81,10 @@ private func ready(
         + "this is \(GateSystem.current.rawValue): run it there")
   }
   try refuseUnlessGitHasAName(in: repository.root)
-  if GateSystem.current == .linux, !isInTheContainer { try refuseUnlessDockerAnswers() }
+  if GateSystem.current == .linux, !isInTheContainer {
+    try refuseUnlessDockerAnswers()
+    try ownProgramForTheContainer()
+  }
   try waitForMemory(say: say)
   let logs = "\(home)/\(unattendedLogsInHome)"
   try FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
@@ -112,10 +116,12 @@ private func systemsOfAGateThatReads(
 }
 
 /// A note is a commit of git's, which it makes for nobody it has no name and no address of: asked before the run, as it
-/// would be lost after it.
+/// would be lost after it. The committer's and the author's are two, as a variable may give one alone.
 private func refuseUnlessGitHasAName(in root: String) throws {
   do {
-    _ = try answer(git(["var", "GIT_COMMITTER_IDENT"]), in: root)
+    for name in ["GIT_COMMITTER_IDENT", "GIT_AUTHOR_IDENT"] {
+      _ = try answer(git(["var", name]), in: root)
+    }
   } catch {
     try refuseIfInterrupted()
     throw Refused(

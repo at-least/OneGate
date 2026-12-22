@@ -99,8 +99,9 @@ private func failureNote(printed: String, status: String?) throws -> String {
   try inFolder { temp in
     try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
     try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    let macOSs = "-- macOS\n\(FailureNote.ofAMachine)0.42.0\ngate: failed at app/ui"
     try git(
-      ["notes", "--ref=gate-failed", "add", "-m", "-- macOS\nonegate\ngate: failed at app/ui"],
+      ["notes", "--ref=gate-failed", "add", "-m", macOSs],
       in: "\(temp)/origin")
     try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
     try write(["failed/Linux.txt": "gate: failed at p/a\n"], in: temp)
@@ -117,13 +118,13 @@ private func failureNote(printed: String, status: String?) throws -> String {
     let text = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: "\(temp)/origin")
     #expect(
       text
-        == "the run's page\n-- macOS\nonegate\ngate: failed at app/ui\n-- Linux\ngate: failed at p/a"
+        == "the run's page\n\(macOSs)\n-- Linux\ngate: failed at p/a"
     )
     let note = FailureNote(text)
     #expect(note.whatFailed(on: .macOS) == "failed at app/ui")
     #expect(note.whatFailed(on: .linux) == "failed at p/a")
     #expect(
-      note.ofGitHub(running: [.linux]) == "the run's page\n-- Linux\ngate: failed at p/a")
+      note.ofGitHub == "the run's page\n-- Linux\ngate: failed at p/a")
   }
 }
 
