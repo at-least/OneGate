@@ -427,6 +427,32 @@
     }
   }
 
+  /// A step that fails in the container is named by its gate to the one outside, and by that to the run nobody watches,
+  /// whose note names it, and no line of the step's that reads like the gate's.
+  @Test func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep() throws {
+    let gate = describedGate([try step("unit", "echo 'gate: failed at planted/word'; exit 1")])
+    try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
+      let laidOut = try onegate("format", in: folder)
+      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      try write(["onegate.Dockerfile": try image("curl")], in: folder)
+      try commit("a step that fails", in: folder)
+      let origin = "\(folder)/../origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+        try git(["config", key, value], in: folder)
+      }
+      try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+      try git(["fetch", "--quiet", "origin"], in: folder)
+      let ran = try onegate("test", "--all", "--note", "--unattended", in: folder)
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("gate: failed at planted/word"), "\(ran.text)")
+      let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
+      // after the system's line and the one that holds a time
+      #expect(note.split(separator: "\n").dropFirst(2) == ["gate: failed at src/unit"], "\(note)")
+    }
+  }
+
   /// What a run's steps fetched into the tools' and the jars' folders is there in the next run of the same repository, in
   /// a folder of that repository's own and not the machine's.
   @Test func whatARunFetchedIsKeptForTheNextRunOfTheSameRepositoryAlone() throws {
