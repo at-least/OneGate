@@ -1,7 +1,6 @@
 import Foundation
 import SwiftParser
 import SwiftSyntax
-import Synchronization
 
 /// A Swift package as `swift package describe` tells it, as far as it says what a target is built of.
 struct SwiftPackage: Decodable {
@@ -159,25 +158,16 @@ private func importsOfTargets(
       (target: index, path: "\(target.path)/\($0)")
     }
   }
-  let read = Mutex<[Int: [(module: String, line: Int)]]>([:])
-  let notGiven = Mutex<NotRead?>(nil)
-  DispatchQueue.concurrentPerform(iterations: files.count) { index in
-    do throws(NotRead) {
-      // one that is no text in UTF-8 is refused with the rules on Swift's syntax
-      let text = try textInUTF8(ofFile: "\(folder)/\(files[index].path)") ?? ""
-      let tree = Parser.parse(source: text)
-      let imports = Imports(tree: tree)
-      imports.walk(tree)
-      read.withLock { $0[index] = imports.found }
-    } catch {
-      notGiven.withLock { $0 = error }
-    }
+  // one that is no text in UTF-8 is refused with the rules on Swift's syntax
+  let read = try fromEachText(files.map(\.path), in: folder) { _, text in
+    let tree = Parser.parse(source: text)
+    let imports = Imports(tree: tree)
+    imports.walk(tree)
+    return imports.found
   }
-  if let error = notGiven.withLock({ $0 }) { throw error }
   var places = targets.map { _ in [String: String]() }
-  for (index, found) in read.withLock({ $0 }).sorted(by: { $0.key < $1.key }) {
-    let file = files[index]
-    for each in found where places[file.target][each.module] == nil {
+  for (file, found) in zip(files, read) {
+    for each in found ?? [] where places[file.target][each.module] == nil {
       places[file.target][each.module] = "\(file.path):\(each.line)"
     }
   }
@@ -194,9 +184,10 @@ private final class Imports: SyntaxVisitor {
   }
 
   override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
-    if let module = node.path.first {
+    // written in backticks or not
+    if let module = node.path.first?.name.identifier?.name {
       found.append(
-        (module.name.text, converter.location(for: node.positionAfterSkippingLeadingTrivia).line))
+        (module, converter.location(for: node.positionAfterSkippingLeadingTrivia).line))
     }
     return .skipChildren
   }

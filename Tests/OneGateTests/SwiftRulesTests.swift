@@ -96,6 +96,7 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
 
 @Test func xcTestIsForUITestsAlone() {
   #expect(rules("import XCTest\n") == ["1 swift-testing"])
+  #expect(rules("import `XCTest`\n") == ["1 swift-testing"])
   #expect(rules("import XCTest\n", of: "ios/AppUITests/Support/A.swift") == [])
 }
 
@@ -263,5 +264,17 @@ func aStringOfCVarargsInAClauseNoAppleSDKBuildsPasses(text: String, found: [Stri
     }
     #expect(said.contains("Sources/A/A.swift:3: String(format:…) takes C's varargs"), "\(said)")
     try refuseWhatIsNotTheStandard(repository: folder, systems: [.linux])
+  }
+}
+
+/// What it holds is not known, so no finding is made without it.
+@Test func aFileTheSystemDoesNotGiveEndsTheReadingOfThem() throws {
+  let text = "let a = 1\n"
+  try inRepository(["a.swift": text, "b.swift/c.swift": text]) { folder in
+    #expect(throws: NotRead.self) {
+      try fromEachText(["a.swift", "b.swift"], in: folder) { $1 }
+    }
+    let read = try fromEachText(["b.swift/c.swift", "a.swift"], in: folder) { "\($0): \($1)" }
+    #expect(read == ["b.swift/c.swift: \(text)", "a.swift: \(text)"])
   }
 }

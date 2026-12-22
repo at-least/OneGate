@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The files under `folders` of `repository` whose names end in `suffix`, each as a path in `repository`: those git
 /// tracks and those it would add, so what a .gitignore holds (a build's folders, node_modules) is never among them. A
@@ -49,4 +50,25 @@ func bytes(ofFile path: String) throws(NotRead) -> Data {
 /// The text of a file, nil where its bytes are no UTF-8.
 func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
   String(data: try bytes(ofFile: path), encoding: .utf8)
+}
+
+/// What `read` makes of the text of each of `files`, paths in `folder`, in their order: nil for one that is no text in
+/// UTF-8. The files are read at once, on every core.
+func fromEachText<Answer: Sendable>(
+  _ files: [String], in folder: String,
+  _ read: @Sendable (_ file: String, _ text: String) -> Answer
+) throws(NotRead) -> [Answer?] {
+  let answers = Mutex<[Int: Answer]>([:])
+  let notGiven = Mutex<NotRead?>(nil)
+  DispatchQueue.concurrentPerform(iterations: files.count) { index in
+    do throws(NotRead) {
+      guard let text = try textInUTF8(ofFile: "\(folder)/\(files[index])") else { return }
+      let answer = read(files[index], text)
+      answers.withLock { $0[index] = answer }
+    } catch {
+      notGiven.withLock { $0 = error }
+    }
+  }
+  if let error = notGiven.withLock({ $0 }) { throw error }
+  return answers.withLock { answers in files.indices.map { answers[$0] } }
 }

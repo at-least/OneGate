@@ -1,7 +1,6 @@
 import Foundation
 import SwiftParser
 import SwiftSyntax
-import Synchronization
 
 /// What the syntax of a Swift file answers and neither the compiler nor swift-format asks, each finding as
 /// `file:line: what is there [rule]` with its fix on the next line.
@@ -9,30 +8,12 @@ import Synchronization
 func refuseWhatTheSwiftRulesFind(
   _ files: [String], repository: String, builtOnMacOS: Bool
 ) throws {
-  let found = Mutex<[String]>([])
-  let unread = Mutex<[String]>([])
-  let notGiven = Mutex<NotRead?>(nil)
-  DispatchQueue.concurrentPerform(iterations: files.count) { index in
-    let file = files[index]
-    let text: String
-    do throws(NotRead) {
-      guard let read = try textInUTF8(ofFile: "\(repository)/\(file)") else {
-        unread.withLock { $0.append(file) }
-        return
-      }
-      text = read
-    } catch {
-      notGiven.withLock { $0 = error }
-      return
-    }
-    let findings = swiftFindings(in: text, of: file, builtOnMacOS: builtOnMacOS)
-    if !findings.isEmpty { found.withLock { $0 += findings } }
+  let read = try fromEachText(files, in: repository) {
+    swiftFindings(in: $1, of: $0, builtOnMacOS: builtOnMacOS)
   }
-  if let error = notGiven.withLock({ $0 }) { throw error }
-  let notRead = unread.withLock { $0.sorted() }
-  let findings = found.withLock {
-    $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-  }
+  let notRead = zip(files, read).filter { $1 == nil }.map(\.0).sorted()
+  let findings = read.compactMap(\.self).flatMap(\.self)
+    .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
   try refuseTogether([
     {
       if !notRead.isEmpty {
@@ -84,7 +65,7 @@ private final class SwiftRules: SyntaxVisitor {
     self.builtOnMacOS = builtOnMacOS
     converter = SourceLocationConverter(fileName: file, tree: tree)
     let imported = Self.ofTheFile(tree.statements).compactMap {
-      $0.as(ImportDeclSyntax.self)?.path.first?.name.text
+      $0.as(ImportDeclSyntax.self)?.path.first?.name.identifier?.name
     }
     xcTest = imported.contains("XCTest")
     tests = xcTest || imported.contains("Testing")
@@ -133,7 +114,7 @@ private final class SwiftRules: SyntaxVisitor {
   // MARK: XCTest
 
   override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
-    if node.path.first?.name.text == "XCTest",
+    if node.path.first?.name.identifier?.name == "XCTest",
       !file.split(separator: "/").dropLast().contains(where: { $0.hasSuffix("UITests") })
     {
       refuse(

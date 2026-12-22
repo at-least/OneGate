@@ -35,7 +35,7 @@ private let manifest = """
     "Sources/a-tool/main.swift": "print(1)\n",
     // each import counts, whichever clause is built, and what a text holds is none
     "Sources/Pages/a.swift":
-      "import Foundation\n#if os(Windows)\n  internal import struct Journal.Entry\n#else\n  import Store\n#endif\n",
+      "import Foundation\n#if os(Windows)\n  internal import struct `Journal`.Entry\n#else\n  import Store\n#endif\n",
     "Sources/Pages/b.swift": "import Store\nlet text = \"\"\"\n  import CZip\n  \"\"\"\n",
     // the test starts a-tool, and imports nothing of it
     "Tests/PagesTests/a.swift": "@testable import Pages\n// import CZip\nimport Testing\n",
