@@ -442,6 +442,11 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
     let text = refused?.description ?? ""
     #expect(
       text.contains("owner/app is not among the private repositories GitHub lists"), "\(text)")
+    // one that moved, and one gh's login does not see, are private and not listed: said before the file
+    let whatElse = try #require(text.firstRange(of: "git remote set-url origin"), "\(text)")
+    let file = try #require(text.firstRange(of: "write .github/workflows/gate.yml, as"), "\(text)")
+    #expect(whatElse.lowerBound < file.lowerBound, "\(text)")
+    #expect(text.contains("gh auth status"), "\(text)")
     #expect(
       text.contains("write .github/workflows/gate.yml, as\n\(gateWorkflowToWrite)"), "\(text)")
 

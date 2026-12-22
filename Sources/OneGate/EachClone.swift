@@ -53,8 +53,8 @@ private func nameOfClone(_ path: String) -> String { (path as NSString).lastPath
 
 /// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
-/// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is written into; `program` is the file
-/// that holds them. 0 where every one that has an `onegate.json` meets it.
+/// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is
+/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` meets it.
 func holdEachCloneToTheStandard(
   _ words: [String], from folder: String, program: String, say: (Line) -> Void
 ) throws -> Int32 {
@@ -67,10 +67,20 @@ func holdEachCloneToTheStandard(
     let name = nameOfClone(clone)
     try refuseIfInterrupted()
     let began = ContinuousClock.now
+    // what a check says of the repository it is in names no clone
+    func sayOfTheClone(_ line: Line) {
+      func ofTheClone(_ text: String) -> String {
+        "gate: \(name): \(text.hasPrefix("gate: ") ? String(text.dropFirst(6)) : text)"
+      }
+      switch line {
+      case .passed(let text): say(.passed(ofTheClone(text)))
+      case .failed(let text): say(.failed(ofTheClone(text)))
+      }
+    }
     do {
       switch try inFolder({ copy in
         try endOfTheStandard(
-          ofTheTipOf: clone, copiedTo: copy, program: program, say: say,
+          ofTheTipOf: clone, copiedTo: copy, program: program, say: sayOfTheClone,
           privateRepositories: privateRepositories)
       }) {
       case .leftOut(let why): say(.passed("gate: \(name): left out, as \(why)"))

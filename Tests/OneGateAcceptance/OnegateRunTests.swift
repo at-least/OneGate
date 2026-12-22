@@ -190,6 +190,10 @@ import Testing
     let seen = try gitAnswer(["status", "--porcelain"], in: "\(clones)/good")
     let (end, text) = try onegate("standard", "--each", "clones", in: home)
     #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.contains(
+        "gate: good: no .github/workflows/gate.yml stands, and none is asked for, as origin is no"),
+      "\(text)")
     #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
     #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
     #expect(text.contains("old.sh"), "\(text)")

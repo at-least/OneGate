@@ -236,10 +236,13 @@ func refuseAPublicRepositoryWithNoWorkflow(
       "\(name) is private: its full gate on Linux is the machine's onegate test-main's")
   }
   throw Refused(
-    "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, and a public "
-      + "repository's full gate on Linux runs on GitHub's machines: write \(gateWorkflow), as\n\(gateWorkflowToWrite)"
-      + "Where the gate's packages come from a private repository it gives package-key too, and one whose full run needs "
-      + "files git ignores names them by LABEL \(labelOfReads) in \(containerFile) and has no such file: "
+    "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, so it is taken for a "
+      + "public one, whose full gate on Linux runs on GitHub's machines, and it has no \(gateWorkflow).\n"
+      + "Where it is private all the same, write no such file: origin has an address from before it moved (git remote "
+      + "set-url origin <its address now>), or that account does not see it (gh auth status).\n"
+      + "Where it is public, write \(gateWorkflow), as\n\(gateWorkflowToWrite)"
+      + "A gate whose packages come from a private repository gives package-key too, and one whose full run needs files git "
+      + "ignores names them by LABEL \(labelOfReads) in \(containerFile) and has no such workflow: "
       + "https://github.com/at-least/OneGate#where-the-full-gate-runs"
   )
 }

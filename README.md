@@ -793,9 +793,10 @@ jobs:
   (`refuseAWorkflowOfAPrivateRepository` in Sources/OneGate/Workflow.swift).
 - `onegate test` refuses a public repository on GitHub whose gate names Linux and that has no such file, with the file to
   write (`refuseAPublicRepositoryWithNoWorkflow` in Sources/OneGate/Workflow.swift). Public is one that is not among the
-  private repositories GitHub lists; where gh is not signed in, the run says that it is not known and goes on. A
-  repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's machines lack the files its full run
-  needs.
+  private repositories GitHub lists, so a private one whose origin has an address from before it moved, or that gh's
+  account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
+  that it is not known and goes on. A repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's
+  machines lack the files its full run needs.
 - The run's own token pushes the pass as the note `onegate passed` reads, and a failure, with the run's address and the
   end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
 - A branch's runs are one at a time, and of those that wait GitHub keeps the newest; runs of two branches may overlap,
