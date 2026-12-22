@@ -470,11 +470,11 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   not imported. A target of C and a system library, of this package or of another's product, are imported by the names
   their `module.modulemap` declares, and by the target's name where they have none. A product is known by the modules it
   holds: where one is not imported by its own name, or an entry is to be deleted, SwiftPM resolves the package's
-  dependencies to tell them, fetching what its cache lacks, in a copy in the temporary folder, so nothing is written
-  into the package; every product of the packages it takes is then known, one no target depends on too. A package
-  SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same. Where no file of a
-  target imports what it needs (code a plugin writes does), one of its files imports it too. SwiftPM's snippets and the
-  targets of an Xcode project are not held to this.
+  dependencies to tell them, in a copy in the temporary folder, so nothing is written into the package, and fetches what
+  the package's build folder does not hold already; every product of the packages it takes is then known, one no target
+  depends on too. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the
+  same. Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
+  SwiftPM's snippets and the targets of an Xcode project are not held to this.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any

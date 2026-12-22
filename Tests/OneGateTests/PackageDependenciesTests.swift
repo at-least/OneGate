@@ -433,8 +433,10 @@ private let one = "public let one = 1\n"
   }
 }
 
-/// A raised requirement would otherwise change the Package.resolved git holds, and the first run would add one.
-@Test func thePackageJudgedIsLeftAsItWas() throws {
+/// A repository that takes a product of another, `words`, by its first version, and imports the product's module.
+private func inARepositoryThatFetches(
+  _ files: [String: String], _ work: (_ folder: String, _ words: String) throws -> Void
+) throws {
   try inFolder { words in
     try write(
       [
@@ -447,7 +449,7 @@ private let one = "public let one = 1\n"
     try git(["init", "--quiet"], in: words)
     try commit("first", in: words)
     try git(["tag", "1.0.0"], in: words)
-    try inRepository([
+    let own = [
       "Package.swift": manifest(
         "P",
         """
@@ -459,17 +461,36 @@ private let one = "public let one = 1\n"
         ]
         """),
       "Sources/Pages/a.swift": "import Nouns\n",
-      // it lacks words, which SwiftPM would add
-      "Package.resolved": "{\"pins\": [], \"version\": 2}\n",
-    ]) { folder in
-      // git tells of it once it holds a file
-      try FileManager.default.createDirectory(
-        atPath: "\(folder)/.build", withIntermediateDirectories: false)
-      let found = try off(folder)
-      #expect(found == [])
-      let changed = try gitAnswer(["status", "--porcelain", "--ignored"], in: folder)
-      #expect(changed == "")
-    }
+    ]
+    try inRepository(own.merging(files) { $1 }) { try work($0, words) }
+  }
+}
+
+/// A raised requirement would otherwise change the Package.resolved git holds, and the first run would add one.
+@Test func thePackageJudgedIsLeftAsItWas() throws {
+  // it lacks words, which SwiftPM would add
+  try inARepositoryThatFetches(["Package.resolved": "{\"pins\": [], \"version\": 2}\n"]) {
+    folder, _ in
+    // git tells of it once it holds a file
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/.build", withIntermediateDirectories: false)
+    let found = try off(folder)
+    #expect(found == [])
+    let changed = try gitAnswer(["status", "--porcelain", "--ignored"], in: folder)
+    #expect(changed == "")
+  }
+}
+
+/// Every run would otherwise wait for each remote, and fail with no network.
+@Test func whatTheBuildFolderHoldsIsNotFetchedAgain() throws {
+  try inARepositoryThatFetches([:]) { folder, words in
+    _ = try answer(["swift", "package", "resolve"], in: folder)
+    // it has the version no more, so asked again it would not give it
+    try FileManager.default.removeItem(atPath: "\(words)/.git")
+    try git(["init", "--quiet"], in: words)
+    try commit("another", in: words)
+    let found = try off(folder)
+    #expect(found == [])
   }
 }
 

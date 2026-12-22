@@ -311,10 +311,11 @@ private struct PackageResolved: Decodable {
 }
 
 /// Gives `work` a copy of the package in `folder` for SwiftPM to resolve, which writes its build folder and its
-/// Package.resolved beside the manifest. The manifest and the Package.resolved it has are copied, and all else is a link:
-/// what the package holds, and what stands beside each folder on the way to it, by which a manifest may name another
-/// package (`../words`). `why` is what the packages are resolved for, told where SwiftPM does not answer. A path in the
-/// copy is told as the one it is a copy of.
+/// Package.resolved beside the manifest. The manifest and the Package.resolved it has are copied, and of its build folder
+/// what SwiftPM fetched, without which it asks each package's remote again. All else is a link: what the package holds,
+/// and what stands beside each folder on the way to it, by which a manifest may name another package (`../words`). `why`
+/// is what the packages are resolved for, told where SwiftPM does not answer. A path in the copy is told as the one it is
+/// a copy of.
 private func inACopy(
   ofPackage folder: String, resolvedAs why: String, _ work: (_ copy: String) throws -> [String]
 ) throws -> [String] {
@@ -346,6 +347,16 @@ private func inACopy(
     try link(held.filter { !written.contains($0) && $0 != ".build" }, in: at)
     for name in held where written.contains(name) {
       try bytes(ofFile: "\(at)/\(name)").write(to: URL(fileURLWithPath: "\(scratch)\(at)/\(name)"))
+    }
+    let build = "\(at)/.build"
+    let fetched = ["workspace-state.json", "checkouts", "artifacts"].filter {
+      FileManager.default.fileExists(atPath: "\(build)/\($0)")
+    }
+    try FileManager.default.createDirectory(
+      atPath: "\(scratch)\(build)", withIntermediateDirectories: false)
+    for name in fetched {
+      try FileManager.default.copyItem(
+        atPath: "\(build)/\(name)", toPath: "\(scratch)\(build)/\(name)")
     }
     do {
       return try work("\(scratch)\(at)").map(withoutTheCopy)
