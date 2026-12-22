@@ -37,6 +37,7 @@ package struct Background: Sendable {
   /// The program that runs a gate: the file of this one, so that the version that looks is the one that runs.
   let onegate: String
   var ssh = "ssh"
+  var say: @Sendable (Line) -> Void = OneGate.say
   /// Whether the machine is busy, as a test says it, in which the machine's own gates, load and memory have no say; nil
   /// where they tell it.
   var isBusyInATest: Bool?
@@ -203,6 +204,10 @@ package struct Background: Sendable {
     switch decision(for: known, busy: busy, at: Date()) {
     case .leave(let why):
       log("\(name): \(why)")
+      return try judgeReadsWhenDue(name, tip: tip, busy: busy, &known)
+    case .wait(let what):
+      if known.waitSaid != what { log("\(name): \(what)") }
+      known.waitSaid = what
       return try judgeReadsWhenDue(name, tip: tip, busy: busy, &known)
     case .run(let why, let givesWay):
       log("\(name): \(why)")

@@ -161,6 +161,8 @@ struct Known: Codable, Equatable {
   var waitingSince: Date?
   var ran: Ran?
   var lastPassed: String?
+  /// What was said last of a wait for main to be quiet, so that the looks of one wait say it once.
+  var waitSaid: String?
   /// The commit that passed and has no note of it on origin yet.
   var owedNote: String?
   var reads: Reads?
@@ -280,6 +282,8 @@ func readsAreDue(for known: Known, gate: String, at now: Date) -> Bool {
 
 enum Decision: Equatable {
   case run(why: String, givesWay: Bool)
+  /// Main is to be quiet first: `what` is the same at each look until main moves or the run begins.
+  case wait(what: String)
   case leave(why: String)
 }
 
@@ -304,8 +308,12 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
   }
   let still = now.timeIntervalSince(known.tipSince)
   if still < quiet {
-    return .leave(
-      why: "\(commit) came \(minutes(still)) min ago, and main is to be quiet \(inWords(quiet))")
+    let until = known.tipSince.addingTimeInterval(quiet).formatted(.iso8601)
+    let latest = waitingSince.addingTimeInterval(longestWait).formatted(.iso8601)
+    return .wait(
+      what:
+        "\(commit) waits until \(until), as main is to have no new commit for \(inWords(quiet)) before its full "
+        + "run; it is run by \(latest) though main still moves")
   }
   if let busy { return .leave(why: "\(commit) waits: \(busy)") }
   return .run(

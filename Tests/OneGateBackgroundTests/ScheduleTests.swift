@@ -13,6 +13,11 @@ private func runs(_ decision: Decision, givingWay: Bool) -> Bool {
   return false
 }
 
+private func waits(_ decision: Decision) -> Bool {
+  if case .wait = decision { return true }
+  return false
+}
+
 private func left(_ decision: Decision, saying text: String) -> Bool {
   if case .leave(let why) = decision { return why.contains(text) }
   return false
@@ -21,10 +26,10 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
 @Test func mainIsRunOnceItHasBeenQuietForHalfAnHour() {
   var known = Known()
   known.see("a", at: noon)
-  #expect(left(decision(for: known, busy: nil, at: after(29)), saying: "quiet \(inWords(quiet))"))
+  #expect(waits(decision(for: known, busy: nil, at: after(29))))
   #expect(runs(decision(for: known, busy: nil, at: after(30)), givingWay: true))
   known.see("b", at: after(29))
-  #expect(left(decision(for: known, busy: nil, at: after(31)), saying: "quiet \(inWords(quiet))"))
+  #expect(waits(decision(for: known, busy: nil, at: after(31))))
 }
 
 /// A duration a message names from its constant, said as a reader says it.
@@ -56,7 +61,7 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   for minute in stride(from: 0.0, through: 360, by: 10) {
     known.see("commit \(minute)", at: after(minute))
   }
-  #expect(left(decision(for: known, busy: "busy", at: after(359)), saying: "quiet"))
+  #expect(waits(decision(for: known, busy: "busy", at: after(359))))
   #expect(runs(decision(for: known, busy: "busy", at: after(360)), givingWay: false))
 }
 

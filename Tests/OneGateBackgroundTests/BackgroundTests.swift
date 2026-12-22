@@ -1,6 +1,7 @@
 import Foundation
 import OneGate
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGateBackground
@@ -81,6 +82,38 @@ private func text(_ path: String) -> String {
     try FileManager.default.removeItem(atPath: worktree)
     _ = try background.worktree(of: "app", at: tip)
     #expect(text("\(worktree)/state") == "2")
+  }
+}
+
+private final class Said: Sendable {
+  let lines = Mutex<[String]>([])
+}
+
+/// A look every few minutes would fill the log with one line, and none says when the run may begin.
+@Test func theWaitForAQuietMainIsSaidOnceForEachTipWithItsEnd() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    func waits() -> [String] {
+      said.lines.withLock { $0 }.filter { $0.contains(" waits until ") }
+    }
+    try background.run()
+    let known = try background.read("app")
+    let first = try #require(known.waitingSince)
+    let until = known.tipSince.addingTimeInterval(quiet).formatted(.iso8601)
+    let latest = first.addingTimeInterval(longestWait).formatted(.iso8601)
+    let line =
+      "app: \(known.tip.prefix(12)) waits until \(until), as main is to have no new commit for \(inWords(quiet)) before its full "
+      + "run; it is run by \(latest) though main still moves"
+    #expect(waits() == ["\(Line.passed(line))"])
+    try background.run()
+    #expect(waits().count == 1)
+
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("second", in: "\(folder)/repository")
+    try background.run()
+    #expect(waits().count == 2)
+    #expect(text("\(folder)/ran").isEmpty)
   }
 }
 

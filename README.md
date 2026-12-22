@@ -805,7 +805,9 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for `quiet` in
   Sources/OneGateBackground/Schedule.swift and `whyBusy` in Sources/OneGateBackground/Schedule.swift finds the machine
   not busy (another gate's run, its load, its free memory), or `longestWait` in Sources/OneGateBackground/Schedule.swift
-  after the first commit that waits, whatever the machine does. The commits between are passed over.
+  after the first commit that waits, whatever the machine does. The commits between are passed over. The first look at
+  a new tip says until when main is to be quiet and by when it is run in any case, and the looks that find it waiting
+  still say nothing of it.
 - `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
 - It runs in a worktree of its own (in `worktrees` of `backgroundFolderInHome` in
   Sources/OneGateBackground/Background.swift) of the clone, so its passes are found in the clone's other checkouts, and
