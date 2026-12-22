@@ -106,7 +106,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
       "left out, as main has its gate in \(gateFolder)/, which the program gate runs")
     return look
   }
-  let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
+  var notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
   func due(of commit: String = tip) -> Due {
     Due(repository: name, origin: origin, commit: commit)
   }

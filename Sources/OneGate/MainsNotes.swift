@@ -36,7 +36,7 @@ package func fetchedMain(in clone: String, to refs: RefsOfALook) throws -> Strin
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
-package final class MainsNotes {
+package struct MainsNotes {
   let clone: String
   private let refs: RefsOfALook
   private let refused: (Refused) throws -> Void
@@ -64,7 +64,7 @@ package final class MainsNotes {
   }
 
   /// The commits origin's `ref` has a note on; none where origin has no such ref yet.
-  func noted(in ref: String) throws -> Set<String> {
+  mutating func noted(in ref: String) throws -> Set<String> {
     if let known = listed[ref] { return known }
     let list =
       try answerWhereItPasses(
@@ -77,7 +77,7 @@ package final class MainsNotes {
 
   /// Nil where the commit has none; one that cannot be read, as where a clone that holds no blobs cannot fetch it, says
   /// neither, and reads as `noteNotRead` where `refused` lets the look go on.
-  func note(of commit: String, in ref: String) throws -> String? {
+  mutating func note(of commit: String, in ref: String) throws -> String? {
     guard try noted(in: ref).contains(commit) else { return nil }
     return try answerWhereItPasses(
       git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone, refused: refused)
@@ -85,12 +85,12 @@ package final class MainsNotes {
   }
 
   /// The failure noted on a commit, by GitHub's run or a machine of one's own.
-  func failure(of commit: String) throws -> FailureNote? {
+  mutating func failure(of commit: String) throws -> FailureNote? {
     try note(of: commit, in: failuresRef).map(FailureNote.init)
   }
 
   /// What GitHub's runs of `systems` came to on main's last commits.
-  package func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
+  package mutating func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     let passes = try systems.map { try noted(in: noteRef(of: $0)) }
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
