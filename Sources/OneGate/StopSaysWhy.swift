@@ -74,8 +74,8 @@ struct Stop {
   }
 
   /// The call as the rule wants it, its message as it was written and each comment in it kept. `…` stands for a message
-  /// that is not given.
-  var written: String {
+  /// that is not given. `function` is what it calls, `fatalError` but in a copy the places are read from (`StopsWritten`).
+  func written(calling function: String) -> String {
     var why = Written()
     if condition == nil { why.add(commentsOf: call.leftParen?.trailingTrivia) }
     let given = saysWhy ? rest : rest.drop { $0.label == nil }
@@ -89,7 +89,7 @@ struct Stop {
       why.add(commentsOf: last.trailingTrivia)
     }
     why.add(commentsOf: call.rightParen?.leadingTrivia)
-    let stop = "\(module)fatalError(\(why.closed))"
+    let stop = "\(module)\(function)(\(why.closed))"
     guard let condition else { return stop }
 
     var holds = Written()
@@ -184,23 +184,90 @@ private struct Written {
   }
 }
 
-/// `text` with each stop the rule refuses that the format writes (`isWrittenByTheFormat`) as the rule wants it. A test's are left, as there no stop is to be, and so is a file that does not parse.
-func withStopsThatSayWhy(_ text: String) -> String {
-  var text = text
+/// A text whose stops the format wrote.
+///
+/// Where each `fatalError` stands once swift-format has laid the text out is read from a copy of it, `marked`, laid out
+/// too, in which each has a mark for its name. To count them would not do: swift-format's UseEarlyExits puts an `else`
+/// that returns before the block it followed, with the stops of both. A mark is as wide as `fatalError`, so the lines
+/// break in the copy where they break in the file.
+struct StopsWritten {
+  fileprivate(set) var marked: String
+  /// The mark of each stop written, in no order.
+  fileprivate(set) var marks: [String] = []
+
+  /// The text as the file has it.
+  var text: String { withoutMarks(marked) }
+
+  fileprivate func withoutMarks(_ text: String) -> String {
+    marks.reduce(text) { $0.replacing($1, with: "fatalError") }
+  }
+
+  /// Each stop written as it stands in `left`, the file as the layout left it, in its order: the line of its
+  /// `fatalError`, and its message as the source has it. It is read from `copy`, `marked` as the layout left that, or from
+  /// `marked` itself where the layout left the file as it was (a file it refuses, or a `.swift-format-ignore` names). The
+  /// line is nil where the file is neither, as after a layout that a signal ended.
+  func places(in left: String, copy: String) -> [(line: Int?, message: String)] {
+    let same = [copy, marked].first { withoutMarks($0) == left }
+    let tree = Parser.parse(source: same ?? marked)
+    let calls = CallsOfMarks(marks: Set(marks))
+    calls.walk(tree)
+    let lines = SourceLocationConverter(fileName: "", tree: tree)
+    return calls.found.map { called, message in
+      (
+        same.map { _ in lines.location(for: called.positionAfterSkippingLeadingTrivia).line },
+        withoutMarks(message.trimmedDescription)
+      )
+    }
+  }
+}
+
+private final class CallsOfMarks: SyntaxVisitor {
+  private let marks: Set<String>
+  private(set) var found: [(called: TokenSyntax, message: ExprSyntax)] = []
+
+  init(marks: Set<String>) {
+    self.marks = marks
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+    let called =
+      node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName
+      ?? node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName
+    if let called, marks.contains(called.text), let message = node.arguments.first {
+      found.append((called, message.expression))
+    }
+    return .visitChildren
+  }
+}
+
+/// `text` with each stop the rule refuses that the format writes (`isWrittenByTheFormat`) as the rule wants it. A test's
+/// are left, as there no stop is to be, and so is a file that does not parse.
+func withStopsThatSayWhy(_ text: String) -> StopsWritten {
+  var written = StopsWritten(marked: text)
+  var number = 9_999
+  func nextMark() -> String {
+    // a name the text has already is no mark, as it would be written back as fatalError
+    repeat { number += 1 } while text.contains("fatal\(number)")
+    return "fatal\(number)"
+  }
   while true {
-    let tree = Parser.parse(source: text)
-    if tree.hasError || importsATestFramework(tree) { return text }
+    let tree = Parser.parse(source: written.marked)
+    if tree.hasError || importsATestFramework(tree) { return written }
     let stops = StopsToWrite(viewMode: .sourceAccurate)
     stops.walk(tree)
-    if stops.found.isEmpty { return text }
+    if stops.found.isEmpty { return written }
     var bytes = tree.syntaxTextBytes
     for (call, stop) in stops.found.reversed() {
+      let mark = nextMark()
+      written.marks.append(mark)
       let start = call.positionAfterSkippingLeadingTrivia.utf8Offset
       bytes.replaceSubrange(
-        start..<call.endPositionBeforeTrailingTrivia.utf8Offset, with: stop.written.utf8)
+        start..<call.endPositionBeforeTrailingTrivia.utf8Offset,
+        with: stop.written(calling: mark).utf8)
     }
     // one in a closure of another's condition is written on the next pass
-    text = String(decoding: bytes, as: UTF8.self)
+    written.marked = String(decoding: bytes, as: UTF8.self)
   }
 }
 

@@ -564,8 +564,8 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
-/// Answers the files it changed, as their bytes before and after tell; `say` is told of those whose stops it wrote, as
-/// that changes the code and not its layout alone.
+/// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
+/// changes the code and not its layout alone (`linesOfStopsWritten`).
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
@@ -584,37 +584,7 @@ package func rewriteToTheStandard(
   // a file one tool cannot parse leaves the other languages laid out
   try refuseTogether([
     {
-      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-        if !swift.isEmpty {
-          var stopsWritten: [String] = []
-          for (file, text) in zip(
-            swift,
-            try fromEachText(swift, in: repository) { _, text in
-              let written = withStopsThatSayWhy(text)
-              return written == text ? nil : written
-            })
-          {
-            // not in place of the file, whose mode and links stay
-            if let text = text.flatMap(\.self) {
-              try Data(text.utf8).write(to: URL(fileURLWithPath: "\(repository)/\(file)"))
-              stopsWritten.append(file)
-            }
-          }
-          if !stopsWritten.isEmpty {
-            say(
-              .passed(
-                "gate: a precondition or preconditionFailure, whose message a release build does not print, is written as a "
-                  + "fatalError in \(stopsWritten.joined(separator: " "))"))
-          }
-          try layOut(
-            by: "swift-format",
-            [
-              "swift", "format", "format", "--in-place", "--parallel", "--configuration",
-              configuration,
-            ]
-              + swift, files: swift.count, in: repository, fix: "mend what swift-format says above")
-        }
-      }
+      if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
     },
     {
       if !kotlin.isEmpty {
@@ -631,6 +601,68 @@ package func rewriteToTheStandard(
     { describedAnew = try layOutTheDescription(repository: repository) },
   ])
   return all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
+}
+
+private func layOutSwift(_ files: [String], repository: String, say: (Line) -> Void) throws {
+  let written = zip(files, try fromEachText(files, in: repository) { withStopsThatSayWhy($1) })
+    .compactMap { file, stops in stops.flatMap { $0.marks.isEmpty ? nil : (file: file, stops: $0) }
+    }
+  try inFolder { folder in
+    var copies: [String] = []
+    for (file, stops) in written {
+      let copy = URL(fileURLWithPath: "\(folder)/\(file)")
+      try FileManager.default.createDirectory(
+        at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(stops.marked.utf8).write(to: copy)
+      copies.append(copy.path)
+    }
+    for (file, stops) in written {
+      // not in place of the file, whose mode and links stay
+      try Data(stops.text.utf8).write(to: URL(fileURLWithPath: "\(repository)/\(file)"))
+    }
+    func laidOut(_ files: [String]) -> Result<Void, any Error> {
+      Result {
+        try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+          try layOut(
+            by: "swift-format",
+            [
+              "swift", "format", "format", "--in-place", "--parallel", "--configuration",
+              configuration,
+            ] + files, files: files.count, in: repository, fix: "mend what swift-format says above")
+        }
+      }
+    }
+    let layout = laidOut(files)
+    // in a run of their own, as swift-format opens every file it is given at once
+    let layoutOfCopies = copies.isEmpty ? .success(()) : laidOut(copies)
+    // told where the layout refuses another file too, as no later run finds a stop that is written
+    var places: [(file: String, line: Int?, message: String)] = []
+    for ((file, stops), copy) in zip(written, copies) {
+      let left = try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)
+      let copyLeft = try String(contentsOfFile: copy, encoding: .utf8)
+      places += stops.places(in: left, copy: copyLeft).map { (file, $0.line, $0.message) }
+    }
+    for line in linesOfStopsWritten(places) { say(.passed(line)) }
+    try layout.get()
+    try layoutOfCopies.get()
+  }
+}
+
+/// What `onegate format` says of the stops it wrote: where each is, with its message, then once what to do. It judges no
+/// message, as nothing in one tells whether it says what holds or what was broken.
+private func linesOfStopsWritten(
+  _ places: [(file: String, line: Int?, message: String)]
+) -> [String] {
+  if places.isEmpty { return [] }
+  return places.map { file, line, message in
+    let place = line.map { "\(file):\($0)" } ?? "\(file), on a line not known"
+    return "gate: \(place): written as a fatalError, its message carried over: \(message)"
+  } + [
+    "gate: each place above was a precondition or preconditionFailure, whose message a release build does not print. "
+      + "Its message was written for a condition, where many say what holds: read each as what a crash prints, which is to "
+      + "say what was found broken, and reword one that says what holds, as \"a bitmap context makes its image\" becomes "
+      + "\"Core Graphics made no image of a bitmap context\""
+  ]
 }
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.

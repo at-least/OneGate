@@ -360,6 +360,47 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// No tool can tell a message that says what holds from one that says what was broken, so format names each stop it
+/// wrote, for its writer to read.
+@Test func formatNamesEachStopItWroteWhereItNowStandsWithItsMessage() throws {
+  let source = """
+    func f(a: Bool, b: Bool) -> Int {
+      let c   = [1,
+        2]
+      precondition(a, "a holds")
+      let d = b ? c[0] : preconditionFailure("left to its writer")
+      if d == 3 { preconditionFailure("three was found") }
+      return d
+    }
+
+    """
+  try inRepository([
+    "src/a.swift": source, "src/b.swift": "let  b = 1\n",
+    "onegate.json": describedGate(describedStep("unit", "true")),
+  ]) { folder in
+    let format = try onegate("format", in: folder)
+    #expect(format.end == .exited(0))
+    #expect(
+      format.text == """
+        gate: src/a.swift:6: written as a fatalError, its message carried over: "a holds"
+        gate: src/a.swift:8: written as a fatalError, its message carried over: "three was found"
+        gate: each place above was a precondition or preconditionFailure, whose message a release build does not print. \
+        Its message was written for a condition, where many say what holds: read each as what a crash prints, which is to \
+        say what was found broken, and reword one that says what holds, as "a bitmap context makes its image" becomes \
+        "Core Graphics made no image of a bitmap context"
+        gate: laid out as the standard has them: src/a.swift src/b.swift
+        """)
+    let left = try String(contentsOfFile: "\(folder)/src/a.swift", encoding: .utf8)
+      .split(separator: "\n", omittingEmptySubsequences: false)
+    #expect(left[5] == "  guard a else { fatalError(\"a holds\") }")
+    #expect(left[7] == "  if d == 3 { fatalError(\"three was found\") }")
+
+    try write(["src/b.swift": "let  b = 2\n"], in: folder)
+    let again = try onegate("format", in: folder)
+    #expect(again.text == "gate: laid out as the standard has them: src/b.swift")
+  }
+}
+
 /// A repository of more Swift files than a shell's soft limit lets one program open at once, as swift-format opens each
 /// in one call, with a step that says the limit it is given.
 private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) throws {
@@ -379,6 +420,18 @@ private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) thro
     // what onegate starts inherits what it raised
     let limit = try String(contentsOfFile: "\(folder)/.git/limit", encoding: .utf8)
     #expect(try #require(Int(limit.trimmingCharacters(in: .newlines))) > 200)
+  }
+}
+
+/// The copies the lines are read from are as many as the files with a stop, and are not open beside them.
+@Test func theStopsAreWrittenInAsManyFilesAsTheLayoutAloneCanOpen() throws {
+  var files = Dictionary(
+    uniqueKeysWithValues: (1...90).map { ("src/Value\($0).swift", "precondition(a, \"x\")\n") })
+  files["onegate.json"] = describedGate(describedStep("unit", "true"))
+  try inRepository(files) { folder in
+    let format = try onegate("format", in: folder, openFiles: "-n 128")
+    #expect(format.end == .exited(0), "\(format.text)")
+    #expect(format.text.components(separatedBy: ":1: written as a fatalError").count == 91)
   }
 }
 

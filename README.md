@@ -96,7 +96,9 @@ system does not let it.
   Python and the shell the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
   `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
-  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. `onegate standard` holds
+  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. It names each stop it
+  wrote, with the line it then stands on and its message, as a message written for a condition often says what holds,
+  where a crash is to print what was found broken: it judges none, and asks for each to be read. `onegate standard` holds
   the files to the standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each
   check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
   of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
