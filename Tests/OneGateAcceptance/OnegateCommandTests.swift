@@ -308,3 +308,43 @@ import Testing
     #expect(!all.text.contains("gate: not run: the part"), "\(all.text)")
   }
 }
+
+/// A repository of more Swift files than a shell's soft limit lets one program open at once, as swift-format opens each
+/// in one call, with a step that says the limit it is given.
+private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) throws {
+  var files = Dictionary(
+    uniqueKeysWithValues: (1...200).map { ("src/Value\($0).swift", "let value\($0) = \($0)\n") })
+  files["onegate.json"] = describedGate(describedStep("unit", "ulimit -Sn > .git/limit"))
+  try inRepository(files, work)
+}
+
+@Test func aRepositoryOfMoreSwiftFilesThanTheSoftLimitOfOpenFilesMeetsTheStandard() throws {
+  try inARepositoryOfManySwiftFiles { folder in
+    let format = try onegate("format", in: folder, openFiles: "-Sn 128")
+    #expect(format.end == .exited(0), "\(format.text)")
+    let ran = try onegate("test", in: folder, openFiles: "-Sn 128")
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.hasPrefix("gate: onegate "), "a limit raised is not told: \(ran.text)")
+    // what onegate starts inherits what it raised
+    let limit = try String(contentsOfFile: "\(folder)/.git/limit", encoding: .utf8)
+    #expect(try #require(Int(limit.trimmingCharacters(in: .newlines))) > 200)
+  }
+}
+
+@Test func aFormatterThatCouldNotOpenAFileIsNotToldAsALayoutToMend() throws {
+  try inARepositoryOfManySwiftFiles { folder in
+    for command in ["standard", "format"] {
+      // the hard limit too, so there is nothing to raise the soft one to
+      let refused = try onegate(command, in: folder, openFiles: "-n 128")
+      #expect(refused.end == .exited(1))
+      #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
+      #expect(refused.text.contains("swift-format could not open a file"), "\(refused.text)")
+      #expect(
+        refused.text.contains(
+          "given 200 files, and a program of this run may hold 128 open at once"), "\(refused.text)"
+      )
+      #expect(!refused.text.contains("onegate format rewrites"), "\(refused.text)")
+      #expect(!refused.text.contains("mend what swift-format says above"), "\(refused.text)")
+    }
+  }
+}

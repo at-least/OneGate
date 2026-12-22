@@ -89,7 +89,10 @@ package struct Background: Sendable {
 
   /// Looks at every repository, and again after each run, until none is to be run now.
   package func run() throws {
-    raiseOpenFiles()
+    // the line whose absence testMain's first one tells of, before a fetch or a folder's listing that may take long
+    log(
+      "onegate test-main: its files are open, and it looks at the clones now, in "
+        + ([projects] + outside.values.sorted()).joined(separator: ", "))
     if GateSystem.current != .linux, !ci.isEmpty {
       log(
         "--ci is passed over: GitHub's machines run Linux alone, and the background on Linux tells of their runs"
@@ -447,39 +450,6 @@ package struct Background: Sendable {
     let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
     if gaveWay { log("\(name): it gave way, and is begun again at a later look") }
     return Tested(end: end, log: path, gaveWay: gaveWay)
-  }
-
-  /// Gives the gates it runs `openFilesOfARun` open files, or the hard limit where it is lower: launchd starts a job
-  /// with 256, too few for tests that open many databases at once. A limit that is higher already is kept.
-  private func raiseOpenFiles() {
-    #if os(Linux)
-      let files = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
-    #else
-      let files = RLIMIT_NOFILE
-    #endif
-    var limit = rlimit()
-    guard unsafe getrlimit(files, &limit) == 0 else {
-      log(unsafe "the open files' limit cannot be read: \(String(cString: strerror(errno)))")
-      return
-    }
-    guard let raised = openFiles(raisedFrom: limit.rlim_cur, hard: limit.rlim_max) else {
-      return log("the gates may open \(limit.rlim_cur) files, as this look was given")
-    }
-    let before = limit.rlim_cur
-    limit.rlim_cur = raised
-    if unsafe setrlimit(files, &limit) == 0 {
-      log("the gates may open \(limit.rlim_cur) files, raised from \(before)")
-    } else {
-      log(
-        unsafe "the gates may open \(before) files, as the limit could not be raised to \(limit.rlim_cur): "
-          + "\(String(cString: strerror(errno)))")
-    }
-  }
-
-  /// The soft limit of open files a look sets, nil where it keeps the one it has.
-  func openFiles(raisedFrom soft: rlim_t, hard: rlim_t) -> rlim_t? {
-    let wanted = rlim_t(openFilesOfARun)
-    return soft < wanted ? min(wanted, hard) : nil
   }
 
   /// A worktree the background runs a gate in, and the variables git and the gate are run with there.

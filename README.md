@@ -42,7 +42,9 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 
 `onegate` alone prints each way each one is called; `subcommands` in Sources/OneGate/Commands.swift is the list. One
 that goes by the description runs from the checkout's root, whatever folder of it it is called in, with git's variables
-cleared, so a git hook's finds the folder's repository.
+cleared, so a git hook's finds the folder's repository. Whichever it is, `onegate` first raises the files it may hold open
+at once from the soft limit to the hard one, which all it starts inherits (`raiseOpenFiles` in
+Sources/OneGate/OpenFiles.swift), and says so only where the system does not let it.
 
 - `onegate test` and `onegate test --all` run the gate; "The two runs" below says what each runs. First a private
   repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the
@@ -811,8 +813,6 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A clone that `git-crypt unlock` gave its filters is run with each turned off (`gitCryptTurnedOff` in
   Sources/OneGateBackground/Background.swift), as one fails in a worktree, which holds no key: its secrets are
   ciphertext there, as on a machine without the key, for git and for the gate it runs.
-- Each look raises the open files its gates may have to `openFilesOfARun` in Sources/OneGate/Container.swift, the
-  container's, or to the hard limit where that is lower, and says so: launchd starts a job with 256.
 - On macOS it is started in the user's own session, as a UI test needs the screen, which a run begun beside it shares.
 - `--watch <ssh host>` reads the other machine's sign of life, which its own `onegate test-main` writes as it runs
   (`giveSigns` in Sources/OneGateBackground/Background.swift), at each look and during a long one, and tells the user

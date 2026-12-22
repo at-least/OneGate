@@ -1063,14 +1063,6 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
   }
 }
 
-@Test func aLookRaisesTheOpenFilesOfItsGatesAndKeepsAHigherLimit() throws {
-  try withApp(gate: "exit 0") { _, background in
-    #expect(background.openFiles(raisedFrom: 256, hard: rlim_t.max) == rlim_t(openFilesOfARun))
-    #expect(background.openFiles(raisedFrom: 256, hard: 10240) == 10240)
-    #expect(background.openFiles(raisedFrom: 524288, hard: 524288) == nil)
-  }
-}
-
 /// GitHub's machines run Linux alone: on macOS a repository with a workflow is run here, as one with none, whatever its
 /// workflow names.
 @Test func onMacOSARepositoryWithAWorkflowIsRunHere() throws {

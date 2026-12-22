@@ -107,7 +107,7 @@ private func refuseExceptionsInPython(_ python: [String], repository: String) th
   }
 }
 
-private func refuseWhatRuffReports(_ python: [String], repository: String) throws {
+func refuseWhatRuffReports(_ python: [String], repository: String) throws {
   struct Finding: Decodable {
     struct Place: Decodable { let row: Int }
     struct Fix: Decodable { let message: String? }
@@ -145,18 +145,25 @@ private func refuseWhatRuffReports(_ python: [String], repository: String) throw
         "ruff reports the above; onegate format sorts the imports (I001), and each other rule is explained at "
           + "https://docs.astral.sh/ruff/rules/<rule>")
     }
-    let (laidOut, changed) = try attempt(
-      withoutVariables(startingWith: "RUFF_") + [
-        ruff, "format", "--check", "--quiet", "--output-format=concise", "--config", configuration,
-        "--no-cache",
-      ] + files, in: repository)
-    switch laidOut {
-    case .exited(0): break
-    case .exited(1):
-      said.append(
-        "\(withoutThePath(changed))\nruff would change the layout of the files above: onegate format rewrites it"
-      )
-    default: said.append("\(withoutThePath(changed))\nruff cannot read a file above: mend it there")
+    do {
+      let (laidOut, changed) = try attemptLayout(
+        by: "ruff",
+        withoutVariables(startingWith: "RUFF_") + [
+          ruff, "format", "--check", "--quiet", "--output-format=concise", "--config",
+          configuration, "--no-cache",
+        ] + files, files: files.count, in: repository)
+      switch laidOut {
+      case .exited(0): break
+      case .exited(1):
+        said.append(
+          "\(withoutThePath(changed))\nruff would change the layout of the files above: onegate format rewrites it"
+        )
+      default:
+        said.append("\(withoutThePath(changed))\nruff cannot read a file above: mend it there")
+      }
+    } catch let refused as Refused {
+      // beside its findings, which stand though this run did not read each file
+      said.append(refused.description)
     }
     if !said.isEmpty { throw Refused(said.joined(separator: "\n")) }
   }
@@ -418,9 +425,9 @@ func layOutPython(_ files: [String], repository: String) throws {
     let clean = withoutVariables(startingWith: "RUFF_")
     // a finding it cannot mend is onegate test's to say, and a file it cannot read is the layout's, next
     _ = try attempt(clean + [ruff, "check", "--select", "I", "--fix"] + words, in: repository)
-    try passing(
-      clean + [ruff, "format"] + words, in: repository,
-      fix: "ruff laid out every file it can read: mend those above")
+    try layOut(
+      by: "ruff", clean + [ruff, "format"] + words, files: files.count, in: repository,
+      fix: "it laid out every file it can read: mend those above")
   }
 }
 

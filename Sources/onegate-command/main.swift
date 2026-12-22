@@ -2,6 +2,8 @@ import Foundation
 import OneGate
 import OneGateBackground
 
+// first, so that whatever it starts inherits it
+do { try raiseOpenFiles() } catch { say(.failed("onegate: \(error)")) }
 let folder = FileManager.default.currentDirectoryPath
 let given = ProcessInfo.processInfo.environment
 let home = given["HOME"] ?? NSHomeDirectory()
