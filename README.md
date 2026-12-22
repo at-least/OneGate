@@ -92,7 +92,10 @@ system does not let it.
   command's, OneGate's lines go to the errors, and the command ends with its status, or 128 and the number of the signal
   that ended it.
 - `onegate format` lays out `onegate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the
-  Python and the shell the standard checks, as the standard has them. `onegate standard` holds the files to the standard
+  Python and the shell the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
+  `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
+  `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
+  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. `onegate standard` holds the files to the standard
   as `onegate test` does first, for a mend's next look in seconds, and runs no step. `onegate standard --each <folder of
   clones>` holds the tip of origin's main of each clone there, and of each that a `--repository <folder>` names, to the
   version that runs it, in a copy, and a private repository to having no workflow, so that what an upgrade refuses of
@@ -323,6 +326,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `no-crash-in-tests`: an `x!`, `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure` in a file that
     imports Testing or XCTest, as it ends the process and every other test's result with it. The body of an exit test
     (`#expect(processExitsWith:)`) may.
+  - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
+    build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
+    Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
+    else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, stand.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
     `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
     target that starts programs has.

@@ -268,7 +268,7 @@ private func gateAnswer(
         }
       }
     }
-    preconditionFailure(
+    fatalError(
       "onegate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
   } catch {
     if let status = interruptedStatus { return status }

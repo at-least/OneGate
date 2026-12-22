@@ -61,8 +61,9 @@ func anExpectationHoldsOneCondition(line: String, refused: Bool) {
 func aTestDoesNotEndItsProcess(line: String, refused: Bool) {
   let body = "@Test func t() async throws {\n  \(line)\n}\n"
   #expect(rules("import Testing\n\n\(body)") == (refused ? ["4 no-crash-in-tests"] : []))
-  // swift-format's own rules and the design hold it elsewhere
-  #expect(rules(body, of: "Sources/A/A.swift") == [])
+  // swift-format's own rules, stop-says-why and the design hold it elsewhere
+  let elsewhere = rules(body, of: "Sources/A/A.swift").filter { $0.hasSuffix("no-crash-in-tests") }
+  #expect(elsewhere == [])
 }
 
 @Test func theFixOfACrashIsOfTheFrameworkTheFileImports() {

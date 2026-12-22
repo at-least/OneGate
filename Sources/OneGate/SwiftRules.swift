@@ -44,17 +44,42 @@ enum SwiftRule: String, CaseIterable {
   case oneConditionPerExpect = "one-condition-per-expect"
   case testDecides = "test-decides"
   case noCrashInTests = "no-crash-in-tests"
+  case stopSaysWhy = "stop-says-why"
   case environmentAtEntry = "environment-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
 }
 
+/// What stands in no other declaration, that of each clause of an `#if` too.
+private func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item] {
+  statements.flatMap { statement -> [CodeBlockItemSyntax.Item] in
+    guard let condition = statement.item.as(IfConfigDeclSyntax.self) else {
+      return [statement.item]
+    }
+    return condition.clauses.flatMap { clause -> [CodeBlockItemSyntax.Item] in
+      guard case .statements(let inside)? = clause.elements else { return [] }
+      return itemsOfTheFile(inside)
+    }
+  }
+}
+
+private func modulesImported(_ tree: SourceFileSyntax) -> [String] {
+  itemsOfTheFile(tree.statements).compactMap {
+    $0.as(ImportDeclSyntax.self)?.path.first?.name.identifier?.name
+  }
+}
+
+/// Whether the file is a test's, as swift-format tells one whose force unwraps it lets stand.
+func importsATestFramework(_ tree: SourceFileSyntax) -> Bool {
+  let imported = modulesImported(tree)
+  return imported.contains("XCTest") || imported.contains("Testing")
+}
+
 private final class SwiftRules: SyntaxVisitor {
   private(set) var findings: [String] = []
   private let file: String
   private let converter: SourceLocationConverter
-  /// A file that imports a test framework, as swift-format tells one whose force unwraps it lets stand.
   private let tests: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
@@ -64,11 +89,9 @@ private final class SwiftRules: SyntaxVisitor {
     self.file = file
     self.builtOnMacOS = builtOnMacOS
     converter = SourceLocationConverter(fileName: file, tree: tree)
-    let imported = Self.ofTheFile(tree.statements).compactMap {
-      $0.as(ImportDeclSyntax.self)?.path.first?.name.identifier?.name
-    }
+    let imported = modulesImported(tree)
     xcTest = imported.contains("XCTest")
-    tests = xcTest || imported.contains("Testing")
+    tests = importsATestFramework(tree)
     let folders = file.split(separator: "/").map(String.init)
     let name = folders.last ?? file
     readsTheEnvironment =
@@ -77,22 +100,8 @@ private final class SwiftRules: SyntaxVisitor {
     super.init(viewMode: .sourceAccurate)
   }
 
-  /// What stands in no other declaration, that of each clause of an `#if` too.
-  private static func ofTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item]
-  {
-    statements.flatMap { statement -> [CodeBlockItemSyntax.Item] in
-      guard let condition = statement.item.as(IfConfigDeclSyntax.self) else {
-        return [statement.item]
-      }
-      return condition.clauses.flatMap { clause -> [CodeBlockItemSyntax.Item] in
-        guard case .statements(let inside)? = clause.elements else { return [] }
-        return ofTheFile(inside)
-      }
-    }
-  }
-
   private static func holdsAnEntry(_ tree: SourceFileSyntax) -> Bool {
-    ofTheFile(tree.statements).contains { item in
+    itemsOfTheFile(tree.statements).contains { item in
       guard let attributes = item.asProtocol((any WithAttributesSyntax).self)?.attributes
       else { return false }
       return named("main", in: attributes)
@@ -259,9 +268,8 @@ private final class SwiftRules: SyntaxVisitor {
     if ["getenv", "setenv", "unsetenv"].contains(called) {
       refuseEnvironment(node, "\(called)(…) is called")
     }
-    if tests, !isInAnExitTest(node),
-      ["fatalError", "precondition", "preconditionFailure"].contains(called)
-    {
+    if !tests, let stop = Stop(node) { refuseSilence(of: stop, node) }
+    if tests, !isInAnExitTest(node), Stop.functions.contains(called) {
       refuse(
         node, "\(called)(…) ends the test process, and with it every other test's result",
         rule: .noCrashInTests,
@@ -270,6 +278,27 @@ private final class SwiftRules: SyntaxVisitor {
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
     return .visitChildren
+  }
+
+  /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both.
+  private func refuseSilence(of stop: Stop, _ node: FunctionCallExprSyntax) {
+    if stop.function == "fatalError", stop.saysWhy { return }
+    let isWritten = stop.isAStatement && stop.saysWhy
+    let written = stop.written
+    let text =
+      written.contains("\n")
+      ? "\(stop.function == "precondition" ? "guard … else { fatalError(…) }" : "fatalError(…)") of the same arguments"
+      : written
+    refuse(
+      node,
+      stop.function == "fatalError"
+        ? "fatalError stops the program and does not say why"
+        : "a release build stops at \(stop.function) and prints no message", rule: .stopSaysWhy,
+      fix: "write \(text)"
+        + (stop.function == "precondition" && !stop.isAStatement ? ", a statement of its own" : "")
+        + (stop.saysWhy
+          ? "" : " with why the program stops there in place of …, which nothing here says")
+        + (isWritten ? ", which onegate format writes too" : ""))
   }
 
   /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it

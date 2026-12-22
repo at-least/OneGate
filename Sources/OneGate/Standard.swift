@@ -489,7 +489,8 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 }
 
 /// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
-/// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt.
+/// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
+/// message in a release build is written as one that does (`withStopsThatSayWhy`).
 /// Answers the files it changed, as their bytes before and after tell.
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = []
@@ -511,6 +512,18 @@ package func rewriteToTheStandard(
     {
       try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
         if !swift.isEmpty {
+          for (file, text) in zip(
+            swift,
+            try fromEachText(swift, in: repository) { _, text in
+              let written = withStopsThatSayWhy(text)
+              return written == text ? nil : written
+            })
+          {
+            // not in place of the file, whose mode and links stay
+            if let text = text.flatMap(\.self) {
+              try Data(text.utf8).write(to: URL(fileURLWithPath: "\(repository)/\(file)"))
+            }
+          }
           try layOut(
             by: "swift-format",
             [
