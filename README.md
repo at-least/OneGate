@@ -691,6 +691,13 @@ by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets g
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
 is. One that cannot be deleted is said.
 
+On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
+takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
+that waits for its turn says so; a repository still run by `gate` takes no turn. A step's bounds begin once it has its simulator. So a project cannot have two at once:
+work that has one and asks for a second (a step with `"simulator"` whose script runs `onegate simulator`) would wait for
+itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose script
+runs `onegate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait out.
+
 ### Install `onegate`
 
 `onegate` goes onto the PATH of each machine, built from a version's tag (`--build-system native --static-swift-stdlib`

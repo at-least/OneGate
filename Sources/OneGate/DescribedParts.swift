@@ -3,10 +3,12 @@ import Foundation
 extension Description {
   /// The parts the gate runs, as `onegate.json` describes them. Where they are some of it alone, as a run by hand takes,
   /// `whole` is all of it, by which a test that no step runs is told.
-  func gateParts(of whole: Description? = nil) -> [Part] {
+  func gateParts(of whole: Description? = nil, simulators: SimulatorPlaces = .ofThisMachine)
+    -> [Part]
+  {
     parts.map { part in
       Part(part.name, on: part.onlyOn) { (steps) throws(PartStopped) in
-        try DescribedRun(of: part, in: whole ?? self, by: steps).run()
+        try DescribedRun(of: part, in: whole ?? self, by: steps, simulators: simulators).run()
       }
     }
   }
@@ -41,15 +43,20 @@ private final class DescribedRun {
   private let part: DescribedPart
   private let description: Description
   private let steps: Steps
+  private let simulators: SimulatorPlaces
   private var ended: [String: Ended] = [:]
   /// The tests `swift test list` lists of each package tested so far, by the name of the check that listed them.
   private var listed: [String: [ListedSwiftTest]] = [:]
   private var packages: [String: SwiftPackageRead] = [:]
 
-  init(of part: DescribedPart, in description: Description, by steps: Steps) {
+  init(
+    of part: DescribedPart, in description: Description, by steps: Steps,
+    simulators: SimulatorPlaces
+  ) {
     self.part = part
     self.description = description
     self.steps = steps
+    self.simulators = simulators
   }
 
   func run() throws(PartStopped) {
@@ -178,7 +185,12 @@ private final class DescribedRun {
   private func work(of entry: DescribedEntry) throws {
     do {
       guard let device = entry.simulator else { return try work(of: entry, udid: nil) }
-      try withSimulator(device, iOS: .newest) { try work(of: entry, udid: $0.udid) }
+      // the entry's bounds are its programs', so they begin once it has its simulator
+      try withSimulator(device, iOS: .newest, in: simulators, say: say) { simulator in
+        var given = entry
+        given.environment.merge(simulator.environment) { $1 }
+        try work(of: given, udid: simulator.udid)
+      }
     } catch let refused as Refused {
       let whys = [(entry.name, entry.why), ("the part \(part.name)", part.why)].compactMap {
         of, why in
