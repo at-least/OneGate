@@ -136,8 +136,10 @@ func noteUndecided(
   var ends: [String] = []
   for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
   if case .passedAtTheSecondRun = run.end { ends.append("passed when it ran once more") }
+  // to the thousandth, as a line that is there already is added once: of two runs that end in one second each counts
+  let ended = Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   return try pushed(
-    line: "\(Date().formatted(.iso8601)) \(ends.joined(separator: "; then "))",
+    line: "\(ended) \(ends.joined(separator: "; then "))",
     to: undecidedRef(of: .current), of: commit, in: repository)
 }
 

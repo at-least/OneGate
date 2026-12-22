@@ -336,6 +336,27 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   #expect(endOfOutputWithEachFailure("\(early)\n\(end)\n") == "\(early)\n\(end)")
 }
 
+/// Else a commit whose runs end at once would be run for ever, as `onegate due` counts the lines.
+@Test func eachUndecidedRunHasALineThoughTwoEndInOneSecond() throws {
+  try withApp([:]) { app in
+    for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+      try git(["config", key, value], in: app.clone)
+    }
+    let repository = try Repository(holding: app.clone)
+    let run = try #require(
+      try wholeRun(by: "onegate") { _ in
+        GateRun(end: .signaled(SIGKILL), log: "\(app.folder)/none", gaveWay: false)
+      })
+    // of six in a row two at least end in one second, as a note takes some hundredths of one
+    for _ in 1...6 {
+      #expect(try noteUndecided(run, of: try app.tip(), in: repository) == nil)
+    }
+    let ref = undecidedRef(of: .current)
+    let note = try gitAnswer(["notes", "--ref=\(ref)", "show", "main"], in: app.origin)
+    #expect(undecidedEnds(in: note).count == 6, "\(note)")
+  }
+}
+
 /// What a machine's home and what it says as it fails are no words for a note of a public repository.
 @Test func theNoteOfAFailureHoldsItsStepsAndNothingElseItPrinted() throws {
   try withApp([:]) { app in
