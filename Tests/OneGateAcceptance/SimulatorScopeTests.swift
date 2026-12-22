@@ -326,7 +326,9 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
 @Test func aSimulatorThatNoRunLooksForAnyMoreIsSaidAsThat() throws {
   let ran = try onTheStandIn(["true", "{udid}"]) { state in
     try plantASettled(in: state)
-    try write(["clone-late": "", "clone-signals": "", "list-does": agesHolds], in: state)
+    // the first list is of the runtimes, when there is no hold yet
+    let ages = #"[ "$3" = runtimes ] || "# + agesHolds
+    try write(["clone-late": "", "clone-signals": "", "list-does": ages], in: state)
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.holds == [], "\(ran.text)")
@@ -359,6 +361,8 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
   #expect(ran.log.contains("simctl clone kept onegate-repository-"), "\(ran.log)")
   #expect(!ran.log.contains("simctl create"), "\(ran.log)")
   #expect(!ran.log.contains("simctl delete kept"), "\(ran.log)")
+  // the time of the hold is, as its file is open
+  #expect(!ran.text.contains("is not set"), "\(ran.text)")
 }
 
 /// The settled one's, which has no hold of its own name.
@@ -367,6 +371,8 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
   #expect(ran.end == .exited(1), "\(ran.text)")
   let line =
     "simulator: may be left: the simulator \(settled) being made, if Apple's service still makes it: "
+    + "simctl gave no answer when asked for it, it was not there when last looked for, and the first run on a "
+    + "simulator on this Mac that finds it deletes it"
   #expect(ran.text.contains(line), "\(ran.text)")
 }
 
