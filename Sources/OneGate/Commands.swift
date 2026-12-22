@@ -50,11 +50,13 @@ package let subcommands: [Subcommand] = [
 ]
 
 /// Each way one subcommand is called, or every one of them.
-package func usage(of name: String? = nil) -> String {
+package func usages(of name: String? = nil) -> [String] {
   subcommands.filter { name == nil || $0.name == name }.flatMap { command in
     command.usages.map { $0.isEmpty ? "onegate \(command.name)" : "onegate \(command.name) \($0)" }
-  }.joined(separator: ", ")
+  }
 }
+
+package func usage(of name: String? = nil) -> String { usages(of: name).joined(separator: ", ") }
 
 /// Runs a subcommand that goes by the checkout's description, of which the rest are the parts: `parts` makes them once
 /// the run may begin, so what holds the machine for it (a lock) goes there too. `repository` is the root

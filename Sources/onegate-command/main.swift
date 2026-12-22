@@ -12,7 +12,9 @@ let words = Array(CommandLine.arguments.dropFirst())
 let (environment, swift) = preparedEnvironment(given, home: home, currentDirectory: folder)
 for name in given.keys where environment[name] == nil { unsafe unsetenv(name) }
 for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
-if swift == nil, subcommands.contains(where: { $0.name == words.first && $0.place == .checkout }) {
+if swift == nil, !asksForItsUsage(words),
+  subcommands.contains(where: { $0.name == words.first && $0.place == .checkout })
+{
   say(
     .failed(
       "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)")

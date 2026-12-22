@@ -60,6 +60,20 @@ import Testing
   }
 }
 
+/// Asked in a folder of no repository, on a PATH with no Swift, as a program that is set up is.
+@Test(arguments: subcommands.map(\.name))
+func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
+  try inFolder { folder in
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let help = try onegate(
+      name, "--help", in: folder, environment: ["PATH": "/usr/bin:/bin", "HOME": folder])
+    #expect(help.end == .exited(0), "\(help.text)")
+    #expect(
+      help.text.split(separator: "\n").map(String.init).starts(with: usages(of: name)),
+      "\(help.text)")
+  }
+}
+
 /// What the file says beside its parts is held, and a run waits for another that holds its lock.
 @Test func theFrozenFilesAndTheLockOfTheDescriptionAreHeld() throws {
   let name = "test-\(UUID().uuidString)"

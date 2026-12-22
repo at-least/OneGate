@@ -4,6 +4,10 @@ import Foundation
 /// versions before 0.36, runs.
 package let gateFolder = "Gate"
 
+/// Whether the words are a subcommand and `--help` alone: after a subcommand's own first word it may be another
+/// program's, as Gradle's in `onegate gradle android --help`.
+package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
+
 /// The program `onegate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
@@ -20,6 +24,11 @@ package func onegate(
     return 1
   }
   let rest = Array(words.dropFirst())
+  if asksForItsUsage(words) {
+    for line in usages(of: name) { say(.passed(line)) }
+    say(.passed("what it does: https://github.com/at-least/OneGate#the-subcommands"))
+    return 0
+  }
   switch name {
   case "test-main": return testMain(rest)
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
