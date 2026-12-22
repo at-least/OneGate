@@ -181,12 +181,16 @@ package func review(
             + "(\(seconds(since: began))s)"))
     }
   case "plan" where words.count == 2:
-    let reviewers = try ReviewMachineFile(home: home).givenReviewers()
-    let unfinished = try reviewPlan(words[1], in: folder, by: reviewers, home: home, say: say)
+    let machine = try ReviewMachineFile(home: home)
+    let unfinished = try reviewPlan(
+      words[1], in: folder, by: try machine.givenReviewers(), shown: machine.shown, home: home,
+      say: say)
     try refuse(failed: unfinished.failed)
   case "range" where words.count == 1:
-    let reviewers = try ReviewMachineFile(home: home).givenReviewers()
-    try refuse(failed: try reviewRangeOfACheckout(in: folder, by: reviewers, home: home, say: say))
+    let machine = try ReviewMachineFile(home: home)
+    try refuse(
+      failed: try reviewRangeOfACheckout(
+        in: folder, by: try machine.givenReviewers(), shown: machine.shown, home: home, say: say))
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
@@ -406,6 +410,9 @@ struct ReviewMachineFile {
   let findings: String?
   /// None on a machine that reviews nothing.
   let reviewers: [Reviewer]
+  /// The files and folders of the machine's own tools, by their whole paths, that a review's sandbox shows read-only
+  /// where they stand, beside the system's own (`ReviewSandbox`). None of them may hold a key, as each reviewer reads it.
+  let shown: [String]
 
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
@@ -413,8 +420,9 @@ struct ReviewMachineFile {
   init(home: String) throws {
     path = "\(home)/\(reviewFileInHome)"
     let wanted =
-      "write \(path) as a JSON object of \(Self.findingsWanted), and \"reviewers\": [\(Reviewer.wanted), …] on a "
-      + "machine that reviews"
+      "write \(path) as a JSON object of \(Self.findingsWanted), and on a machine that reviews "
+      + "\"reviewers\": [\(Reviewer.wanted), …] and \"shown\": [\"<whole path of the machine's tools that a review may "
+      + "run>\", …]"
     guard let data = FileManager.default.contents(atPath: path) else {
       throw Refused("there is no \(path): \(wanted)")
     }
@@ -432,7 +440,9 @@ struct ReviewMachineFile {
           + "one of the list, with the key environment, {} where it is given no variable: \(wanted)"
       )
     }
-    if let other = object.keys.sorted().first(where: { !["findings", "reviewers"].contains($0) }) {
+    if let other = object.keys.sorted().first(where: {
+      !["findings", "reviewers", "shown"].contains($0)
+    }) {
       throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
     }
     if let given = object["findings"] {
@@ -453,6 +463,17 @@ struct ReviewMachineFile {
       }
     } else {
       reviewers = []
+    }
+    guard let shown = (object["shown"] ?? [String]()) as? [String],
+      shown.allSatisfy({ $0.hasPrefix("/") })
+    else {
+      throw Refused("\(path)'s shown is no list of whole paths: \(wanted)")
+    }
+    self.shown = shown
+    guard reviewers.isEmpty || object["shown"] != nil else {
+      throw Refused(
+        "\(path) gives reviewers and no shown, the machine's tools a review may run, [] for none: \(wanted)"
+      )
     }
     let names = reviewers.map(\.name)
     if let twice = names.first(where: { name in names.count { $0 == name } > 1 }) {

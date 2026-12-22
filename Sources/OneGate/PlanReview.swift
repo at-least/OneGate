@@ -1,6 +1,6 @@
 import Foundation
 
-/// One of the reviewers that the machine's file gives in `reviewers`: an agent, run in a container of its own for each
+/// One of the reviewers that the machine's file gives in `reviewers`: an agent, run in a sandbox of its own for each
 /// review. What is one user's (its program, its words, its sign-in, the prompt, the program that tells a session) is the
 /// machine's to give, and this repository names none of it.
 struct Reviewer: Equatable {
@@ -8,9 +8,9 @@ struct Reviewer: Equatable {
   let name: String
   /// The model, which each note's line names, of no blank.
   let model: String
-  /// The program on the machine, mounted read-only in the container as `/usr/local/bin/<name>`.
+  /// The program on the machine, which its sandbox shows read-only by the reviewer's name.
   let program: String
-  /// Its words in the container, in which `{prompt}` is the prompt.
+  /// Its words, in which `{prompt}` is the prompt.
   let words: [String]
   /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
   /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
@@ -210,11 +210,7 @@ func planPrompt(own: String, repository: String, commit: String, plans: [String]
     """
 }
 
-private let reviewImageFile = """
-  FROM debian:13-slim
-  RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates git ripgrep \\
-    && rm -rf /var/lib/apt/lists/*
-  """
+/// How long a plan's turn may run.
 private let reviewBound = 45 * 60
 
 /// The names of the reviewers of a plan whose quota is spent, and of those whose review failed, each said before.
@@ -229,7 +225,8 @@ struct ReviewersThatDidNotFinish {
 /// failed, or whose quota is spent, is noted once every reviewer has answered, as the gate takes a spent quota for an
 /// answer where no other note says otherwise, and would let the work through before the next reviewer has read the plan.
 func reviewPlan(
-  _ given: String, in folder: String, by reviewers: [Reviewer], home: String, say: (Line) -> Void
+  _ given: String, in folder: String, by reviewers: [Reviewer], shown: [String], home: String,
+  say: (Line) -> Void
 ) throws -> ReviewersThatDidNotFinish {
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
@@ -241,11 +238,11 @@ func reviewPlan(
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
-  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer) }
+  try refuseWhatIsMissing(for: reviewers, shown: shown)
   var unfinished = ReviewersThatDidNotFinish()
   var held: [(reviewer: Reviewer, end: ReviewEnd)] = []
   unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
-    let end = try reviewed(plan, by: reviewer, home: home, say: say)
+    let end = try reviewed(plan, by: reviewer, shown: shown, home: home, say: say)
     guard case .points(let points) = end else { return held.append((reviewer, end)) }
     try note(end, on: plan, by: reviewer, home: home, say: say)
     try tell(points, of: plan, by: reviewer, home: home, say: say)
@@ -369,10 +366,15 @@ func inTurn<Made>(
   )
 }
 
-/// Refuses a reviewer whose program or prompts are no files on this machine, as docker would make a folder, root's, where
-/// a program it is to mount is missing, or whose variables onegate was not started with, as docker leaves out in
-/// silence a variable it is to pass on and does not find.
-func refuseWhatIsMissing(for reviewer: Reviewer) throws {
+/// Refuses, before any review is begun, what is wrong with the machine for every one of them.
+func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String]) throws {
+  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer) }
+  try refuseUnlessASandboxStarts(shown: shown)
+}
+
+/// Refuses a reviewer whose program or prompts are no files on this machine, or whose variables onegate was not started
+/// with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
+private func refuseWhatIsMissing(for reviewer: Reviewer) throws {
   let missing = reviewer.environment.values.sorted().filter {
     (environmentOfTheGate[$0] ?? "").isEmpty
   }
@@ -395,13 +397,9 @@ func refuseWhatIsMissing(for reviewer: Reviewer) throws {
   }
 }
 
-/// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt`, and where one
-/// that runs has a folder of its own (`withAReviewsFolder`).
-package let reviewsFolderInHome = ".cache/onegate/reviews"
-
 /// The plan reviewed by one reviewer, its answer kept.
 private func reviewed(
-  _ plan: PlanToReview, by reviewer: Reviewer, home: String, say: (Line) -> Void
+  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, say: (Line) -> Void
 ) throws -> ReviewEnd {
   try inTurn(of: reviewer, home: home, say: say) {
     let began = ContinuousClock.now
@@ -419,7 +417,7 @@ private func reviewed(
         repository: plan.repository, commit: plan.commit, plans: plan.plans)
       let workdir = "/review/\(plan.repository)"
       let answer = try runReviewer(
-        reviewer, prompt: prompt, image: try reviewImage(home: home, say: say),
+        reviewer, prompt: prompt, shown: shown,
         mounts: [Mount(on: tree, at: workdir, readOnly: true)],
         workdir: workdir, bound: reviewBound, home: home, folder: folder, say: say)
       let file = plan.answer(of: reviewer, home: home)
@@ -471,155 +469,6 @@ private func tell(
         + "\(why(told.text)); send \(answer) to the session of \(plan.repository)")
   }
   say(.passed("onegate review: its \(points) points told by \(named(words))"))
-}
-
-/// `work` given a folder of its own for one review, deleted after it with all that it holds, a copy of a sign-in among
-/// it. Its name begins with this program's number, by which a later review finds one whose program was killed.
-func withAReviewsFolder<Made>(
-  home: String, say: (Line) -> Void, _ work: (_ folder: String) throws -> Made
-) throws -> Made {
-  let folder =
-    "\(home)/\(reviewsFolderInHome)/\(runningReviews)/\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
-  try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-  defer { removeReviewsFolder(folder, saying: say) }
-  return try work(folder)
-}
-
-/// Beside the repositories' folders, none of which begins with a dot.
-private let runningReviews = ".running"
-
-/// Deletes what reviews left whose program was killed, by any reviewer: their containers and their folders. One of a
-/// program that still runs stays.
-func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
-  try removeWhatEndedRunsLeft(say: say)
-  try removeFoldersOfEndedReviews(home: home, say: say)
-}
-
-/// One that cannot be deleted is said, and holds no review back.
-func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
-  let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
-  guard isFolder(running) else { return }
-  for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
-  where isGone(process: name.split(separator: "-").first) {
-    say(.passed("onegate review: deleting \(running)/\(name), whose program is gone"))
-    removeReviewsFolder("\(running)/\(name)", saying: say)
-  }
-}
-
-/// `removeReviewsFolder`, a failure said and not thrown: the review it was of has ended.
-private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
-  do { try removeReviewsFolder(folder) } catch {
-    say(.failed("onegate review: \(folder) is not deleted, delete it by hand: \(error)"))
-  }
-}
-
-/// The image reviews run in, built once from `reviewImageFile` and named by its hash, under a lock, so that two
-/// reviews do not build it at once.
-func reviewImage(home: String, say: (Line) -> Void) throws -> String {
-  let hash = try inFolder { scratch in
-    let file = "\(scratch)/Dockerfile"
-    try Data(reviewImageFile.utf8).write(to: URL(fileURLWithPath: file))
-    return try sha256(of: file)
-  }
-  let image = "onegate-review:\(hash.prefix(12))"
-  let locks = "\(home)/\(locksFolderInHome)"
-  try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
-  return try whileHolding("\(locks)/review-image.lock", what: "the build of \(image)", say: say) {
-    let there = try attempt(["docker", "image", "inspect", "--format", "{{.Id}}", image])
-    if there.end == .exited(0) { return image }
-    say(.passed("onegate review: building the reviews' image \(image), once"))
-    try inFolder { context in
-      try Data(reviewImageFile.utf8).write(to: URL(fileURLWithPath: "\(context)/Dockerfile"))
-      try passing(
-        ["docker", "build", "--progress=plain", "--pull", "--tag", image, context],
-        stoppingAfter: 20 * 60, marks: failureMarks + ["ERROR:"],
-        fix:
-          "the reviews' image is not built: mend what docker's words above name, then run the command again"
-      )
-    }
-    return image
-  }
-}
-
-/// A folder of the machine given to a review's container.
-struct Mount {
-  let on: String
-  let at: String
-  let readOnly: Bool
-}
-
-/// What a reviewer gave: how it ended, and its whole output, which is kept as its answer.
-struct ReviewersAnswer {
-  let end: ReviewEnd
-  let text: String
-}
-
-/// The reviewer run in a container of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, a
-/// home with a copy of its sign-in, docker's own network, and nothing else of the machine. The container is deleted
-/// after it. An output that holds the value of a variable the reviewer was given is kept nowhere.
-func runReviewer(
-  _ reviewer: Reviewer, prompt: String, image: String, mounts: [Mount], workdir: String,
-  bound: Int, home: String, folder: String, say: (Line) -> Void
-) throws -> ReviewersAnswer {
-  let reviewersHome = "\(folder)/home"
-  try FileManager.default.createDirectory(atPath: reviewersHome, withIntermediateDirectories: true)
-  for file in reviewer.copied {
-    let copy = "\(reviewersHome)/\(file)"
-    try FileManager.default.createDirectory(
-      atPath: (copy as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    guard FileManager.default.fileExists(atPath: "\(home)/\(file)") else {
-      throw Refused(
-        "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
-          + "this machine first where it is its sign-in, else write the file")
-    }
-    // the file a link names, as the link's own path is not in the container
-    let resolved = URL(fileURLWithPath: "\(home)/\(file)").resolvingSymlinksInPath().path
-    try FileManager.default.copyItem(atPath: resolved, toPath: copy)
-  }
-  for mark in reviewer.marks {
-    let path = "\(reviewersHome)/\(mark)"
-    try FileManager.default.createDirectory(
-      atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    try Data().write(to: URL(fileURLWithPath: path))
-  }
-  // the account the container runs as, which an agent looks up for its home
-  let passwd = "\(folder)/passwd"
-  try Data("reviewer:x:\(getuid()):\(getgid())::/home/reviewer:/bin/sh\n".utf8).write(
-    to: URL(fileURLWithPath: passwd))
-  // labelled as a full run's, so that the next run deletes one whose run was killed
-  let name = "onegate-review-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
-  // by name alone, as docker reads each value from this process's own environment
-  let variables = reviewer.environment.keys.sorted().flatMap { ["--env", $0] }
-  let volumes =
-    ["--volume", "\(passwd):/etc/passwd:ro", "--volume", "\(reviewersHome):/home/reviewer"]
-    + mounts.flatMap { ["--volume", "\($0.on):\($0.at)\($0.readOnly ? ":ro" : "")"] }
-    + ["--volume", "\(reviewer.program):/usr/local/bin/\(reviewer.name):ro"]
-  var words = [
-    "docker", "run", "--rm", "--name", name, "--label", "\(ownerLabel)=\(getpid())", "--init",
-    "--network", "bridge", "--memory", "8g", "--memory-swap", "8g", "--cpu-shares", "256",
-    "--user", "\(getuid()):\(getgid())", "--env", "HOME=/home/reviewer",
-  ]
-  words += variables + volumes + ["--workdir", workdir, image, reviewer.name]
-  words += reviewer.words.map { $0 == "{prompt}" ? prompt : $0 }
-  say(
-    .passed(
-      "onegate review: \(reviewer.name) reviews in the container \(name), for \(bound / 60) minutes at most"
-    ))
-  // one that a bound or a signal ended may stand; the copy of the sign-in goes with the review's folder
-  defer { _ = try? attempt(["docker", "rm", "--force", name]) }
-  let values = reviewer.values()
-  let (ended, text) = try attempt(words, environment: values, stoppingAfter: bound)
-  if let name = nameOfAValue(in: Data(text.utf8), of: values) {
-    let why = "its answer held the value of \(name), which it was given, so none of it is kept"
-    return ReviewersAnswer(end: .failed(why), text: "\(why)\n")
-  }
-  return ReviewersAnswer(
-    end: reviewEnd(ended, answer: text, quotaSpent: reviewer.quotaSpent), text: text)
-}
-
-/// The first of `values`' names whose value stands in `data`.
-func nameOfAValue(in data: Data, of values: [String: String]) -> String? {
-  values.sorted { $0.key < $1.key }.first { data.range(of: Data($0.value.utf8)) != nil }?.key
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is

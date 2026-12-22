@@ -151,7 +151,7 @@ struct RangeReviewed {
 
   var given: String {
     switch form {
-    case .history: "the range's history cut at its first A, read-only"
+    case .history: "the range's history cut at its first A"
     case .lastTree(let why):
       "the tip's tree alone, as \(why), with the difference from each A and each commit's patch beside it"
     }
@@ -192,8 +192,8 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     `\(review.reviewed)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
     `\(review.answer)`.
 
-    **Found by reading alone: the review built nothing and ran no test, so this point is not proven by a run. Check it \
-    in the code or by a test before anything else.**
+    **The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
+    code or by a test before anything else.**
 
     The range's \(review.commits.count) commit\(review.commits.count == 1 ? "" : "s"), newest first:
 

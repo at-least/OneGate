@@ -110,27 +110,31 @@ cleared, so a git hook's finds the folder's repository.
   again by each command; a push that origin refuses closes nothing and says to run the command again.
 - `onegate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
-  Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time: in a container of its own, of
-  an image built once for reviews, given the commit's tree read-only without the paths that may hold secrets or an
-  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, the variables of
-  its `environment`, whose values are read from the environment the command is started with, docker's own network
-  and nothing else of the machine. The review's end is appended to the commit's note on origin's
-  `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any reviewer, its points are told to the repository's
-  session by the program the machine's file gives, and its answer alone is kept, as
-  `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. A spent quota is noted so and holds no work
-  back; any other failure is noted in OneGate's words and refused; either is noted once every reviewer has answered, so
-  that no work goes on before the last has read the plan. An answer that holds a value of `environment` is a failure of
-  which nothing is kept.
+  Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time. Each runs in a sandbox of
+  its own, a unit of the user's systemd that holds of the machine the system's programs, the tools the file's `shown`
+  lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
+  with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
+  It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
+  (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
+  `environment`, whose values are read from the environment the command is started with. Its network reaches no port
+  that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
+  origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
+  reviewer, its points are told to the repository's session by the program the machine's file gives, and its answer
+  alone is kept, as `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. A spent quota is noted so and
+  holds no work back; any other failure is noted in OneGate's words and refused; either is noted once every reviewer has
+  answered, so that no work goes on before the last has read the plan. An answer that holds a value of `environment` is
+  a failure of which nothing is kept.
 - `onegate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
   those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
-  container as a plan is, given the range's history cut at its start, or, where the range is no line of single commits
-  or a tree in it holds a path left out, the tip's tree alone with each commit's patch beside it, each without those
-  paths, and a folder it writes its points in. Each point becomes a finding, with its proofs, of the private repository
+  sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,
+  where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
+  commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a finding, with its proofs, of the private repository
   of findings, and a review that failed one finding of its range, closed as reviewed by the next review that holds its
   tip; the end is appended to the tip's note on origin. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it. `onegate review waiting --each <folder of clones>
-  [--repository <folder>]…`, for a timer, reviews in each clone, by each reviewer, each plan with no review of that reviewer noted, then
-  by each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  [--repository <folder>]…`, for a timer, reviews in each clone each plan, by each reviewer with no review of it noted,
+  then by each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when
+  one is).
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
 
 ### `onegate.json`
@@ -822,8 +826,8 @@ alone, and no `onegate.json`.
 ### This repository's own gate
 
 `make test` builds `onegate` from the checkout and has it run the whole gate that `onegate.json` here describes. Before
-that it runs `MachineTests/` by `swift test` itself: what a run in a container cannot hold, as it has no docker, and
-that the program refuses what fails, which a program that passed whatever fails would not say of itself. AGENTS.md says
+that it runs `MachineTests/` by `swift test` itself: what a run in a container cannot hold, as it has no docker and
+no user manager, and that the program refuses what fails, which a program that passed whatever fails would not say of itself. AGENTS.md says
 on which systems it passes before a version is tagged.
 
 ## License

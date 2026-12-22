@@ -14,16 +14,21 @@ func rangePrompt(own: String, repository: String, range: ReviewRange, form: Rang
     switch form {
     case .history:
       "Your working folder, /review/repository/\(repository), is a clone of the range's history cut at "
-        + "\(range.excluded[0]), read-only: git log, git show and git diff \(range.excluded[0]) HEAD read the range."
+        + "\(range.excluded[0]): git log, git show and git diff \(range.excluded[0]) HEAD read the range."
     case .lastTree(let why):
-      "Your working folder, /review/repository/\(repository), is the tip's tree alone, read-only, as \(why). /review/range holds "
+      "Your working folder, /review/repository/\(repository), is the tip's tree alone, as \(why). /review/range holds "
         + "whole-from-<A>.diff, the difference from each commit the range begins after, and "
         + "commits/<n>-<commit>.patch, each commit of the range with its message, the oldest first."
     }
   return own.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + """
     The repository is \(repository). Review the range \(reviewed) of its default branch, \(count). \(given) The \
-    paths that may hold secrets are left out (\(leftOut)). Nothing can be built or run here: read the code, and say \
-    in each point how you checked it by reading.
+    paths that may hold secrets are left out (\(leftOut)).
+
+    The folder is yours to build and write in, and the tools of this machine are on the PATH. Prove a point by running \
+    it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
+    with an onegate.json runs its tests by `onegate test --step <part>/<step> --filter <text>`, and `onegate test --all` \
+    runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
+    keys and the services of this machine: a test that fails for want of those is no fault of the range.
 
     Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line title>`, \
     then the sections Where, What is wrong, How checked, Proof. A proof (a test, a script, a patch) goes in the folder \
@@ -42,11 +47,11 @@ func rangePrompt(own: String, repository: String, range: ReviewRange, form: Rang
 /// any error past that is the range's failure, noted as one, as a range with no note would be the one due longest at
 /// each run, and hold back every other.
 func reviewRange(
-  of clone: String, by reviewer: Reviewer, home: String, dueAt: Date? = nil, say: (Line) -> Void
+  of clone: String, by reviewer: Reviewer, shown: [String], home: String, dueAt: Date? = nil,
+  say: (Line) -> Void
 ) throws -> RangeReviewEnd? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  try refuseWhatIsMissing(for: reviewer)
   return try inTurn(of: reviewer, home: home, say: say) {
     try fetchForReviews(clone)
     guard case .range(let range) = try rangeToReview(in: clone, by: reviewer.name).found,
@@ -85,13 +90,12 @@ func reviewRange(
         ))
       return .points(standing.count)
     }
-    let image = try reviewImage(home: home, say: say)
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer,
       answer:
         "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt")
     let end = try withAReviewsFolder(home: home, say: say) { folder in
-      let answered = try underReview.answered(image: image, home: home, folder: folder, say: say)
+      let answered = try underReview.answered(shown: shown, home: home, folder: folder, say: say)
       try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
       return answered.end
     }
@@ -126,7 +130,7 @@ private struct RangeUnderReview {
 
   /// The reviewer run on the range; any error but a signal's is the range's failure.
   func answered(
-    image: String, home: String, folder: String, say: (Line) -> Void
+    shown: [String], home: String, folder: String, say: (Line) -> Void
   ) throws -> RangeAnswered {
     var answered = RangeAnswered(end: .points(0))
     do {
@@ -138,7 +142,7 @@ private struct RangeUnderReview {
       // in a folder of its own, as a repository may have the name of a folder beside it, found or range
       let workdir = "/review/repository/\(repository)"
       var mounts = [
-        Mount(on: copy, at: workdir, readOnly: true),
+        Mount(on: copy, at: workdir, readOnly: false),
         Mount(on: found, at: "/review/found", readOnly: false),
       ]
       if case .lastTree(let why) = answered.form {
@@ -149,7 +153,7 @@ private struct RangeUnderReview {
         own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
         repository: repository, range: range, form: answered.form)
       let given = try runReviewer(
-        reviewer, prompt: prompt, image: image, mounts: mounts, workdir: workdir,
+        reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
         bound: rangeReviewBound, home: home, folder: folder, say: say)
       try refuseIfInterrupted()
       try FileManager.default.createDirectory(
@@ -223,10 +227,10 @@ private func refusal(ofAFailureAs why: String) -> String {
 /// branch reaches, a start line is noted on its tip and nothing is reviewed. A failed review is noted and written as a
 /// finding. Given are the names of those that failed, each said.
 func reviewRangeOfACheckout(
-  in folder: String, by reviewers: [Reviewer], home: String, say: (Line) -> Void
+  in folder: String, by reviewers: [Reviewer], shown: [String], home: String, say: (Line) -> Void
 ) throws -> [String] {
   let root = try Repository(holding: folder).root
-  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer) }
+  try refuseWhatIsMissing(for: reviewers, shown: shown)
   try fetchForReviews(root)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
@@ -237,7 +241,9 @@ func reviewRangeOfACheckout(
       say(
         .passed("onegate review: \(tip.prefix(12)), the default branch's tip, is reviewed already"))
     case .range:
-      if case .failed(_, let why)? = try reviewRange(of: root, by: reviewer, home: home, say: say) {
+      if case .failed(_, let why)? = try reviewRange(
+        of: root, by: reviewer, shown: shown, home: home, say: say)
+      {
         throw Refused(refusal(ofAFailureAs: why))
       }
     }
@@ -274,8 +280,9 @@ func reviewWaiting(
   _ words: [String], from folder: String, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
-  let reviewers = try ReviewMachineFile(home: home).givenReviewers()
-  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer) }
+  let machine = try ReviewMachineFile(home: home)
+  let reviewers = try machine.givenReviewers()
+  try refuseWhatIsMissing(for: reviewers, shown: machine.shown)
   let clones = try clones(named: words, from: folder, command: "onegate review waiting")
   var failed: [String] = []
   // any error, so that the other plans, reviewers and clones still have their turn
@@ -309,7 +316,8 @@ func reviewWaiting(
         for reviewer in left { plansReviewed[reviewer.name, default: 0] += 1 }
         let what = "\(clone) \(plan.commit.prefix(12))"
         do {
-          let unfinished = try reviewPlan(plan.commit, in: clone, by: left, home: home, say: say)
+          let unfinished = try reviewPlan(
+            plan.commit, in: clone, by: left, shown: machine.shown, home: home, say: say)
           quotaSpent.formUnion(unfinished.quotaSpent)
           failed += unfinished.failed.map { "\(what) by \($0)" }
         } catch { try said(error, of: what) }
@@ -335,7 +343,8 @@ func reviewWaiting(
     } else if let next = rangeDueLongest(ranges, at: now) {
       range = "the range of \(next.clone), due longest, had its turn"
       do {
-        let end = try reviewRange(of: next.clone, by: reviewer, home: home, dueAt: now, say: say)
+        let end = try reviewRange(
+          of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say)
         if case .failed(_, let why)? = end { throw Refused(refusal(ofAFailureAs: why)) }
       } catch {
         try said(error, of: "\(next.clone) by \(name)")

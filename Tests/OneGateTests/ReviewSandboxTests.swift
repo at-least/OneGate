@@ -1,0 +1,48 @@
+import Foundation
+import ProcessRunner
+import Testing
+
+@testable import OneGate
+
+private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
+{
+  ReviewSandbox(
+    unit: "onegate-review-1-a", home: "/home/kite",
+    mounts: [
+      Mount(on: path, at: "/review/copy", readOnly: false),
+      Mount(on: "/a/tool", at: "/a/tool", readOnly: true),
+    ],
+    workdir: "/review/copy", path: "/usr/bin", variables: variables, bound: 60)
+}
+
+/// The words of a sandbox can be read by every user of the machine, so a variable stands there by its name alone; what
+/// the reviewer writes and what it is shown stand apart; and the program follows the walls about it.
+@Test func aSandboxsWordsGiveAVariableByNameAndEachPathItsRight() throws {
+  let words = try sandbox().words(["fake", "a $prompt"])
+  let set = words.indices.filter { words[$0] == "--setenv" }.map { words[$0 + 1] }
+  #expect(set == ["HOME=/home/kite", "PATH=/usr/bin", "A_KEY"])
+  #expect(words.contains("BindPaths=/a/copy:/review/copy"))
+  #expect(words.contains("BindReadOnlyPaths=/a/tool:/a/tool"))
+  #expect(words.contains("--expand-environment=no"))
+  #expect(words.suffix(4) == ["catatonit", "--", "fake", "a $prompt"])
+}
+
+/// systemd parts the paths of a mount at a blank and a colon, and would mount another path in silence.
+@Test(arguments: ["/a b", "/a:b", "a", "/a\\b", "/a%h"])
+func aPathASandboxCannotNameIsRefused(path: String) {
+  let refused = #expect(throws: Refused.self) { _ = try sandbox(on: path).words(["fake"]) }
+  #expect(refused?.description.hasPrefix("\(path) cannot be given to a review's sandbox") == true)
+}
+
+/// A tool the machine's file shows and the machine has not is refused by its path, and a system that has no such sandbox
+/// is told what one needs.
+@Test func aMachineThatCannotStartASandboxIsRefused() {
+  let refused = #expect(throws: Refused.self) {
+    try refuseUnlessASandboxStarts(shown: ["/no/such/tool"])
+  }
+  #if os(Linux)
+    #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
+  #else
+    #expect(refused?.description.contains("systemd 257 or later") == true)
+  #endif
+}

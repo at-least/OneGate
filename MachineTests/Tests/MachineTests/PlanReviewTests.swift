@@ -33,7 +33,8 @@
           ".config/onegate/review.json": """
           {"reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "environment": {}, "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
-            "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}]}
+            "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}],
+           "shown": []}
           """,
         ], in: home)
       // the instructions, a link to another agent's file outside the home, as the machine's home holds them
@@ -56,11 +57,11 @@
     ])
   }
 
-  /// A plan's review runs the reviewer in a container, in the tree of the commit without the paths that may hold
+  /// A plan's review runs the reviewer in a sandbox, in the tree of the commit without the paths that may hold
   /// secrets, with a copy of its sign-in and of its instructions (a link's file) and its marks in a home of its own and no docker; its count of points is
   /// noted on origin as the check of plans reads it, its answer is told to the repository's session, and the review's
   /// folder is gone after it, its answer alone kept.
-  @Test func aPlanIsReviewedInAContainerNotedOnOriginAndTold() throws {
+  @Test func aPlanIsReviewedInASandboxNotedOnOriginAndTold() throws {
     let reviewer = """
       #!/bin/sh
       [ "$(pwd)" = /review/kite ] || { echo "it runs in $(pwd)"; exit 1; }

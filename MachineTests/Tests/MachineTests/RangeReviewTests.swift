@@ -35,12 +35,13 @@
       try write(
         [
           "reviewer.sh": "#!/bin/sh\nexit 9\n", "plan.md": "Review the plan.\n",
-          "range.md": "Review the range.\n", "sign/in": "signed in\n",
+          "range.md": "Review the range.\n", "sign/in": "signed in\n", "tools/kite": "a tool\n",
           ".config/onegate/review.json": """
           {"findings": "\(findings)",
            "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
-            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}]}
+            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}],
+           "shown": ["\(home)/tools"]}
           """,
         ], in: home)
       try FileManager.default.setAttributes(
@@ -86,7 +87,7 @@
   }
 
   /// A repository the reviewer reviewed no range of has a start noted on its tip; the range after it is reviewed in a
-  /// container given its history cut at the start, read-only, without the paths left out, and a folder it writes its
+  /// sandbox given its history cut at the start, in a copy it writes in, without the paths left out, and a folder it writes its
   /// points in; each point is a finding with its regular proofs, a link left out and named, the tip's note says its
   /// count, the review's folder is gone after it, and the tip is then reviewed already.
   @Test func aRangeIsReviewedItsPointsWrittenAsFindingsAndNoted() throws {
@@ -103,7 +104,7 @@
         [ "$(git log --format=%s | tr '\\n' ,)" = "Leave out the string,Add a kite,first," ] || {
           echo "the history is $(git log --format=%s)"; exit 1; }
         [ ! -e /review/range ] || { echo the patches are given; exit 1; }
-        ! touch kite.txt 2>/dev/null || { echo the copy is written; exit 1; }
+        echo built > built || { echo the copy is not written; exit 1; }
         case "$1" in *"Review the range."*"Points raised: <n>"*) ;; *) echo "the prompt is $1"; exit 1;; esac
         mkdir -p /review/found/1
         printf '# The kite has no string\\n\\nWhere: string.txt\\n' > /review/found/1.md
@@ -363,7 +364,7 @@
         without.text.contains(
           "gives the reviewer other the variables KEY_OF_OTHER, which this command was not started"),
         "\(without.text)")
-      #expect(!without.text.contains("reviews in the container"), "\(without.text)")
+      #expect(!without.text.contains("reviews in the sandbox"), "\(without.text)")
       let failed = try onegate("review", "range", in: checkout, environment: environment)
       #expect(failed.end == .exited(1), "\(failed.text)")
       #expect(failed.text.contains("failed by other, each said above"), "\(failed.text)")
@@ -444,6 +445,109 @@
       ] { #expect(!held.contains("a-key"), "\(held)") }
       let kept = try attempt(["grep", "-r", "a-key", "\(home)/.cache"])
       #expect(kept.end == .exited(1), "\(kept.text)")
+    }
+  }
+
+  /// What a review's sandbox holds of the machine: the system's programs, the tools `shown`, read-only, and the
+  /// reviewer's own folders, with a home at the home folder's path that has the copied sign-in alone. Of the rest of the
+  /// machine it has no folder, no process, no socket, no variable, no port of the loopback address, and no right.
+  @Test func aSandboxHoldsNothingElseOfTheMachine() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let port = try attempt(
+        [
+          "bash", "-c",
+          // listens for as long as the test runs, and says its port once it does
+          """
+          python3 -I -c 'import socket,time
+          s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen()
+          open("port","w").write(str(s.getsockname()[1])); time.sleep(40)' >/dev/null 2>&1 &
+          until [ -s port ]; do sleep 0.05; done
+          : 2>/dev/null 3<>/dev/tcp/127.0.0.1/$(cat port) || exit 1
+          cat port
+          """,
+        ], in: folder)
+      #expect(port.end == .exited(0), "\(port.text)")
+      try reviewer(
+        """
+        no() { echo "$1"; exit 1; }
+        [ "$HOME" = "\(home)" ] || no "its home is $HOME"
+        [ "$(find ~ -type f | sort | tr '\\n' ' ')" = "$HOME/sign/in $HOME/tools/kite " ] || no "its home holds $(find ~)"
+        ! touch ~/tools/kite 2>/dev/null || no "a tool is written"
+        ! touch /usr/kite 2>/dev/null || no "the system is written"
+        ! touch /kite 2>/dev/null || no "the root is written"
+        echo x > ~/x && echo x > /tmp/x || no "its home or /tmp is not written"
+        for left in "\(checkout)" "\(folder)/findings.git" /run/user /run/docker.sock /var/run/docker.sock /etc/shadow; do
+          [ ! -e "$left" ] || no "$left is given"
+        done
+        [ "$(ls -d /home/* 2>/dev/null)" = "" ] || no "a home is given: $(ls /home)"
+        [ -z "$DBUS_SESSION_BUS_ADDRESS$XDG_RUNTIME_DIR$SSH_AUTH_SOCK" ] || no "a socket's variable is given"
+        [ "$(ps -e -o comm= | grep -c -v -E '^(pasta|catatonit|fake|sh|ps|grep)')" = 0 ] || no "it sees $(ps -e)"
+        grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status || no "it has a right"
+        grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status || no "it may gain a right"
+        [ "$(id -u)" = "\(getuid())" ] || no "it runs as $(id)"
+        ! bash -c ': 3<>/dev/tcp/127.0.0.1/\(port.text)' 2>/dev/null || no "a port of the machine's loopback is reached"
+        echo 'Points raised: 0'
+        """, in: home)
+      let (end, text) = try onegate(
+        "review", "range", in: checkout,
+        environment: ["HOME": home, "SSH_AUTH_SOCK": "\(folder)/agent"])
+      let answers = try attempt(["sh", "-c", "cat '\(home)'/.cache/onegate/reviews/kite/*.txt"])
+      #expect(end == .exited(0), "\(text)\n\(answers.text)")
+    }
+  }
+
+  /// A reviewer a signal ended is a failure that says so, as the wrappers about it answer its status.
+  @Test func aKilledReviewerIsAFailureWithItsStatus() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer("echo 'Points raised: 0'; kill -9 $$\n", in: home)
+      let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(1), "\(text)")
+      let note = try noteOnOrigin(of: tip, in: checkout)
+      #expect(note.hasSuffix("the reviewer ended with exit status 137"), "\(note)")
+    }
+  }
+
+  /// A review ended by a signal takes its sandbox and its folder with it; one whose program was killed leaves both, and
+  /// the next review stops the one and deletes the other.
+  @Test(arguments: ["TERM", "KILL"]) func noSandboxOutlivesItsReviewPastTheNext(signal: String)
+    throws
+  {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ["HOME": home]
+      _ = try onegate("review", "range", in: checkout, environment: environment)
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer("echo x > /review/found/begun; sleep 100\n", in: home)
+      let running = "\(home)/.cache/onegate/reviews/.running"
+      let ended = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$ONEGATE" review range & pid=$!
+          until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
+          kill -\(signal) $pid; wait $pid
+          echo "$pid $(systemctl --user list-units --plain --no-legend "onegate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          """,
+        ], in: checkout, environment: environment)
+      let last = try #require(ended.text.split(separator: "\n").last).split(separator: " ")
+      try #require(last.count == 3, "\(ended.text)")
+      let left = signal == "KILL" ? "1" : "0"
+      #expect(last[1] == left, "\(ended.text)")
+      #expect(last[2] == left, "\(ended.text)")
+      try reviewer("echo 'Points raised: 0'\n", in: home)
+      let next = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(next.end == .exited(0), "\(next.text)")
+      let units = try answer([
+        "systemctl", "--user", "list-units", "--plain", "--no-legend",
+        "onegate-review-\(last[0])-*",
+      ])
+      #expect(units == "", "\(units)")
+      let folders = try FileManager.default.contentsOfDirectory(atPath: running)
+      #expect(folders.isEmpty, "\(folders)")
     }
   }
 #endif

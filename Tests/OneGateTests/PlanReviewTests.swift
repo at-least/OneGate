@@ -199,7 +199,8 @@ private func reviewerNamed(_ name: String) -> String {
 /// A machine's file gives its reviewers as a list, in whose order they review; one of the version before, an empty list,
 /// none, and two of one name are each refused with what to write.
 @Test func theMachinesFileGivesItsReviewersAsAList() throws {
-  let two = "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))]}"
+  let two =
+    "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"]}"
   #expect(try reviewersOf(two).get() == ["one", "two"])
   for (file, said) in [
     (
@@ -208,9 +209,14 @@ private func reviewerNamed(_ name: String) -> String {
     ),
     ("{\"reviewers\": []}", "reviewers is no list of one or more"),
     ("{\"reviewers\": \(reviewerNamed("one"))}", "reviewers is no list of one or more"),
+    ("{\"reviewers\": [\(reviewerNamed("one"))]}", "gives reviewers and no shown"),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [\"x\"]}",
+      "shown is no list of whole paths"
+    ),
     ("{\"findings\": \"x\"}", "gives no reviewers, so this machine reviews nothing"),
     (
-      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))]}",
+      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))], \"shown\": []}",
       "gives two reviewers the name one"
     ),
   ] {

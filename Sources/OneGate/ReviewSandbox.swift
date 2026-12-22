@@ -1,0 +1,254 @@
+import Foundation
+
+/// A folder or a file of the machine as a review's sandbox has it.
+struct Mount: Equatable {
+  let on: String
+  let at: String
+  let readOnly: Bool
+
+  /// One a sandbox shows read-only where it stands on the machine.
+  static func shown(_ path: String) -> Mount { Mount(on: path, at: path, readOnly: true) }
+}
+
+/// What a review runs in: a unit of the user's systemd whose files are the system's own programs, `mounts`, and nothing
+/// else of the machine, no other home, no socket of a daemon and no process of another session. Its network is its own,
+/// by pasta: no port the machine listens on at its loopback address is reached, a production's among them; a port that
+/// listens at every address of the machine is, by another of them, as is what any machine beside it reaches. A unit of the
+/// user's systemd has no wall of its own for that, as `IPAddressDeny` needs root.
+struct ReviewSandbox {
+  /// The unit's name, by which it is stopped: it holds the number of the program that made it (`unitOfAReview`).
+  let unit: String
+  /// The home folder's path, which one of `mounts` gives.
+  let home: String
+  let mounts: [Mount]
+  let workdir: String
+  /// The PATH in it, before which the reviewer's own program stands.
+  let path: String
+  /// The variables given it beside HOME and PATH, by name alone: systemd-run reads each value from its own environment,
+  /// as its words can be read by every user of the machine.
+  let variables: [String]
+  /// The seconds after which systemd ends it, should the program that made it be gone.
+  let bound: Int
+
+  /// The system's own, read-only: its programs and libraries, and of /etc what a program needs to start, to find a name
+  /// and to trust a certificate. A - is systemd's for one that need not be there.
+  static let system = [
+    "/usr", "-/bin", "-/sbin", "-/lib", "-/lib64", "-/etc/alternatives", "-/etc/ca-certificates",
+    "-/etc/debian_version", "-/etc/group", "-/etc/hosts", "-/etc/ld.so.cache", "-/etc/ld.so.conf",
+    "-/etc/ld.so.conf.d", "-/etc/localtime", "-/etc/mime.types", "-/etc/nsswitch.conf",
+    "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
+  ]
+
+  /// systemd-run's words, which run `program` in it.
+  func words(_ program: [String]) throws -> [String] {
+    var properties = [
+      // of a build's: the largest of a repository's own whole gate needs less
+      "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue", "CPUWeight=20",
+      "RuntimeMaxSec=\(bound)", "TimeoutStopSec=10",
+      // nothing of the machine but what is bound below
+      "TemporaryFileSystem=/:ro", "PrivatePIDs=yes", "PrivateIPC=yes",
+      "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK GPG_AGENT_INFO",
+      "BindReadOnlyPaths=\(Self.system.joined(separator: " "))",
+    ]
+    for mount in mounts {
+      for path in [mount.on, mount.at]
+      where !path.hasPrefix("/") || path.wholeMatch(of: /[A-Za-z0-9\/._@+,=~-]+/) == nil {
+        throw Refused(
+          "\(path) cannot be given to a review's sandbox, whose words part a path at a blank and a colon: it is a whole "
+            + "path of letters, digits and / . _ @ + , = ~ -")
+      }
+      properties.append(
+        "Bind\(mount.readOnly ? "ReadOnly" : "")Paths=\(mount.on):\(mount.at)")
+    }
+    var words = ["systemd-run", "--user", "--quiet", "--collect", "--wait", "--pipe"]
+    // a $ in the prompt is the prompt's
+    words += ["--expand-environment=no", "--unit", unit, "--working-directory", workdir]
+    words += properties.flatMap { ["--property", $0] }
+    words += (["HOME=\(home)", "PATH=\(path)"] + variables).flatMap { ["--setenv", $0] }
+    // no port of the machine is forwarded in, nor one of its loopback out, which are pasta's defaults
+    words += ["pasta", "--config-net", "--no-map-gw", "--quiet"]
+    words += ["-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"]
+    // pasta makes its user root in a user namespace of its own; this one makes it the user again, with no right left
+    words += ["unshare", "--user", "--map-user=\(getuid())", "--map-group=\(getgid())", "--"]
+    words += ["setpriv", "--no-new-privs", "--"]
+    // reaps what the reviewer's programs leave, and answers a signal's status, for which pasta alone answers 0
+    return words + ["catatonit", "--"] + program
+  }
+}
+
+/// The name of a unit of a review this program makes, with its number, so that the next review stops one whose program
+/// is gone: a systemd-run that was killed leaves its unit running.
+func unitOfAReview() -> String {
+  "\(unitsOfReviews)\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+}
+
+private let unitsOfReviews = "onegate-review-"
+
+/// The file of the machine's name servers. The one of /etc names systemd-resolved's own address where that runs, which
+/// is on the machine's loopback, so its list of the real ones is given in place.
+private func nameServers() -> String {
+  let real = "/run/systemd/resolve/resolv.conf"
+  return FileManager.default.fileExists(atPath: real) ? real : "/etc/resolv.conf"
+}
+
+/// What every review's sandbox on this machine shows beside the system's own: the name servers and the machine's
+/// `shown`, each of which has to stand, as systemd tells of one that does not in its journal alone.
+private func shownMounts(_ shown: [String]) throws -> [Mount] {
+  for path in shown where !FileManager.default.fileExists(atPath: path) {
+    throw Refused(
+      "\(path) is not on this machine, and the machine's file \(reviewFileInHome) gives it among shown, what each review's "
+        + "sandbox shows of the machine's tools: take it out there, or install it")
+  }
+  return [Mount(on: nameServers(), at: "/etc/resolv.conf", readOnly: true)]
+    + shown.map(Mount.shown)
+}
+
+/// Refuses a machine on which no review's sandbox starts, before any review is begun, as that is no review's failure.
+func refuseUnlessASandboxStarts(shown: [String]) throws {
+  let wanted =
+    "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd 257 or later, a user manager "
+    + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
+  #if os(Linux)
+    let (end, text) = try inFolder { temporary in
+      let sandbox = ReviewSandbox(
+        unit: unitOfAReview(), home: "/tmp",
+        // pasta makes its own root there before it starts the program
+        mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
+        workdir: "/", path: "/usr/bin:/bin", variables: [], bound: 60)
+      do { return try attempt(try sandbox.words(["true"]), stoppingAfter: 60) } catch {
+        try refuseIfInterrupted()
+        throw Refused("\(error): \(wanted)")
+      }
+    }
+    guard end == .exited(0) else {
+      throw Refused(
+        "no sandbox starts on this machine, as it ended with \(end): \(text)\n\(wanted)")
+    }
+  #else
+    throw Refused("this machine reviews nothing: \(wanted)")
+  #endif
+}
+
+/// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt`, and where one
+/// that runs has a folder of its own (`withAReviewsFolder`).
+package let reviewsFolderInHome = ".cache/onegate/reviews"
+
+/// `work` given a folder of its own for one review, deleted after it with all that it holds, a copy of a sign-in among
+/// it. Its name begins with this program's number, as no repository's folder beside it begins with a dot.
+func withAReviewsFolder<Made>(
+  home: String, say: (Line) -> Void, _ work: (_ folder: String) throws -> Made
+) throws -> Made {
+  let folder =
+    "\(home)/\(reviewsFolderInHome)/\(runningReviews)/\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+  try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+  defer { removeReviewsFolder(folder, saying: say) }
+  return try work(folder)
+}
+
+private let runningReviews = ".running"
+
+/// Deletes what reviews left whose program was killed, by any reviewer: their units, which run on, and their folders.
+/// One of a program that still runs stays. What cannot be deleted is said, and holds no review back.
+func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
+  let listed = try answer([
+    "systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "\(unitsOfReviews)*",
+  ])
+  for line in listed.split(separator: "\n") {
+    guard let unit = line.split(separator: " ").first,
+      isGone(process: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first)
+    else { continue }
+    let (end, said) = try attempt(["systemctl", "--user", "stop", String(unit)])
+    say(
+      end == .exited(0)
+        ? .passed("onegate review: stopped \(unit), whose program is gone")
+        : .failed("onegate review: \(unit), whose program is gone, is not stopped: \(said)"))
+  }
+  try removeFoldersOfEndedReviews(home: home, say: say)
+}
+
+func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
+  let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
+  guard isFolder(running) else { return }
+  for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
+  where isGone(process: name.split(separator: "-").first) {
+    say(.passed("onegate review: deleting \(running)/\(name), whose program is gone"))
+    removeReviewsFolder("\(running)/\(name)", saying: say)
+  }
+}
+
+/// `removeReviewsFolder`, a failure said and not thrown: the review it was of has ended.
+private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
+  do { try removeReviewsFolder(folder) } catch {
+    say(.failed("onegate review: \(folder) is not deleted, delete it by hand: \(error)"))
+  }
+}
+
+/// What a reviewer gave: how it ended, and its whole output, which is kept as its answer.
+struct ReviewersAnswer {
+  let end: ReviewEnd
+  let text: String
+}
+
+/// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
+/// machine's `shown`, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
+/// their own, and a /tmp. An output that holds the value of a variable the reviewer was given is kept nowhere.
+func runReviewer(
+  _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
+  bound: Int, home: String, folder: String, say: (Line) -> Void
+) throws -> ReviewersAnswer {
+  let reviewersHome = "\(folder)/home"
+  let temporary = "\(folder)/tmp"
+  for made in [reviewersHome, temporary] {
+    try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
+  }
+  func placed(_ file: String) throws -> String {
+    let path = "\(reviewersHome)/\(file)"
+    try FileManager.default.createDirectory(
+      atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    return path
+  }
+  // the file a link names, as the link's own path is not in the sandbox
+  func resolved(_ path: String) -> String {
+    URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+  }
+  for file in reviewer.copied {
+    guard FileManager.default.fileExists(atPath: "\(home)/\(file)") else {
+      throw Refused(
+        "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
+          + "this machine first where it is its sign-in, else write the file")
+    }
+    try FileManager.default.copyItem(atPath: resolved("\(home)/\(file)"), toPath: try placed(file))
+  }
+  for mark in reviewer.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
+  let programs = "/review/bin"
+  let sandbox = ReviewSandbox(
+    unit: unitOfAReview(), home: home,
+    mounts: [
+      Mount(on: temporary, at: "/tmp", readOnly: false),
+      Mount(on: reviewersHome, at: home, readOnly: false),
+      Mount(on: resolved(reviewer.program), at: "\(programs)/\(reviewer.name)", readOnly: true),
+    ] + mounts + (try shownMounts(shown)),
+    workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? "/usr/bin:/bin")",
+    variables: reviewer.environment.keys.sorted(), bound: bound + 60)
+  let words = try sandbox.words(
+    [reviewer.name] + reviewer.words.map { $0 == "{prompt}" ? prompt : $0 })
+  let values = reviewer.values()
+  say(
+    .passed(
+      "onegate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
+    ))
+  // one that a bound or a signal ended runs on, as only its systemd-run was
+  defer { _ = try? attempt(["systemctl", "--user", "stop", "\(sandbox.unit).service"]) }
+  let (ended, text) = try attempt(words, environment: values, stoppingAfter: bound)
+  if let name = nameOfAValue(in: Data(text.utf8), of: values) {
+    let why = "its answer held the value of \(name), which it was given, so none of it is kept"
+    return ReviewersAnswer(end: .failed(why), text: "\(why)\n")
+  }
+  return ReviewersAnswer(
+    end: reviewEnd(ended, answer: text, quotaSpent: reviewer.quotaSpent), text: text)
+}
+
+/// The first of `values`' names whose value stands in `data`.
+func nameOfAValue(in data: Data, of values: [String: String]) -> String? {
+  values.sorted { $0.key < $1.key }.first { data.range(of: Data($0.value.utf8)) != nil }?.key
+}
