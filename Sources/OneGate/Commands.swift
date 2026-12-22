@@ -22,13 +22,16 @@ package struct Subcommand: Sendable {
 
 /// Every subcommand, in the order the usage lists them. A name that is not here is refused with them all.
 package let subcommands: [Subcommand] = [
-  Subcommand("test", "[--all [--give-way] [--note]]", RunByHand.ofParts, RunByHand.ofAStep),
+  Subcommand(
+    "test", "[--all [--give-way] [--note]]", "--all --note \(Run.unattended)", RunByHand.ofParts,
+    RunByHand.ofAStep),
+  Subcommand("due", wordsOfEachClone, at: .anywhere),
   Subcommand("format"),
   Subcommand("gradle", "<folder> <Gradle's words>"),
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
     "private-names", "--commit <commit>", "--text <file> [--replaced-by <words>]", at: .anywhere),
-  Subcommand("reads", "[--give-way]"),
+  Subcommand("reads", "[--give-way] [--note]"),
   Subcommand("running", at: .anywhere),
   Subcommand(
     "review", "findings [--newest <n>]", "close <id> mended <commit>",
@@ -212,13 +215,16 @@ private func gateAnswer(
           "onegate reads runs the steps under strace on Linux, and \(said(.systems)) names \(systems.map(\.described).joined(separator: " and ")) alone"
         )
       }
-      if let word = rest.first(where: { $0 != "--give-way" }) {
+      if let word = rest.first(where: { !["--give-way", "--note"].contains($0) }) {
         throw Refused("onegate reads takes no \(word): \(usage)")
       }
-      return try refuseReadsThatMissAFile(
-        words: rest,
-        program: try ownProgram(),
-        repository: repository, say: say)
+      let look = {
+        try refuseReadsThatMissAFile(
+          words: rest.filter { $0 != "--note" }, program: try ownProgram(), repository: repository,
+          say: say)
+      }
+      return rest.contains("--note")
+        ? try notingTheLook(in: try Repository(holding: repository), say: say, look) : try look()
     }
     if name == "shipped" {
       guard rest.count == 1, let target = rest.first else {

@@ -1,0 +1,298 @@
+package import Foundation
+
+/// How a whole gate ended that a program ran and nobody watched, its failed steps run once more: `onegate test-main`'s
+/// and `onegate test --all --note --unattended`'s.
+package enum RunEnd: Codable, Equatable {
+  case passed
+  /// The gate says that it runs on other systems alone.
+  case notForThisSystem
+  /// The steps that failed passed when they ran once more.
+  case passedAtTheSecondRun(failed: String)
+  case failed(at: String)
+}
+
+/// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
+private let longestRun = 3 * 3600
+/// A gate that is ended gives the run in a container `secondsAGateHasToEnd`, the longest any program of its has, then
+/// ends what that left and cleans up.
+package let graceOfAGate = 120
+private let logsKept: TimeInterval = 14 * 24 * 3600
+
+/// One run of a gate, a program of its own, that came to its end.
+package struct GateRun {
+  package let end: End
+  /// The file that holds all it printed.
+  package let log: String
+  /// It ended for another run, or with the machine's SIGTERM.
+  package let gaveWay: Bool
+}
+
+/// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
+package func runOfAGate(
+  _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
+  logs: String, say: (Line) -> Void
+) throws -> GateRun {
+  let at = Date().formatted(.iso8601.timeSeparator(.omitted))
+  let stem =
+    "\(logs)/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again")"
+  // a second run begun in the same second keeps the first one's log
+  var path = "\(stem).txt"
+  var count = 1
+  while FileManager.default.fileExists(atPath: path) {
+    count += 1
+    path = "\(stem)-\(count).txt"
+  }
+  say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
+  let began = ContinuousClock.now
+  let end = try Running(
+    words, in: folder, environment: environment, output: path, endingWithin: graceOfAGate
+  ).wait(stoppingAfter: longestRun)
+  // a signal to this program was passed on to the gate, whose end then says nothing of the commit
+  try refuseIfInterrupted()
+  say(.passed("\(name): it ended with \(end) after \(seconds(since: began))s"))
+  let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
+  if gaveWay {
+    say(.passed("\(name): it gave way, and is begun again at a later look"))
+  }
+  return GateRun(end: end, log: path, gaveWay: gaveWay)
+}
+
+package func removeOldLogs(in folder: String, now: Date) throws {
+  for name in try FileManager.default.contentsOfDirectory(atPath: folder) {
+    let path = "\(folder)/\(name)"
+    // another run may have deleted it meanwhile
+    guard
+      let made = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]
+        as? Date,
+      now.timeIntervalSince(made) > logsKept
+    else { continue }
+    try? FileManager.default.removeItem(atPath: path)
+  }
+}
+
+/// What a gate's file holds; what is not UTF-8 in it reads as marks.
+package func text(ofLog path: String) -> String {
+  String(decoding: FileManager.default.contents(atPath: path) ?? Data(), as: UTF8.self)
+}
+
+/// A whole gate that came to its end, with the second run a failure has.
+package struct WholeRun {
+  package let end: RunEnd
+  /// It passed, and origin has no note of it.
+  package let isNotNoted: Bool
+  /// Of each run that failed.
+  package let failures: [Failure]
+  package let logs: [String]
+}
+
+/// Runs a whole gate by `run`, which is given the words, and after a failure the failed steps once more; nil where a run
+/// gave way. `onegate` is the program's file.
+package func wholeRun(
+  by onegate: String, givesWay: Bool = false, _ run: ([String]) throws -> GateRun
+) throws -> WholeRun? {
+  let gives = givesWay ? ["--give-way"] : []
+  let first = try run([onegate, "test", "--all", "--note"] + gives)
+  if first.gaveWay { return nil }
+  if first.end == .exited(0) || first.end == .exited(passedWithNoNote) {
+    return WholeRun(
+      end: .passed, isNotNoted: first.end != .exited(0), failures: [], logs: [first.log])
+  }
+  let failed = failure(of: first)
+  // ended at its bound, it is not given as long again
+  if case .stopped = first.end {
+    return WholeRun(
+      end: .failed(at: failed.key), isNotNoted: false, failures: [failed], logs: [first.log])
+  }
+  // onegate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
+  // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
+  // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
+  // is not to take it as a pass
+  let second = try run(
+    failed.key.hasPrefix("failed at ")
+      ? [onegate, "test"] : [onegate, "test", "--all"] + gives)
+  if second.gaveWay { return nil }
+  let logs = [first.log, second.log]
+  if second.end == .exited(0) {
+    return WholeRun(
+      end: .passedAtTheSecondRun(failed: failed.key), isNotNoted: false, failures: [failed],
+      logs: logs)
+  }
+  let failedAgain = failure(of: second)
+  return WholeRun(
+    end: .failed(at: failedAgain.key), isNotNoted: false, failures: [failed, failedAgain],
+    logs: logs)
+}
+
+/// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
+/// what it printed last holds a time or a size, and the end alone is the same each time.
+package func whatFailed(_ run: GateRun, saidIn: (String) -> String) -> String {
+  switch run.end {
+  case .exited(let status) where status <= 128: saidIn(text(ofLog: run.log))
+  case .exited, .signaled, .stopped: "\(noStepNamed), as it ended with \(run.end)"
+  }
+}
+
+/// A run's failure, as it is kept and as its message tells it.
+package struct Failure {
+  /// What `RunEnd` keeps of it.
+  let key: String
+  let told: String
+  /// The gate ended by itself and named no step, so what it printed last says why.
+  let isSaidByItsOutput: Bool
+  let log: String
+}
+
+private func failure(of run: GateRun) -> Failure {
+  if case .stopped(let seconds) = run.end {
+    let bound = "its bound of \(seconds)s, where it was ended"
+    return Failure(key: bound, told: bound, isSaidByItsOutput: false, log: run.log)
+  }
+  var isSaidByItsOutput = false
+  let key = whatFailed(run) { log in
+    isSaidByItsOutput = stepsNamed(inEndOf: log) == nil
+    return failureKey(inEndOf: log)
+  }
+  return Failure(
+    key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,
+    log: run.log)
+}
+
+/// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`; nil where
+/// it names no step.
+package func stepsNamed(inEndOf log: String) -> String? {
+  let lines = log.split(separator: "\n")
+  // the gate's own lines alone, at their start: a step's output may quote one
+  for line in lines.reversed()
+  where line.hasPrefix("gate: failed at ") || line.hasPrefix("gate: stopped at ") {
+    return String(line.dropFirst("gate: ".count))
+  }
+  return nil
+}
+
+/// What a run is said to have failed at where its last lines name no step: refused before any, or after the last.
+let noStepNamed = "no step it names"
+
+/// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
+/// printed, which need not be the cause (a message tells that by `endOfOutput`): the lines before it may name a file of
+/// that run alone.
+package func failureKey(inEndOf log: String) -> String {
+  stepsNamed(inEndOf: log)
+    ?? "\(noStepNamed), its last line: \(log.split(separator: "\n").last ?? "none")"
+}
+
+/// How much of the end of a run's output a message holds.
+package let charactersOfOutputTold = 6000
+
+/// The end of what a run printed, `charactersOfOutputTold` at most, from a line's start where one is among them; what is
+/// before it is said to be left out.
+package func endOfOutput(_ log: String) -> String {
+  let whole = log.trimmingCharacters(in: .newlines)
+  if whole.isEmpty { return "nothing" }
+  let end = whole.suffix(charactersOfOutputTold)
+  if end.startIndex == whole.startIndex { return whole }
+  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end
+  return "(what it printed before this is left out)\n\(lines)"
+}
+
+/// The end of what a run printed, after the first line of each check and step that failed before it, which names the file
+/// of all it printed: a later one's output may fill the end.
+func endOfOutputWithEachFailure(_ log: String) -> String {
+  let end = endOfOutput(log)
+  let told = Set(end.split(separator: "\n"))
+  let before = log.split(separator: "\n").filter {
+    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s: /#) && !told.contains($0)
+  }
+  return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
+}
+
+/// What the message of a run that did not pass says otherwise for each program that runs one.
+package struct ToldBy {
+  /// `The background's onegate test --all on app's main at 0123456789ab`.
+  let run: String
+  /// What runs main again once the mend is on it, and that sees no other mend: `the background tries main again by
+  /// itself`.
+  let onceMended: String
+  /// What gives the commit a pass that passed at the second run alone.
+  let whatGivesAPass: String
+  /// What else its reader is to know, a line or more.
+  let also: String
+  /// The end of the output is told though the gate named its steps.
+  let tellsEachOutput: Bool
+
+  package init(
+    run: String, onceMended: String, whatGivesAPass: String, also: String, tellsEachOutput: Bool
+  ) {
+    self.run = run
+    self.onceMended = onceMended
+    self.whatGivesAPass = whatGivesAPass
+    self.also = also
+    self.tellsEachOutput = tellsEachOutput
+  }
+}
+
+/// What a reader needs who sees nothing else of a run that did not pass; empty for one that did. `commits` says those
+/// since the last pass (`commitsSaid`).
+package func message(of run: WholeRun, by teller: ToldBy, commits: String) -> String {
+  let failed = run.failures.map(\.told).joined(separator: "; run once more, it ended so: ")
+  let namesNoStep = run.failures.last?.isSaidByItsOutput == true
+  let what: String
+  let wanted: String
+  switch run.end {
+  case .passed, .notForThisSystem: return ""
+  case .passedAtTheSecondRun:
+    what =
+      "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
+    wanted =
+      (namesNoStep
+        ? "So what it printed last, below, is left to chance: docker, the network or the machine's load may be its "
+          + "cause: find which. "
+        : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
+          + "output, and mend the test or what it waits for. ")
+      + "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
+  case .failed:
+    what = failed
+    wanted =
+      "Mend it before new work: "
+      + (namesNoStep
+        ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
+          + "alone asks for some of it. "
+        : "onegate test runs those steps until they pass. ")
+      + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
+      + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
+  }
+  return """
+    \(teller.run) did not pass: \(what).
+    \(wanted)
+    \(teller.also)
+    All it printed: \(run.logs.joined(separator: " and "))
+    \(commits)\(printedLast(run.failures, each: teller.tellsEachOutput))
+    """
+}
+
+/// What each run printed last that named no step, and with `each` that did too, said once where both printed the same.
+private func printedLast(_ failures: [Failure], each: Bool) -> String {
+  let printed = failures.map { failure in
+    each
+      ? endOfOutputWithEachFailure(text(ofLog: failure.log))
+      : failure.isSaidByItsOutput ? endOfOutput(text(ofLog: failure.log)) : nil
+  }
+  if printed.count == 2, let first = printed[0], first == printed[1] {
+    return "\nBoth runs printed last:\n\(first)"
+  }
+  return zip(["first", "second"], printed).compactMap { run, printed in
+    printed.map { "\nThe \(run) run printed last:\n\($0)" }
+  }.joined()
+}
+
+/// The commits of `clone` from the one that passed last to `tip`, which are those a failure may come from; `none` is
+/// said where no such pass is known.
+package func commitsSaid(since passed: String?, to tip: String, in clone: String, none: String)
+  -> String
+{
+  guard let passed else { return none }
+  // a commit main left behind may be gone from the clone
+  let list =
+    (try? answer(git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]), in: clone))
+    ?? "git cannot list them"
+  return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
+}

@@ -42,11 +42,7 @@ func runInAContainer(
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
-  try passing(
-    ["docker", "version", "--format", "{{.Server.Version}}"],
-    fix:
-      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
-      + "this user, this user needs to be in the group docker")
+  try refuseUnlessDockerAnswers()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -122,6 +118,14 @@ func runInAContainer(
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)
+}
+
+func refuseUnlessDockerAnswers() throws {
+  try passing(
+    ["docker", "version", "--format", "{{.Server.Version}}"],
+    fix:
+      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
+      + "this user, this user needs to be in the group docker")
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4

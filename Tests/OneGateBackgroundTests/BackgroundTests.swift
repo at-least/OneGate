@@ -454,10 +454,10 @@ private final class Said: Sendable {
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   _ = known.note(.passed, of: "c1", at: now)
   #expect(readsAreDue(for: known, gate: "g1", at: now))
-  known.reads = Known.Reads(gate: "g1", at: now, judged: false)
+  known.reads = ReadsLook(gate: "g1", at: now, judged: false)
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   #expect(readsAreDue(for: known, gate: "g1", at: now.addingTimeInterval(readsTriedAgainAfter)))
-  known.reads = Known.Reads(gate: "g1", at: now, judged: true)
+  known.reads = ReadsLook(gate: "g1", at: now, judged: true)
   #expect(!readsAreDue(for: known, gate: "g1", at: now))
   #expect(readsAreDue(for: known, gate: "g2", at: now))
   #expect(readsAreDue(for: known, gate: "g1", at: now.addingTimeInterval(readsHoldFor)))
@@ -684,6 +684,26 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       #expect(try background.read("app").lastPassed == tip)
       #expect(text("\(folder)/told") == told)
       #expect(text("\(folder)/ran").isEmpty, "no onegate test ran on this machine")
+    }
+  }
+
+  /// A machine of the owner's notes macOS's failure in the same ref, which is told where that run was sent from.
+  @Test func aFailureAnUnattendedRunNotedIsNotTakenForGitHubs() throws {
+    try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
+      let linux = workflow.replacingOccurrences(of: "[\"Linux\", \"macOS\"]", with: "[\"Linux\"]")
+      try #require(linux != workflow)
+      let tip = try commitTheWorkflow(linux, in: folder)
+      let own = "-- macOS\nonegate test --all --note --unattended\ngate: failed at app/ui"
+      try note(own, "gate-failed", on: tip, in: folder)
+      try runLate(background)
+      #expect(text("\(folder)/told").isEmpty)
+      #expect(try background.read("app").endedOnCI == nil)
+
+      try note("page\n\(own)\n-- Linux\ngate: failed at p/a", "gate-failed", on: tip, in: folder)
+      try background.run()
+      let told = text("\(folder)/told")
+      #expect(told.contains(" did not pass: failed at p/a\n"), "\(told)")
+      #expect(!told.contains("app/ui"), "\(told)")
     }
   }
 

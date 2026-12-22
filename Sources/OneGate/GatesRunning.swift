@@ -1,7 +1,7 @@
 /// `onegate running`: a line for each run of a gate on this machine, its process's number and its words, and nothing
 /// where none runs, so that a program that waits for them looks for no process by a name of its own. A run of every step
-/// on Linux has a second line, of the program in its container. A run by a repository's `Gate/` package counts too, as
-/// repositories move one at a time.
+/// on Linux has a second line, of the program in its container, and one that is `--unattended` has a line of its own beside
+/// that of the run it started. A run by a repository's `Gate/` package counts too, as repositories move one at a time.
 package func gatesRunning() throws -> [String] {
   // not ps, which on macOS no program in a sandbox may start, as it is setuid root; -a takes in on macOS what started
   // this program, which a gate may be

@@ -52,6 +52,15 @@ package func onegate(
   if asksForItsUsage(words) { return sayUsages(of: name) }
   switch name {
   case "test-main": return testMain(rest)
+  case "test" where rest.contains(Run.unattended):
+    do {
+      return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)
+    } catch {
+      say(.failed("onegate: \(error)"))
+      return couldNotRun
+    }
+  case "due":
+    return saidWhenSignalled { ending { try sayWhatIsDue(rest, from: folder, say: say) } }
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
   case "review":
     return saidWhenSignalled {

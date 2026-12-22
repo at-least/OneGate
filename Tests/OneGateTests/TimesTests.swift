@@ -185,7 +185,7 @@ private func run(
     #expect(FileManager.default.fileExists(atPath: "\(folder)/dirty"), "the step did not run")
     let repository = try Repository(holding: folder)
     let head = try #require(repository.commit("HEAD"))
-    try repository.fetchNotes(timesFolder)
+    try repository.fetchNotes([timesFolder])
     #expect(repository.note(of: head, in: timesRef(of: .current)) == nil)
   }
 }

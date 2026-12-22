@@ -69,6 +69,12 @@ struct NotJudged: Error, CustomStringConvertible {
   let description: String
 }
 
+/// Every step's reads were held against what it opened, and some miss a file: a look that judged, as one that found
+/// nothing did.
+struct ReadsMissAFile: Error, CustomStringConvertible {
+  let description: String
+}
+
 /// What a traced run's log says was done at a time: a file opened to be read, or a program of Swift's tests started.
 struct Opened: Equatable {
   enum What: Equatable {
@@ -355,6 +361,22 @@ final class BuiltOf: ~Sendable {
   }
 }
 
+/// The checkout's root by its real path, where this machine has strace and its log can be read of that path.
+func rootStraceCanTrace(in repository: Repository) throws -> String {
+  guard (try? answer(["strace", "--version"])) != nil else {
+    throw NotJudged(
+      description: "onegate reads needs strace on the PATH: sudo apt-get install strace")
+  }
+  let root = try answer(["realpath", repository.root])
+  if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
+    throw NotJudged(
+      description:
+        "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
+        + "end: run onegate reads in a clone at another path")
+  }
+  return root
+}
+
 /// `onegate reads`: runs every step once more under strace and refuses a step that opened a file, or ran tests built of
 /// one, that its reads do not name, as `onegate test` would skip it when that file alone changed. `words` are
 /// none or `--give-way`; `program` is the file of this one.
@@ -366,18 +388,8 @@ func refuseReadsThatMissAFile(
       "onegate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
         + "held by onegate test --all")
   #else
-    guard (try? answer(["strace", "--version"])) != nil else {
-      throw NotJudged(
-        description: "onegate reads needs strace on the PATH: sudo apt-get install strace")
-    }
     let repository = try Repository(holding: folder)
-    let root = try answer(["realpath", repository.root])
-    if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
-      throw NotJudged(
-        description:
-          "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
-          + "end: run onegate reads in a clone at another path")
-    }
+    let root = try rootStraceCanTrace(in: repository)
     // before the run, as what a step writes is no file its reads could name
     let files = try repository.files()
     // listed before the traced gate links the paths of LABEL onegate.reads a worktree lacks
@@ -453,8 +465,9 @@ func refuseReadsThatMissAFile(
           ))
       }
       guard found.isEmpty else {
-        throw Refused(
-          "onegate test skips each step above when only such a file changed: add the file, or the folder it is in, "
+        throw ReadsMissAFile(
+          description:
+            "onegate test skips each step above when only such a file changed: add the file, or the folder it is in, "
             + "to the step's reads; "
             + (try placesOfTheSteps(found.map(\.0), repository: repository)))
       }

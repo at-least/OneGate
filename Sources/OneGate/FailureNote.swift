@@ -1,0 +1,140 @@
+import Foundation
+
+/// The commits a whole gate failed on, by GitHub's run or by `onegate test --all --note --unattended`: one note of a
+/// commit for all systems, in the form `FailureNote` reads.
+let failuresRef = "refs/notes/gate-failed"
+
+/// The commits with a whole gate that ended as neither a pass nor a failure of theirs: its failed steps passed when they
+/// ran once more, or it named no step (docker, the network or the machine's memory may be the cause as well as a file of
+/// the commit). A ref for each system, a line for each such run.
+let undecidedFolder = "refs/notes/gate-undecided/"
+
+func undecidedRef(of system: GateSystem) -> String {
+  undecidedFolder + system.rawValue.lowercased()
+}
+
+/// The note of a commit in `failuresRef`. What a system's gate printed or ended with stands under a line
+/// `-- <system>` of its own. What stands before the first such line is GitHub's: its run's page, and what kept a gate from
+/// its beginning; so a note with nothing there is of no run of GitHub's.
+package struct FailureNote: Equatable {
+  private(set) var ofGitHubsRun = ""
+  private(set) var sections: [(system: GateSystem, text: String)] = []
+
+  package static func == (one: Self, other: Self) -> Bool { one.text == other.text }
+
+  package init(_ note: String) {
+    var before: [Substring] = []
+    var parts: [(system: GateSystem, lines: [Substring])] = []
+    for line in note.split(separator: "\n", omittingEmptySubsequences: false) {
+      if let system = GateSystem.allCases.first(where: { line == Self.heading(of: $0) }) {
+        parts.append((system, []))
+      } else if parts.isEmpty {
+        before.append(line)
+      } else {
+        parts[parts.count - 1].lines.append(line)
+      }
+    }
+    ofGitHubsRun = before.joined(separator: "\n")
+    sections = parts.map { ($0.system, $0.lines.joined(separator: "\n")) }
+  }
+
+  private static func heading(of system: GateSystem) -> String { "-- \(system.rawValue)" }
+
+  var text: String {
+    let parts = sections.flatMap { [Self.heading(of: $0.system), $0.text] }
+    return ((ofGitHubsRun.isEmpty ? [] : [ofGitHubsRun]) + parts).joined(separator: "\n")
+  }
+
+  /// The note as GitHub's run of these systems left it, without what a machine of one's own noted of another; nil where
+  /// no run of GitHub's noted a failure.
+  package func ofGitHub(running systems: [GateSystem]) -> String? {
+    if ofGitHubsRun.isEmpty { return nil }
+    var kept = self
+    kept.sections.removeAll { !systems.contains($0.system) }
+    return kept.text
+  }
+
+  /// What failed on a system, nil where the note tells no failure of its gate.
+  func whatFailed(on system: GateSystem) -> String? {
+    let ends = sections.filter { $0.system == system }.map(\.text)
+    return ends.isEmpty ? nil : whatFailedOnCI(ends.joined(separator: "\n"))
+  }
+
+  /// The note with a system's section in place of the one it had, the others' as they were, this one last.
+  func with(_ text: String, of system: GateSystem) -> FailureNote {
+    var changed = self
+    changed.sections.removeAll { $0.system == system }
+    changed.sections.append((system, text))
+    return changed
+  }
+}
+
+/// The steps the gate's last lines name, or where it came to none, the last line printed, so that two failures of no
+/// step are not taken for one.
+package func whatFailedOnCI(_ note: String) -> String {
+  let lines = note.split(separator: "\n").map(String.init)
+  let ends = lines.filter { $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ") }
+    .map { String($0.dropFirst("gate: ".count)) }
+  if ends.isEmpty { return "\(noStepNamed), its last line: \(lines.last ?? "none")" }
+  return Set(ends).sorted().joined(separator: "; ")
+}
+
+/// The steps the gate named as it ended, `failed at server/unit`; nil where it named none.
+private func steps(of failure: Failure) -> String? {
+  guard failure.told.hasPrefix("failed at ") || failure.told.hasPrefix("stopped at ") else {
+    return nil
+  }
+  // a folder that could not be removed stands after the steps
+  return failure.told.components(separatedBy: "; left ")[0]
+}
+
+/// How a run ended that did not pass, as others read it. A note of a public repository is public, and what a gate prints
+/// on a machine of one's own may name its folders and private repositories: so the steps the gate names, which
+/// `onegate.json` names too, and else how the run ended, and nothing more of what it printed.
+private func published(_ failure: Failure) -> String {
+  steps(of: failure)
+    ?? (failure.isSaidByItsOutput
+      ? "\(noStepNamed), and why is in the run's output alone, on the machine that ran it"
+      : failure.told)
+}
+
+/// Whether a run that failed twice is the commit's failure: its last run named a step. One that named none may be the
+/// machine's, and noted as the commit's it would keep the gate from every other machine.
+func isOfTheCommit(_ failures: [Failure]) -> Bool { failures.last.flatMap(steps) != nil }
+
+/// Notes on `commit` that its whole gate failed on this system, in place of what this system's note said before.
+/// Answers why origin has no such note, nil once it has.
+func noteFailure(
+  _ failures: [Failure], of commit: String, in repository: Repository, now: Date = Date()
+) throws -> String? {
+  var lines = [
+    "onegate test --all --note --unattended, OneGate \(oneGateVersion), ended \(now.formatted(.iso8601))"
+  ]
+  for line in failures.map({ "gate: \(published($0))" }) where !lines.contains(line) {
+    lines.append(line)
+  }
+  let section = lines.joined(separator: "\n")
+  return try pushed(commit, to: failuresRef, in: repository) { noted in
+    let wanted = FailureNote(noted ?? "").with(section, of: .current).text
+    return noted == wanted ? nil : wanted
+  }
+}
+
+/// Notes on `commit` a run on this system that decided nothing of it; answers as `noteFailure`.
+func noteUndecided(
+  _ run: WholeRun, of commit: String, in repository: Repository, now: Date = Date()
+) throws -> String? {
+  var ends: [String] = []
+  for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
+  if case .passedAtTheSecondRun = run.end { ends.append("passed when it ran once more") }
+  return try pushed(
+    line: "\(now.formatted(.iso8601)) \(ends.joined(separator: "; then "))",
+    to: undecidedRef(of: .current), of: commit, in: repository)
+}
+
+/// What the lines of a commit's note in `undecidedRef` say, each without its time.
+func undecidedEnds(in note: String?) -> [String] {
+  (note ?? "").split(separator: "\n").map { line in
+    line.split(separator: " ", maxSplits: 1).last.map(String.init) ?? ""
+  }
+}

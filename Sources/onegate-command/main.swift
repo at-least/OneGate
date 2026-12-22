@@ -19,6 +19,6 @@ if swift == nil, !asksForItsUsage(words),
     .failed(
       "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)")
   )
-  exit(1)
+  exit(statusWhereNothingRan(words))
 }
 exit(onegate(words, in: folder, home: home) { testMain($0, home: home) })

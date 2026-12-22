@@ -9,14 +9,6 @@ import OneGate
 package let backgroundFolderInHome = ".cache/onegate/test-main"
 /// The file of the folder that holds the sign of life.
 let signOfLife = "sign"
-/// Origin's refs/notes/gate/<system> and refs/notes/gate-failed, in refs of this program's own.
-private let notesOfCI = "refs/notes/onegate-ci"
-/// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
-private let longestRun = 3 * 3600
-/// A gate that is ended gives the run in a container `secondsAGateHasToEnd` of OneGate, the longest any program of its
-/// has, then ends what that left and cleans up.
-private let graceOfAGate = 120
-private let logsKept: TimeInterval = 14 * 24 * 3600
 
 /// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json`, one at a time,
 /// in a worktree of its own, whose records the repository's other checkouts read.
@@ -105,7 +97,7 @@ package struct Background: Sendable {
       try FileManager.default.createDirectory(
         atPath: "\(folder)/\(name)", withIntermediateDirectories: true)
     }
-    try removeOldLogs(now: Date())
+    try removeOldLogs(in: "\(folder)/logs", now: Date())
     watch()
     // a look may take hours
     Thread.detachNewThread {
@@ -154,13 +146,7 @@ package struct Background: Sendable {
       log("\(name): left out, as it has no origin")
       return false
     }
-    // into a ref of its own, with no refmap, as origin/main is the agents' to move
-    _ = try answer(
-      git([
-        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
-        "+refs/heads/main:\(backgroundsMain)",
-      ]), in: clone, stoppingAfter: 120)
-    let tip = try answer(git(["rev-parse", backgroundsMain]), in: clone)
+    let tip = try fetchedMain(in: clone, to: .ofTestMain)
     known.see(tip, at: Date())
     let isDescribed =
       try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)
@@ -221,44 +207,19 @@ package struct Background: Sendable {
   private func lookAtCI(
     of name: String, tip: String, workflow: String, _ known: inout Known
   ) throws {
-    let clone = self.clone(of: name)
-    _ = try answer(
-      git([
-        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
-        "+refs/notes/gate*:\(notesOfCI)*",
-      ]), in: clone, stoppingAfter: 120)
-    /// The commits a ref has a note on; none where origin has no such ref yet.
-    func noted(_ ref: String) throws -> Set<String> {
-      let list =
-        try answerWhereItPasses(git(["notes", "--ref=\(notesOfCI)\(ref)", "list"]), in: clone) ?? ""
-      return Set(
-        list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
-    }
     // the call's own systems: a comment that names one is no system GitHub runs
-    let systems = try systemsOfTheGateCall(workflow)
-    let passes = try systems.map { try noted("/\($0.rawValue.lowercased())") }
-    let failures = try noted("-failed")
-    // back to the last that passed, so that a failure main left behind before this look is met too
-    let commits = try answer(
-      git(["rev-list", "--first-parent", "-n", "200", tip]), in: clone
-    ).split(separator: "\n").map(String.init)
-    func passed(_ commit: String) -> Bool {
-      !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
-    }
-    let ended = newestEnd(of: commits, passed: passed, failed: failures.contains)
+    let ends = try MainsNotes(fetchedInto: clone(of: name), to: .ofTestMain).onGitHub(
+      running: systemsOfTheGateCall(workflow), tip: tip)
     // by the notes first, as a commit may pass and main move on between two looks
-    let before = commits.first(where: passed) ?? known.lastPassed
-    known.seeCI(ended, tip: tip, at: Date())
+    let before = ends.lastPassed ?? known.lastPassed
+    known.seeCI(ends.ended, tip: tip, at: Date())
     let told = ci.contains("all") || ci.contains(name)
     let teller = told ? "" : ", which the machine whose schedule has --ci for it tells of"
-    switch ended {
+    switch ends.ended {
     case .passed(let commit)?:
       log("\(name): \(commit.prefix(12)) passed on GitHub's machines")
     case .failed(let commit)?:
-      let text =
-        try answerWhereItPasses(
-          git(["notes", "--ref=\(notesOfCI)-failed", "show", commit]), in: clone)
-        ?? "its note cannot be read"
+      let text = ends.noteOfTheFailure(commit)
       let at = whatFailedOnCI(text)
       log("\(name): \(commit.prefix(12)) failed on GitHub's machines\(teller): \(at)")
       if told, known.isToTell(failureOnCI: at, at: Date()) {
@@ -268,7 +229,7 @@ package struct Background: Sendable {
           Mend it before new work: onegate test runs the steps that failed here, and what is no step's, as a package GitHub's \
           machine lacks, is mended in \(containerFile). Once the mend is on main, GitHub runs main again.
           The same failure is told again only after \(inWords(toldAgainAfter)).
-          \(self.commits(of: name, since: before, to: commit))
+          \(commits(of: name, since: before, to: commit))
           \(text)
           """, of: "GitHub's run: \(at)", replacing: known.undelivered)
       }
@@ -319,43 +280,22 @@ package struct Background: Sendable {
       _ = known.note(.notForThisSystem, of: tip, at: Date())
       return
     }
-    let all = [onegate, "test", "--all", "--note"] + (givesWay ? ["--give-way"] : [])
-    let first = try test(all, of: name, in: worktree)
-    if first.gaveWay { return }
-    let end: RunEnd
-    var failures: [Failure] = []
-    var logs = [first.log]
-    known.owedNote = first.end == .exited(passedWithNoNote) ? tip : nil
-    if first.end == .exited(0) || known.owedNote != nil {
-      end = .passed
-      if known.owedNote != nil { log("\(name): it passed, and is noted at a later look") }
-    } else if case .stopped(let seconds) = first.end {
-      let bound = "its bound of \(seconds)s, where it was ended"
-      failures = [Failure(key: bound, told: bound, printed: nil)]
-      end = .failed(at: bound)
-    } else {
-      let failed = failure(of: first)
-      failures = [failed]
-      // onegate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
-      // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
-      // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
-      // is not to take it as a pass
-      let again =
-        failed.key.hasPrefix("failed at ")
-        ? [onegate, "test"] : [onegate, "test", "--all"] + (givesWay ? ["--give-way"] : [])
-      let second = try test(again, of: name, in: worktree)
-      if second.gaveWay { return }
-      logs.append(second.log)
-      if second.end == .exited(0) {
-        end = .passedAtTheSecondRun(failed: failed.key)
-      } else {
-        let failedAgain = failure(of: second)
-        failures.append(failedAgain)
-        end = .failed(at: failedAgain.key)
-      }
-    }
+    guard
+      let run = try wholeRun(
+        by: onegate, givesWay: givesWay, { try test($0, of: name, in: worktree) })
+    else { return }
+    let end = run.end
+    known.owedNote = run.isNotNoted ? tip : nil
+    if run.isNotNoted { log("\(name): it passed, and is noted at a later look") }
     let text = message(
-      of: end, failures: failures, name, tip: tip, since: known.lastPassed, logs: logs)
+      of: run,
+      by: ToldBy(
+        run: "The background's onegate test --all on \(name)'s main at \(tip.prefix(12))",
+        onceMended: "the background tries main again by itself",
+        whatGivesAPass: "onegate test --all --note gives it one.",
+        also: "The same failure is told again only after \(inWords(toldAgainAfter)).",
+        tellsEachOutput: false),
+      commits: commits(of: name, since: known.lastPassed, to: tip))
     if let failure = known.note(end, of: tip, at: Date()) {
       known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
     } else {
@@ -369,14 +309,14 @@ package struct Background: Sendable {
       [onegate, "reads", "--give-way"], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
-    let said = text(run.log)
+    let said = text(ofLog: run.log)
     // from the first step's line on
     let found = said.range(
       of: #"(?m)^\S+ reads files its reads do not name"#, options: .regularExpression
     )
     .map { said[$0.lowerBound...] }
     let judged = run.end == .exited(0) || found != nil
-    known.reads = Known.Reads(gate: tree, at: Date(), judged: judged)
+    known.reads = ReadsLook(gate: tree, at: Date(), judged: judged)
     if run.end == .exited(0) {
       known.undeliveredReads = nil
       return
@@ -400,63 +340,10 @@ package struct Background: Sendable {
       told, of: failure, replacing: known.undeliveredReads)
   }
 
-  private struct Tested {
-    let end: End
-    let log: String
-    /// It ended for another run, or with the machine's SIGTERM, and is begun again at a later look.
-    let gaveWay: Bool
-  }
-
-  /// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
-  /// what it printed last holds a time or a size, and the end alone is the same each time.
-  private func whatFailed(_ run: Tested, saidIn: (String) -> String) -> String {
-    switch run.end {
-    case .exited(let status) where status <= 128: saidIn(text(run.log))
-    case .exited, .signaled, .stopped: "no step it names, as it ended with \(run.end)"
-    }
-  }
-
-  /// A run's failure, as it is kept and as its message tells it.
-  struct Failure {
-    /// What `RunEnd` keeps of it.
-    let key: String
-    let told: String
-    /// The end of its output, where the gate ended by itself and named no step.
-    let printed: String?
-  }
-
-  private func failure(of run: Tested) -> Failure {
-    var printed: String?
-    let key = whatFailed(run) { log in
-      if stepsNamed(inEndOf: log) == nil { printed = endOfOutput(log) }
-      return failureKey(inEndOf: log)
-    }
-    return Failure(key: key, told: printed == nil ? key : noStepNamed, printed: printed)
-  }
-
-  private func test(_ words: [String], of name: String, in worktree: Worktree) throws -> Tested {
-    let at = Date().formatted(.iso8601.timeSeparator(.omitted))
-    let stem =
-      "\(folder)/logs/\(name)-\(at)-\(words.contains("--all") ? "all" : words.contains("reads") ? "reads" : "again")"
-    // a second run begun in the same second keeps the first one's log
-    var path = "\(stem).txt"
-    var count = 1
-    while FileManager.default.fileExists(atPath: path) {
-      count += 1
-      path = "\(stem)-\(count).txt"
-    }
-    log("\(name): \(words.joined(separator: " ")) began, its output in \(path)")
-    let began = ContinuousClock.now
-    let end = try Running(
-      words, in: worktree.path, environment: worktree.variables, output: path,
-      endingWithin: graceOfAGate
-    ).wait(stoppingAfter: longestRun)
-    // a signal to this program was passed on to the gate, whose end then says nothing of the commit
-    try refuseIfInterrupted()
-    log("\(name): it ended with \(end) after \((ContinuousClock.now - began).components.seconds)s")
-    let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
-    if gaveWay { log("\(name): it gave way, and is begun again at a later look") }
-    return Tested(end: end, log: path, gaveWay: gaveWay)
+  private func test(_ words: [String], of name: String, in worktree: Worktree) throws -> GateRun {
+    try runOfAGate(
+      words, of: name, in: worktree.path, environment: worktree.variables,
+      logs: "\(folder)/logs", say: say)
   }
 
   /// A worktree the background runs a gate in, and the variables git and the gate are run with there.
@@ -538,66 +425,10 @@ package struct Background: Sendable {
     return Worktree(path: path, variables: variables)
   }
 
-  func message(
-    of end: RunEnd, failures: [Failure], _ name: String, tip: String, since passed: String?,
-    logs: [String]
-  ) -> String {
-    let failed = failures.map(\.told).joined(separator: "; run once more, it ended so: ")
-    let namesNoStep = failures.last?.printed != nil
-    let what: String
-    let wanted: String
-    switch end {
-    case .passed, .notForThisSystem: return ""
-    case .passedAtTheSecondRun:
-      what =
-        "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
-      wanted =
-        (namesNoStep
-          ? "So what it printed last, below, is left to chance: docker, the network or the machine's load may be its "
-            + "cause: find which. "
-          : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
-            + "output, and mend the test or what it waits for. ")
-        + "The commit has no note of a pass, which a release of it needs: onegate test --all --note gives it one."
-    case .failed:
-      what = failed
-      wanted =
-        "Mend it before new work: "
-        + (namesNoStep
-          ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
-            + "alone asks for some of it. "
-          : "onegate test runs those steps until they pass. ")
-        + "Once the mend is on main, the background tries main again by itself. A mend that makes no commit, of a file "
-        + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
-    }
-    return """
-      The background's onegate test --all on \(name)'s main at \(tip.prefix(12)) did not pass: \(what).
-      \(wanted)
-      The same failure is told again only after \(inWords(toldAgainAfter)).
-      All it printed: \(logs.joined(separator: " and "))
-      \(commits(of: name, since: passed, to: tip))\(printedLast(failures))
-      """
-  }
-
-  /// What each run that named no step printed last, said once where both printed the same.
-  private func printedLast(_ failures: [Failure]) -> String {
-    if failures.count == 2, let printed = failures[0].printed, printed == failures[1].printed {
-      return "\nBoth runs printed last:\n\(printed)"
-    }
-    return zip(["first", "second"], failures).compactMap { run, failure in
-      failure.printed.map { "\nThe \(run) run printed last:\n\($0)" }
-    }.joined()
-  }
-
   private func commits(of name: String, since passed: String?, to tip: String) -> String {
-    guard let passed else {
-      return "No full pass was seen by the background before, so no commit can be named."
-    }
-    // a commit main left behind may be gone from the clone
-    let list =
-      (try? answer(
-        git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]), in: clone(of: name)))
-      ?? "git cannot list them"
-    return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
+    commitsSaid(
+      since: passed, to: tip, in: clone(of: name),
+      none: "No full pass was seen by the background before, so no commit can be named.")
   }
 
   /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
@@ -797,21 +628,6 @@ package struct Background: Sendable {
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     try encoder.encode(known).write(
       to: URL(fileURLWithPath: "\(folder)/known/\(name).json"), options: .atomic)
-  }
-
-  private func removeOldLogs(now: Date) throws {
-    for name in try FileManager.default.contentsOfDirectory(atPath: "\(folder)/logs") {
-      let path = "\(folder)/logs/\(name)"
-      let made = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
-      if let made, now.timeIntervalSince(made) > logsKept {
-        try FileManager.default.removeItem(atPath: path)
-      }
-    }
-  }
-
-  /// What is not UTF-8 in a gate's output reads as marks.
-  private func text(_ path: String) -> String {
-    String(decoding: FileManager.default.contents(atPath: path) ?? Data(), as: UTF8.self)
   }
 
   private func log(_ text: String) { say(.passed(text)) }

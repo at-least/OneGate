@@ -5,6 +5,8 @@ struct Asked: Equatable {
   var run: Run
   var givesWay = false
   var notes = false
+  /// By `onegate test --all --note --unattended`, which `runUnattended` runs.
+  var isUnattended = false
 }
 
 enum Run: Sendable, Equatable {
@@ -16,6 +18,9 @@ enum Run: Sendable, Equatable {
   /// The flag by which `onegate reads` starts its own traced run, before the file.
   static let stepsTo = "--steps-to="
 
+  /// The word that has a whole gate's failure noted as its pass is, for a run nobody watches.
+  static let unattended = "--unattended"
+
   /// What `onegate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it. Any other word
   /// is refused, as a mistyped one would run the changed steps unseen.
   static func asked(by arguments: [String]) throws -> Asked {
@@ -23,9 +28,15 @@ enum Run: Sendable, Equatable {
       String($0.dropFirst(stepsTo.count))
     }
     if let unknown = arguments.first(where: {
-      !["--all", "--give-way", "--note"].contains($0) && !$0.hasPrefix(stepsTo)
+      !["--all", "--give-way", "--note", unattended].contains($0) && !$0.hasPrefix(stepsTo)
     }) {
       throw noSuchWord(unknown)
+    }
+    let isUnattended = arguments.contains(unattended)
+    if isUnattended, Set(arguments) != ["--all", "--note", unattended] {
+      throw Refused(
+        "onegate test takes \(unattended) with --all and --note alone, as it notes how the commit's whole gate ended, a "
+          + "failure too, and gives way to nobody: onegate test --all --note \(unattended)")
     }
     let all = arguments.contains("--all")
     if !all, let alone = arguments.first {
@@ -35,7 +46,8 @@ enum Run: Sendable, Equatable {
     }
     return Asked(
       run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed),
-      givesWay: arguments.contains("--give-way"), notes: arguments.contains("--note"))
+      givesWay: arguments.contains("--give-way"), notes: arguments.contains("--note"),
+      isUnattended: isUnattended)
   }
 
   private static func noSuchWord(_ word: String) -> Refused {
@@ -210,15 +222,15 @@ struct Repository {
     try? read(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
   }
 
-  /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone. They are named by a
-  /// pattern, as a fetch of one ref that origin does not hold is refused.
-  func fetchNotes(_ folder: String = notesFolder, stoppingAfter seconds: Int = networkBound) throws
-  {
+  /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone: those whose name
+  /// begins with one of `beginnings`. They are named by a pattern, as a fetch of one ref that origin does not hold is refused.
+  func fetchNotes(
+    _ beginnings: [String] = [notesFolder], stoppingAfter seconds: Int = networkBound
+  ) throws {
     try read(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
-        "+\(folder)*:\(folder)*",
-      ], stoppingAfter: seconds)
+      ] + beginnings.map { "+\($0)*:\($0)*" }, stoppingAfter: seconds)
   }
 
   /// Origin's folder, where it is one of this machine and no address.
@@ -233,6 +245,22 @@ struct Repository {
 
   func note(of commit: String, in ref: String) -> String? {
     try? read(["notes", "--ref=\(ref)", "show", commit])
+  }
+
+  /// Git's id of a file as the commit has it, nil where it has none.
+  func blob(_ path: String, of commit: String) -> String? {
+    try? read(["rev-parse", "--verify", "--quiet", "\(commit):\(path)"])
+  }
+
+  /// The newest of the `commitsLookedBack` commits before `commit` that has a note in `ref`, nil when none has.
+  func newestCommit(with ref: String, before commit: String) throws -> String? {
+    paths(
+      try read([
+        "log", "-z", "--format=%H %N", "--notes=\(ref)", "-n", "\(commitsLookedBack)", commit,
+      ])
+    )
+    .map { $0.split(separator: " ", maxSplits: 1).map(String.init) }
+    .first { $0.count == 2 && $0[0] != commit && !$0[1].allSatisfy(\.isWhitespace) }?[0]
   }
 
   /// The notes in `ref` of HEAD's last `commitsLookedBack` commits that have one, the newest commit's first.
@@ -534,8 +562,24 @@ func passRecorded(in record: String, for entry: String) throws -> String? {
 /// The line of a tree's record that says its files met the standard of OneGate's `version` with the toolchain: one of
 /// another version is no pass, as a new OneGate may hold the files to more.
 func standardEntry(on toolchain: String, version: String = oneGateVersion) -> String {
-  "\(toolchain): the standard of OneGate \(version)"
+  "\(toolchain): \(theStandard)\(version)"
 }
+
+/// Takes from a tree's record the passes of a whole run that `before`, the record's lines then, does not hold.
+func forgetPasses(in record: String, notIn before: [String]) throws {
+  let kept = try linesRecorded(in: record).filter {
+    before.contains($0) || $0.contains(": \(theStandard)")
+  }
+  try Data(kept.map { "\($0)\n" }.joined().utf8).write(
+    to: URL(fileURLWithPath: record), options: .atomic)
+}
+
+func linesRecorded(in record: String) throws -> [String] {
+  guard FileManager.default.fileExists(atPath: record) else { return [] }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
+}
+
+private let theStandard = "the standard of OneGate "
 
 /// A note's or an entry's line without the program's own SHA-256. The programs of two machines differ in their bytes,
 /// and each that notes a pass on origin is of its version's tag, as GitHub's run builds it, so the version says what

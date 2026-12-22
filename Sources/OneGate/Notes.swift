@@ -9,6 +9,14 @@ func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lo
 /// again, and no step failed.
 package let passedWithNoNote: Int32 = 75
 
+/// The exit status of `onegate test --all --note --unattended` where the first run failed and its failed steps passed when
+/// they ran once more.
+let passedAtTheSecondRunAlone: Int32 = 76
+
+/// The exit status of `onegate test --all --note --unattended` where no run came to an end, so nothing is known of the
+/// commit and nothing is noted of it.
+package let couldNotRun: Int32 = 77
+
 struct NotNoted: Error, CustomStringConvertible {
   let description: String
 }
@@ -91,11 +99,10 @@ func pushed(
   // another run of this system may push its own between the fetch and the push
   for _ in 0..<3 {
     do {
-      let folder = (ref as NSString).deletingLastPathComponent + "/"
-      try repository.fetchNotes(folder)
+      try repository.fetchNotes([ref])
       guard let wanted = text(repository.note(of: commit, in: ref)) else { return nil }
       try repository.pushNote(wanted, of: commit, to: ref)
-      try repository.fetchNotes(folder)
+      try repository.fetchNotes([ref])
       if repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
     } catch {
@@ -104,6 +111,16 @@ func pushed(
     }
   }
   return refusal
+}
+
+/// Adds a line to those the commit's note has, as `pushed` gives it one.
+func pushed(line: String, to ref: String, of commit: String, in repository: Repository) throws
+  -> String?
+{
+  try pushed(commit, to: ref, in: repository) { noted in
+    let lines = (noted ?? "").split(separator: "\n").map(String.init)
+    return lines.contains(line) ? nil : (lines + [line]).joined(separator: "\n")
+  }
 }
 
 /// The parts a note's line names, and what its system left to each other one (`app`, `site/screens`).
@@ -137,26 +154,39 @@ private func ranNowhere(_ notes: [String]) -> [String] {
   }.sorted()
 }
 
-/// Refuses a commit without a pass noted of each system the gate runs on, naming those that miss, and says each that
-/// has one.
+/// Refuses a commit without a pass noted of each system the gate runs on, naming those it failed on, with what failed,
+/// and those that miss, and says each that has one.
 func refuseUnlessPassed(
   _ name: String, on systems: [GateSystem], in repository: Repository, say: (Line) -> Void
 ) throws {
   guard let commit = repository.commit(name) else {
     throw Refused("\(name) names no commit of \(repository.root): give a commit's name or hash")
   }
-  try repository.fetchNotes()
+  try repository.fetchNotes([notesFolder, failuresRef, undecidedFolder])
+  let failure = FailureNote(repository.note(of: commit, in: failuresRef) ?? "")
   var missing: [GateSystem] = []
+  var failed: [String] = []
   var notes: [String] = []
   for system in systems {
     if let note = repository.note(of: commit, in: noteRef(of: system)) {
       say(.passed("gate: \(commit.prefix(12)) passed: \(note)"))
       notes.append(note)
+    } else if let what = failure.whatFailed(on: system) {
+      failed.append(
+        "\(commit.prefix(12)) failed on \(system.rawValue): \(what): \(failuresRef) has its note (git notes "
+          + "--ref=gate-failed show \(commit.prefix(12))). Mend it and ask of the mend's commit; where no file of the "
+          + "repository is at fault, onegate test --all --note on this commit runs it again")
+    } else if let what = undecidedEnds(
+      in: repository.note(of: commit, in: undecidedRef(of: system))
+    ).last {
+      failed.append(
+        "\(commit.prefix(12)) has no pass on \(system.rawValue), and no failure that is surely its own: \(what): "
+          + "find why, and onegate test --all --note on this commit gives it a pass")
     } else {
       missing.append(system)
     }
   }
-  if missing.isEmpty {
+  if missing.isEmpty, failed.isEmpty {
     let nowhere = Set(ranNowhere(notes)).sorted()
     if nowhere.isEmpty { return }
     throw Refused(
@@ -164,17 +194,19 @@ func refuseUnlessPassed(
         + "it, and the other has no such part or left it too: give the part to both, with \"only-on\" in \(descriptionFile) where one alone runs it"
     )
   }
+  if missing.isEmpty { throw Refused(failed.joined(separator: "\n")) }
   let names = missing.map(\.rawValue).joined(separator: " and ")
+  let failures = failed.map { "\($0)\n" }.joined()
   // a clone of a checkout asks that checkout, which has the notes its own last fetch brought
   if let folder = repository.originThatIsAFolder() {
     throw Refused(
-      "\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
+      "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
         + "this machine, and the runs of GitHub and of the machines' backgrounds note theirs on that one's origin: ask "
         + "there, onegate passed "
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(commit.prefix(12)) has no pass of every step on \(names): onegate test-main on a machine of each system "
+    "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): onegate test-main on a machine of each system "
       + "missing, or for Linux GitHub's run of \(gateWorkflow) where the repository has one, notes main's newest "
       + "commit once it passed: wait for it, or run onegate test --all --note on this commit on a machine of each"
   )

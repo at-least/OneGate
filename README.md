@@ -64,9 +64,12 @@ system does not let it.
 - `onegate test <part>...` and `onegate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
   under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the other
   parts that run on this system are named as left out, with their checks.
+- `onegate test --all --note --unattended` is a run of the whole gate that another program sent to this machine and nobody
+  watches, and `onegate due --each <folder of clones>` says which runs are due ("A whole gate sent to a machine", below).
 - `onegate passed [<commit>]` (HEAD unless given) asks whether the whole gate has passed for a commit, on every system
   `"systems"` names: it says each system's pass and refuses when one is missing, naming it, so a release or a library's
-  tag asks it. It reads what `onegate test --all --note` wrote on each system: a git note on the commit, the record's
+  tag asks it. Of a system whose gate failed on the commit it says that, and what failed, by the note of GitHub's run or
+  of `--unattended`. It reads what `onegate test --all --note` wrote on each system: a git note on the commit, the record's
   line, in a ref of that system's own (`refs/notes/gate/linux`), pushed to origin. `--note` takes files that are
   committed, and a pass recorded before is noted by it with no step run again; a run without it whose pass has no note
   ends with a line that says so. `onegate passed` also refuses what each system left to the other. It speaks of the
@@ -82,7 +85,8 @@ system does not let it.
   its bound ended keeps none: each step's seconds are in what it printed. Tests run side by side, so a test's time holds
   what it waited for the others; and one GitHub machine may be twice as fast as the next, so a trend of several runs is
   worth a look where a single one is not. No run fails for its times.
-- `onegate reads`, on Linux, tells a step whose `reads` list too few ("The two runs", below).
+- `onegate reads`, on Linux, tells a step whose `reads` list too few ("The two runs", below). `--note` notes the look on
+  HEAD's commit, on origin's `refs/notes/gate-reads`, by which `onegate due` knows when the next is due.
 - `onegate gradle <folder> <Gradle's words>` runs a Gradle task as a gate runs it: the folder's `gradlew` with OneGate's
   init script first, so a run by hand holds what `onegate test` holds; `./gradlew` alone builds without it. Its output
   is the command's, and it ends with Gradle's status.
@@ -587,7 +591,7 @@ is skipped when what it tests changed. So a gate has two runs:
   once more under `strace` and refuses one that opened a file of the repository its reads do not name, or ran the tests
   of a Swift target built of one, as swift test's own build system names its programs (the target, what it links, and
   the packages taken by a path), each file named. The schedule runs it after a pass, where `onegate.json` changed since
-  it last did, or once `readsHoldFor` in Sources/OneGateBackground/Schedule.swift has passed. It is no part of a pass: a
+  it last did, or once `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed. It is no part of a pass: a
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
   then. It does not see a file read by a container, over ssh or by a service that runs already, a folder listed and not
   opened, what another build than Swift's put into a program before the step, tests chosen by a filter that names no
@@ -805,7 +809,8 @@ jobs:
   that it is not known and goes on. A repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's
   machines lack the files its full run needs.
 - The run's own token pushes the pass as the note `onegate passed` reads, and a failure, with the run's address and the
-  end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
+  end of what each system printed, as a note on the commit in `refs/notes/gate-failed`. What a machine of one's own noted
+  there of another system (`--unattended`, below) stays in it.
 - A branch's runs are one at a time, and of those that wait GitHub keeps the newest; runs of two branches may overlap,
   as one group for the repository would cancel the waiting run of the other branch. A commit whose pass is noted is not
   run again, nor by a schedule a commit that failed, so a workflow may have `schedule: [{cron: "17 20 * * *"}]` (once a
@@ -860,13 +865,13 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   look, with no step run. One that passes only the second time has no note: `onegate test --all --note` by hand gives it
   one.
 - After a pass on Linux, `onegate reads` (above) runs when `onegate.json` changed since it last did, or once
-  `readsHoldFor` in Sources/OneGateBackground/Schedule.swift has passed: a path missing from a step's reads is told to
+  `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
   the repository's session, and the pass stands.
 - On Linux, for a repository with `.github/workflows/gate.yml` it runs no `onegate test --all`, as GitHub's machines run
   it, but `onegate reads`; where `--ci all` or `--ci <repository>` gives the machine the telling, it reads the notes of
   GitHub's runs on main's commits and tells the repository's session a failure, though main has moved on since, once in
   `toldAgainAfter` for the same one, and each such time that no run ended in `longestWaitForCI` in
-  Sources/OneGateBackground/Schedule.swift, as a schedule may be of once a day. On macOS it reads no workflow, and runs
+  Sources/OneGate/MainsNotes.swift, as a schedule may be of once a day. On macOS it reads no workflow, and runs
   each repository's gate as one with none, as GitHub's machines run Linux alone.
 - A clone whose main has no `onegate.json`, or whose gate does not run on this system, is left out, and said so.
 - A clone that `git-crypt unlock` gave its filters is run with each turned off (`gitCryptTurnedOff` in
@@ -880,7 +885,83 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 
 A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that
 got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
-Sources/OneGateBackground/Background.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
+Sources/OneGate/WholeRun.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
+
+### A whole gate sent to a machine
+
+`onegate due` says what is due and `onegate test --all --note --unattended` runs it, for a program that sends jobs to
+machines (fleet, for one): that program says where and when, brings back what a run printed, and tells the failures.
+Nothing is kept on any machine: what is known of a commit is in origin's notes, so any machine that looks says the same.
+`onegate test-main` (above) does all of it by itself on the machine it is on, and reads none of a run's notes here but
+GitHub's.
+
+`onegate due --each <folder of clones> [--repository <folder of one elsewhere>]…` looks at each clone once and runs
+nothing. It fetches origin's main and origin's `refs/notes/gate*` into refs of its own and moves no branch of the clone.
+Two runs of it on one clone are not to overlap, as git refuses one of two fetches that move the same ref. On standard
+output it prints a line of JSON for each thing that is due, and nothing else; on standard error a line for each clone,
+with what is left out and why. Each object has the first three keys, and those of its kind:
+
+| key | what it holds |
+| --- | --- |
+| `repository` | the name of the clone's folder, a bare clone's without `.git` |
+| `origin` | the address of its origin, as its configuration has it |
+| `commit` | the whole id of the commit it is about |
+| `system` | of a run: the system it is to run on, `Linux` or `macOS` |
+| `run` | of a run: the command, to be run in a clone with that commit checked out |
+| `failedOnGitHub` | of the newest commit with an end on GitHub's machines, where that is a failure: what its note says failed |
+| `noEndOnGitHub` | of main's tip: since when GitHub's machines ended no run of main, which moved on |
+
+- A whole gate is due of main's tip, on each system `onegate.json` names there, unless origin has a note of its pass on
+  that system, or of its failure: a commit that failed is run again by hand alone, and what is due next is main's next
+  tip. Linux's is left to GitHub where `.github/workflows/gate.yml` has GitHub run it.
+- A run that decides nothing of the commit is neither: its failed steps passed when they ran once more, or it failed and
+  its last run named no step, as where docker or the network failed it, or the kernel for memory, and as where the
+  standard refuses the files. It is noted by itself, a line for each such run in `refs/notes/gate-undecided/<system>`,
+  and the commit stays due until `undecidedAtMost` in Sources/OneGate/Due.swift such runs of it are noted. So each
+  night a test that fails now and then fails first, the run's exit status and last lines tell of it; a night it does not
+  gives the commit its pass; and no commit is run each night for ever.
+- `onegate reads --note` is due on Linux of a tip that passed there, where `onegate.json` changed since the last look, or
+  `readsHoldFor` in Sources/OneGate/MainsNotes.swift went by, or `readsTriedAgainAfter` in Sources/OneGate/MainsNotes.swift
+  where that look came to no judgement. The last look is the newest line in the notes of main's commits in
+  `refs/notes/gate-reads`, which `onegate reads --note` writes: `ReadsLook` in Sources/OneGate/MainsNotes.swift has its
+  keys.
+- A failure on GitHub's machines is printed at each look until a later commit's run ended, or a run begun again passed.
+  That no run ended is printed once `longestWaitForCI` in Sources/OneGate/MainsNotes.swift went by since the oldest
+  commit that waits was made: git knows no time of a push, so a commit made long before its push is named too early.
+- A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it) is a line on
+  standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and
+  with 1 where its words are refused and none was.
+- It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
+  git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
+  enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
+  refused.
+
+`onegate test --all --note --unattended` runs in a clone, or a worktree of its own, where the commit is checked out and
+the files are as the commit has them; its origin takes the push of a note, and git has a name and an address for one
+(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift) is looked at first, and is no failure
+of the commit. All that the gate prints goes into files of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift,
+named as each run begins. After a failure the failed steps run once more, as after `onegate test-main`'s. The last lines
+say what failed each time, the end of what each run printed, the files with the rest and the commits since the last pass
+noted; the very last says how it ended in one line. Its exit status says the same:
+
+| exit status | how it ended | noted on the commit |
+| --- | --- | --- |
+| 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
+| 75 | every step passed, and origin did not take the note | nothing: `onegate test --all --note` in the same clone notes it and runs no step |
+| 1 | it failed, twice where it did not reach its bound | the failure, in `refs/notes/gate-failed`; in `refs/notes/gate-undecided/<system>` where its last run named no step |
+| 76 | it failed first, and the failed steps passed when they ran once more | that, in `refs/notes/gate-undecided/<system>` |
+| 77 | it could not be run at all | nothing: it may run on another machine |
+| 128 and a signal's number | a signal ended it | nothing |
+
+Where the note of a failure could not be pushed, the exit status is the failure's, and the last lines say that `onegate
+due` names the commit again. The note in `refs/notes/gate-failed` is one for all systems, as GitHub's run writes it: each
+system's under a line `-- <system>`, with the gate's own lines of what failed (`gate: failed at server/unit`). As a note of
+a public repository is public, a run on a machine of one's own writes nothing there of what the gate printed but the
+names of its steps, or else how it ended.
+
+`onegate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its words
+or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did not
+take its note. A machine with no `strace` ends it with 69 and nothing noted, so that another may do it.
 
 ### A commit, or a text to publish
 
