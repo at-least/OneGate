@@ -39,8 +39,9 @@ import Testing
         """, try besideTheTests("onegate"),
       ], in: folder)
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    // its last line, as macOS's bash may say before it that its child's own setpgid was refused
     let sent = try #require(
-      sender.text.firstMatch(of: /^(process \d+): 130$/), "\(sender)\n\(said)")
+      sender.text.firstMatch(of: /(?:^|\n)(process \d+): 130$/), "\(sender)\n\(said)")
     #expect(said.contains("gate: SIGINT, sent by \(sent.output.1) (bash -c "), "\(said)")
     let last = try #require(said.split(separator: "\n").last)
     #expect(last.hasPrefix("gate: ended by SIGINT, exit status 130, "), "\(last)")

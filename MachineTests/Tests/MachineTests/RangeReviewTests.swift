@@ -38,9 +38,9 @@
           "range.md": "Review the range.\n", "sign/in": "signed in\n",
           ".config/onegate/review.json": """
           {"findings": "\(findings)",
-           "reviewer": {"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
-            "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "plan-prompt": "\(home)/plan.md",
-            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}}
+           "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
+            "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
+            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}]}
           """,
         ], in: home)
       try FileManager.default.setAttributes(
@@ -54,12 +54,18 @@
     try write(["reviewer.sh": "#!/bin/sh\n" + script], in: home)
   }
 
-  /// Commits that add `files` and pushes them: the commit.
-  private func pushed(_ files: [String: String], _ message: String, in checkout: String) throws
-    -> String
-  {
+  /// Commits that add `files`, `daysAgo`, and pushes them: the commit.
+  private func pushed(
+    _ files: [String: String], _ message: String, in checkout: String, daysAgo: Int = 0
+  ) throws -> String {
     try write(files, in: checkout)
-    try commit(message, in: checkout)
+    try git(["add", "--all"], in: checkout)
+    let when = Int(Date().timeIntervalSince1970) - daysAgo * 86400
+    _ = try answer([
+      "env", "GIT_COMMITTER_DATE=@\(when) +0000", "git", "-C", checkout, "-c", "user.name=gate",
+      "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet",
+      "--message", message,
+    ])
     try git(["push", "--quiet", "origin", "main"], in: checkout)
     return try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
   }
@@ -117,7 +123,8 @@
       #expect(try findingsFile("\(id)/passwd", beside: checkout) == nil)
       let kept = try FileManager.default.subpathsOfDirectory(
         atPath: "\(home)/.cache/onegate/reviews")
-      #expect(kept.sorted() == ["kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      #expect(
+        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
       let again = try onegate("review", "range", in: checkout, environment: ["HOME": home])
       #expect(again.end == .exited(0), "\(again.text)")
       #expect(
@@ -199,18 +206,8 @@
         "review", "waiting", "--each", folder, in: folder, environment: ["HOME": home])
       #expect(first.end == .exited(0), "\(first.text)")
       #expect(try noteOnOrigin(of: start, in: checkout) == "fake a-model start \(start)")
-      try write(["kite.txt": "a kite\n"], in: checkout)
-      try git(["add", "--all"], in: checkout)
       // two days old, so its range is due
-      _ = try answer([
-        "env", "GIT_COMMITTER_DATE=@\(Int(Date().timeIntervalSince1970) - 2 * 86400) +0000", "git",
-        "-C",
-        checkout, "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c",
-        "commit.gpgsign=false",
-        "commit", "--quiet", "--message", "Add a kite",
-      ])
-      try git(["push", "--quiet", "origin", "main"], in: checkout)
-      let old = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      let old = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let due = try onegate(
         "review", "waiting", "--each", folder, in: folder, environment: ["HOME": home])
@@ -252,7 +249,8 @@
       #expect(finding?.contains("state: open") == true)
       let kept = try FileManager.default.subpathsOfDirectory(
         atPath: "\(home)/.cache/onegate/reviews")
-      #expect(kept.sorted() == ["kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      #expect(
+        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
     }
   }
 
@@ -275,21 +273,13 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
       _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
-      try write(["plans/a.md": "# A plan\n"], in: checkout)
-      try git(["add", "--all"], in: checkout)
-      _ = try answer([
-        "env", "GIT_COMMITTER_DATE=@\(Int(Date().timeIntervalSince1970) - 2 * 86400) +0000", "git",
-        "-C", checkout, "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c",
-        "commit.gpgsign=false", "commit", "--quiet", "--message", "A plan",
-      ])
-      try git(["push", "--quiet", "origin", "main"], in: checkout)
-      let tip = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
       let (end, text) = try onegate(
         "review", "waiting", "--each", folder, in: folder, environment: ["HOME": home])
       #expect(end == .exited(0), "\(text)")
       #expect(
-        text.contains("1 ranges waiting; no range was reviewed, as fake's quota is spent"),
+        text.contains("1 ranges waiting; no range was reviewed, as its quota is spent"),
         "\(text)")
       #expect(!(try noteOnOrigin(of: tip, in: checkout)).contains(" range "))
     }
@@ -319,6 +309,141 @@
       let finding = try findingsFile(
         "\(name)/range-\(tip.prefix(12))-fake-1.md", beside: checkout)
       #expect(finding != nil)
+    }
+  }
+
+  /// Each of two reviewers has notes and ranges of its own, one's spent quota leaving the other its turn, and a variable
+  /// a reviewer is given reaches it alone.
+  @Test func eachReviewerReviewsTheRangeAndIsGivenItsOwnVariables() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      let first = try onegate(
+        "review", "waiting", "--each", folder, in: folder, environment: environment)
+      #expect(first.end == .exited(0), "\(first.text)")
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer(
+        "[ -z \"$OTHER_KEY\" ] || { echo the key is given; exit 1; }\necho 'Points raised: 0'\n",
+        in: home)
+      let spent = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(spent.end == .exited(0), "\(spent.text)")
+      #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
+      func noteOfOther() throws -> String {
+        try answer([
+          "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref",
+          "refs/notes/commit-review/other", "show", tip,
+        ])
+      }
+      #expect(try noteOfOther().hasSuffix("other's quota is spent"))
+      try withASecondReviewer(
+        "[ \"$OTHER_KEY\" = a-key ] || { echo no key; exit 1; }\necho 'Points raised: 0'", in: home)
+      let given = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(try noteOfOther().hasSuffix("other a-model range \(start)..\(tip) 0"))
+      #expect(!given.text.contains("a-key"))
+    }
+  }
+
+  /// A failure of one reviewer leaves the other its turn, and the command ends refused; a reviewer whose variable the
+  /// command was not started with is refused before any reviews.
+  @Test func aReviewersFailureLeavesTheOtherItsTurn() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try withASecondReviewer("exit 3", in: home)
+      let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      let first = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(first.end == .exited(0), "\(first.text)")
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer("echo 'Points raised: 0'\n", in: home)
+      let without = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(without.end == .exited(1), "\(without.text)")
+      #expect(
+        without.text.contains(
+          "gives the reviewer other the variables KEY_OF_OTHER, which this command was not started"),
+        "\(without.text)")
+      #expect(!without.text.contains("reviews in the container"), "\(without.text)")
+      let failed = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(failed.end == .exited(1), "\(failed.text)")
+      #expect(failed.text.contains("failed by other, each said above"), "\(failed.text)")
+      #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
+    }
+  }
+
+  /// In the timer's run too, the quota one reviewer spent on a plan leaves the other the plan and then its range.
+  @Test func aQuotaSpentLeavesTheOtherReviewerThePlanAndTheRange() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
+      _ = try onegate("review", "range", in: checkout, environment: environment)
+      let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
+      try reviewer("echo 'Points raised: 0'\n", in: home)
+      let (end, text) = try onegate(
+        "review", "waiting", "--each", folder, in: folder, environment: environment)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains(
+          "other: 1 plans had their turn, 1 ranges waiting; no range was reviewed, as its quota is spent"
+        ),
+        "\(text)")
+      #expect(
+        text.contains("fake: 1 plans had their turn, 1 ranges waiting; the range of "), "\(text)")
+      let note = try noteOnOrigin(of: tip, in: checkout)
+      #expect(note.contains(" plan \(tip)^..\(tip) 0"), "\(note)")
+      #expect(note.contains(" range "), "\(note)")
+    }
+  }
+
+  /// In the timer's run a reviewer whose variable the run was not started with is refused before any reviews, and the
+  /// failure of one leaves the other its turn, the run ending refused.
+  @Test func aFailureInTheTimersRunLeavesTheOtherItsTurn() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try withASecondReviewer("exit 3", in: home)
+      _ = try onegate("review", "range", in: checkout, environment: environment)
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
+      try reviewer("echo 'Points raised: 0'\n", in: home)
+      let without = try onegate(
+        "review", "waiting", "--each", folder, in: folder, environment: ["HOME": home])
+      #expect(without.end == .exited(1), "\(without.text)")
+      #expect(without.text.contains("the variables KEY_OF_OTHER"), "\(without.text)")
+      #expect(!without.text.contains("reviews in the"), "\(without.text)")
+      let (end, text) = try onegate(
+        "review", "waiting", "--each", folder, in: folder, environment: environment)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("failed: \(checkout) by other, each said above"), "\(text)")
+      #expect(try noteOnOrigin(of: tip, in: checkout).hasPrefix("fake a-model range "), "\(text)")
+    }
+  }
+
+  /// A reviewer that prints the value of a variable it was given has failed, and neither its answer nor a finding holds
+  /// the value.
+  @Test func anAnswerThatHoldsAGivenValueIsKeptNowhere() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try withASecondReviewer(
+        "printf '# A point\\n\\n%s\\n' \"$OTHER_KEY\" > /review/found/1.md; echo 'Points raised: 1'",
+        in: home)
+      try reviewer("echo 'Points raised: 0'\n", in: home)
+      _ = try onegate("review", "range", in: checkout, environment: environment)
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      let found = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(found.end == .exited(1), "\(found.text)")
+      _ = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
+      try withASecondReviewer("echo \"$OTHER_KEY\"; echo 'Points raised: 0'", in: home)
+      let printed = try onegate("review", "range", in: checkout, environment: environment)
+      #expect(printed.end == .exited(1), "\(printed.text)")
+      #expect(printed.text.contains("held the value of OTHER_KEY"), "\(printed.text)")
+      let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
+      for held in [
+        found.text, printed.text,
+        try answer(["git", "--git-dir", findings, "log", "--patch", "main"]),
+      ] { #expect(!held.contains("a-key"), "\(held)") }
+      let kept = try attempt(["grep", "-r", "a-key", "\(home)/.cache"])
+      #expect(kept.end == .exited(1), "\(kept.text)")
     }
   }
 #endif

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The machine's file that `onegate review` goes by, under the home folder: a JSON object whose one key, `findings`, is
-/// the git address of the private repository of findings, which this public repository does not name.
+/// The machine's file that `onegate review` goes by, under the home folder (`ReviewMachineFile`): a JSON object whose
+/// key `findings` is the git address of the private repository of findings, which this public repository does not name.
 package let reviewFileInHome = ".config/onegate/review.json"
 /// OneGate's own clone of the findings, under the home folder, which nobody works in: each command makes it origin's
 /// main again before it reads or writes, so what a killed run left is gone.
@@ -107,6 +107,13 @@ package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
   }
 }
 
+/// The end of a command some of whose reviewers failed, each said before.
+private func refuse(failed: [String]) throws {
+  guard failed.isEmpty else {
+    throw Refused("failed by \(failed.joined(separator: ", ")), each said above")
+  }
+}
+
 /// `onegate review findings [--all]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in `folder`,
 /// which a checkout holds, with `home` the user's home folder.
 package func review(
@@ -174,9 +181,12 @@ package func review(
             + "(\(seconds(since: began))s)"))
     }
   case "plan" where words.count == 2:
-    try reviewPlan(words[1], in: folder, home: home, say: say)
+    let reviewers = try ReviewMachineFile(home: home).givenReviewers()
+    let unfinished = try reviewPlan(words[1], in: folder, by: reviewers, home: home, say: say)
+    try refuse(failed: unfinished.failed)
   case "range" where words.count == 1:
-    try reviewRangeOfACheckout(in: folder, home: home, say: say)
+    let reviewers = try ReviewMachineFile(home: home).givenReviewers()
+    try refuse(failed: try reviewRangeOfACheckout(in: folder, by: reviewers, home: home, say: say))
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
@@ -388,13 +398,14 @@ struct FindingsClone {
 }
 
 /// The machine's file, `reviewFileInHome`: a JSON object whose keys are `findings`, the git address of the private
-/// repository of findings, and `reviewer`, the agent that reviews (`Reviewer`). Each command needs its own key
-/// alone, and a key that is not one of these is refused, so a misspelt one is not passed over; `plans`, the key of the
-/// reviewer before 0.38.0, is refused with its new name.
+/// repository of findings, and `reviewers`, a list of the agents that review (`Reviewer`), in whose order they do. Each
+/// command needs its own key alone, and a key that is not one of these is refused, so a misspelt one is not passed over;
+/// `plans`, the key of the one reviewer before 0.38.0, and `reviewer`, before 0.39.0, are refused with what to write.
 struct ReviewMachineFile {
   let path: String
   let findings: String?
-  let reviewer: Reviewer?
+  /// None on a machine that reviews nothing.
+  let reviewers: [Reviewer]
 
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
@@ -402,8 +413,8 @@ struct ReviewMachineFile {
   init(home: String) throws {
     path = "\(home)/\(reviewFileInHome)"
     let wanted =
-      "write \(path) as a JSON object of \(Self.findingsWanted), and \"reviewer\": \(Reviewer.wanted) on a machine "
-      + "that reviews"
+      "write \(path) as a JSON object of \(Self.findingsWanted), and \"reviewers\": [\(Reviewer.wanted), …] on a "
+      + "machine that reviews"
     guard let data = FileManager.default.contents(atPath: path) else {
       throw Refused("there is no \(path): \(wanted)")
     }
@@ -412,10 +423,16 @@ struct ReviewMachineFile {
     }
     if object["plans"] != nil {
       throw Refused(
-        "\(path) has the key plans, which is reviewer since OneGate 0.38.0, and the reviewer's own key reviewer is "
-          + "name, and its prompt plan-prompt: \(wanted)")
+        "\(path) has the key plans, which is reviewers since OneGate 0.39.0, a list, and the reviewer's own key "
+          + "reviewer is name, and its prompt plan-prompt: \(wanted)")
     }
-    if let other = object.keys.sorted().first(where: { !["findings", "reviewer"].contains($0) }) {
+    if object["reviewer"] != nil {
+      throw Refused(
+        "\(path) has the key reviewer, which is reviewers since OneGate 0.39.0, a list: write the reviewer it gives as "
+          + "one of the list, with the key environment, {} where it is given no variable: \(wanted)"
+      )
+    }
+    if let other = object.keys.sorted().first(where: { !["findings", "reviewers"].contains($0) }) {
       throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
     }
     if let given = object["findings"] {
@@ -427,7 +444,22 @@ struct ReviewMachineFile {
       findings = nil
     }
     let file = path
-    reviewer = try object["reviewer"].map { try Reviewer($0, in: file) }
+    if let given = object["reviewers"] {
+      guard let list = given as? [Any], !list.isEmpty else {
+        throw Refused("\(path)'s reviewers is no list of one or more: \(wanted)")
+      }
+      reviewers = try list.enumerated().map {
+        try Reviewer($0.element, number: $0.offset + 1, in: file)
+      }
+    } else {
+      reviewers = []
+    }
+    let names = reviewers.map(\.name)
+    if let twice = names.first(where: { name in names.count { $0 == name } > 1 }) {
+      throw Refused(
+        "\(path) gives two reviewers the name \(twice), by which their notes, findings and locks are kept apart: "
+          + "write a name of its own in each")
+    }
   }
 
   func findingsOrigin() throws -> String {
@@ -437,13 +469,13 @@ struct ReviewMachineFile {
     return findings
   }
 
-  func givenReviewer() throws -> Reviewer {
-    guard let reviewer else {
+  func givenReviewers() throws -> [Reviewer] {
+    guard !reviewers.isEmpty else {
       throw Refused(
-        "\(path) gives no reviewer, so this machine reviews nothing: write \"reviewer\": \(Reviewer.wanted) in it, "
-          + "on a Linux machine where the reviewer is signed in")
+        "\(path) gives no reviewers, so this machine reviews nothing: write \"reviewers\": [\(Reviewer.wanted), …] in "
+          + "it, on a Linux machine where each is signed in")
     }
-    return reviewer
+    return reviewers
   }
 }
 

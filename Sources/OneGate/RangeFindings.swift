@@ -13,6 +13,22 @@ struct FoundPoint: Equatable {
 struct FoundAnswer: Equatable {
   let points: [FoundPoint]
   let leftOut: [String]
+
+  /// Refused where what is to be written to the findings' repository, the proofs under `found` too, holds the value of
+  /// a variable the reviewer was given.
+  func refuseAValue(of values: [String: String], under found: String) throws {
+    for point in points {
+      let proofs = point.proofs.map { "\(point.number)/\($0)" }
+      let words = ([point.title, point.text] + proofs + leftOut).joined(separator: "\n")
+      let files = try proofs.map { try Data(contentsOf: URL(fileURLWithPath: "\(found)/\($0)")) }
+      for data in [Data(words.utf8)] + files {
+        guard let name = nameOfAValue(in: data, of: values) else { continue }
+        throw Refused(
+          "point \(point.number) or its proofs held the value of \(name), which the reviewer was given, so none of "
+            + "its points are kept")
+      }
+    }
+  }
 }
 
 /// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so. A point's

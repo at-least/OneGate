@@ -938,19 +938,22 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
 /// How long a booted container's systemd has to give its root cgroup the controllers and start the user's manager.
 private let systemdStartsWithin = 60
 
+/// Whether no process has the number `pid`, by which what a killed program left is told from what a running one uses;
+/// what is no number is nobody's.
+func isGone(process pid: Substring?) -> Bool {
+  guard let number = pid.flatMap({ pid_t($0) }) else { return false }
+  return kill(number, 0) == -1 && errno == ESRCH
+}
+
 /// A run the kernel killed deletes neither its container, its image nor its folder.
 func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
-  func isGone(_ pid: Substring?) -> Bool {
-    guard let number = pid.flatMap({ pid_t($0) }) else { return false }
-    return kill(number, 0) == -1 && errno == ESRCH
-  }
   let listed = try answer([
     "docker", "ps", "--all", "--filter", "label=\(ownerLabel)", "--format",
     "{{.Names}} {{.Label \"\(ownerLabel)\"}}",
   ])
   for line in listed.split(separator: "\n") {
     let words = line.split(separator: " ")
-    guard words.count == 2, isGone(words[1]) else { continue }
+    guard words.count == 2, isGone(process: words[1]) else { continue }
     // another run may have deleted it meanwhile
     let (end, said) = try attempt(["docker", "rm", "--force", "--volumes", String(words[0])])
     say(
@@ -966,7 +969,7 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
       "docker", "image", "inspect", "--format", "{{index .Config.Labels \"\(ownerLabel)\"}}", image,
     ])
     // another run may have deleted it meanwhile
-    guard let owner, isGone(owner[...]) else { continue }
+    guard let owner, isGone(process: owner[...]) else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
     say(
       end == .exited(0)
@@ -974,7 +977,7 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
         : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said)"))
   }
   let folders = (try? FileManager.default.contentsOfDirectory(atPath: containersFolder)) ?? []
-  for name in folders where isGone(name.split(separator: "-").dropFirst().first) {
+  for name in folders where isGone(process: name.split(separator: "-").dropFirst().first) {
     if removeRunsFolder("\(containersFolder)/\(name)", say: say) {
       say(.passed("gate: deleted \(containersFolder)/\(name), whose run is gone"))
     }

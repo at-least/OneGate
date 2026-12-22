@@ -142,16 +142,16 @@ package func refuseWorkOnPlansNotReviewed(
     }
     if fetched == nil { fetched = try fetchReviewNotes(repository: repository, bound: fetchBound) }
     let lines = try reviewLines(of: added, repository: repository)
-    if lines.contains(where: isAFinishedPlanReview) {
+    let failed: [String]
+    switch NotedOnAPlan(lines: lines) {
+    case .finished:
       reviewed.append("\(plan) (\(short.prefix { $0 != " " }))")
       continue
-    }
-    let failed = lines.filter(isOfAPlan)
-    let newest = newestOfEachReviewer(failed)
-    if !newest.isEmpty, newest.allSatisfy(isAPlanReviewWithNoQuota) {
+    case .noQuota(let newest):
       unreviewed.append(
         "\(plan) (\(short.prefix { $0 != " " })): \(newest.joined(separator: "; "))")
       continue
+    case .unfinished(let lines): failed = lines
     }
     off.append(
       "\(plan), added by commit \(short), has no finished plan review noted on it in origin's \(reviewNotesOnOrigin)*"
@@ -159,7 +159,7 @@ package func refuseWorkOnPlansNotReviewed(
         + (fetched.map { $0.isEmpty ? "" : "; \($0)" } ?? "")
         + (beside.isEmpty
           ? ": review it with onegate review plan \(added) in a clone of it on the Linux machine that reviews "
-            + "plans, whose ~/\(reviewFileInHome) gives plans"
+            + "plans, whose ~/\(reviewFileInHome) gives reviewers"
           : ", and that commit also changes \(beside.joined(separator: ", ")): onegate review reviews as a plan only "
             + "a commit of documents alone, and onegate review plan refuses any other, so where one of those is no document, "
             + "delete the plan in a commit, then add it again in a commit of its own and push that; else run its "
@@ -207,6 +207,28 @@ func commitThatAdded(_ path: String, inHistoryOf tip: String, repository: String
 func isOfAPlan(_ line: String) -> Bool {
   let words = line.split(separator: " ")
   return words.count > 4 && words[2] == "plan"
+}
+
+/// What the lines noted on the commit that added a plan say of the work it plans.
+enum NotedOnAPlan: Equatable {
+  /// A review of it finished, by any reviewer: the work goes on.
+  case finished
+  /// The newest line of each reviewer, given here, says that its quota is spent: the work goes on, and that is said.
+  case noQuota([String])
+  /// The lines of its reviews, none of them finished, or none at all: the work waits.
+  case unfinished([String])
+
+  init(lines: [String]) {
+    let ofAPlan = lines.filter(isOfAPlan)
+    let newest = newestOfEachReviewer(ofAPlan)
+    if lines.contains(where: isAFinishedPlanReview) {
+      self = .finished
+    } else if !newest.isEmpty, newest.allSatisfy(isAPlanReviewWithNoQuota) {
+      self = .noQuota(newest)
+    } else {
+      self = .unfinished(ofAPlan)
+    }
+  }
 }
 
 /// The last of each reviewer's lines, in its reviewers' order. Lines stand in the order of time in one reviewer's ref

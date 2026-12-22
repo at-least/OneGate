@@ -93,6 +93,7 @@ private let reviewed = RangeReviewed(
   repository: "tool", range: range,
   reviewer: Reviewer(
     name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+    environment: [:],
     planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
   form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "a-machine",
   answer: "/home/u/.cache/onegate/reviews/tool/3ed36bb0bf64-range-fake.txt",
@@ -184,4 +185,25 @@ private let reviewed = RangeReviewed(
     reviewed, end: .quotaSpent(at: "t"), why: "", given: FoundAnswer(points: [], leftOut: []),
     standing: standing)
   #expect(spent == [])
+}
+
+/// What would be written to the findings' repository, a point's words, its proofs or their names, holds no value of a
+/// variable the reviewer was given; an answer without one is taken.
+@Test func aPointThatHoldsAValueTheReviewerWasGivenIsRefused() throws {
+  let values = ["A_KEY": "the-key"]
+  for (files, held) in [
+    (["1.md": "# A kite\n\nthe key\n"], false), (["1.md": "# A kite\n\nit is the-key\n"], true),
+    (["1.md": "# the-key\n"], true),
+    (["1.md": "# A kite\n", "1/env.txt": "A_KEY=the-key\n"], true),
+    (["1.md": "# A kite\n", "1/the-key": "\n"], true),
+  ] {
+    try inFolder { found in
+      try write(files, in: found)
+      let answer = try foundAnswer(in: found, raised: 1)
+      var said = ""
+      do { try answer.refuseAValue(of: values, under: found) } catch { said = "\(error)" }
+      #expect(said.contains("held the value of A_KEY") == held, "\(files)")
+      #expect(!said.contains("the-key"))
+    }
+  }
 }

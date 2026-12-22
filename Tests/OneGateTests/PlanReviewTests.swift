@@ -6,6 +6,7 @@ import Testing
 
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+  environment: [:],
   planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "QUOTA SPENT",
   tell: ["true", "{repository}", "{message}"])
 
@@ -50,14 +51,15 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
 @Test func aWrongReviewerIsRefusedWithWhatToWrite() {
   let all: [String: Any] = [
     "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
-    "marks": [], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
+    "marks": [], "environment": ["A_KEY": "ITS_KEY"], "plan-prompt": "/p", "range-prompt": "/r",
+    "quota-spent": "q",
     "tell": ["t", "{repository}", "{message}"],
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
     var object = all
     change(&object)
     do {
-      _ = try Reviewer(object, in: "review.json")
+      _ = try Reviewer(object, number: 1, in: "review.json")
       return "no refusal"
     } catch {
       return "\(error)"
@@ -67,15 +69,20 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
   for (said, change) in [
     ("gives no name", { (object: inout [String: Any]) in object["name"] = nil }),
     ("gives no range-prompt", { object in object["range-prompt"] = nil }),
-    ("a model letters, digits", { object in object["model"] = "a model" }),
+    ("a model of letters, digits", { object in object["model"] = "a model" }),
     ("has the key modle", { object in object["modle"] = "m" }),
     ("has no {prompt} among its words", { object in object["words"] = ["-p"] }),
+    ("gives no environment as an object", { object in object["environment"] = ["A_KEY"] }),
+    (
+      "reviewer fake has in its environment a word that is no variable's name",
+      { object in object["environment"] = ["A_KEY": "a-key"] }
+    ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
     if !said.contains("model") {
-      #expect(refused.contains("write \"reviewer\": {\"name\""), "\(refused)")
+      #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
   }
 }
@@ -96,7 +103,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
     } catch {
       #expect(
         "\(error)".contains(
-          "has the key plans, which is reviewer since OneGate 0.38.0, and the reviewer's own key reviewer is name, "
+          "has the key plans, which is reviewers since OneGate 0.39.0, a list, and the reviewer's own key reviewer is name, "
             + "and its prompt plan-prompt"), "\(error)")
     }
   }
@@ -145,6 +152,105 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
     try fetchForReviews(folder)
-    #expect(Set(try plansToReview(in: folder, by: "fake")) == [waiting, onASide])
+    #expect(Set(try plansToReview(in: folder, by: ["fake"]).map(\.commit)) == [waiting, onASide])
   }
+}
+
+/// A key written in the machine's file in place of a variable's name is not repeated by the refusal, on either side.
+@Test(arguments: [["A_KEY": "sk-the-key"], ["sk-the-key": "A_KEY"], ["A_KEY=sk-the-key": "A_KEY"]])
+func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) throws {
+  let refused = #expect(throws: Refused.self) {
+    _ = try Reviewer(
+      [
+        "name": "fake", "model": "m", "program": "/x", "words": ["{prompt}"], "copied": [],
+        "marks": [], "environment": environment, "plan-prompt": "/p", "range-prompt": "/r",
+        "quota-spent": "q", "tell": ["{repository}", "{message}"],
+      ], number: 1, in: "review.json")
+  }
+  #expect(refused?.description.contains("the-key") == false)
+}
+
+/// A reviewer with no name is named by its place in the list.
+@Test func aReviewerWithNoNameIsRefusedByItsPlace() throws {
+  let refused = #expect(throws: Refused.self) {
+    _ = try Reviewer(["model": "m"], number: 2, in: "review.json")
+  }
+  #expect(refused?.description.hasPrefix("review.json's reviewer number 2 gives no name") == true)
+}
+
+/// The machine's file as `reviewers` gives it, or the refusal.
+private func reviewersOf(_ file: String) throws -> Result<[String], Refused> {
+  try inFolder { home in
+    try write([".config/onegate/review.json": file], in: home)
+    do {
+      return .success(try ReviewMachineFile(home: home).givenReviewers().map(\.name))
+    } catch let refused as Refused {
+      return .failure(refused)
+    }
+  }
+}
+
+private func reviewerNamed(_ name: String) -> String {
+  "{\"name\": \"\(name)\", \"model\": \"m\", \"program\": \"/x\", \"words\": [\"{prompt}\"], \"copied\": [], "
+    + "\"marks\": [], \"environment\": {}, \"plan-prompt\": \"/p\", \"range-prompt\": \"/r\", \"quota-spent\": \"q\", "
+    + "\"tell\": [\"{repository}\", \"{message}\"]}"
+}
+
+/// A machine's file gives its reviewers as a list, in whose order they review; one of the version before, an empty list,
+/// none, and two of one name are each refused with what to write.
+@Test func theMachinesFileGivesItsReviewersAsAList() throws {
+  let two = "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))]}"
+  #expect(try reviewersOf(two).get() == ["one", "two"])
+  for (file, said) in [
+    (
+      "{\"reviewer\": \(reviewerNamed("one"))}",
+      "has the key reviewer, which is reviewers since OneGate 0.39.0"
+    ),
+    ("{\"reviewers\": []}", "reviewers is no list of one or more"),
+    ("{\"reviewers\": \(reviewerNamed("one"))}", "reviewers is no list of one or more"),
+    ("{\"findings\": \"x\"}", "gives no reviewers, so this machine reviews nothing"),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))]}",
+      "gives two reviewers the name one"
+    ),
+  ] {
+    let refused = #expect(throws: Refused.self) { try reviewersOf(file).get() }
+    #expect(refused?.description.contains(said) == true, "\(refused?.description ?? "none")")
+  }
+}
+
+/// A review deletes the folders that reviews left whose program is gone, whoever reviewed there, and none of a program
+/// that runs, as another reviewer's may; the answers stay.
+@Test func onlyTheFoldersOfReviewsWhoseProgramIsGoneAreDeleted() throws {
+  try inFolder { home in
+    let reviews = "\(home)/\(reviewsFolderInHome)"
+    // past the largest number a process of Linux or macOS has
+    let gone = "\(Int32.max)-a1b2c3d4"
+    try write(
+      [".running/\(gone)/home/sign-in": "s\n", "kite/a1-plan-x.txt": "its answer\n"], in: reviews)
+    try withAReviewsFolder(home: home, say: { _ in }) { running in
+      try write(["home/sign-in": "s\n"], in: running)
+      try removeFoldersOfEndedReviews(home: home, say: { _ in })
+      let name = (running as NSString).lastPathComponent
+      let left = try FileManager.default.contentsOfDirectory(atPath: "\(reviews)/.running")
+      #expect(left == [name])
+      #expect(FileManager.default.fileExists(atPath: "\(running)/home/sign-in"))
+    }
+    let after = try FileManager.default.contentsOfDirectory(atPath: "\(reviews)/.running")
+    #expect(after.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: "\(reviews)/kite/a1-plan-x.txt"))
+  }
+}
+
+/// A finished review of any reviewer releases a plan; a spent quota does where it is the newest word of each that
+/// answered; a failure beside it does not.
+@Test func aPlanIsReleasedByWhatItsNotesSay() {
+  let one = "one m plan a^..a"
+  let other = "other m plan a^..a"
+  let spent = "\(one) failed: one's quota is spent"
+  #expect(NotedOnAPlan(lines: [spent, "\(other) 3"]) == .finished)
+  #expect(NotedOnAPlan(lines: [spent]) == .noQuota([spent]))
+  let failed = "\(other) failed: the reviewer ended with status 1"
+  #expect(NotedOnAPlan(lines: [spent, failed]) == .unfinished([spent, failed]))
+  #expect(NotedOnAPlan(lines: ["one m range a..b 0"]) == .unfinished([]))
 }

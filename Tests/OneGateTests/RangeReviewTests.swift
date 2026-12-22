@@ -9,6 +9,7 @@ private let b = "3ed36bb0bf64470f4d70035c627361ee76b38ff2"
 private let c = "0b0f9de0b0f9de0b0f9de0b0f9de0b0f9de0b0f9"
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+  environment: [:],
   planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"])
 
 /// Each shape of a range's line that the old program or R2 writes is read for what it covers, and a plan's line, or

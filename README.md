@@ -109,25 +109,28 @@ cleared, so a git hook's finds the folder's repository.
   repository's git address, and OneGate keeps its own clone of them in `~/.cache/onegate/findings`, made origin's main
   again by each command; a push that origin refuses closes nothing and says to run the command again.
 - `onegate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
-  in `plans/`, by the reviewer that the machine's file gives by its key `reviewer` (`Reviewer` in
-  Sources/OneGate/PlanReview.swift says its keys), one review of a reviewer at a time: in a container of its own, of
+  in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
+  Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time: in a container of its own, of
   an image built once for reviews, given the commit's tree read-only without the paths that may hold secrets or an
-  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, docker's own network
+  agent's own rules (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, the variables of
+  its `environment`, whose values are read from the environment the command is started with, docker's own network
   and nothing else of the machine. The review's end is appended to the commit's note on origin's
-  `refs/notes/commit-review/<reviewer>`, which the check of plans reads, its points are told to the repository's
+  `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any reviewer, its points are told to the repository's
   session by the program the machine's file gives, and its answer alone is kept, as
   `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. A spent quota is noted so and holds no work
-  back; any other failure is noted in OneGate's words and refused.
-- `onegate review range`, in a checkout, reviews by the same reviewer the commits of origin's default branch after
-  those its finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
+  back; any other failure is noted in OneGate's words and refused; either is noted once every reviewer has answered, so
+  that no work goes on before the last has read the plan. An answer that holds a value of `environment` is a failure of
+  which nothing is kept.
+- `onegate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
+  those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
   container as a plan is, given the range's history cut at its start, or, where the range is no line of single commits
   or a tree in it holds a path left out, the tip's tree alone with each commit's patch beside it, each without those
   paths, and a folder it writes its points in. Each point becomes a finding, with its proofs, of the private repository
   of findings, and a review that failed one finding of its range, closed as reviewed by the next review that holds its
   tip; the end is appended to the tip's note on origin. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it. `onegate review waiting --each <folder of clones>
-  [--repository <folder>]…`, for a timer, reviews in each clone each plan with no review of its reviewer noted, then
-  one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  [--repository <folder>]…`, for a timer, reviews in each clone, by each reviewer, each plan with no review of that reviewer noted, then
+  by each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
 
 ### `onegate.json`
