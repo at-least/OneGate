@@ -447,7 +447,7 @@ review of either is held beside the other's: it goes once the first of the stage
     once its sign-in in a container is tried.
   Built in 0.37.0. Tried with the agent of plans in a container: it was signed in there by a copy, and answered that
   its quota was spent, which was noted so; a finished answer by it waits for its quota. What the machines are to give
-  it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review plans` on the Linux machine that
+  it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review waiting --each` on the Linux machine that
   reviews, and the hook of a session's start) is dotfiles'.
 - **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
   their notes. A range begins after the newest commit that a finished review of a range by the same reviewer noted, so
@@ -461,8 +461,8 @@ review of either is held beside the other's: it goes once the first of the stage
 What R2 is made of, in the order it is built; the points under "What is decided" and "What its own plan has to answer"
 hold where this says nothing.
 
-- **Which commits.** Those of origin's default branch alone, of each clone `onegate review ranges --each` is given, as
-  `plans --each` is: a branch is reviewed once it is merged, and a branch's plan is still reviewed alone by R1.
+- **Which commits.** Those of origin's default branch alone, of each clone `onegate review waiting --each` is
+  given: a branch is reviewed once it is merged, and a branch's plan is still reviewed alone by R1.
 - **Where a range begins.** After every commit that a finished line of the same reviewer covers: the old program wrote
   `<reviewer> <model> range <A>[,<A>…]..<B> <points>`, the same for each part `range-part-<i>-of-<k>` of one range, on
   each commit of the range, and R2 writes the first form on B. So the range is the default branch's tip less what each
@@ -479,7 +479,10 @@ hold where this says nothing.
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
   plans waiting first, as a plan holds work back, then one range alone, the one due longest, so that a plan waits for
   one range's turn at most; a range's turn has a bound of its own, longer than a plan's. `onegate review range`, in a
-  checkout, reviews its range now, due or not, for a run by hand.
+  checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
+  wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
+  its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,
+  as a run by hand may have reviewed it meanwhile.
 - **Which B counts.** A finished line counts where its B is a commit of the clone that the default branch's tip
   reaches (`git merge-base --is-ancestor`), its hash given whole or short; a line whose B is gone, or stands only on
   another branch (one rebased or squashed before its merge), is passed over and said, so its commits are reviewed in
@@ -491,7 +494,9 @@ hold where this says nothing.
   that adds and removes a secret's file carries it in its patch. The shallow clone is fetched over `file://` with the
   depth of the range, as a clone of a local path takes every object and may link them; a test holds that the copy has
   no object of a file that stands only before A, none of a secret's path, no alternates and no remote, read over every
-  object of the copy and every file beside it. The prompt names the range, the paths left out, and that the review reads
+  object of the copy and every file beside it. The last tree and its patches are written from a repository of OneGate's
+  own that borrows the clone's objects and none of its config, so each file is given as committed: git runs the programs
+  a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and that the review reads
   and builds nothing: R2's container is R1's image (git and ripgrep), so its points are proved by reading, and each
   finding says so. The repository's own image, in which a reviewer builds and runs tests, is the next stage of R2, once
   this one runs; until R3, the macOS files are read here too, as every file is Linux's.
@@ -500,7 +505,7 @@ hold where this says nothing.
   sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
   `found/*.md` files is a failure, as one of the two is wrong. Only regular files are taken from `found/`:
   a link or anything else there is left out and named, as a link would bring a file of the machine into the findings'
-  repository; a folder of proofs past 1 MiB is left out and the finding says so. The reader of findings lists the `.md`
+  repository; a folder of proofs past 1 MiB is left out and the finding says so, and a point past it is a failure. The reader of findings lists the `.md`
   files of a repository's folder alone, so a proof's own `.md` in its folder is never read as a finding.
 - **What is kept.** Each point becomes a finding in the findings' repository, written by `withFindings` and `change`, the
   one path that writes there: `<repository>/range-<B12>-<reviewer>-<n>.md` with the old front matter (`kind: range`,
@@ -508,8 +513,9 @@ hold where this says nothing.
   `range-<B12>-<reviewer>-<n>/`, in the same commit. A review that failed is one finding `kind: failed` of the range, which
   says why and when it is tried again, and which the next finished review of a range holding B closes with a third
   outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The findings of a review are one commit, its points
-  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); the answer and
-  `found/` are kept under the reviews' folder until both are pushed. A run that finds findings of B and its reviewer
+  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); where the
+  findings' push is refused the review is lost but for its answer, and the next run reviews the range again, as another
+  machine's push in that second is rare. A run that finds findings of B and its reviewer
   standing with no note on B (the last run ended between its two pushes) writes the note from them, the count of their
   points, closed ones too, and reviews nothing. Findings of ranges are shown at a session's start and sent to no
   session.
@@ -518,7 +524,10 @@ hold where this says nothing.
   with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
   noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
   begun again, and resuming is the stage after the repository's own image. A spent quota ends the run's ranges, as each
-  turn would be spent too, and the next run tries the range again.
+  turn would be spent too, and its range waits the day a failed one does. What is wrong with the machine for every range
+  (no program, no prompt, no image) is refused and noted nowhere; any other error once a range is begun is that range's
+  failure, noted in general words and told in full in its finding, as a range with no note would be the one due longest
+  at each run and hold back every other.
 - **The machine's file.** The key `plans` becomes `reviewer`, as it reviews plans and ranges, and in it the reviewer's
   own name is `name` and the prompt of plans `plan-prompt`, beside which ranges take a `range-prompt` of their own, as
   the machine's words for a plan ask what a plan misses; the version that reads it refuses `plans` and names the change,
