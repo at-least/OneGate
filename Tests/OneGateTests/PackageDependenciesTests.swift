@@ -175,8 +175,8 @@ private let one = "public let one = 1\n"
         "target ByAProduct imports DequeModule (app/Sources/ByAProduct/a.swift:1) and does not depend on it: add "
           + ".product(name: \"Deque\", package: \"words\") to its dependencies",
         "target ByAProduct imports Letters (app/Sources/ByAProduct/a.swift:3) and does not depend on it: add "
-          + ".product(name: \"Letters\", package: \"letters\") to its dependencies and the package letters "
-          + "(\(folder)/letters) to the package's, as the package words has it in its own",
+          + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: \"../letters\") to "
+          + "the package's",
         "target ByAProduct depends on the product Umbrella of the package words, and none of its files imports Umbrella: "
           + "delete .product(name: \"Umbrella\", package: \"words\") from its dependencies",
       ])
@@ -431,6 +431,178 @@ private let one = "public let one = 1\n"
           + "dependencies"
       ])
   }
+}
+
+/// The map that names a target of C is the one in the folder of its public headers.
+@Test func aModuleMapElsewhereInATargetNamesNothing() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .target(name: "CLib", exclude: ["vendor"]), .target(name: "CLinked"),
+        .target(name: "Pages", dependencies: ["CLib", "CLinked"]),
+      ]
+      """),
+    "Sources/CLib/a.c": "int a = 1;\n",
+    "Sources/CLib/include/a.h": "extern int a;\n",
+    "Sources/CLib/vendor/module.modulemap": "module vendored { header \"v.h\" }\n",
+    "Sources/CLinked/a.c": "int b = 1;\n",
+    "upstream/include/b.h": "extern int b;\n",
+    "Sources/Pages/a.swift": "import CLib\nimport zipper\n",
+  ]) { folder in
+    // a comment in Latin-1, which clang reads
+    try (Data([0x2f, 0x2f, 0xe9, 0x0a]) + Data("module zipper { header \"b.h\" }\n".utf8)).write(
+      to: URL(fileURLWithPath: "\(folder)/upstream/include/module.modulemap"))
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/Sources/CLinked/include", withDestinationPath: "../../upstream/include")
+    let found = try off(folder)
+    #expect(found == [])
+  }
+}
+
+/// Two packages may have a product of one name, and a module of one name where the manifest gives it another.
+@Test func aProductIsOneOfThePackageItsEntryNames() throws {
+  func package(_ name: String, module: String) -> String {
+    manifest(
+      name,
+      "products: [.library(name: \"Utils\", targets: [\"\(module)\"])], targets: [.target(name: \"\(module)\")]"
+    )
+  }
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "words"), .package(path: "Verbs")],
+      targets: [
+        .target(name: "Pages", dependencies: [.product(name: "Utils", package: "words")]),
+        .target(name: "Unused", dependencies: [.product(name: "Utils", package: "Verbs")]),
+        .target(
+          name: "Aliased",
+          dependencies: [.product(name: "Utils", package: "words", moduleAliases: ["Nouns": "Names"])]),
+      ]
+      """),
+    "Sources/Pages/a.swift": "import Nouns\n",
+    "Sources/Unused/a.swift": one,
+    "Sources/Aliased/a.swift": "import Names\n",
+    "words/Package.swift": package("words", module: "Nouns"),
+    "words/Sources/Nouns/a.swift": one,
+    "Verbs/Package.swift": package("Verbs", module: "Moods"),
+    "Verbs/Sources/Moods/a.swift": one,
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Unused depends on the product Utils of the package verbs, and none of its files imports Moods: delete "
+          + ".product(name: \"Utils\", package: \"verbs\") from its dependencies"
+      ])
+  }
+}
+
+/// A module its package holds in no product is brought by the product whose targets need it, and by no other of the
+/// package. What one target is told to delete may be what brought another its module.
+@Test func whatADeletionTakesFromAnotherTargetIsToldToo() throws {
+  try inRepository([
+    "app/Package.swift": manifest(
+      "app",
+      """
+      dependencies: [.package(path: "../words")],
+      targets: [
+        .target(
+          name: "Between",
+          dependencies: [
+            .product(name: "Words", package: "words"), .product(name: "Unneeded", package: "words"),
+          ]),
+        .target(name: "Pages", dependencies: ["Between"]),
+      ]
+      """),
+    "app/Sources/Between/a.swift": "import Syllables\n",
+    "app/Sources/Pages/a.swift": "import Between\nimport Letters\nimport Syllables\n",
+    "words/Package.swift": manifest(
+      "words",
+      """
+      products: [
+        .library(name: "Words", targets: ["Words"]), .library(name: "Unneeded", targets: ["Unneeded"]),
+      ],
+      dependencies: [.package(path: "../letters")],
+      targets: [
+        .target(name: "Syllables", dependencies: [.product(name: "Letters", package: "letters")]),
+        .target(name: "Words", dependencies: ["Syllables"]), .target(name: "Unneeded"),
+      ]
+      """),
+    "words/Sources/Syllables/a.swift": "import Letters\n",
+    "words/Sources/Words/a.swift": "import Syllables\n",
+    "words/Sources/Unneeded/a.swift": one,
+    "letters/Package.swift": manifest(
+      "letters",
+      "products: [.library(name: \"Letters\", targets: [\"Letters\"])], targets: [.target(name: \"Letters\")]"
+    ),
+    "letters/Sources/Letters/a.swift": one,
+  ]) { folder in
+    let found = try off(folder, package: "app/Package.swift")
+    #expect(
+      found == [
+        "target Between depends on the product Unneeded of the package words, and none of its files imports Unneeded: "
+          + "delete .product(name: \"Unneeded\", package: \"words\") from its dependencies",
+        "target Pages imports Letters (app/Sources/Pages/a.swift:2) and does not depend on it: add "
+          + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: \"../letters\") to "
+          + "the package's",
+        "target Pages imports Syllables (app/Sources/Pages/a.swift:3) and does not depend on it: add "
+          + ".product(name: \"Words\", package: \"words\") to its dependencies",
+      ])
+  }
+}
+
+@Test func aBinaryAnotherTargetDependsOnIsAnImportToDeclare() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "kit")],
+      targets: [
+        .target(name: "Pages", dependencies: [.product(name: "Kit", package: "kit")]), .target(name: "Undeclared"),
+        // the module of a binary may have any name
+        .target(name: "Named", dependencies: [.product(name: "Kit", package: "kit")]),
+      ]
+      """),
+    "Sources/Pages/a.swift": "import Kit\n",
+    "Sources/Undeclared/a.swift": "import Kit\n",
+    "Sources/Named/a.swift": "import AnotherName\n",
+    "kit/Package.swift": manifest(
+      "kit",
+      """
+      products: [.library(name: "Kit", targets: ["KitBinary"])],
+      targets: [.binaryTarget(name: "KitBinary", path: "Kit.artifactbundle")]
+      """),
+    "kit/Kit.artifactbundle/info.json": "{\"schemaVersion\": \"1.0\", \"artifacts\": {}}\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Undeclared imports Kit (Sources/Undeclared/a.swift:1) and does not depend on it: add "
+          + ".product(name: \"Kit\", package: \"kit\") to its dependencies"
+      ])
+  }
+}
+
+@Test func aPackageToAddIsWrittenWithWhereItIsAndItsVersion() {
+  let tagged = entry(
+    ofPackageAt: "https://example.com/a.git", in: "/c/checkouts/a", version: "1.2.3", takenBy: "b",
+    from: "/c")
+  #expect(tagged == ".package(url: \"https://example.com/a.git\", from: \"1.2.3\")")
+  let ofABranch = entry(
+    ofPackageAt: "https://example.com/a.git", in: "/c/checkouts/a", version: "unspecified",
+    takenBy: "b", from: "/c")
+  #expect(
+    ofABranch
+      == ".package(url: \"https://example.com/a.git\", …), with the requirement that the manifest of the package b gives it,"
+  )
+  let inside = entry(
+    ofPackageAt: "/r/app/a", in: "/r/app/a", version: "unspecified", takenBy: "b", from: "/r/app")
+  #expect(inside == ".package(path: \"a\")")
+  let beside = entry(
+    ofPackageAt: "/r/x/a", in: "/r/x/a", version: "unspecified", takenBy: "b", from: "/r/app/y")
+  #expect(beside == ".package(path: \"../../x/a\")")
 }
 
 /// A repository that takes a product of another, `words`, by its first version, and imports the product's module.
