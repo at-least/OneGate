@@ -404,7 +404,7 @@ struct FindingsClone {
 }
 
 /// The machine's file, `reviewFileInHome`: a JSON object whose keys are `findings`, the git address of the private
-/// repository of findings, and `reviewer`, the agent that reviews plans (`Reviewer`). Each command needs its own key
+/// repository of findings, and `reviewer`, the agent that reviews (`Reviewer`). Each command needs its own key
 /// alone, and a key that is not one of these is refused, so a misspelt one is not passed over; `plans`, the key of the
 /// reviewer before 0.38.0, is refused with its new name.
 struct ReviewMachineFile {

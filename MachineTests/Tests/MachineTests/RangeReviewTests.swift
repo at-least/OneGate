@@ -177,7 +177,7 @@
       try write(
         [
           "kite/range-\(tip.prefix(12))-fake-1.md":
-            "---\nstate: closed\nkind: range\n---\n# A point\n\nIt was.\n"
+            "---\nstate: closed\nkind: range\nreviewer: fake\n---\n# A point\n\nIt was.\n"
         ], in: seed)
       try commit("a finding", in: seed)
       try git(["push", "--quiet", "\(folder)/findings.git", "main"], in: seed)
@@ -226,6 +226,72 @@
         "show", fresh,
       ])
       #expect(end != .exited(0))
+    }
+  }
+
+  /// An answer that cannot be read, here for a folder the reviewer took the rights of, is the range's failure like any
+  /// other: noted, with none of the machine's folders in the note, so that the range waits a day and holds no other
+  /// back; and nothing of the review's folder stays.
+  @Test func anAnswerThatCannotBeReadIsNotedAsAFailure() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer(
+        """
+        printf '# A point\\n' > /review/found/1.md
+        mkdir -p /review/found/1/deep && chmod 000 /review/found/1
+        echo 'Points raised: 1'
+        """, in: home)
+      let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(1), "\(text)")
+      let note = try noteOnOrigin(of: tip, in: checkout)
+      #expect(note.contains(" failed at "), "\(note)")
+      #expect(!note.contains(home), "\(note)")
+      let finding = try findingsFile(
+        "kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout)
+      #expect(finding?.contains("state: open") == true)
+      let kept = try FileManager.default.subpathsOfDirectory(
+        atPath: "\(home)/.cache/onegate/reviews")
+      #expect(kept.sorted() == ["kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+    }
+  }
+
+  /// A reviewer whose program is not on the machine is refused before anything is noted, and docker makes no folder
+  /// in its place.
+  @Test func aReviewerWithNoProgramIsRefused() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try FileManager.default.removeItem(atPath: "\(home)/reviewer.sh")
+      let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("the program \(home)/reviewer.sh, which is no file"), "\(text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(home)/reviewer.sh"))
+    }
+  }
+
+  /// A quota spent on a plan ends the timer's run before its range, which would be spent too.
+  @Test func aQuotaSpentOnAPlanEndsTheRunsRange() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      try write(["plans/a.md": "# A plan\n"], in: checkout)
+      try git(["add", "--all"], in: checkout)
+      _ = try answer([
+        "env", "GIT_COMMITTER_DATE=@\(Int(Date().timeIntervalSince1970) - 2 * 86400) +0000", "git",
+        "-C", checkout, "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c",
+        "commit.gpgsign=false", "commit", "--quiet", "--message", "A plan",
+      ])
+      try git(["push", "--quiet", "origin", "main"], in: checkout)
+      let tip = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
+      let (end, text) = try onegate(
+        "review", "waiting", "--each", folder, in: folder, environment: ["HOME": home])
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains("1 ranges waiting; no range was reviewed, as fake's quota is spent"),
+        "\(text)")
+      #expect(!(try noteOnOrigin(of: tip, in: checkout)).contains(" range "))
     }
   }
 #endif

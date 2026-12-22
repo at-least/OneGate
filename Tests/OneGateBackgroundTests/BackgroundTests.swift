@@ -327,7 +327,8 @@ private func text(_ path: String) -> String {
 @Test func aScheduleOfTheOtherMachineThatStoppedIsToldTheUserOnceUntilItIsBack() throws {
   try inFolder { folder in
     var background = try Background(
-      words: ["/p", "--tell", "x", "--alert", "\(folder)/alert", "--watch", "mini"], folder: folder,
+      words: ["/p", "--tell", "x", "--alert", "\(folder)/alert", "--watch", "far-host"],
+      folder: folder,
       onegate: "gate")
     background.ssh = "\(folder)/ssh"
     try FileManager.default.createDirectory(
@@ -364,10 +365,11 @@ private func text(_ path: String) -> String {
 }
 
 @Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
-  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+  try withApp(gate: "exit 0", watching: "far-host") { folder, background in
     try background.giveSigns()
     try runLate(background)
-    #expect(text("\(folder)/asked").contains("mini cat \(backgroundFolderInHome)/\(signOfLife)"))
+    #expect(
+      text("\(folder)/asked").contains("far-host cat \(backgroundFolderInHome)/\(signOfLife)"))
     let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
     #expect(abs(Date().timeIntervalSince1970 - Double(sign)) < 120)
   }
@@ -943,7 +945,7 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
 /// The watch's own file that cannot be read is kept beside and told, not written over untold, so the user knows a
 /// silence may be told again.
 @Test func theWatchsFileThatCannotBeReadIsKeptAndTold() throws {
-  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+  try withApp(gate: "exit 0", watching: "far-host") { folder, background in
     let known = "\(background.folder)/known"
     try FileManager.default.createDirectory(atPath: known, withIntermediateDirectories: true)
     try write(["known/.watched.json": "{ broken"], in: background.folder)
@@ -960,7 +962,7 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
 /// The watch's fresh file holds the alert that its old one could not be read before the alert is tried, so a look
 /// that ends while the alert runs leaves it to the next.
 @Test func theAlertOfAnUnreadableWatchFileIsWrittenBeforeItIsTried() throws {
-  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+  try withApp(gate: "exit 0", watching: "far-host") { folder, background in
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try write(["known/.watched.json": "{ broken"], in: background.folder)
@@ -977,7 +979,7 @@ private func kept(_ start: String, in folder: String) throws -> [String] {
 /// leaves it not to be sent twice: whether the file could not be read or an earlier look left the alert unsent.
 @Test(arguments: ["{ broken", #"{"alerted": false, "unsentAlert": "earlier"}"#])
 func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
-  try withApp(gate: "exit 0", watching: "mini") { folder, background in
+  try withApp(gate: "exit 0", watching: "far-host") { folder, background in
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try write(["known/.watched.json": file], in: background.folder)

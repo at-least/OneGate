@@ -4,7 +4,7 @@
   import Testing
 
   /// A repository whose second commit adds a plan alone, pushed to a bare origin beside it, a home folder whose
-  /// machine's file gives a reviewer of plans that runs `reviewer` (a shell script), and the program that tells a
+  /// machine's file gives a reviewer that runs `reviewer` (a shell script), and the program that tells a
   /// session, which writes its words to `told` in the home: `work` gets the checkout, the home and the plan's commit.
   private func withAPlanToReview(
     reviewer: String, _ work: (_ checkout: String, _ home: String, _ commit: String) throws -> Void
@@ -32,7 +32,7 @@
           "tell.sh": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"\(home)/told\"\n",
           ".config/onegate/review.json": """
           {"reviewer": {"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
-            "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "plan-prompt": "\(home)/prompt.md",
+            "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
             "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}}
           """,
         ], in: home)

@@ -32,39 +32,56 @@ func rangePrompt(own: String, repository: String, range: ReviewRange, form: Rang
     """
 }
 
-/// One range of a clone reviewed by the machine's reviewer, under its lock, and the end noted on origin as R2's line
-/// on the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the
-/// range's failed finding; a spent quota is noted and writes no finding. A review that finished closes the failed
-/// findings of the reviewer whose tip it holds, as reviewed. Where findings of the tip and the reviewer stand with no
-/// note (a run ended between its two pushes), the note is written from them and nothing is reviewed.
+/// The range of a clone reviewed by the machine's reviewer, under its lock, and the end noted on origin as R2's line on
+/// the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the range's
+/// failed finding; a spent quota is noted and writes no finding. The range is looked for once the lock is held, as
+/// another run may have reviewed it meanwhile: nil, and said, where none is left, or none due at `dueAt` where that is
+/// given. A review that finished closes the failed findings of the reviewer whose tip it holds, as reviewed. Where
+/// findings of the tip and the reviewer stand with no note (a run ended between its two pushes), the note is written from
+/// them and nothing is reviewed. What is wrong with the machine, for any range, is refused before the range is begun;
+/// any error past that is the range's failure, noted as one, as a range with no note would be the one due longest at
+/// each run, and hold back every other.
 func reviewRange(
-  _ range: ReviewRange, in clone: String, by reviewer: Reviewer, home: String,
-  say: (Line) -> Void
-) throws -> RangeReviewEnd {
+  of clone: String, by reviewer: Reviewer, home: String, dueAt: Date? = nil, say: (Line) -> Void
+) throws -> RangeReviewEnd? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  guard let ownWords = reviewer.rangePrompt else {
-    throw Refused(
-      "the machine's file \(reviewFileInHome) gives the reviewer no range-prompt, so this machine reviews no range: "
-        + "write \"range-prompt\": \"<absolute path>\" in its reviewer, a file of the words a range's review begins with"
-    )
-  }
+  try refuseMissingFiles(of: reviewer)
   let locks = "\(home)/\(locksFolderInHome)"
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   return try whileHolding(
     "\(locks)/review-\(reviewer.name).lock", what: "the reviews of \(reviewer.name)", say: say
   ) {
-    try removeWhatEndedReviewsLeft(home: home, say: say)
-    let again = "onegate review range in \(clone)"
+    try fetchForReviews(clone)
+    guard case .range(let range) = try rangeToReview(in: clone, by: reviewer.name).found,
+      dueAt.map({ range.due <= $0 }) ?? true
+    else {
+      say(
+        .passed(
+          "onegate review: \(clone) has no range to review now, as another run reviewed it meanwhile"
+        ))
+      return nil
+    }
     let reviewed = "\(range.excluded.joined(separator: ","))..\(range.tip)"
+    say(
+      .passed(
+        "onegate review: the range \(reviewed) of \(repository), \(range.commits.count) commits, by "
+          + "\(reviewer.name) (\(reviewer.model))"))
+    try removeWhatEndedReviewsLeft(home: home, say: say)
+    func note(_ end: RangeReviewEnd) throws -> String {
+      let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+      try appendNote(
+        line, on: range.tip, of: reviewer, in: clone, again: "onegate review range in \(clone)")
+      return line
+    }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
     let standing = try withFindings(home: home, say: say) { findings in
-      try findings.of(repository).filter { $0.id.hasPrefix(prefix) }
+      try findings.of(repository).filter {
+        $0.id.hasPrefix(prefix) && $0["reviewer"] == reviewer.name
+      }
     }
     if !standing.isEmpty {
-      let line = rangeNoteLine(
-        reviewer, excluded: range.excluded, tip: range.tip, end: .points(standing.count))
-      try appendNote(line, on: range.tip, of: reviewer, in: clone, again: again)
+      let line = try note(.points(standing.count))
       say(
         .passed(
           "onegate review: \(standing.count) findings of \(range.tip.prefix(12)) by \(reviewer.name) stood with no "
@@ -72,93 +89,72 @@ func reviewRange(
         ))
       return .points(standing.count)
     }
+    let image = try reviewImage(home: home, say: say)
     let folderOfIt =
       "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name)"
-    defer { try? FileManager.default.removeItem(atPath: folderOfIt) }
-    let answerFile = "\(folderOfIt).txt"
-    let copy = "\(folderOfIt)/\(repository)"
-    let beside = "\(folderOfIt)/range"
+    defer { removeReviewsFolder(folderOfIt, saying: say) }
     let found = "\(folderOfIt)/found"
-    let reviewersHome = "\(folderOfIt)/home"
-    for folder in [found, reviewersHome] {
-      try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    }
-    let form = try copyOfARange(range, of: clone, into: copy, beside: beside)
-    if case .lastTree(let why) = form {
-      say(.passed("onegate review: the range is given as the tip's tree alone, as \(why)"))
-    }
-    let prompt = rangePrompt(
-      own: try String(contentsOfFile: ownWords, encoding: .utf8), repository: repository,
-      range: range, form: form)
-    var mounts = [
-      Mount(on: copy, at: "/review/\(repository)", readOnly: true),
-      Mount(on: found, at: "/review/found", readOnly: false),
-    ]
-    if FileManager.default.fileExists(atPath: beside) {
-      mounts.append(Mount(on: beside, at: "/review/range", readOnly: true))
-    }
-    let (ended, said) = try runReviewer(
-      reviewer, prompt: prompt, image: try reviewImage(home: home, say: say), mounts: mounts,
-      workdir: "/review/\(repository)", bound: rangeReviewBound, home: home,
-      reviewersHome: reviewersHome, say: say)
-    try Data(said.utf8).write(to: URL(fileURLWithPath: answerFile))
-    let raised = timestamp()
-    var end: RangeReviewEnd
+    let answerFile = "\(folderOfIt).txt"
+    var form = RangeCopyForm.history
     var given = FoundAnswer(points: [], leftOut: [])
-    switch reviewEnd(ended, answer: said, quotaSpent: reviewer.quotaSpent) {
-    case .points(let count):
-      do {
+    let end: RangeReviewEnd
+    // the failure in full, for its finding, which is private
+    var failure = ""
+    do {
+      let copy = "\(folderOfIt)/copy"
+      let beside = "\(folderOfIt)/range"
+      let reviewersHome = "\(folderOfIt)/home"
+      for folder in [found, reviewersHome] {
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+      }
+      form = try copyOfARange(range, of: clone, into: copy, beside: beside)
+      var mounts = [
+        Mount(on: copy, at: "/review/\(repository)", readOnly: true),
+        Mount(on: found, at: "/review/found", readOnly: false),
+      ]
+      if case .lastTree(let why) = form {
+        say(.passed("onegate review: the range is given as the tip's tree alone, as \(why)"))
+        mounts.append(Mount(on: beside, at: "/review/range", readOnly: true))
+      }
+      let prompt = rangePrompt(
+        own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
+        repository: repository, range: range, form: form)
+      let (ended, said) = try runReviewer(
+        reviewer, prompt: prompt, image: image, mounts: mounts, workdir: "/review/\(repository)",
+        bound: rangeReviewBound, home: home, reviewersHome: reviewersHome, say: say)
+      try refuseIfInterrupted()
+      try Data(said.utf8).write(to: URL(fileURLWithPath: answerFile))
+      switch reviewEnd(ended, answer: said, quotaSpent: reviewer.quotaSpent) {
+      case .points(let count):
         given = try foundAnswer(in: found, raised: count)
         end = .points(count)
-      } catch let refused as Refused {
-        end = .failed(at: raised, why: "\(refused)")
+      case .quotaSpent: end = .quotaSpent(at: timestamp())
+      case .failed(let why):
+        failure = why
+        end = .failed(at: timestamp(), why: why)
       }
-    case .quotaSpent: end = .quotaSpent(at: raised)
-    case .failed(let why): end = .failed(at: raised, why: why)
+    } catch {
+      try refuseIfInterrupted()
+      // the note is on origin, which may be public, and an error's words may name the machine's folders
+      failure = "\(error)"
+      end = .failed(
+        at: timestamp(), why: "OneGate could not run it or read its answer, as its finding says")
     }
     let subjects = try answer(
       git(["log", "--format=%h %s", range.tip] + range.excluded.map { "^\($0)" }), in: clone
     ).split(separator: "\n").map(String.init)
     let review = RangeReviewed(
       repository: repository, range: range, reviewer: reviewer, form: form, commits: subjects,
-      machine: ProcessInfo.processInfo.hostName, answer: answerFile, raised: raised)
+      machine: ProcessInfo.processInfo.hostName, answer: answerFile, raised: timestamp())
     try withFindings(home: home, say: say) { findings in
-      var written: [Finding] = []
-      var proofs: [(from: String, to: String)] = []
-      switch end {
-      case .points:
-        for point in given.points {
-          guard
-            let finding = rangeFinding(
-              point, of: given.points.count, review, leftOut: given.leftOut)
-          else {
-            throw Refused(
-              "the finding of point \(point.number) is no finding's file, which is OneGate's fault")
-          }
-          written.append(finding)
-          proofs += point.proofs.map { ("\(found)/\(point.number)/\($0)", "\(finding.id)/\($0)") }
-        }
-        for failed in try findings.of(repository)
-        where failed.isOpen && failed["kind"] == "failed" && failed["reviewer"] == reviewer.name
-          && failed.id.hasPrefix("\(repository)/failed-range-")
-        {
-          let tip = failed.id.dropFirst("\(repository)/failed-range-".count).prefix(12)
-          if range.commits.contains(where: { $0.hasPrefix(tip) }) {
-            written.append(failed.closed(.reviewed(range: reviewed), at: raised))
-          }
-        }
-      case .failed(_, let why):
-        let id = failedRangeFindingId(
-          repository: repository, tip: range.tip, reviewer: reviewer.name)
-        let before = Int(try findings.finding(id)?["failures"] ?? "0") ?? 0
-        guard let failed = failedRangeFinding(review, why: why, failures: before + 1) else {
-          throw Refused(
-            "the failed review's finding is no finding's file, which is OneGate's fault")
-        }
-        written.append(failed)
-      case .quotaSpent: break
-      }
+      let written = try findingsOfARange(
+        review, end: end, why: failure, given: given, standing: try findings.of(repository))
       guard !written.isEmpty else { return }
+      let proofs = given.points.flatMap { point in
+        let id = rangeFindingId(
+          repository: repository, tip: range.tip, reviewer: reviewer.name, number: point.number)
+        return point.proofs.map { (from: "\(found)/\(point.number)/\($0)", to: "\(id)/\($0)") }
+      }
       let pushed = try findings.change(
         written, proofs: proofs, message: "\(repository) \(reviewed) by \(reviewer.name)",
         nothing:
@@ -168,14 +164,19 @@ func reviewRange(
         .passed(
           "onegate review: \(written.count) findings written to \(findings.origin) as \(pushed)"))
     }
-    let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
-    try appendNote(line, on: range.tip, of: reviewer, in: clone, again: again)
+    let line = try note(end)
     say(
       .passed(
         "onegate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
           + "\(answerFile) (\(seconds(since: began))s)"))
     return end
   }
+}
+
+/// The refusal of a failed review of a range.
+private func refusal(ofAFailureAs why: String) -> String {
+  "the review failed, as \(why), which is noted and written as the range's failed finding: onegate review findings "
+    + "--all names it"
 }
 
 /// `onegate review range`, in a checkout: its range reviewed now, due or not, after the fetch of origin and its notes;
@@ -191,13 +192,9 @@ func reviewRangeOfACheckout(in folder: String, home: String, say: (Line) -> Void
   case .start(let tip): try noteStart(at: tip, in: root, by: reviewer, say: say)
   case .reviewed(let tip):
     say(.passed("onegate review: \(tip.prefix(12)), the default branch's tip, is reviewed already"))
-  case .range(let range):
-    if case .failed(_, let why) = try reviewRange(
-      range, in: root, by: reviewer, home: home, say: say)
-    {
-      throw Refused(
-        "the review failed, as \(why), which is noted and written as the range's failed finding: mend what it names "
-          + "where it is the machine's, and run onegate review range again")
+  case .range:
+    if case .failed(_, let why)? = try reviewRange(of: root, by: reviewer, home: home, say: say) {
+      throw Refused(refusal(ofAFailureAs: why))
     }
   }
 }
@@ -215,6 +212,13 @@ private func noteStart(
     ))
 }
 
+/// Of the ranges waiting, the one due longest at `now`, nil where none is due.
+func rangeDueLongest(_ waiting: [(clone: String, range: ReviewRange)], at now: Date) -> (
+  clone: String, range: ReviewRange
+)? {
+  waiting.filter { $0.range.due <= now }.min { $0.range.due < $1.range.due }
+}
+
 /// `onegate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
 /// reviews: in each clone, after the fetch of origin and its notes, each plan `plansToReview` finds reviewed, as a plan
 /// holds work back, and a start noted where the reviewer has none; then one range alone, of all the clones' that are
@@ -226,22 +230,20 @@ func reviewWaiting(
 ) throws {
   let began = ContinuousClock.now
   let reviewer = try ReviewMachineFile(home: home).givenReviewer()
-  guard reviewer.rangePrompt != nil else {
-    throw Refused(
-      "the machine's file \(reviewFileInHome) gives the reviewer no range-prompt, which onegate review waiting needs: "
-        + "write \"range-prompt\": \"<absolute path>\" in its reviewer")
-  }
+  try refuseMissingFiles(of: reviewer)
   let clones = try clones(named: words, from: folder, command: "onegate review waiting")
   var failed: [String] = []
   var reviewed = 0
   var quotaSpent = false
-  var due: [(clone: String, range: ReviewRange)] = []
+  var waiting: [(clone: String, range: ReviewRange)] = []
   for clone in clones {
     do {
       guard try attempt(git(["remote", "get-url", "origin"]), in: clone).end == .exited(0) else {
         say(.passed("onegate review: \(clone) has no origin, so nothing of it is reviewed"))
         continue
       }
+      // refused here, so that a clone whose name no review can be filed by is never the range chosen
+      _ = try reviewedName(of: clone)
       try fetchForReviews(clone)
       for commit in try plansToReview(in: clone, by: reviewer.name) where !quotaSpent {
         reviewed += 1
@@ -262,8 +264,14 @@ func reviewWaiting(
       for line in said { say(.passed("onegate review: \(clone): \(line)")) }
       switch found {
       case .start(let tip): try noteStart(at: tip, in: clone, by: reviewer, say: say)
-      case .reviewed: break
-      case .range(let range): due.append((clone, range))
+      case .reviewed(let tip):
+        say(.passed("onegate review: \(clone): reviewed up to its tip, \(tip.prefix(12))"))
+      case .range(let range):
+        waiting.append((clone, range))
+        say(
+          .passed(
+            "onegate review: \(clone): \(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "
+              + reviewTimeFormat().string(from: range.due)))
       }
     } catch {
       if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
@@ -272,18 +280,16 @@ func reviewWaiting(
     }
   }
   let now = Date()
-  let next = due.filter { $0.range.due <= now }.min { $0.range.due < $1.range.due }
   var range = "no range was due"
   if quotaSpent {
     range = "no range was reviewed, as \(reviewer.name)'s quota is spent"
-  } else if let next {
-    range = "the range of \(next.clone) ending at \(next.range.tip.prefix(12)) was reviewed"
+  } else if let next = rangeDueLongest(waiting, at: now) {
+    range = "the range of \(next.clone), due longest, had its turn"
     do {
-      if case .failed(_, let why) = try reviewRange(
-        next.range, in: next.clone, by: reviewer, home: home, say: say)
+      if case .failed(_, let why)? = try reviewRange(
+        of: next.clone, by: reviewer, home: home, dueAt: now, say: say)
       {
-        say(.failed("onegate review: \(next.clone): the range's review failed, as \(why)"))
-        failed.append(next.clone)
+        throw Refused(refusal(ofAFailureAs: why))
       }
     } catch {
       if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
@@ -292,7 +298,7 @@ func reviewWaiting(
     }
   }
   let summary =
-    "\(clones.count) clones looked at, \(reviewed) plans reviewed, \(due.count) ranges waiting; "
+    "\(clones.count) clones looked at, \(reviewed) plans reviewed, \(waiting.count) ranges waiting; "
     + "\(range) (\(seconds(since: began))s)"
   guard failed.isEmpty else {
     throw Refused("\(summary); failed: \(failed.joined(separator: ", ")), each said above")

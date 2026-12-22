@@ -15,14 +15,15 @@ struct FoundAnswer: Equatable {
   let leftOut: [String]
 }
 
-/// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so.
+/// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so. A point's
+/// file past it is refused.
 let proofsBound = 1 << 20
 
 /// The reviewer's `found/` read for an answer whose last line says `count` points. Only regular files are taken, as a
 /// link would bring a file of the machine into the findings' repository: a link or anything else is left out and named,
 /// and so is a name that is no point's file `<n>.md` or folder `<n>/`, and a folder of proofs past `proofsBound`. Refused,
-/// with why, where the point files are not `1.md` to `<count>.md` or one has no title line, as then the last line or the
-/// files are wrong.
+/// with why, where the point files are not `1.md` to `<count>.md`, or one is past `proofsBound`, no UTF-8 or has no title
+/// line, as then the last line or the files are wrong.
 func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
   var leftOut: [String] = []
   var files: [Int: String] = [:]
@@ -49,8 +50,15 @@ func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
   }
   var points: [FoundPoint] = []
   for (number, file) in files.sorted(by: { $0.key < $1.key }) {
-    let lines = try String(contentsOfFile: file, encoding: .utf8)
-      .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    let bytes = try Data(contentsOf: URL(fileURLWithPath: file))
+    guard bytes.count <= proofsBound else {
+      throw Refused(
+        "found/\(number).md is \(bytes.count) bytes, past the \(proofsBound) a point may hold")
+    }
+    guard let whole = String(data: bytes, encoding: .utf8) else {
+      throw Refused("found/\(number).md is no UTF-8 text")
+    }
+    let lines = whole.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     let body = lines.drop { $0.allSatisfy(\.isWhitespace) }
     guard let title = body.first, title.hasPrefix("# "), title.count > 2 else {
       throw Refused("found/\(number).md begins with no title line # <title>")
@@ -96,7 +104,7 @@ private func regularFiles(under folder: String) throws -> (
       switch attributes[.type] as? FileAttributeType {
       case .typeRegular?:
         guard let size = (attributes[.size] as? NSNumber)?.intValue else {
-          throw Refused("the size of \(folder)/\(path) was not given by the system")
+          throw Refused("the size of a proof in found/ was not given by the system")
         }
         taken.append(path)
         bytes += size
@@ -141,7 +149,7 @@ func rangeFindingId(repository: String, tip: String, reviewer: String, number: I
 
 /// The finding of `point`, the `number`th of `total`, as the findings' repository holds it.
 func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, leftOut: [String])
-  -> Finding?
+  throws -> Finding
 {
   let id = rangeFindingId(
     repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name,
@@ -191,7 +199,7 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
 
     """
-  return Finding(id: id, file: file)
+  return try written(id, file)
 }
 
 /// The id of the finding of a range's failed review: `<repository>/failed-range-<B12>-<reviewer>`.
@@ -201,7 +209,7 @@ func failedRangeFindingId(repository: String, tip: String, reviewer: String) -> 
 
 /// The finding of a range's review that failed as `why`, at the time `raised` names: the `failures`th failure of a
 /// range ending at its tip.
-func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) -> Finding? {
+func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) throws -> Finding {
   let id = failedRangeFindingId(
     repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name)
   let tip = String(review.range.tip.prefix(12))
@@ -221,12 +229,13 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) -> 
     # Review failed (\(review.reviewer.name) \(review.reviewer.model)): the range ending at \(tip)
 
     The review of the range `\(review.reviewed)` of \(review.repository) by \(review.reviewer.name) \
-    (\(review.reviewer.model)) failed on \(review.machine) at \(review.raised), its failure \(failures) of that range.
+    (\(review.reviewer.model)) failed on \(review.machine) at \(review.raised), its failure \(failures) of a range ending \
+    there.
 
     **Why:** \(why.split(whereSeparator: \.isNewline).joined(separator: " "))
 
     **What follows:** its commits are not counted as reviewed. It is tried again with the next range that holds \(tip): \
-    a new tip once it is due, or this tip a day after \(review.raised). What the reviewer said is on \(review.machine) \
+    a new tip once it is due, or this tip a day after \(review.raised). What the reviewer said, if it ran, is on \(review.machine) \
     at `\(review.answer)`.
 
     ## How to handle it
@@ -235,5 +244,45 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) -> 
     as reviewed once a range holding \(tip) is reviewed, or by \(closingCommands(id)).
 
     """
-  return Finding(id: id, file: file)
+  return try written(id, file)
+}
+
+/// The finding of a file OneGate wrote, refused with the file where its own reader of findings does not read it.
+private func written(_ id: String, _ file: String) throws -> Finding {
+  guard let finding = Finding(id: id, file: file) else {
+    throw Refused(
+      "OneGate wrote a finding \(id) that it does not read (Finding's init), which is:\n\(file)")
+  }
+  return finding
+}
+
+/// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure of the same
+/// reviewer whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
+/// for the same tip; or for a spent quota nothing. `standing` is what the repository's findings hold.
+func findingsOfARange(
+  _ review: RangeReviewed, end: RangeReviewEnd, why: String, given: FoundAnswer,
+  standing: [Finding]
+) throws -> [Finding] {
+  let name = review.reviewer.name
+  let ofFailures = "\(review.repository)/failed-range-"
+  switch end {
+  case .quotaSpent: return []
+  case .failed:
+    let id = failedRangeFindingId(
+      repository: review.repository, tip: review.range.tip, reviewer: name)
+    let before = standing.first { $0.id == id }?["failures"].flatMap { Int($0) } ?? 0
+    return [try failedRangeFinding(review, why: why, failures: before + 1)]
+  case .points:
+    let points = try given.points.map {
+      try rangeFinding($0, of: given.points.count, review, leftOut: given.leftOut)
+    }
+    let mended = standing.filter { failed in
+      guard failed.isOpen, failed["reviewer"] == name, failed.id.hasPrefix(ofFailures) else {
+        return false
+      }
+      let tip = failed.id.dropFirst(ofFailures.count).prefix(12)
+      return review.range.commits.contains { $0.hasPrefix(tip) }
+    }
+    return points + mended.map { $0.closed(.reviewed(range: review.reviewed), at: review.raised) }
+  }
 }

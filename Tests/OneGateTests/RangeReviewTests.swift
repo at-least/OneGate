@@ -9,7 +9,7 @@ private let b = "3ed36bb0bf64470f4d70035c627361ee76b38ff2"
 private let c = "0b0f9de0b0f9de0b0f9de0b0f9de0b0f9de0b0f9"
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
-  planPrompt: "/p", quotaSpent: "q", tell: ["t", "{repository}", "{message}"])
+  planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"])
 
 /// Each shape of a range's line that the old program or R2 writes is read for what it covers, and a plan's line, or
 /// one of no such shape, is none.
@@ -209,9 +209,11 @@ private func everythingGiven(copy: String, folders: [String]) throws -> String {
 }
 
 /// The range of a clone whose first commit holds a file deleted at A, after which `changes` are committed in turn, each
-/// a set of files to write (an empty text deletes the file): the clone, the range, and the copy's two folders.
+/// a set of files to write (an empty text deletes the file): the clone, the range, and the copy's two folders. A holds
+/// `ofA`, and `before` is run in the clone before the copy is made.
 private func copied(
-  _ changes: [[String: String]],
+  _ changes: [[String: String]], ofA: [String: String] = [:],
+  before: (_ clone: String) throws -> Void = { _ in },
   _ check: (
     _ clone: String, _ range: ReviewRange, _ copy: String, _ beside: String, _ form: RangeCopyForm
   )
@@ -219,7 +221,7 @@ private func copied(
 ) throws {
   try inRepository(["README.md": "a\n", "old.txt": "ONLY-BEFORE-A\n"]) { folder in
     try FileManager.default.removeItem(atPath: "\(folder)/old.txt")
-    try write(["a.txt": "a\n"], in: folder)
+    try write(["a.txt": "a\n"].merging(ofA) { $1 }, in: folder)
     try commit("A", in: folder)
     let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     for (index, files) in changes.enumerated() {
@@ -241,6 +243,7 @@ private func copied(
     }
     let copy = "\(folder)/../copy/repository"
     let beside = "\(folder)/../copy/range"
+    try before(folder)
     let form = try copyOfARange(range, of: folder, into: copy, beside: beside)
     try check(folder, range, copy, beside, form)
   }
@@ -253,6 +256,8 @@ private func copied(
     #expect(form == .history)
     #expect(!FileManager.default.fileExists(atPath: "\(copy)/.git/objects/info/alternates"))
     #expect(try gitAnswer(["remote"], in: copy).isEmpty)
+    // it would name the clone's folder on the machine
+    #expect(!FileManager.default.fileExists(atPath: "\(copy)/.git/FETCH_HEAD"))
     let commits = try gitAnswer(["rev-list", "HEAD"], in: copy).split(separator: "\n")
     #expect(commits.count == 3)
     #expect(commits.first.map(String.init) == range.tip)
@@ -293,5 +298,136 @@ private func copied(
     #expect(given.contains("b.txt"))
     #expect(!given.contains("SECRET-MID"))
     #expect(!given.contains("ONLY-BEFORE-A"))
+  }
+}
+
+/// A secret's path that A alone holds sends the range to its last tree too, as its history would give A's whole tree.
+@Test func aSecretsPathInAAloneIsNotGiven() throws {
+  try copied([["secrets/key": ""]], ofA: ["secrets/key": "SECRET-OF-A\n"]) {
+    _, range, copy, beside, form in
+    #expect(
+      form
+        == .lastTree(
+          why:
+            "the tree of \(range.excluded[0].prefix(12)) holds secrets/key, a path left out of a review"
+        ))
+    let given = try everythingGiven(copy: copy, folders: [copy, beside])
+    #expect(!given.contains("SECRET-OF-A"))
+  }
+}
+
+/// Whichever its form, the copy holds each file as committed: no program that the clone's config names is run on it,
+/// as git-crypt's would give a secret in plain text, and no attribute leaves a file out.
+@Test(arguments: [false, true]) func theCopyHoldsFilesAsCommitted(lastTree: Bool) throws {
+  let first =
+    [
+      ".gitattributes": "*.enc filter=fake diff=fake\nquiet.txt export-ignore\n",
+      "a.enc": "CIPHER-1\n", "quiet.txt": "QUIET\n",
+    ].merging(lastTree ? ["secrets/key": "k\n"] : [:]) { $1 }
+  try copied([first, ["a.enc": "CIPHER-2\n"]]) { clone in
+    for (key, value) in [
+      "filter.fake.smudge": "sed s/CIPHER/PLAIN/", "filter.fake.required": "true",
+      "diff.fake.textconv": "sed s/CIPHER/PLAIN/",
+    ] { try git(["config", key, value], in: clone) }
+  } _: { _, _, copy, beside, form in
+    #expect((form != .history) == lastTree)
+    let written = try String(contentsOfFile: "\(copy)/a.enc", encoding: .utf8)
+    #expect(written == "CIPHER-2\n")
+    #expect(FileManager.default.fileExists(atPath: "\(copy)/quiet.txt"))
+    let given = try everythingGiven(copy: copy, folders: [copy, beside])
+    #expect(!given.contains("PLAIN-"))
+    #expect(given.contains("+CIPHER-2") == lastTree)
+  }
+}
+
+/// A range with a merge, or one that begins after several commits, is no line of commits, so it is given as its last
+/// tree, with a difference from each commit it begins after.
+@Test func aRangeThatIsNoLineIsGivenAsItsLastTree() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["switch", "--quiet", "main"], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", "side"], in: clone)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["update-ref", "refs/remotes/origin/main", merge], in: clone)
+    func form(_ name: String) throws -> (ReviewRange?, RangeCopyForm?, [String]) {
+      guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+        return (nil, nil, [])
+      }
+      let beside = "\(clone)/../\(name)-range"
+      let form = try copyOfARange(
+        range, of: clone, into: "\(clone)/../\(name)", beside: beside)
+      return (range, form, try FileManager.default.contentsOfDirectory(atPath: beside).sorted())
+    }
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let (_, ofAMerge, _) = try form("merged")
+    #expect(ofAMerge == .lastTree(why: "its commit \(merge.prefix(12)) has 2 parents"))
+    try noted("fake m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
+    try noted("fake m range \(commits[0])..\(side) 0", on: side, in: clone)
+    let (range, ofSeveral, beside) = try form("several")
+    #expect(range?.excluded == [commits[1], side].sorted())
+    #expect(
+      ofSeveral
+        == .lastTree(
+          why: "the range begins after 2 commits, so it is no line of commits on from one"))
+    #expect(
+      beside
+        == ["commits"] + [commits[1], side].sorted().map { "whole-from-\($0.prefix(12)).diff" })
+  }
+}
+
+/// Where more commits wait than one review is given, the range ends at the last commit of the branch's own line they
+/// lead to, and the rest are the next range's; a merge that brings more than that alone is still taken.
+@Test func aRangeIsCutAtTheMostCommitsOfAReview() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let (found, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2)
+    guard case .range(let range) = found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(range.tip == commits[2])
+    #expect(range.commits == [commits[1], commits[2]])
+    #expect(
+      said == [
+        "3 commits wait, so the range ends at \(commits[2].prefix(12)), 2 of them, and the rest are the next range"
+      ])
+    try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", commits[3]], in: clone)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["update-ref", "refs/remotes/origin/main", merge], in: clone)
+    guard
+      case .range(let merged) = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).found
+    else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(merged.tip == merge)
+    #expect(merged.commits.count == 4)
+  }
+}
+
+/// Of the ranges waiting the one due longest is taken, and none before it is due.
+@Test func theRangeDueLongestIsTaken() {
+  func range(due: Double) -> ReviewRange {
+    ReviewRange(
+      branch: "b", tip: b, excluded: [a], commits: [b], due: Date(timeIntervalSince1970: due))
+  }
+  let waiting = [("x", range(due: 30)), ("y", range(due: 10)), ("z", range(due: 20))]
+    .map { (clone: $0.0, range: $0.1) }
+  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 25))?.clone == "y")
+  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 9)) == nil)
+}
+
+/// A review's folder is deleted though the reviewer took away the rights to read a folder in it.
+@Test func aReviewsFolderWithNoRightsIsDeleted() throws {
+  try inFolder { folder in
+    let review = "\(folder)/review"
+    try write(["found/1/deep/a.txt": "a\n"], in: review)
+    try run(["chmod", "000", "\(review)/found/1"])
+    try removeReviewsFolder(review)
+    #expect(!FileManager.default.fileExists(atPath: review))
   }
 }

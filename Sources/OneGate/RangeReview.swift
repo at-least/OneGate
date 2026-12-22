@@ -147,11 +147,15 @@ func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?) ->
 /// The time of a line R2 noted, nil where it is none.
 func rangeLineTime(_ given: String) -> Date? { reviewTimeFormat().date(from: given) }
 
+/// The most commits one review is given: a range too large for its turn would fail each day, and be larger each time.
+let rangeCommitsBound = 50
+
 /// The range of a clone that a reviewer has not reviewed, as `rangeToReview` finds it.
 struct ReviewRange: Equatable {
   /// Origin's default branch, `refs/remotes/origin/<name>`.
   let branch: String
-  /// Its tip, B, whole.
+  /// The range's last commit, B, whole: the branch's tip, or where more than `rangeCommitsBound` commits wait, the last
+  /// commit of the branch's own line (its first parents) that no more than those lead to.
   let tip: String
   /// The B of each finished line that no other of them reaches, whole: A, or the A's.
   let excluded: [String]
@@ -175,9 +179,9 @@ enum RangeFound: Equatable {
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line:
 /// a finished line counts where its B is a commit of the clone that the default branch's tip reaches, as the old program
 /// noted every branch and a branch rebased or deleted since holds commits the default branch does not.
-func rangeToReview(in clone: String, by reviewer: String) throws -> (
-  found: RangeFound, said: [String]
-) {
+func rangeToReview(
+  in clone: String, by reviewer: String, commitsAtMost bound: Int = rangeCommitsBound
+) throws -> (found: RangeFound, said: [String]) {
   let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
   guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
     throw Refused(
@@ -185,7 +189,7 @@ func rangeToReview(in clone: String, by reviewer: String) throws -> (
         + "set-head origin --auto, then run the command again")
   }
   let branch = head.text
-  let tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
+  var tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
   let ref = "\(reviewNotesFetched)\(reviewer)"
   let refThere = try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)
   let lines =
@@ -215,9 +219,27 @@ func rangeToReview(in clone: String, by reviewer: String) throws -> (
   guard !counted.isEmpty else { return (.start(tip: tip), said) }
   let excluded = try answer(git(["merge-base", "--independent"] + counted), in: clone)
     .split(separator: "\n").map(String.init).sorted()
-  let commits = try answer(
-    git(["rev-list", "--reverse", "--topo-order", tip] + excluded.map { "^\($0)" }), in: clone
-  ).split(separator: "\n").map(String.init)
+  let after = excluded.map { "^\($0)" }
+  func waiting(upTo commit: String) throws -> [String] {
+    try answer(git(["rev-list", "--reverse", "--topo-order", commit] + after), in: clone)
+      .split(separator: "\n").map(String.init)
+  }
+  var commits = try waiting(upTo: tip)
+  if commits.count > bound {
+    let all = commits.count
+    let line = try answer(
+      git(["rev-list", "--reverse", "--first-parent", tip] + after), in: clone
+    ).split(separator: "\n").map(String.init)
+    // the first of the line is taken however many commits it merges, as none before it is left to end at
+    for (index, commit) in line.enumerated() {
+      let toIt = try waiting(upTo: commit)
+      guard index == 0 || toIt.count <= bound else { break }
+      (tip, commits) = (commit, toIt)
+    }
+    said.append(
+      "\(all) commits wait, so the range ends at \(tip.prefix(12)), \(commits.count) of them, and the rest are the "
+        + "next range")
+  }
   guard let first = commits.first else { return (.reviewed(tip: tip), said) }
   func committed(_ commit: String) throws -> Date {
     let given = try answer(git(["show", "-s", "--format=%ct", commit]), in: clone)
@@ -256,7 +278,7 @@ enum RangeCopyForm: Equatable {
 /// The history's form is taken where the range is a line of commits on from one A, each of one parent, and no tree of A
 /// or of the range holds a path left out: it is fetched over `file://`, as a clone of a local path takes every object
 /// and may link them, to the depth of the range and A, by the commit's hash, and gets no remote. Else the copy is the
-/// tip's tree without those paths, committed alone, and `beside` holds `whole-from-<A12>.diff` for each A and
+/// tip's tree without those paths, each file as committed (`withCommittedBytes`), committed alone, and `beside` holds `whole-from-<A12>.diff` for each A and
 /// `commits/<n>-<short>.patch` for each commit, the oldest first, each without those paths, as a commit that adds and
 /// removes a secret's file carries it in its patch.
 func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, beside: String)
@@ -267,7 +289,8 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   let own = [
     "-c", "user.name=onegate", "-c", "user.email=onegate@localhost", "-c", "commit.gpgSign=false",
   ]
-  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]))
+  let plain = noConfigOfTheUser
+  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]), environment: plain)
   guard let why else {
     let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
     _ = try answer(
@@ -275,41 +298,43 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
         "-C", copy, "fetch", "--quiet", "--no-tags", "--depth=\(range.commits.count + 1)",
         "--upload-pack=\(pack)", URL(fileURLWithPath: clone).absoluteString, range.tip,
       ]), stoppingAfter: networkBound)
-    _ = try answer(git(["-C", copy, "reset", "--quiet", "--hard", range.tip]))
+    _ = try answer(
+      git(["-C", copy, "reset", "--quiet", "--hard", range.tip]), environment: plain)
     try FileManager.default.removeItem(atPath: "\(copy)/.git/FETCH_HEAD")
     return .history
   }
-  try inFolder { scratch in
-    let tar = "\(scratch)/tree.tar"
-    _ = try answer(
-      git(
-        ["archive", "--output=\(tar)", range.tip, "--", "."] + leftOutPathspecs(excluding: true)),
-      in: clone)
-    _ = try answer(["tar", "--extract", "--file", tar, "--directory", copy])
-  }
-  _ = try answer(git(["-C", copy, "add", "--all", "--force"]))
+  try writeTreeForReview(of: range.tip, in: clone, into: copy)
+  _ = try answer(git(["-C", copy, "add", "--all", "--force"]), environment: plain)
   _ = try answer(
     git(
       ["-C", copy] + own
-        + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(range.tip)"]))
+        + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(range.tip)"]),
+    environment: plain)
   try FileManager.default.createDirectory(
     atPath: "\(beside)/commits", withIntermediateDirectories: true)
   let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
-  for excluded in range.excluded {
-    let diff = try answer(git(["diff", "--no-color", excluded, range.tip] + leftOut), in: clone)
-    try Data((diff + "\n").utf8).write(
-      to: URL(fileURLWithPath: "\(beside)/whole-from-\(excluded.prefix(12)).diff"))
-  }
-  for (index, commit) in range.commits.enumerated() {
-    let patch = try answer(
-      git(
-        ["show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent", commit]
-          + leftOut), in: clone)
-    let number = String(index + 1)
-    let name =
-      String(repeating: "0", count: max(0, 4 - number.count)) + number
-      + "-\(commit.prefix(12)).patch"
-    try Data((patch + "\n").utf8).write(to: URL(fileURLWithPath: "\(beside)/commits/\(name)"))
+  try withCommittedBytes(of: clone) { repository, environment in
+    for excluded in range.excluded {
+      let diff = try answer(
+        git(["diff", "--no-color", excluded, range.tip] + leftOut), in: repository,
+        environment: environment)
+      try Data((diff + "\n").utf8).write(
+        to: URL(fileURLWithPath: "\(beside)/whole-from-\(excluded.prefix(12)).diff"))
+    }
+    for (index, commit) in range.commits.enumerated() {
+      let patch = try answer(
+        git(
+          [
+            "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
+            commit,
+          ]
+            + leftOut), in: repository, environment: environment)
+      let number = String(index + 1)
+      let name =
+        String(repeating: "0", count: max(0, 4 - number.count)) + number
+        + "-\(commit.prefix(12)).patch"
+      try Data((patch + "\n").utf8).write(to: URL(fileURLWithPath: "\(beside)/commits/\(name)"))
+    }
   }
   return .lastTree(why: why)
 }

@@ -20,9 +20,8 @@ struct Reviewer: Equatable {
   let marks: [String]
   /// The file of the own words of a plan's prompt; OneGate adds what is reviewed and how to answer.
   let planPrompt: String
-  /// The file of the own words of a range's prompt, nil on a machine that reviews plans alone: the reviews of ranges
-  /// refuse to start without it.
-  let rangePrompt: String?
+  /// The file of the own words of a range's prompt.
+  let rangePrompt: String
   /// Words of the reviewer's output that say its quota is spent.
   let quotaSpent: String
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
@@ -36,7 +35,7 @@ struct Reviewer: Equatable {
 
   init(
     name: String, model: String, program: String, words: [String], copied: [String],
-    marks: [String], planPrompt: String, rangePrompt: String? = nil, quotaSpent: String,
+    marks: [String], planPrompt: String, rangePrompt: String, quotaSpent: String,
     tell: [String]
   ) {
     self.name = name
@@ -103,7 +102,7 @@ struct Reviewer: Equatable {
     self.init(
       name: name, model: model, program: try text("program"), words: words,
       copied: try texts("copied"), marks: try texts("marks"), planPrompt: try text("plan-prompt"),
-      rangePrompt: object["range-prompt"] == nil ? nil : try text("range-prompt"),
+      rangePrompt: try text("range-prompt"),
       quotaSpent: try text("quota-spent"), tell: tell)
   }
 }
@@ -196,7 +195,7 @@ private let reviewImageFile = """
 private let reviewBound = 45 * 60
 
 /// `onegate review plan <commit>`, in a checkout of the repository: the plan the pushed commit adds or changes, in a
-/// commit of documents alone, reviewed by the machine's reviewer of plans in a container, its note appended on origin's
+/// commit of documents alone, reviewed by the machine's reviewer in a container, its note appended on origin's
 /// `refs/notes/commit-review/<reviewer>`, and its points told to the repository's session. A quota spent is noted so,
 /// and holds no work back; any other failure is noted and refused, as it can be mended.
 @discardableResult
@@ -253,14 +252,7 @@ func reviewPlan(
           + "plan is reviewed in a commit of documents alone, so delete it in a commit, add it again in a commit of "
           + "its own, push that, and review that commit")
   }
-  for (key, path) in [("program", reviewer.program), ("plan-prompt", reviewer.planPrompt)] {
-    guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
-    else {
-      throw Refused(
-        "the machine's file \(reviewFileInHome) gives the reviewer the \(key) \(path), which is no file by its whole path "
-          + "on this machine: write the path of the file")
-    }
-  }
+  try refuseMissingFiles(of: reviewer)
   let locks = "\(home)/\(locksFolderInHome)"
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   // one review of a reviewer at a time, as each shares its sign-in
@@ -304,6 +296,22 @@ func reviewPlan(
   return end
 }
 
+/// Refuses a reviewer whose program or prompts are no files on this machine: docker would make a folder, root's, where a
+/// program it is to mount is missing.
+func refuseMissingFiles(of reviewer: Reviewer) throws {
+  for (key, path) in [
+    ("program", reviewer.program), ("plan-prompt", reviewer.planPrompt),
+    ("range-prompt", reviewer.rangePrompt),
+  ] {
+    guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
+    else {
+      throw Refused(
+        "the machine's file \(reviewFileInHome) gives the reviewer the \(key) \(path), which is no file by its whole path "
+          + "on this machine: write the path of the file")
+    }
+  }
+}
+
 /// Under home, the folder of each review while it runs, `<repository>/<commit>-plan-<reviewer>/`, and its answer kept
 /// beside it as `.txt` once it ended: the tree, the reviewer's home and its sign-in go with the folder.
 package let reviewsFolderInHome = ".cache/onegate/reviews"
@@ -317,17 +325,12 @@ private func reviewedAndNoted(
   try removeWhatEndedReviewsLeft(home: home, say: say)
   let reviews = "\(home)/\(reviewsFolderInHome)"
   let folderOfIt = "\(reviews)/\(repository)/\(commit)-plan-\(reviewer.name)"
-  defer { try? FileManager.default.removeItem(atPath: folderOfIt) }
-  let tree = "\(folderOfIt)/\(repository)"
+  defer { removeReviewsFolder(folderOfIt, saying: say) }
+  let tree = "\(folderOfIt)/tree"
   let reviewersHome = "\(folderOfIt)/home"
   try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
   try FileManager.default.createDirectory(atPath: reviewersHome, withIntermediateDirectories: true)
-  let tar = "\(folderOfIt)/tree.tar"
-  _ = try answer(
-    git(["archive", "--output=\(tar)", commit, "--", "."] + leftOutPathspecs(excluding: true)),
-    in: root)
-  _ = try answer(["tar", "--extract", "--file", tar, "--directory", tree])
-  try FileManager.default.removeItem(atPath: tar)
+  try writeTreeForReview(of: commit, in: root, into: tree)
   let prompt = planPrompt(
     own: try String(contentsOfFile: reviewer.planPrompt, encoding: .utf8), repository: repository,
     commit: commit, plans: plans)
@@ -351,14 +354,26 @@ private func reviewedAndNoted(
 }
 
 /// What a killed review left, deleted under the reviewer's lock: its containers, and the folders of reviews, which no
-/// review outlives.
+/// review outlives. One that cannot be deleted is said, and holds no other review back.
 func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
   try removeWhatEndedRunsLeft(say: say)
   let reviews = "\(home)/\(reviewsFolderInHome)"
-  for left in (try? FileManager.default.subpathsOfDirectory(atPath: reviews)) ?? []
-  where left.split(separator: "/").count == 2 && isFolder("\(reviews)/\(left)") {
-    say(.passed("onegate review: deleted \(reviews)/\(left), which a review that was ended left"))
-    try FileManager.default.removeItem(atPath: "\(reviews)/\(left)")
+  guard isFolder(reviews) else { return }
+  for repository in try FileManager.default.contentsOfDirectory(atPath: reviews).sorted()
+  where isFolder("\(reviews)/\(repository)") {
+    let ofIt = "\(reviews)/\(repository)"
+    for left in try FileManager.default.contentsOfDirectory(atPath: ofIt).sorted()
+    where isFolder("\(ofIt)/\(left)") {
+      say(.passed("onegate review: deleting \(ofIt)/\(left), which a review that was ended left"))
+      removeReviewsFolder("\(ofIt)/\(left)", saying: say)
+    }
+  }
+}
+
+/// `removeReviewsFolder`, a failure said and not thrown: the review it was of has ended.
+func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
+  do { try removeReviewsFolder(folder) } catch {
+    say(.failed("onegate review: \(folder) is not deleted, delete it by hand: \(error)"))
   }
 }
 

@@ -6,7 +6,8 @@ import Testing
 
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
-  planPrompt: "/dev/null", quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+  planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "QUOTA SPENT",
+  tell: ["true", "{repository}", "{message}"])
 
 /// Each line a plan's review notes is one the gate's check of plans reads as the end it was: a count of points as a
 /// finished review, a spent quota as one that holds nothing back, and any other failure as neither.
@@ -44,12 +45,12 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
   #expect(reviewEnd(ended, answer: answer, quotaSpent: "QUOTA SPENT") == end)
 }
 
-/// The machine's reviewer of plans is refused with what to write where a key is missing or unknown, where a name
+/// The machine's reviewer is refused with what to write where a key is missing or unknown, where a name
 /// would not stand as one word of a note's line, and where a word the review needs is not among its words.
-@Test func aWrongReviewerOfPlansIsRefusedWithWhatToWrite() {
+@Test func aWrongReviewerIsRefusedWithWhatToWrite() {
   let all: [String: Any] = [
     "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
-    "marks": [], "plan-prompt": "/p", "quota-spent": "q",
+    "marks": [], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
     "tell": ["t", "{repository}", "{message}"],
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
@@ -65,6 +66,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
   #expect(refusal { _ in } == "no refusal")
   for (said, change) in [
     ("gives no name", { (object: inout [String: Any]) in object["name"] = nil }),
+    ("gives no range-prompt", { object in object["range-prompt"] = nil }),
     ("a model letters, digits", { object in object["model"] = "a model" }),
     ("has the key modle", { object in object["modle"] = "m" }),
     ("has no {prompt} among its words", { object in object["words"] = ["-p"] }),

@@ -73,6 +73,10 @@ private func read(
   #expect(
     try read(["1.md": "One\n"], raised: 1)
       == .refused("found/1.md begins with no title line # <title>"))
+  let long = "# One\n" + String(repeating: "x", count: proofsBound)
+  #expect(
+    try read(["1.md": long], raised: 1)
+      == .refused("found/1.md is 1048582 bytes, past the 1048576 a point may hold"))
   let big = try read(
     ["1.md": "# One\n", "1/big": String(repeating: "x", count: proofsBound + 1)], raised: 1
   )
@@ -89,7 +93,7 @@ private let reviewed = RangeReviewed(
   repository: "tool", range: range,
   reviewer: Reviewer(
     name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
-    planPrompt: "/p", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
+    planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
   form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "a-machine",
   answer: "/home/u/.cache/onegate/reviews/tool/3ed36bb0bf64-range-fake.txt",
   raised: "2026-12-22T07:00:00+0800")
@@ -98,8 +102,8 @@ private let reviewed = RangeReviewed(
 /// their paths in the findings' repository, what was left out, and how to close it.
 @Test func aRangesPointIsAFindingWithItsProofsAndHowToCloseIt() throws {
   let point = FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"])
-  let finding = try #require(
-    rangeFinding(point, of: 2, reviewed, leftOut: ["found/1/link, which is no regular file"]))
+  let finding = try rangeFinding(
+    point, of: 2, reviewed, leftOut: ["found/1/link, which is no regular file"])
   #expect(finding.id == "tool/range-3ed36bb0bf64-fake-1")
   #expect(finding.title == "A fault")
   #expect(finding.isOpen)
@@ -114,8 +118,8 @@ private let reviewed = RangeReviewed(
 /// A failed review is one finding of its range, which says why and when it is tried again, and is closed as reviewed
 /// by the range that holds its tip.
 @Test func aFailedRangeIsAFindingClosedAsReviewed() throws {
-  let failed = try #require(
-    failedRangeFinding(reviewed, why: "the reviewer ended with exited(3)", failures: 2))
+  let failed = try failedRangeFinding(
+    reviewed, why: "the reviewer ended with exited(3)", failures: 2)
   #expect(failed.id == "tool/failed-range-3ed36bb0bf64-fake")
   #expect(failed["kind"] == "failed")
   #expect(failed["failures"] == "2")
@@ -123,4 +127,61 @@ private let reviewed = RangeReviewed(
   let closed = failed.closed(.reviewed(range: "a..b"), at: "2026-12-23T07:00:00+0800")
   #expect(closed["outcome"] == "reviewed a..b")
   #expect(!closed.isOpen)
+}
+
+/// A point's file that is a link is no point, so no file of the machine it names is read, and one that is no text is
+/// refused.
+@Test func aPointThatIsALinkOrNoTextIsRefused() throws {
+  let linked = try read([:], raised: 1) { found in
+    try write(["outside.md": "# Of the machine\n"], in: "\(found)/..")
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(found)/1.md", withDestinationPath: "../outside.md")
+  }
+  #expect(
+    linked == .refused("its last line says 1 points, and found/ holds the point files of none"))
+  let noText = try read([:], raised: 1) { found in
+    try Data([0x23, 0x20, 0xff, 0xfe]).write(to: URL(fileURLWithPath: "\(found)/1.md"))
+  }
+  #expect(noText == .refused("found/1.md is no UTF-8 text"))
+}
+
+/// A finished review writes its points and closes the open failures of its own reviewer whose tip it holds, and no
+/// other's; a failed one counts on from the failure of the same tip; a spent quota writes nothing.
+@Test func aRangesEndDecidesWhatIsWrittenAndClosed() throws {
+  func failure(tip: String, by reviewer: String, failures: Int = 1, state: String = "open") throws
+    -> Finding
+  {
+    try #require(
+      Finding(
+        id: "tool/failed-range-\(tip)-\(reviewer)",
+        file:
+          "---\nstate: \(state)\nkind: failed\nreviewer: \(reviewer)\nfailures: \(failures)\n---\n"
+          + "# Failed\n\nIt did.\n"))
+  }
+  let standing = [
+    try failure(tip: "3ed36bb0bf64", by: "fake", failures: 2),
+    try failure(tip: "3ed36bb0bf64", by: "other"),
+    try failure(tip: "111111111111", by: "fake"),
+  ]
+  let point = FoundPoint(number: 1, title: "A fault", text: "It is.", proofs: [])
+  let finished = try findingsOfARange(
+    reviewed, end: .points(1), why: "", given: FoundAnswer(points: [point], leftOut: []),
+    standing: standing)
+  #expect(
+    finished.map(\.id) == ["tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake"])
+  #expect(finished.map(\.isOpen) == [true, false])
+  let closedAlready = try findingsOfARange(
+    reviewed, end: .points(0), why: "", given: FoundAnswer(points: [], leftOut: []),
+    standing: [try failure(tip: "3ed36bb0bf64", by: "fake", state: "closed")])
+  #expect(closedAlready == [])
+  let failed = try findingsOfARange(
+    reviewed, end: .failed(at: "t", why: "of the note"), why: "in full",
+    given: FoundAnswer(points: [], leftOut: []), standing: standing)
+  #expect(failed.map(\.id) == ["tool/failed-range-3ed36bb0bf64-fake"])
+  #expect(failed.first?["failures"] == "3")
+  #expect(failed.first?.file.contains("**Why:** in full") == true)
+  let spent = try findingsOfARange(
+    reviewed, end: .quotaSpent(at: "t"), why: "", given: FoundAnswer(points: [], leftOut: []),
+    standing: standing)
+  #expect(spent == [])
 }

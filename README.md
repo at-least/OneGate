@@ -127,8 +127,8 @@ cleared, so a git hook's finds the folder's repository.
   tip; the end is appended to the tip's note on origin. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it. `onegate review waiting --each <folder of clones>
   [--repository <folder>]…`, for a timer, reviews in each clone each plan with no review of its reviewer noted, then
-  one range of all, the one due longest: a range is due a day after its first commit or its tip, or a day after its
-  review failed. `RangeRun.swift` in Sources/OneGate says each step.
+  one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
 
 ### `onegate.json`
 
