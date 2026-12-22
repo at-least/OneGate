@@ -18,7 +18,7 @@ import Testing
       if said.count == 3 { flock(other, LOCK_UN) }
     } _: {
       said.append("worked")
-      openForTheWork = descriptorsOfThisProcess(onTheFileOf: other)
+      openForTheWork = try descriptorsOfThisProcess(onTheFileOf: other)
       return flock(other, LOCK_EX | LOCK_NB)
     }
     #expect(answer != 0, "the file was not held for the work")
@@ -32,18 +32,26 @@ import Testing
     // whether another could take it now is not asked, as a program that another test starts has the file held too until
     // it runs
     #expect(openForTheWork == 2, "this one's and the test's own")
-    #expect(descriptorsOfThisProcess(onTheFileOf: other) == 1, "the test's own alone")
+    #expect(try descriptorsOfThisProcess(onTheFileOf: other) == 1, "the test's own alone")
   }
 }
 
-private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) -> Int {
-  func file(of descriptor: Int32) -> stat? {
+private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> Int {
+  /// Nil where the descriptor is closed, as another test may close one of its own meanwhile.
+  func file(of descriptor: Int32) throws -> stat? {
     var read = stat()
-    return unsafe fstat(descriptor, &read) == 0 ? read : nil
+    if unsafe fstat(descriptor, &read) == 0 { return read }
+    let error = errno
+    if error == EBADF { return nil }
+    throw Refused(
+      unsafe "cannot read the file of the descriptor \(descriptor): \(String(cString: strerror(error)))"
+    )
   }
-  guard let wanted = file(of: descriptor) else { return 0 }
-  let open = (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd")) ?? []
-  return open.compactMap { Int32($0) }.compactMap(file).count {
-    $0.st_dev == wanted.st_dev && $0.st_ino == wanted.st_ino
+  guard let wanted = try file(of: descriptor) else {
+    throw Refused("the descriptor \(descriptor), whose file's descriptors are counted, is closed")
   }
+  return try FileManager.default.contentsOfDirectory(atPath: "/dev/fd")
+    .compactMap { Int32($0) }.compactMap(file).count {
+      $0.st_dev == wanted.st_dev && $0.st_ino == wanted.st_ino
+    }
 }
