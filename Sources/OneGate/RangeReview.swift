@@ -240,3 +240,109 @@ func rangeToReview(in clone: String, by reviewer: String) throws -> (
     said
   )
 }
+
+/// How the reviewer's copy of a range was made (`copyOfARange`).
+enum RangeCopyForm: Equatable {
+  /// A shallow clone of the range's history, cut at A, with no remote.
+  case history
+  /// A repository of one commit of the tip's tree without the paths left out, and beside it the differences and a
+  /// file for each commit, made so as `why` says.
+  case lastTree(why: String)
+}
+
+/// The reviewer's copy of `range` of `clone`: in `copy`, a folder not yet there, and in `beside`, made only for the
+/// last tree's form. Neither holds a file of a path `leftOutOfAReview` names, nor an object of a commit before A.
+///
+/// The history's form is taken where the range is a line of commits on from one A, each of one parent, and no tree of A
+/// or of the range holds a path left out: it is fetched over `file://`, as a clone of a local path takes every object
+/// and may link them, to the depth of the range and A, by the commit's hash, and gets no remote. Else the copy is the
+/// tip's tree without those paths, committed alone, and `beside` holds `whole-from-<A12>.diff` for each A and
+/// `commits/<n>-<short>.patch` for each commit, the oldest first, each without those paths, as a commit that adds and
+/// removes a secret's file carries it in its patch.
+func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, beside: String)
+  throws -> RangeCopyForm
+{
+  let why = try whyNoHistory(of: range, in: clone)
+  try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
+  let own = [
+    "-c", "user.name=onegate", "-c", "user.email=onegate@localhost", "-c", "commit.gpgSign=false",
+  ]
+  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]))
+  guard let why else {
+    let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
+    _ = try answer(
+      git([
+        "-C", copy, "fetch", "--quiet", "--no-tags", "--depth=\(range.commits.count + 1)",
+        "--upload-pack=\(pack)", URL(fileURLWithPath: clone).absoluteString, range.tip,
+      ]), stoppingAfter: networkBound)
+    _ = try answer(git(["-C", copy, "reset", "--quiet", "--hard", range.tip]))
+    try FileManager.default.removeItem(atPath: "\(copy)/.git/FETCH_HEAD")
+    return .history
+  }
+  try inFolder { scratch in
+    let tar = "\(scratch)/tree.tar"
+    _ = try answer(
+      git(
+        ["archive", "--output=\(tar)", range.tip, "--", "."] + leftOutPathspecs(excluding: true)),
+      in: clone)
+    _ = try answer(["tar", "--extract", "--file", tar, "--directory", copy])
+  }
+  _ = try answer(git(["-C", copy, "add", "--all", "--force"]))
+  _ = try answer(
+    git(
+      ["-C", copy] + own
+        + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(range.tip)"]))
+  try FileManager.default.createDirectory(
+    atPath: "\(beside)/commits", withIntermediateDirectories: true)
+  let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
+  for excluded in range.excluded {
+    let diff = try answer(git(["diff", "--no-color", excluded, range.tip] + leftOut), in: clone)
+    try Data((diff + "\n").utf8).write(
+      to: URL(fileURLWithPath: "\(beside)/whole-from-\(excluded.prefix(12)).diff"))
+  }
+  for (index, commit) in range.commits.enumerated() {
+    let patch = try answer(
+      git(
+        ["show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent", commit]
+          + leftOut), in: clone)
+    let number = String(index + 1)
+    let name =
+      String(repeating: "0", count: max(0, 4 - number.count)) + number
+      + "-\(commit.prefix(12)).patch"
+    try Data((patch + "\n").utf8).write(to: URL(fileURLWithPath: "\(beside)/commits/\(name)"))
+  }
+  return .lastTree(why: why)
+}
+
+/// Why the range's history cannot be its copy, nil where it can (`copyOfARange`).
+private func whyNoHistory(of range: ReviewRange, in clone: String) throws -> String? {
+  guard range.excluded.count == 1, let first = range.commits.first else {
+    return
+      "the range begins after \(range.excluded.count) commits, so it is no line of commits on from one"
+  }
+  var parentOf: [String: [String]] = [:]
+  for line in try answer(
+    git(["rev-list", "--parents", range.tip] + range.excluded.map { "^\($0)" }), in: clone
+  ).split(separator: "\n") {
+    let words = line.split(separator: " ").map(String.init)
+    parentOf[words[0]] = Array(words.dropFirst())
+  }
+  if let merge = range.commits.first(where: { parentOf[$0]?.count != 1 }) {
+    return "its commit \(merge.prefix(12)) has \(parentOf[merge]?.count ?? 0) parents"
+  }
+  guard parentOf[first] == range.excluded else {
+    return "its first commit \(first.prefix(12)) is no child of \(range.excluded[0].prefix(12))"
+  }
+  // a tree's paths as a difference from the empty tree, as ls-tree takes no glob
+  let empty = try answer(git(["hash-object", "-t", "tree", "/dev/null"]), in: clone)
+  for commit in range.excluded + range.commits {
+    let held = try answer(
+      git(
+        ["diff", "--no-color", "--no-renames", "--name-only", empty, commit, "--"]
+          + leftOutPathspecs(excluding: false)), in: clone)
+    if let path = held.split(separator: "\n").first {
+      return "the tree of \(commit.prefix(12)) holds \(path), a path left out of a review"
+    }
+  }
+  return nil
+}

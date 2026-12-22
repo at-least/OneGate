@@ -193,3 +193,105 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
     #expect(range.due == Date(timeIntervalSince1970: 1_797_894_000) + rangeWait)
   }
 }
+
+/// Every byte the reviewer is given of a copy: each object of its repository, and each file under `folders`, its
+/// repository's folder among them.
+private func everythingGiven(copy: String, folders: [String]) throws -> String {
+  var given = try gitAnswer(["cat-file", "--batch-all-objects", "--batch"], in: copy)
+  for folder in folders where FileManager.default.fileExists(atPath: folder) {
+    for path in try FileManager.default.subpathsOfDirectory(atPath: folder) {
+      let whole = "\(folder)/\(path)"
+      guard !isFolder(whole) else { continue }
+      given += String(decoding: try Data(contentsOf: URL(fileURLWithPath: whole)), as: UTF8.self)
+    }
+  }
+  return given
+}
+
+/// The range of a clone whose first commit holds a file deleted at A, after which `changes` are committed in turn, each
+/// a set of files to write (an empty text deletes the file): the clone, the range, and the copy's two folders.
+private func copied(
+  _ changes: [[String: String]],
+  _ check: (
+    _ clone: String, _ range: ReviewRange, _ copy: String, _ beside: String, _ form: RangeCopyForm
+  )
+    throws -> Void
+) throws {
+  try inRepository(["README.md": "a\n", "old.txt": "ONLY-BEFORE-A\n"]) { folder in
+    try FileManager.default.removeItem(atPath: "\(folder)/old.txt")
+    try write(["a.txt": "a\n"], in: folder)
+    try commit("A", in: folder)
+    let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    for (index, files) in changes.enumerated() {
+      for (path, text) in files where text.isEmpty {
+        try FileManager.default.removeItem(atPath: "\(folder)/\(path)")
+      }
+      try write(files.filter { !$0.value.isEmpty }, in: folder)
+      try commit("change \(index)", in: folder)
+    }
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try git(["remote", "set-head", "origin", "main"], in: folder)
+    try noted("fake m start \(a)", on: a, in: folder)
+    guard case .range(let range) = try rangeToReview(in: folder, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    let copy = "\(folder)/../copy/repository"
+    let beside = "\(folder)/../copy/range"
+    let form = try copyOfARange(range, of: folder, into: copy, beside: beside)
+    try check(folder, range, copy, beside, form)
+  }
+}
+
+/// A range of single commits on from A, with no path left out in any tree, is given as its history cut at A: its
+/// commits and A, and no object of a file that stood only before A.
+@Test func aRangeIsGivenAsItsHistoryCutAtA() throws {
+  try copied([["b.txt": "b\n"], ["c.txt": "c\n"]]) { _, range, copy, beside, form in
+    #expect(form == .history)
+    #expect(!FileManager.default.fileExists(atPath: "\(copy)/.git/objects/info/alternates"))
+    #expect(try gitAnswer(["remote"], in: copy).isEmpty)
+    let commits = try gitAnswer(["rev-list", "HEAD"], in: copy).split(separator: "\n")
+    #expect(commits.count == 3)
+    #expect(commits.first.map(String.init) == range.tip)
+    #expect(FileManager.default.fileExists(atPath: "\(copy)/c.txt"))
+    #expect(!FileManager.default.fileExists(atPath: beside))
+    let given = try everythingGiven(copy: copy, folders: [copy])
+    #expect(given.contains("c.txt"))
+    #expect(!given.contains("ONLY-BEFORE-A"))
+  }
+}
+
+/// A range one of whose commits adds a secret's file that a later one removes is given as the tip's tree alone,
+/// with the differences and each commit's patch beside it, none of which holds the secret's file or what stood before
+/// A.
+@Test func aRangeThatHeldASecretsPathIsGivenAsItsLastTree() throws {
+  try copied([
+    ["secrets/key": "SECRET-MID\n", "b.txt": "b\n"], ["secrets/key": "", "c.txt": "c\n"],
+  ]) {
+    _, range, copy, beside, form in
+    guard case .lastTree(let why) = form else {
+      Issue.record("the last tree's form was wanted: \(form)")
+      return
+    }
+    #expect(why.hasSuffix("holds secrets/key, a path left out of a review"), "\(why)")
+    #expect(!FileManager.default.fileExists(atPath: "\(copy)/.git/objects/info/alternates"))
+    #expect(try gitAnswer(["remote"], in: copy).isEmpty)
+    let commits = try gitAnswer(["rev-list", "HEAD"], in: copy).split(separator: "\n")
+    #expect(commits.count == 1)
+    #expect(FileManager.default.fileExists(atPath: "\(copy)/c.txt"))
+    let patches = try FileManager.default.contentsOfDirectory(atPath: "\(beside)/commits").sorted()
+    #expect(
+      patches
+        == range.commits.enumerated().map { "000\($0.offset + 1)-\($0.element.prefix(12)).patch" })
+    #expect(
+      FileManager.default.fileExists(
+        atPath: "\(beside)/whole-from-\(range.excluded[0].prefix(12)).diff"))
+    let given = try everythingGiven(copy: copy, folders: [copy, beside])
+    #expect(given.contains("b.txt"))
+    #expect(!given.contains("SECRET-MID"))
+    #expect(!given.contains("ONLY-BEFORE-A"))
+  }
+}

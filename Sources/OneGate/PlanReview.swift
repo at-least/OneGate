@@ -109,6 +109,15 @@ package let leftOutOfAReview = [
   ".gemini/", ".claude/", ".mcp.json",
 ]
 
+/// git's pathspecs of `leftOutOfAReview`, at any depth: the paths themselves, or each with `exclude` to leave them out
+/// of what a git command reads.
+func leftOutPathspecs(excluding: Bool) -> [String] {
+  leftOutOfAReview.map {
+    let magic = excluding ? "exclude,glob" : "glob"
+    return $0.hasSuffix("/") ? ":(\(magic))**/\($0)**" : ":(\(magic))**/\($0)"
+  }
+}
+
 /// A document: a file whose name ends in .md, .markdown, .txt, .rst or .adoc, or any file under a folder named docs or
 /// doc. A commit whose every file is one, and which changes a plan, is reviewed as a plan.
 func isADocument(_ path: String) -> Bool {
@@ -309,10 +318,9 @@ private func reviewedAndNoted(
   try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
   try FileManager.default.createDirectory(atPath: reviewersHome, withIntermediateDirectories: true)
   let tar = "\(folderOfIt)/tree.tar"
-  let excluded = leftOutOfAReview.map {
-    $0.hasSuffix("/") ? ":(exclude,glob)**/\($0)**" : ":(exclude,glob)**/\($0)"
-  }
-  _ = try answer(git(["archive", "--output=\(tar)", commit, "--", "."] + excluded), in: root)
+  _ = try answer(
+    git(["archive", "--output=\(tar)", commit, "--", "."] + leftOutPathspecs(excluding: true)),
+    in: root)
   _ = try answer(["tar", "--extract", "--file", tar, "--directory", tree])
   try FileManager.default.removeItem(atPath: tar)
   let prompt = planPrompt(
