@@ -33,7 +33,7 @@ package func onegate(
   case "trailers":
     return saidWhenSignalled {
       ending {
-        try refuseACommitWithoutItsTrailers(rest, in: folder, say: say)
+        try refuseCommitsWithoutTheirTrailers(rest, in: folder, say: say)
         return 0
       }
     }

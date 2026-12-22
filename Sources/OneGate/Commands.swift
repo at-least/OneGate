@@ -44,7 +44,7 @@ package let subcommands: [Subcommand] = [
       + "[--repository <folder of one elsewhere>]… [--ci all|<repository>]…",
     at: .anywhere),
   Subcommand("times"),
-  Subcommand("trailers", "<commit>", at: .anywhere),
+  Subcommand("trailers", "<commit>…", at: .anywhere),
   Subcommand("version", at: .anywhere),
 ]
 

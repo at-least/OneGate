@@ -1,9 +1,10 @@
 import Foundation
 import Synchronization
 
-/// A question for a permission that macOS has put on the Mac's screen and that nobody has answered. One waited while
-/// Apple's CoreSimulatorService stood in calls to the simulators' folder on another volume that never returned; that it
-/// held them is likely and not shown, as macOS went on answering other programs, so what is said of one says "may".
+/// A question for a permission that macOS has put on the Mac's screen and that nobody has answered. One held Apple's
+/// CoreSimulatorService for six hours, in calls to the simulators' folder on another volume: it answered again within
+/// seconds of the answer on the screen, nothing started anew. macOS went on answering other programs meanwhile, so a
+/// question that waits need not hold anything, and what is said of one says "may".
 struct PermissionQuestion: Equatable {
   /// as the log writes the time
   let since: String

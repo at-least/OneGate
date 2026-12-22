@@ -324,6 +324,12 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         "import Foundation\nimport Testing\n\n@Test func hangs() { Thread.sleep(forTimeInterval: 600) }\n",
     ]) { folder in
       try run(["xcodegen", "generate", "--quiet"], in: folder)
+      // built before, as a step's bound on silence holds its build too, which a busy Mac leaves silent for longer
+      try run(
+        [
+          "xcodebuild", "-project", "Probe.xcodeproj", "-scheme", "Probe", "-destination",
+          "platform=macOS", "-derivedDataPath", "dd", "build-for-testing",
+        ], in: folder)
       let hung = try runs(in: folder)
       #expect(hung.end == .exited(1))
       #expect(
@@ -401,6 +407,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #!/bin/sh
       for word; do
         case "$word" in
+        build-for-testing) echo "built" && exit ;; # by no real build, which a busy Mac leaves silent for 5 s
         -enumerate-tests) exec sleep 60 ;;
         *.xcresult) mkdir "$word" && echo "the tests ran" && exit ;;
         esac

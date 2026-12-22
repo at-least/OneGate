@@ -98,8 +98,8 @@ cleared, so a git hook's finds the folder's repository.
   program that waits for them.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
   below).
-- `onegate trailers <commit>` refuses one commit whose message does not end with its trailers, for a hook before each
-  push: `onegate test` reads those alone that no branch of origin holds.
+- `onegate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook before
+  each push, in a bare repository too: `onegate test` reads those alone that no branch of origin holds.
 - `onegate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
   with each written as other words ("A commit's message, or a text to publish", below).
 - `onegate review findings` shows the open findings of the models' reviews of the checkout's repository, filed by the
@@ -698,10 +698,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.40.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.40.0
-swift build --package-path ~/.cache/onegate/source-0.40.0 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.40.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.40.1
+swift build --package-path ~/.cache/onegate/source-0.40.1 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.40.0/.build/release/onegate ~/.local/bin/onegate
+install ~/.cache/onegate/source-0.40.1/.build/release/onegate ~/.local/bin/onegate
 ```
 
 Where `~/.local/bin/onegate` is a link to a program that a script of one's own installs, that script is what installs
