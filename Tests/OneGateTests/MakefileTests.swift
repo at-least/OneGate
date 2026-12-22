@@ -12,7 +12,7 @@ private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent
 
 /// make, run by make test, gives the make it starts its level and flags, which then says each folder it enters
 /// before the recipe's lines and shares its parent's jobs: a run of its own takes none.
-private let outsideAnyMake = ["MAKELEVEL": "", "MAKEFLAGS": "", "MFLAGS": ""]
+let outsideAnyMake = ["MAKELEVEL": "", "MAKEFLAGS": "", "MFLAGS": ""]
 private let withAMac = outsideAnyMake.merging(["ONEGATE_MAC": "a-mac"]) { $1 }
 
 private func withMakefile(in name: String, _ work: (String) throws -> Void) throws {

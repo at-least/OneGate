@@ -1,0 +1,66 @@
+# This repository's own full gate on Linux: `gate` is the file every public repository has, run by the OneGate that is
+# released, and `make-test` is `make test`, run by the program this commit builds.
+name: gate
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  gate:
+    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+    with:
+      systems: '["Linux"]'
+
+  # MachineTests start containers and the sandboxes of reviews, which need systemd 257 or later and a user manager:
+  # ubuntu-24.04 has systemd 255
+  make-test:
+    runs-on: ubuntu-26.04
+    # over 60, after which the gate itself ends a program that hangs, and says which and what it printed
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: the machine is made ready for the reviews' sandboxes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends catatonit passt
+          # Ubuntu's kernel refuses an ordinary user's namespaces, which Debian's allows and a sandbox is made of
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          # the runner is no login, so its user has no manager until one is asked for
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export XDG_RUNTIME_DIR
+          systemctl --user show-environment
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
+          systemctl --version
+          docker version
+          swift --version
+          ls -l /dev/kvm /dev/net/tun
+          df -h / /tmp
+      # a program linked on this machine asks for its glibc, 2.43, and the containers the program is copied into have
+      # Debian 13's, 2.41
+      - name: the program is built in Debian 13
+        run: |
+          set -euo pipefail
+          docker build --tag onegate-build - <onegate.Dockerfile
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "$PWD:$PWD" --workdir "$PWD" onegate-build make build
+      # with the program as it was built above
+      - name: make test
+        run: make --old-file=build test
+      # so that no reader runs a failed program again to see what it printed
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failures-make-test
+          path: ~/.cache/onegate/failures
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

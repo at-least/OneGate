@@ -113,3 +113,26 @@ private func failureNote(printed: String, status: String?) throws -> String {
     #expect(try String(contentsOfFile: "\(temp)/status", encoding: .utf8) == "1\n")
   }
 }
+
+/// This repository's own workflow: the job every public repository has, as the standard asks for it, and beside it
+/// `make test`, which runs what no run in a container can hold.
+@Test func thisRepositorysOwnWorkflowRunsTheGateAndMakeTest() throws {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../..")
+    .standardizedFileURL.path
+  let own = try String(contentsOfFile: "\(root)/\(gateWorkflow)", encoding: .utf8)
+  let gate = try #require(gateWorkflowToWrite.components(separatedBy: "jobs:\n").last)
+  #expect(own.contains("\njobs:\n\(gate)"), "its first job is another than the README's")
+  try refuseAGateWorkflowOffTheStandard(repository: root, systems: [.linux, .macOS])
+  // a review's sandbox needs a newer systemd than ubuntu-24.04 has, and what is built on this one starts in no Debian 13
+  #expect(own.contains("    runs-on: ubuntu-26.04\n"))
+  let words = "make --old-file=build test"
+  #expect(own.contains("run: \(words)\n"))
+  #expect(own.contains(" onegate-build make build\n"))
+  // the program built in the container is not built again, and the Makefile's own lines run
+  let lines = try answer(
+    ["sh", "-c", "\(words) --dry-run"], in: root, environment: outsideAnyMake
+  ).split(separator: "\n")
+  #expect(lines.count == 2, "\(lines)")
+  #expect(lines.first?.hasSuffix("swift test --package-path MachineTests") == true, "\(lines)")
+  #expect(lines.last?.hasSuffix("test --all") == true, "\(lines)")
+}

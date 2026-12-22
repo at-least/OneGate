@@ -897,6 +897,10 @@ that it runs `MachineTests/` by `swift test` itself: what a run in a container c
 no user manager, and that the program refuses what fails, which a program that passed whatever fails would not say of itself. AGENTS.md says
 on which systems it passes before a version is tagged.
 
+Each push to main runs both on GitHub's machines, by `.github/workflows/gate.yml` here: the job `gate`, every public
+repository's, and beside it `make-test`, whose failure is told by its red run on GitHub alone, as the note of a failure
+that `onegate test-main` reads is the first job's.
+
 ## License
 
 MIT (`LICENSE`).
