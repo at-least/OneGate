@@ -445,12 +445,12 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
   reads.contains { isInside(path, folder: $0) }
 }
 
-/// `ends` says how the parts that did not pass ended, and `stopped` those of its words that name a check or a step.
+/// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws(Refused) -> (
-  ends: [String], stopped: [String], skipped: [String],
+  ends: [String], named: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
   shipped: [ShippedFiles]
 ) {

@@ -534,7 +534,7 @@ private func passed(
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.stopped, say: say)
+    sayTheEnds(ran.ends, naming: ran.named, say: say)
     return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
@@ -755,7 +755,7 @@ private func runChanged(
     files: files, root: repository.root, passes: passes, say: say)
   if let passes { keep(passes, say: say) }
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.stopped, say: say)
+    sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1
   }
   let skipped =

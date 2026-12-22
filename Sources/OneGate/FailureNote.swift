@@ -89,15 +89,12 @@ package func whatFailedOnCI(_ note: String) -> String {
 /// step's that reads like one of its last.
 private func published(_ failure: Failure) -> String {
   guard let status = failure.run.ownStatus else { return failure.told }
-  switch failure.run.stopped {
-  case .look(let look):
+  if case .look(let look) = failure.run.stopped {
     return "stopped at \(look.rawValue), before its first part, with exit status \(status)"
-  case .parts(let ends): return ends.joined(separator: "; ")
-  case .nowhereItNames, nil:
-    return
-      "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
-      + "ran it"
   }
+  return failure.run.stopped?.steps
+    ?? "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
+    + "ran it"
 }
 
 /// Whether a run that failed is the commit's failure: the gate ended by itself at each try, at a step or with a refusal,
