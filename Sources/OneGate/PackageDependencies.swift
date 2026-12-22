@@ -46,100 +46,270 @@ struct SwiftPackage: Decodable {
 }
 
 /// Refuses a target of the packages of `manifests` that imports what it does not depend on, or depends on what none of
-/// its files imports. SwiftPM says nothing of either.
+/// its files imports. SwiftPM says nothing of either. A package that cannot be judged is refused beside what the others
+/// are refused for.
 func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) throws {
-  let off = try manifests.flatMap { manifest in
-    let folder = (manifest as NSString).deletingLastPathComponent
-    return try dependenciesOffTheImports(package: "\(repository)/\(folder)").map {
-      "\(manifest): \($0)"
+  var off: [String] = []
+  var notJudged: [String] = []
+  for manifest in manifests {
+    do {
+      off += try dependenciesOffTheImports(ofPackage: manifest, repository: repository)
+        .map { "\(manifest): \($0)" }
+    } catch let refused as Refused {
+      try refuseIfInterrupted()
+      notJudged.append(
+        "\(manifest): what its targets depend on is not judged, as SwiftPM did not answer: \(refused)"
+      )
     }
   }
   if !off.isEmpty {
-    throw Refused(
-      "\(off.joined(separator: "\n"))\na target's dependencies are what its files import, no more and no less. SwiftPM "
-        + "orders a build by them alone: an import they do not name is found where something else had its module built in "
-        + "time, and is no such module where nothing had. Where no file of a target imports what it needs (code a plugin "
-        + "writes does), one of its files imports it too")
+    off.append(
+      "a target's dependencies are what its files import, no more and no less. SwiftPM orders a build by them alone: an "
+        + "import they do not name is found where something else had its module built in time, and is no such module "
+        + "where nothing had. Where no file of a target imports what it needs (code a plugin writes does), one of its "
+        + "files imports it too")
   }
+  let refused = (off.isEmpty ? [] : [off.joined(separator: "\n")]) + notJudged
+  if !refused.isEmpty { throw Refused(refused.joined(separator: "\n\n")) }
 }
 
-/// Each import of the package in `folder` that its target does not depend on, and each dependency no file of its target
-/// imports, with the mend of each, by the targets' names.
-func dependenciesOffTheImports(package folder: String) throws -> [String] {
+/// Each import of the package of `manifest`, a path in `repository`, that its target does not depend on, and each
+/// dependency no file of its target imports, with the mend of each, by the targets' names.
+func dependenciesOffTheImports(ofPackage manifest: String, repository: String) throws -> [String] {
+  let within = (manifest as NSString).deletingLastPathComponent
+  let folder = within.isEmpty ? repository : "\(repository)/\(within)"
   let package = try SwiftPackage.described(in: folder)
-  let own = package.targets.filter { $0.type != "test" }
-  let productsNamed = Set(package.targets.flatMap { $0.productDependencies ?? [] })
-  let swiftTargets = package.targets.filter { $0.moduleType == "SwiftTarget" }
-    .sorted { $0.name < $1.name }
-  let importsOfEach = try importsOfTargets(swiftTargets, in: folder)
-  // asked once, and only where a product is not imported by its own name
-  var modules: [String: [String]?]?
-  return try zip(swiftTargets, importsOfEach).flatMap { target, imports -> [String] in
-    let targets = target.targetDependencies ?? []
-    let products = target.productDependencies ?? []
+  let targets = package.targets.sorted { $0.name < $1.name }
+  let own = targets.filter { $0.type != "test" }
+  let swiftTargets = targets.filter { $0.moduleType == "SwiftTarget" }
+  let imports = try importsOfTargets(
+    swiftTargets, inPackage: within.isEmpty ? "" : "\(within)/", repository: repository)
+  func judged(_ index: Int, by products: [ProductTaken]) -> OffTheImports {
+    offTheImports(
+      swiftTargets[index], imports: imports[index], own: own, products: products)
+  }
+  let byItsOwnTargets = swiftTargets.indices.map { judged($0, by: []) }
+  guard !package.dependencies.isEmpty,
+    let why = whyItsPackagesAreResolved(swiftTargets, imports: imports, found: byItsOwnTargets)
+  else { return byItsOwnTargets.flatMap(\.told) }
 
-    let named = Set(
-      own.filter { targets.contains($0.name) }.map(\.c99name) + products.map(moduleName)
-        + [target.c99name])
-    let notNamed = imports.keys.filter { !named.contains($0) }.sorted().compactMap {
-      module -> String? in
-      let mend: String
-      if let found = own.first(where: { $0.c99name == module }) {
-        mend = "add \"\(found.name)\" to its dependencies"
-      } else if let product = productsNamed.first(where: { moduleName(ofProduct: $0) == module }),
-        let other = package.targets.first(where: {
-          $0.productDependencies?.contains(product) == true
-        })
-      {
-        mend = "add the product \(product) to its dependencies, as target \(other.name) has it"
-      } else {
-        return nil
-      }
-      return "target \(target.name) imports \(module) (\(imports[module] ?? "")) and does not "
-        + "depend on it: \(mend)"
+  return try inACopy(ofPackage: folder, resolvedAs: why) { copy in
+    let resolved = try PackageResolved.forThePackage(in: copy)
+    let taken = try resolved.dependencies.flatMap { try $0.products(takenBy: nil) }
+    let found = swiftTargets.indices.map { judged($0, by: taken) }
+    if found.allSatisfy(\.toDelete.isEmpty) { return found.flatMap(\.told) }
+    // what a target imports may reach it only through what it is told to delete, from a package only another one takes
+    let all = try taken + resolved.takenByOthersAlone().flatMap { try $0.products(takenBy: $1) }
+    return found.indices.flatMap {
+      (found[$0].toDelete.isEmpty ? found[$0] : judged($0, by: all)).told
     }
-
-    let targetsForNothing = own.filter {
-      targets.contains($0.name) && $0.isThereToBeImported && imports[$0.c99name] == nil
-    }
-    .map(\.name)
-    let productsForNothing = try products.filter { product in
-      if imports[moduleName(ofProduct: product)] != nil { return false }
-      let known = try modules ?? modulesOfProducts(ofPackage: folder)
-      modules = known
-      // nil where the product holds what is not there to be imported
-      guard let held = known[product] ?? nil else { return false }
-      return !held.contains { imports[$0] != nil }
-    }
-    return notNamed
-      + (targetsForNothing + productsForNothing).sorted().map {
-        "target \(target.name) depends on \($0), which none of its files imports: delete it from its dependencies"
-      }
   }
 }
 
-/// The modules of each product of the packages that the one in `folder` takes, by the product's name, and nil for a
-/// product with a target that is not there to be imported. SwiftPM resolves the packages for it, as a build does.
-private func modulesOfProducts(ofPackage folder: String) throws -> [String: [String]?] {
-  struct Resolved: Decodable {
-    let path: String
-    let dependencies: [Resolved]
-  }
-  let resolved = try JSONDecoder().decode(
-    Resolved.self,
-    from: Data(
-      try answer(["swift", "package", "show-dependencies", "--format", "json"], in: folder).utf8))
-  var modules: [String: [String]?] = [:]
-  for taken in resolved.dependencies {
-    let package = try SwiftPackage.described(in: taken.path)
-    for product in package.products {
-      let targets = package.targets.filter { product.targets.contains($0.name) }
-      modules.updateValue(
-        targets.allSatisfy(\.isThereToBeImported) ? targets.map(\.c99name) : nil,
-        forKey: product.name)
+/// Why the modules of the products a package takes are to be known, nil where each product is imported by its own name,
+/// as most are, and every target's own dependencies are imported: SwiftPM tells a product's modules only of a package it
+/// has resolved.
+private func whyItsPackagesAreResolved(
+  _ targets: [SwiftPackage.Target], imports: [[String: String]], found: [OffTheImports]
+) -> String? {
+  let named = Set(targets.flatMap { $0.productDependencies ?? [] }.map(moduleName(ofProduct:)))
+  for (target, imports) in zip(targets, imports) {
+    let products = target.productDependencies ?? []
+    if let product = products.first(where: { imports[moduleName(ofProduct: $0)] == nil }) {
+      return
+        "target \(target.name) depends on the product \(product) and imports no module of that name"
+    }
+    let declared = Set(products.map(moduleName(ofProduct:)))
+    if let module = imports.keys.sorted().first(where: {
+      named.contains($0) && !declared.contains($0)
+    }) {
+      return "target \(target.name) imports \(module), a product another target depends on"
     }
   }
-  return modules
+  guard let index = found.firstIndex(where: { !$0.toDelete.isEmpty }) else { return nil }
+  return
+    "target \(targets[index].name) depends on a target none of its files imports, which may be what brings it a "
+    + "module it does import"
+}
+
+/// What a target imports and does not depend on, and what it depends on and does not import, each with its mend.
+private struct OffTheImports {
+  var toAdd: [String] = []
+  var toDelete: [String] = []
+
+  var told: [String] { toAdd + toDelete }
+}
+
+/// `products` are those whose modules are known: none of a product they lack is told.
+private func offTheImports(
+  _ target: SwiftPackage.Target, imports: [String: String],
+  own: [SwiftPackage.Target], products: [ProductTaken]
+) -> OffTheImports {
+  let productNames = target.productDependencies ?? []
+  let ownOnes = own.filter { target.targetDependencies?.contains($0.name) == true }
+  let productsOfIt = products.filter { $0.takenBy == nil && productNames.contains($0.name) }
+  let notKnown = productNames.filter { name in !productsOfIt.contains { $0.name == name } }
+  let declared = Set(
+    [target.c99name] + ownOnes.map(\.c99name) + productsOfIt.flatMap(\.modules)
+      + notKnown.map(moduleName(ofProduct:)))
+
+  var off = OffTheImports()
+  for module in imports.keys.sorted() where !declared.contains(module) {
+    var mend: String
+    if let found = own.first(where: { $0.c99name == module }) {
+      mend = "add \"\(found.name)\" to its dependencies"
+    } else if let found = products.filter({ $0.modules.contains(module) }).min(by: isTakenBefore) {
+      mend = "add \(found.written) to its dependencies"
+      if let other = found.takenBy {
+        mend +=
+          " and the package \(found.package) (\(found.location)) to the package's, as the package \(other) has it in its own"
+      }
+    } else {
+      continue
+    }
+    off.toAdd.append(
+      "target \(target.name) imports \(module) (\(imports[module] ?? "")) and does not depend on it: \(mend)"
+    )
+  }
+
+  func nothingImports(_ modules: [String]) -> Bool {
+    !modules.contains { imports[$0] != nil }
+  }
+  func told(_ dependency: String, of modules: [String], delete written: String) -> String {
+    "target \(target.name) depends on \(dependency), and none of its files imports "
+      + "\(modules.sorted().joined(separator: " or ")): delete \(written) from its dependencies"
+  }
+  off.toDelete =
+    ownOnes.filter { $0.isThereToBeImported && nothingImports([$0.c99name]) }.map {
+      told("the target \($0.name)", of: [$0.c99name], delete: "\"\($0.name)\"")
+    }
+    + productsOfIt.filter {
+      $0.isThereToBeImported && nothingImports($0.modules + $0.modulesOfNoProduct)
+    }.map {
+      told(
+        "the product \($0.name) of the package \($0.package)", of: $0.modules, delete: $0.written)
+    }
+  return off
+}
+
+/// A product of a package that SwiftPM resolved.
+private struct ProductTaken {
+  let name: String
+  let package: String
+  let location: String
+  /// The package that takes this one's, nil where the package judged does so itself.
+  let takenBy: String?
+  let modules: [String]
+  /// Those its package holds in no product, so that a target that imports one can name no other entry for it.
+  let modulesOfNoProduct: [String]
+  /// Whether all it holds is.
+  let isThereToBeImported: Bool
+
+  var written: String { ".product(name: \"\(name)\", package: \"\(package)\")" }
+}
+
+/// Whether a target that needs a module both hold is told to depend on `one`: the package judged takes it itself, or it
+/// brings fewer modules along.
+private func isTakenBefore(_ one: ProductTaken, _ other: ProductTaken) -> Bool {
+  (one.takenBy == nil ? 0 : 1, one.modules.count, one.name)
+    < (other.takenBy == nil ? 0 : 1, other.modules.count, other.name)
+}
+
+/// A package as SwiftPM resolved it, and those it takes.
+private struct PackageResolved: Decodable {
+  let identity: String
+  let url: String
+  let path: String
+  let dependencies: [PackageResolved]
+
+  /// SwiftPM writes the build folder and the Package.resolved of the package in `folder` for it.
+  static func forThePackage(in folder: String) throws -> PackageResolved {
+    let words = [
+      "swift", "package", "show-dependencies", "--format", "json",
+    ]
+    return try JSONDecoder().decode(
+      PackageResolved.self, from: Data(try answer(words, in: folder).utf8))
+  }
+
+  func products(takenBy other: String?) throws -> [ProductTaken] {
+    let package = try SwiftPackage.described(in: path)
+    let ofAProduct = Set(package.products.flatMap(\.targets))
+    let ofNone = package.targets.filter {
+      !ofAProduct.contains($0.name) && $0.isThereToBeImported
+    }
+    .map(\.c99name)
+    return package.products.map { product in
+      let targets = package.targets.filter { product.targets.contains($0.name) }
+      let imported = targets.filter(\.isThereToBeImported)
+      return ProductTaken(
+        name: product.name, package: identity, location: url, takenBy: other,
+        modules: imported.map(\.c99name),
+        modulesOfNoProduct: ofNone,
+        isThereToBeImported: imported.count == targets.count)
+    }
+  }
+
+  /// The packages that those this one takes take in turn and it does not itself, each once, with one that takes it.
+  func takenByOthersAlone() -> [(package: PackageResolved, by: String)] {
+    var seen = Set(dependencies.map(\.identity))
+    var found: [(package: PackageResolved, by: String)] = []
+    var left = dependencies[...]
+    while let next = left.popFirst() {
+      for package in next.dependencies where seen.insert(package.identity).inserted {
+        found.append((package, next.identity))
+        left.append(package)
+      }
+    }
+    return found
+  }
+}
+
+/// Gives `work` a copy of the package in `folder` for SwiftPM to resolve, which writes its build folder and its
+/// Package.resolved beside the manifest. The manifest and the Package.resolved it has are copied, and all else is a link:
+/// what the package holds, and what stands beside each folder on the way to it, by which a manifest may name another
+/// package (`../words`). `why` is what the packages are resolved for, told where SwiftPM does not answer. A path in the
+/// copy is told as the one it is a copy of.
+private func inACopy(
+  ofPackage folder: String, resolvedAs why: String, _ work: (_ copy: String) throws -> [String]
+) throws -> [String] {
+  try inFolder { scratch in
+    func withoutTheCopy(_ text: String) -> String {
+      // macOS's temporary folder is a link, and SwiftPM names it by both its paths
+      text.replacingOccurrences(of: "/private\(scratch)", with: "")
+        .replacingOccurrences(of: scratch, with: "")
+    }
+    func link(_ names: [String], in original: String) throws {
+      for name in names {
+        try FileManager.default.createSymbolicLink(
+          atPath: "\(scratch)\(original)/\(name)", withDestinationPath: "\(original)/\(name)")
+      }
+    }
+    var at = ""
+    for next in URL(fileURLWithPath: folder).standardizedFileURL.pathComponents.dropFirst() {
+      // of a folder this user may pass through and not list, SwiftPM says which package it then does not find
+      if FileManager.default.isReadableFile(atPath: "\(at)/") {
+        let beside = try FileManager.default.contentsOfDirectory(atPath: "\(at)/")
+        try link(beside.filter { $0 != next }, in: at)
+      }
+      at += "/\(next)"
+      try FileManager.default.createDirectory(
+        atPath: "\(scratch)\(at)", withIntermediateDirectories: false)
+    }
+    let written = ["Package.swift", "Package.resolved"]
+    let held = try FileManager.default.contentsOfDirectory(atPath: at)
+    try link(held.filter { !written.contains($0) && $0 != ".build" }, in: at)
+    for name in held where written.contains(name) {
+      try bytes(ofFile: "\(at)/\(name)").write(to: URL(fileURLWithPath: "\(scratch)\(at)/\(name)"))
+    }
+    do {
+      return try work("\(scratch)\(at)").map(withoutTheCopy)
+    } catch let refused as Refused {
+      try refuseIfInterrupted()
+      throw Refused(
+        "\(why), so SwiftPM was asked to resolve the packages it takes, which tells the modules of their products: "
+          + withoutTheCopy(refused.description))
+    }
+  }
 }
 
 /// The name a product's module is imported by where it is the product's own, as most are: what no identifier holds is
@@ -148,18 +318,16 @@ private func moduleName(ofProduct product: String) -> String {
   String(product.map { $0.isLetter || $0.isNumber ? $0 : "_" })
 }
 
-/// For each of `targets`, the first place each module is imported at, as `file:line`, in its Swift files: in every clause
-/// of an `#if`, whichever is built.
+/// For each of `targets`, the first place each module is imported at, as `file:line`, in its files: in every clause of an
+/// `#if`, whichever is built. `package` is what the path of its folder in `repository` starts a file's with.
 private func importsOfTargets(
-  _ targets: [SwiftPackage.Target], in folder: String
+  _ targets: [SwiftPackage.Target], inPackage package: String, repository: String
 ) throws -> [[String: String]] {
   let files = targets.enumerated().flatMap { index, target in
-    target.sources.filter { $0.hasSuffix(".swift") }.sorted().map {
-      (target: index, path: "\(target.path)/\($0)")
-    }
+    target.sources.sorted().map { (target: index, path: "\(package)\(target.path)/\($0)") }
   }
   // one that is no text in UTF-8 is refused with the rules on Swift's syntax
-  let read = try fromEachText(files.map(\.path), in: folder) { _, text in
+  let read = try fromEachText(files.map(\.path), in: repository) { _, text in
     let tree = Parser.parse(source: text)
     let imports = Imports(tree: tree)
     imports.walk(tree)
@@ -184,7 +352,6 @@ private final class Imports: SyntaxVisitor {
   }
 
   override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
-    // written in backticks or not
     if let module = node.path.first?.name.identifier?.name {
       found.append(
         (module, converter.location(for: node.positionAfterSkippingLeadingTrivia).line))

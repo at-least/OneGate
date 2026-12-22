@@ -218,8 +218,9 @@ func firstLines(ofFile file: String) -> [Substring] {
 
 /// Refuses what is not the standard every gate holds a repository to, in `onegate test`: a configuration of its own, an
 /// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
-/// target built without the standard settings, an Xcode project held but as a project.yml, and on macOS an Xcode target
-/// that resolves to other settings. README's section on the standard lists them.
+/// target built without the standard settings, a Swift target whose dependencies are not what its files import, an Xcode
+/// project held but as a project.yml, and on macOS an Xcode target that resolves to other settings. README's section on
+/// the standard lists them.
 ///
 /// `frozen` is `onegate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`.
