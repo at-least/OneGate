@@ -462,7 +462,7 @@ func alreadyPassed(
 /// The toolchain of a whole run here that this clone recorded for the files as they are, where nothing is to run, which
 /// is said; nil where the steps are to run, and where they run again for what they ship, that is said. It is asked before
 /// a container is begun, as its image takes minutes to build, so a pass of any Swift counts: the file that names the
-/// container's is among the files, and an image whose tag (`swift:6.4`) names another Swift since is not met.
+/// container's is among the files, by a tag that does not move (`refuseASwiftImageThatMoves`).
 func passedInAnEarlierRun(
   _ names: [String], in repository: Repository, say: (Line) -> Void
 ) throws -> String? {

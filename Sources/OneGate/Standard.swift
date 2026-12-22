@@ -247,6 +247,7 @@ package func refuseWhatIsNotTheStandard(
     "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
     "\(descriptionFile)'s layout": { try refuseADescriptionNotLaidOut(repository: repository) },
     "\(containerFile)": { try refuseADockerfileThatCopies(repository: repository) },
+    "\(containerFile)'s Swift": { try refuseASwiftImageThatMoves(repository: repository) },
     "configurations of a repository's own": {
       try refuseConfigurationsOfItsOwn(repository: repository)
     },

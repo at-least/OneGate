@@ -95,6 +95,40 @@ func aCopyIsFoundWhereverDockerReadsOne(instructions: String, line: Int) throws 
     "\(refused?.description ?? "not refused")")
 }
 
+@Test(arguments: [
+  ("FROM swift:6.4-trixie", "swift:6.4.3-trixie"), ("FROM swift:6.4", "swift:6.4.3-trixie"),
+  ("FROM swift", "swift:6.4.3-trixie"), ("FROM swift:latest", "swift:6.4.3-trixie"),
+  ("from --platform=linux/amd64 docker.io/library/swift:6.4-noble AS build", "swift:6.4.3-noble"),
+  ("ARG V=6.4.3\nFROM swift:$V", "swift:6.4.3-trixie"), ("FROM swift:6.4.3-trixie", nil),
+  ("FROM swift:6.4.3", nil), ("FROM swift:6.4@sha256:00", nil), ("FROM debian:13", nil),
+  ("FROM example/swift:6.4", nil),
+])
+func aSwiftImageWhoseTagMovesIsRefusedWithTheFullVersionToWrite(from: String, write: String?)
+  throws
+{
+  try inRepository([containerFile: "# Swift\n\(from)\n"]) { folder in
+    func check() throws {
+      try refuseASwiftImageThatMoves(repository: folder) { "Swift 6.4.3, aarch64" }
+    }
+    guard let write else { return try check() }
+    let refused = #expect(throws: Refused.self) { try check() }
+    let line = from.contains("\n") ? 3 : 2
+    #expect(
+      refused?.description.hasPrefix(
+        "\(containerFile):\(line): \(from.split(separator: "\n").last ?? ""): write \(write)\n")
+        == true,
+      "\(refused?.description ?? "not refused")")
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+}
+
+/// A first release's `swift --version` says 6.4, a tag that moves; its own is 6.4.0.
+@Test func theDockerfileToWriteOfAFirstReleaseNamesItsFullVersion() {
+  #expect(
+    missingContainerFile(swift: "Swift 6.4, x86_64", python: false).contains(
+      "\nFROM swift:6.4.0-trixie\n"))
+}
+
 @Test func noCopyIsReadInAHereDocumentOfWhatAnotherImageIsToRun() throws {
   try refuseCopiesIntoTheImage(
     "FROM swift:6.4-trixie\nONBUILD RUN cat <<EOF >b\nCOPY a /a\nEOF\n")

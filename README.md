@@ -676,7 +676,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   and runs nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's
   worktrees share, with the system, the Swift on the PATH and OneGate's version and build, so another of any runs the
   parts again, but on Linux, where a pass of any Swift counts, as the container's is named by a file of the tree, and is
-  found before a container is begun: an image tag that moves (`swift:6.4`) is not looked at, so name the whole version. A
+  found before a container is begun: so a `FROM swift:` whose tag names no full version (`swift:6.4`) is refused, as it
+  moves to another Swift while the files stay (`refuseASwiftImageThatMoves` in Sources/OneGate/Container.swift). A
   pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files (a repository inside them, a submodule or a clone, a file git is told to
   take as unchanged, or one it cannot add) has no record read or written; on Linux `onegate test --all` refuses it, as
   its container is given the tree.

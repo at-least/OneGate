@@ -124,11 +124,17 @@ func runInAContainer(
   return (0, on, times)
 }
 
+/// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
+/// moves on.
+private func fullVersion(ofSwift on: String) -> String {
+  let version = String(on.components(separatedBy: "Swift ").last?.prefix { $0 != "," } ?? "")
+  return version.contains(/^[0-9]+\.[0-9]+$/) ? "\(version).0" : version
+}
+
 /// The Dockerfile to write, with nodejs where the repository has Python files, as the standard checks them with
 /// basedpyright, which runs on node.
 func missingContainerFile(swift on: String, python: Bool) -> String {
-  // the version alone, as what follows it is OneGate's
-  let version = on.components(separatedBy: "Swift ").last?.prefix { $0 != "," } ?? ""
+  let version = fullVersion(ofSwift: on)
   let packages = (python ? ["curl", "nodejs", "python3"] : ["curl", "python3"]).joined(
     separator: " ")
   return """
@@ -866,6 +872,43 @@ private func instructions(ofADockerfile text: String) -> [(line: Int, text: Stri
     }
   }
   return found
+}
+
+/// Refuses a `FROM` of Swift's image whose tag names no full version: the image it names moves to another Swift, while
+/// a pass found for the files' tree is of the Swift of its day (`passedInAnEarlierRun`), so one no run has met since
+/// would stand for passed. A digest moves nowhere. `on` is the Swift of this machine, as `toolchain` answers it.
+func refuseASwiftImageThatMoves(
+  repository: String, swift on: () throws -> String = { try toolchain() }
+) throws {
+  guard let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)") else {
+    return
+  }
+  let moving = instructions(ofADockerfile: String(decoding: text, as: UTF8.self)).compactMap {
+    line, instruction -> (line: Int, text: String, tag: String)? in
+    let words = instruction.split(whereSeparator: \.isWhitespace)
+    guard words.first?.uppercased() == "FROM",
+      let image = words.dropFirst().first(where: { !$0.hasPrefix("--") }),
+      let named = image.wholeMatch(
+        of: /(?:(?:docker\.io\/)?library\/|docker\.io\/)?swift(?::([^@]*))?(@.+)?/),
+      named.output.2 == nil
+    else { return nil }
+    let tag = named.output.1 ?? ""
+    return tag.contains(/^[0-9]+\.[0-9]+\.[0-9]+(-|$)/) ? nil : (line, instruction, String(tag))
+  }
+  if moving.isEmpty { return }
+  let version = fullVersion(ofSwift: try on())
+  let fixes = moving.map { line, text, tag in
+    // what stands after the version, the system the image is made of
+    let system = tag.firstIndex(of: "-").map { String(tag[$0...]) } ?? ""
+    return
+      "\(containerFile):\(line): \(text): write swift:\(version)\(system.isEmpty ? "-trixie" : system)"
+  }
+  throw Refused(
+    fixes.joined(separator: "\n")
+      + "\na tag that names no full version (6.4, latest) moves to another Swift, and a pass recorded for these files would "
+      + "stand for a run in it that never was: \(version) is this machine's Swift, and another full version may be written "
+      + "in its place"
+  )
 }
 
 /// Before a full run meets it, which is long after the other mistakes of the files are told.
