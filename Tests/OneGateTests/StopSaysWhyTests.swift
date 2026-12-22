@@ -214,7 +214,12 @@ private let programWritten = #"""
   ("precondition(a, \"x\"", "precondition(a, \"x\""),
 ])
 func eachStopOfALineIsWritten(line: String, written: String) {
-  #expect(withStopsThatSayWhy("\(line)\n").text == "\(written)\n")
+  #expect(textWithStops("\(line)\n") == "\(written)\n")
+}
+
+/// The text as the format writes its stops, before the layout.
+private func textWithStops(_ text: String) -> String {
+  withStopsThatSayWhy(text).map { $0.withoutMarks($0.marked) } ?? text
 }
 
 /// One with no message has no reason to carry over, and one in an expression no place for a `guard`.
@@ -270,7 +275,7 @@ func eachStopOfALineIsWritten(line: String, written: String) {
   "func f() -> Int {\n  do {\n    precondition(false, \"x\")\n  }\n  return 0\n}\n",
 ])
 func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
-  #expect(withStopsThatSayWhy(text).text == text)
+  #expect(textWithStops(text) == text)
   #expect(
     swiftFindings(in: text, of: "Sources/a.swift", builtOnMacOS: true).contains {
       $0.contains("write fatalError(\"x\"), and delete the statements after it")
@@ -327,8 +332,7 @@ private func place(_ place: String, _ message: String) -> String {
   #expect(said.lines.dropLast() == [place("a.swift:3", "\"two\""), place("a.swift:6", "\"one\"")])
 }
 
-/// A name one letter wider or narrower than fatalError, in the copy the lines are read from, would break one of these two
-/// lines where the file has it whole, or keep one whole where the file has it broken.
+/// A mark one letter wider or narrower than fatalError would break the first of these lines, or keep the second whole.
 @Test func aStopAsWideAsALineMayBeMovesNoLineAfterIt() throws {
   let (fits, isTooWide) = (String(repeating: "x", count: 67), String(repeating: "y", count: 68))
   let source = """
@@ -353,7 +357,7 @@ private func place(_ place: String, _ message: String) -> String {
 }
 
 /// The text has the name the first mark would be, which is no stop and stays.
-@Test func aMessageThatIsNoStringAloneIsNamedByItsSourceAsItStands() throws {
+@Test func aMessageThatIsNoStringAloneIsNamedByItsSourceAsItsWriterBrokeIt() throws {
   let source = #"""
     func fatal10000(_ n: Int, _ why: String) {
       precondition(n > 0, "of \(n)")
@@ -376,28 +380,81 @@ private func place(_ place: String, _ message: String) -> String {
     said.lines.dropLast() == [
       place("a.swift:2", #""of \(n)""#), place("a.swift:3", #""a" + why"#),
       place("a.swift:4", "String(describing: n)"), place("a.swift:5", "why"),
-      place("a.swift:9", "\"\"\"\n      of two lines,\n        \\(n)\n      \"\"\""),
+      place("a.swift:9", "\"\"\"\n    of two lines,\n      \\(n)\n    \"\"\""),
     ])
   #expect(said.left["a.swift"]?.hasPrefix("func fatal10000(") == true, "\(said.left)")
   #expect(said.left["a.swift"]?.components(separatedBy: "fatal10").count == 2, "\(said.left)")
 }
 
-/// swift-format lays out no file that a `.swift-format-ignore` names, and would the copy the lines are read from.
-@Test func aStopInAFileTheLayoutLeavesIsNamedOnItsLineThere() throws {
-  let said = try saidOfStops(in: [
-    "a.swift": "let a = [1,\n  2]\nprecondition(a.isEmpty, \"x\")\n", ".swift-format-ignore": "*\n",
-  ])
+/// The outer stop's message is shown as the file has it, with neither the inner stop's old name nor its mark.
+@Test func aStopInTheMessageOfAnotherIsNamedAndShownAsWrittenInBoth() throws {
+  let source = """
+    func f(a: Bool) {
+      precondition(
+        a,
+        {
+          preconditionFailure("inner")
+        }())
+    }
+
+    """
+  let said = try saidOfStops(in: ["a.swift": source])
+  let lines = try #require(said.left["a.swift"]).split(
+    separator: "\n", omittingEmptySubsequences: false)
+  #expect(lines[2] == "    fatalError(")
+  #expect(lines[4] == "        fatalError(\"inner\")")
   #expect(
-    said.left["a.swift"] == "let a = [1,\n  2]\nguard a.isEmpty else { fatalError(\"x\") }\n")
-  #expect(said.lines.first == place("a.swift:3", "\"x\""))
+    said.lines.dropLast() == [
+      place("a.swift:3", "{\n      fatalError(\"inner\")\n    }()"),
+      place("a.swift:5", "\"inner\""),
+    ])
 }
 
-/// As after a layout that a signal ended: no line is given that may be another's.
-@Test func aStopInAFileThatIsNeitherCopyHasNoLine() {
-  let stops = withStopsThatSayWhy("precondition(a, \"x\")\n")
-  let places = stops.places(in: "let b = 1\n\(stops.text)", copy: stops.marked)
-  #expect(places.map(\.line) == [nil])
-  #expect(places.map(\.message) == ["\"x\""])
+/// swift-format takes none out: a layout without one is refused before the file is written, as the stop could not be named.
+@Test func aLayoutThatLacksAStopIsRefusedByItsFileAndMessage() throws {
+  let stops = try #require(withStopsThatSayWhy("precondition(a, \"x\")\n"))
+  let refused = #expect(throws: Refused.self) { try stops.places(in: "let b = 1\n", of: "b.swift") }
+  let said = try #require(refused?.description)
+  #expect(said.hasPrefix("b.swift is left as it was"), "\(said)")
+  #expect(said.contains("the stop whose message is \"x\""), "\(said)")
+}
+
+/// The files before it are written and named, and it and those after it are whole and as they were.
+@Test func aFileThatCannotBeWrittenLeavesNoStopWrittenAndNotNamed() throws {
+  let source = "precondition(a, \"x\")\n"
+  try inRepository(["a/a.swift": source, "b/b.swift": source, "c/c.swift": source]) { folder in
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: "\(folder)/b")
+    defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/b") }
+    var said: [Line] = []
+    let refused = #expect(throws: Refused.self) {
+      try rewriteToTheStandard(repository: folder) { said.append($0) }
+    }
+    #expect(said.first == .passed(place("a/a.swift:1", "\"x\"")))
+    #expect(said.count == 2)
+    let description = try #require(refused?.description)
+    #expect(
+      description.hasPrefix("b/b.swift cannot be written: Permission denied: "), "\(description)")
+    let left = try ["a/a", "b/b", "c/c"].map {
+      try String(contentsOfFile: "\(folder)/\($0).swift", encoding: .utf8)
+    }
+    #expect(left == ["guard a else { fatalError(\"x\") }\n", source, source])
+  }
+}
+
+/// As swift-format replaces a file: written in place it would be half a file for a moment, and the other name of a file
+/// with two would show what is written.
+@Test func aFileWithAStopIsReplacedInOneGoAndKeepsItsMode() throws {
+  let source = "precondition(a, \"x\")\n"
+  try inRepository(["a.swift": source]) { folder in
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o750], ofItemAtPath: "\(folder)/a.swift")
+    try files.linkItem(atPath: "\(folder)/a.swift", toPath: "\(folder)/.git/other")
+    #expect(try rewriteToTheStandard(repository: folder) == ["a.swift"])
+    #expect(try String(contentsOfFile: "\(folder)/.git/other", encoding: .utf8) == source)
+    let mode = try files.attributesOfItem(atPath: "\(folder)/a.swift")[.posixPermissions] as? Int
+    #expect(mode == 0o750)
+  }
 }
 
 /// The next run finds no stop to name, as each is written.

@@ -40,11 +40,15 @@ struct NotRead: Error, CustomStringConvertible {
 
 func bytes(ofFile path: String) throws(NotRead) -> Data {
   do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
-    let cause = (error as? CocoaError)?.underlying as? POSIXError
-    throw NotRead(
-      path: path,
-      why: cause.map { unsafe String(cString: strerror($0.code.rawValue)) } ?? "\(error)")
+    throw NotRead(path: path, why: systemsWords(of: error))
   }
+}
+
+/// What the system says of an error Foundation gives for a file ("Permission denied"), or the error as it stands where
+/// it holds none of the system's.
+func systemsWords(of error: any Error) -> String {
+  let cause = (error as? CocoaError)?.underlying as? POSIXError
+  return cause.map { unsafe String(cString: strerror($0.code.rawValue)) } ?? "\(error)"
 }
 
 /// The text of a file, nil where its bytes are no UTF-8.

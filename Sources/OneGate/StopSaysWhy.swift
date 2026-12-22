@@ -67,15 +67,19 @@ struct Stop {
 
   static let functions: Set = ["fatalError", "precondition", "preconditionFailure"]
 
-  /// Whether a message is given that is not the empty one.
-  var saysWhy: Bool {
-    guard let message = rest.first, message.label == nil else { return false }
-    return message.expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue != ""
+  /// The message, where one is given that is not the empty one.
+  var message: ExprSyntax? {
+    guard let given = rest.first, given.label == nil,
+      given.expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue != ""
+    else { return nil }
+    return given.expression
   }
 
+  var saysWhy: Bool { message != nil }
+
   /// The call as the rule wants it, its message as it was written and each comment in it kept. `…` stands for a message
-  /// that is not given. `function` is what it calls, `fatalError` but in a copy the places are read from (`StopsWritten`).
-  func written(calling function: String) -> String {
+  /// that is not given. `name` is the function it then calls: `fatalError`, or a mark in its place (`StopsWritten`).
+  func written(calling name: String) -> String {
     var why = Written()
     if condition == nil { why.add(commentsOf: call.leftParen?.trailingTrivia) }
     let given = saysWhy ? rest : rest.drop { $0.label == nil }
@@ -89,7 +93,7 @@ struct Stop {
       why.add(commentsOf: last.trailingTrivia)
     }
     why.add(commentsOf: call.rightParen?.leadingTrivia)
-    let stop = "\(module)\(function)(\(why.closed))"
+    let stop = "\(module)\(name)(\(why.closed))"
     guard let condition else { return stop }
 
     var holds = Written()
@@ -184,67 +188,45 @@ private struct Written {
   }
 }
 
-/// A text whose stops the format wrote.
+/// A text whose stops the format wrote, each with a mark for its `fatalError`.
 ///
-/// Where each `fatalError` stands once swift-format has laid the text out is read from a copy of it, `marked`, laid out
-/// too, in which each has a mark for its name. To count them would not do: swift-format's UseEarlyExits puts an `else`
-/// that returns before the block it followed, with the stops of both. A mark is as wide as `fatalError`, so the lines
-/// break in the copy where they break in the file.
+/// swift-format is given the text with its marks, so that each stop is found again in what it lays out: its UseEarlyExits
+/// puts an `else` that returns before the block it followed, with the stops of both, so to count them would name
+/// another's line. A mark is as wide as `fatalError`, so the lines break where they would with that.
 struct StopsWritten {
+  /// The text as the file had it.
+  let source: String
   fileprivate(set) var marked: String
-  /// The mark of each stop written, in no order.
-  fileprivate(set) var marks: [String] = []
+  /// The mark of each stop written and its message's source, which has the marks of the stops in it.
+  fileprivate(set) var stops: [(mark: String, message: String)] = []
 
-  /// The text as the file has it.
-  var text: String { withoutMarks(marked) }
-
-  fileprivate func withoutMarks(_ text: String) -> String {
-    marks.reduce(text) { $0.replacing($1, with: "fatalError") }
+  /// `text`, which has the marks, as it is to stand in the file.
+  func withoutMarks(_ text: String) -> String {
+    stops.reduce(text) { $0.replacing($1.mark, with: "fatalError") }
   }
 
-  /// Each stop written as it stands in `left`, the file as the layout left it, in its order: the line of its
-  /// `fatalError`, and its message as the source has it. It is read from `copy`, `marked` as the layout left that, or from
-  /// `marked` itself where the layout left the file as it was (a file it refuses, or a `.swift-format-ignore` names). The
-  /// line is nil where the file is neither, as after a layout that a signal ended.
-  func places(in left: String, copy: String) -> [(line: Int?, message: String)] {
-    let same = [copy, marked].first { withoutMarks($0) == left }
-    let tree = Parser.parse(source: same ?? marked)
-    let calls = CallsOfMarks(marks: Set(marks))
-    calls.walk(tree)
-    let lines = SourceLocationConverter(fileName: "", tree: tree)
-    return calls.found.map { called, message in
-      (
-        same.map { _ in lines.location(for: called.positionAfterSkippingLeadingTrivia).line },
-        withoutMarks(message.trimmedDescription)
-      )
+  /// Each stop written as it stands in `laidOut`, `marked` as swift-format left it, in its order: the line of its
+  /// `fatalError`, and its message as its writer broke it into lines. `file` is the file's name to its reader.
+  func places(in laidOut: String, of file: String) throws -> [(line: Int, message: String)] {
+    try stops.map { mark, message in
+      guard let place = laidOut.firstRange(of: mark) else {
+        throw Refused(
+          "\(file) is left as it was, as is each file after it with a stop to write: swift-format's layout lacks the stop "
+            + "whose message is \(withoutMarks(message)): write that precondition or preconditionFailure as a fatalError by "
+            + "hand, and run onegate format again")
+      }
+      return (place.lowerBound, withoutMarks(message))
     }
+    .sorted { $0.0 < $1.0 }
+    .map { place, message in (line(of: place, in: laidOut), message) }
   }
 }
 
-private final class CallsOfMarks: SyntaxVisitor {
-  private let marks: Set<String>
-  private(set) var found: [(called: TokenSyntax, message: ExprSyntax)] = []
-
-  init(marks: Set<String>) {
-    self.marks = marks
-    super.init(viewMode: .sourceAccurate)
-  }
-
-  override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    let called =
-      node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName
-      ?? node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName
-    if let called, marks.contains(called.text), let message = node.arguments.first {
-      found.append((called, message.expression))
-    }
-    return .visitChildren
-  }
-}
-
-/// `text` with each stop the rule refuses that the format writes (`isWrittenByTheFormat`) as the rule wants it. A test's
-/// are left, as there no stop is to be, and so is a file that does not parse.
-func withStopsThatSayWhy(_ text: String) -> StopsWritten {
-  var written = StopsWritten(marked: text)
+/// What the format writes of the stops in `text`: each that the rule refuses and the format can write
+/// (`isWrittenByTheFormat`), as the rule wants it. It is nil where there is none: a test's are left, as there no stop is
+/// to be, and so are those of a file that does not parse.
+func withStopsThatSayWhy(_ text: String) -> StopsWritten? {
+  var written = StopsWritten(source: text, marked: text)
   var number = 9_999
   func nextMark() -> String {
     // a name the text has already is no mark, as it would be written back as fatalError
@@ -253,30 +235,35 @@ func withStopsThatSayWhy(_ text: String) -> StopsWritten {
   }
   while true {
     let tree = Parser.parse(source: written.marked)
-    if tree.hasError || importsATestFramework(tree) { return written }
+    if tree.hasError || importsATestFramework(tree) { break }
     let stops = StopsToWrite(viewMode: .sourceAccurate)
     stops.walk(tree)
-    if stops.found.isEmpty { return written }
+    if stops.found.isEmpty { break }
     var bytes = tree.syntaxTextBytes
-    for (call, stop) in stops.found.reversed() {
+    for (call, stop, message) in stops.found.reversed() {
       let mark = nextMark()
-      written.marks.append(mark)
+      written.stops.append((mark, message))
       let start = call.positionAfterSkippingLeadingTrivia.utf8Offset
       bytes.replaceSubrange(
         start..<call.endPositionBeforeTrailingTrivia.utf8Offset,
         with: stop.written(calling: mark).utf8)
     }
-    // one in a closure of another's condition is written on the next pass
+    // one that holds another in a closure is written on the next pass
     written.marked = String(decoding: bytes, as: UTF8.self)
   }
+  return written.stops.isEmpty ? nil : written
 }
 
+/// The stops to write that hold no other: the message of one that does is kept with that one as it is then written.
 private final class StopsToWrite: SyntaxVisitor {
-  private(set) var found: [(call: FunctionCallExprSyntax, stop: Stop)] = []
+  private(set) var found: [(call: FunctionCallExprSyntax, stop: Stop, message: String)] = []
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    guard let stop = Stop(node), stop.isWrittenByTheFormat else { return .visitChildren }
-    found.append((node, stop))
-    return .skipChildren
+    guard let stop = Stop(node), stop.isWrittenByTheFormat, let message = stop.message else {
+      return .visitChildren
+    }
+    if let last = found.last, node.position < last.call.endPosition { found.removeLast() }
+    found.append((node, stop, message.trimmedDescription))
+    return .visitChildren
   }
 }
