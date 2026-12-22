@@ -216,12 +216,13 @@ let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("after") { print("after ran") }
   } else if place == "twice" {
     let script = """
-      # the second once the gate has passed the first on, as two of one kind that wait are given as one; no program is
-      # started meanwhile, which might be given the signal in the shell's place
+      # the second once the gate has passed the first on, as two of one kind that wait are given as one; each sleep is
+      # waited for by wait, which a signal ends, as a shell may drop one that comes while it runs a program
       trap ': >"$1.passed"' INT
       echo $$ > "$1"
       kill -INT $PPID
-      until [ -e "$1.passed" ]; do :; done
+      n=0
+      until [ -e "$1.passed" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05 & wait $!; done
       trap '' INT
       kill -INT $PPID
       sleep 10

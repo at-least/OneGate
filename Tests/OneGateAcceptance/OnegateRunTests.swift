@@ -411,17 +411,21 @@ import Testing
   /// running that opens a file once the last step runs, and `made`, the last, waits for that and reads what it wrote
   /// itself.
   @Test func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
+    // each ends by itself where the other never comes to it
+    func waits(for file: String) -> String {
+      "n=0; until [ -e \(file) ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done"
+    }
     let steps = [
       ("whole", "cat a"), ("misses", "cat a b"),
       (
         "left",
-        "setsid sh -c 'until [ -e .build/last ]; do sleep 0.05; done; cat late; : >.build/read; sleep 100; "
+        "setsid sh -c '\(waits(for: ".build/last")); cat late; : >.build/read; sleep 100; "
           + "echo 1 >.build/outlived' >/dev/null 2>&1 &"
       ),
       ("native", "cd kit && swift test --build-system native"),
       (
         "made",
-        ": >.build/last; echo 1 >made; cat made; echo 1 >c; until [ -e .build/read ]; do sleep 0.05; done"
+        ": >.build/last; echo 1 >made; cat made; echo 1 >c; \(waits(for: ".build/read"))"
       ),
     ].map { describedStep($0.0, $0.1, reads: "a") }
     try inRepository([

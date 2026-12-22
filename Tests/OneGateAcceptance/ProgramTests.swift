@@ -26,7 +26,7 @@ private func end(of waited: consuming Waited) -> End? {
 }
 
 @Test func aProgramStillRunningAfterItsTimeHasNoEnd() throws {
-  #expect(end(of: try Running(["tail", "-f", "/dev/null"]).wait(upTo: 0.1)) == nil)
+  #expect(end(of: try Running(["sleep", "600"]).wait(upTo: 0.1)) == nil)
   #expect(end(of: try Running(["sh", "-c", "exit 4"]).wait(upTo: 10)) == .exited(4))
 }
 
@@ -208,10 +208,13 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 @Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToWaitForAgain() throws {
   try inFolder { folder in
     let asked = "\(folder)/asked"
-    let script = #"until [ -e "$1" ]; do sleep 0.01; done"#
+    let script =
+      #"n=0; until [ -e "$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done"#
     switch try Running(["sh", "-c", script, "sh", asked]).wait(upTo: 0.1) {
     case .ended(let end):
-      Issue.record("it ended before it was asked to: \(end)")
+      Issue.record(
+        "sh, which waits for the file \(asked), ended within wait(upTo: 0.1) with \(end): wanted it still running"
+      )
     case .running(let waiting):
       try Data().write(to: URL(fileURLWithPath: asked))
       #expect(end(of: try waiting.wait(upTo: 10)) == .exited(0))
