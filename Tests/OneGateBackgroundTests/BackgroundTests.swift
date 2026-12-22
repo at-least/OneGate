@@ -225,6 +225,25 @@ private final class Said: Sendable {
   }
 }
 
+/// The note an earlier commit still lacks is that commit's: it is forgotten once the first run of a later one ended,
+/// though its second gives way.
+@Test func theNoteOwedForAnEarlierCommitIsForgottenThoughTheSecondRunGivesWay() throws {
+  let script = "[ -e again ] && exit 143; touch again; echo 'gate: stopped at p/build'; exit 1"
+  try withApp(gate: script) { folder, background in
+    for name in ["logs", "known"] {
+      try FileManager.default.createDirectory(
+        atPath: "\(background.folder)/\(name)", withIntermediateDirectories: true)
+    }
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    var known = Known()
+    known.owedNote = String(repeating: "1", count: 40)
+    try background.run("app", tip: tip, givesWay: true, &known)
+    #expect(
+      text("\(folder)/ran") == "test --all --note --give-way on 1\ntest --all --give-way on 1\n")
+    #expect(known.owedNote == nil)
+  }
+}
+
 /// Else the steps after the check would not run for the commit, and it would be taken as run. The second run notes
 /// nothing, as a pass left to chance is no pass for GitHub to take.
 @Test func afterAFailedCheckEveryStepIsRunTheSecondTime() throws {
@@ -902,6 +921,66 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
           "no step it names, its last line: its machine was not made ready"))
       #expect(text("\(folder)/ran") == "")
       #expect(try background.read("app").fault == nil)
+    }
+  }
+
+  /// A note git lists and does not give, as of a clone that lost its object: the failure is told all the same. One it
+  /// gives no list of is none, as where origin has no such note yet.
+  @Test func aNoteOfGitHubsThatCannotBeReadIsToldAsThat() throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      let tip = try commitTheWorkflow(in: folder)
+      try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
+      let clone = "\(folder)/projects/app"
+      // as the look fetches them, so that it fetches nothing of what is lost
+      try git(
+        ["fetch", "--quiet", "origin", "+refs/notes/gate-failed:refs/notes/onegate-ci-failed"],
+        in: clone)
+      func lose(_ object: String) throws {
+        let id = try gitAnswer(["rev-parse", object], in: clone)
+        try FileManager.default.removeItem(
+          atPath: "\(clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
+      }
+      try lose("refs/notes/onegate-ci-failed:\(tip)")
+      try background.run()
+      #expect(
+        text("\(folder)/told").contains(
+          "at \(tip.prefix(12)) did not pass: no step it names, its last line: its note cannot be read"
+        ), "\(text("\(folder)/told"))")
+      #expect(try background.read("app").fault == nil)
+      #expect(try background.read("app").endedOnCI == tip)
+
+      try FileManager.default.removeItem(atPath: "\(background.folder)/known/app.json")
+      try lose("refs/notes/onegate-ci-failed^{tree}")
+      try background.run()
+      let known = try background.read("app")
+      #expect(known.fault == nil)
+      #expect(known.endedOnCI == nil)
+    }
+  }
+
+  /// A look reads the notes back to the newest end and no further: one before it is no end any more, whatever it holds.
+  @Test func aNoteBeforeTheNewestEndIsNotRead() throws {
+    try withApp(gate: "exit 1", ci: ["app"]) { folder, background in
+      let older = try commitTheWorkflow(in: folder)
+      try note("gate: failed at p/older", "gate-failed", on: older, in: folder)
+      try write(["state": "2"], in: "\(folder)/repository")
+      try commit("second", in: "\(folder)/repository")
+      try note("gate: failed at p/newer", "gate-failed", on: "main", in: folder)
+      let clone = "\(folder)/projects/app"
+      try git(
+        [
+          "fetch", "--quiet", "origin", "+refs/heads/main:refs/onegate/due",
+          "+refs/notes/gate-failed:refs/notes/onegate-due-failed",
+        ], in: clone)
+      let id = try gitAnswer(["rev-parse", "refs/notes/onegate-due-failed:\(older)"], in: clone)
+      try FileManager.default.removeItem(
+        atPath: "\(clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
+      // onegate due's look, to which a note that cannot be read is an error
+      let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
+      let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+      let ends = try notes.onGitHub(running: [.linux], tip: tip)
+      #expect(ends.ended == .failed(tip))
+      #expect(ends.noteOfTheFailure(tip) == "gate: failed at p/newer")
     }
   }
 

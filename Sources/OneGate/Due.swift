@@ -107,7 +107,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
   let systems = try description(
     reading: Data(described.utf8), files: files.split(separator: "\0").map(String.init)
   ).systems
-  let notes = try MainsNotes(fetchedInto: clone, to: .ofDue)
+  let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
   func due(of commit: String = tip) -> Due {
     Due(repository: name, origin: origin, commit: commit)
   }

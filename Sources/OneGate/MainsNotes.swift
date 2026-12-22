@@ -9,7 +9,7 @@ package struct RefsOfALook: Sendable {
   let notes: String
 
   package static let ofTestMain = RefsOfALook(main: backgroundsMain, notes: "refs/notes/onegate-ci")
-  static let ofDue = RefsOfALook(main: "refs/onegate/due", notes: "refs/notes/onegate-due")
+  package static let ofDue = RefsOfALook(main: "refs/onegate/due", notes: "refs/notes/onegate-due")
 }
 
 /// How many of main's commits a look reads the notes of, the newest first: back to the last that passed, so that a
@@ -36,13 +36,21 @@ package func fetchedMain(in clone: String, to refs: RefsOfALook) throws -> Strin
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
-package struct MainsNotes {
+package final class MainsNotes {
   let clone: String
   private let refs: RefsOfALook
+  private let refused: (Refused) throws -> Void
+  /// The commits each ref asked for has a note on: one list of a ref holds for the whole look.
+  private var listed: [String: Set<String>] = [:]
 
-  package init(fetchedInto clone: String, to refs: RefsOfALook) throws {
+  /// `refused` is told where git does not list the notes of a ref, or does not give one it lists, and may throw it: a
+  /// look that goes on takes the ref for one with no notes, and a note for one that cannot be read.
+  package init(
+    fetchedInto clone: String, to refs: RefsOfALook, refused: @escaping (Refused) throws -> Void
+  ) throws {
     self.clone = clone
     self.refs = refs
+    self.refused = refused
     _ = try answer(
       git([
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
@@ -57,16 +65,23 @@ package struct MainsNotes {
 
   /// The commits origin's `ref` has a note on; none where origin has no such ref yet.
   func noted(in ref: String) throws -> Set<String> {
-    let list = try answer(git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone)
-    return Set(
+    if let known = listed[ref] { return known }
+    let list =
+      try answerWhereItPasses(
+        git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone, refused: refused) ?? ""
+    let commits = Set(
       list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
+    listed[ref] = commits
+    return commits
   }
 
-  /// Nil where the commit has none; one that cannot be read, as where a clone that holds no blobs cannot fetch it, is an
-  /// error, as it says neither.
+  /// Nil where the commit has none; one that cannot be read, as where a clone that holds no blobs cannot fetch it, says
+  /// neither, and reads as `noteNotRead` where `refused` lets the look go on.
   func note(of commit: String, in ref: String) throws -> String? {
     guard try noted(in: ref).contains(commit) else { return nil }
-    return try answer(git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone)
+    return try answerWhereItPasses(
+      git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone, refused: refused)
+      ?? noteNotRead
   }
 
   /// The failure noted on a commit, by GitHub's run or a machine of one's own.
@@ -77,21 +92,21 @@ package struct MainsNotes {
   /// What GitHub's runs of `systems` came to on main's last commits.
   package func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     let passes = try systems.map { try noted(in: noteRef(of: $0)) }
-    var failures: [String: String] = [:]
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
     ).split(separator: "\n").map(String.init)
-    let withAFailure = try noted(in: failuresRef)
-    for commit in commits where withAFailure.contains(commit) {
-      failures[commit] = try failure(of: commit)?.ofGitHub(running: systems)
-    }
     func passed(_ commit: String) -> Bool {
       !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
     }
+    // the newest end's alone is read, and before it those a machine of one's own left, which are no end of GitHub's
+    var noteOfTheEnd: String?
+    let ended = try newestEnd(of: commits, passed: passed) { commit in
+      noteOfTheEnd = try failure(of: commit)?.ofGitHub(running: systems)
+      return noteOfTheEnd != nil
+    }
     return OnGitHub(
-      commits: commits,
-      ended: newestEnd(of: commits, passed: passed, failed: { failures[$0] != nil }),
-      lastPassed: commits.first(where: passed), failures: failures)
+      commits: commits, ended: ended, lastPassed: commits.first(where: passed),
+      noteOfTheEnd: noteOfTheEnd)
   }
 
   /// The last look of `onegate reads --note` at main's commits, nil where none is noted.
@@ -110,17 +125,20 @@ package struct OnGitHub {
   let commits: [String]
   package let ended: EndOnCI?
   package let lastPassed: String?
-  /// The note of each that failed there.
-  fileprivate let failures: [String: String]
+  /// What GitHub's run noted on the commit, where `ended` is a failure.
+  fileprivate let noteOfTheEnd: String?
 
-  /// What GitHub's run noted on a commit `ended` says failed.
+  /// What GitHub's run noted on the commit `ended` says failed.
   package func noteOfTheFailure(_ commit: String) -> String {
-    guard let note = failures[commit] else {
-      fatalError("onGitHub(running:tip:) took \(commit) for failed with no note of it")
+    guard ended == .failed(commit), let noteOfTheEnd else {
+      fatalError("onGitHub(running:tip:) took \(commit) for no failure, or for one with no note")
     }
-    return note
+    return noteOfTheEnd
   }
 }
+
+/// What a note that git lists and does not give is told as.
+let noteNotRead = "its note cannot be read"
 
 /// What GitHub's runs of a commit came to, by the notes on it.
 package enum EndOnCI: Equatable {
@@ -137,11 +155,11 @@ package enum EndOnCI: Equatable {
 /// The end of the newest of the commits that has one, the newest given first. A pass noted after a failure, as of a run
 /// begun again, stands over it.
 package func newestEnd(
-  of commits: [String], passed: (String) -> Bool, failed: (String) -> Bool
-) -> EndOnCI? {
+  of commits: [String], passed: (String) -> Bool, failed: (String) throws -> Bool
+) rethrows -> EndOnCI? {
   for commit in commits {
     if passed(commit) { return .passed(commit) }
-    if failed(commit) { return .failed(commit) }
+    if try failed(commit) { return .failed(commit) }
   }
   return nil
 }

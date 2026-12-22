@@ -208,8 +208,11 @@ package struct Background: Sendable {
     of name: String, tip: String, workflow: String, _ known: inout Known
   ) throws {
     // the call's own systems: a comment that names one is no system GitHub runs
-    let ends = try MainsNotes(fetchedInto: clone(of: name), to: .ofTestMain).onGitHub(
-      running: systemsOfTheGateCall(workflow), tip: tip)
+    let notes = try MainsNotes(
+      fetchedInto: clone(of: name), to: .ofTestMain,
+      // a failure whose note git does not give is told all the same, in the note's place that it cannot be read
+      refused: { _ in })
+    let ends = try notes.onGitHub(running: systemsOfTheGateCall(workflow), tip: tip)
     // by the notes first, as a commit may pass and main move on between two looks
     let before = ends.lastPassed ?? known.lastPassed
     known.seeCI(ends.ended, tip: tip, at: Date())
@@ -282,10 +285,10 @@ package struct Background: Sendable {
     }
     guard
       let run = try wholeRun(
-        by: onegate, givesWay: givesWay, { try test($0, of: name, in: worktree) })
+        by: onegate, givesWay: givesWay, firstEnded: { known.owedNote = $0 ? tip : nil },
+        { try test($0, of: name, in: worktree) })
     else { return }
     let end = run.end
-    known.owedNote = run.isNotNoted ? tip : nil
     if run.isNotNoted { log("\(name): it passed, and is noted at a later look") }
     let text = message(
       of: run,

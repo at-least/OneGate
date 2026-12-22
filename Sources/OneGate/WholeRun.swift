@@ -60,13 +60,10 @@ package func runOfAGate(
 package func removeOldLogs(in folder: String, now: Date) throws {
   for name in try FileManager.default.contentsOfDirectory(atPath: folder) {
     let path = "\(folder)/\(name)"
-    // another run may have deleted it meanwhile
-    guard
-      let made = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]
-        as? Date,
-      now.timeIntervalSince(made) > logsKept
-    else { continue }
-    try? FileManager.default.removeItem(atPath: path)
+    let made = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+    if let made, now.timeIntervalSince(made) > logsKept {
+      try FileManager.default.removeItem(atPath: path)
+    }
   }
 }
 
@@ -86,23 +83,28 @@ package struct WholeRun {
 }
 
 /// Runs a whole gate by `run`, which is given the words, and after a failure the failed steps once more; nil where a run
-/// gave way. `onegate` is the program's file.
+/// gave way. `onegate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
+/// and has no note: the second may give way or not come to an end.
 package func wholeRun(
-  by onegate: String, givesWay: Bool = false, _ run: ([String]) throws -> GateRun
+  by onegate: String, givesWay: Bool = false, firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
+  _ run: ([String]) throws -> GateRun
 ) throws -> WholeRun? {
   let gives = givesWay ? ["--give-way"] : []
   let first = try run([onegate, "test", "--all", "--note"] + gives)
   if first.gaveWay { return nil }
-  if first.end == .exited(0) || first.end == .exited(passedWithNoNote) {
+  let isNotNoted = first.end == .exited(passedWithNoNote)
+  firstEnded(isNotNoted)
+  if first.end == .exited(0) || isNotNoted {
+    return WholeRun(end: .passed, isNotNoted: isNotNoted, failures: [], logs: [first.log])
+  }
+  // ended at its bound, it is not given as long again
+  if case .stopped(let seconds) = first.end {
+    let bound = "its bound of \(seconds)s, where it was ended"
+    let stopped = Failure(key: bound, told: bound, isSaidByItsOutput: false, log: first.log)
     return WholeRun(
-      end: .passed, isNotNoted: first.end != .exited(0), failures: [], logs: [first.log])
+      end: .failed(at: bound), isNotNoted: false, failures: [stopped], logs: [first.log])
   }
   let failed = failure(of: first)
-  // ended at its bound, it is not given as long again
-  if case .stopped = first.end {
-    return WholeRun(
-      end: .failed(at: failed.key), isNotNoted: false, failures: [failed], logs: [first.log])
-  }
   // onegate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
   // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
   // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
@@ -143,10 +145,6 @@ package struct Failure {
 }
 
 private func failure(of run: GateRun) -> Failure {
-  if case .stopped(let seconds) = run.end {
-    let bound = "its bound of \(seconds)s, where it was ended"
-    return Failure(key: bound, told: bound, isSaidByItsOutput: false, log: run.log)
-  }
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
     isSaidByItsOutput = stepsNamed(inEndOf: log) == nil
@@ -231,8 +229,10 @@ package struct ToldBy {
 }
 
 /// What a reader needs who sees nothing else of a run that did not pass; empty for one that did. `commits` says those
-/// since the last pass (`commitsSaid`).
-package func message(of run: WholeRun, by teller: ToldBy, commits: String) -> String {
+/// since the last pass (`commitsSaid`), and is asked where there is a message alone.
+package func message(
+  of run: WholeRun, by teller: ToldBy, commits: @autoclosure () -> String
+) -> String {
   let failed = run.failures.map(\.told).joined(separator: "; run once more, it ended so: ")
   let namesNoStep = run.failures.last?.isSaidByItsOutput == true
   let what: String
@@ -265,7 +265,7 @@ package func message(of run: WholeRun, by teller: ToldBy, commits: String) -> St
     \(wanted)
     \(teller.also)
     All it printed: \(run.logs.joined(separator: " and "))
-    \(commits)\(printedLast(run.failures, each: teller.tellsEachOutput))
+    \(commits())\(printedLast(run.failures, each: teller.tellsEachOutput))
     """
 }
 
