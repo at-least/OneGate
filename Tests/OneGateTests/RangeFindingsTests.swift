@@ -90,7 +90,7 @@ private let reviewed = RangeReviewed(
   reviewer: Reviewer(
     name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
     planPrompt: "/p", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
-  form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "boss",
+  form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "a-machine",
   answer: "/home/u/.cache/onegate/reviews/tool/3ed36bb0bf64-range-fake.txt",
   raised: "2026-12-22T07:00:00+0800")
 
