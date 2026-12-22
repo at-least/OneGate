@@ -13,7 +13,8 @@ let signOfLife = "sign"
 private let notesOfCI = "refs/notes/onegate-ci"
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
 private let longestRun = 3 * 3600
-/// A gate that is ended gives its own programs 10 seconds, the run in a container 30, kills them, and cleans up.
+/// A gate that is ended gives the run in a container `secondsAGateHasToEnd` of OneGate, the longest any program of its
+/// has, then ends what that left and cleans up.
 private let graceOfAGate = 120
 private let logsKept: TimeInterval = 14 * 24 * 3600
 

@@ -117,6 +117,11 @@ package struct Running: ~Copyable, Sendable {
   consuming func killAlone() { program.killAlone() }
 }
 
+/// What a program that is a gate itself, asked to end, is given before it is killed, its cleanup undone: it ends its own
+/// program, then what that started in groups of its own, each asked and killed after `secondsToEnd` (some four times
+/// those seconds at the most, ProcessRunner's `Running` says), and deletes what it made.
+let secondsAGateHasToEnd = 5 * ProcessRunner.Running.secondsToEnd
+
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
 /// (node for basedpyright, java for detekt, pgrep for `onegate running`) (MachineTests'
 /// `anImageWithThePackagesTheRefusalsNameHoldsTheirPrograms` installs each and starts the program).

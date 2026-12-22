@@ -689,9 +689,10 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   after a run that passed. A failed run on GitHub's machines keeps that folder as its artifact `failures-<system>`,
   beside `failed-<system>`, the end of what the run printed.
 - SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `onegate test | head`) are passed on to
-  every program the gate started, and killed after `secondsToEnd` in the library ProcessRunner, the run in a container
-  after what `runInAContainer` in Sources/OneGate/Container.swift gives it. What the gate made (a folder, a simulator, a
-  container) is deleted, no part runs after it, and it ends with 128 and the signal's number, the status a shell gives
+  every program the gate started, which is killed after `secondsToEnd` in the library ProcessRunner, the run in a
+  container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started in groups of their own is
+  asked and killed after them the same way, a server a step left running too. What the gate made (a folder, a simulator,
+  a container) is deleted, no part runs after it, and it ends with 128 and the signal's number, the status a shell gives
   that signal's end. A second signal kills every program at once, the cleanup undone.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other

@@ -520,8 +520,7 @@ private func started(
       starting: run + ["--init", "--user", user, "--workdir", repository.root]
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         + [image] + program,
-      // the gate in it gives its own programs as long as any has, kills them, and cleans up
-      endingWithin: 3 * ProcessRunner.Running.secondsToEnd)
+      endingWithin: secondsAGateHasToEnd)
   }
   _ = try answer(
     run + [
