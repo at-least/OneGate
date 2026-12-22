@@ -56,6 +56,10 @@ private let reads = #""reads": ["server"]"#
     "has both \"one-at-a-time\" and \"tests-per-core\""
   ),
   (
+    #""swift-test": {"package": "server"}, "stops-when-silent": 60, "reads": ["server"]"#,
+    "has \"stops-when-silent\", which goes with \"run\", \"xcodebuild-test\", \"gradle-test\", \"node-test\" alone: delete it"
+  ),
+  (
     #""swift-test": {"package": "server"}, "in": "server", "reads": ["server"]"#,
     "has \"in\", which goes with \"run\", \"node-test\" alone: delete it, as \"package\" names the folder"
   ),

@@ -1,0 +1,71 @@
+import Testing
+
+@testable import OneGate
+
+/// As Swift 6.4 prints it on Linux.
+private let printedBySwift = """
+  Thread 0 "KiteTests-test-" crashed:
+
+  0      0x00007fa5dca9b247 sigsuspend + 71 in libc.so.6
+
+  Thread 2 "DispatchWorker":
+
+   0                      0x00007fa5dcafb5a7 clock_nanosleep + 71 in libc.so.6
+   1 [ra]                 0x00007fa5dea23132 waitForTheString() + 33 in KiteTests.so at /home/a/kite/Sources/Kite/Kite.swift:2:54
+   2 [ra] [thunk]         0x00007fa5dea22bf9 closure #1 in Kite.hang(in:) + 8 in my kitePackageTests.xctest at /home/a/kite/Tests/KiteTests/T.swift:4:36
+   3 [ra]                 0x00007fa5dea21e61 $s9KiteTests4TestfMp_ + 32 in KiteTests.so at /tmp/swift-generated-sources/@__swiftmacro_9KiteTests.swift:7:16
+   4 [async]              0x00007fa5dea21c80 parse(_:) + 9 in KiteTests.so at /home/a/kite/.build/checkouts/Parser/Parser.swift:6:1
+   5 [async]              0x00007fef64956c70 specialized static Runner._runTestCase(_:within:in:) in libTesting.so
+  """
+
+/// As macOS 26's `sample -fullPaths` writes it.
+private let readBySample = """
+  Call graph:
+      794 Thread_179260641   DispatchQueue_1: com.apple.main-thread  (serial)
+      + 794 start  (in dyld) + 6992  [0x19a40dd54]
+      +   794 main  (in KiteTests) + 132  [0x104ec1b40]  /<compiler-generated>/test_entry_point.swift:0
+      794 Thread_179260648   DispatchQueue_15: com.apple.root.default-qos.cooperative  (concurrent)
+        794 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x19a7d1b9c]
+          794 $s9KiteTests4TestfMp_@Sendable ()  (in KiteTests) + 1  [0x1029fe9a9]  /var/folders/v9/T/swift-generated-sources/@__swiftmacro_9KiteTests.swift:6
+            794 closure #1 in Kite.hang(in:)  (in KiteTests) + 12  [0x1029fed54]  /private/home/a/kite/Tests/KiteTests/T.swift:4
+              794 waitForTheString()  (in KiteTests) + 40  [0x1029ff170]  /private/home/a/kite/Sources/Kite/Kite.swift:2
+                794 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x19a79a4c8]
+  """
+
+/// Neither what a macro wrote nor another package's file, though it is unpacked inside the repository, tells the reader
+/// where to look.
+@Test func aThreadIsToldByItsFramesInTheRepositorysOwnFiles() {
+  let stood = [
+    "waitForTheString() (Sources/Kite/Kite.swift:2)",
+    "closure #1 in Kite.hang(in:) (Tests/KiteTests/T.swift:4)",
+  ]
+  #expect(framesByThread(printedBySwift: printedBySwift, root: "/home/a/kite") == [[], stood])
+  #expect(framesByThread(readBySample: readBySample, root: "/home/a/kite") == [[], stood])
+}
+
+/// Those a busy thread went by in turn called each other nowhere, and the sums that follow the threads are of none.
+@Test func ofSeveralWaysABusyThreadIsToldByTheOneMostLooksMet() {
+  let sampled = """
+    Call graph:
+        718 Thread_180031282   DispatchQueue_1: com.apple.main-thread  (serial)
+          718 main  (in spin) + 12  [0x1048d8684]  /a/spin/s.swift:4
+            240 spins()  (in spin) + 40  [0x1048d86b8]  /a/spin/s.swift:3
+            + 239 looksLeft(_:)  (in spin) + 180,532,...  [0x1048d8950,0x1048d8ab0,...]  /a/spin/s.swift:1,7
+            478 spins()  (in spin) + 52  [0x1048d86c4]  /a/spin/s.swift:3
+              468 looksRight(_:)  (in spin) + 184  [0x1048d8954]  /a/spin/s.swift:0
+              + 318 IndexingIterator.next()  (in libswiftCore.dylib) + 620  [0x18cd1adc8]
+              10 looksRight(_:)  (in spin) + 200,204,...  [0x1048d8964,0x1048d8968,...]  /a/spin/s.swift:2,2,...
+
+    Total number in stack (recursive counted multiple, when >=5):
+            956     looksLeft(_:)  (in spin) + 0  [0x1048d8950]  /a/spin/s.swift:1
+    """
+  #expect(
+    framesByThread(readBySample: sampled, root: "/a/spin") == [
+      ["looksRight(_:) (s.swift)", "spins() (s.swift:3)", "main (s.swift:4)"]
+    ])
+  let left = sampled.replacing("478 spins", with: "200 spins")
+  #expect(
+    framesByThread(readBySample: left, root: "/a/spin") == [
+      ["looksLeft(_:) (s.swift:1)", "spins() (s.swift:3)", "main (s.swift:4)"]
+    ])
+}

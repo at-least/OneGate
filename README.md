@@ -229,12 +229,15 @@ is `true` is left out where it is not so.
   - `"swift-test"` runs the built tests of a package, of the `"targets"` and `"suites"` named; a check before it builds
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
-    run each of them.
+    run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
+    functions of the repository that each thread of theirs stood in, by file and line. It takes no
+    `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them (`"under"` is put before this run alone) and holds the result bundle to
     the list. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it
-    started. A test the build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in
-    no such list.
+    started. A run whose tests all passed is refused where a process that held them crashed as it exited, which macOS's
+    crash report alone tells; the refusal names that report. A test the build leaves out, as one under an `#if` it does
+    not meet or in a file its project excludes, is in no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped.

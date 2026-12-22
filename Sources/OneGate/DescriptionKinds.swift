@@ -53,7 +53,8 @@ private let kindsOfAnEntry: [(key: DescriptionKey, takes: Set<DescriptionKey>)] 
       .run,
       ofTests.union([.inFolder, .simulator, .mustFail, .prints, .leavesUnchanged, .says])
     ),
-    (.swiftTest, ofTests.union([.simulator])),
+    // swift test writes what its tests print in blocks, so it is silent while they run
+    (.swiftTest, ofTests.subtracting([.stopsWhenSilent]).union([.simulator])),
     (.xcodebuildTest, ofTests.union([.simulator])),
     (.gradleTest, ofTests),
     (.nodeTest, ofTests.union([.inFolder])),

@@ -13,6 +13,83 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
   return try attempt([try besideTheTests("onegate"), "test"] + words, in: folder)
 }
 
+/// By the native build system the tests of every target run in one process, and by the other each target's in one of its
+/// own, one after another. What a test that hangs was doing is read before it is ended, as nothing is left to ask
+/// afterwards, and one that waits suspended stands on no thread. A program between, here one that starts swift test in a
+/// group of its own, ends by itself, its cleanup done.
+@Test(arguments: ["", #", "build-system": "native""#])
+func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: String) throws {
+  let words = system.isEmpty ? "" : #", "--build-system", "native""#
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(
+      name: "Kite",
+      targets: [
+        .target(name: "Kite"), .testTarget(name: "KiteTests", dependencies: ["Kite"]),
+        .testTarget(name: "OtherTests"), .testTarget(name: "MoreTests"),
+      ])
+    """,
+    "Sources/Kite/Kite.swift": """
+    import Foundation
+
+    public func waitForTheString() { Thread.sleep(forTimeInterval: 600) }
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Kite
+    import Testing
+
+    @Test func flies() {}
+    @Test func hangs() { waitForTheString() }
+    @Test func waits() async { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+    """,
+    "Tests/OtherTests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
+    "Tests/MoreTests/MoreTests.swift": "import Testing\n\n@Test func more() {}\n",
+    "between.sh": """
+    perl -e 'setpgrp(0, 0); exec(@ARGV)' "$@"
+    echo ended >.build/between
+    """,
+    "onegate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(words)], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 5, "swift-test": {"package": "."\(system)},
+        "under": ["sh", "between.sh"], "reads": ["Package.swift", "Sources", "Tests", "between.sh"]},
+        {"step": "never", "stops-after": 1, "swift-test": {"package": "."\(system)},
+        "under": ["sh", "-c", "sleep 60"], "reads": ["Package.swift", "Sources", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let hung = try runs(in: folder)
+    #expect(hung.end == .exited(1))
+    #expect(
+      hung.text.contains(
+        "as it hung, a thread stood in waitForTheString() (Sources/Kite/Kite.swift:3), called by hangs() "
+          + "(Tests/KiteTests/KiteTests.swift:5)\nthe stacks of every thread as it hung: "),
+      "\(hung.text)")
+    #expect(
+      hung.text.contains("swift test ended with its stop past its bound of 5 s"), "\(hung.text)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.text)")
+    #expect(
+      hung.text.contains("no process of its tests was running as it hung, so no stack was read: "),
+      "\(hung.text)")
+    let lines = hung.text.split(separator: "\n")
+    #if os(Linux)
+      // the last of them swift test holds until the process of the tests has ended
+      let stacks = try #require(
+        lines.first { $0.hasPrefix("the stacks of every thread as it hung: ") })
+      let file = try #require(stacks.split(separator: " ").last { $0.hasPrefix("/") })
+      let whole = try String(contentsOfFile: String(file), encoding: .utf8)
+      #expect(whole.contains("\nBacktrace took "), "\(whole)")
+    #endif
+    let named = lines.first { $0.hasPrefix("the tests started and not ended: ") }
+    #expect(named?.contains("hangs()") == true, "\(hung.text)")
+    #expect(named?.contains("waits()") == true, "\(hung.text)")
+    #expect(named?.contains("flies()") == false, "\(hung.text)")
+  }
+}
+
 @Test func nodesTestsRunAndAFileOfNoneIsRefused() throws {
   let test = "import { test, describe } from 'node:test';\n"
   // a folder as a router names one, which node would read as a pattern
@@ -254,6 +331,30 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
         "\(hung.text)")
       #expect(
         hung.text.contains("no app of the run was running, so no stack was taken"), "\(hung.text)")
+      #expect(hung.text.contains("\nthe tests started and not ended: hangs()"), "\(hung.text)")
+    }
+  }
+
+  /// Its last test has passed by then, so xcodebuild ends with 0 and names no crash.
+  @Test func aRunWhoseProcessCrashesAsItExitsIsRefused() throws {
+    try inRepository([
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n",
+      "onegate.json": described(step("all")),
+      "Tests/Tests.swift":
+        "import Darwin\nimport Testing\n\n@Test func a() { atexit { abort() } }\n",
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      let crashed = try runs(in: folder)
+      #expect(crashed.end == .exited(1))
+      #expect(
+        crashed.text.contains(
+          "every test passed, but a process that held them crashed as it exited: "),
+        "\(crashed.text)")
+      let line = try #require(
+        crashed.text.split(separator: "\n").first { $0.contains("/DiagnosticReports/") })
+      let path = try #require(line.firstMatch(of: /\/\S+\.ips/)?.output)
+      #expect(try String(contentsOfFile: String(path), encoding: .utf8).contains("ProbeTests"))
+      try FileManager.default.removeItem(atPath: String(path))
     }
   }
 

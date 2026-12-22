@@ -123,12 +123,18 @@ package func refuseSwiftTestsOtherThan(
         + "when they changed after they were counted, or the run was another build's"
   }
   // the last lines of hundreds run side by side seldom hold the start of the one that hung or crashed the run
-  let unended = end == .exited(0) ? [] : testsStartedAndNotEnded(output)
   let named =
-    (unended.isEmpty ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))")
-    + (end == .exited(0) ? "" : saidOfTestsNotStarted(output, listed: listed))
+    end == .exited(0)
+    ? "" : saidOfTestsNotEnded(output) + saidOfTestsNotStarted(output, listed: listed, end: end)
   throw Refused(
     failure(output, why: why(output), said: said + named), end: end == .exited(0) ? nil : end)
+}
+
+/// Empty where each that started ended.
+func saidOfTestsNotEnded(_ output: String) -> String {
+  let unended = testsStartedAndNotEnded(output)
+  return unended.isEmpty
+    ? "" : "\nthe tests started and not ended: \(unended.joined(separator: ", "))"
 }
 
 /// Swift Testing's and XCTest's, in the order they started; a name started twice, as two targets may hold it, is
@@ -155,7 +161,7 @@ private let notStartedNamed = 40
 
 /// Empty where every test listed started, and where none did, as of a build that failed. A run ended from outside loses
 /// what it had not written yet: the test that hung may have no line at all.
-func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest]) -> String {
+func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End) -> String {
   var started: [String: Int] = [:]
   for line in output.split(separator: "\n") {
     if case .started(let name)? = testLine(line) { started[name, default: 0] += 1 }
@@ -179,9 +185,13 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest]) -> Strin
     displayed == 0
     ? ""
     : " (\(displayed) that started show a display name, which the list does not hold, so are among these)"
-  return
-    "\nthe tests listed that the output does not show started, \(left.count)\(byDisplayName): \(names)\(more). A test writes its "
-    + "lines to a file in blocks, so the last of them are lost when the run is ended: the one that hung may be among these"
+  let said =
+    "\nthe tests listed that the output does not show started, \(left.count)\(byDisplayName): \(names)\(more)"
+  // one past its bound was given the time to write all it held
+  if case .stopped = end { return said }
+  return said
+    + ". A test writes its lines to a file in blocks, so the last of them are lost when the run is ended: the one that "
+    + "ended it may be among these"
 }
 
 /// Each test a run skipped, whose total counts it as one that passed.

@@ -114,14 +114,24 @@ import Testing
 @Test func aRunThatShowsEveryTestOrNoneNamesNoneThatDidNotStart() {
   let listed = listedSwiftTests(in: "ATests.One/ends()\nBTests.ends()")
   let both = "◇ Test ends() started.\n◇ Test ends() started."
-  #expect(saidOfTestsNotStarted(both, listed: listed) == "")
-  #expect(saidOfTestsNotStarted("error: the build failed", listed: listed) == "")
+  #expect(saidOfTestsNotStarted(both, listed: listed, end: .exited(1)) == "")
+  #expect(saidOfTestsNotStarted("error: the build failed", listed: listed, end: .exited(1)) == "")
+}
+
+/// A run past its bound writes all it held before it is ended, so no line of it is lost.
+@Test func onlyARunEndedFromOutsideIsSaidToHaveLostLines() {
+  let listed = listedSwiftTests(in: "ATests.ends()\nATests.waits()")
+  func said(_ end: End) -> String {
+    saidOfTestsNotStarted("◇ Test ends() started.", listed: listed, end: end)
+  }
+  #expect(said(.signaled(9)).contains("the last of them are lost"))
+  #expect(said(.stopped(after: 5)).hasSuffix("does not show started, 1: ATests.waits()"))
 }
 
 @Test func aTestShownByItsDisplayNameIsSaidToBeAmongThoseNotStarted() {
   let listed = listedSwiftTests(in: "ATests.ends()\nATests.shown()\nATests.hangs()")
   let said = saidOfTestsNotStarted(
-    "◇ Test ends() started.\n◇ Test \"a name\" started.", listed: listed)
+    "◇ Test ends() started.\n◇ Test \"a name\" started.", listed: listed, end: .signaled(9))
   #expect(said.contains("started, 2 (1 that started show a display name"), "\(said)")
 }
 

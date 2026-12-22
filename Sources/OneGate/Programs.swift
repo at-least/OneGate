@@ -108,6 +108,12 @@ package struct Running: ~Copyable, Sendable {
     }
   }
 
+  borrowing func processes() -> [Int32] { program.processes() }
+
+  consuming func endAfterWhatItStarted(where isEndedFirst: (Int32) -> Bool) throws {
+    try program.endAfterWhatItStarted(where: isEndedFirst)
+  }
+
   consuming func killAlone() { program.killAlone() }
 }
 
@@ -206,7 +212,7 @@ package func passing(
 
 /// What a line that says why a build or a test run failed holds, Swift's and Go's.
 package let failureMarks = [
-  "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
+  "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:", asItHung,
 ]
 
 /// Whether a line holds a mark and tells no failure: Swift Testing's of its version and the platform, and an app's in
