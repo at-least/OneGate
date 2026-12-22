@@ -823,10 +823,11 @@ Sources/OneGateBackground/Background.swift before it kills it (systemd's `Timeou
 `onegate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
 the lines it adds) for the names of the owner's private repositories, for a hook before each push; `onegate
 private-names --text <file>` reads a file's text for them, for a text about to be published where the repository's
-readers see it (an issue). Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone
---mirror`), or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
-Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git and gh
-alone, and no `onegate.json`.
+readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each name written as the words,
+saying on standard error, as a line of JSON, how many places of each name were. Each runs inside the checkout of the
+repository the words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched
+into origin/…: `privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit
+status it ends with. It needs git and gh alone, and no `onegate.json`.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `onegate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
