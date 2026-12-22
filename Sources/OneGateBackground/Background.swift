@@ -494,6 +494,12 @@ package struct Background: Sendable {
     return variables
   }
 
+  /// The folder that holds the objects, branches and notes of a clone, which each of its worktrees shares.
+  private func gitFolder(of place: String) throws -> String {
+    try answer(
+      git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: place)
+  }
+
   /// The worktree at the commit, with nothing in it but the commit's files and what git ignores, the builds.
   func worktree(of name: String, at commit: String) throws -> Worktree {
     let path = "\(folder)/worktrees/\(name)"
@@ -507,12 +513,19 @@ package struct Background: Sendable {
       guard FileManager.default.fileExists(atPath: "\(path)/.git") else {
         throw Refused("there is none")
       }
+      // one of another clone, as each is once the clones moved to another folder, would leave its gate's records in that
+      // clone's git folder
+      let ofTheWorktree = try gitFolder(of: path)
+      let ofTheClone = try gitFolder(of: clone)
+      guard ofTheWorktree == ofTheClone else {
+        throw Refused("it is a worktree of \(ofTheWorktree), and \(name)'s clone is \(ofTheClone)")
+      }
       _ = try answer(
         git(["reset", "--quiet", "--hard", commit]), in: path, environment: variables)
     } catch {
       try refuseIfInterrupted()
-      // none yet, one a cleaner took away, one a killed git left locked, or one of a clone that was made again. git
-      // worktree prune would forget the agents' worktrees on a drive that is away
+      // none yet, one a cleaner took away, one a killed git left locked, or one of another clone or of one that was made
+      // again. git worktree prune would forget the agents' worktrees on a drive that is away
       log("\(name): its worktree is made anew: \(error)")
       if FileManager.default.fileExists(atPath: path) {
         try FileManager.default.removeItem(atPath: path)

@@ -278,6 +278,39 @@ private final class Said: Sendable {
   }
 }
 
+/// The clones of a machine moved to another folder leave each work tree pointing into the clone it was made from, where
+/// the gate would leave its records, gone with that clone.
+@Test func aWorktreeOfAnotherCloneThatKnowsTheCommitIsMadeAnewInTheClone() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    try runLate(background)
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
+    let (clone, earlier) = ("\(folder)/projects/app", "\(folder)/earlier")
+    try FileManager.default.moveItem(atPath: clone, toPath: earlier)
+    try git(["clone", "--quiet", "\(folder)/repository", clone], in: folder)
+    let worktree = "\(background.folder)/worktrees/app"
+    // git's own way to have a moved clone's work tree point to where the clone stands now
+    try git(["worktree", "repair", worktree], in: earlier)
+    try git(["branch", "of-the-earlier"], in: earlier)
+    try write(["state": "work in the earlier clone"], in: earlier)
+    func gitFolder(_ place: String) throws -> String {
+      try gitAnswer(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: place)
+    }
+    try #require(try gitFolder(worktree) == gitFolder(earlier))
+
+    _ = try background.worktree(of: "app", at: tip)
+    #expect(try gitFolder(worktree) == gitFolder(clone))
+    #expect(try gitAnswer(["rev-parse", "HEAD"], in: worktree) == tip)
+    #expect(try gitAnswer(["branch", "--list", "of-the-earlier"], in: earlier) != "")
+    #expect(text("\(earlier)/state") == "work in the earlier clone")
+
+    // one of the clone's own is kept, with the builds in it
+    try write([".git/info/exclude": "built\n"], in: clone)
+    try write(["built": "a build"], in: worktree)
+    _ = try background.worktree(of: "app", at: tip)
+    #expect(text("\(worktree)/built") == "a build")
+  }
+}
+
 @Test func aFailureNoSessionTakesIsKeptAndToldTheUserOnceAfterThreeHours() throws {
   try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
     try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
