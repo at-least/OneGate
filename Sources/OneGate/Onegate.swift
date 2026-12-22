@@ -15,20 +15,28 @@ package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == [
 package func onegate(
   _ words: [String], in folder: String, home: String, testMain: ([String]) -> Int32
 ) -> Int32 {
+  // what is asked of a program first: --version is the subcommand version
+  let words = words == ["--version"] ? ["version"] : words
   guard let name = words.first else {
     say(.failed("onegate: its subcommands are \(usage())"))
     return 1
+  }
+  if ["help", "--help"].contains(name) {
+    guard words.count == 1 else {
+      say(
+        .failed(
+          "onegate: onegate \(name) takes no \(words[1]): onegate <subcommand> --help says how one is called"
+        ))
+      return 1
+    }
+    return sayUsages(of: nil)
   }
   guard subcommands.contains(where: { $0.name == name }) else {
     say(.failed("onegate: OneGate \(oneGateVersion) has no subcommand \(name): \(usage())"))
     return 1
   }
   let rest = Array(words.dropFirst())
-  if asksForItsUsage(words) {
-    for line in usages(of: name) { say(.passed(line)) }
-    say(.passed("what it does: https://github.com/at-least/OneGate#the-subcommands"))
-    return 0
-  }
+  if asksForItsUsage(words) { return sayUsages(of: name) }
   switch name {
   case "test-main": return testMain(rest)
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
@@ -67,6 +75,16 @@ package func onegate(
     }
   default: return onegateOfTheCheckout(words, in: folder)
   }
+}
+
+/// Each way one subcommand is called, or every one of them, a line each, and where to read what they do.
+private func sayUsages(of name: String?) -> Int32 {
+  for line in usages(of: name) { say(.passed(line)) }
+  say(
+    .passed(
+      "what \(name == nil ? "each" : "it") does: https://github.com/at-least/OneGate#the-subcommands"
+    ))
+  return 0
 }
 
 /// The status `work` answers; an error it throws is said, unless a signal ended it, and ends with 1.

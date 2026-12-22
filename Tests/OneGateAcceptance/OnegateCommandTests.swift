@@ -74,6 +74,30 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// What is asked of a program first, in a folder of no repository and with no Swift.
+@Test func theProgramSaysItsVersionAndItsSubcommandsHoweverItIsAsked() throws {
+  try inFolder { folder in
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let environment = ["PATH": "/usr/bin:/bin", "HOME": folder]
+    let version = try onegate("version", in: folder, environment: environment)
+    let asked = try onegate("--version", in: folder, environment: environment)
+    #expect(asked.end == .exited(0))
+    #expect(asked.text == version.text)
+    for word in ["help", "--help"] {
+      let help = try onegate(word, in: folder, environment: environment)
+      #expect(help.end == .exited(0), "\(help.text)")
+      #expect(
+        help.text.split(separator: "\n").map(String.init).starts(with: usages()), "\(help.text)")
+      let more = try onegate(word, "test", in: folder, environment: environment)
+      #expect(more.end == .exited(1))
+      #expect(
+        more.text
+          == "onegate: onegate \(word) takes no test: onegate <subcommand> --help says how one is called"
+      )
+    }
+  }
+}
+
 /// What the file says beside its parts is held, and a run waits for another that holds its lock.
 @Test func theFrozenFilesAndTheLockOfTheDescriptionAreHeld() throws {
   let name = "test-\(UUID().uuidString)"

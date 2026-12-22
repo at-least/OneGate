@@ -40,9 +40,9 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 
 ### The subcommands
 
-`onegate` alone prints each way each one is called, and `onegate <subcommand> --help` the ways of that one;
-`subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the checkout's
-root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
+`onegate --help` or `onegate help` prints each way each one is called, and `onegate <subcommand> --help` the ways of
+that one; `subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the
+checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
 repository. Whichever it is, `onegate` first raises the files it may hold open at once from the soft limit to the hard
 one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGate/OpenFiles.swift), and says so only where the
 system does not let it.
@@ -102,7 +102,7 @@ system does not let it.
   of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
   in a copy, and a private repository to having no workflow, so that what an upgrade refuses of the files is met before
   it is installed.
-- `onegate systems` prints the systems the gate runs on, `onegate version` the program's own version.
+- `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
