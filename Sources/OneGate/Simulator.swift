@@ -109,7 +109,8 @@ private func withSimulatorInItsTurn<Result>(
     let udid = try during("the making of a simulator of \(device)") {
       try booted(
         copyOfASettled(
-          device, chosen, named: name, heldIn: "\(holds)-settled", pause: places.pause, say: say),
+          device, chosen, named: name, hold: hold, settledHeldIn: "\(holds)-settled",
+          pause: places.pause, say: say),
         say: say)
     }
     say(
@@ -126,10 +127,10 @@ private func withSimulatorInItsTurn<Result>(
     sayWhetherItIsOff(udid, named: name, say: say)
   } catch {
     // said as it happens, as what a signal ended says no error
-    if let left = delete(name, hold: hold, say: say) { throw Refused("\(error)\n\(left)") }
+    if let left = delete(name, .held(hold), say: say) { throw Refused("\(error)\n\(left)") }
     throw error
   }
-  if let left = delete(name, hold: hold, say: say) { throw Refused(left) }
+  if let left = delete(name, .held(hold), say: say) { throw Refused(left) }
   try refuseIfInterrupted()
   return result
 }
@@ -174,18 +175,19 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
 /// quarter of that. The first run to need it makes it, the others waiting.
 private func copyOfASettled(
   _ device: String, _ chosen: (device: String, runtime: String, version: String),
-  named name: String, heldIn holds: String, pause: Int, say: (Line) -> Void
+  named name: String, hold: SimulatorHold, settledHeldIn holds: String, pause: Int,
+  say: (Line) -> Void
 ) throws -> String {
   let settled = "\(settledPrefix)\(device) \(chosen.version)"
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   try deleteHalfMade(heldIn: holds, say: say)
-  let hold = try waitForTheHold("\(holds)/\(settled)", say: say)
-  defer { hold.release() }
+  let settledHold = try waitForTheHold("\(holds)/\(settled)", say: say)
+  defer { settledHold.release() }
   let kept =
-    try keptAsItWasLeft(settled, chosen, hold: hold, say: say)
-    ?? makeASettled(device, chosen, named: settled, hold: hold, pause: pause, say: say)
+    try keptAsItWasLeft(settled, chosen, hold: settledHold, say: say)
+    ?? makeASettled(device, chosen, named: settled, hold: settledHold, pause: pause, say: say)
   do {
-    return try unlessInterrupted(["clone", kept, name], say: say)
+    return try made(name, by: ["clone", kept, name], under: hold, say: say)
   } catch {
     try refuseIfInterrupted()
     // seen once on a Mac at a load of 700: "device remained in Creating state"
@@ -193,7 +195,7 @@ private func copyOfASettled(
     try deleteOrRefuse(name, say: say)
   }
   do {
-    return try unlessInterrupted(["clone", kept, name], say: say)
+    return try made(name, by: ["clone", kept, name], under: hold, say: say)
   } catch {
     try refuseIfInterrupted()
     say(
@@ -202,7 +204,8 @@ private func copyOfASettled(
           + "the next run makes \(settled) again: \(error)"))
     try deleteOrRefuse(name, say: say)
     try deleteOrRefuse(settled, say: say)
-    return try unlessInterrupted(["create", name, chosen.device, chosen.runtime], say: say)
+    return try made(
+      name, by: ["create", name, chosen.device, chosen.runtime], under: hold, say: say)
   }
 }
 
@@ -242,7 +245,7 @@ private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
     guard let hold = try SimulatorHold("\(holds)/\(name.dropLast(halfMadeSuffix.count))") else {
       continue
     }
-    _ = delete(name, why: ", which a gate that was killed left", say: say)
+    _ = delete(name, .unheld(mayCome: false), why: ", which is of a gate that has ended", say: say)
     hold.release()
   }
 }
@@ -278,7 +281,8 @@ private func makeASettled(
     ))
   do {
     let udid = try booted(
-      unlessInterrupted(["create", making, chosen.device, chosen.runtime], say: say), say: say)
+      made(making, by: ["create", making, chosen.device, chosen.runtime], under: hold, say: say),
+      say: say)
     let quiet = try waitUntilQuiet(udid, pause: pause)
     try unlessInterrupted(["shutdown", udid], say: say)
     let off = try waitUntilOff(udid, say: say)
@@ -292,7 +296,9 @@ private func makeASettled(
           + (quiet ? "quiet by then" : "still at work when no longer waited for")))
     return udid
   } catch {
-    if let left = delete(making, say: say) { throw Refused("\(error)\n\(left)") }
+    if let left = delete(making, .unheld(mayCome: hold.unanswered > 0), say: say) {
+      throw Refused("\(error)\n\(left)")
+    }
     throw error
   }
 }
@@ -412,8 +418,8 @@ private func deviceTool(
           ": \(whySimctlHangs(say: say))"
         } else { "" }
       throw Refused(
-        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)"
-      )
+        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)",
+        end: end)
     }
     return try trimmedText(ofFile: output)
   }
@@ -424,6 +430,28 @@ private func deviceTool(
 private func unlessInterrupted(_ words: [String], say: (Line) -> Void) throws -> String {
   try refuseIfInterrupted()
   return try deviceTool(words, say: say)
+}
+
+/// The id of the simulator of the name that simctl, given the words, has Apple's service make: one that may still come
+/// where simctl gave no answer.
+private func made(
+  _ name: String, by words: [String], under hold: SimulatorHold, say: (Line) -> Void
+) throws -> String {
+  try refuseIfInterrupted()
+  return try hold.asking(for: name, say: say) { try deviceTool(words, say: say) }
+}
+
+/// Whether simctl, once asked to have a simulator made, answered by the way it ended: an exit status is an answer. Of one
+/// that is not 0 it is believed that Apple's service makes no simulator after it, so that try is none of those with no
+/// answer; but it may have left one half made by then ("device remained in Creating state"), of the same name, so the
+/// try counts among those that asked: a simulator seen later may be that one, and not the one still to come. One ended by
+/// a signal or at its bound gave no answer, nor did one whose end is not known, as where a signal to the gate ended it or
+/// it did not start: Apple's service may go on with what it was asked.
+func isAnAnswer(_ end: End?) -> Bool {
+  switch end {
+  case .exited: true
+  case .signaled, .stopped, nil: false
+  }
 }
 
 private struct ListedSimulator {
@@ -504,13 +532,27 @@ private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
   if let left = deleteAll(named: name, say: say).left { throw Refused(left) }
 }
 
-/// What stays is said, and answered, its hold kept for the next gate to find.
+/// How a later run finds the simulators of a name that `delete` is given, and whether one may come yet.
+private enum NameToDelete {
+  /// By the hold of that name, which knows what was asked for.
+  case held(SimulatorHold)
+  /// By the name itself, asked for once at the most: `mayCome` where that had no answer.
+  case unheld(mayCome: Bool)
+}
+
+/// What stays is said, and answered, its hold kept for the next gate to find. One that may come yet is said too.
 private func delete(
-  _ name: String, hold: SimulatorHold? = nil, why abandoned: String = "", say: (Line) -> Void
+  _ name: String, _ kind: NameToDelete, why abandoned: String = "", say: (Line) -> Void
 ) -> String? {
+  let hold: SimulatorHold?
+  let mayCome: Bool
+  switch kind {
+  case .held(let its): (hold, mayCome) = (its, its.unanswered > 0)
+  case .unheld(let itMay): (hold, mayCome) = (nil, itMay)
+  }
   var (wasThere, left) = deleteAll(named: name, say: say)
   // the service may end the making that a signal took simctl from
-  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && hold != nil {
+  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && mayCome {
     sleep(1)
     (wasThere, left) = deleteAll(named: name, say: say)
   }
@@ -520,11 +562,28 @@ private func delete(
     return left
   }
   // simctl asks a service to make one, which may end it after a signal ended simctl: a hold whose simulator was not seen
-  // stays for the next gates to look again, until none can come any more
-  if let hold, wasThere || hold.age > Double(deviceToolBound) { hold.forget() }
+  // stays for the next gates to look again, until no run looks any more. One that was seen is the one asked for, but
+  // where more than one try asked it may be another's than the one with no answer
+  let oneMayCome = mayCome && (!wasThere || (hold?.asks ?? 1) > 1)
+  let isOver = hold.map { $0.age > Double(deviceToolBound) } ?? false
+  if let hold, isOver || (wasThere && !oneMayCome) { hold.forget() }
   if wasThere {
     say(.passed("simulator: deleted \(name)\(abandoned)"))
     tellOfTheEnd(deleted: "the simulator \(name)")
+  }
+  if oneMayCome {
+    let one =
+      "\(wasThere ? "another" : "the") simulator \(name), if Apple's service still makes it: simctl gave no answer "
+      + "when asked for it, "
+      + (wasThere
+        ? "the one deleted may be another try's, and "
+        : "it was not there when last looked for, and ")
+      + (isOver
+        ? "no run looks for it any more, as that was more than \(deviceToolBound) s ago: where xcrun simctl list devices "
+          + "shows it, delete it by its id"
+        : "the first run on a simulator on this Mac that finds it deletes it")
+    say(.failed("simulator: may be left: \(one)"))
+    tellOfTheEnd(left: one)
   }
   return nil
 }
@@ -534,7 +593,7 @@ private func deleteAbandoned(heldIn holds: String, say: (Line) -> Void) {
   for name in names.sorted() where !isInterrupted {
     // one held is a running gate's
     guard let hold = try? SimulatorHold("\(holds)/\(name)") else { continue }
-    _ = delete(name, hold: hold, why: ", which a gate that was killed left", say: say)
+    _ = delete(name, .held(hold), why: ", which is of a gate that has ended", say: say)
     hold.release()
   }
 }
@@ -575,7 +634,41 @@ private final class SimulatorHold: ~Sendable {
     try file.write(contentsOf: Data(text.utf8))
   }
 
-  /// The seconds since it was made or written.
+  /// The tries that asked simctl for its simulator, each by the one name.
+  private(set) var asks = 0
+  /// Those of them that had no answer: Apple's service may make the simulator of each yet.
+  private(set) var unanswered = 0
+
+  /// Has its simulator made by `make`, which asks simctl for it. Its age counts from the ask, as what came before (the
+  /// making of the settled one) may have taken longer than one whose simulator is not seen is kept, and where simctl
+  /// ended with no answer from then, as simctl's own bound is as long.
+  func asking(for name: String, say: (Line) -> Void, _ make: () throws -> String) throws -> String {
+    asks += 1
+    renew(for: name, say: say)
+    do {
+      return try make()
+    } catch {
+      if !isAnAnswer((error as? Refused)?.end) {
+        unanswered += 1
+        renew(for: name, say: say)
+      }
+      throw error
+    }
+  }
+
+  /// By the open file and not its path, as the folder may be cleared meanwhile. One that fails is said and no more: it is
+  /// no failure of the making.
+  private func renew(for name: String, say: (Line) -> Void) {
+    guard futimens(descriptor, nil) != 0 else { return }
+    let why = unsafe String(cString: strerror(errno))
+    say(
+      .failed(
+        "simulator: the time of the hold \(path) is not set (\(why)), so a simulator \(name) that comes late may be "
+          + "looked for no longer: where xcrun simctl list devices shows it after this run, delete it by its id"
+      ))
+  }
+
+  /// The seconds since it was made, renewed or written.
   var age: Double {
     let attributes = try? FileManager.default.attributesOfItem(atPath: path)
     return (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) } ?? 0

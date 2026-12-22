@@ -26,7 +26,7 @@ private func end(of waited: consuming Waited) -> End? {
 }
 
 @Test func aProgramStillRunningAfterItsTimeHasNoEnd() throws {
-  #expect(end(of: try Running(["sleep", "1"]).wait(upTo: 0.1)) == nil)
+  #expect(end(of: try Running(["sleep", "600"]).wait(upTo: 0.1)) == nil)
   #expect(end(of: try Running(["sh", "-c", "exit 4"]).wait(upTo: 10)) == .exited(4))
 }
 
@@ -206,11 +206,19 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 }
 
 @Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToWaitForAgain() throws {
-  switch try Running(["sleep", "0.5"]).wait(upTo: 0.1) {
-  case .ended(let end):
-    Issue.record("sleep 0.5 ended within 0.1 s: \(end)")
-  case .running(let sleeping):
-    #expect(end(of: try sleeping.wait(upTo: 10)) == .exited(0))
+  try inFolder { folder in
+    let asked = "\(folder)/asked"
+    let script =
+      #"n=0; until [ -e "$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done"#
+    switch try Running(["sh", "-c", script, "sh", asked]).wait(upTo: 0.1) {
+    case .ended(let end):
+      Issue.record(
+        "sh, which waits for the file \(asked), ended within wait(upTo: 0.1) with \(end): wanted it still running"
+      )
+    case .running(let waiting):
+      try Data().write(to: URL(fileURLWithPath: asked))
+      #expect(end(of: try waiting.wait(upTo: 10)) == .exited(0))
+    }
   }
 }
 
@@ -536,9 +544,18 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 }
 
 @Test func aWaitOfNoTimeAnswersTheEndOfAProgramThatEnded() throws {
-  let ended = try Running(["sh", "-c", "exit 4"])
-  usleep(500_000)
-  #expect(end(of: try ended.wait(upTo: 0)) == .exited(4))
+  try inFolder { folder in
+    let pid = "\(folder)/pid"
+    let script = #"echo $$ > "$1.part"; mv "$1.part" "$1"; exit 4"#
+    let ended = try Running(["sh", "-c", script, "sh", pid])
+    while !FileManager.default.fileExists(atPath: pid) { usleep(10_000) }
+    let program = try #require(
+      pid_t(
+        try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
+          in: .whitespacesAndNewlines)))
+    while try isRunning(program) { usleep(10_000) }
+    #expect(end(of: try ended.wait(upTo: 0)) == .exited(4))
+  }
 }
 
 /// What an earlier run left in a log of a fixed name was read as the later one's.

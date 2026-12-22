@@ -742,7 +742,14 @@ one the work ended with off is said. A `simctl` that has run for `secondsUnsaid`
 said, and one that hangs is ended. A run's own is named `onegate-<project>-<checkout folder>-<eight digits>`, and held
 by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
-is. One that cannot be deleted is said.
+is. Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
+the run says that one may be left, in its last line too where a signal ended the run, and a later run that finds it
+deletes it. The last run to look for it is the first later one that finds one of its name, or the first run that finds
+none once `deviceToolBound` in Sources/OneGate/Simulator.swift has passed since it was asked for, or, where `simctl` ended
+with no answer, since then: one made after that stays. The run may say that one may be left where none can come, as it
+counts the tries that asked and those with no answer and not whose simulator it deleted; and what a run said may be
+left, no later run finds once that run's file in `~/.cache/onegate/simulators` was removed while it ran. One that cannot
+be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
