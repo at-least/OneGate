@@ -458,6 +458,16 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       .testTarget(name: "ServerTests", dependencies: ["Server"], swiftSettings: strict),
     ])
   ```
+- A Swift target of a package that imports a target of the package, or a product another target of it names, which it does
+  not itself depend on, and one that depends on a target or a product none of its files imports: a target's
+  dependencies are what its files import. SwiftPM says nothing of either, and orders a build by the dependencies alone,
+  so an import they do not name is found where something else had its module built in time and is `no such module` where
+  nothing had; deleting a dependency nobody imports may be what brings that about, so the two are told in one run. Each
+  finding names the entry to add or to delete. An import counts in every clause of an `#if`. A program, which a test
+  starts, a macro and a binary may be depended on and not imported. A product not imported by its own name is judged by
+  the modules it holds, for which SwiftPM resolves the package's dependencies, as a build does; a target of C is known by
+  its own name. Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it
+  too. The targets of an Xcode project are not held to this.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any

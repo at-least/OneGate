@@ -292,37 +292,13 @@ func filesNotInReads(
   return found
 }
 
-/// `swift package describe`'s answer, as far as it says what a target is built of.
-private struct Described: Decodable {
-  struct Target: Decodable {
-    let name: String
-    let c99name: String
-    let type: String
-    let path: String
-    let targetDependencies: [String]?
-    let productDependencies: [String]?
-  }
-  struct Product: Decodable {
-    let name: String
-    let targets: [String]
-  }
-  struct Dependency: Decodable {
-    let type: String
-    let path: String?
-  }
-  let path: String
-  let targets: [Target]
-  let products: [Product]
-  let dependencies: [Dependency]
-}
-
 /// The repository's files that a Swift test target is built of: its own, those of each target it links, through the
 /// packages it takes by a path too, and their manifests. None of a package whose folder is gone: the run made it and
 /// built it, so each file of the repository it is built of is in the log as one its build opened.
 final class BuiltOf: ~Sendable {
   private let root: String
   private let files: [String]
-  private var packages: [String: Described] = [:]
+  private var packages: [String: SwiftPackage] = [:]
   private var answers: [String: [String]] = [:]
 
   init(root: String, files: [String]) {
@@ -374,13 +350,9 @@ final class BuiltOf: ~Sendable {
     }
   }
 
-  private func described(_ folder: String) throws -> Described {
+  private func described(_ folder: String) throws -> SwiftPackage {
     if let known = packages[folder] { return known }
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    let answered = try decoder.decode(
-      Described.self,
-      from: Data(try answer(["swift", "package", "describe", "--type", "json"], in: folder).utf8))
+    let answered = try SwiftPackage.described(in: folder)
     packages[folder] = answered
     return answered
   }

@@ -432,11 +432,11 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
 private func refusePackagesOffTheStandard(
   repository: String, frozen: Set<String>, systems: [GateSystem]
 ) throws {
-  let off = try filesWrittenByHand(
+  let manifests = try filesWrittenByHand(
     endingIn: ["Package.swift"], repository: repository, frozen: frozen
   )
   .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
-  .flatMap { manifest in
+  let off = try manifests.flatMap { manifest in
     let folder = (manifest as NSString).deletingLastPathComponent
     let off = try swiftTargetsOffTheStandard(
       package: "\(repository)/\(folder)", systems: systems
@@ -450,11 +450,16 @@ private func refusePackagesOffTheStandard(
         + "of every target at once, as warnings"
     ]
   }
-  if !off.isEmpty {
-    throw Refused(
-      "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
-        + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
-  }
+  try refuseTogether([
+    {
+      if !off.isEmpty {
+        throw Refused(
+          "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
+            + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
+      }
+    },
+    { try refuseDependenciesOffTheImports(manifests, repository: repository) },
+  ])
 }
 
 private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<String>) throws {

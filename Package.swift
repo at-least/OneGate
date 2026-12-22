@@ -57,6 +57,7 @@ let package = Package(
       name: "OneGateTests",
       dependencies: [
         "OneGate", "OneGateFixtures", "onegate-command",
+        .product(name: "ProcessRunner", package: "ProcessRunner"),
         .product(name: "Yams", package: "Yams"),
       ],
       swiftSettings: strict),
