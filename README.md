@@ -173,7 +173,7 @@ is `true` is left out where it is not so.
 | a check, a step | `"xcodebuild-test": { "project": "app/App.xcodeproj", "scheme": "App", "destination": "platform=macOS", "derived-data": "app/.build/xcode" }` |
 | a check, a step | `"gradle-test": { "project": "android", "task": ":app:testDebugUnitTest", "sources": ["android/app/src/test"] }` |
 | a check, a step | `"node-test": { "among": ["web/src"] }` |
-| a check, a step | `"detekt": { "source-sets": [["sdk/src"]], "jars": [ … ], "jvm-target": "17", "plant": { … } }` |
+| a check, a step | `"detekt": { "source-sets": [["sdk/src"]], "jars": [ … ], "jvm-target": { … }, "plant": { … } }` |
 | a check, a step | `"gradle-detekt": { "project": "android", "task": ":app:detektDebug", "plant": { … } }` |
 | a check, a step | `"refuse-lines": { "pattern": "Task\\.detached", "among": ["server/Sources"] }` |
 | a check, a step | `"in": "server"` |
@@ -219,13 +219,14 @@ is `true` is left out where it is not so.
 | "detekt" | `"source-sets": [["sdk/src/main", "sdk/src/test"]]` |
 | "detekt" | `"jars": [{ "url": "https://repo1.maven.org/…/junit-4.13.2.jar", "sha256": "<its SHA-256>", "file": "sdk/build.gradle", "holds": "junit:junit:4.13.2" }]` |
 | "detekt" | `"android-platform": { "name": "android-37.0", "file": "sdk/build.gradle", "holds": "compileSdk = 37" }` |
-| "detekt" | `"jvm-target": "17"` |
+| "detekt" | `"jvm-target": { "version": "17", "file": "sdk/build.gradle", "holds": "JvmTarget.JVM_17" }` |
+| "jvm-target" | `"version": "17"` |
 | "detekt", "gradle-detekt" | `"plant": { "kotlin-package": "app.api", "folder": "sdk/src/main/java/app/api" }` |
 | a jar | `"url": "https://repo1.maven.org/…/junit-4.13.2.jar"` |
 | a jar | `"sha256": "<its SHA-256>"` |
 | "android-platform" | `"name": "android-37.0"` |
-| a jar, "android-platform" | `"file": "sdk/build.gradle"` |
-| a jar, "android-platform" | `"holds": "junit:junit:4.13.2"` |
+| a jar, "android-platform", "jvm-target" | `"file": "sdk/build.gradle"` |
+| a jar, "android-platform", "jvm-target" | `"holds": "junit:junit:4.13.2"` |
 | "plant" | `"kotlin-package": "app.api"` |
 | "plant" | `"folder": "sdk/src/main/java/app/api"` |
 

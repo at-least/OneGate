@@ -663,8 +663,11 @@ struct DescriptionReader {
     of value: JSONWithLines, what: String, in place: DescribedPlace
   ) -> Fields? {
     guard case .object(let members) = value.value else {
+      let key = DescriptionKey.allCases.first { "\"\($0.rawValue)\"" == place.rawValue }
       refuse(
-        value.line, "\(value.said) stands where \(place.rawValue) has to: write an object, { … }")
+        value.line,
+        "\(value.said) stands where \(place.rawValue) has to: write an object, \(key?.example ?? "{ … }")"
+      )
       return nil
     }
     let taken = DescriptionKey.taken(in: place)

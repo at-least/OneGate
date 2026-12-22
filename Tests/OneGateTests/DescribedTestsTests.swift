@@ -286,7 +286,8 @@ private let files = [
 ]
 
 private let detekt = #"""
-  {"source-sets": [["sdk/src/main", "sdk/src/test"]], "jvm-target": "17",
+  {"source-sets": [["sdk/src/main", "sdk/src/test"]], 
+   "jvm-target": {"version": "17", "file": "sdk/build.gradle", "holds": "JvmTarget.JVM_17"},
    "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/build.gradle", "holds": "a:a:1"}],
    "android-platform": {"name": "android-37.0", "file": "sdk/build.gradle", "holds": "compileSdk = 37"},
    "plant": {"kotlin-package": "a", "folder": "sdk/src/main/a"}}
@@ -333,12 +334,16 @@ private func read(_ entry: String, systems: String = #"["linux", "macOS"]"#) thr
           jars: [
             DescribedJar(
               url: "https://example.org/a.jar", sha256: "00",
-              chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "a:a:1"))
+              chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "a:a:1", line: 3))
           ],
           androidPlatform: DescribedAndroidPlatform(
             name: "android-37.0",
-            chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "compileSdk = 37")),
-          jvmTarget: "17", plant: plant)))
+            chosenBy: DescribedChoice(file: "sdk/build.gradle", holds: "compileSdk = 37", line: 4)),
+          jvmTarget: DescribedJvmTarget(
+            version: "17",
+            chosenBy: DescribedChoice(
+              file: "sdk/build.gradle", holds: "JvmTarget.JVM_17", line: 2)),
+          plant: plant)))
 }
 
 @Test(arguments: [
@@ -406,6 +411,14 @@ private func read(_ entry: String, systems: String = #"["linux", "macOS"]"#) thr
     "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("[[\"sdk/src/main\", \"sdk/src/test\"]]", with: "[\"sdk/src/main\"]"))",
     "and takes a list of lists, none empty: write it as \"source-sets\": [["
   ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("JvmTarget.JVM_17", with: "JvmTarget.JVM_21"))",
+    "has \"version\" 17 and \"holds\" \"JvmTarget.JVM_21\", which does not name 17"
+  ),
+  (
+    "\"reads\": [\"sdk\"], \"detekt\": \(detekt.replacing("{\"version\": \"17\", \"file\": \"sdk/build.gradle\", \"holds\": \"JvmTarget.JVM_17\"}", with: "\"17\""))",
+    "write an object, \"jvm-target\": { \"version\": \"17\", \"file\": "
+  ),
 ])
 func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
   let refused = #expect(throws: Refused.self) { _ = try read(entry) }
@@ -416,13 +429,15 @@ func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
   try inFolder { folder in
     try "implementation 'a:a:2'\n".write(
       toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
-    let choice = DescribedChoice(file: "build.gradle", holds: "a:a:1")
+    let choice = DescribedChoice(file: "build.gradle", holds: "a:a:1", line: 7)
     #expect {
       try choice.refuseAnother(than: "a-1.jar", fix: "give the new one", in: folder)
     } throws: {
-      "\($0)" == "build.gradle holds no a:a:1, by which a-1.jar was chosen: give the new one"
+      "\($0)"
+        == "build.gradle holds no a:a:1, by which a-1.jar was chosen at onegate.json:7; build.gradle:1 has "
+        + "implementation 'a:a:2': give the new one"
     }
-    let now = DescribedChoice(file: "build.gradle", holds: "a:a:2")
+    let now = DescribedChoice(file: "build.gradle", holds: "a:a:2", line: 7)
     try now.refuseAnother(than: "a", fix: "b", in: folder)
     for grown in ["a:a:20", "a:a:2.1", "a:a:2-beta"] {
       try "implementation '\(grown)'\n".write(
@@ -434,4 +449,14 @@ func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
     try "a:a:2".write(toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
     try now.refuseAnother(than: "a", fix: "b", in: folder)
   }
+}
+
+@Test(arguments: [
+  ("17", "jvmToolchain(17)", true), ("1.8", "JvmTarget.JVM_1_8", true),
+  ("1.8", "jvmTarget = \"1.8\"", true), ("17", "JvmTarget.JVM_170", false),
+  ("8", "JvmTarget.JVM_18", false), ("17", "jvmTarget", false),
+])
+func aJvmTargetIsNamedByTheTextThatChoosesIt(version: String, holds: String, isNamed: Bool) {
+  let choice = DescribedChoice(file: "build.gradle", holds: holds, line: 1)
+  #expect(DescribedJvmTarget(version: version, chosenBy: choice).isNamedByItsChoice == isNamed)
 }

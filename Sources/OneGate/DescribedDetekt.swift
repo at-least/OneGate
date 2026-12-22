@@ -10,8 +10,11 @@ struct DescribedPlant: Equatable, Sendable {
 struct DescribedChoice: Equatable, Sendable {
   let file: String
   let holds: String
+  /// Where `onegate.json` says so.
+  let line: Int
 
-  /// Refuses a build that has moved to another version than `what`, which detekt would resolve types by.
+  /// Refuses a build that has moved to another version than `what`, which detekt would resolve types by, naming where
+  /// each says its own.
   func refuseAnother(than what: String, fix: String, in root: String) throws {
     let text = try String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)
     // a version grown by a digit, 1.2 in 1.20 or in 1.2-beta, is another one
@@ -21,8 +24,21 @@ struct DescribedChoice: Equatable, Sendable {
       return !next.isLetter && !next.isNumber && !"._-+".contains(next)
     }
     guard held else {
-      throw Refused("\(file) holds no \(holds), by which \(what) was chosen: \(fix)")
+      throw Refused(
+        "\(file) holds no \(holds), by which \(what) was chosen at \(descriptionFile):\(line)\(holdsNow(text)): \(fix)"
+      )
     }
+  }
+
+  /// The line that says the version now: the first with what stands before the version in `holds`.
+  private func holdsNow(_ text: String) -> String {
+    guard let version = holds.firstMatch(of: /[0-9]+([._][0-9]+)*[^0-9]*$/) else { return "" }
+    let before = holds[..<version.range.lowerBound]
+    let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    guard !before.isEmpty, let index = lines.firstIndex(where: { $0.contains(before) }) else {
+      return ""
+    }
+    return "; \(file):\(index + 1) has \(lines[index].trimmingCharacters(in: .whitespaces))"
   }
 }
 
@@ -38,17 +54,39 @@ struct DescribedAndroidPlatform: Equatable, Sendable {
   let chosenBy: DescribedChoice
 }
 
+struct DescribedJvmTarget: Equatable, Sendable {
+  /// As detekt's `--jvm-target` takes it: 1.8, 17.
+  let version: String
+  let chosenBy: DescribedChoice
+
+  /// Gradle writes 1.8 as JVM_1_8 too.
+  var isNamedByItsChoice: Bool {
+    [version, version.replacing(".", with: "_")].contains { written in
+      chosenBy.holds.ranges(of: written).contains { place in
+        !(chosenBy.holds[..<place.lowerBound].last?.isNumber ?? false)
+          && !(chosenBy.holds[place.upperBound...].first?.isNumber ?? false)
+      }
+    }
+  }
+}
+
 /// What a `detekt` reads: each set of sources in a run of its own, as the build compiles it, by detekt's program.
 struct DescribedDetekt: Equatable, Sendable {
   var sourceSets: [[String]] = []
   var jars: [DescribedJar] = []
   var androidPlatform: DescribedAndroidPlatform?
-  let jvmTarget: String
+  let jvmTarget: DescribedJvmTarget?
   var plant: DescribedPlant?
 
   /// `folder` is the run's own: the set that takes the plant is read in a copy there, so that a run that ends early
   /// leaves none among the sources.
   func refuseFindings(in root: String, folder: String) throws {
+    guard let jvmTarget else { throw Refused("no JVM target is named") }
+    try jvmTarget.chosenBy.refuseAnother(
+      than: "the JVM target \(jvmTarget.version)",
+      fix:
+        "give \"jvm-target\" the version it builds for now, and in \"holds\" the text that says it",
+      in: root)
     let classpath = try self.classpath(in: root)
     let jdk = URL(fileURLWithPath: try programOnPath("java")).resolvingSymlinksInPath()
       .deletingLastPathComponent().deletingLastPathComponent().path
@@ -60,10 +98,10 @@ struct DescribedDetekt: Equatable, Sendable {
     for (index, set) in sourceSets.enumerated() where index != planted {
       try refuseWhatDetektReports(
         reading: set.map { "\(root)/\($0)" }.joined(separator: ":"), classpath: classpath,
-        jdkHome: jdk, jvmTarget: jvmTarget)
+        jdkHome: jdk, jvmTarget: jvmTarget.version)
     }
     func words(_ input: String) throws -> [String] {
-      try detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget)
+      try detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget.version)
     }
     let copy = "\(folder)/detekt-\(UUID().uuidString)"
     do {

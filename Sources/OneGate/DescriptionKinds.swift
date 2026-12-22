@@ -255,7 +255,26 @@ extension DescriptionReader {
         "\(own.what) names \"\(file)\" in \"file\", which is no file of the repository: \(pathToWrite(for: file))"
       )
     }
-    return DescribedChoice(file: file, holds: holds)
+    return DescribedChoice(file: file, holds: holds, line: own.line(of: .holds))
+  }
+
+  /// The version detekt reads the sources as, which the text that chooses it names, or the file could move to another
+  /// and hold that text still.
+  private mutating func jvmTarget(of detekt: Fields) -> DescribedJvmTarget? {
+    guard let value = detekt.members[.jvmTarget],
+      let own = self.fields(of: value, what: "\"jvm-target\" of \(detekt.what)", in: .jvmTarget)
+    else { return nil }
+    refuseWithout([.version, .file, .holds], own)
+    guard let version = text(.version, of: own), let choice = chosen(by: own) else { return nil }
+    let target = DescribedJvmTarget(version: version, chosenBy: choice)
+    if !target.isNamedByItsChoice {
+      refuse(
+        own.line(of: .holds),
+        "\(own.what) has \"version\" \(version) and \"holds\" \"\(choice.holds)\", which does not name \(version), so \(choice.file) "
+          + "could hold it and build for another: write in \"holds\" the text there that says \(version), as "
+          + "JvmTarget.JVM_\(version.replacing(".", with: "_"))")
+    }
+    return target
   }
 
   private mutating func detekt(of fields: Fields) -> DescribedDetekt? {
@@ -263,7 +282,8 @@ extension DescriptionReader {
       let own = own(
         .detekt, of: fields, in: .detekt, needed: [.sourceSets, .jars, .jvmTarget, .plant])
     else { return nil }
-    var made = DescribedDetekt(jvmTarget: text(.jvmTarget, of: own) ?? "")
+    // one that is refused is refused with the rest of the file
+    var made = DescribedDetekt(jvmTarget: jvmTarget(of: own))
     for value in list(.sourceSets, of: own) ?? [] {
       guard let set = texts(.sourceSets, in: value, of: own) else { continue }
       refuseUnlessInTheRepository(set, .sourceSets, of: own)
@@ -357,7 +377,8 @@ extension DescriptionReader {
         builtFrom(gradle: detekt.project) + [detekt.plant?.folder].compactMap(\.self)
       case .detekt(let detekt):
         detekt.sourceSets.flatMap(\.self) + detekt.jars.map(\.chosenBy.file)
-          + [detekt.androidPlatform?.chosenBy.file].compactMap(\.self)
+          + [detekt.androidPlatform?.chosenBy.file, detekt.jvmTarget?.chosenBy.file].compactMap(
+            \.self)
       }
     if case .refuseLines(let lines) = entry.kind, lines.among.contains(DescribedLines.everywhere) {
       refuse(

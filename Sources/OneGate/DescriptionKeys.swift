@@ -17,6 +17,7 @@ enum DescribedPlace: String, CaseIterable, Sendable {
   case gradleDetekt = "\"gradle-detekt\""
   case jar = "a jar"
   case androidPlatform = "\"android-platform\""
+  case jvmTarget = "\"jvm-target\""
   case plant = "\"plant\""
 }
 
@@ -93,6 +94,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
   case jars
   case androidPlatform = "android-platform"
   case jvmTarget = "jvm-target"
+  case version
   case plant
   case url
   case sha256
@@ -128,7 +130,8 @@ enum DescriptionKey: String, CaseIterable, Sendable {
     case .plant: [.detekt, .gradleDetekt]
     case .url, .sha256: [.jar]
     case .name: [.androidPlatform]
-    case .file, .holds: [.jar, .androidPlatform]
+    case .version: [.jvmTarget]
+    case .file, .holds: [.jar, .androidPlatform, .jvmTarget]
     case .kotlinPackage, .folder: [.plant]
     }
   }
@@ -190,7 +193,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
       #""gradle-test": { "project": "android", "task": ":app:testDebugUnitTest", "sources": ["android/app/src/test"] }"#
     case .nodeTest: #""node-test": { "among": ["web/src"] }"#
     case .detekt:
-      #""detekt": { "source-sets": [["sdk/src"]], "jars": [ … ], "jvm-target": "17", "plant": { … } }"#
+      #""detekt": { "source-sets": [["sdk/src"]], "jars": [ … ], "jvm-target": { … }, "plant": { … } }"#
     case .gradleDetekt:
       #""gradle-detekt": { "project": "android", "task": ":app:detektDebug", "plant": { … } }"#
     case .project: #""project": "app/App.xcodeproj""#
@@ -206,7 +209,9 @@ enum DescriptionKey: String, CaseIterable, Sendable {
       #""jars": [{ "url": "https://repo1.maven.org/…/junit-4.13.2.jar", "sha256": "<its SHA-256>", "file": "sdk/build.gradle", "holds": "junit:junit:4.13.2" }]"#
     case .androidPlatform:
       #""android-platform": { "name": "android-37.0", "file": "sdk/build.gradle", "holds": "compileSdk = 37" }"#
-    case .jvmTarget: #""jvm-target": "17""#
+    case .jvmTarget:
+      #""jvm-target": { "version": "17", "file": "sdk/build.gradle", "holds": "JvmTarget.JVM_17" }"#
+    case .version: #""version": "17""#
     case .plant: #""plant": { "kotlin-package": "app.api", "folder": "sdk/src/main/java/app/api" }"#
     case .url: #""url": "https://repo1.maven.org/…/junit-4.13.2.jar""#
     case .sha256: #""sha256": "<its SHA-256>""#

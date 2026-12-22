@@ -35,13 +35,14 @@ private func withDetektInPlace(
 
     """
   let entry = #"""
-    {"step": "detekt", "reads": ["sdk"], "detekt": {"source-sets": [["sdk/main"], ["sdk/test"]], "jvm-target": "17",
+    {"step": "detekt", "reads": ["sdk"], "detekt": {"source-sets": [["sdk/main"], ["sdk/test"]], 
+      "jvm-target": {"version": "17", "file": "sdk/build.gradle", "holds": "JvmTarget.JVM_17"},
       "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/build.gradle", "holds": "a:a:1"}],
       "plant": {"kotlin-package": "a", "folder": "sdk/main"}}}
     """#
   try inRepository([
     "sdk/main/A.kt": "val a = 1\n", "sdk/test/B.kt": "val b = 1\n",
-    "sdk/build.gradle": "implementation 'a:a:1'\n",
+    "sdk/build.gradle": "implementation 'a:a:1'\njvmTarget = JvmTarget.JVM_17\n",
     "onegate.json":
       "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \"steps\": [\(entry)]}]}",
   ]) { folder in
@@ -118,4 +119,18 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
   #expect(
     typedInAShell(["java", "--classpath", "", "a b", "it's", "/a/b.jar:c"])
       == #"java --classpath '' 'a b' 'it'\''s' /a/b.jar:c"#)
+}
+
+@Test func aJvmTargetTheBuildMovedFromIsRefusedWithBothPlaces() throws {
+  try withDetektInPlace { folder, detekt in
+    try write(
+      ["sdk/build.gradle": "implementation 'a:a:1'\njvmTarget = JvmTarget.JVM_21\n"], in: folder)
+    let refused = try detekt()
+    #expect(refused.end == .exited(1))
+    #expect(
+      refused.text.contains(
+        "sdk/build.gradle holds no JvmTarget.JVM_17, by which the JVM target 17 was chosen at onegate.json:2; "
+          + "sdk/build.gradle:2 has jvmTarget = JvmTarget.JVM_21: give \"jvm-target\" the version"),
+      "\(refused.text)")
+  }
 }
