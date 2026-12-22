@@ -92,9 +92,18 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       #expect(more.end == .exited(1))
       #expect(
         more.text
-          == "onegate: onegate \(word) takes no test: onegate <subcommand> --help says how one is called"
+          == "onegate: onegate \(word) takes no test: onegate test --help says how it is called")
+      let other = try onegate(word, "tests", in: folder, environment: environment)
+      #expect(
+        other.text
+          == "onegate: onegate \(word) takes no tests: onegate <subcommand> --help says how one is called"
       )
     }
+    let word = try onegate("--version", "test", in: folder, environment: environment)
+    #expect(word.end == .exited(1))
+    #expect(
+      word.text
+        == "onegate: onegate --version takes no test: onegate --version alone says the version")
   }
 }
 

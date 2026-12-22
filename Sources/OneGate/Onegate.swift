@@ -27,13 +27,20 @@ package func onegate(
   }
   if helpWords.contains(name) {
     guard words.count == 1 else {
+      let one = subcommands.contains { $0.name == words[1] } ? words[1] : "<subcommand>"
       say(
         .failed(
-          "onegate: onegate \(name) takes no \(words[1]): onegate <subcommand> --help says how one is called"
-        ))
+          "onegate: onegate \(name) takes no \(words[1]): onegate \(one) --help says how \(one == words[1] ? "it" : "one") is "
+            + "called"))
       return 1
     }
     return sayUsages(of: nil)
+  }
+  if name == versionFlag {
+    say(
+      .failed(
+        "onegate: onegate \(name) takes no \(words[1]): onegate \(name) alone says the version"))
+    return 1
   }
   guard subcommands.contains(where: { $0.name == name }) else {
     say(.failed("onegate: OneGate \(oneGateVersion) has no subcommand \(name): \(usage())"))
