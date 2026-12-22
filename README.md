@@ -464,7 +464,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 - A Swift target of a package that imports a module of the package, or of any package it is resolved with, whose target
   or product it does not itself depend on, and one that depends on a target or a product none of its files imports: a
   target's dependencies are what its files import. SwiftPM orders a build by the dependencies alone, so an import they
-  do not name is found where something else had its module built in time and is `no such module` where nothing had.
+  do not name is found where something else had its module built in time and is `no such module` where nothing had;
+  `refuseDependenciesOffTheImports` in Sources/OneGate/PackageDependencies.swift says what SwiftPM's own check lacks.
   Each finding names the entry to add or to delete, and for a package that only another package takes also the
   `.package(…)` to add, at the version resolved. A module that the toolchain has too (`Testing`) is the toolchain's
   unless a target depends on a product of that name. An import counts in every clause of an `#if`, and a dependency

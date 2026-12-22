@@ -49,6 +49,12 @@ struct SwiftPackage: Decodable {
 
 /// Refuses a target of the packages of `manifests` that imports what it does not depend on, or depends on what none of
 /// its files imports. A package that cannot be judged is refused beside what the others are refused for.
+///
+/// SwiftPM's own check, `swift build --explicit-target-dependency-import-check error`, does not stand in for it. In Swift
+/// 6.4.3 the default build system takes the option and checks nothing. The deprecated `--build-system native` refuses an
+/// import of a target or a product that the target does not depend on, and passes one that a dependency brings along,
+/// and neither tells of a dependency nobody imports. The imports are SwiftPM's to refuse, and this half of the check
+/// goes, once the default build system refuses those that a dependency brings along too.
 func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) throws {
   var off: [String] = []
   var notJudged: [String] = []
