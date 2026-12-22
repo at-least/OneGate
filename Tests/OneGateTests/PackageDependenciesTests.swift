@@ -18,8 +18,14 @@ private func manifest(_ name: String, _ arguments: String) -> String {
   """
 }
 
-private func off(_ folder: String, package manifest: String = "Package.swift") throws -> [String] {
-  try dependenciesOffTheImports(ofPackage: manifest, repository: folder)
+/// `kept` is where what SwiftPM resolved is kept, a folder that is gone after this look where none is given.
+private func off(
+  _ folder: String, package manifest: String = "Package.swift", keptIn kept: String? = nil
+) throws -> [String] {
+  try inFolder { empty in
+    try dependenciesOffTheImports(
+      ofPackage: manifest, repository: folder, keptIn: kept ?? "\(empty)/packages")
+  }
 }
 
 private let one = "public let one = 1\n"
@@ -585,24 +591,97 @@ private let one = "public let one = 1\n"
   }
 }
 
+/// The files of a package, `app`, that takes `words`, and those of `letters`, which `words` alone takes; each product is
+/// imported by its own name by the target that depends on it.
+private func filesOfThreePackages(importing imports: String) -> [String: String] {
+  [
+    "app/Package.swift": manifest(
+      "app",
+      """
+      dependencies: [.package(path: "../words")],
+      targets: [
+        .target(name: "Pages", dependencies: [.product(name: "Words", package: "words")]),
+      ]
+      """),
+    "app/Sources/Pages/a.swift": "import Words\n\(imports)",
+    "words/Package.swift": manifest(
+      "words",
+      """
+      products: [
+        .library(name: "Words", targets: ["Words"]), .library(name: "Signals", targets: ["Signals"]),
+      ],
+      dependencies: [.package(path: "../letters")],
+      targets: [
+        .target(name: "Words", dependencies: ["Signals", .product(name: "Letters", package: "letters")]),
+        .target(name: "Signals"),
+      ]
+      """),
+    "words/Sources/Words/a.swift": "import Letters\nimport Signals\n",
+    "words/Sources/Signals/a.swift": one,
+    "letters/Package.swift": manifest(
+      "letters",
+      """
+      products: [
+        .library(name: "Letters", targets: ["Letters"]), .library(name: "Testing", targets: ["Testing"]),
+      ],
+      targets: [.target(name: "Letters"), .target(name: "Testing")]
+      """),
+    "letters/Sources/Letters/a.swift": one,
+    "letters/Sources/Testing/a.swift": one,
+  ]
+}
+
+/// The build finds it where another product's build made its module, and nothing else says that the target takes it.
+@Test func aProductNoTargetNamesIsAnImportToDeclare() throws {
+  try inRepository(filesOfThreePackages(importing: "import Foundation\nimport Signals\n")) {
+    folder in
+    let found = try off(folder, package: "app/Package.swift")
+    #expect(
+      found == [
+        "target Pages imports Signals (app/Sources/Pages/a.swift:3) and does not depend on it: add "
+          + ".product(name: \"Signals\", package: \"words\") to its dependencies"
+      ])
+  }
+}
+
+@Test func aPackageTheManifestLacksIsToldWithItsEntry() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    let found = try off(folder, package: "app/Package.swift")
+    #expect(
+      found == [
+        "target Pages imports Letters (app/Sources/Pages/a.swift:2) and does not depend on it: add "
+          + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: \"../letters\") to "
+          + "the package's"
+      ])
+  }
+}
+
+/// `letters` has a product Testing, and so has the toolchain, whose module a test means where no target of its package
+/// takes the other. What no package holds is the system's, and no finding.
+@Test func aModuleOfTheToolchainIsNoPackages() throws {
+  try inRepository(filesOfThreePackages(importing: "import NoPackages\nimport Testing\n")) {
+    folder in
+    let found = try off(folder, package: "app/Package.swift")
+    #expect(found == [])
+  }
+}
+
 @Test func aPackageToAddIsWrittenWithWhereItIsAndItsVersion() {
   let tagged = entry(
-    ofPackageAt: "https://example.com/a.git", in: "/c/checkouts/a", version: "1.2.3", takenBy: "b",
-    from: "/c")
+    ofPackageAt: .url("https://example.com/a.git"), version: "1.2.3", takenBy: "b")
   #expect(tagged == ".package(url: \"https://example.com/a.git\", from: \"1.2.3\")")
   let ofABranch = entry(
-    ofPackageAt: "https://example.com/a.git", in: "/c/checkouts/a", version: "unspecified",
-    takenBy: "b", from: "/c")
+    ofPackageAt: .url("https://example.com/a.git"), version: "unspecified", takenBy: "b")
   #expect(
     ofABranch
       == ".package(url: \"https://example.com/a.git\", …), with the requirement that the manifest of the package b gives it,"
   )
-  let inside = entry(
-    ofPackageAt: "/r/app/a", in: "/r/app/a", version: "unspecified", takenBy: "b", from: "/r/app")
-  #expect(inside == ".package(path: \"a\")")
-  let beside = entry(
-    ofPackageAt: "/r/x/a", in: "/r/x/a", version: "unspecified", takenBy: "b", from: "/r/app/y")
-  #expect(beside == ".package(path: \"../../x/a\")")
+  let inside = way(from: "/r/app", to: "/r/app/a")
+  #expect(inside == "a")
+  let beside = way(from: "/r/app/y", to: "/r/x/a")
+  #expect(beside == "../../x/a")
+  let inAFolder = entry(ofPackageAt: .folder(beside), version: "unspecified", takenBy: "b")
+  #expect(inAFolder == ".package(path: \"../../x/a\")")
 }
 
 /// A repository that takes a product of another, `words`, by its first version, and imports the product's module.
@@ -663,6 +742,169 @@ private func inARepositoryThatFetches(
     try commit("another", in: words)
     let found = try off(folder)
     #expect(found == [])
+  }
+}
+
+/// Else each new state of a server's files would wait for every package it takes, and a clone never built would fetch
+/// them all.
+@Test func whatWasResolvedIsNotResolvedAgainForTheSamePins() throws {
+  try inARepositoryThatFetches([:]) { folder, words in
+    let kept = "\(folder)/.git/kept"
+    _ = try answer(["swift", "package", "resolve"], in: folder)
+    let first = try off(folder, keptIn: kept)
+    #expect(first == [])
+    // neither the build folder nor the remote has the version now
+    try FileManager.default.removeItem(atPath: "\(folder)/.build")
+    try FileManager.default.removeItem(atPath: "\(words)/.git")
+    try git(["init", "--quiet"], in: words)
+    try commit("another", in: words)
+    try write(["Sources/Pages/a.swift": "import Foundation\n"], in: folder)
+    let again = try off(folder, keptIn: kept)
+    #expect(
+      again == [
+        "target Pages depends on the product Words of the package \((words as NSString).lastPathComponent.lowercased()), "
+          + "and none of its files imports Nouns: delete .product(name: \"Words\", package: "
+          + "\"\((words as NSString).lastPathComponent.lowercased())\") from its dependencies"
+      ])
+    // another manifest may take another version
+    let another = try manifestText(in: folder)
+      .replacingOccurrences(of: "from: \"1.0.0\"", with: "exact: \"1.0.0\"")
+    try write(["Package.swift": another], in: folder)
+    #expect(throws: Refused.self) { try off(folder, keptIn: kept) }
+  }
+}
+
+/// Many a library has git ignore its Package.resolved, and SwiftPM adds the package of a trait that is off to one that
+/// lacks it: each would be resolved at every look.
+@Test(arguments: [[:], ["Package.resolved": "{\"pins\": [], \"version\": 2}\n"]])
+func whatSwiftPMAddedNoPinForIsKeptAWeek(_ pins: [String: String]) throws {
+  try inARepositoryThatFetches(pins) { folder, words in
+    let kept = "\(folder)/.git/kept"
+    let first = try off(folder, keptIn: kept)
+    #expect(first == [])
+    // the remote has the version no more
+    try FileManager.default.removeItem(atPath: "\(words)/.git")
+    try git(["init", "--quiet"], in: words)
+    try commit("another", in: words)
+    let again = try off(folder, keptIn: kept)
+    #expect(again == [])
+
+    // a version published since is met within a week
+    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)],
+      ofItemAtPath: "\(kept)/\(file)")
+    #expect(throws: Refused.self) { try off(folder, keptIn: kept) }
+  }
+}
+
+/// Each manifest and each set of pins leaves a file of its own, which nothing else would delete.
+@Test func whatWasKeptOverAWeekAgoIsDeletedAsAnotherIsKept() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    let kept = "\(folder)/.git/kept"
+    try write(["old.json": "", "new.json": ""], in: kept)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)],
+      ofItemAtPath: "\(kept)/old.json")
+    _ = try off(folder, package: "app/Package.swift", keptIn: kept)
+    let left = try FileManager.default.contentsOfDirectory(atPath: kept)
+    #expect(!left.contains("old.json"), "\(left)")
+    #expect(left.contains("new.json"), "\(left)")
+  }
+}
+
+@Test func whatWasKeptAndCannotBeReadIsRefusedWithTheFileToDelete() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    let kept = "\(folder)/.git/kept"
+    _ = try off(folder, package: "app/Package.swift", keptIn: kept)
+    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
+    try write([file: "{"], in: kept)
+    let refused = #expect(throws: Refused.self) {
+      try off(folder, package: "app/Package.swift", keptIn: kept)
+    }
+    #expect(refused?.description.contains("rm \(kept)/\(file)") == true, "\(refused as Any)")
+  }
+}
+
+/// The bytes of a manifest are the same whatever it reads: its folder here, a variable of the environment elsewhere.
+@Test func whatWasResolvedIsOfWhatTheManifestGivesAndNotOfItsBytes() throws {
+  var files = filesOfThreePackages(importing: "import Signals\n")
+  let app = try #require(files["app/Package.swift"]).replacingOccurrences(
+    of: "path: \"../words\"",
+    with:
+      "path: Context.packageDirectory.hasSuffix(\"/second\") ? \"../other/words\" : \"../words\"")
+  files["app/Package.swift"] = app
+  files["second/Package.swift"] = app
+  files["second/Sources/Pages/a.swift"] = files["app/Sources/Pages/a.swift"]
+  files["other/words/Package.swift"] = files["words/Package.swift"]?
+    .replacingOccurrences(of: "../letters", with: "../../letters")
+    .replacingOccurrences(of: "name: \"Signals\", targets", with: "name: \"Alone\", targets")
+  files["other/words/Sources/Words/a.swift"] = files["words/Sources/Words/a.swift"]
+  files["other/words/Sources/Signals/a.swift"] = one
+  try inRepository(files) { folder in
+    func mend(_ package: String) throws -> String {
+      try off(folder, package: "\(package)/Package.swift", keptIn: "\(folder)/.git/kept").joined()
+    }
+    let first = try mend("app")
+    #expect(first.contains("add .product(name: \"Signals\", package: \"words\")"), "\(first)")
+    let second = try mend("second")
+    #expect(second.contains("add .product(name: \"Alone\", package: \"words\")"), "\(second)")
+  }
+}
+
+/// SwiftPM makes such a URL a path in the copy it resolves, which is gone when the mend is read.
+@Test func aPackageAnotherTakesByAURLOfAFolderIsToldByItsWay() throws {
+  var files = filesOfThreePackages(importing: "import Letters\n")
+  files["words/Package.swift"] = files["words/Package.swift"]?
+    .replacingOccurrences(
+      of: ".package(path: \"../letters\")", with: ".package(url: \"../letters\", from: \"1.0.0\")")
+  try inRepository(files) { folder in
+    let letters = "\(folder)/letters"
+    try git(["init", "--quiet"], in: letters)
+    try commit("first", in: letters)
+    try git(["tag", "1.0.0"], in: letters)
+    let found = try off(folder, package: "app/Package.swift")
+    #expect(
+      found.joined().contains(
+        "and .package(url: \"../letters\", from: \"1.0.0\") to the package's"), "\(found)")
+  }
+}
+
+private func manifestText(in folder: String) throws -> String {
+  try String(contentsOfFile: "\(folder)/Package.swift", encoding: .utf8)
+}
+
+/// A package in a folder changes with no version, and may come to take another package.
+@Test func aPackageInAFolderWhoseManifestChangedIsResolvedAgain() throws {
+  let files = filesOfThreePackages(importing: "import Letters\n")
+  let takesNone = [
+    "words/Package.swift": manifest(
+      "words",
+      "products: [.library(name: \"Words\", targets: [\"Words\"])], targets: [.target(name: \"Words\")]"
+    ),
+    "words/Sources/Words/a.swift": one,
+  ]
+  try inRepository(files.merging(takesNone) { $1 }) { folder in
+    let kept = "\(folder)/.git/kept"
+    func off() throws -> [String] {
+      try OneGateTests.off(folder, package: "app/Package.swift", keptIn: kept)
+    }
+    let before = try off()
+    // no package it is resolved with holds the module
+    #expect(before == [])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: kept).count == 1)
+
+    try write(files.filter { $0.key.hasPrefix("words/") }, in: folder)
+    let told = [
+      "target Pages imports Letters (app/Sources/Pages/a.swift:2) and does not depend on it: add "
+        + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: \"../letters\") to "
+        + "the package's"
+    ]
+    let after = try off()
+    #expect(after == told)
+    // by what was kept, which holds no product of a package in a folder
+    let again = try off()
+    #expect(again == told)
   }
 }
 

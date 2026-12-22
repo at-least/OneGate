@@ -72,3 +72,16 @@ func fromEachText<Answer: Sendable>(
   if let error = notGiven.withLock({ $0 }) { throw error }
   return answers.withLock { answers in files.indices.map { answers[$0] } }
 }
+
+/// What `work` makes of each of `items`, in their order, as many at once as the machine has cores. It throws the first
+/// one's error, in that order.
+func atOnce<Item: Sendable, Answer: Sendable>(
+  _ items: [Item], _ work: @Sendable (Item) throws -> Answer
+) throws -> [Answer] {
+  let answers = Mutex<[Int: Result<Answer, any Error>]>([:])
+  DispatchQueue.concurrentPerform(iterations: items.count) { index in
+    let answer = Result { try work(items[index]) }
+    answers.withLock { $0[index] = answer }
+  }
+  return try answers.withLock { answers in try items.indices.compactMap { try answers[$0]?.get() } }
+}
