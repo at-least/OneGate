@@ -112,9 +112,10 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   try withUnpushed(["Of prose", "Title\n\nGate: a\nUntested: none"]) { folder in
     try git(["push", "--quiet", "origin", "HEAD:refs/heads/aside"], in: folder)
     #expect(refusal(folder) == nil)
+    var passed: [String] = []
     func refused(_ words: String...) -> String? {
       do {
-        try refuseACommitWithoutItsTrailers(words, in: folder) { _ in }
+        try refuseACommitWithoutItsTrailers(words, in: folder) { passed.append("\($0)") }
         return nil
       } catch { return "\(error)" }
     }
@@ -123,6 +124,8 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
       found?.contains("Of prose: git reads no Gate: and Untested: trailer") == true,
       "\(found ?? "")")
     #expect(refused("HEAD") == nil)
+    #expect(passed.count == 1)
+    #expect(passed.first?.contains("ends with Gate: and Untested: trailers (") == true, "\(passed)")
     #expect(refused("nowhere")?.contains("nowhere names none of") == true)
     #expect(
       refused() == "onegate trailers takes one commit, and was given []: onegate trailers <commit>")

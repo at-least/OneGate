@@ -336,9 +336,8 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.end == .exited(0), "\(ran.text)")
 }
 
-/// Apple's service stands still behind a question for a permission that waits on the Mac's screen, and starting it anew
-/// does not help: what hangs then names the question, and one that was answered is none,
-/// nor is one whose tccd has ended.
+/// A question for a permission that waits on the Mac's screen may be what Apple's service stands still behind: what
+/// hangs then names it, and one that was answered is none, nor is one whose tccd has ended.
 @Test func aSimctlThatHangsNamesTheQuestionThatWaitsOnTheScreen() throws {
   func asked(_ id: String, _ program: String, by tccd: String = "1") -> String {
     "2026-12-22 12:18:59.298 Df tccd[\(tccd):a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.\(id), "

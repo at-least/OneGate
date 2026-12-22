@@ -1,8 +1,9 @@
 import Foundation
 import Synchronization
 
-/// A question for a permission that macOS has put on the Mac's screen and that nobody has answered. While one waits, each
-/// program that asks for a permission of the same user stands still behind it, with no word of why.
+/// A question for a permission that macOS has put on the Mac's screen and that nobody has answered. One waited while
+/// Apple's CoreSimulatorService stood in calls to the simulators' folder on another volume that never returned; that it
+/// held them is likely and not shown, as macOS went on answering other programs, so what is said of one says "may".
 struct PermissionQuestion: Equatable {
   /// as the log writes the time
   let since: String
@@ -72,7 +73,7 @@ private func causeOfTheHang() -> String {
   let waiting: [PermissionQuestion]
   do { waiting = try permissionQuestionsWaiting() } catch {
     return
-      "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service stands still, is not "
+      "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service may stand still, is not "
       + "known, as its log was not read: \(error)"
   }
   if waiting.isEmpty {

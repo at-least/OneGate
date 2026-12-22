@@ -37,6 +37,7 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
 func refuseACommitWithoutItsTrailers(_ words: [String], in folder: String, say: (Line) -> Void)
   throws
 {
+  let began = ContinuousClock.now
   guard words.count == 1 else {
     throw Refused(
       "onegate trailers takes one commit, and was given \(words): \(usage(of: "trailers"))")
@@ -51,7 +52,8 @@ func refuseACommitWithoutItsTrailers(_ words: [String], in folder: String, say: 
   say(
     .passed(
       "onegate trailers: the message of \(commit.prefix(12)) ends with "
-        + "\(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers"))
+        + "\(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
+    ))
 }
 
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
