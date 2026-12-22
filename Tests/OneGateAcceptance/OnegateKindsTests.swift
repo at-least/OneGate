@@ -314,6 +314,39 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     }
   }
 
+  /// The run is of what was built before it: a build setting `under` adds reaches nothing, and a variable reaches the tests.
+  @Test func whatUnderFindsAtTheRunReachesTheTestsByTheirEnvironmentAlone() throws {
+    let under = step("all").replacing(
+      "\"step\": \"all\"", with: "\"step\": \"all\", \"under\": [\"scripts/under.sh\"]"
+    ).replacing("[\"Tests\", ", with: "[\"Tests\", \"scripts\", ")
+    try inRepository([
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "onegate.json": described(under),
+      "scripts/under.sh": "#!/bin/sh\nTEST_RUNNER_ADDRESS=here exec \"$@\"\n",
+      "Tests/Tests.swift": """
+      import Foundation
+      import Testing
+
+      @Test func isGivenTheAddress() {
+        #expect(ProcessInfo.processInfo.environment["ADDRESS"] == "here")
+      }
+
+      """,
+    ]) { folder in
+      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try makeExecutable("\(folder)/scripts/under.sh")
+      let given = try runs(in: folder)
+      #expect(given.end == .exited(0), "\(given.text)")
+
+      try write(["scripts/under.sh": "#!/bin/sh\nexec \"$@\" ADDRESS=here\n"], in: folder)
+      let setting = try runs(in: folder)
+      #expect(setting.end == .exited(1))
+      #expect(
+        setting.text.contains(
+          "\"under\" gave the run the build settings ADDRESS = here, and the run builds nothing: "),
+        "\(setting.text)")
+    }
+  }
+
   /// What a test that hangs was doing is read before it is ended, as nothing is left to ask afterwards.
   @Test func aRunOfXcodebuildThatFallsSilentIsEnded() throws {
     let silent = step("all").replacing(

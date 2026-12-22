@@ -84,6 +84,33 @@ func xcodeTestsListed(_ json: Data) throws -> XcodeTestsListed {
     empty: Set((on + off).filter { !isATest($0) }))
 }
 
+/// Why a run of what was built before is refused whose words held build settings, nil where they held none: the words
+/// here hold none, so what `under` starts added them. xcodebuild says them at the head of its output, a line each.
+func refusalOfBuildSettings(givenToTheRunOf output: String) -> String? {
+  let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
+  guard let head = lines.firstIndex(of: "Build settings from command line:") else { return nil }
+  let settings = lines[(head + 1)...].prefix {
+    $0.contains(/^\s+[A-Za-z_]\w*(?:\[[^\]]+\])* =\s/)
+  }
+  guard !settings.isEmpty else { return nil }
+  let given = settings.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
+  return
+    "\"under\" gave the run the build settings \(given), and the run builds nothing: the app and its tests were built "
+    + "before, without them. Write a value that is known before in the project's settings; a value found at the run, as "
+    + "the address of a server \"under\" started, goes to the tests in the environment of xcodebuild, as "
+    + "TEST_RUNNER_<NAME>, which a test reads as <NAME>"
+}
+
+/// `refused` of a listing, with what it lacked that the run has.
+func listingRefused(_ refused: Refused, under: [String]) -> Refused {
+  if under.isEmpty { return refused }
+  return Refused(
+    "\(refused)\nxcodebuild starts the app to list its tests, and starts it then without \"under\" "
+      + "(\(under.joined(separator: " "))), which is put before the run alone: where the app stopped as it was given no "
+      + "address, have it start without one, and the test that needs it say what is missing",
+    end: refused.end)
+}
+
 /// A test whose plan runs it again when it fails, as it does not hold each time.
 private let failedAndPassed = "failed a try and passed another"
 

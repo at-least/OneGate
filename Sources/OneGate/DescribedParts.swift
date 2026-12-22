@@ -383,9 +383,14 @@ private final class DescribedRun {
             said: "xcodebuild build-for-testing ended with \(built): mend what the lines above say"),
           end: built)
       }
-      listed = try listing(
-        tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
-        asItHangs: endWithStacksOfTheApps)
+      do {
+        listed = try listing(
+          tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
+          asItHangs: endWithStacksOfTheApps)
+      } catch let refused as Refused {
+        try refuseIfInterrupted()
+        throw listingRefused(refused, under: running.entry.under)
+      }
       if let refusal = tests.refusalOfTheChoice(listed: listed.on, others: others) {
         throw Refused(
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
@@ -410,6 +415,10 @@ private final class DescribedRun {
         end: end == .exited(0) ? nil : end)
     }
     try running.withFix {
+      // before the tests that failed, which it may be the cause of
+      if let refusal = refusalOfBuildSettings(givenToTheRunOf: output) {
+        throw refused(why(output, marks: xcodeMarks), refusal)
+      }
       guard end == .exited(0) else {
         throw refused(
           why(output, marks: xcodeMarks),

@@ -246,11 +246,15 @@ is `true` is left out where it is not so.
     functions of the repository that each thread of theirs stood in, by file and line. It takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
-    none before any test runs; then it runs them (`"under"` is put before this run alone) and holds the result bundle to
-    the list. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it
-    started. A run whose tests all passed is refused where a process that held them crashed as it exited, which macOS's
-    crash report alone tells; the refusal names that report. A test the build leaves out, as one under an `#if` it does
-    not meet or in a file its project excludes, is in no such list.
+    none before any test runs; then it runs them and holds the result bundle to the list. To list them xcodebuild starts
+    the app they run in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops
+    where it is told no address ends the gate before any test ran, so it is to start without one; and a build setting
+    (`NAME=value`) that `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the
+    run goes to the tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which
+    a test reads as `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
+    the apps it started. A run whose tests all passed is refused where a process that held them crashed as it exited,
+    which macOS's crash report alone tells; the refusal names that report. A test the build leaves out, as one under an
+    `#if` it does not meet or in a file its project excludes, is in no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped.
@@ -273,7 +277,8 @@ is `true` is left out where it is not so.
 - `{folder}`, in a word or a value of `"environment"`, is a folder of the part's own, empty as the part starts, shared
   by its checks and steps and deleted after it: a step that needs an empty one makes it there. `{udid}` is the simulator
   `"simulator"` gives, there and in an `"xcodebuild-test"`'s `"destination"`. `"under"` are words put before the
-  program's, as one that starts a database for it, and may add words of its own, as an address it alone knows.
+  program's, as one that starts a database for it, and may add words of its own, as an address it alone knows, to a
+  program that takes one; an `"xcodebuild-test"`'s takes none that way (above).
 
 A part, a check or a step that one system alone can run says `"only-on"`, and the other system says that it did not run
 it, on its line and at the end of the line that tells how the gate ended (`; left to macOS: app site/screens`). A step

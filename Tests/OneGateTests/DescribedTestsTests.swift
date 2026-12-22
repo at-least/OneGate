@@ -50,6 +50,41 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
   #expect(probe.refusal(listed: listed.on, ran: ran) == nil)
 }
 
+/// What `under` adds to the words of the run reaches no build, as the app was built before: tests that then fail far from
+/// there name no cause.
+@Test func aBuildSettingGivenToTheRunThatBuildsNothingIsRefusedWithWhereItGoes() {
+  let output = """
+    Command line invocation:
+        /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -scheme App test-without-building API_URL=http://127.0.0.1:81 A[sdk=macosx*]=b
+
+    Build settings from command line:
+        A[sdk=macosx*] = b
+        API_URL = http://127.0.0.1:81
+
+    Test Suite 'All tests' started
+        NOT_ONE = 1
+    """
+  #expect(
+    refusalOfBuildSettings(givenToTheRunOf: output)
+      == "\"under\" gave the run the build settings A[sdk=macosx*] = b, API_URL = http://127.0.0.1:81, and the run builds nothing: "
+      + "the app and its tests were built before, without them. Write a value that is known before in the project's settings; "
+      + "a value found at the run, as the address of a server \"under\" started, goes to the tests in the environment of "
+      + "xcodebuild, as TEST_RUNNER_<NAME>, which a test reads as <NAME>")
+  #expect(
+    refusalOfBuildSettings(givenToTheRunOf: "Test Suite 'All tests' started\n    A = 1") == nil)
+}
+
+/// The app is started for the list without `under`, so one that stops where it is told no address ends the gate there.
+@Test func aListingThatFailsNamesWhatUnderDidNotGiveIt() {
+  let refused = Refused("xcodebuild ended with exit status 65")
+  #expect(listingRefused(refused, under: []).description == refused.description)
+  #expect(
+    listingRefused(refused, under: ["scripts/with-server.sh"]).description
+      == "xcodebuild ended with exit status 65\nxcodebuild starts the app to list its tests, and starts it then without "
+      + "\"under\" (scripts/with-server.sh), which is put before the run alone: where the app stopped as it was given no "
+      + "address, have it start without one, and the test that needs it say what is missing")
+}
+
 /// It ends with 0 though the app did not build, and names the target alone.
 @Test func aListXcodebuildCouldNotMakeIsRefused() {
   #expect {
