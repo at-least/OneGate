@@ -96,11 +96,12 @@ system does not let it.
   Python and the shell the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
   `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
-  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. `onegate standard` holds the files to the standard
-  as `onegate test` does first, for a mend's next look in seconds, and runs no step. `onegate standard --each <folder of
-  clones>` holds the tip of origin's main of each clone there, and of each that a `--repository <folder>` names, to the
-  version that runs it, in a copy, and a private repository to having no workflow, so that what an upgrade refuses of
-  the files is met before it is installed.
+  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. `onegate standard` holds
+  the files to the standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each
+  check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
+  of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
+  in a copy, and a private repository to having no workflow, so that what an upgrade refuses of the files is met before
+  it is installed.
 - `onegate systems` prints the systems the gate runs on, `onegate version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them.

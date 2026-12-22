@@ -809,3 +809,25 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     #expect(!"\(refused)".contains("-Wwarning"), "\(refused)")
   }
 }
+
+/// One total tells nobody which check to look at.
+@Test func eachCheckOfTheStandardThatTakesLongIsToldWithItsTime() throws {
+  try inRepository(["Package.swift": "// swift-tools-version: 6.2\n", "a.swift": "let  a = 1\n"]) {
+    folder in
+    func told(over seconds: Duration) -> [String] {
+      var said: [String] = []
+      #expect(throws: Refused.self) {
+        try refuseWhatIsNotTheStandard(repository: folder, tellingOver: seconds) {
+          if case .passed(let text) = $0 { said.append(text) }
+        }
+      }
+      return said
+    }
+    let each = told(over: .zero)
+    #expect(each.allSatisfy { $0.contains(/^gate: the standard: .+ took \d+\.\d s$/) }, "\(each)")
+    for check in ["swift-format", "the rules on Swift's syntax", "the packages' settings"] {
+      #expect(each.contains { $0.hasPrefix("gate: the standard: \(check) took ") }, "\(each)")
+    }
+    #expect(told(over: .seconds(3600)) == [])
+  }
+}

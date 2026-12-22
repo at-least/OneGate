@@ -299,7 +299,7 @@ private func noted(
 /// The standard is met by the whole tree, so its pass is recorded for the tree, so a run on a tree that met it checks nothing again.
 private func refuseWhatIsNotTheStandardOnce(
   repository folder: String, systems: [GateSystem], frozen: [String: String],
-  simulatorKeepers: [String], say: (Line) -> Void
+  simulatorKeepers: [String], say: @escaping (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
@@ -311,7 +311,8 @@ private func refuseWhatIsNotTheStandardOnce(
     return
   }
   try refuseWhatIsNotTheStandard(
-    repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers)
+    repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
+    say: say)
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
   RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
   #if !os(macOS)

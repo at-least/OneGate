@@ -223,33 +223,79 @@ func firstLines(ofFile file: String) -> [Substring] {
 /// the standard lists them.
 ///
 /// `frozen` is `onegate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
-/// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`.
+/// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
+/// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look.
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
-  frozen sums: [String: String] = [:], simulatorKeepers: [String] = []
+  frozen sums: [String: String] = [:], simulatorKeepers: [String] = [],
+  tellingOver limit: Duration = .seconds(1), say: @escaping (Line) -> Void = { _ in }
 ) throws {
   let frozen = Set(sums.keys)
-  try refuseTogether([
-    { try refuseFrozenFilesChanged(sums, repository: repository) },
-    { try refuseADescriptionNotLaidOut(repository: repository) },
-    { try refuseADockerfileThatCopies(repository: repository) },
-    { try refuseConfigurationsOfItsOwn(repository: repository) },
-    { try refuseInstructionsOfOneAgent(repository: repository) },
-    { try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen) },
-    { try refuseSwiftOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
-    { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
-    { try refuseTypeScriptAndCSSOffTheStandard(repository: repository, frozen: frozen) },
-    { try refusePythonToolsConfigured(repository: repository) },
-    { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
-    { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
-    { try refusePackagesOffTheStandard(repository: repository, frozen: frozen, systems: systems) },
-    { try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen) },
-    { try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems) },
-    {
+  let times = CheckTimes(limit: limit, say: say)
+  func each(_ checks: KeyValuePairs<String, () throws -> Void>) throws {
+    try refuseTogether(
+      checks.map { name, check in name.isEmpty ? check : { try times.taking(name, check) } })
+  }
+  try each([
+    "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
+    "\(descriptionFile)'s layout": { try refuseADescriptionNotLaidOut(repository: repository) },
+    "\(containerFile)": { try refuseADockerfileThatCopies(repository: repository) },
+    "configurations of a repository's own": {
+      try refuseConfigurationsOfItsOwn(repository: repository)
+    },
+    "instructions of one agent": { try refuseInstructionsOfOneAgent(repository: repository) },
+    "decisions told by who made them": {
+      try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen)
+    },
+    // of no name, as each says the times of what it holds
+    "": {
+      try refuseSwiftOffTheStandard(
+        repository: repository, frozen: frozen, systems: systems, times: times)
+    },
+    "Kotlin": { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
+    "TypeScript, JavaScript and CSS": {
+      try refuseTypeScriptAndCSSOffTheStandard(repository: repository, frozen: frozen)
+    },
+    "configurations of Python's tools": {
+      try refusePythonToolsConfigured(repository: repository)
+    },
+    "Python": { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
+    "shell": { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
+    "": {
+      try refusePackagesOffTheStandard(
+        repository: repository, frozen: frozen, systems: systems, times: times)
+    },
+    "Xcode projects": {
+      try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen)
+    },
+    "GitHub's workflow": {
+      try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems)
+    },
+    "simulators of a repository's own": {
       try refuseSimulatorsOfItsOwn(
         repository: repository, frozen: frozen, keepers: simulatorKeepers)
     },
   ])
+}
+
+/// Says how long each check of the standard took, of those that took longer than `limit`.
+private struct CheckTimes {
+  let limit: Duration
+  let say: (Line) -> Void
+
+  func taking<Result>(_ check: String, _ work: () throws -> Result) rethrows -> Result {
+    let began = ContinuousClock.now
+    defer {
+      let took = ContinuousClock.now - began
+      if took > limit {
+        let seconds = (took / .seconds(1)).formatted(
+          .number.precision(.fractionLength(1)).grouping(.never).locale(Locale(identifier: "en_US"))
+        )
+        say(.passed("gate: the standard: \(check) took \(seconds) s"))
+      }
+    }
+    return try work()
+  }
 }
 
 /// Every check runs whatever another refused, and one refusal holds what each said, so that one run shows all there
@@ -355,7 +401,7 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
 }
 
 private func refuseSwiftOffTheStandard(
-  repository: String, frozen: Set<String>, systems: [GateSystem]
+  repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
 ) throws {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let ignoring = swift.flatMap { file in
@@ -375,10 +421,16 @@ private func refuseSwiftOffTheStandard(
             + "swift-format-ignore and mend what swift-format then reports")
       }
     },
-    { try refuseWhatSwiftFormatReports(swift, repository: repository) },
     {
-      try refuseWhatTheSwiftRulesFind(
-        swift, repository: repository, builtOnMacOS: systems.contains(.macOS))
+      try times.taking("swift-format") {
+        try refuseWhatSwiftFormatReports(swift, repository: repository)
+      }
+    },
+    {
+      try times.taking("the rules on Swift's syntax") {
+        try refuseWhatTheSwiftRulesFind(
+          swift, repository: repository, builtOnMacOS: systems.contains(.macOS))
+      }
     },
   ])
 }
@@ -433,25 +485,27 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
 }
 
 private func refusePackagesOffTheStandard(
-  repository: String, frozen: Set<String>, systems: [GateSystem]
+  repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
 ) throws {
   let manifests = try filesWrittenByHand(
     endingIn: ["Package.swift"], repository: repository, frozen: frozen
   )
   .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
-  let off = try manifests.flatMap { manifest in
-    let folder = (manifest as NSString).deletingLastPathComponent
-    let off = try swiftTargetsOffTheStandard(
-      package: "\(repository)/\(folder)", systems: systems
-    )
-    .map { "\(manifest): \($0)" }
-    guard off.contains(where: { $0.contains(lacksExplicitSendable) }) else { return off }
-    return off + [
-      "\(manifest): a target is compiled only once those it takes compile, so a build with "
-        + "\(spelled([explicitSendable])) names the types of the first target that fails alone: "
-        + "\(typesThatDoNotSaySendable(package: folder.isEmpty ? "." : folder).joined(separator: " ")) names those "
-        + "of every target at once, as warnings"
-    ]
+  let off = try times.taking("the packages' settings") {
+    try manifests.flatMap { manifest in
+      let folder = (manifest as NSString).deletingLastPathComponent
+      let off = try swiftTargetsOffTheStandard(
+        package: "\(repository)/\(folder)", systems: systems
+      )
+      .map { "\(manifest): \($0)" }
+      guard off.contains(where: { $0.contains(lacksExplicitSendable) }) else { return off }
+      return off + [
+        "\(manifest): a target is compiled only once those it takes compile, so a build with "
+          + "\(spelled([explicitSendable])) names the types of the first target that fails alone: "
+          + "\(typesThatDoNotSaySendable(package: folder.isEmpty ? "." : folder).joined(separator: " ")) names those "
+          + "of every target at once, as warnings"
+      ]
+    }
   }
   try refuseTogether([
     {
@@ -461,7 +515,11 @@ private func refusePackagesOffTheStandard(
             + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
       }
     },
-    { try refuseDependenciesOffTheImports(manifests, repository: repository) },
+    {
+      try times.taking("the packages' dependencies") {
+        try refuseDependenciesOffTheImports(manifests, repository: repository)
+      }
+    },
   ])
 }
 
