@@ -132,9 +132,9 @@ cleared, so a git hook's finds the folder's repository.
   of findings, and a review that failed one finding of its range, closed as reviewed by the next review that holds its
   tip; the end is appended to the tip's note on origin. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it. `onegate review waiting --each <folder of clones>
-  [--repository <folder>]…`, for a timer, reviews in each clone each plan, by each reviewer with no review of it noted,
-  then by each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when
-  one is).
+  [--repository <folder>]…`, for a timer, reviews in each clone each plan, by each reviewer with no review of it noted
+  (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a reviewer that is new there), then by
+  each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
 
 ### `onegate.json`
@@ -691,10 +691,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.39.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.39.0
-swift build --package-path ~/.cache/onegate/source-0.39.0 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.39.1 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.39.1
+swift build --package-path ~/.cache/onegate/source-0.39.1 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.39.0/.build/release/onegate ~/.local/bin/onegate
+install ~/.cache/onegate/source-0.39.1/.build/release/onegate ~/.local/bin/onegate
 ```
 
 Where `~/.local/bin/onegate` is a link to a program that a script of one's own installs, that script is what installs
@@ -702,7 +702,9 @@ the new version: `install`, Linux's and macOS's alike, puts a file in the link's
 it was.
 
 Before an upgrade, the new version's program is run from its folder, `onegate standard --each ~/projects`: a rule of it
-holds every repository of the machine from the moment it is installed, so what it refuses is mended first.
+holds every repository of the machine from the moment it is installed, so what it refuses is mended first. The way back
+from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
+the version that gave it, so what the faulty one passed runs again.
 
 A repository whose gate is still a Swift package at `Gate/` is run by `gate`, OneGate's program before `onegate`, which
 stays installed beside it until each has moved. `onegate` names `gate` to such a repository, and the last version of

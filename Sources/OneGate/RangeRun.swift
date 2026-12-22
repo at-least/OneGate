@@ -320,7 +320,9 @@ func reviewWaiting(
       continue
     }
     do {
-      for plan in try plansToReview(in: clone, by: reviewers.map(\.name)) {
+      let (plans, passedOver) = try plansToReview(in: clone, by: reviewers.map(\.name))
+      for line in passedOver { say(.passed("onegate review: \(clone): \(line)")) }
+      for plan in plans {
         let left = reviewers.filter {
           plan.by.contains($0.name) && !quotaSpent.contains($0.name)
         }

@@ -78,6 +78,7 @@ private let reads = #""reads": ["server"]"#
   (
     #""swift-test": {"package": "server", "target": ["ServerTests"]}, "reads": ["server"]"#,
     "has the key \"target\", which \"swift-test\" does not take in OneGate \(oneGateVersion): write \"targets\""
+      + "; a key of a later OneGate needs that version installed here"
   ),
 ])
 func aSwiftTestThatCannotBeRunAsWrittenIsRefused(keys: String, why: String) {

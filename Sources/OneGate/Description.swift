@@ -674,6 +674,8 @@ struct DescriptionReader {
           + (elsewhere ?? "\(place.rawValue) does not take in OneGate \(oneGateVersion)") + ": "
           + (near.map { "write \"\($0)\"" }
             ?? "delete it, or write one that \(place.rawValue) takes: \(taken.map(\.rawValue).joined(separator: ", "))")
+          // a file written for a version this machine has not yet is right as it is
+          + (elsewhere == nil ? "; a key of a later OneGate needs that version installed here" : "")
       )
     }
     return Fields(what: what, line: value.line, members: known)

@@ -122,6 +122,7 @@ private func file(
   #expect(one != two)
 }
 
+/// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
 @Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
   #expect(
     refusal(
@@ -129,7 +130,8 @@ private func file(
         steps:
           #"{"step": "unit", "run": ["a"], "read": ["server"], "always-runs": true, "fix": "b"}"#))
       == "onegate.json:2: the step server/unit has the key \"read\", which a step does not take in OneGate "
-      + "\(oneGateVersion): write \"reads\"")
+      + "\(oneGateVersion): write \"reads\"; a key of a later OneGate needs that version installed here"
+  )
   #expect(
     refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
       == "onegate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
@@ -142,6 +144,7 @@ private func file(
     )
       == "onegate.json:1: the file has the key \"owner\", which the file does not take in OneGate \(oneGateVersion): "
       + "delete it, or write one that the file takes: systems, lock, frozen, simulator-keepers, parts"
+      + "; a key of a later OneGate needs that version installed here"
   )
 }
 

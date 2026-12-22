@@ -175,6 +175,16 @@ enum RangeFound: Equatable {
   case range(ReviewRange)
 }
 
+/// Every line `reviewer` noted on a commit of the clone's repository, as `fetchForReviews` fetched them.
+func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
+  let ref = "\(reviewNotesFetched)\(reviewer)"
+  guard !(try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)).isEmpty else {
+    return []
+  }
+  return try answer(git(["grep", "--no-color", "-h", "-I", "-e", ".", ref]), in: clone)
+    .split(separator: "\n").map(String.init)
+}
+
 /// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line:
 /// a finished line counts where its B is a commit of the clone that the default branch's tip reaches, as the old program
@@ -190,13 +200,7 @@ func rangeToReview(
   }
   let branch = head.text
   var tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
-  let ref = "\(reviewNotesFetched)\(reviewer)"
-  let refThere = try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)
-  let lines =
-    refThere.isEmpty
-    ? []
-    : try answer(git(["grep", "--no-color", "-h", "-I", "-e", ".", ref]), in: clone)
-      .split(separator: "\n").map(String.init)
+  let lines = try linesNoted(by: reviewer, in: clone)
   var said: [String] = []
   var counted: [String] = []
   for given in rangesBeganAfter(by: reviewer, lines: lines) {

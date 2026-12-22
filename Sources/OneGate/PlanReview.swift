@@ -554,13 +554,30 @@ func fetchForReviews(_ clone: String) throws {
 /// those of `reviewers` that have no plan's review of it noted, finished or failed, in origin's notes as
 /// `fetchForReviews` fetched them. A failed review is not run again here, as its failure is to be mended first, nor one
 /// whose quota was spent, which holds no work back, as each run would note it again while the quota stays spent.
-func plansToReview(in clone: String, by reviewers: [String]) throws -> [(
-  commit: String, by: [String]
-)] {
+///
+/// A reviewer added to the machine's file has reviewed nothing yet, and the plans that stand may be built long since: one
+/// from before its ranges begin that another reviewer finished is not reviewed by it, and is said in `said`, as the
+/// history of its ranges waits for someone to ask. One that nobody finished is.
+func plansToReview(in clone: String, by reviewers: [String]) throws -> (
+  plans: [(commit: String, by: [String])], said: [String]
+) {
   let branches = try answer(
     git(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"]), in: clone
   ).split(separator: "\n").map(String.init).filter { $0 != "refs/remotes/origin/HEAD" }
+  let starts = try Dictionary(
+    uniqueKeysWithValues: reviewers.map { ($0, try startOfItsRanges(by: $0, in: clone)) })
+  func isBeforeTheStart(_ commit: String, of reviewer: String) throws -> Bool {
+    switch starts[reviewer] {
+    case .atTheTip?: true
+    case .after(let tips)?:
+      try tips.contains {
+        try attempt(git(["merge-base", "--is-ancestor", commit, $0]), in: clone).end == .exited(0)
+      }
+    case nil: false
+    }
+  }
   var plans: [(commit: String, by: [String])] = []
+  var before: [String: Int] = [:]
   var looked: Set<String> = []
   for branch in branches {
     let standing = try answer(
@@ -579,9 +596,37 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> [(
       // a merge, or a commit beside code, is refused by the gate with its own fix, and reviewed as no plan
       guard parents <= 1, !files.isEmpty, files.allSatisfy(isADocument) else { continue }
       let lines = try reviewLines(of: added, repository: clone).filter(isOfAPlan)
-      let left = reviewers.filter { name in !lines.contains { $0.hasPrefix("\(name) ") } }
+      let isFinished = lines.contains(where: isAFinishedPlanReview)
+      var left: [String] = []
+      for name in reviewers where !lines.contains(where: { $0.hasPrefix("\(name) ") }) {
+        if isFinished, try isBeforeTheStart(added, of: name) {
+          before[name, default: 0] += 1
+        } else {
+          left.append(name)
+        }
+      }
       if !left.isEmpty { plans.append((added, left)) }
     }
   }
-  return plans
+  let said = reviewers.compactMap { name in
+    before[name].map {
+      "\($0) plans that another reviewer finished are from before the ranges of \(name) begin, so it does not review them"
+    }
+  }
+  return (plans, said)
+}
+
+/// Where a reviewer's ranges of a repository begin.
+private enum StartOfItsRanges {
+  /// It has no line of a range there yet: they will begin at the tip.
+  case atTheTip
+  /// After each of these, which its start lines name: none where its first range was the repository's whole history.
+  case after([String])
+}
+
+private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {
+  let lines = try linesNoted(by: reviewer, in: clone).compactMap(RangeLine.init).filter {
+    $0.reviewer == reviewer
+  }
+  return lines.isEmpty ? .atTheTip : .after(lines.filter { $0.end == .start }.map(\.tip))
 }

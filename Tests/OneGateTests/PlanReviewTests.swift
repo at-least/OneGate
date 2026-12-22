@@ -152,7 +152,47 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
     try fetchForReviews(folder)
-    #expect(Set(try plansToReview(in: folder, by: ["fake"]).map(\.commit)) == [waiting, onASide])
+    #expect(
+      Set(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit)) == [waiting, onASide])
+  }
+}
+
+/// A reviewer that is new to a repository is not given the plans another finished before its ranges begin, which may be
+/// built long since, whether its start is noted yet or not; it is given one that nobody finished, and each plan after
+/// its start, though another finished that one first.
+@Test(arguments: [false, true])
+func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    func note(_ line: String, on commit: String, by reviewer: String) throws {
+      let ref = "refs/notes/commit-review/\(reviewer)"
+      try git(["notes", "--ref", ref, "append", "-m", "\(reviewer) m \(line)", commit], in: folder)
+      try git(["push", "--quiet", "origin", "HEAD:main", ref], in: folder)
+    }
+    func plan(_ name: String) throws -> String {
+      try write(["plans/\(name).md": "# \(name)\n"], in: folder)
+      try commit("Plan \(name)", in: folder)
+      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    }
+    let built = try plan("built")
+    try note("plan \(built)^..\(built) 2", on: built, by: "old")
+    let unread = try plan("unread")
+    try note("plan \(unread)^..\(unread) failed: old's quota is spent", on: unread, by: "old")
+    if isNoted { try note("start \(unread)", on: unread, by: "new") }
+    let after = try plan("after")
+    try note("plan \(after)^..\(after) 1", on: after, by: "old")
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try fetchForReviews(folder)
+    let (plans, said) = try plansToReview(in: folder, by: ["old", "new"])
+    #expect(Set(plans.map(\.commit)) == (isNoted ? [unread, after] : [unread]))
+    #expect(plans.allSatisfy { $0.by == ["new"] })
+    #expect(
+      said == [
+        "\(isNoted ? 1 : 2) plans that another reviewer finished are from before the ranges of new begin, so it does not "
+          + "review them"
+      ])
   }
 }
 
