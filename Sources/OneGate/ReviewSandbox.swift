@@ -140,7 +140,7 @@ func refuseUnlessASandboxStarts(shown: [String]) throws {
         unit: unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
         mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
-        workdir: "/", path: "/usr/bin:/bin", variables: [],
+        workdir: "/", path: pathWhereNoneIsSet, variables: [],
         ofTheManager: try variablesOfTheManager(), bound: 60)
       do { return try attempt(try sandbox.words(["true"]), stoppingAfter: 60) } catch {
         try refuseIfInterrupted()
@@ -250,7 +250,7 @@ func runReviewer(
       Mount(on: reviewersHome, at: home, readOnly: false),
       Mount(on: resolved(reviewer.program), at: "\(programs)/\(reviewer.name)", readOnly: true),
     ] + mounts + (try shownMounts(shown)),
-    workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? "/usr/bin:/bin")",
+    workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet)",
     variables: reviewer.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
     bound: bound + 60)
   let words = try sandbox.words(

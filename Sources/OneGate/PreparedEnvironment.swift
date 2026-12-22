@@ -4,6 +4,9 @@ import Foundation
 /// already there.
 package let swiftlyBinInHome = ".local/share/swiftly/bin"
 
+/// The PATH a program is looked for on where none is set: the folders each system keeps its own programs in.
+let pathWhereNoneIsSet = "/usr/bin:/bin"
+
 /// Removes git hook variables from `environment`, and prepends `\(home)/\(swiftlyBinInHome)` to `PATH` only when no
 /// `swift` is found on the PATH as given.
 package func preparedEnvironment(
@@ -22,16 +25,16 @@ package func preparedEnvironment(
   if let existing = cleaned["PATH"] {
     cleaned["PATH"] = existing.isEmpty ? swiftly : "\(swiftly):\(existing)"
   } else {
-    cleaned["PATH"] = "\(swiftly):/usr/bin:/bin"
+    cleaned["PATH"] = "\(swiftly):\(pathWhereNoneIsSet)"
   }
   return (cleaned, findExecutable("swift", on: cleaned["PATH"], in: currentDirectory))
 }
 
-/// Finds `name` on `path` (POSIX default `/usr/bin:/bin` when `path` is nil, none when empty), returning the path of
-/// the first executable regular file.
+/// Finds `name` on `path` (`pathWhereNoneIsSet` when `path` is nil, none when empty), returning the path of the first
+/// executable regular file.
 func findExecutable(_ name: String, on path: String?, in currentDirectory: String) -> String? {
   if path == "" { return nil }
-  let entries = (path ?? "/usr/bin:/bin").split(separator: ":", omittingEmptySubsequences: false)
+  let entries = (path ?? pathWhereNoneIsSet).split(separator: ":", omittingEmptySubsequences: false)
   for entry in entries {
     let folder =
       entry.isEmpty
