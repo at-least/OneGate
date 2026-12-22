@@ -37,8 +37,9 @@ package struct Background: Sendable {
   /// The program that runs a gate: the file of this one, so that the version that looks is the one that runs.
   let onegate: String
   var ssh = "ssh"
-  /// False in a test, which the load of its machine has no say in.
-  var isEverBusy = true
+  /// Whether the machine is busy, as a test says it, in which the machine's own gates, load and memory have no say; nil
+  /// where they tell it.
+  var isBusyInATest: Bool?
 
   static var usage: String { OneGate.usage(of: "test-main") }
 
@@ -714,7 +715,7 @@ package struct Background: Sendable {
   }
 
   private func busy() throws -> String? {
-    if !isEverBusy { return nil }
+    if let isBusyInATest { return isBusyInATest ? "a test says that it is" : nil }
     let running = try gatesRunning().count
     var load = [0.0, 0.0]
     guard unsafe getloadavg(&load, 2) == 2 else { throw Refused("the system gives no load") }

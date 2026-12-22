@@ -29,6 +29,8 @@ private func withApp(
       folder: "\(folder)/background", onegate: "\(folder)/gate")
     try program("echo \"$*\" >> '\(folder)/asked'; date +%s", at: "\(folder)/ssh")
     background.ssh = "\(folder)/ssh"
+    // as it is under a gate, whose run makes the machine busy: on an idle one a test run by hand would end otherwise
+    background.isBusyInATest = true
     try work(folder, &background)
   }
 }
@@ -534,7 +536,7 @@ private func text(_ path: String) -> String {
   /// At the look after the pass, and once.
   @Test func theReadsAreJudgedAtTheLookAfterAPass() throws {
     try withApp(gate: "exit 0") { folder, background in
-      background.isEverBusy = false
+      background.isBusyInATest = false
       try runLate(background)
       for _ in 1...2 { try background.run() }
       let ran = text("\(folder)/ran").split(separator: "\n").filter { $0.hasPrefix("reads") }
@@ -843,7 +845,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     passed: [String], workflow: String, judged: Int
   ) throws {
     try withApp(gate: "exit 0", ci: ["other"]) { folder, background in
-      background.isEverBusy = false
+      background.isBusyInATest = false
       _ = try commitTheWorkflow(workflow, in: folder)
       for system in passed { try note("p", "gate/\(system)", on: "main", in: folder) }
       for _ in 1...2 { try background.run() }
@@ -1012,7 +1014,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
   /// runs noted a pass of the commit before it.
   @Test func aRepositoryWhoseWorkflowIsTakenAwayIsRunHereFromItsNextCommit() throws {
     try withApp(gate: "exit 0", ci: ["all"]) { folder, background in
-      background.isEverBusy = false
+      background.isBusyInATest = false
       let onGitHub = try commitTheWorkflow(in: folder)
       for system in ["linux", "macos"] { try note("p", "gate/\(system)", on: onGitHub, in: folder) }
       try background.run()
@@ -1038,7 +1040,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
     "touch secret named; git status --porcelain >> \"$(dirname \"$0\")/status\"; echo \"ended $?\" >> \"$(dirname \"$0\")/status\"; "
     + "git show --textconv HEAD -- secret > /dev/null; echo \"shown $?\" >> \"$(dirname \"$0\")/status\""
   try withApp(gate: status, asked: status) { folder, background in
-    background.isEverBusy = false
+    background.isBusyInATest = false
     let origin = "\(folder)/repository"
     try write(
       [
@@ -1067,7 +1069,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
 /// workflow names.
 @Test func onMacOSARepositoryWithAWorkflowIsRunHere() throws {
   try withApp(gate: "exit 0", ci: ["all"]) { folder, background in
-    background.isEverBusy = false
+    background.isBusyInATest = false
     _ = try commitTheWorkflow(in: folder)
     try runLate(background)
     #expect(
