@@ -53,7 +53,10 @@ import Testing
 
 /// An xcrun whose simulators are files of a folder, each named by its id and holding its name, and listed as booted while
 /// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once, and do no more: a create after
-/// the simulator is made. A file `hangs-<verb>` has that verb never end. A file `boots-nothing` has the next bootstatus
+/// the simulator is made. A file `<verb>-late`, of create or clone, has that verb end with no answer, once: the service it
+/// asked makes the simulator after the gate has listed the devices as many times more as the file says, and never where
+/// the file is empty, for the test to move the file `asked` into `devices` itself. A file `hangs-<verb>` has that verb
+/// never end. A file `boots-nothing` has the next bootstatus
 /// answer that it is up and boot nothing. One that is booted while another is on is told of in the file `two`, and one
 /// that is shut down or deleted while no run holds the turn in the file `turn-free`.
 private let standIn = """
@@ -68,6 +71,13 @@ private let standIn = """
     rm "$state/$verb-signals"
     kill -TERM $PPID
     sleep 20
+  }
+  late() {
+    [ -e "$state/$verb-late" ] || return 0
+    mv "$state/$verb-late" "$state/late"
+    echo "$1" >"$state/asked"
+    signals
+    kill -KILL $$
   }
   case $verb in
     shutdown | delete)
@@ -99,24 +109,25 @@ private let standIn = """
           \\"state\\": \\"$on\\", \\"lastUsedAt\\": \\"$(cat "$state/booted" 2>/dev/null || echo today)\\"}"
         comma=,
       done
-      echo ']}}' ;;
+      echo ']}}'
+      [ -s "$state/late" ] || exit 0
+      echo look >>"$state/looks"
+      [ "$(grep -c look "$state/looks")" -lt "$(cat "$state/late")" ] && exit 0
+      rm "$state/late"
+      mv "$state/asked" "$state/devices/late" ;;
     clone*)
+      late "$4"
       echo "$4" >"$state/devices/id-$$"
       signals
       [ ! -e "$state/no-clone" ] || { echo "remained in Creating state" >&2; exit 22; }
       echo "id-$$" ;;
     rename*)
+      # as the making of the settled one, which ends here, may take many minutes
+      [ ! -e "$state/rename-ages-holds" ] || touch -t 202001010000 "$state"/holds/*
       signals
       echo "$4" >"$state/devices/$3" ;;
     create*)
-      if [ -e "$state/create-late" ]; then
-        # as the service does, in a group no signal to simctl reaches
-        perl -e 'setpgrp(0, 0); exec @ARGV' sh -c ': >"$2"; sleep 2; echo "$0" >"$1"' "$3" \
-          "$state/devices/late" "$state/apart" &
-        until [ -e "$state/apart" ]; do sleep 0.01; done
-        kill -TERM $PPID
-        exit 1
-      fi
+      late "$3"
       echo "$3" >"$state/devices/id-$$"
       signals
       echo "id-$$" ;;
@@ -228,16 +239,51 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
 }
 
-/// A run's own is made by create where the settled one is not copied.
-@Test func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo() throws {
+/// A run's own, made by create where the settled one is not copied, and the settled one where none is kept.
+@Test(arguments: [(true, "onegate-repository-repository-"), (false, "\(settled) being made")])
+func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo(isOneKept: Bool, name: String) throws {
   let ran = try onTheStandIn(["true", "{udid}"]) { state in
-    try plantASettled(in: state)
-    try write(["no-clone": "", "create-late": ""], in: state)
+    if isOneKept { try plantASettled(in: state) }
+    try write(["no-clone": "", "create-late": "2", "create-signals": ""], in: state)
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
-  #expect(
-    ran.text.contains(" Deleted: the simulator onegate-repository-repository-"), "\(ran.text)")
+  #expect(ran.text.contains(" Deleted: the simulator \(name)"), "\(ran.text)")
+  #expect(ran.text.contains(" Left: nothing it knows of."), "\(ran.text)")
+}
+
+/// The gate has ended by then, so it says that one may come, and the next finds it by its hold, which is kept though the
+/// making of the settled one before it took longer than a hold whose simulator never came is kept.
+@Test(arguments: [false, true])
+func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(isAfterALongMaking: Bool) throws {
+  try besideTheStandIn { folder, state in
+    if isAfterALongMaking {
+      try write(["rename-ages-holds": ""], in: state)
+    } else {
+      try plantASettled(in: state)
+    }
+    try write(["clone-late": "", "clone-signals": ""], in: state)
+    let gate = [
+      try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}",
+    ]
+    let (end, text) = try attempt(gate, in: folder, environment: environment(of: state))
+    #expect(end == .exited(128 + SIGTERM), "\(text)")
+    let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
+    #expect(name.hasPrefix("onegate-repository-repository-"), "\(text)")
+    let last = try #require(text.split(separator: "\n").last)
+    #expect(
+      last.contains(
+        " Left: the simulator \(name), if Apple's service still makes it: "),
+      "\(last)")
+
+    try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
+    let (next, told) = try attempt(gate, in: folder, environment: environment(of: state))
+    #expect(next == .exited(0), "\(told)")
+    #expect(
+      told.contains("simulator: deleted \(name), which a gate that was killed left"), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
+  }
 }
 
 /// The first run makes the one kept, waits until it is quiet, and copies it, deleting what a killed gate left half made;
@@ -343,23 +389,50 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(after.isEmpty, "\(ran.log)")
 }
 
+/// The run has its own by another try, of the same name, and deletes that one alone.
+@Test func aSimulatorOfATryWithNoAnswerMadeAfterTheRunIsDeletedByTheNext() throws {
+  try besideTheStandIn { folder, state in
+    try plantASettled(in: state)
+    try write(["clone-late": ""], in: state)
+    let gate = [
+      try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}",
+    ]
+    let (end, text) = try attempt(gate, in: folder, environment: environment(of: state))
+    #expect(end == .exited(0), "\(text)")
+    let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
+    #expect(text.contains("simulator: deleted \(name)"), "\(text)")
+
+    try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
+    let (next, told) = try attempt(gate, in: folder, environment: environment(of: state))
+    #expect(next == .exited(0), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
+  }
+}
+
 /// The reader of a gate's lines that ends first (`| head`) leaves no simulator either.
 @Test func aGateWhoseReaderIsGoneDeletesItsSimulator() throws {
   let ran = try onTheStandIn(["sh", "-c", "echo worked", "{udid}"]) { state in
-    // the gate's lines go to a pipe no one reads
-    let gate = try besideTheTests("interrupted-gate")
+    try plantASettled(in: state)
+    // the gate starts once the reader is gone, and its first line is that its simulator is made
+    let script = """
+      {
+        (trap '' PIPE; while echo x 2>/dev/null; do sleep 0.01; done)
+        exec "$0" simulator "$1/holds" true '{udid}'
+      } | true
+      echo "${PIPESTATUS[0]}"
+      """
     let (_, text) = try attempt(
-      [
-        "bash", "-c",
-        "\"$0\" simulator \"$1/holds\" sh -c 'sleep 1' '{udid}' | true; echo \"${PIPESTATUS[0]}\"",
-        gate, state,
-      ],
-      environment: ["PATH": "\(state):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"])
+      ["bash", "-c", script, try besideTheTests("interrupted-gate"), state],
+      environment: environment(of: state))
     #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
     // its reader wanted no more
     #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
     #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
-    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices") == [".keep"])
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices").sorted()
+        == [".keep", "kept"])
+    #expect(said(in: "\(state)/calls").contains("simctl delete id-"), "\(text)")
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
 }

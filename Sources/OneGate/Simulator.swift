@@ -109,7 +109,8 @@ private func withSimulatorInItsTurn<Result>(
     let udid = try during("the making of a simulator of \(device)") {
       try booted(
         copyOfASettled(
-          device, chosen, named: name, heldIn: "\(holds)-settled", pause: places.pause, say: say),
+          device, chosen, named: name, hold: hold, settledHeldIn: "\(holds)-settled",
+          pause: places.pause, say: say),
         say: say)
     }
     say(
@@ -126,7 +127,9 @@ private func withSimulatorInItsTurn<Result>(
     sayWhetherItIsOff(udid, named: name, say: say)
   } catch {
     // said as it happens, as what a signal ended says no error
-    if let left = delete(name, hold: hold, say: say) { throw Refused("\(error)\n\(left)") }
+    if let left = delete(name, hold: hold, mayCome: hold.mayStillCome, say: say) {
+      throw Refused("\(error)\n\(left)")
+    }
     throw error
   }
   if let left = delete(name, hold: hold, say: say) { throw Refused(left) }
@@ -174,18 +177,19 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
 /// quarter of that. The first run to need it makes it, the others waiting.
 private func copyOfASettled(
   _ device: String, _ chosen: (device: String, runtime: String, version: String),
-  named name: String, heldIn holds: String, pause: Int, say: (Line) -> Void
+  named name: String, hold: SimulatorHold, settledHeldIn holds: String, pause: Int,
+  say: (Line) -> Void
 ) throws -> String {
   let settled = "\(settledPrefix)\(device) \(chosen.version)"
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   try deleteHalfMade(heldIn: holds, say: say)
-  let hold = try waitForTheHold("\(holds)/\(settled)", say: say)
-  defer { hold.release() }
+  let settledHold = try waitForTheHold("\(holds)/\(settled)", say: say)
+  defer { settledHold.release() }
   let kept =
-    try keptAsItWasLeft(settled, chosen, hold: hold, say: say)
-    ?? makeASettled(device, chosen, named: settled, hold: hold, pause: pause, say: say)
+    try keptAsItWasLeft(settled, chosen, hold: settledHold, say: say)
+    ?? makeASettled(device, chosen, named: settled, hold: settledHold, pause: pause, say: say)
   do {
-    return try unlessInterrupted(["clone", kept, name], say: say)
+    return try made(by: ["clone", kept, name], under: hold, say: say)
   } catch {
     try refuseIfInterrupted()
     // seen once on a Mac at a load of 700: "device remained in Creating state"
@@ -193,7 +197,7 @@ private func copyOfASettled(
     try deleteOrRefuse(name, say: say)
   }
   do {
-    return try unlessInterrupted(["clone", kept, name], say: say)
+    return try made(by: ["clone", kept, name], under: hold, say: say)
   } catch {
     try refuseIfInterrupted()
     say(
@@ -202,7 +206,8 @@ private func copyOfASettled(
           + "the next run makes \(settled) again: \(error)"))
     try deleteOrRefuse(name, say: say)
     try deleteOrRefuse(settled, say: say)
-    return try unlessInterrupted(["create", name, chosen.device, chosen.runtime], say: say)
+    return try made(
+      by: ["create", name, chosen.device, chosen.runtime], under: hold, say: say)
   }
 }
 
@@ -278,7 +283,7 @@ private func makeASettled(
     ))
   do {
     let udid = try booted(
-      unlessInterrupted(["create", making, chosen.device, chosen.runtime], say: say), say: say)
+      made(by: ["create", making, chosen.device, chosen.runtime], under: hold, say: say), say: say)
     let quiet = try waitUntilQuiet(udid, pause: pause)
     try unlessInterrupted(["shutdown", udid], say: say)
     let off = try waitUntilOff(udid, say: say)
@@ -292,7 +297,9 @@ private func makeASettled(
           + (quiet ? "quiet by then" : "still at work when no longer waited for")))
     return udid
   } catch {
-    if let left = delete(making, say: say) { throw Refused("\(error)\n\(left)") }
+    if let left = delete(making, mayCome: hold.mayStillCome, say: say) {
+      throw Refused("\(error)\n\(left)")
+    }
     throw error
   }
 }
@@ -412,8 +419,8 @@ private func deviceTool(
           ": \(whySimctlHangs(say: say))"
         } else { "" }
       throw Refused(
-        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)"
-      )
+        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)",
+        end: end)
     }
     return try trimmedText(ofFile: output)
   }
@@ -424,6 +431,15 @@ private func deviceTool(
 private func unlessInterrupted(_ words: [String], say: (Line) -> Void) throws -> String {
   try refuseIfInterrupted()
   return try deviceTool(words, say: say)
+}
+
+/// The id of the simulator that simctl, given the words, has Apple's service make: one that may still come where simctl
+/// ended with no answer.
+private func made(by words: [String], under hold: SimulatorHold, say: (Line) -> Void) throws
+  -> String
+{
+  try refuseIfInterrupted()
+  return try hold.asking { try deviceTool(words, say: say) }
 }
 
 private struct ListedSimulator {
@@ -504,13 +520,15 @@ private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
   if let left = deleteAll(named: name, say: say).left { throw Refused(left) }
 }
 
-/// What stays is said, and answered, its hold kept for the next gate to find.
+/// What stays is said, and answered, its hold kept for the next gate to find. `mayCome` says that one was asked for with
+/// no answer: where none is seen, that is said.
 private func delete(
-  _ name: String, hold: SimulatorHold? = nil, why abandoned: String = "", say: (Line) -> Void
+  _ name: String, hold: SimulatorHold? = nil, mayCome: Bool = false, why abandoned: String = "",
+  say: (Line) -> Void
 ) -> String? {
   var (wasThere, left) = deleteAll(named: name, say: say)
   // the service may end the making that a signal took simctl from
-  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && hold != nil {
+  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && mayCome {
     sleep(1)
     (wasThere, left) = deleteAll(named: name, say: say)
   }
@@ -520,11 +538,20 @@ private func delete(
     return left
   }
   // simctl asks a service to make one, which may end it after a signal ended simctl: a hold whose simulator was not seen
-  // stays for the next gates to look again, until none can come any more
-  if let hold, wasThere || hold.age > Double(deviceToolBound) { hold.forget() }
+  // stays for the next gates to look again, until none can come any more, and so does one of which a try had no answer,
+  // as the one seen may be another try's
+  if let hold, (wasThere && !hold.mayStillCome) || hold.age > Double(deviceToolBound) {
+    hold.forget()
+  }
   if wasThere {
     say(.passed("simulator: deleted \(name)\(abandoned)"))
     tellOfTheEnd(deleted: "the simulator \(name)")
+  } else if mayCome {
+    let one =
+      "the simulator \(name), if Apple's service still makes it: simctl had asked for it, it was not there when last "
+      + "looked for, and the first run on a simulator on this Mac that finds it deletes it"
+    say(.failed("simulator: may be left: \(one)"))
+    tellOfTheEnd(left: one)
   }
   return nil
 }
@@ -575,7 +602,30 @@ private final class SimulatorHold: ~Sendable {
     try file.write(contentsOf: Data(text.utf8))
   }
 
-  /// The seconds since it was made or written.
+  /// Whether simctl once ended with no answer when asked for its simulator, as Apple's service may make that one yet.
+  private(set) var mayStillCome = false
+
+  /// Has its simulator made by `make`, which asks simctl for it. Its age counts from the ask, as what came before (the
+  /// making of the settled one) may have taken longer than one whose simulator is not seen is kept, and where simctl
+  /// ended with no answer from then, as simctl's own bound is as long.
+  func asking(_ make: () throws -> String) throws -> String {
+    try renew()
+    do {
+      return try make()
+    } catch {
+      // an exit status is an answer: none is made
+      if case .exited? = (error as? Refused)?.end { throw error }
+      mayStillCome = true
+      do { try renew() } catch let unrenewed { throw Refused("\(error)\n\(unrenewed)") }
+      throw error
+    }
+  }
+
+  private func renew() throws {
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: path)
+  }
+
+  /// The seconds since it was made, renewed or written.
   var age: Double {
     let attributes = try? FileManager.default.attributesOfItem(atPath: path)
     return (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) } ?? 0
