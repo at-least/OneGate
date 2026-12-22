@@ -71,8 +71,8 @@ func gateRun(
   saidWhenSignalled(say: say) {
     gateAnswer(
       arguments, on: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
-      repository: repository, inAContainer: inAContainer, privateRepositories: privateRepositories,
-      parts: parts, say: say)
+      repository: repository, inAContainer: inAContainer,
+      privateRepositories: askedOnce(privateRepositories), parts: parts, say: say)
   }
 }
 
@@ -122,8 +122,9 @@ private func gateAnswer(
         if inAContainer {
           say(
             .passed(
-              "gate: private repositories' names, the workflow of a private repository, the plans' reviews and the "
-                + "commits' trailers were looked at by the gate that started this container"))
+              "gate: private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
+                + "reviews and the commits' trailers were looked at by the gate that started this container"
+            ))
         } else {
           // before the standard, which would have the workflow mended first
           try workflowLookedAt()
@@ -140,9 +141,12 @@ private func gateAnswer(
       // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
       // holds: so each is looked at on each run, and before a container is begun
       func workflowLookedAt() throws {
-        try during("the look at a private repository's workflow") {
+        try during("the look at whether the repository is to have GitHub's workflow") {
           try refuseAWorkflowOfAPrivateRepository(
             repository: repository, say: say, privateRepositories: privateRepositories)
+          try refuseAPublicRepositoryWithNoWorkflow(
+            repository: repository, systems: systems, say: say,
+            privateRepositories: privateRepositories)
         }
       }
       func commitsLookedAt() throws {

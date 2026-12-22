@@ -52,20 +52,15 @@ func clones(
 private func nameOfClone(_ path: String) -> String { (path as NSString).lastPathComponent }
 
 /// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
-/// version's standard, and a private repository's to having no workflow, so that what an upgrade refuses of the files is
-/// met before it is installed. Each is looked at in a copy made here, so no clone is written into; `program` is the file
+/// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
+/// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is written into; `program` is the file
 /// that holds them. 0 where every one that has an `onegate.json` meets it.
 func holdEachCloneToTheStandard(
   _ words: [String], from folder: String, program: String, say: (Line) -> Void
 ) throws -> Int32 {
   let clones = try clones(named: words, from: folder)
-  // GitHub is asked once, and only where a workflow stands
-  var listed: Result<[PrivateRepository], any Error>?
-  func privateRepositories() throws -> [PrivateRepository] {
-    let answer = listed ?? Result { try privateRepositoriesGitHubGives() }
-    listed = answer
-    return try answer.get()
-  }
+  // for all of them, and only where one on GitHub needs the answer
+  let privateRepositories = askedOnce(privateRepositoriesGitHubGives)
   var met: [String] = []
   var found: [String] = []
   for clone in clones {
@@ -147,8 +142,38 @@ private func endOfTheStandard(
     try refuseIfInterrupted()
     return .refused(tip: tip, "\(error)")
   }
+  let noWorkflow = try refusalOfNoWorkflow(
+    in: copy, say: say, privateRepositories: privateRepositories)
   let (end, text) = try attempt([program, "standard"], in: copy)
   // a signal ended it too, which says nothing of the clone
   try refuseIfInterrupted()
-  return end == .exited(0) ? .met(tip: tip) : .refused(tip: tip, text)
+  // both, so that one look shows all there is to mend
+  let refused = [noWorkflow, end == .exited(0) ? nil : text].compactMap(\.self)
+  return refused.isEmpty ? .met(tip: tip) : .refused(tip: tip, refused.joined(separator: "\n"))
+}
+
+/// What `refuseAPublicRepositoryWithNoWorkflow` says of a repository, nil where it refuses nothing. One whose
+/// description does not read is refused for that by `onegate standard`.
+private func refusalOfNoWorkflow(
+  in copy: String, say: (Line) -> Void, privateRepositories: () throws -> [PrivateRepository]
+) throws -> String? {
+  let systems: [GateSystem]
+  do {
+    systems = try descriptionOfTheGate(in: copy, asked: ["standard"]).systems
+  } catch {
+    try refuseIfInterrupted()
+    say(
+      .passed(
+        "gate: whether it is to have \(gateWorkflow) is not known, as \(descriptionFile) does not read"
+      ))
+    return nil
+  }
+  do {
+    try refuseAPublicRepositoryWithNoWorkflow(
+      repository: copy, systems: systems, say: say, privateRepositories: privateRepositories)
+    return nil
+  } catch {
+    try refuseIfInterrupted()
+    return "\(error)"
+  }
 }

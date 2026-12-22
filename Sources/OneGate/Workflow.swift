@@ -180,3 +180,78 @@ package func refuseAWorkflowOfAPrivateRepository(
       + "alone, on Linux and on macOS, as GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }
+
+/// What a public repository with no `gateWorkflow` is told to write: a test holds it to the README's.
+let gateWorkflowToWrite = """
+  name: gate
+  on:
+    push:
+      branches: [main]
+  permissions:
+    contents: write
+  jobs:
+    gate:
+      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+      with:
+        systems: '["Linux"]'
+
+  """
+
+/// A public repository's full gate on Linux runs on GitHub's machines, by a `gateWorkflow` of its own: one on GitHub that
+/// is not among the private ones GitHub lists, whose gate names Linux and that has none, is refused with the file to
+/// write. A gate whose full run needs files git ignores (`LABEL onegate.reads`) is left out, as GitHub's machines have
+/// none of them. GitHub is asked last, where its answer decides alone; each way the check passes over a repository is
+/// said.
+func refuseAPublicRepositoryWithNoWorkflow(
+  repository: String, systems: [GateSystem], say: (Line) -> Void,
+  privateRepositories listed: () throws -> [PrivateRepository]
+) throws {
+  guard !FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
+  func passedOver(_ why: String) {
+    say(.passed("gate: no \(gateWorkflow) stands, and none is asked for, as \(why)"))
+  }
+  guard let name = try originOnGitHub(of: repository) else {
+    return passedOver("origin is no repository on GitHub")
+  }
+  guard systems.contains(.linux) else {
+    return passedOver("the gate names no Linux, the one system GitHub's machines run (\(name))")
+  }
+  guard try readsNamed(repository: repository).isEmpty else {
+    return passedOver(
+      "\(containerFile) has LABEL \(labelOfReads), whose files a full run needs and GitHub's machines lack: \(name)'s "
+        + "full gate on Linux is the machine's onegate test-main's")
+  }
+  let privateRepositories: [PrivateRepository]
+  do {
+    privateRepositories = try listed()
+  } catch {
+    try refuseIfInterrupted()
+    return say(
+      .passed(
+        "gate: no \(gateWorkflow) stands, and whether \(name) is public, so that it is to have one, is not known, as "
+          + "GitHub did not say: \(error)"))
+  }
+  guard !privateRepositories.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+    return passedOver(
+      "\(name) is private: its full gate on Linux is the machine's onegate test-main's")
+  }
+  throw Refused(
+    "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, and a public "
+      + "repository's full gate on Linux runs on GitHub's machines: write \(gateWorkflow), as\n\(gateWorkflowToWrite)"
+      + "Where the gate's packages come from a private repository it gives package-key too, and one whose full run needs "
+      + "files git ignores names them by LABEL \(labelOfReads) in \(containerFile) and has no such file: "
+      + "https://github.com/at-least/OneGate#where-the-full-gate-runs"
+  )
+}
+
+/// `listed`, asked at its first call alone: the later ones are given what it answered, or the error it threw.
+func askedOnce(
+  _ listed: @escaping () throws -> [PrivateRepository]
+) -> () throws -> [PrivateRepository] {
+  var answer: Result<[PrivateRepository], any Error>?
+  return {
+    let known = answer ?? Result { try listed() }
+    answer = known
+    return try known.get()
+  }
+}

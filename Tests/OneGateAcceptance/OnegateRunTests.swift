@@ -214,8 +214,9 @@ import Testing
   }
 }
 
-/// A clone in no such folder is held too, and a private repository to having no workflow, as onegate test holds it.
-@Test func standardEachHoldsACloneElsewhereAndAPrivateRepositorysWorkflow() throws {
+/// A clone in no such folder is held too, and a private repository to having no workflow and a public one to having one,
+/// as onegate test holds them.
+@Test func standardEachHoldsACloneElsewhereAndWhetherOneIsToHaveAWorkflow() throws {
   try inFolder { home in
     let program = try besideTheTests("onegate")
     try FileManager.default.createDirectory(
@@ -224,11 +225,16 @@ import Testing
       "src/a": "1", "onegate.json": describedGate(describedStep("unit", "true")),
       ".github/workflows/gate.yml": "a: 1\n",
     ]
-    for place in ["clones/in", "elsewhere/out", "elsewhere/in"] {
+    // a public one with no workflow, which the standard refuses too
+    let open = [
+      "src/a": "1", "onegate.json": describedGate(describedStep("unit", "true")),
+      "old.sh": "echo  'laid out otherwise'\n",
+    ]
+    for place in ["clones/in", "clones/open", "elsewhere/out", "elsewhere/in"] {
       let name = (place as NSString).lastPathComponent
       let origin = "\(home)/origins/o/\(name).git"
       if !FileManager.default.fileExists(atPath: origin) {
-        try inRepository(files) { made in
+        try inRepository(name == "open" ? open : files) { made in
           try git(["clone", "--quiet", "--bare", made, origin], in: home)
         }
       }
@@ -260,7 +266,10 @@ import Testing
         text.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
         "\(text)")
     }
-    #expect(text.contains(" refuses in out, for what each says above"), "\(text)")
+    #expect(text.contains("o/open is not among the private repositories GitHub lists"), "\(text)")
+    #expect(text.contains("write .github/workflows/gate.yml, as\nname: gate\n"), "\(text)")
+    #expect(text.contains("old.sh"), "\(text)")
+    #expect(text.contains(" refuses in open out, for what each says above"), "\(text)")
     #expect(try String(contentsOfFile: "\(home)/asked", encoding: .utf8) == "asked\n")
 
     // as the program names it: on macOS a temporary folder's path is a link's, and its folder's own begins with /private

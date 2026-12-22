@@ -100,8 +100,8 @@ system does not let it.
   the files to the standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each
   check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
   of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
-  in a copy, and a private repository to having no workflow, so that what an upgrade refuses of the files is met before
-  it is installed.
+  in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade refuses
+  of the files is met before it is installed.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them.
@@ -791,6 +791,11 @@ jobs:
   a pull request, one that does not parse as YAML or merges a mapping by `<<`, one of a gate that names no Linux, and
   one of a private repository, as GitHub lists the repositories gh is logged in for
   (`refuseAWorkflowOfAPrivateRepository` in Sources/OneGate/Workflow.swift).
+- `onegate test` refuses a public repository on GitHub whose gate names Linux and that has no such file, with the file to
+  write (`refuseAPublicRepositoryWithNoWorkflow` in Sources/OneGate/Workflow.swift). Public is one that is not among the
+  private repositories GitHub lists; where gh is not signed in, the run says that it is not known and goes on. A
+  repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's machines lack the files its full run
+  needs.
 - The run's own token pushes the pass as the note `onegate passed` reads, and a failure, with the run's address and the
   end of what each system printed, as a note on the commit in `refs/notes/gate-failed`.
 - A branch's runs are one at a time, and of those that wait GitHub keeps the newest; runs of two branches may overlap,

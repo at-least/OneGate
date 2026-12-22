@@ -414,6 +414,87 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
   }
 }
 
+/// A public repository's full gate on Linux runs on GitHub's machines, by a workflow of its own: one that has none is
+/// refused with the file to write. What cannot or need not have it is passed over, and the line says why.
+@Test func aPublicRepositoryWithNoWorkflowIsRefusedWithTheFileToWrite() throws {
+  try inRepository(["a": "1"]) { folder in
+    var said: [String] = []
+    var asked = 0
+    func check(
+      on systems: [GateSystem] = [.linux, .macOS],
+      _ listed: @escaping () throws -> [PrivateRepository] = { ["owner/other"] }
+    ) throws {
+      try refuseAPublicRepositoryWithNoWorkflow(
+        repository: folder, systems: systems, say: { said.append("\($0)") },
+        privateRepositories: {
+          asked += 1
+          return try listed()
+        })
+    }
+    try check()
+    #expect(said.last?.contains("origin is no repository on GitHub") == true, "\(said)")
+    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    try check(on: [.macOS])
+    #expect(said.last?.contains("the gate names no Linux") == true, "\(said)")
+    #expect(asked == 0, "GitHub is asked where its answer decides alone")
+
+    let refused = #expect(throws: Refused.self) { try check() }
+    let text = refused?.description ?? ""
+    #expect(
+      text.contains("owner/app is not among the private repositories GitHub lists"), "\(text)")
+    #expect(
+      text.contains("write .github/workflows/gate.yml, as\n\(gateWorkflowToWrite)"), "\(text)")
+
+    try check { ["Owner/App"] }
+    #expect(said.last?.contains("owner/app is private") == true, "\(said)")
+    try check { throw Refused("no gh") }
+    #expect(
+      said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")
+
+    try write(["onegate.Dockerfile": "FROM a\nLABEL onegate.reads=\"data/rom.bin\"\n"], in: folder)
+    let before = asked
+    try check()
+    #expect(said.last?.contains("LABEL onegate.reads") == true, "\(said)")
+    #expect(asked == before)
+
+    // one that has a workflow is the other checks' to hold
+    try write(
+      ["onegate.Dockerfile": "FROM a\n", ".github/workflows/gate.yml": "a: 1\n"], in: folder)
+    let lines = said.count
+    try check()
+    #expect(said.count == lines)
+  }
+}
+
+/// The gate asks GitHub once in a run, for the workflow and for the private repositories' names alike.
+@Test func aRunAsksGitHubOnceForThePrivateRepositories() throws {
+  try inRepository(["src": "1\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    func end(_ listed: [PrivateRepository]) -> (status: Int32, asked: Int, said: String) {
+      var asked = 0
+      var said: [Line] = []
+      let status = gateRun(
+        ["test"], on: [.linux, .macOS], repository: folder, inAContainer: false,
+        say: { said.append($0) },
+        privateRepositories: {
+          asked += 1
+          return listed
+        }
+      ) { [] }
+      return (status, asked, "\(said)")
+    }
+    let missing = end(["owner/other"])
+    #expect(missing.status == 1)
+    #expect(missing.said.contains("write .github/workflows/gate.yml, as"), "\(missing.said)")
+    try write([".github/workflows/gate.yml": gateWorkflowToWrite], in: folder)
+    let standing = end(["owner/other"])
+    #expect(!standing.said.contains("write .github/workflows/gate.yml, as"), "\(standing.said)")
+    // the look for names asked too, and stopped only after it
+    #expect(standing.said.contains("name was looked for, as origin"), "\(standing.said)")
+    #expect(standing.asked == 1)
+  }
+}
+
 /// The workflow is read as GitHub reads it: a file that does not parse, a merge key, an event alone or in a list, a
 /// with: that is no mapping, and the call's own permissions over the workflow's.
 @Test(
@@ -559,6 +640,8 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
   let blocks = readme.components(separatedBy: "```yaml\n").dropFirst()
     .compactMap { $0.components(separatedBy: "```").first }
   let example = try #require(blocks.first { $0.contains("gate-on-github.yml") })
+  #expect(
+    example == gateWorkflowToWrite, "one that has none is told to write another than the README's")
   try inRepository([".github/workflows/gate.yml": example]) { folder in
     try refuseAGateWorkflowOffTheStandard(repository: folder, systems: GateSystem.allCases)
   }
