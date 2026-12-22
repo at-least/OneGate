@@ -248,10 +248,22 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
     } throws: {
       "\($0)".hasPrefix("Package.swift: target Loose lacks .treatAllWarnings(as: .error), ")
         && "\($0)".contains("in Swift 6, written once:\nlet strict: [SwiftSetting] = [")
-        // a target with none on purpose looks as one that forgot them, so a test makes such a package itself
-        && "\($0)".hasSuffix(plainConsumerWritten)
+        && "\($0)".hasSuffix("as testdata/Consumer/Package.swift, where the standard reads nothing")
     }
   }
+}
+
+/// As a consumer writes it: no settings, no platform, and laid out by nobody.
+@Test func aPackageInATestdataFolderIsBuiltWithTheSettingsItHas() throws {
+  try inRepository([
+    "testdata/Consumer/Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+    let package = Package(name: "Consumer",  targets: [.executableTarget(name: "Consumer")])
+
+    """,
+    "testdata/Consumer/Sources/Consumer/main.swift": "print( 1 )\n",
+  ]) { try refuseWhatIsNotTheStandard(repository: $0) }
 }
 
 /// An exception a file writes for itself is one OneGate did not decide.
@@ -827,7 +839,10 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     }
     let each = told(over: .zero)
     #expect(each.allSatisfy { $0.contains(/^gate: the standard: .+ took \d+\.\d s$/) }, "\(each)")
-    for check in ["swift-format", "the rules on Swift's syntax", "the packages' settings"] {
+    for check in [
+      "the list of the Swift files", "swift-format", "the rules on Swift's syntax",
+      "the list of the packages", "the packages' settings",
+    ] {
       #expect(each.contains { $0.hasPrefix("gate: the standard: \(check) took ") }, "\(each)")
     }
     #expect(told(over: .seconds(3600)) == [])

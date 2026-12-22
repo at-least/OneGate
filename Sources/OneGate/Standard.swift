@@ -93,12 +93,11 @@ let standardSwiftSettingsWritten = """
   ]
   """
 
-/// Where a package with none of the settings may be: git holds none, as nothing would tell it from one that forgot
-/// them, and a mark that says so would be an exception a file writes for itself.
+/// Where a package with none of the settings stands, as `filesWrittenByHand` reads nothing there: elsewhere nothing
+/// would tell it from one that forgot them, and a mark that says so would be an exception a file writes for itself.
 let plainConsumerWritten =
-  "a package that has to show what a consumer with none of these settings sees is written by the test that builds it, its "
-  + "Package.swift with it, into a temporary folder it deletes after: git holds no such package, and no key or comment "
-  + "lets one be"
+  "a package that a test builds to show what a consumer with none of these settings sees is data of that test: put it in a "
+  + "folder named testdata, as testdata/Consumer/Package.swift, where the standard reads nothing"
 
 /// Has the compiler ask of each public type whether it is Sendable. A type that does not say so compiles in its own
 /// package and is refused where another first shares it, which its author never sees.
@@ -239,9 +238,10 @@ package func refuseWhatIsNotTheStandard(
 ) throws {
   let frozen = Set(sums.keys)
   let times = CheckTimes(limit: limit, say: say)
-  func each(_ checks: KeyValuePairs<String, () throws -> Void>) throws {
+  /// One of no name says the times of what it holds itself.
+  func each(_ checks: KeyValuePairs<String?, () throws -> Void>) throws {
     try refuseTogether(
-      checks.map { name, check in name.isEmpty ? check : { try times.taking(name, check) } })
+      checks.map { name, check in name.map { name in { try times.taking(name, check) } } ?? check })
   }
   try each([
     "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
@@ -254,8 +254,7 @@ package func refuseWhatIsNotTheStandard(
     "decisions told by who made them": {
       try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen)
     },
-    // of no name, as each says the times of what it holds
-    "": {
+    nil: {
       try refuseSwiftOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
     },
@@ -268,7 +267,7 @@ package func refuseWhatIsNotTheStandard(
     },
     "Python": { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
     "shell": { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
-    "": {
+    nil: {
       try refusePackagesOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
     },
@@ -410,15 +409,22 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
 private func refuseSwiftOffTheStandard(
   repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
 ) throws {
-  let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
-  let ignoring = swift.flatMap { file in
-    // one that cannot be read is told by the rules on Swift's syntax
-    ((try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)) ?? "")
-      .split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-      .filter {
-        // the directive swift-format obeys, a line comment of its own, with any space in it
-        $0.element.prefixMatch(of: /\s*\/\/\/?\s*swift-format-ignore/) != nil
-      }.map { "\(file):\($0.offset + 1)" }
+  let swift = try times.taking("the list of the Swift files") {
+    try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
+  }
+  let ignoring = times.taking("swift-format-ignore") {
+    swift.flatMap { file in
+      // one that cannot be read is told by the rules on Swift's syntax
+      let text = (try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)) ?? ""
+      if !text.contains("swift-format-ignore") { return [String]() }
+      return
+        text
+        .split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+        .filter {
+          // the directive swift-format obeys, a line comment of its own, with any space in it
+          $0.element.prefixMatch(of: /\s*\/\/\/?\s*swift-format-ignore/) != nil
+        }.map { "\(file):\($0.offset + 1)" }
+    }
   }
   try refuseTogether([
     {
@@ -494,10 +500,10 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
 private func refusePackagesOffTheStandard(
   repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
 ) throws {
-  let manifests = try filesWrittenByHand(
-    endingIn: ["Package.swift"], repository: repository, frozen: frozen
-  )
-  .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
+  let manifests = try times.taking("the list of the packages") {
+    try filesWrittenByHand(endingIn: ["Package.swift"], repository: repository, frozen: frozen)
+      .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
+  }
   let off = try times.taking("the packages' settings") {
     try manifests.flatMap { manifest in
       let folder = (manifest as NSString).deletingLastPathComponent
