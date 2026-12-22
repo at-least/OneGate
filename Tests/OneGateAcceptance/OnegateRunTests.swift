@@ -318,6 +318,22 @@ import Testing
   }
 }
 
+/// An open of its files may not return, so what it began is said before the first: here that first one is refused.
+@Test func testMainSaysItBeginsBeforeItOpensAFile() throws {
+  let program = try besideTheTests("onegate")
+  try inFolder { home in
+    try write([".cache": "a file, no folder"], in: home)
+    let ran = try attempt(
+      [program, "test-main", home, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"], in: home,
+      environment: ["HOME": home])
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    let lines = ran.text.split(separator: "\n")
+    #expect(lines.count >= 2, "\(ran.text)")
+    #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text)")
+    #expect(lines.last?.hasPrefix("onegate: ") == true, "\(ran.text)")
+  }
+}
+
 @Test func testMainRunsOutsideAnyCheckoutAndHandlesLockAndSignals() throws {
   let program = try besideTheTests("onegate")
   try inFolder { home in

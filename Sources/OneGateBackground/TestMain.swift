@@ -9,6 +9,13 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
     // refused words are told at once, before taking the lock or installing process-wide signal handlers
     background = try Background(
       words: words, folder: "\(home)/\(backgroundFolderInHome)", onegate: try ownProgram())
+    // before the first file is opened: on a Mac an open on another volume may not return while macOS asks on its screen
+    // whether a program may, and the run then stands there with nothing more said
+    say(
+      .passed(
+        "onegate test-main: onegate \(oneGateVersion) begins as process \(getpid()), for \(background.projects); it opens "
+          + "its files in \(home)/.cache/onegate next, and where no line follows this one, that has not returned: on a "
+          + "Mac, look at its screen for a question that waits for an answer"))
     // from before the wait for the lock, as another schedule's run may take hours and this one is at work all the while
     try background.giveSigns()
   } catch {

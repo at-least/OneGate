@@ -351,6 +351,8 @@ private func text(_ path: String) -> String {
       try watch(after: 4 * silentAtMost + minute * 60, "exit 255")
     }
     #expect(alerts() == 1)
+    // what the user is to look at stands in it, as nobody else can answer a question on a Mac's screen
+    #expect(text("\(folder)/alerted").contains("權限視窗"))
     // reached, and its sign is old; then back, and old again
     try watch(after: 5 * silentAtMost, sign(0))
     #expect(alerts() == 1)

@@ -731,7 +731,9 @@ package struct Background: Sendable {
       log("\(watched): its schedule is taken for stopped: \(why)")
       if !known.alerted {
         known.alerted = tried([
-          alert, "\(watched) 的背景完整 gate 排程超過 \(inChinese(silentAtMost))沒有動靜，可能停了或連不上",
+          alert,
+          "\(watched) 的背景完整 gate 排程超過 \(inChinese(silentAtMost))沒有動靜，可能停了、連不上，或卡在開檔。"
+            + "如果是 Mac，先看它的螢幕上有沒有等人回答的權限視窗；都沒有，再看它的排程紀錄最後一行",
         ])
       }
     } else if sign != nil {
