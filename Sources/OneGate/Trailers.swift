@@ -19,6 +19,42 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
           + "would publish is not known"))
     return
   }
+  try refuseWithoutTheirTrailers(commits, in: repository)
+  say(
+    .passed(
+      commits.isEmpty
+        ? "gate: no commit waits for a push, so no message was read for its trailers"
+        : "gate: the "
+          + (commits.count == 1
+            ? "message of the 1 commit a push would publish ends"
+            : "messages of the \(commits.count) commits a push would publish end")
+          + " with \(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
+    ))
+}
+
+/// `onegate trailers <commit>`, for a hook before each push: the gate passes over a commit that any branch of origin
+/// holds, as a forced push alone would mend it, so one pushed to a branch before its gate ran is refused here or nowhere.
+func refuseACommitWithoutItsTrailers(_ words: [String], in folder: String, say: (Line) -> Void)
+  throws
+{
+  guard words.count == 1 else {
+    throw Refused(
+      "onegate trailers takes one commit, and was given \(words): \(usage(of: "trailers"))")
+  }
+  let repository = try Repository(holding: folder).root
+  let (end, commit) = try attempt(
+    git(["rev-parse", "--verify", "--quiet", "\(words[0])^{commit}"]), in: repository)
+  guard end == .exited(0) else {
+    throw Refused("onegate trailers takes a commit, and \(words[0]) names none of \(repository)")
+  }
+  try refuseWithoutTheirTrailers([commit], in: repository)
+  say(
+    .passed(
+      "onegate trailers: the message of \(commit.prefix(12)) ends with "
+        + "\(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers"))
+}
+
+private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
   for commit in commits {
     let read = try answer(
@@ -45,14 +81,4 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
         + "writes has no trailers, so give it its message: git merge -m or -F, or git revert --no-commit, then git "
         + "commit -F")
   }
-  say(
-    .passed(
-      commits.isEmpty
-        ? "gate: no commit waits for a push, so no message was read for its trailers"
-        : "gate: the "
-          + (commits.count == 1
-            ? "message of the 1 commit a push would publish ends"
-            : "messages of the \(commits.count) commits a push would publish end")
-          + " with \(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
-    ))
 }

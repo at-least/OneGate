@@ -215,6 +215,21 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
+/// A run that prints the fix of each failure itself is given no filler for one.
+@Test func aRunThatPrintsItsOwnFixIsSaidTo() throws {
+  let file = described(
+    #"{"step": "red", "run": ["sh", "-c", "echo a:1: write b; false"], "always-runs": true, "prints-its-fix": true}"#
+  )
+  try inRepository(["a": "1", descriptionFile: file]) { folder in
+    let said = try entriesSaid(in: folder)
+    #expect(
+      said.first?.hasSuffix(
+        "a:1: write b\nsh -c echo a:1: write b; false ended with exit status 1: do what its own lines above say"
+      )
+        == true, "\(said)")
+  }
+}
+
 @Test func thePartsWhyIsToldWithAFailureInIt() throws {
   let file = described(
     "{\"step\": \"red\", \"run\": [\"false\"], \"always-runs\": true, \"fix\": \"mend it\"}"

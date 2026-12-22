@@ -107,6 +107,28 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
 }
 
 /// One trailer of the two missing is named alone.
+/// A branch of origin that holds a commit hides it from the gate, so the hook before the push asks of the commit alone.
+@Test func oneCommitIsReadForItsTrailersWhateverOriginHolds() throws {
+  try withUnpushed(["Of prose", "Title\n\nGate: a\nUntested: none"]) { folder in
+    try git(["push", "--quiet", "origin", "HEAD:refs/heads/aside"], in: folder)
+    #expect(refusal(folder) == nil)
+    func refused(_ words: String...) -> String? {
+      do {
+        try refuseACommitWithoutItsTrailers(words, in: folder) { _ in }
+        return nil
+      } catch { return "\(error)" }
+    }
+    let found = refused("HEAD~1")
+    #expect(
+      found?.contains("Of prose: git reads no Gate: and Untested: trailer") == true,
+      "\(found ?? "")")
+    #expect(refused("HEAD") == nil)
+    #expect(refused("nowhere")?.contains("nowhere names none of") == true)
+    #expect(
+      refused() == "onegate trailers takes one commit, and was given []: onegate trailers <commit>")
+  }
+}
+
 @Test func theMissingTrailerIsNamed() throws {
   try withUnpushed(["Title\n\nGate: a\n\(attribution)"]) { folder in
     #expect(refusal(folder)?.contains("git reads no Untested: trailer") == true)

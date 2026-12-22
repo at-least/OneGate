@@ -63,6 +63,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
   case says
   case why
   case fix
+  case printsItsFix = "prints-its-fix"
 
   case files
 
@@ -111,7 +112,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
       .gradleDetekt, .inFolder, .environment, .stopsAfter, .stopsWhenSilent,
       .simulator, .under,
       .mustFail, .prints,
-      .leavesUnchanged, .says, .fix:
+      .leavesUnchanged, .says, .fix, .printsItsFix:
       [.check, .step]
     case .onlyOn, .why: [.part, .check, .step]
     case .testedBy: [.check, .step, .ships]
@@ -171,6 +172,7 @@ enum DescriptionKey: String, CaseIterable, Sendable {
     case .says: #""says": "news: ""#
     case .why: #""why": "its tests read README.md's example""#
     case .fix: #""fix": "mend what the compiler says above""#
+    case .printsItsFix: #""prints-its-fix": true"#
     case .files: #""files": ["server/.build/release/server"]"#
     case .package: #""package": "server""#
     case .targets: #""targets": ["ServerTests"]"#

@@ -30,6 +30,13 @@ package func onegate(
         return 0
       }
     }
+  case "trailers":
+    return saidWhenSignalled {
+      ending {
+        try refuseACommitWithoutItsTrailers(rest, in: folder, say: say)
+        return 0
+      }
+    }
   case "version", "running":
     guard rest.isEmpty else {
       say(.failed("onegate: onegate \(name) takes no \(rest[0]): \(usage(of: name))"))

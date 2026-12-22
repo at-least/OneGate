@@ -98,6 +98,8 @@ cleared, so a git hook's finds the folder's repository.
   program that waits for them.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
   below).
+- `onegate trailers <commit>` refuses one commit whose message does not end with its trailers, for a hook before each
+  push: `onegate test` reads those alone that no branch of origin holds.
 - `onegate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
   with each written as other words ("A commit's message, or a text to publish", below).
 - `onegate review findings` shows the open findings of the models' reviews of the checkout's repository, filed by the
@@ -184,6 +186,7 @@ is `true` is left out where it is not so.
 | a check, a step | `"says": "news: "` |
 | a part, a check, a step | `"why": "its tests read README.md's example"` |
 | a check, a step | `"fix": "mend what the compiler says above"` |
+| a check, a step | `"prints-its-fix": true` |
 | "ships" | `"files": ["server/.build/release/server"]` |
 | "swift-test" | `"package": "server"` |
 | "swift-test" | `"targets": ["ServerTests"]` |
@@ -250,7 +253,8 @@ is `true` is left out where it is not so.
     other character.
 - `"reads"` are what a step is run again for; `"reads-its-sources"` adds the folders its `swift-test`'s targets are
   built from, and `"always-runs"` stands in place of both. `"why"` is told with a failure, and `"fix"` ends it, which a
-  `"run"` and a `"refuse-lines"` must have, as nobody else knows it.
+  `"run"` and a `"refuse-lines"` must have, as nobody else knows it. A `"run"` whose program prints the fix of each
+  failure itself says `"prints-its-fix"` in its place.
 - `"tested-by"` names the steps or checks that test a program of the repository before what it says is trusted, and
   `"needs"` the steps whose result this one takes: one that was skipped runs first.
 - `"must-fail"` is for a program that has to refuse something, and goes with `"prints"`, what it has to say.

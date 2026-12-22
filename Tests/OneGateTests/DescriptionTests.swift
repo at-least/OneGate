@@ -137,7 +137,7 @@ private func file(
       == "onegate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
       + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
       + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
-      + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix")
+      + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix, prints-its-fix")
   #expect(
     refusal(
       #"{"systems": ["linux"], "owner": "x", "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#
@@ -377,7 +377,14 @@ private let wrong: [Wrong] = [
   Wrong(
     file(steps: #"{"step": "unit", "run": ["a"], "always-runs": true}"#),
     "2: the step server/unit does not say what to do when it fails: add \"fix\": \"mend what the compiler says above\", in "
-      + "words of this step"),
+      + "words of this step, or \"prints-its-fix\": true where each failure of its run prints its own"
+  ),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b", "prints-its-fix": true}"#),
+    "2: the step server/unit has both \"fix\" and \"prints-its-fix\", which says that the run prints what to do: delete "
+      + "one"),
   Wrong(
     file(steps: #"{"step": "unit", "run": ["a"], "fix": "b"}"#),
     "2: the step server/unit does not say which files it reads: add \"reads\" with each file and folder a change of which "

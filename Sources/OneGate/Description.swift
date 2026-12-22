@@ -201,15 +201,25 @@ struct DescriptionReader {
     entry.says = text(.says, of: fields)
     entry.testedBy = texts(.testedBy, of: fields) ?? []
     entry.why = text(.why, of: fields)
+    let printsItsFix = holds(.printsItsFix, of: fields)
+    if printsItsFix, fields.members[.fix] != nil {
+      refuse(
+        fields.line(of: .printsItsFix),
+        "\(what) has both \"fix\" and \"prints-its-fix\", which says that the run prints what to do: delete one"
+      )
+    }
     if let fix = text(.fix, of: fields) {
       entry.fix = fix
+    } else if printsItsFix {
+      entry.fix = "do what its own lines above say"
     } else if fields.members[.fix] == nil,
       fields.members[.run] != nil || fields.members[.refuseLines] != nil
     {
       refuse(
         value.line,
         "\(what) does not say what to do when it fails: add \(DescriptionKey.fix.example), in words of this "
-          + "\(kind.rawValue)")
+          + "\(kind.rawValue), or \(DescriptionKey.printsItsFix.example) where each failure of its run prints its own"
+      )
     }
     if kind == .step { readAStepsOwn(of: &entry, fields) }
     entry.does = whatItDoes(value)

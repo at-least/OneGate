@@ -51,7 +51,9 @@ private let kindsOfAnEntry: [(key: DescriptionKey, takes: Set<DescriptionKey>)] 
   return [
     (
       .run,
-      ofTests.union([.inFolder, .simulator, .mustFail, .prints, .leavesUnchanged, .says])
+      ofTests.union([
+        .inFolder, .simulator, .mustFail, .prints, .leavesUnchanged, .says, .printsItsFix,
+      ])
     ),
     // swift test writes what its tests print in blocks, so it is silent while they run
     (.swiftTest, ofTests.subtracting([.stopsWhenSilent]).union([.simulator])),
