@@ -129,15 +129,15 @@ func noteFailure(
   }
 }
 
-/// Notes on `commit` a run on this system that decided nothing of it; answers as `noteFailure`.
+/// Notes on `commit` a run on this system that decided nothing of it and ended at `time`; answers as `noteFailure`.
 func noteUndecided(
-  _ run: WholeRun, of commit: String, in repository: Repository
+  _ run: WholeRun, of commit: String, in repository: Repository, at time: Date
 ) throws -> String? {
   var ends: [String] = []
   for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
   if case .passedAtTheSecondRun = run.end { ends.append("passed when it ran once more") }
   // to the thousandth, as a line that is there already is added once: of two runs that end in one second each counts
-  let ended = Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+  let ended = time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   return try pushed(
     line: "\(ended) \(ends.joined(separator: "; then "))",
     to: undecidedRef(of: .current), of: commit, in: repository)

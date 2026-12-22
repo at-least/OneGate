@@ -179,11 +179,11 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .passedAtTheSecondRun(let failed):
     // after a check the second run was of every step, whose pass the next --note would tell of with no step run
     try forgetPasses(in: ready.record, notIn: ready.recorded)
-    refusal = try noteUndecided(run, of: commit, in: repository)
+    refusal = try noteUndecided(run, of: commit, in: repository, at: Date())
     noted = notedAsUndecided
     (status, ended) = (passedAtTheSecondRunAlone, "\(failed), and passed when it ran once more")
   case .failed(let failed) where !isOfTheCommit(run.failures):
-    refusal = try noteUndecided(run, of: commit, in: repository)
+    refusal = try noteUndecided(run, of: commit, in: repository, at: Date())
     noted = notedAsUndecided
     (status, ended) = (1, failed)
   case .failed(let failed):

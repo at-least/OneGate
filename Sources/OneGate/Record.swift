@@ -268,16 +268,23 @@ struct Repository {
     .filter { !$0.isEmpty }
   }
 
-  /// Adds the note to those of origin's `ref` as last fetched, and pushes them: built in a ref of this run's own, as any
-  /// fetch of the notes in this clone sets `ref` back meanwhile. Refused when origin's has moved.
-  func pushNote(_ text: String, of commit: String, to ref: String) throws {
+  /// Gives the commit the note that `text` makes of the one origin's `ref` has, as last fetched, nil where that is to
+  /// stay, pushes it and answers it. It is read from a ref of this run's own and built there, as any fetch of the notes
+  /// in this clone moves `ref` meanwhile: a note made of the older one would take the place of the newer. Refused when
+  /// origin's has moved.
+  @discardableResult
+  func pushNote(
+    of commit: String, to ref: String, _ text: (_ noted: String?) -> String?
+  ) throws -> String? {
     let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
     if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
     defer { _ = try? read(["update-ref", "-d", own]) }
-    try read(["notes", "--ref=\(own)", "add", "--force", "--message", text, commit])
+    guard let wanted = text(note(of: commit, in: own)) else { return nil }
+    try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
+    return wanted
   }
 
   /// Every path a step may read is one of them or a folder of them. One that git lists and the checkout lacks, as it is

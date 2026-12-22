@@ -336,7 +336,8 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   #expect(endOfOutputWithEachFailure("\(early)\n\(end)\n") == "\(early)\n\(end)")
 }
 
-/// Else a commit whose runs end at once would be run for ever, as `onegate due` counts the lines.
+/// Else a commit whose runs end at once would be run for ever, as `onegate due` counts the lines. The times are off the
+/// thousandth, as one is cut or rounded to it.
 @Test func eachUndecidedRunHasALineThoughTwoEndInOneSecond() throws {
   try withApp([:]) { app in
     for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
@@ -347,13 +348,13 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       try wholeRun(by: "onegate") { _ in
         GateRun(end: .signaled(SIGKILL), log: "\(app.folder)/none", gaveWay: false)
       })
-    // of six in a row two at least end in one second, as a note takes some hundredths of one
-    for _ in 1...6 {
-      #expect(try noteUndecided(run, of: try app.tip(), in: repository) == nil)
+    for ended in [1_797_000_000.2502, 1_797_000_000.2512] {
+      let time = Date(timeIntervalSince1970: ended)
+      #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) == nil)
     }
     let ref = undecidedRef(of: .current)
     let note = try gitAnswer(["notes", "--ref=\(ref)", "show", "main"], in: app.origin)
-    #expect(undecidedEnds(in: note).count == 6, "\(note)")
+    #expect(undecidedEnds(in: note).count == 2, "\(note)")
   }
 }
 

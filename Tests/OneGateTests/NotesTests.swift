@@ -55,7 +55,8 @@ private func refusal(_ work: () throws -> Void) -> String? {
 
     // the other system's, pushed by its own machine
     let passed = try gitAnswer(["rev-parse", "HEAD"], in: there.root)
-    try there.pushNote("\(other.rawValue), Swift 1: app", of: passed, to: noteRef(of: other))
+    try there.pushNote(of: passed, to: noteRef(of: other)) { _ in "\(other.rawValue), Swift 1: app"
+    }
     var said: [Line] = []
     try refuseUnlessPassed("HEAD", on: systems, in: clone) { said.append($0) }
     #expect(said.count == 2)
@@ -176,6 +177,31 @@ private final class Ran: Sendable {
   }
 }
 
+/// Between the read of a commit's note and the push of the one made of it, another machine pushes a line of its own and
+/// another command of this clone fetches the notes: the line stays.
+@Test func aNoteFetchedWhileAnotherIsMadeOfTheOlderOneIsNotLost() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    let there = try cloned("\(folder)/repository", as: "there", in: folder)
+    let head = try #require(clone.commit("HEAD"))
+    var tries = 0
+    let refusal = try pushed(head, to: readsRef, in: clone) { noted in
+      tries += 1
+      if tries == 1 {
+        #expect(throws: Never.self) {
+          try there.pushNote(of: head, to: readsRef) { _ in "theirs" }
+          try clone.fetchNotes([readsRef])
+        }
+      }
+      return [noted, "ours"].compactMap { $0 }.joined(separator: "\n")
+    }
+    #expect(refusal == nil)
+    let note = try gitAnswer(
+      ["notes", "--ref=\(readsRef)", "show", head], in: "\(folder)/repository")
+    #expect(note == "theirs\nours")
+    #expect(tries == 2)
+  }
+}
+
 @Test func aPushRefusedOnceIsTriedAgain() throws {
   try withPassedClone(of: [server]) { clone, folder in
     try hook("update", "[ -e again ] || { touch again; exit 1; }", in: "\(folder)/repository")
@@ -203,8 +229,8 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
       ("a; left to macOS: a/x", "a", nil),
     ] as [(String, String, String?)] {
       try clone.fetchNotes()
-      try clone.pushNote("Linux, Swift 1: \(linux)", of: head, to: noteRef(of: .linux))
-      try clone.pushNote("macOS, Swift 1: \(macOS)", of: head, to: noteRef(of: .macOS))
+      try clone.pushNote(of: head, to: noteRef(of: .linux)) { _ in "Linux, Swift 1: \(linux)" }
+      try clone.pushNote(of: head, to: noteRef(of: .macOS)) { _ in "macOS, Swift 1: \(macOS)" }
       let why = refusal {
         try refuseUnlessPassed("HEAD", on: GateSystem.allCases, in: clone) { _ in }
       }

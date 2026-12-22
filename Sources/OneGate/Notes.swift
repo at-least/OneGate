@@ -100,8 +100,7 @@ func pushed(
   for _ in 0..<3 {
     do {
       try repository.fetchNotes([ref])
-      guard let wanted = text(repository.note(of: commit, in: ref)) else { return nil }
-      try repository.pushNote(wanted, of: commit, to: ref)
+      guard let wanted = try repository.pushNote(of: commit, to: ref, text) else { return nil }
       try repository.fetchNotes([ref])
       if repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
