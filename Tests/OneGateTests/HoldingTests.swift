@@ -12,11 +12,13 @@ import Testing
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
     var said: [String] = []
+    var openForTheWork = 0
     let answer = try whileHolding(path, what: "the kite", sayingEach: .milliseconds(1)) { line in
       if case .passed(let text) = line { said.append(text) }
       if said.count == 3 { flock(other, LOCK_UN) }
     } _: {
       said.append("worked")
+      openForTheWork = descriptorsOfThisProcess(onTheFileOf: other)
       return flock(other, LOCK_EX | LOCK_NB)
     }
     #expect(answer != 0, "the file was not held for the work")
@@ -27,13 +29,21 @@ import Testing
         "onegate: still waiting, for 0s now, for the other process that holds the kite",
         "onegate: waited 0s for the kite, and holds it now", "worked",
       ])
-    // a program that another test starts at that moment has the file held too, until it runs: it is let go of then
-    let limit = ContinuousClock.now + .seconds(30)
-    var isLetGo = false
-    while !isLetGo, ContinuousClock.now < limit {
-      isLetGo = flock(other, LOCK_EX | LOCK_NB) == 0
-      if !isLetGo { usleep(10_000) }
-    }
-    #expect(isLetGo, "the file was still held half a minute after the work")
+    // whether another could take it now is not asked, as a program that another test starts has the file held too until
+    // it runs
+    #expect(openForTheWork == 2, "this one's and the test's own")
+    #expect(descriptorsOfThisProcess(onTheFileOf: other) == 1, "the test's own alone")
+  }
+}
+
+private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) -> Int {
+  func file(of descriptor: Int32) -> stat? {
+    var read = stat()
+    return unsafe fstat(descriptor, &read) == 0 ? read : nil
+  }
+  guard let wanted = file(of: descriptor) else { return 0 }
+  let open = (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd")) ?? []
+  return open.compactMap { Int32($0) }.compactMap(file).count {
+    $0.st_dev == wanted.st_dev && $0.st_ino == wanted.st_ino
   }
 }
