@@ -162,10 +162,10 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
-/// The README speaks of each subcommand the program has, and of no other.
+/// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
 @Test func theREADMENamesEachSubcommand() throws {
   let named = Set(try readme().matches(of: /`onegate ([a-z-]+)/).map { String($0.output.1) })
-  #expect(named == Set(subcommands.map(\.name)))
+  #expect(named == Set(subcommands.map(\.name) + helpWords + [versionFlag]))
 }
 
 @Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {

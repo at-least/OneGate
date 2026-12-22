@@ -4,6 +4,10 @@ import Foundation
 /// versions before 0.36, runs.
 package let gateFolder = "Gate"
 
+/// What `onegate` takes in a subcommand's place, for each one's usage and for its own version.
+let helpWords = ["help", "--help"]
+let versionFlag = "--version"
+
 /// Whether the words are a subcommand and `--help` alone: after a subcommand's own first word it may be another
 /// program's, as Gradle's in `onegate gradle android --help`.
 package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
@@ -16,12 +20,12 @@ package func onegate(
   _ words: [String], in folder: String, home: String, testMain: ([String]) -> Int32
 ) -> Int32 {
   // what is asked of a program first: --version is the subcommand version
-  let words = words == ["--version"] ? ["version"] : words
+  let words = words == [versionFlag] ? ["version"] : words
   guard let name = words.first else {
     say(.failed("onegate: its subcommands are \(usage())"))
     return 1
   }
-  if ["help", "--help"].contains(name) {
+  if helpWords.contains(name) {
     guard words.count == 1 else {
       say(
         .failed(
