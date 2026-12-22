@@ -441,10 +441,10 @@ review of either is held beside the other's: it goes once the first of the stage
     how each is closed: each of them up to 20, and past that their number, the newest 10 and the command that shows them
     all. `onegate review close <id> mended <commit>` and `onegate review close <id> no-fault "<why>"` close one, from any
     machine, by a commit pushed to the findings' repository from a clone of OneGate's own.
-  - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine by one agent in a
-    container, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
-    holds nothing back. The refusal of a plan with no review names `onegate review plan-again`. The second agent joins
-    once its sign-in in a container is tried.
+  - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine that reviews,
+    away from the rest of it, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
+    holds nothing back. The refusal of a plan with no review names `onegate review plan-again`. The second agent joined
+    in 0.39.0.
   Built in 0.37.0. Tried with the agent of plans in a container: it was signed in there by a copy, and answered that
   its quota was spent, which was noted so; a finished answer by it waits for its quota. What the machines are to give
   it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review waiting --each` on the Linux machine that
@@ -477,8 +477,8 @@ hold where this says nothing.
   first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
   repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `onegate review waiting
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
-  plans waiting first, as a plan holds work back, then one range alone, the one due longest, so that a plan waits for
-  one range's turn at most; a range's turn has a bound of its own, longer than a plan's. `onegate review range`, in a
+  plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan
+  waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `onegate review range`, in a
   checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
   wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
   its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,
@@ -496,9 +496,9 @@ hold where this says nothing.
   no object of a file that stands only before A, none of a secret's path, no alternates and no remote, read over every
   object of the copy and every file beside it. The last tree and its patches are written from a repository of OneGate's
   own that borrows the clone's objects and none of its config, so each file is given as committed: git runs the programs
-  a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and that the review reads
-  and builds nothing: R2's container is R1's image (git and ripgrep), so its points are proved by reading, and each
-  finding says so. The repository's own image, in which a reviewer builds and runs tests, is R2's second stage, below; until R3, the macOS files are read here too, as every file is Linux's.
+  a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and what can
+  be run where the review is ("The sandbox of a review", below); until R3, the macOS files are read here too, as every
+  file is Linux's.
 - **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
   proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
   sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
@@ -522,40 +522,61 @@ hold where this says nothing.
   <time>: <why>`, a spent quota with `<reviewer>'s quota is spent` as its why and no finding. Either is tried again only
   with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
   noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
-  begun again, and resuming is the stage after the repository's own image. A spent quota ends the run's ranges, as each
-  turn would be spent too, and its range waits the day a failed one does. What is wrong with the machine for every range
-  (no program, no prompt, no image) is refused and noted nowhere; any other error once a range is begun is that range's
+  begun again, and resuming is a stage of its own, after this one. A spent quota ends the run's reviews by that
+  reviewer, as each turn would be spent too, and its range waits the day a failed one does. What is wrong with the
+  machine for every range (no program, no prompt, no sandbox) is refused and noted nowhere; any other error once a range is begun is that range's
   failure, noted in general words and told in full in its finding, as a range with no note would be the one due longest
   at each run and hold back every other.
 - **The machine's file.** The key `plans` becomes `reviewer`, as it reviews plans and ranges, and in it the reviewer's
   own name is `name` and the prompt of plans `plan-prompt`, beside which ranges take a `range-prompt` of their own, as
   the machine's words for a plan ask what a plan misses; the version that reads it refuses `plans` and names the change,
-  and dotfiles changes the file of the Linux machine that reviews with that version. A list comes with the second agent, and with it which of their notes releases a plan.
-- **Its tests.** As R1's: a fake reviewer in a real container in MachineTests (the copy, its left-out paths, the found
-  files, the findings written and closed, the note), the rest without docker: where a range begins, when it is taken,
+  and dotfiles changes the file of the Linux machine that reviews with that version. Since 0.39.0 the
+  key is `reviewers`, a list in whose order they review, as a second agent joined: each has its own notes, ranges,
+  findings and lock, one's spent quota or failure leaves the others their turn, and a plan is released by the first
+  finished review of any, as the gate has read the notes all along; the others' points are told as they come. A spent
+  quota or a failure is noted on a plan once each reviewer has answered, as "What its own plan has to answer" says.
+  The key `shown` lists the paths of the machine's own tools that a review's sandbox shows.
+- **A sign-in that is renewed in use** (Claude's, whose renewal gives a new token to renew by) is not copied, as a copy
+  renewed in a sandbox may end the machine's own. Such a reviewer's key `environment` gives variables, each by the name
+  of the one it is read from: the value, a token that is not renewed, comes from the environment the command is started
+  with, by the program that keeps the machine's keys, and stands in no file of the machine's. An output, a point or a
+  proof that holds such a value is a failure of which nothing is kept: that keeps a mistake from the findings, and no
+  reviewer that means to send its token away.
+- **Its tests.** As R1's: a fake reviewer in a real sandbox in MachineTests (the copy, its left-out paths, the found
+  files, the findings written and closed, the note), the rest without one: where a range begins, when it is taken,
   which copy, the front matter, the closing of a failed one. A name of a private repository stands in none of them.
 
-#### R2's second stage: the repository's own image
+#### The sandbox of a review
 
-A range's reviewer builds the repository and runs its tests, so that a point is proved by a run and not by reading
-alone. It is built after the first stage's first review by a real agent has ended and its points were read, and once
-the owner accepts what the sign-in is then beside ("What gets worse, and is accepted"). The image is as "What its own
-plan has to answer" says; the rest:
+Since 0.39.0 a review runs in a unit of the user's systemd (`systemd-run --user`) on the machine itself and in no
+container: `ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift says each property. It took the place of the image the
+reviews had and of the second stage planned here, a build in each repository's own image, as one thing does both: the
+machine that reviews has the tools every repository is gated with, so no image is built, held under a lock, made anew
+after some days or missing what an agent's program needs, and a sandbox starts in a fifth of a second.
 
-- **What the container is given.** The copy and `found/` as now, but the copy is writable, as a build writes beside its
-  sources; OneGate runs no git in it afterwards and reads `found/` alone, as the reviewer may have written a config or a
-  hook there. The program `onegate` itself, read-only, so that the prompt names one way to run a test in every
-  repository of an `onegate.json`: `onegate test --step <part>/<step> --filter <text>`. Tried in both forms of copy, in
-  OneGate's own image under the first stage's limits, with no origin and no gh: the build and one test took 63 s and
-  5.0 GB of the 8 GB. Nothing of the machine's caches is given: a public package is fetched in the container.
+- **What it is given.** Its root is empty and read-only, and what stands in it is named: the system's programs and
+  libraries (`/usr`), the few files of `/etc` a program starts with, the paths of `shown`, the reviewer's program, the
+  copy, `found/`, a home and a `/tmp` of its own. So nothing of the machine is there because a list forgot to hide it.
+  The home stands at the home folder's own path, as the machine's tools look for their own there. It has no process of
+  another session (`PrivatePIDs`), no socket of docker, of systemd or of an ssh agent, no setuid program's rights, and
+  limits of memory and of processor weight.
+- **Its network is its own**, by `pasta` (Debian's `passt`), which opens the internet and no port the machine listens on
+  at its loopback address, a production's among them. A port that listens at every address of the machine is reached by
+  another of its addresses, as from docker's own network and from any machine beside it. A unit of the user's systemd
+  has no wall of its own for that: `IPAddressDeny` has no effect without root, as tried.
+- **A range's reviewer builds and runs tests** there, so that a point is proved by a run and not by reading alone. The
+  range's copy is writable, as a build writes beside its sources; OneGate runs no git in it afterwards and reads
+  `found/` alone, as the reviewer may have written a config or a hook there. A repository of an `onegate.json` has one
+  way to run a test, `onegate test --step <part>/<step> --filter <text>`, which runs in both forms of copy with no
+  origin and no gh. A public package is fetched in the sandbox. A test that needs docker, a key or a service of the
+  machine fails there, and the prompt says that this is no fault of the range. A plan's tree stays read-only, as nothing
+  of a plan is built.
 - **What a finding says.** The prompt asks each point for the command it ran and the end of its output, or that it ran
-  none and why; the finding's sentence that nothing was run is written only for a review by reading. A proof that is a
-  test stands in the point's folder as now.
-- **Its tests.** In MachineTests, with a fake reviewer that runs a step by the mounted `onegate`: the build and a test
-  run in the copy; an image built once for two reviews, and anew when it is too old (its age given, not waited for); a
-  Dockerfile that does not build, reviewed by reading; a label left out and named; a review past its folder's size
-  ended; no key and none of the machine's caches in the container. Without docker: the image's name, its age, the
-  prompt's words for each case.
+  none and why. A proof that is a test stands in the point's folder.
+- **What a killed run leaves**, a unit that runs on and a folder, is named by the number of its program, and stopped and
+  deleted by the next review once no program has that number.
+- **On a machine that starts none** (macOS; a Linux with no user manager, or an older systemd) a review is refused with
+  what is wanted, before any begins.
 
 commit-review goes from the machines, its data with it (all of it can be made again), once a version with R1 is
 installed on each, the hook of a session's start runs `onegate review findings`, and the last repository with a `Gate/`
@@ -568,15 +589,8 @@ has moved, as the OneGate it pins names the old program's command in its refusal
   it ended. One that a stop or a spent quota ended is
   resumed by its id. The agent divides a large range itself, so nothing shows that it read each file; a whole repository
   is read only when someone asks, and no commit waits for that.
-- **It runs in a container** on Linux, of the image the repository's full run has, or of a plain Swift one where it has
-  none.
-  Mounted are a copy of the tree without the files that hold secrets, the agent's program read-only, its sign-in, a
-  folder for its session and one for what it found with its proofs. Nothing else of the machine is there, so no list of
-  folders to hide is kept. The socket of docker is not given, as it would open the machine: a test that starts a
-  container of its own is read and not run. Its network is docker's own, never the machine's, and its home is its own: a
-  build a reviewer starts reaches no daemon the machine runs (Gradle's and Kotlin's, which a reviewer's Gradle build
-  reached through commit-review's wall) and no port the machine listens on at its loopback address. The container has
-  limits of memory and of processor weight, and is deleted after the review.
+- **It runs in a sandbox** on Linux, as "The sandbox of a review" says: a build a reviewer starts reaches no daemon the
+  machine runs (Gradle's and Kotlin's, which a reviewer's Gradle build reached through commit-review's wall).
 - **It is apart from the gate:** a schedule of its own, and a model's failure or finding fails no gate. The one thing a
   gate asks of it stays the review of a plan before the work the plan describes.
 - **What is one user's stays with the user:** the reviewers' commands to start and to resume, the prompts, the names of
@@ -589,8 +603,8 @@ has moved, as the OneGate it pins names the old program's command in its refusal
   repository that someone asked for, with files of both is two reviews, one on each system: each is given the whole
   tree and the whole difference to read, is told which files are its own to judge, and is a session and a kept line of
   its own.
-- On macOS, which has no containers, a review runs in a virtual machine made for it and deleted after, with what a
-  container is given on Linux and nothing else of the Mac.
+- On macOS, which has no such sandbox, a review runs in a virtual machine made for it and deleted after, with what a
+  sandbox is given on Linux and nothing else of the Mac.
 
 Tried on 2026-12-20 with one of the two reviewing agents: a first turn in a container, the container deleted, a file
 changed, and a new container of the same image and the same folder for the session, which resumed by the id, knew what
@@ -611,9 +625,8 @@ session. What that asks of the design:
 
 What its own plan has to answer, found by a review of this one:
 
-- The copy of a sign-in that an agent renewed is lost with the container. Whether the renewal ends the older one is the
-  provider's: where it does, the account has a folder of its own, mounted in place of a copy, and one turn of it runs at
-  a time. Else a copy that a killed run left is deleted by the next.
+- The copy of a sign-in that an agent renewed is lost with the sandbox. Whether the renewal ends the older one is the
+  provider's: where it does, the reviewer is given a token by its `environment` and no copy.
 - `refuseWorkOnPlansNotReviewed` reads a note on the very commit that added a plan, of one finished plan review, or of a
   quota spent. So such a commit is reviewed alone beside its range, and its note is written as today. The gate does not
   know how many reviewers there are, and takes a quota spent for an answer where no other note says otherwise. So one
@@ -624,22 +637,9 @@ What its own plan has to answer, found by a review of this one:
   refusal names changes with the program.
 - A repository that has not moved is told by its pinned OneGate to run `commit-review plan-again`, so the old program
   stays on the machines until the last has moved.
-- Which image: that of `onegate.Dockerfile` at the range's last commit; a repository with none is reviewed by reading, in
-  the reviews' own image. A full run deletes its image, so a review has its own, named by the hash of the Dockerfile's
-  bytes alone, as it is built from an empty folder and one that copies a file is refused, as for a full run. The lock of
-  the reviews' own image is held through the look for it and its build, so none is built twice. One older than 30 days
-  is built anew, as its layers hold the packages of the day it was made, and after a build each such older image is
-  removed without force, which docker refuses for one in use. It does not have the label `onegate.gate`, as a full run
-  deletes each image with that one whose program is gone. One that does not build ends no review: the range is reviewed
-  by reading, and what it found says that nothing could be built and why. As the range's failure it could hold a
-  repository's reviews back for good, as a range cut at the most commits of a review ends at the same commit each day,
-  which no later mend of the Dockerfile enters.
-- All that a review may write is in one folder of its own on the machine, its container's other files being read-only:
-  the copy of the repository, the agent's home and session, the caches, what it found, `/tmp`. So a resumed session goes
-  on from the proofs and the build it left, and what is measured is all there is, as docker limits no mounted folder:
-  past a set size the review has failed and is said to have, for what it took. The folder is deleted once its review has
-  ended, failed or been given up after a set time. One turn of a reviewer runs at a time, under a lock of that reviewer
-  whose file stays; what deletes asks for it without waiting, and leaves what is in use to its next look.
+- All that a review may write is in one folder of its own on the machine: the copy of a range, the agent's home and
+  session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One turn of a reviewer
+  runs at a time, under a lock of that reviewer whose file stays.
 - The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that
   file taken out of the checkout still gives it. Where the range is a line of commits on from its first one's parent, as
   most are, and no tree of it or of that parent holds such a file, the copy is a shallow clone cut at that parent, with
@@ -689,21 +689,18 @@ What its own plan has to answer, found by a review of this one:
   packages read with a key) is named by no file of the repository for macOS, as `onegate.Dockerfile` does for Linux. And
   one that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `onegate running`
   tells of gates alone.
-- An agent's program needs what the repository's image may lack (a runtime, the certificates), packages read with a key
-  are fetched before the container starts, and their cache is mounted. What an image's labels ask for (`boots`,
-  `devices`, `reads`) opens the container, or shows files of the machine, to what runs in it, so a review gives them up
-  and says which tests it could not run.
+- What a full run's image asks for by its labels (`boots`, `devices`, `reads`), a review's sandbox has not, and the
+  review says which tests it could not run.
 
 Untried: the same with the other agent, a session that a spent quota ended, and any of it in a virtual machine on macOS.
-An agent that cannot resume in a container reviews nothing until it can.
+An agent that cannot resume in a sandbox begins its review again.
 
 ## What gets worse, and is accepted
 
-- Not accepted yet, and asked of the owner before R2's second stage is built: a range's review that builds runs the
-  build scripts and the tests of the repository and of every package it depends on, as the user the reviewer runs as,
-  with the copy of the reviewer's sign-in in its home and the network open. A package gone bad could send that sign-in
-  away. In the first stage the reviewer's program alone runs there, and a full run's container holds no key. The sign-in
-  cannot be kept from what the reviewer starts, as it reads it as the same user.
+- A range's review that builds runs the build scripts and the tests of the repository and of every package it depends
+  on, as the user the reviewer runs as, with the reviewer's sign-in in the same sandbox and the network open. A package
+  gone bad could send that sign-in away: it cannot be kept from what the reviewer starts, which runs as the same user.
+- Nothing but the disk limits what a review writes in its folder, for as long as its turn is bound.
 - A mistake in `onegate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
   exact as a compiler's. That is why stage 1 compares whole messages.
 - A new rule holds every repository from the day of an upgrade, so its findings are mended in all of them before the
