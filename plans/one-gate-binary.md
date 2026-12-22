@@ -498,8 +498,7 @@ hold where this says nothing.
   own that borrows the clone's objects and none of its config, so each file is given as committed: git runs the programs
   a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and that the review reads
   and builds nothing: R2's container is R1's image (git and ripgrep), so its points are proved by reading, and each
-  finding says so. The repository's own image, in which a reviewer builds and runs tests, is the next stage of R2, once
-  this one runs; until R3, the macOS files are read here too, as every file is Linux's.
+  finding says so. The repository's own image, in which a reviewer builds and runs tests, is R2's second stage, below; until R3, the macOS files are read here too, as every file is Linux's.
 - **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
   proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
   sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
@@ -535,6 +534,28 @@ hold where this says nothing.
 - **Its tests.** As R1's: a fake reviewer in a real container in MachineTests (the copy, its left-out paths, the found
   files, the findings written and closed, the note), the rest without docker: where a range begins, when it is taken,
   which copy, the front matter, the closing of a failed one. A name of a private repository stands in none of them.
+
+#### R2's second stage: the repository's own image
+
+A range's reviewer builds the repository and runs its tests, so that a point is proved by a run and not by reading
+alone. It is built after the first stage's first review by a real agent has ended and its points were read, and once
+the owner accepts what the sign-in is then beside ("What gets worse, and is accepted"). The image is as "What its own
+plan has to answer" says; the rest:
+
+- **What the container is given.** The copy and `found/` as now, but the copy is writable, as a build writes beside its
+  sources; OneGate runs no git in it afterwards and reads `found/` alone, as the reviewer may have written a config or a
+  hook there. The program `onegate` itself, read-only, so that the prompt names one way to run a test in every
+  repository of an `onegate.json`: `onegate test --step <part>/<step> --filter <text>`. Tried in both forms of copy, in
+  OneGate's own image under the first stage's limits, with no origin and no gh: the build and one test took 63 s and
+  5.0 GB of the 8 GB. Nothing of the machine's caches is given: a public package is fetched in the container.
+- **What a finding says.** The prompt asks each point for the command it ran and the end of its output, or that it ran
+  none and why; the finding's sentence that nothing was run is written only for a review by reading. A proof that is a
+  test stands in the point's folder as now.
+- **Its tests.** In MachineTests, with a fake reviewer that runs a step by the mounted `onegate`: the build and a test
+  run in the copy; an image built once for two reviews, and anew when it is too old (its age given, not waited for); a
+  Dockerfile that does not build, reviewed by reading; a label left out and named; a review past its folder's size
+  ended; no key and none of the machine's caches in the container. Without docker: the image's name, its age, the
+  prompt's words for each case.
 
 commit-review goes from the machines, its data with it (all of it can be made again), once a version with R1 is
 installed on each, the hook of a session's start runs `onegate review findings`, and the last repository with a `Gate/`
@@ -603,17 +624,16 @@ What its own plan has to answer, found by a review of this one:
   refusal names changes with the program.
 - A repository that has not moved is told by its pinned OneGate to run `commit-review plan-again`, so the old program
   stays on the machines until the last has moved.
-- Which image: that of the Dockerfile at the range's last commit, `onegate.Dockerfile`, or `Gate/Dockerfile` in a
-  repository that has not moved. A full run deletes its image, so a review has its own, named by the hash of the
-  Dockerfile's bytes alone, as it is built from an empty folder and one that copies a file is refused, as for a full
-  run. One lock of that name is held alone by a review from its look for the image, through the build of one that is not
-  there, until its container is made by `docker create`, and by what deletes the image: so none is built twice or
-  deleted between the look and the start. The turn itself runs by `docker start` with no lock held, so reviews of one
-  image wait for each other's build and no longer. Reviewers, ranges and a resumed turn share it with nothing counted,
-  and one that was deleted is built again. It is deleted once it is older than a set time and no container uses it, and
-  it does not have the label `onegate.gate`, as a full run deletes each image with that one whose program is gone. A
-  review's container is of one turn, and is deleted by its program's number as a full run's is. One that does not build
-  ends no review: it goes on in the plain Swift image, and what it found says that nothing could be built and why.
+- Which image: that of `onegate.Dockerfile` at the range's last commit; a repository with none is reviewed by reading, in
+  the reviews' own image. A full run deletes its image, so a review has its own, named by the hash of the Dockerfile's
+  bytes alone, as it is built from an empty folder and one that copies a file is refused, as for a full run. The lock of
+  the reviews' own image is held through the look for it and its build, so none is built twice. One older than 30 days
+  is built anew, as its layers hold the packages of the day it was made, and after a build each such older image is
+  removed without force, which docker refuses for one in use. It does not have the label `onegate.gate`, as a full run
+  deletes each image with that one whose program is gone. One that does not build ends no review: the range is reviewed
+  by reading, and what it found says that nothing could be built and why. As the range's failure it could hold a
+  repository's reviews back for good, as a range cut at the most commits of a review ends at the same commit each day,
+  which no later mend of the Dockerfile enters.
 - All that a review may write is in one folder of its own on the machine, its container's other files being read-only:
   the copy of the repository, the agent's home and session, the caches, what it found, `/tmp`. So a resumed session goes
   on from the proofs and the build it left, and what is measured is all there is, as docker limits no mounted folder:
@@ -679,6 +699,11 @@ An agent that cannot resume in a container reviews nothing until it can.
 
 ## What gets worse, and is accepted
 
+- Not accepted yet, and asked of the owner before R2's second stage is built: a range's review that builds runs the
+  build scripts and the tests of the repository and of every package it depends on, as the user the reviewer runs as,
+  with the copy of the reviewer's sign-in in its home and the network open. A package gone bad could send that sign-in
+  away. In the first stage the reviewer's program alone runs there, and a full run's container holds no key. The sign-in
+  cannot be kept from what the reviewer starts, as it reads it as the same user.
 - A mistake in `onegate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
   exact as a compiler's. That is why stage 1 compares whole messages.
 - A new rule holds every repository from the day of an upgrade, so its findings are mended in all of them before the
