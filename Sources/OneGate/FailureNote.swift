@@ -5,8 +5,8 @@ import Foundation
 let failuresRef = "refs/notes/gate-failed"
 
 /// The commits with a whole gate that ended as neither a pass nor a failure of theirs: its failed steps passed when they
-/// ran once more, or it named no step (docker, the network or the machine's memory may be the cause as well as a file of
-/// the commit). A ref for each system, a line for each such run.
+/// ran once more, or a try of it did not end by itself, but by a signal, at its bound or with a status over 128, as the
+/// machine's end of it. A ref for each system, a line for each such run.
 let undecidedFolder = "refs/notes/gate-undecided/"
 
 func undecidedRef(of system: GateSystem) -> String {
@@ -89,26 +89,32 @@ private func steps(of failure: Failure) -> String? {
 }
 
 /// How a run ended that did not pass, as others read it. A note of a public repository is public, and what a gate prints
-/// on a machine of one's own may name its folders and private repositories: so the steps the gate names, which
-/// `onegate.json` names too, and else how the run ended, and nothing more of what it printed.
+/// on a machine of one's own may name its folders and private repositories: so the look that refused it, by OneGate's
+/// words for it, or the steps the gate names, which `onegate.json` names too, and how the run ended, and nothing more of
+/// what it printed. The look is asked first, as no step ran then, whatever a line of the refusal reads like.
 private func published(_ failure: Failure) -> String {
-  steps(of: failure)
-    ?? (failure.isSaidByItsOutput
-      ? "\(noStepNamed), and why is in the run's output alone, on the machine that ran it"
-      : failure.told)
+  guard let status = failure.run.ownStatus else { return failure.told }
+  if let look = failure.run.stoppedAt {
+    return "stopped at \(look.rawValue), before its first part, with exit status \(status)"
+  }
+  return steps(of: failure)
+    ?? "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
+    + "ran it"
 }
 
-/// Whether a run that failed twice is the commit's failure: its last run named a step. One that named none may be the
-/// machine's, and noted as the commit's it would keep the gate from every other machine.
-func isOfTheCommit(_ failures: [Failure]) -> Bool { failures.last.flatMap(steps) != nil }
+/// Whether a run that failed is the commit's failure: the gate ended by itself at each try, at a step or with a refusal,
+/// as GitHub's run notes it too. An image the network failed to build is one, until the gate is run by hand.
+func isOfTheCommit(_ failures: [Failure]) -> Bool {
+  failures.allSatisfy { $0.run.ownStatus != nil }
+}
 
 /// Notes on `commit` that its whole gate failed on this system, in place of what this system's note said before.
 /// Answers why origin has no such note, nil once it has.
 func noteFailure(
-  _ failures: [Failure], of commit: String, in repository: Repository, now: Date = Date()
+  _ failures: [Failure], of commit: String, in repository: Repository
 ) throws -> String? {
   var lines = [
-    "onegate test --all --note --unattended, OneGate \(oneGateVersion), ended \(now.formatted(.iso8601))"
+    "onegate test --all --note --unattended, OneGate \(oneGateVersion), ended \(Date().formatted(.iso8601))"
   ]
   for line in failures.map({ "gate: \(published($0))" }) where !lines.contains(line) {
     lines.append(line)
@@ -122,13 +128,13 @@ func noteFailure(
 
 /// Notes on `commit` a run on this system that decided nothing of it; answers as `noteFailure`.
 func noteUndecided(
-  _ run: WholeRun, of commit: String, in repository: Repository, now: Date = Date()
+  _ run: WholeRun, of commit: String, in repository: Repository
 ) throws -> String? {
   var ends: [String] = []
   for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
   if case .passedAtTheSecondRun = run.end { ends.append("passed when it ran once more") }
   return try pushed(
-    line: "\(now.formatted(.iso8601)) \(ends.joined(separator: "; then "))",
+    line: "\(Date().formatted(.iso8601)) \(ends.joined(separator: "; then "))",
     to: undecidedRef(of: .current), of: commit, in: repository)
 }
 

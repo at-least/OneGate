@@ -16,12 +16,44 @@ private struct Sent {
   func onegate(_ words: String...) throws -> (end: End, text: String) {
     try attempt(
       ["\(try folderOfOnegate())/onegate"] + words, in: clone,
-      environment: ["ONEGATE_CONTAINER": "a test", "HOME": home])
+      // a gate that is killed leaves its folder, which goes with the test's
+      environment: ["ONEGATE_CONTAINER": "a test", "HOME": home, "TMPDIR": home])
   }
 
   func unattended() throws -> (end: End, text: String, last: String) {
     let ran = try onegate("test", "--all", "--note", "--unattended")
     return (ran.end, ran.text, String(ran.text.split(separator: "\n").last ?? ""))
+  }
+
+  /// `env`'s words that start the program without those of git's variables that name the committer.
+  func withNoNameOfGits(_ words: String...) throws -> (end: End, text: String) {
+    try attempt(
+      ["env"] + ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"].flatMap { ["-u", $0] }
+        + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+      environment: ["ONEGATE_CONTAINER": "a test", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1"])
+  }
+
+  #if os(Linux)
+    /// As on a machine whose docker is the script `docker`, which has the whole gate begin outside its container.
+    func onegate(withDocker docker: String, _ words: String...) throws -> (end: End, text: String) {
+      try write(["bin/docker": "#!/bin/sh\n\(docker)\n"], in: home)
+      try makeExecutable("\(home)/bin/docker")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+      return try attempt(
+        ["env"] + onThisMachine() + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+        environment: ["HOME": home, "PATH": "\(home)/bin:\(path)"])
+    }
+  #endif
+
+  /// Why the commit failed, by the note's section of this system: its lines but the first, which holds a time.
+  func failure() throws -> [String] {
+    let note = try #require(note("gate-failed"))
+    let lines = note.split(separator: "\n").map(String.init)
+    try #require(lines.count > 2, "\(note)")
+    try #require(lines[0] == "-- \(system)", "\(note)")
+    try #require(
+      lines[1].hasPrefix("onegate test --all --note --unattended, OneGate "), "\(note)")
+    return Array(lines.dropFirst(2))
   }
 
   func note(_ ref: String) -> String? {
@@ -135,16 +167,125 @@ private func refuseEachPush(to origin: String) throws {
   }
 }
 
-/// It may be docker's, the network's or the machine's as well as the commit's, and is said to be neither; nothing it
-/// printed goes into the note, as that may name a machine's folders.
-@Test func anUnattendedFailureThatNamesNoStepIsNotNotedAsTheCommits() throws {
-  try withAGate("true", files: ["src/b.swift": "let  a=1\n"]) { sent in
+/// A refusal before the first part, at both tries, is the commit's failure as GitHub's run notes it: by OneGate's own
+/// words for the look that refused, and no word of the refusal, which may name what a public repository is not to say.
+@Test func anUnattendedRunTheStandardRefusesIsNotedAsTheCommitsFailureWithNoWordOfTheRefusal()
+  throws
+{
+  try withAGate("true", files: ["src/a-customers-name.swift": "let  a=1\n"]) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+    #expect(
+      try sent.failure() == [
+        "gate: stopped at the standard, before its first part, with exit status 1"
+      ])
+    #expect(sent.note("gate-undecided/\(system.lowercased())") == nil)
+    let asked = try sent.onegate("passed")
+    #expect(
+      asked.text.contains(" failed on \(system): stopped at the standard, before its first part"),
+      "\(asked.text)")
+  }
+}
+
+/// The machine is not at fault, so the run begins, and ends with the description's refusal at both tries.
+@Test func anUnattendedRunWhoseDescriptionIsRefusedIsNotedAsTheCommitsFailure() throws {
+  try withAGate("true", files: ["onegate.json": "{\"a-customers-name\": 1}\n"]) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      try sent.failure() == [
+        "gate: stopped at the description, onegate.json, before its first part, with exit status 1"
+      ])
+  }
+}
+
+#if os(Linux)
+  /// What the gate that starts the container looks at, and the image, which the network may have failed as well: that is
+  /// the commit's failure all the same, until it is run by hand.
+  @Test func anUnattendedRunRefusedOutsideItsContainerIsNotedByTheLookThatRefused() throws {
+    let answers = "[ \"$1\" = version ] && exit 0; echo a-customers-name; exit 1"
+    try withAGate("true", files: ["onegate.Dockerfile": "FROM swift:6.4.3-trixie\n"]) { sent in
+      let ran = try sent.onegate(withDocker: answers, "test", "--all", "--note", "--unattended")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+      #expect(
+        try sent.failure() == [
+          "gate: stopped at the container's image, before its first part, with exit status 1"
+        ])
+
+      try write(["src/a": "2"], in: sent.clone)
+      try commit("a commit of a-customers-name with no trailers", in: sent.clone)
+      let untold = try sent.onegate(withDocker: answers, "test", "--all", "--note", "--unattended")
+      #expect(untold.end == .exited(1), "\(untold.text)")
+      let head = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
+      let note = try gitAnswer(["show", "refs/notes/gate-failed:\(head)"], in: sent.origin)
+      #expect(
+        note.hasSuffix(
+          "\ngate: stopped at the look at the commits' trailers, before its first part, with exit status 1"
+        ), "\(note)")
+      #expect(!note.contains("a-customers-name"), "\(note)")
+    }
+  }
+#endif
+
+/// As the kernel ends it for memory: whose fault it is nobody knows, so the commit is run once more on another night.
+@Test func anUnattendedRunASignalEndsIsNotedAsUndecided() throws {
+  try withAGate("kill -KILL $PPID; sleep 5") { sent in
     let ran = try sent.unattended()
     #expect(ran.end == .exited(1), "\(ran.text)")
     #expect(sent.note("gate-failed") == nil)
     let note = try #require(sent.note("gate-undecided/\(system.lowercased())"))
-    #expect(note.contains("no step it names, and why is in the run's output alone"), "\(note)")
-    #expect(!note.contains(sent.clone), "\(note)")
+    #expect(
+      note.hasSuffix(" no step it names, as it ended with \(End.signaled(SIGKILL))"), "\(note)")
+    #expect(ran.text.contains("as neither its pass nor surely its failure"), "\(ran.text)")
+  }
+}
+
+/// A signal to the run that nobody watches is passed on to its gate, and says nothing of the commit.
+@Test func anUnattendedRunThatIsSignalledEndsWithTheSignalsStatusAndNotesNothing() throws {
+  try withAGate("touch ../held; exec sleep 60") { sent in
+    let (_, text) = try attempt(
+      [
+        "sh", "-c",
+        """
+        "$0" test --all --note --unattended & run=$!
+        until [ -e ../held ] || ! kill -0 $run; do sleep 0.05; done
+        kill -TERM $run; wait $run; echo "status $?"
+        """, "\(try folderOfOnegate())/onegate",
+      ], in: sent.clone, environment: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home])
+    #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
+    #expect(text.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"), "\(text)")
+    #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty)
+  }
+}
+
+/// The note of how it ended is a commit of git's, which it makes for nobody it has no name of: asked before the run.
+@Test func aCheckoutWhoseGitHasNoNameIsToldBeforeAnythingRuns() throws {
+  try withAGate("touch ../ran") { sent in
+    for key in ["user.name", "user.email"] {
+      try git(["config", "--unset", key], in: sent.clone)
+    }
+    // else git makes a name of the machine's user
+    try git(["config", "user.useConfigOnly", "true"], in: sent.clone)
+    let ran = try sent.withNoNameOfGits("test", "--all", "--note", "--unattended")
+    #expect(ran.end == .exited(77), "\(ran.text)")
+    #expect(ran.text.contains("\ngit config user.name \""), "\(ran.text)")
+    #expect(ran.text.contains("\ngit config user.email \""), "\(ran.text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(sent.clone)/../ran"))
+  }
+}
+
+/// The commits named may then be too many, as a newer pass is not known of.
+@Test func commitsNamedByNotesThatCouldNotBeFetchedAreSaidToBe() throws {
+  try withAGate("exit 1") { sent in
+    try FileManager.default.moveItem(atPath: sent.origin, toPath: "\(sent.origin)-away")
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        "Origin's notes of passes could not be fetched, so the last full pass below is by those this clone had"
+      ), "\(ran.text)")
   }
 }
 
@@ -177,13 +318,8 @@ private func refuseEachPush(to origin: String) throws {
 
     #if os(Linux)
       // a docker that does not answer is the machine's, not the commit's
-      try write(["bin/docker": "#!/bin/sh\necho no daemon; exit 1\n"], in: sent.home)
-      try makeExecutable("\(sent.home)/bin/docker")
-      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-      let noDocker = try attempt(
-        ["env"] + onThisMachine() + [
-          "\(try folderOfOnegate())/onegate", "test", "--all", "--note", "--unattended",
-        ], in: sent.clone, environment: ["HOME": sent.home, "PATH": "\(sent.home)/bin:\(path)"])
+      let noDocker = try sent.onegate(
+        withDocker: "echo no daemon; exit 1", "test", "--all", "--note", "--unattended")
       #expect(noDocker.end == .exited(77), "\(noDocker.text)")
       #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
     #endif
@@ -227,6 +363,40 @@ private func refuseEachPush(to origin: String) throws {
       try refuseEachPush(to: sent.origin)
       let look = try sent.onegate("reads", "--note")
       #expect(look.end == .exited(75), "\(look.text)")
+      #expect(sent.note("gate-reads") == nil)
+
+      try FileManager.default.removeItem(atPath: "\(sent.origin)/.git/hooks/update")
+      let taken = try sent.onegate("reads", "--note")
+      #expect(taken.end == .exited(0), "\(taken.text)")
+      let commit = try gitAnswer(["rev-parse", "--short=12", "HEAD"], in: sent.clone)
+      #expect(
+        taken.text.hasSuffix(
+          "this look at the reads is noted on \(commit) and pushed, refs/notes/gate-reads"),
+        "\(taken.text)")
+      #expect(sent.note("gate-reads")?.contains(#""judged":true"#) == true)
+    }
+  }
+
+  /// A look that came to no step judged none, which is noted too: it is due again sooner than one that did.
+  @Test func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
+    try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
+      let look = try sent.onegate("reads", "--note")
+      #expect(look.end == .exited(69), "\(look.text)")
+      #expect(sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.text)")
+    }
+  }
+#else
+  /// strace is Linux's, so nothing to install is named, and nothing is noted.
+  @Test func aLookAtTheReadsIsSentToLinux() throws {
+    try withAGate("cat src/a") { sent in
+      for words in [["reads"], ["reads", "--note"]] {
+        let look = try attempt(
+          ["\(try folderOfOnegate())/onegate"] + words, in: sent.clone,
+          environment: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home])
+        #expect(look.end == .exited(1), "\(look.text)")
+        #expect(look.text.contains("strace, which macOS has not: run it on Linux"), "\(look.text)")
+      }
+      #expect(sent.note("gate-reads") == nil)
     }
   }
 #endif

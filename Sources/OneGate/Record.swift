@@ -5,8 +5,6 @@ struct Asked: Equatable {
   var run: Run
   var givesWay = false
   var notes = false
-  /// By `onegate test --all --note --unattended`, which `runUnattended` runs.
-  var isUnattended = false
 }
 
 enum Run: Sendable, Equatable {
@@ -32,8 +30,7 @@ enum Run: Sendable, Equatable {
     }) {
       throw noSuchWord(unknown)
     }
-    let isUnattended = arguments.contains(unattended)
-    if isUnattended, Set(arguments) != ["--all", "--note", unattended] {
+    if arguments.contains(unattended), Set(arguments) != ["--all", "--note", unattended] {
       throw Refused(
         "onegate test takes \(unattended) with --all and --note alone, as it notes how the commit's whole gate ended, a "
           + "failure too, and gives way to nobody: onegate test --all --note \(unattended)")
@@ -46,8 +43,7 @@ enum Run: Sendable, Equatable {
     }
     return Asked(
       run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed),
-      givesWay: arguments.contains("--give-way"), notes: arguments.contains("--note"),
-      isUnattended: isUnattended)
+      givesWay: arguments.contains("--give-way"), notes: arguments.contains("--note"))
   }
 
   private static func noSuchWord(_ word: String) -> Refused {

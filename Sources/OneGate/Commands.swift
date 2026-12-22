@@ -108,10 +108,12 @@ private func gateAnswer(
       if asked.givesWay { giveWayToOtherRuns() }
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
-      if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
-        throw Refused(
-          "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
-            + "add that system to \(said(.systems)), which names \(systemsSaid)")
+      try looking(at: .description) {
+        if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
+          throw Refused(
+            "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
+              + "add that system to \(said(.systems)), which names \(systemsSaid)")
+        }
       }
       if case .traced = asked.run {
         say(
@@ -132,10 +134,12 @@ private func gateAnswer(
           // before the standard, which would have the workflow mended first
           try workflowLookedAt()
         }
-        try during("the check of the standard") {
-          try refuseWhatIsNotTheStandardOnce(
-            repository: repository, systems: systems, frozen: frozen,
-            simulatorKeepers: simulatorKeepers, say: say)
+        try looking(at: .standard) {
+          try during("the check of the standard") {
+            try refuseWhatIsNotTheStandardOnce(
+              repository: repository, systems: systems, frozen: frozen,
+              simulatorKeepers: simulatorKeepers, say: say)
+          }
         }
         if !inAContainer { try commitsLookedAt() }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
@@ -144,24 +148,32 @@ private func gateAnswer(
       // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
       // holds: so each is looked at on each run, and before a container is begun
       func workflowLookedAt() throws {
-        try during("the look at whether the repository is to have GitHub's workflow") {
-          try refuseAWorkflowOfAPrivateRepository(
-            repository: repository, say: say, privateRepositories: privateRepositories)
-          try refuseAPublicRepositoryWithNoWorkflow(
-            repository: repository, systems: systems, say: say,
-            privateRepositories: privateRepositories)
+        try looking(at: .workflow) {
+          try during("the look at whether the repository is to have GitHub's workflow") {
+            try refuseAWorkflowOfAPrivateRepository(
+              repository: repository, say: say, privateRepositories: privateRepositories)
+            try refuseAPublicRepositoryWithNoWorkflow(
+              repository: repository, systems: systems, say: say,
+              privateRepositories: privateRepositories)
+          }
         }
       }
       func commitsLookedAt() throws {
-        try during("the look for private repositories' names") {
-          try refuseNamesOfPrivateRepositories(
-            repository: repository, say: say, privateRepositories: privateRepositories)
+        try looking(at: .privateNames) {
+          try during("the look for private repositories' names") {
+            try refuseNamesOfPrivateRepositories(
+              repository: repository, say: say, privateRepositories: privateRepositories)
+          }
         }
-        try during("the look for the plans' reviews") {
-          try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+        try looking(at: .planReviews) {
+          try during("the look for the plans' reviews") {
+            try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+          }
         }
-        try during("the look at the commits' trailers") {
-          try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
+        try looking(at: .trailers) {
+          try during("the look at the commits' trailers") {
+            try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
+          }
         }
       }
       guard asked.run == .all else { return try checked() }

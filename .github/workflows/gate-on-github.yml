@@ -265,7 +265,9 @@ jobs:
           } >"$RUNNER_TEMP/head.txt"
           for attempt in 1 2 3; do
             git fetch --quiet origin '+refs/notes/gate-failed:refs/notes/gate-failed' || echo "origin has no refs/notes/gate-failed yet"
-            # what a machine of the owner's noted of a system this run did not have
+            # what a machine of the owner's noted of a system this run did not have. A section of Linux's is never kept,
+            # though SYSTEMS is empty where the first job failed: Linux is GitHub's to run, so the section is of a run
+            # before this one, and kept it would be read as what this one failed at
             { git notes --ref=gate-failed show HEAD 2>/dev/null || true; } |
               awk -v ran="$SYSTEMS" '/^-- (Linux|macOS)$/ { kept = $2 != "Linux" && !index(ran, "\"" $2 "\"") } kept' \
                 >"$RUNNER_TEMP/kept.txt"

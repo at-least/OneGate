@@ -11,7 +11,8 @@ import Testing
   #expect(try Run.asked(by: ["--note", "--all"]).notes)
   // a run of the changed steps is an agent's, who waits for it
   #expect(throws: Refused.self) { try Run.asked(by: ["--give-way"]) }
-  #expect(try Run.asked(by: ["--all", "--note", "--unattended"]).isUnattended)
+  #expect(
+    try Run.asked(by: ["--all", "--note", "--unattended"]) == Asked(run: .all, notes: true))
   for words in [["--all"], ["--note"], ["--all", "--note", "--give-way"]] {
     let refused = #expect(throws: Refused.self) { try Run.asked(by: words + ["--unattended"]) }
     #expect(refused?.description.hasSuffix(": onegate test --all --note --unattended") == true)

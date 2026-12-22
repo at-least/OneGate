@@ -358,7 +358,8 @@ private let twoStepsFiles = [
     }
     #expect(ran(gateIn([part], in: folder, .changed).said) == ["a"])
     try write(["a/x": "2"], in: folder)
-    #expect(ran(gateIn([part], in: folder, .changed).said) == ["a"])
+    let again = gateIn([part], in: folder, .changed).said
+    #expect(ran(again) == ["a"], "\(again)")
   }
 }
 

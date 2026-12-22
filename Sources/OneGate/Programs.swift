@@ -28,8 +28,8 @@ func startRefusal(_ words: [String], environment: [String: String]) -> String? {
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables to leave out: this gate's place, which a gate among its programs would
-/// write over.
+/// its simctl. `start` is given the variables to leave out: the files this gate says its place and its look in, which a
+/// gate among its programs would write over.
 private func started(
   _ words: [String], environment: [String: String] = [:], isOwn: Bool = false,
   by start: (_ without: [String]) throws -> ProcessRunner.Running
@@ -38,7 +38,7 @@ private func started(
   try writeStandardFiles(namedIn: words)
   reportSignalsByTheGate()
   do {
-    return try start([placeVariable])
+    return try start([placeVariable, LookBeforeTheParts.variable])
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -76,14 +76,16 @@ package struct Running: ~Copyable, Sendable {
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
-  /// `output`, and once asked to end it has `grace` seconds.
+  /// `output`, and once asked to end it has `grace` seconds. It is given the files to say its place and its look in that
+  /// `environment` names, which are its own.
   package init(
     _ words: [String], in folder: String, environment: [String: String], output: String,
     endingWithin grace: Int
   ) throws {
-    program = try started(words, environment: environment, isOwn: true) {
+    program = try started(words, environment: environment, isOwn: true) { left in
       try ProcessRunner.Running(
-        words, in: folder, environment: environment, without: $0, output: output, errors: output,
+        words, in: folder, environment: environment,
+        without: left.filter { environment[$0] == nil }, output: output, errors: output,
         endingWithin: grace)
     }
   }

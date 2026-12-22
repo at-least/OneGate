@@ -38,6 +38,7 @@ func runInAContainer(
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
+  try LookBeforeTheParts.isUnderWay(.image)
   guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
@@ -65,6 +66,7 @@ func runInAContainer(
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try inside.fetchPackagesReadWithAKey(say: say)
+  try LookBeforeTheParts.isUnderWay(nil)
   // ended docker's way, as ending docker run ends nothing in the container when it is killed
   defer { removeContainer(name, say: say) }
   say(
@@ -98,7 +100,10 @@ func runInAContainer(
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
-    if case .exited(let status) = end { return (status, on, times) }
+    if case .exited(let status) = end {
+      try LookBeforeTheParts.isUnderWay(LookBeforeTheParts.left(in: inside.look))
+      return (status, on, times)
+    }
     throw Refused("the container \(name) ended with \(end)")
   }
   guard let line = try passRecorded(in: try copy.recordFile(of: tree), for: wanted) else {
@@ -495,6 +500,7 @@ private func started(
   var variables = [
     "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
     placeVariable: "\(home)/\(Inside.placeInHome)",
+    LookBeforeTheParts.variable: "\(home)/\(Inside.lookInHome)",
   ]
   // what tells a program that no person is there to answer it
   for variable in ["CI", "GITHUB_ACTIONS"] {
@@ -661,6 +667,9 @@ private struct Inside {
   /// Where the gate in the container says what it is doing.
   static let placeInHome = ".cache/onegate/place"
   var place: String { "\(home)/\(Self.placeInHome)" }
+  /// Where it says its look before the parts.
+  static let lookInHome = ".cache/onegate/look"
+  var look: String { "\(home)/\(Self.lookInHome)" }
   let passwd: String
   let group: String
 

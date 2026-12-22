@@ -126,7 +126,9 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
       throw Refused("cannot enter \(root), the checkout's root")
     }
-    let described = try descriptionOfTheGate(in: root, asked: words)
+    let described = try looking(at: .description) {
+      try descriptionOfTheGate(in: root, asked: words)
+    }
     if words.first == "test" {
       say(.passed("gate: onegate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
     }
@@ -145,7 +147,8 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       // before the first part, as each shares the machine with another run of it
       if let lock = described.lock { try holdTheGateLock(named: lock) }
       // the pass is recorded for the files as they stand after the wait for memory and for that lock
-      guard try descriptionOfTheGate(in: root, asked: words) == described else {
+      let now = try looking(at: .description) { try descriptionOfTheGate(in: root, asked: words) }
+      guard now == described else {
         throw Refused(
           "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
             + words.joined(separator: " "))

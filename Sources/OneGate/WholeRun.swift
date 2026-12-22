@@ -25,6 +25,22 @@ package struct GateRun {
   package let log: String
   /// It ended for another run, or with the machine's SIGTERM.
   package let gaveWay: Bool
+  /// The look before its first part that refused it, where the program that ran it asked for that.
+  var stoppedAt: LookBeforeTheParts?
+
+  init(end: End, log: String, gaveWay: Bool, stoppedAt: LookBeforeTheParts? = nil) {
+    self.end = end
+    self.log = log
+    self.gaveWay = gaveWay
+    self.stoppedAt = stoppedAt
+  }
+
+  /// The status of a run that ended by itself; nil where a signal or its bound ended it, or a program of its that was
+  /// ended by a signal.
+  var ownStatus: Int32? {
+    guard case .exited(let status) = end, status <= 128 else { return nil }
+    return status
+  }
 }
 
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
@@ -100,7 +116,7 @@ package func wholeRun(
   // ended at its bound, it is not given as long again
   if case .stopped(let seconds) = first.end {
     let bound = "its bound of \(seconds)s, where it was ended"
-    let stopped = Failure(key: bound, told: bound, isSaidByItsOutput: false, log: first.log)
+    let stopped = Failure(key: bound, told: bound, isSaidByItsOutput: false, run: first)
     return WholeRun(
       end: .failed(at: bound), isNotNoted: false, failures: [stopped], logs: [first.log])
   }
@@ -128,10 +144,8 @@ package func wholeRun(
 /// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
 /// what it printed last holds a time or a size, and the end alone is the same each time.
 package func whatFailed(_ run: GateRun, saidIn: (String) -> String) -> String {
-  switch run.end {
-  case .exited(let status) where status <= 128: saidIn(text(ofLog: run.log))
-  case .exited, .signaled, .stopped: "\(noStepNamed), as it ended with \(run.end)"
-  }
+  run.ownStatus == nil
+    ? "\(noStepNamed), as it ended with \(run.end)" : saidIn(text(ofLog: run.log))
 }
 
 /// A run's failure, as it is kept and as its message tells it.
@@ -141,7 +155,7 @@ package struct Failure {
   let told: String
   /// The gate ended by itself and named no step, so what it printed last says why.
   let isSaidByItsOutput: Bool
-  let log: String
+  let run: GateRun
 }
 
 private func failure(of run: GateRun) -> Failure {
@@ -152,7 +166,7 @@ private func failure(of run: GateRun) -> Failure {
   }
   return Failure(
     key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,
-    log: run.log)
+    run: run)
 }
 
 /// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`; nil where
@@ -273,8 +287,8 @@ package func message(
 private func printedLast(_ failures: [Failure], each: Bool) -> String {
   let printed = failures.map { failure in
     each
-      ? endOfOutputWithEachFailure(text(ofLog: failure.log))
-      : failure.isSaidByItsOutput ? endOfOutput(text(ofLog: failure.log)) : nil
+      ? endOfOutputWithEachFailure(text(ofLog: failure.run.log))
+      : failure.isSaidByItsOutput ? endOfOutput(text(ofLog: failure.run.log)) : nil
   }
   if printed.count == 2, let first = printed[0], first == printed[1] {
     return "\nBoth runs printed last:\n\(first)"

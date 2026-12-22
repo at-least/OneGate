@@ -361,20 +361,28 @@ final class BuiltOf: ~Sendable {
   }
 }
 
+private let readsRunOnLinux = Refused(
+  "onegate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
+    + "held by onegate test --all")
+
 /// The checkout's root by its real path, where this machine has strace and its log can be read of that path.
 func rootStraceCanTrace(in repository: Repository) throws -> String {
-  guard (try? answer(["strace", "--version"])) != nil else {
-    throw NotJudged(
-      description: "onegate reads needs strace on the PATH: sudo apt-get install strace")
-  }
-  let root = try answer(["realpath", repository.root])
-  if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
-    throw NotJudged(
-      description:
-        "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
-        + "end: run onegate reads in a clone at another path")
-  }
-  return root
+  #if os(macOS)
+    throw readsRunOnLinux
+  #else
+    guard (try? answer(["strace", "--version"])) != nil else {
+      throw NotJudged(
+        description: "onegate reads needs strace on the PATH: sudo apt-get install strace")
+    }
+    let root = try answer(["realpath", repository.root])
+    if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
+      throw NotJudged(
+        description:
+          "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
+          + "end: run onegate reads in a clone at another path")
+    }
+    return root
+  #endif
 }
 
 /// `onegate reads`: runs every step once more under strace and refuses a step that opened a file, or ran tests built of
@@ -384,9 +392,7 @@ func refuseReadsThatMissAFile(
   words: [String], program: String, repository folder: String, say: (Line) -> Void
 ) throws -> Int32 {
   #if os(macOS)
-    throw Refused(
-      "onegate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
-        + "held by onegate test --all")
+    throw readsRunOnLinux
   #else
     let repository = try Repository(holding: folder)
     let root = try rootStraceCanTrace(in: repository)

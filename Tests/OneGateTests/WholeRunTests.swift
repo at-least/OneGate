@@ -5,7 +5,7 @@ import Testing
 @testable import OneGate
 
 /// The whole run whose two runs end as given, and how many of them began; each printed `printed`.
-private func ran(_ ends: End..., printing printed: String = "gate: failed at p/a") throws -> (
+private func ran(_ ends: [End], printing printed: String = "gate: failed at p/a") throws -> (
   run: WholeRun, began: Int
 ) {
   try inFolder { folder in
@@ -22,12 +22,12 @@ private func ran(_ ends: End..., printing printed: String = "gate: failed at p/a
 /// A first run that hung until its bound is not given as long again. A second one is told by how it ended, as each that
 /// did not end by itself.
 @Test func theBoundIsNamedOfTheFirstRunAloneAndEndsTheWholeRun() throws {
-  let first = try ran(.stopped(after: 9))
+  let first = try ran([.stopped(after: 9)])
   #expect(first.began == 1)
   #expect(first.run.end == .failed(at: "its bound of 9s, where it was ended"))
   #expect(first.run.failures.map(\.told) == ["its bound of 9s, where it was ended"])
 
-  let second = try ran(.exited(1), .stopped(after: 9))
+  let second = try ran([.exited(1), .stopped(after: 9)])
   #expect(second.began == 2)
   let ended = "no step it names, as it ended with \(End.stopped(after: 9))"
   #expect(second.run.end == .failed(at: ended))
@@ -50,5 +50,19 @@ private func ran(_ ends: End..., printing printed: String = "gate: failed at p/a
     try permit(0o755)
     try removeOldLogs(in: logs, now: Date())
     #expect(try FileManager.default.contentsOfDirectory(atPath: logs) == ["new.txt"])
+  }
+}
+
+/// A run a signal, its bound or the machine ended says nothing sure of the commit, whichever of its two tries it was.
+@Test func aFailureIsTheCommitsWhereTheGateEndedByItselfAtEachTry() throws {
+  for (ends, isTheCommits) in [
+    ([.exited(1), .exited(1)], true), ([.stopped(after: 9)], false),
+    ([.signaled(SIGKILL), .exited(1)], false), ([.exited(1), .signaled(SIGKILL)], false),
+    ([.exited(1), .stopped(after: 9)], false), ([.exited(137), .exited(137)], false),
+  ] as [([End], Bool)] {
+    for printed in ["gate: failed at p/a", "gate: refused"] {
+      #expect(
+        isOfTheCommit(try ran(ends, printing: printed).run.failures) == isTheCommits, "\(ends)")
+    }
   }
 }
