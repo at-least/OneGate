@@ -13,10 +13,10 @@ func rangePrompt(own: String, repository: String, range: ReviewRange, form: Rang
   let given =
     switch form {
     case .history:
-      "Your working folder, /review/\(repository), is a clone of the range's history cut at "
+      "Your working folder, /review/repository/\(repository), is a clone of the range's history cut at "
         + "\(range.excluded[0]), read-only: git log, git show and git diff \(range.excluded[0]) HEAD read the range."
     case .lastTree(let why):
-      "Your working folder, /review/\(repository), is the tip's tree alone, read-only, as \(why). /review/range holds "
+      "Your working folder, /review/repository/\(repository), is the tip's tree alone, read-only, as \(why). /review/range holds "
         + "whole-from-<A>.diff, the difference from each commit the range begins after, and "
         + "commits/<n>-<commit>.patch, each commit of the range with its message, the oldest first."
     }
@@ -108,8 +108,10 @@ func reviewRange(
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
       }
       form = try copyOfARange(range, of: clone, into: copy, beside: beside)
+      // in a folder of its own, as a repository may have the name of a folder beside it, found or range
+      let workdir = "/review/repository/\(repository)"
       var mounts = [
-        Mount(on: copy, at: "/review/\(repository)", readOnly: true),
+        Mount(on: copy, at: workdir, readOnly: true),
         Mount(on: found, at: "/review/found", readOnly: false),
       ]
       if case .lastTree(let why) = form {
@@ -120,7 +122,7 @@ func reviewRange(
         own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
         repository: repository, range: range, form: form)
       let (ended, said) = try runReviewer(
-        reviewer, prompt: prompt, image: image, mounts: mounts, workdir: "/review/\(repository)",
+        reviewer, prompt: prompt, image: image, mounts: mounts, workdir: workdir,
         bound: rangeReviewBound, home: home, reviewersHome: reviewersHome, say: say)
       try refuseIfInterrupted()
       try Data(said.utf8).write(to: URL(fileURLWithPath: answerFile))

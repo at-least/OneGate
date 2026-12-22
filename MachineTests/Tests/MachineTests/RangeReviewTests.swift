@@ -93,7 +93,7 @@
       let tip = try pushed(["string.txt": "no string\n"], "Leave out the string", in: checkout)
       try reviewer(
         """
-        [ "$(pwd)" = /review/kite ] || { echo "it runs in $(pwd)"; exit 1; }
+        [ "$(pwd)" = /review/repository/kite ] || { echo "it runs in $(pwd)"; exit 1; }
         [ "$(git log --format=%s | tr '\\n' ,)" = "Leave out the string,Add a kite,first," ] || {
           echo "the history is $(git log --format=%s)"; exit 1; }
         [ ! -e /review/range ] || { echo the patches are given; exit 1; }
@@ -292,6 +292,33 @@
         text.contains("1 ranges waiting; no range was reviewed, as fake's quota is spent"),
         "\(text)")
       #expect(!(try noteOnOrigin(of: tip, in: checkout)).contains(" range "))
+    }
+  }
+
+  /// A repository that has the name of a folder the review mounts is reviewed like any other: its copy hides neither
+  /// the folder of points nor that of patches.
+  @Test(arguments: ["found", "range"]) func aRepositoryNamedAsAReviewsFolderIsReviewed(name: String)
+    throws
+  {
+    try withARepositoryToReview(secrets: true) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let origin = "\(folder)/\(name).git"
+      try FileManager.default.moveItem(atPath: "\(folder)/kite.git", toPath: origin)
+      try git(["remote", "set-url", "origin", origin], in: checkout)
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer(
+        """
+        [ -f kite.txt ] || { echo no tree; exit 1; }
+        ls /review/range/commits/0001-*.patch >/dev/null || { echo no patch; exit 1; }
+        printf '# A point\\n' > /review/found/1.md
+        echo 'Points raised: 1'
+        """, in: home)
+      let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(0), "\(text)")
+      let finding = try findingsFile(
+        "\(name)/range-\(tip.prefix(12))-fake-1.md", beside: checkout)
+      #expect(finding != nil)
     }
   }
 #endif
