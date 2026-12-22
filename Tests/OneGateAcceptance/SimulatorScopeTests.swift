@@ -19,6 +19,12 @@ import Testing
     let udid = try withSimulator("iPhone 17 Pro", iOS: .newest, say: note) { simulator in
       let now = try state(of: simulator.udid)
       #expect(now.contains("(Booted)"))
+      // the lock every gate and command of this Mac takes turns by
+      let turn = unsafe open(
+        "\(NSHomeDirectory())/\(locksFolderInHome)/one simulator.lock", O_RDWR | O_CLOEXEC)
+      defer { close(turn) }
+      #expect(turn >= 0)
+      #expect(flock(turn, LOCK_EX | LOCK_NB) != 0)
       return simulator.udid
     }
     #expect(try state(of: udid) == "none")
@@ -48,7 +54,8 @@ import Testing
 /// An xcrun whose simulators are files of a folder, each named by its id and holding its name, and listed as booted while
 /// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once, and do no more: a create after
 /// the simulator is made. A file `hangs-<verb>` has that verb never end. A file `boots-nothing` has the next bootstatus
-/// answer that it is up and boot nothing.
+/// answer that it is up and boot nothing. One that is booted while another is on is told of in the file `two`, and one
+/// that is shut down or deleted while no run holds the turn in the file `turn-free`.
 private let standIn = """
   #!/bin/sh
   state=${0%/*}
@@ -62,9 +69,17 @@ private let standIn = """
     kill -TERM $PPID
     sleep 20
   }
+  case $verb in
+    shutdown | delete)
+      ! perl -e 'use Fcntl ":flock"; open(F, "+<", $ARGV[0]) && flock(F, LOCK_EX | LOCK_NB) or exit 1' \
+        "$state/holds-turn/one simulator.lock" || echo "$verb $3" >>"$state/turn-free" ;;
+  esac
   case "$verb $3" in
     bootstatus*)
       [ ! -e "$state/boots-nothing" ] || { rm "$state/boots-nothing"; exit 0; }
+      for on in "$state"/on-*; do
+        [ ! -e "$on" ] || [ "$on" = "$state/on-$3" ] || echo "$3 beside $on" >>"$state/two"
+      done
       : >"$state/on-$3" ;;
     shutdown*)
       rm -f "$state/on-$3" ;;
@@ -134,12 +149,11 @@ private struct Ran {
   let left: [String]
 }
 
-/// Runs the words as `onegate simulator` does, or as another `place` of the test program, on the stand-in, after what is
-/// planted in its folder.
-private func onTheStandIn(
-  _ words: [String], place: String = "simulator", plant: (String) throws -> Void = { _ in }
-) throws -> Ran {
-  try inRepository(["a": "a"]) { folder in
+/// Gives the work a repository and the folder in it that holds the stand-in and what it keeps.
+private func besideTheStandIn<Result>(
+  files: [String: String] = ["a": "a"], _ work: (_ folder: String, _ state: String) throws -> Result
+) throws -> Result {
+  try inRepository(files) { folder in
     let state = "\(folder)/state"
     try write(
       [
@@ -151,11 +165,25 @@ private func onTheStandIn(
     for program in ["xcrun", "ps", "log"] {
       try makeExecutable("\(state)/\(program)")
     }
+    return try work(folder, state)
+  }
+}
+
+private func environment(of state: String) -> [String: String] {
+  ["PATH": "\(state):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"]
+}
+
+/// Runs the words as `onegate simulator` does, or as another `place` of the test program, on the stand-in, after what is
+/// planted in its folder.
+private func onTheStandIn(
+  _ words: [String], place: String = "simulator", stoppingAfter seconds: Int = programBound,
+  plant: (String) throws -> Void = { _ in }
+) throws -> Ran {
+  try besideTheStandIn { folder, state in
     try plant(state)
-    let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), place, "\(state)/holds"] + words, in: folder,
-      environment: ["PATH": "\(state):\(path)"])
+      environment: environment(of: state), stoppingAfter: seconds)
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
@@ -427,4 +455,221 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.left == ["onegate-a-b-3\n"])
+}
+
+// MARK: One at a time
+
+private let waits =
+  "onegate: waiting for the other process that holds this Mac's turn for an iOS simulator ("
+
+/// Waits until `isSo`, for half a minute at most.
+private func wait(until isSo: () throws -> Bool) throws {
+  let began = ContinuousClock.now
+  while try !isSo() {
+    guard ContinuousClock.now - began < .seconds(30) else {
+      throw Refused("what the test waits for did not come in half a minute")
+    }
+    usleep(10_000)
+  }
+}
+
+private func said(in file: String) -> String {
+  (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+}
+
+/// Holds the turn of the stand-in's simulators, as another run would, until the descriptor it answers is closed.
+private func turnHeld(in state: String) throws -> Int32 {
+  try write(["holds-turn/one simulator.lock": ""], in: state)
+  let turn = unsafe open("\(state)/holds-turn/one simulator.lock", O_RDWR | O_CLOEXEC)
+  guard flock(turn, LOCK_EX | LOCK_NB) == 0 else {
+    throw Refused("the test does not hold the turn in \(state): errno \(errno)")
+  }
+  return turn
+}
+
+/// The second is started while the first's simulator is on, and the first ends once the second waits, or has booted one
+/// beside it. The settled one is gone by then, so the second boots two, one after the other.
+@Test(
+  arguments: [
+    ("exit 0", .exited(0)), ("exit 7", .exited(7)), ("kill -KILL $PPID", .signaled(SIGKILL)),
+  ] as [(String, End)])
+func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
+  try besideTheStandIn { folder, state in
+    try plantASettled(in: state)
+    let gate = [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds"]
+    let work = """
+      state=${PATH%%:*}
+      rm "$state/devices/kept"
+      : >"$state/first-works"
+      tries=0
+      until [ -e "$state/two" ] || grep -qsF "$1" "$state/second"; do
+        [ $((tries += 1)) -lt 600 ] || exit 9
+        sleep 0.05
+      done
+      \(first)
+      """
+    let one = try Running(
+      gate + ["sh", "-c", work, "{udid}", waits], in: folder, environment: environment(of: state),
+      output: "\(state)/first", errors: "\(state)/first")
+    try wait { FileManager.default.fileExists(atPath: "\(state)/first-works") }
+    let other = try Running(
+      gate + ["sh", "-c", "echo worked", "{udid}"], in: folder,
+      environment: environment(of: state), output: "\(state)/second", errors: "\(state)/second")
+    #expect(try one.wait() == end, "\(said(in: "\(state)/first"))")
+    #expect(try other.wait() == .exited(0), "\(said(in: "\(state)/second"))")
+    #expect(said(in: "\(state)/two") == "")
+    let second = said(in: "\(state)/second")
+    #expect(second.contains("\(waits)\(state)/holds-turn/one simulator.lock)"), "\(second)")
+    #expect(second.contains(/onegate: waited \d+s for this Mac's turn/), "\(second)")
+    #expect(second.contains("worked"), "\(second)")
+    #expect(said(in: "\(state)/calls").contains("simctl create \(settled) being made"))
+  }
+}
+
+/// The next would else boot its own beside one that is still on.
+@Test(
+  arguments: [
+    ("exit 0", .exited(0)), ("exit 7", .exited(7)),
+    (#": >"${PATH%%:*}/stuck-$0""#, .exited(1)),
+  ] as [(String, End)])
+func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End) throws {
+  try besideTheStandIn { folder, state in
+    try plantASettled(in: state)
+    let (ended, text) = try attempt(
+      [
+        try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "sh", "-c", work,
+        "{udid}",
+      ], in: folder, environment: environment(of: state))
+    #expect(ended == end, "\(text)")
+    #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text)")
+    #expect(said(in: "\(state)/turn-free") == "")
+  }
+}
+
+@Test func aSignalEndsOneThatWaitsForItsTurnAtOnceAndItLeavesNothing() throws {
+  try besideTheStandIn { folder, state in
+    let turn = try turnHeld(in: state)
+    defer { close(turn) }
+    let script = """
+      "$1" simulator "$2/holds" touch "$2/worked" "{udid}" >"$2/said" 2>&1 &
+      pid=$!
+      until grep -qsF "$3" "$2/said" || ! kill -0 $pid 2>/dev/null; do sleep 0.05; done
+      kill -TERM $pid
+      wait $pid
+      """
+    let (end, text) = try attempt(
+      ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), state, waits],
+      in: folder, environment: environment(of: state), stoppingAfter: 30)
+    let all = said(in: "\(state)/said")
+    #expect(end == .exited(128 + SIGTERM), "\(text)\n\(all)")
+    #expect(all.contains(" s into the wait for this Mac's turn for an iOS simulator"), "\(all)")
+    #expect(all.contains("gate: ended by SIGTERM, exit status 143, "), "\(all)")
+    #expect(all.contains(" Left: nothing it knows of."), "\(all)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/worked"), "\(all)")
+    let calls = said(in: "\(state)/calls")
+    #expect(!calls.contains(/simctl (?:create|clone|bootstatus)/), "\(calls)")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices") == [".keep"])
+  }
+}
+
+private let inWorkThatHasOne = "this runs in work that has the simulator id-"
+
+/// It would wait for itself.
+@Test func aProgramOnASimulatorThatAsksForAnotherIsRefusedAtOnce() throws {
+  let nested = #""$0" simulator "${PATH%%:*}/holds" echo worked "$1""#
+  let ran = try onTheStandIn(
+    ["sh", "-c", nested, try besideTheTests("interrupted-gate"), "{udid}"], stoppingAfter: 20)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains(inWorkThatHasOne), "\(ran.text)")
+  #expect(ran.text.contains("use the one the work was given, whose id {udid} "), "\(ran.text)")
+  #expect(!ran.text.contains("worked"), "\(ran.text)")
+  #expect(!ran.text.contains(waits), "\(ran.text)")
+}
+
+/// A repository of one step on a simulator, which runs the script with the simulator's id as its first word.
+private func stepOnASimulator(
+  _ script: String, _ more: String = "", device: String = "iPhone 17 Pro"
+) -> [String: String] {
+  let words = script.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+  return [
+    "a": "a", ".gitignore": "state/\n",
+    "onegate.json": """
+    {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "screens", "simulator": "\(device)",
+      \(more)"run": ["sh", "-c", "\(words)", "sh", "{udid}"], "reads": ["a"], "fix": "mend it"}]}]}
+    """,
+  ]
+}
+
+@Test func aStepOnASimulatorWhoseScriptAsksForAnotherIsRefusedAtOnce() throws {
+  let gate = try besideTheTests("interrupted-gate")
+  let script = "\"\(gate)\" simulator \"${PATH%%:*}/holds\" echo worked \"$1\""
+  try besideTheStandIn(files: stepOnASimulator(script)) { folder, state in
+    let (end, text) = try attempt(
+      [gate, "steps-on-simulators", "\(state)/holds"], in: folder,
+      environment: environment(of: state), stoppingAfter: 20)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains(inWorkThatHasOne), "\(text)")
+    #expect(!text.contains(waits), "\(text)")
+  }
+}
+
+@Test func aDeviceTheMacHasNotIsRefusedBeforeTheWaitForATurn() throws {
+  try besideTheStandIn(files: stepOnASimulator("echo \"ran on $1\"", device: "iPhone 9")) {
+    folder, state in
+    let turn = try turnHeld(in: state)
+    defer { close(turn) }
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
+      environment: environment(of: state), stoppingAfter: 20)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text)")
+    #expect(!text.contains(waits), "\(text)")
+  }
+}
+
+/// The turn is held for longer than either bound of the step, which runs for a moment.
+@Test func theWaitForASimulatorIsNotTakenFromTheStepsBounds() throws {
+  let files = stepOnASimulator(
+    "echo \"ran on $1\"", #""stops-after": 2, "stops-when-silent": 2, "says": "ran on ", "#)
+  try besideTheStandIn(files: files) { folder, state in
+    let turn = try turnHeld(in: state)
+    let output = "\(state)/said"
+    let gate = try Running(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"],
+      in: folder, environment: environment(of: state), output: output, errors: output)
+    do {
+      defer { close(turn) }
+      try wait { said(in: output).contains(waits) }
+      sleep(3)
+    }
+    #expect(try gate.wait() == .exited(0), "\(said(in: output))")
+    #expect(said(in: output).contains("ran on id-"), "\(said(in: output))")
+  }
+}
+
+/// So an agent's onegate test waits for no background's run that itself waits for a simulator.
+@Test func aRunThatGivesWayDoesSoWhileItWaitsForASimulator() throws {
+  let name = "test-\(UUID().uuidString)"
+  let lock = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name)"
+  defer {
+    for end in ["lock", "waiting"] { try? FileManager.default.removeItem(atPath: "\(lock).\(end)") }
+  }
+  try besideTheStandIn(files: stepOnASimulator("echo \"ran on $1\"")) { folder, state in
+    let turn = try turnHeld(in: state)
+    defer { close(turn) }
+    let output = "\(state)/said"
+    let background = try Running(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds", name],
+      in: folder, environment: environment(of: state), output: output, errors: output)
+    try wait { said(in: output).contains(waits) }
+    // bounded, as the background's run would wait for as long as the turn is held here
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "holds-lock", name, "\(state)/ready"],
+      stoppingAfter: 20)
+    #expect(end == .exited(0), "\(text)")
+    #expect(try background.wait(stoppingAfter: 20) == .exited(143), "\(said(in: output))")
+    #expect(
+      said(in: output).contains(
+        "another run waits for the gate \(name), so this one gives way and ends"))
+  }
 }

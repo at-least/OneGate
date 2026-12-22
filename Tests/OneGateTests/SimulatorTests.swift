@@ -212,3 +212,13 @@ func gateSimulatorRefusesWordsItCannotTakeBeforeItMakesOne(words: [String], says
   #expect(cpuSecondsUsed(by: "AB-1", listed: listed) == 64)
   #expect(cpuSecondsUsed(by: "AB-3", listed: listed) == nil)
 }
+
+/// Each gate's lock is in the same folder, by the gate's name.
+@Test func theFileSimulatorsTakeTurnsByIsNoGatesLock() {
+  let turn = SimulatorPlaces.ofThisMachine.turn as NSString
+  #expect(turn.deletingLastPathComponent == "\(NSHomeDirectory())/\(locksFolderInHome)")
+  for end in [".lock", ".waiting"] where turn.lastPathComponent.hasSuffix(end) {
+    #expect(nameRefusal(String(turn.lastPathComponent.dropLast(end.count)), of: "gate lock") != nil)
+  }
+  #expect(turn.pathExtension == "lock")
+}

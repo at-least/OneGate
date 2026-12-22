@@ -16,6 +16,12 @@ func exitOnError<Made>(_ work: () throws -> Made) -> Made {
   }
 }
 
+/// A test's simulators, of what xcrun the PATH holds, whatever the system.
+func simulators(heldIn holds: String) -> SimulatorPlaces {
+  SimulatorPlaces(
+    holds: holds, turn: "\(holds)-turn/\(simulatorTurn).lock", pause: 0, onlyOn: nil)
+}
+
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
@@ -34,6 +40,20 @@ if place == "holds-lock" {
   exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
   sleep(1)
   exit(0)
+}
+if place == "waits-for-lock" {
+  // waits for the lock named, a SIGTERM going to another thread than the one that waits, as macOS may give it
+  let name = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      Thread.detachNewThread { while true { sleep(60) } }
+      var held = sigset_t()
+      unsafe sigemptyset(&held)
+      unsafe sigaddset(&held, SIGTERM)
+      unsafe pthread_sigmask(SIG_BLOCK, &held, nil)
+      exitOnError { try holdTheGateLock(named: name) }
+      return 0
+    })
 }
 if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
@@ -57,14 +77,29 @@ if place == "says-then-killed" {
   raise(SIGKILL)
 }
 if place == "simulator" {
-  // a simulator of what xcrun the PATH holds, whatever the system, its holds in the folder given, for the words after
+  // a simulator held in the folder given, for the words after
   let words = Array(CommandLine.arguments.dropFirst(2))
   exit(
     exitOnError {
       try runOnASimulator(
-        "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), heldIn: words[0], pause: 0,
+        "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), in: simulators(heldIn: words[0]),
         say: say)
     })
+}
+if place == "steps-on-simulators" {
+  // every step of the folder's onegate.json, their simulators held in the folder given; with a lock's name after it, as
+  // the background's run does, which gives way to another that waits for that lock
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let repository = FileManager.default.currentDirectoryPath
+  let parts = exitOnError {
+    if let lock = words.dropFirst().first {
+      giveWayToOtherRuns()
+      try holdTheGateLock(named: lock)
+    }
+    return try descriptionOfTheGate(in: repository, asked: ["test"])
+      .gateParts(simulators: simulators(heldIn: words[0]))
+  }
+  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, in a few seconds where nothing answers

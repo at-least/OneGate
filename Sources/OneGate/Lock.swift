@@ -6,7 +6,8 @@ private let givesWay = Atomic(false)
 
 func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
 
-/// The folder under a user's home that holds gate lock files.
+/// The folder under a user's home that holds the files this machine's runs wait for each other by: the gates', the
+/// reviews' and the simulators' turn.
 package let locksFolderInHome = ".cache/onegate/locks"
 
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
@@ -41,17 +42,30 @@ package func holdTheGateLock(named name: String, in folder: String, say: (Line) 
 }
 
 /// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the
-/// file guards.
+/// file guards. The wait is said as it begins, each `period` it lasts, and as it ends. The kernel lets the file go once
+/// this process has ended, however it ended.
 func whileHolding<Made>(
-  _ path: String, what: String, say: (Line) -> Void, _ work: () throws -> Made
+  _ path: String, what: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void,
+  _ work: () throws -> Made
 ) throws -> Made {
-  let descriptor = try opened(path, what: "the lock of \(what)")
+  let named = "the lock of \(what)"
+  let descriptor = try opened(path, what: named)
   defer { close(descriptor) }
-  if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+  if try !takesAtOnce(descriptor, LOCK_EX, path, what: named) {
+    let began = ContinuousClock.now
     say(.passed("onegate: waiting for the other process that holds \(what) (\(path))"))
     try during("the wait for \(what)") {
-      try take(descriptor, LOCK_EX, path, what: "the lock of \(what)")
+      var next = began + period
+      try take(descriptor, LOCK_EX, path, what: named) {
+        guard ContinuousClock.now >= next else { return }
+        say(
+          .passed(
+            "onegate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
+          ))
+        next = .now + period
+      }
     }
+    say(.passed("onegate: waited \(seconds(since: began))s for \(what), and holds it now"))
   }
   return try work()
 }
@@ -64,15 +78,27 @@ private func opened(_ path: String, what: String = "the gate's lock") throws -> 
   return descriptor
 }
 
+/// Whether it holds the file by `lock` now, false where another holds it.
+private func takesAtOnce(_ descriptor: Int32, _ lock: Int32, _ path: String, what: String) throws
+  -> Bool
+{
+  if flock(descriptor, lock | LOCK_NB) == 0 { return true }
+  guard errno == EWOULDBLOCK else {
+    throw Refused(unsafe "cannot take \(what) \(path): \(String(cString: strerror(errno)))")
+  }
+  return false
+}
+
+/// Waits until it holds the file by `lock`, which it looks at again and again, as a signal that another thread is given
+/// ends no flock that this one waits in. `stillWaits` is told after each look.
 private func take(
-  _ descriptor: Int32, _ lock: Int32, _ path: String, what: String = "the gate's lock"
+  _ descriptor: Int32, _ lock: Int32, _ path: String, what: String = "the gate's lock",
+  stillWaits: () -> Void = {}
 ) throws {
-  while flock(descriptor, lock) != 0 {
-    guard errno == EINTR else {
-      throw Refused(
-        unsafe "cannot take \(what) \(path): \(String(cString: strerror(errno)))")
-    }
+  while try !takesAtOnce(descriptor, lock, path, what: what) {
+    usleep(100_000)
     try refuseIfInterrupted()
+    stillWaits()
   }
 }
 

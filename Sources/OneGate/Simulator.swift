@@ -16,45 +16,88 @@ package enum SimulatorIOS: Sendable, Equatable {
   case version(String)
 }
 
+extension Simulator {
+  /// What each program of the work is given, by which one that asks for a simulator again is refused.
+  var environment: [String: String] { [simulatorVariable: udid] }
+}
+
+/// Holds the id of the simulator that the work a program is of was given.
+let simulatorVariable = "ONEGATE_SIMULATOR"
+
+/// Where simulators are told apart and take turns: this machine's, or a test's own.
+struct SimulatorPlaces: Sendable {
+  /// The folder of the files each held by the process whose simulator has its name.
+  let holds: String
+  /// The file held by the one run whose simulator is at work.
+  let turn: String
+  /// The seconds between two looks at whether a new one is quiet.
+  let pause: Int
+  /// The system alone that makes one there, nil where a test's stand-in does on any.
+  let onlyOn: GateSystem?
+
+  static let ofThisMachine = SimulatorPlaces(
+    holds: "\(NSHomeDirectory())/.cache/onegate/simulators",
+    turn: "\(NSHomeDirectory())/\(locksFolderInHome)/\(simulatorTurn).lock", pause: 10,
+    onlyOn: .macOS)
+}
+
+/// The name of the lock that simulators take turns by, among the gates' own: it holds a space, which `nameRefusal`
+/// refuses in a gate's, so no gate's `<name>.lock` or `<name>.waiting` is ever this file.
+let simulatorTurn = "one simulator"
+
 /// Gives the work a simulator of its own, made and booted for it, and deletes it once the work has returned, however it
 /// ended: no other run, checkout or project ever has it, and nothing is left on it from a run before. `device` is a name
-/// `xcrun simctl list devicetypes` prints. One a killed gate left is deleted by the next work of any gate's.
+/// `xcrun simctl list devicetypes` prints. One a killed gate left is deleted by the next work of any gate's. One is at
+/// work at a time on a machine, and the others wait for it to be deleted.
 package func withSimulator<Result>(
   _ device: String, iOS: SimulatorIOS, say: (Line) -> Void = say,
   _ work: (Simulator) throws -> Result
 ) throws -> Result {
-  if let why = systemRefusal(of: device) { throw Refused(why) }
-  return try withSimulator(
-    device, iOS: iOS, heldIn: simulatorHolds, pause: settlingPause, say: say, work)
+  try withSimulator(device, iOS: iOS, in: .ofThisMachine, say: say, work)
 }
 
-private func systemRefusal(of device: String) -> String? {
-  #if os(macOS)
-    nil
-  #else
-    "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and give the part or the step "
-      + "that needs it \"only-on\": \"macOS\" in \(descriptionFile)"
-  #endif
-}
-
-/// `holds` is the folder of the files each held by the process whose simulator has its name, and `pause` the seconds
-/// between two looks at whether a new one is quiet.
 func withSimulator<Result>(
-  _ device: String, iOS: SimulatorIOS, heldIn holds: String, pause: Int, say: (Line) -> Void,
+  _ device: String, iOS: SimulatorIOS, in places: SimulatorPlaces, say: (Line) -> Void,
   _ work: (Simulator) throws -> Result
 ) throws -> Result {
+  if let only = places.onlyOn, only != .current {
+    throw Refused(
+      "a simulator of \(device) is made on macOS alone, where Xcode is: run this there, and give the part or the step "
+        + "that needs it \"only-on\": \"macOS\" in \(descriptionFile)")
+  }
+  if let given = environmentOfTheGate[simulatorVariable] {
+    throw Refused(
+      "this runs in work that has the simulator \(given) already, as \(simulatorVariable) says, and one is at work at a "
+        + "time on a Mac, so a second would wait for ever for the work that asks for it: use the one the work was given, "
+        + "whose id \(udidWord) stands for in the step's words and in those after -- of onegate simulator, and start "
+        + "no onegate simulator inside. Work that needs another simulator is a step of its own")
+  }
   guard try attempt(["xcrun", "--find", "simctl"]).end == .exited(0) else {
     try refuseIfInterrupted()
     throw Refused(
       "this Mac's developer folder has no simctl, as the command line tools alone have none: install Xcode, then run "
         + "sudo xcode-select -s /Applications/Xcode.app")
   }
+  // before the wait, as a device or an iOS this Mac has not is refused at once
+  let runtimes = try unlessInterrupted(["list", "runtimes", "-j"], say: say)
+  let chosen = try simulatorChosen(device, iOS: iOS, runtimes: Data(runtimes.utf8))
+  try FileManager.default.createDirectory(
+    atPath: (places.turn as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+  // before what a killed gate left on is deleted, and until this one's own is, or could not be
+  return try whileHolding(places.turn, what: "this Mac's turn for an iOS simulator", say: say) {
+    try withSimulatorInItsTurn(device, chosen, in: places, say: say, work)
+  }
+}
+
+private func withSimulatorInItsTurn<Result>(
+  _ device: String, _ chosen: (device: String, runtime: String, version: String),
+  in places: SimulatorPlaces, say: (Line) -> Void, _ work: (Simulator) throws -> Result
+) throws -> Result {
+  let holds = places.holds
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   deleteAbandoned(heldIn: holds, say: say)
   try refuseIfInterrupted()
   let began = ContinuousClock.now
-  let runtimes = try unlessInterrupted(["list", "runtimes", "-j"], say: say)
-  let chosen = try simulatorChosen(device, iOS: iOS, runtimes: Data(runtimes.utf8))
   let name = simulatorName(
     of: FileManager.default.currentDirectoryPath, project: try projectName())
   guard let hold = try SimulatorHold("\(holds)/\(name)") else {
@@ -66,7 +109,7 @@ func withSimulator<Result>(
     let udid = try during("the making of a simulator of \(device)") {
       try booted(
         copyOfASettled(
-          device, chosen, named: name, heldIn: "\(holds)-settled", pause: pause, say: say),
+          device, chosen, named: name, heldIn: "\(holds)-settled", pause: places.pause, say: say),
         say: say)
     }
     say(
@@ -204,6 +247,7 @@ private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
   }
 }
 
+/// For a run of the program `gate` alone, OneGate's of the versions before 0.36, which takes this hold and no turn.
 private func waitForTheHold(_ path: String, say: (Line) -> Void) throws -> SimulatorHold {
   var waits = false
   while true {
@@ -267,8 +311,6 @@ private func waitUntilOff(_ udid: String, say: (Line) -> Void) throws -> ListedS
   throw Refused("the simulator \(udid) is not off a minute after simctl shutdown")
 }
 
-private let settlingPause = 10
-
 /// Whether its processes came to use under half a CPU second a second, twice in a row, within 60 looks: one first
 /// booted uses four to seven, one long on a tenth.
 private func waitUntilQuiet(_ udid: String, pause: Int) throws -> Bool {
@@ -319,8 +361,6 @@ func cpuSecondsUsed(by udid: String, listed: String) -> Double? {
   }
   return sum
 }
-
-let simulatorHolds = "\(NSHomeDirectory())/.cache/onegate/simulators"
 
 /// Longer than a first boot on a busy Mac, 24 s, and shorter than the hour a program is given.
 private let deviceToolBound = 600
@@ -628,19 +668,19 @@ let simulatorWords =
 /// of the signal that ended it, as a shell does.
 func runOnASimulator(_ words: [String], say: (Line) -> Void) throws -> Int32 {
   let (device, iOS, program) = try simulatorAsked(by: words)
-  if let why = systemRefusal(of: device) { throw Refused(why) }
-  return try runOnASimulator(
-    device, iOS: iOS, program, heldIn: simulatorHolds, pause: settlingPause, say: say)
+  return try runOnASimulator(device, iOS: iOS, program, in: .ofThisMachine, say: say)
 }
 
 func runOnASimulator(
-  _ device: String, iOS: SimulatorIOS, _ program: [String], heldIn holds: String, pause: Int,
+  _ device: String, iOS: SimulatorIOS, _ program: [String], in places: SimulatorPlaces,
   say: (Line) -> Void
 ) throws -> Int32 {
-  let end = try withSimulator(device, iOS: iOS, heldIn: holds, pause: pause, say: say) {
+  let end = try withSimulator(device, iOS: iOS, in: places, say: say) {
     simulator in
     let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
-    return try during("the program \(named(words))") { try Running(words).wait() }
+    return try during("the program \(named(words))") {
+      try Running(words, environment: simulator.environment).wait()
+    }
   }
   switch end {
   case .exited(let status): return status
