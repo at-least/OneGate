@@ -27,6 +27,13 @@ import Testing
         "onegate: still waiting, for 0s now, for the other process that holds the kite",
         "onegate: waited 0s for the kite, and holds it now", "worked",
       ])
-    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
+    // a program another test starts holds a copy of the descriptor closed above until it has begun, and the lock with it
+    let limit = ContinuousClock.now + .seconds(30)
+    var isLetGo = flock(other, LOCK_EX | LOCK_NB) == 0
+    while !isLetGo, ContinuousClock.now < limit {
+      usleep(10_000)
+      isLetGo = flock(other, LOCK_EX | LOCK_NB) == 0
+    }
+    #expect(isLetGo, "the file is still held after the work")
   }
 }
