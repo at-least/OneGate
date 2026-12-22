@@ -445,11 +445,13 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
   reads.contains { isInside(path, folder: $0) }
 }
 
+/// `ends` says how the parts that did not pass ended, and `stopped` those of its words that name a check or a step.
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws(Refused) -> (
-  ends: [String], skipped: [String], elsewhere: [(name: String, system: GateSystem)],
+  ends: [String], stopped: [String], skipped: [String],
+  elsewhere: [(name: String, system: GateSystem)],
   shipped: [ShippedFiles]
 ) {
   var shipped: [ShippedFiles] = []
@@ -498,8 +500,9 @@ func runParts(
   if !failed.isEmpty {
     ends.append("failed at \(failed.joined(separator: " "))")
   }
+  let named = ends
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, skipped, elsewhere, shipped)
+  return (ends, named, skipped, elsewhere, shipped)
 }
 
 /// The steps of the part whose shipped files no suite of theirs tested as they ship, each said; what the others shipped

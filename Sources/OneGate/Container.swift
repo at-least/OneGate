@@ -38,13 +38,13 @@ func runInAContainer(
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
-  try LookBeforeTheParts.isUnderWay(.image)
+  try WhereAGateStopped.look(.image).writeForTheStarter()
   guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
   try refuseUnlessDockerAnswers()
-  try LookBeforeTheParts.isUnderWay(nil)
+  try WhereAGateStopped.nowhereItNames.writeForTheStarter()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -55,7 +55,7 @@ func runInAContainer(
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
-  try LookBeforeTheParts.isUnderWay(.image)
+  try WhereAGateStopped.look(.image).writeForTheStarter()
   let image = try during("the build of the container's image") {
     try builtImage(of: inside.checkout, in: folder, say: say)
   }
@@ -102,7 +102,7 @@ func runInAContainer(
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
     if case .exited(let status) = end {
-      try LookBeforeTheParts.isUnderWay(LookBeforeTheParts.left(in: inside.look))
+      try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
       return (status, on, times)
     }
     throw Refused("the container \(name) ended with \(end)")
@@ -501,7 +501,7 @@ private func started(
   var variables = [
     "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
     placeVariable: "\(home)/\(Inside.placeInHome)",
-    LookBeforeTheParts.variable: "\(home)/\(Inside.lookInHome)",
+    WhereAGateStopped.variable: "\(home)/\(Inside.stoppedInHome)",
   ]
   // what tells a program that no person is there to answer it
   for variable in ["CI", "GITHUB_ACTIONS"] {
@@ -668,9 +668,9 @@ private struct Inside {
   /// Where the gate in the container says what it is doing.
   static let placeInHome = ".cache/onegate/place"
   var place: String { "\(home)/\(Self.placeInHome)" }
-  /// Where it says its look before the parts.
-  static let lookInHome = ".cache/onegate/look"
-  var look: String { "\(home)/\(Self.lookInHome)" }
+  /// Where it says where it stopped.
+  static let stoppedInHome = ".cache/onegate/stopped"
+  var stopped: String { "\(home)/\(Self.stoppedInHome)" }
   let passwd: String
   let group: String
 

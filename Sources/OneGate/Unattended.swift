@@ -35,13 +35,13 @@ func runUnattended(
       let ready = try ready(words, in: folder, home: home, say: say)
       let name = ready.name
       let run = try inFolder { scratch in
-        let look = "\(scratch)/look"
+        let stopped = "\(scratch)/stopped"
         return try wholeRun(by: program) { words in
-          try LookBeforeTheParts.write(nil, to: look)
+          try WhereAGateStopped.nowhereItNames.write(to: stopped)
           var ran = try runOfAGate(
             words, of: name, in: ready.repository.root,
-            environment: [LookBeforeTheParts.variable: look], logs: ready.logs, say: say)
-          ran.stoppedAt = try LookBeforeTheParts.left(in: look)
+            environment: [WhereAGateStopped.variable: stopped], logs: ready.logs, say: say)
+          ran.stopped = try WhereAGateStopped.read(from: stopped)
           return ran
         }
       }

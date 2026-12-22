@@ -53,6 +53,30 @@ private func ran(_ ends: [End], printing printed: String = "gate: failed at p/a"
   }
 }
 
+/// A step's line in what a run printed may read like the gate's own: where the gate said itself where it stopped, that
+/// alone says which steps failed, and so what runs once more.
+@Test func theStepsThatFailedAreThoseTheGateItselfNames() throws {
+  try inFolder { folder in
+    try write(["log": "gate: failed at planted/word\n"], in: folder)
+    for (stopped, key, again) in [
+      (.parts(["failed at p/a"]), "failed at p/a", ["onegate", "test"]),
+      (
+        .nowhereItNames, "no step it names, its last line: gate: failed at planted/word",
+        ["onegate", "test", "--all"]
+      ),
+    ] as [(WhereAGateStopped, String, [String])] {
+      var words: [[String]] = []
+      let run = try wholeRun(by: "onegate") {
+        words.append($0)
+        return GateRun(
+          end: .exited(1), log: "\(folder)/log", gaveWay: false, stopped: stopped)
+      }
+      #expect(run?.end == .failed(at: key))
+      #expect(words.last == again)
+    }
+  }
+}
+
 /// A run a signal, its bound or the machine ended says nothing sure of the commit, whichever of its two tries it was.
 @Test func aFailureIsTheCommitsWhereTheGateEndedByItselfAtEachTry() throws {
   for (ends, isTheCommits) in [

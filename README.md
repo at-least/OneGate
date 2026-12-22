@@ -962,12 +962,12 @@ noted; the very last says how it ended in one line. Its exit status says the sam
 | 128 and a signal's number | a signal ended it | nothing |
 
 Where the note of a failure could not be pushed, the exit status is the failure's, and the last lines say that `onegate
-due` names the commit again. The note in `refs/notes/gate-failed` is one for all systems, as GitHub's run writes it: each
-system's under a line `-- <system>`, with the gate's own lines of what failed (`gate: failed at server/unit`). As a note of
-a public repository is public, a run on a machine of one's own writes nothing there of what the gate printed but the
-names of its steps; of a gate refused before its first part it writes which look refused it, by the words of
-`LookBeforeTheParts` in Sources/OneGate/LookBeforeTheParts.swift, and its exit status (`gate: stopped at the standard,
-before its first part, with exit status 1`); of one that ended at neither, that and its exit status alone.
+due` names the commit again. The note in `refs/notes/gate-failed` is one for all systems, as GitHub's run writes it:
+each system's under a line `-- <system>`, with what failed as the gate itself says it (`gate: failed at server/unit`).
+As a note of a public repository is public, a run on a machine of one's own writes nothing there of what the gate
+printed but the names of its steps; of a gate refused before its first part it writes which look refused it, by the
+words of `LookBeforeTheParts` in Sources/OneGate/LookBeforeTheParts.swift, and its exit status (`gate: stopped at the
+standard, before its first part, with exit status 1`); of one that ended at neither, that and its exit status alone.
 
 `onegate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its words
 or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did not

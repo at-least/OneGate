@@ -28,7 +28,7 @@ func startRefusal(_ words: [String], environment: [String: String]) -> String? {
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables to leave out: the files this gate says its place and its look in, which a
+/// its simctl. `start` is given the variables to leave out: the files this gate says its place and where it stopped in, which a
 /// gate among its programs would write over.
 private func started(
   _ words: [String], environment: [String: String] = [:], isOwn: Bool = false,
@@ -38,7 +38,7 @@ private func started(
   try writeStandardFiles(namedIn: words)
   reportSignalsByTheGate()
   do {
-    return try start([placeVariable, LookBeforeTheParts.variable])
+    return try start([placeVariable, WhereAGateStopped.variable])
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }

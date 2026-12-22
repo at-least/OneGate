@@ -194,6 +194,28 @@ private func refuseEachPush(to origin: String) throws {
   }
 }
 
+/// A line of a step's program may read like the gate's own last one: here it stands in all the run printed, and the gate
+/// ends after its parts, as it cannot keep the run's times, and names none. The note is the gate's word alone.
+@Test func aStepsLineThatReadsLikeTheGatesLastIsNotNoted() throws {
+  let script = """
+    echo 'gate: failed at planted/word' | tee -a "$HOME"/.cache/onegate/unattended/*
+    rm -rf .git/gate-records/times
+    mkdir -p .git/gate-records/times
+    echo another tree, so that no pass is recorded for the second run >>changed
+    """
+  try withAGate(script) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.text.contains("\ngate: failed at planted/word\n"), "\(ran.text)")
+    #expect(!ran.last.contains("planted/word"), "\(ran.last)")
+    #expect(
+      try sent.failure() == [
+        "gate: stopped at no step it names, with exit status 1, and why is in the run's output alone, on the machine that ran it"
+      ])
+    #expect(sent.note("gate-undecided/\(system.lowercased())") == nil)
+  }
+}
+
 /// The machine is not at fault, so the run begins, and ends with the description's refusal at both tries.
 @Test func anUnattendedRunWhoseDescriptionIsRefusedIsNotedAsTheCommitsFailure() throws {
   try withAGate("true", files: ["onegate.json": "{\"a-customers-name\": 1}\n"]) { sent in

@@ -366,10 +366,10 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     }
     let repository = try Repository(holding: app.clone)
     let log = "\(app.folder)/log"
-    func noted(_ printed: String, stoppedAt look: LookBeforeTheParts? = nil) throws -> String? {
+    func noted(_ printed: String, stopped: WhereAGateStopped?) throws -> String? {
       try write(["log": "\(printed)\n"], in: app.folder)
       let run = try wholeRun(by: "onegate") { _ in
-        GateRun(end: .exited(1), log: log, gaveWay: false, stoppedAt: look)
+        GateRun(end: .exited(1), log: log, gaveWay: false, stopped: stopped)
       }
       let failures = try #require(run).failures
       #expect(try noteFailure(failures, of: try app.tip(), in: repository) == nil)
@@ -381,18 +381,20 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     try app.note("page", in: "gate-failed")
     #expect(
       try noted(
-        "src: unit failed: /home/me\ngate: failed at src/unit; left /home/me/x: delete it")
-        == "failed at src/unit")
-    // no step ran where a look refused the files, whatever a line of the refusal reads like
+        "src: unit failed: /home/me\ngate: failed at src/unit; left /home/me/x: delete it",
+        stopped: .parts(["failed at src/unit"])) == "failed at src/unit")
+    // what the gate says of itself alone, whatever a line it printed reads like
     for look in LookBeforeTheParts.allCases {
       #expect(
-        try noted("gate: a file says\ngate: failed at planted/word", stoppedAt: look)
+        try noted("gate: a file says\ngate: failed at planted/word", stopped: .look(look))
           == "stopped at \(look.rawValue), before its first part, with exit status 1")
     }
-    #expect(
-      try noted("gate: planted")
-        == "stopped at no step it names, with exit status 1, and why is in the run's output alone, on the machine that ran it"
-    )
+    for stopped in [WhereAGateStopped.nowhereItNames, nil] {
+      #expect(
+        try noted("gate: failed at planted/word\ngate: planted", stopped: stopped)
+          == "stopped at no step it names, with exit status 1, and why is in the run's output alone, on the machine that ran it"
+      )
+    }
     // GitHub's words stay
     let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: app.origin)
     #expect(note.hasPrefix("page\n-- \(GateSystem.current.rawValue)\n"), "\(note)")

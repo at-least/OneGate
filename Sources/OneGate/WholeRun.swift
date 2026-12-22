@@ -25,14 +25,15 @@ package struct GateRun {
   package let log: String
   /// It ended for another run, or with the machine's SIGTERM.
   package let gaveWay: Bool
-  /// The look before its first part that refused it, where the program that ran it asked for that.
-  var stoppedAt: LookBeforeTheParts?
+  /// Where it says that it stopped, where the program that ran it gave it a file to say so in; nil where none was, and
+  /// what it printed is read for it.
+  var stopped: WhereAGateStopped?
 
-  init(end: End, log: String, gaveWay: Bool, stoppedAt: LookBeforeTheParts? = nil) {
+  init(end: End, log: String, gaveWay: Bool, stopped: WhereAGateStopped? = nil) {
     self.end = end
     self.log = log
     self.gaveWay = gaveWay
-    self.stoppedAt = stoppedAt
+    self.stopped = stopped
   }
 
   /// The status of a run that ended by itself; nil where a signal or its bound ended it, or a program of its that was
@@ -161,8 +162,9 @@ package struct Failure {
 private func failure(of run: GateRun) -> Failure {
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
-    isSaidByItsOutput = stepsNamed(inEndOf: log) == nil
-    return failureKey(inEndOf: log)
+    let steps = if let stopped = run.stopped { stopped.steps } else { stepsNamed(inEndOf: log) }
+    isSaidByItsOutput = steps == nil
+    return failureKey(of: steps, inEndOf: log)
   }
   return Failure(
     key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,
@@ -188,7 +190,11 @@ let noStepNamed = "no step it names"
 /// printed, which need not be the cause (a message tells that by `endOfOutput`): the lines before it may name a file of
 /// that run alone.
 package func failureKey(inEndOf log: String) -> String {
-  stepsNamed(inEndOf: log)
+  failureKey(of: stepsNamed(inEndOf: log), inEndOf: log)
+}
+
+private func failureKey(of steps: String?, inEndOf log: String) -> String {
+  steps
     ?? "\(noStepNamed), its last line: \(log.split(separator: "\n").last ?? "none")"
 }
 

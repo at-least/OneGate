@@ -352,6 +352,51 @@
     }
   }
 
+  /// The packages one of which is read by ssh are fetched on the machine, before the container is begun: a machine with no
+  /// key for them stops there. Its docker answers as one that built the image does, and the package does not read, so no
+  /// address is asked.
+  @Test func aRefusalForThePackagesReadWithAKeyIsToldAsThatLook() throws {
+    let pins = #"{"pins": [{"location": "git@example.com:o/kit.git"}], "version": 3}"#
+    try inRepository([
+      "src/a": "1", "onegate.json": describedGate([try step("unit", "true")]),
+      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n", "Package.resolved": pins,
+      "Package.swift": "a manifest that does not read\n",
+    ]) { folder in
+      let origin = "\(folder)/../origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+        try git(["config", key, value], in: folder)
+      }
+      try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+      try git(["fetch", "--quiet", "origin"], in: folder)
+      let bin = "\(folder)/../bin"
+      try write(
+        [
+          "docker": """
+          #!/bin/sh
+          case "$1 $*" in
+            build*) while [ $# -gt 1 ]; do [ "$1" = --iidfile ] && echo sha256:made >"$2"; shift; done ;;
+            *" swift --version") echo 'Swift version 6.4.3 (swift-6.4.3-RELEASE)' ;;
+          esac
+
+          """
+        ], in: bin)
+      try run(["chmod", "755", "\(bin)/docker"])
+      let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+      let ran = try onegate(
+        "test", "--all", "--note", "--unattended", in: folder, environment: ["PATH": path])
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        ran.text.contains("this user's key needs to read it"), "\(ran.text)")
+      let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
+      #expect(
+        note.hasSuffix(
+          "\ngate: stopped at the fetch of the packages read with a key, before its first part, with exit status 1"
+        ), "\(note)")
+    }
+  }
+
   /// The standard is held in the container, whose gate says to the one outside which look refused, and that to the run
   /// nobody watches, whose note names it and nothing of the refusal.
   @Test func anUnattendedRunRefusedInItsContainerIsNotedByTheLookThatRefused() throws {

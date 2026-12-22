@@ -508,6 +508,22 @@ func passedInAnEarlierRun(
   return passed ? pass.on : nil
 }
 
+/// The last line of a run whose parts did not pass, and before it the same for the program that started it: where that
+/// cannot be written, it is said, and the run ends as it would.
+private func sayTheEnds(_ ends: [String], naming stopped: [String], say: (Line) -> Void) {
+  if !stopped.isEmpty {
+    do {
+      try WhereAGateStopped.parts(stopped).writeForTheStarter()
+    } catch {
+      say(
+        .failed(
+          "gate: where it stopped cannot be written for the program that started it, which then knows of no step: \(error)"
+        ))
+    }
+  }
+  say(.failed("gate: \(ends.joined(separator: "; "))"))
+}
+
 /// What was left to the other system when every part passed; nil when one failed.
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String,
@@ -518,7 +534,7 @@ private func passed(
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
-    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
+    sayTheEnds(ran.ends, naming: ran.stopped, say: say)
     return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
@@ -739,7 +755,7 @@ private func runChanged(
     files: files, root: repository.root, passes: passes, say: say)
   if let passes { keep(passes, say: say) }
   guard ran.ends.isEmpty else {
-    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
+    sayTheEnds(ran.ends, naming: ran.stopped, say: say)
     return 1
   }
   let skipped =
