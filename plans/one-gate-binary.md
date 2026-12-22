@@ -1,6 +1,6 @@
 # Plan: one program, `onegate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: direction approved by the user; stages 1 to 3 are built. For the agent that builds it: read AGENTS.md and
+Status: stages 1 to 3 are built. For the agent that builds it: read AGENTS.md and
 README.md first; this plan says what changes and why, and the code and its tests say the rest once it is built. When a
 stage lands, this file says so; when the last one lands, this file goes.
 
