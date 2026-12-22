@@ -161,7 +161,12 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(
       look.said.first?.contains("main has its gate twice, in onegate.json and in Gate/") == true,
       "\(look.said)")
-    #expect(throws: Refused.self) { try descriptionOfTheGate(in: app.origin, asked: ["test"]) }
+    let refused = #expect(throws: Refused.self) {
+      try descriptionOfTheGate(in: app.origin, asked: ["test"])
+    }
+    #expect(
+      refused?.description.contains(" has its gate twice, in onegate.json and in Gate/") == true,
+      "\(refused?.description ?? "")")
   }
 }
 

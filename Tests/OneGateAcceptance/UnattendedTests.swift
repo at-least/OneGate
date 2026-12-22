@@ -336,7 +336,7 @@ private func refuseEachPush(to origin: String) throws {
         "\(notStatic.text)")
     #endif
 
-    // a file its own OneGate reads may be refused by an older one, and a checkout may have its gate elsewhere
+    // a description of a later OneGate's, which this one refuses, and then a checkout with no description at all
     try write(["onegate.json": "{\"a-key-of-a-later-version\": 1}\n"], in: sent.clone)
     try commit("a later version's", in: sent.clone)
     let refused = try sent.unattended()

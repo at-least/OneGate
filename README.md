@@ -952,8 +952,9 @@ with what is left out and why. Each object has the first three keys, and those o
 - What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
   fails there. A repository whose main has its gate in `Gate/` is left out whole.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
-  `onegate.json`) is a line on standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0
-  where each was looked at, and with 1 where its words are refused and none was.
+  `onegate.json`, or main has its gate twice, in `onegate.json` and in `Gate/`) is a line on standard error, the others
+  are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and with 1 where its words are
+  refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
