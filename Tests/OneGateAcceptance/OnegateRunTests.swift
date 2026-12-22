@@ -647,7 +647,9 @@ import Testing
     }
   }
 
-  /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first.
+  /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first. The run goes on
+  /// all the same, to the copy of its own program for the container, where the one beside these tests is refused, as it
+  /// has none of Swift's libraries in it.
   @Test func whatCannotBeDeletedOfADeadRunIsSaidAndStopsNoRun() throws {
     let dead = try answer(["sh", "-c", "echo $$"])
     let script = """
@@ -657,12 +659,11 @@ import Testing
         images) echo "sha256:dead0000" ;;
         image) echo "\(dead)" ;;
         rmi) echo "image is being used" >&2; exit 1 ;;
-        build) echo "reached build" >&2; exit 1 ;;
       esac
       """
     try withFakeDocker(script) { folder, environment in
       let (_, text) = try onegate("test", "--all", in: folder, environment: environment)
-      #expect(text.contains("reached build"), "\(text)")
+      #expect(text.contains(" reads Swift's libraries from this machine ("), "\(text)")
       #expect(text.contains("is not deleted: No such container"), "\(text)")
       #expect(text.contains("is not deleted: image is being used"), "\(text)")
       // not of a folder: those are the machine's own, where a run that was killed may have left one for this to delete

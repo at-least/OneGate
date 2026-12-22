@@ -800,7 +800,11 @@ package func ownProgram() throws -> String {
 @discardableResult
 func ownProgramForTheContainer() throws -> String {
   let program = try ownProgram()
-  let mapped = try String(contentsOfFile: "/proc/self/maps", encoding: .utf8)
+  // to its end by a handle: a file of /proc has no size, and String(contentsOfFile:) takes its first page for the whole,
+  // which names none of the libraries
+  let maps = try FileHandle(forReadingFrom: URL(fileURLWithPath: "/proc/self/maps"))
+  defer { try? maps.close() }
+  let mapped = String(decoding: try maps.readToEnd() ?? Data(), as: UTF8.self)
   if let why = refusalOfSwiftsLibraries(mapped: mapped, by: program) { throw Refused(why) }
   return program
 }
