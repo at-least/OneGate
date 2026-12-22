@@ -8,10 +8,19 @@ let wordsOfEachClone =
 /// A worktree's .git is a file, and its clone is looked at itself.
 package func isClone(_ path: String) -> Bool { isFolder("\(path)/.git") }
 
+/// A clone with no checkout, whose folder is git's own (`git clone --bare`, `--mirror`).
+func isBareClone(_ path: String) -> Bool {
+  FileManager.default.fileExists(atPath: "\(path)/HEAD") && isFolder("\(path)/objects")
+    && isFolder("\(path)/refs")
+}
+
 /// The paths of the clones that `words`, what stands after `--each`, name: those of the folder given first, in the order
-/// of their names, then each given by itself. A path is read from `folder`; `command` is what is refused.
+/// of their names, then each given by itself. A folder there whose name begins with a dot is none: the .git of one that
+/// is itself a repository would be read as a bare clone. A path is read from `folder`; `command` is what is refused, and
+/// `isClone` says which folder is a clone it can look at.
 func clones(
-  named words: [String], from folder: String, command: String = "onegate standard"
+  named words: [String], from folder: String, command: String = "onegate standard",
+  where isClone: (String) -> Bool = isClone
 ) throws -> [String] {
   func path(_ word: String) -> String {
     URL(fileURLWithPath: word, relativeTo: URL(fileURLWithPath: folder, isDirectory: true)).path
@@ -23,7 +32,7 @@ func clones(
   }
   let together = path(first)
   var clones = try FileManager.default.contentsOfDirectory(atPath: together).sorted()
-    .map { "\(together)/\($0)" }.filter(isClone)
+    .filter { !$0.hasPrefix(".") }.map { "\(together)/\($0)" }.filter(isClone)
   guard !clones.isEmpty else {
     throw Refused(
       "\(together) holds no clone: give \(command) \(eachClone) the folder they are in")
@@ -49,7 +58,11 @@ func clones(
   return clones
 }
 
-private func nameOfClone(_ path: String) -> String { (path as NSString).lastPathComponent }
+/// A bare clone's folder is named app.git by git, and a clone of app by its checkout's folder, app.
+func nameOfClone(_ path: String) -> String {
+  let folder = (path as NSString).lastPathComponent
+  return folder.hasSuffix(".git") && isBareClone(path) ? String(folder.dropLast(4)) : folder
+}
 
 /// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an

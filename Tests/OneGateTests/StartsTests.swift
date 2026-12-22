@@ -25,17 +25,19 @@ import Testing
   }
 }
 
-/// A gate among the programs would write its own place over this one's.
-@Test func noProgramIsGivenTheFileOfThisGatesPlace() async {
+/// A gate among the programs would write its own place and its own end over this one's.
+@Test func noProgramIsGivenTheFilesThisGateSaysItsPlaceAndItsEndIn() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
-      unsafe setenv(placeVariable, "\(folder)/place", 1)
-      let read = ProcessInfo.processInfo.environment
-      try #require(read[placeVariable] != nil)
-      let words = ["sh", "-c", "echo ${\(placeVariable):-none}"]
-      let (bare, given) = (try answer(words), try answer(words, environment: read))
-      try #require(bare == "none")
-      try #require(given == "none")
+      for variable in [placeVariable, WhereAGateStopped.variable] {
+        unsafe setenv(variable, "\(folder)/said", 1)
+        let read = ProcessInfo.processInfo.environment
+        try #require(read[variable] != nil)
+        let words = ["sh", "-c", "echo ${\(variable):-none}"]
+        let (bare, given) = (try answer(words), try answer(words, environment: read))
+        try #require(bare == "none")
+        try #require(given == "none")
+      }
     }
   }
 }

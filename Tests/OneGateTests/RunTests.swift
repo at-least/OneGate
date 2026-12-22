@@ -11,6 +11,12 @@ import Testing
   #expect(try Run.asked(by: ["--note", "--all"]).notes)
   // a run of the changed steps is an agent's, who waits for it
   #expect(throws: Refused.self) { try Run.asked(by: ["--give-way"]) }
+  #expect(
+    try Run.asked(by: ["--all", "--note", "--unattended"]) == Asked(run: .all, notes: true))
+  for words in [["--all"], ["--note"], ["--all", "--note", "--give-way"]] {
+    let refused = #expect(throws: Refused.self) { try Run.asked(by: words + ["--unattended"]) }
+    #expect(refused?.description.hasSuffix(": onegate test --all --note --unattended") == true)
+  }
   let refused = #expect(throws: Refused.self) { try Run.asked(by: ["--al"]) }
   #expect(
     refused?.description
@@ -44,7 +50,7 @@ private func gate(
     (["format", "x"], "onegate format takes no x: onegate format"),
     (["times", "x"], "onegate times takes no x: onegate times"),
     (["systems", "x"], "onegate systems takes no x: onegate systems"),
-    (["reads", "x"], "onegate reads takes no x: onegate reads [--give-way]"),
+    (["reads", "x"], "onegate reads takes no x: onegate reads [--give-way] [--note]"),
     (["shipped", ""], "onegate shipped takes no empty word: \(shipped)"),
     (["shipped"], "onegate shipped takes the folder to copy the shipped files into: \(shipped)"),
     (
@@ -190,7 +196,11 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     // the file frozen, as onegate.json gives it, the standard holds it to nothing else
     let met = gate(["standard"], frozen: ["old.sh": kept])
     #expect(met.status == 0, "\(met.lines)")
-    guard met.lines.count == 1, case .passed(let passed)? = met.lines.first else {
+    // a check that took long, as on a busy machine, is said with its time before the pass
+    let said = met.lines.filter { line in
+      if case .passed(let text) = line { !text.hasPrefix("gate: the standard: ") } else { true }
+    }
+    guard said.count == 1, case .passed(let passed)? = said.first else {
       Issue.record("onegate standard said other than its pass: \(met.lines)")
       return
     }

@@ -93,6 +93,64 @@ private func failureNote(printed: String, status: String?) throws -> String {
   }
 }
 
+/// A machine of the owner's noted the failure of macOS's gate on the commit: the note of GitHub's Linux keeps it, and has
+/// its own gate's end last.
+@Test func theFailureOfAnotherSystemStaysInTheNoteOfGitHubsRun() throws {
+  try inFolder { temp in
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    let macOSs = "-- macOS\n\(FailureNote.ofAMachine)0.42.0\ngate: failed at app/ui"
+    try git(
+      ["notes", "--ref=gate-failed", "add", "-m", macOSs],
+      in: "\(temp)/origin")
+    try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
+    try write(["failed/Linux.txt": "gate: failed at p/a\n"], in: temp)
+    let noting = try script(ofStep: "the failure is noted on the commit")
+    // twice, as a rerun of the job finds its own
+    for _ in 1...2 {
+      try run(
+        ["bash", "-c", noting], in: "\(temp)/clone",
+        environment: [
+          "RUNNER_TEMP": temp, "HOME": temp, "DUE": "success", "SYSTEMS": "[\"Linux\"]",
+          "RUN": "the run's page",
+        ])
+    }
+    let text = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: "\(temp)/origin")
+    #expect(
+      text
+        == "the run's page\n\(macOSs)\n-- Linux\ngate: failed at p/a"
+    )
+    let note = FailureNote(text)
+    #expect(note.whatFailed(on: .macOS) == "failed at app/ui")
+    #expect(note.whatFailed(on: .linux) == "failed at p/a")
+    #expect(
+      note.ofGitHub == "the run's page\n-- Linux\ngate: failed at p/a")
+  }
+}
+
+/// By a schedule, a commit whose gate failed is not run again, and one that failed on a machine of the owner's alone, of
+/// another system, is.
+@Test(arguments: [
+  ("-- macOS\ngate: failed at app/ui", true), ("page\n-- Linux\ngate: failed", false),
+])
+func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bool) throws {
+  try inFolder { temp in
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    try git(["notes", "--ref=gate-failed", "add", "-m", note], in: "\(temp)/origin")
+    try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
+    try run(
+      ["bash", "-c", try script(ofStep: "the systems with no pass noted on this commit")],
+      in: "\(temp)/clone",
+      environment: [
+        "SYSTEMS": "[\"Linux\"]", "EVENT": "schedule", "GITHUB_OUTPUT": "\(temp)/output",
+      ])
+    #expect(
+      try String(contentsOfFile: "\(temp)/output", encoding: .utf8)
+        == "systems=\(isRun ? "[\"Linux\"]" : "[]")\n")
+  }
+}
+
 /// The step that runs the gate writes how it ended, for the step after it to read.
 @Test func theGatesStepWritesItsStatus() throws {
   try inFolder { temp in

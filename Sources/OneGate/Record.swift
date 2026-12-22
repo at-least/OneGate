@@ -16,6 +16,9 @@ enum Run: Sendable, Equatable {
   /// The flag by which `onegate reads` starts its own traced run, before the file.
   static let stepsTo = "--steps-to="
 
+  /// The word that has a whole gate's failure noted as its pass is, for a run nobody watches.
+  static let unattended = "--unattended"
+
   /// What `onegate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it. Any other word
   /// is refused, as a mistyped one would run the changed steps unseen.
   static func asked(by arguments: [String]) throws -> Asked {
@@ -23,9 +26,14 @@ enum Run: Sendable, Equatable {
       String($0.dropFirst(stepsTo.count))
     }
     if let unknown = arguments.first(where: {
-      !["--all", "--give-way", "--note"].contains($0) && !$0.hasPrefix(stepsTo)
+      !["--all", "--give-way", "--note", unattended].contains($0) && !$0.hasPrefix(stepsTo)
     }) {
       throw noSuchWord(unknown)
+    }
+    if arguments.contains(unattended), Set(arguments) != ["--all", "--note", unattended] {
+      throw Refused(
+        "onegate test takes \(unattended) with --all and --note alone, as it notes how the commit's whole gate ended, a "
+          + "failure too, and gives way to nobody: onegate test --all --note \(unattended)")
     }
     let all = arguments.contains("--all")
     if !all, let alone = arguments.first {
@@ -210,15 +218,15 @@ struct Repository {
     try? read(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
   }
 
-  /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone. They are named by a
-  /// pattern, as a fetch of one ref that origin does not hold is refused.
-  func fetchNotes(_ folder: String = notesFolder, stoppingAfter seconds: Int = networkBound) throws
-  {
+  /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone: those whose name
+  /// begins with one of `beginnings`. They are named by a pattern, as a fetch of one ref that origin does not hold is refused.
+  func fetchNotes(
+    _ beginnings: [String] = [notesFolder], stoppingAfter seconds: Int = networkBound
+  ) throws {
     try read(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
-        "+\(folder)*:\(folder)*",
-      ], stoppingAfter: seconds)
+      ] + beginnings.map { "+\($0)*:\($0)*" }, stoppingAfter: seconds)
   }
 
   /// Origin's folder, where it is one of this machine and no address.
@@ -235,6 +243,22 @@ struct Repository {
     try? read(["notes", "--ref=\(ref)", "show", commit])
   }
 
+  /// Git's id of a file as the commit has it, nil where it has none.
+  func blob(_ path: String, of commit: String) -> String? {
+    try? read(["rev-parse", "--verify", "--quiet", "\(commit):\(path)"])
+  }
+
+  /// The newest of the `commitsLookedBack` commits before `commit` that has a note in `ref`, nil when none has.
+  func newestCommit(with ref: String, before commit: String) throws -> String? {
+    paths(
+      try read([
+        "log", "-z", "--format=%H %N", "--notes=\(ref)", "-n", "\(commitsLookedBack)", commit,
+      ])
+    )
+    .map { $0.split(separator: " ", maxSplits: 1).map(String.init) }
+    .first { $0.count == 2 && $0[0] != commit && !$0[1].allSatisfy(\.isWhitespace) }?[0]
+  }
+
   /// The notes in `ref` of HEAD's last `commitsLookedBack` commits that have one, the newest commit's first.
   func notes(in ref: String) throws -> [String] {
     if commit("HEAD") == nil { return [] }
@@ -244,16 +268,23 @@ struct Repository {
     .filter { !$0.isEmpty }
   }
 
-  /// Adds the note to those of origin's `ref` as last fetched, and pushes them: built in a ref of this run's own, as any
-  /// fetch of the notes in this clone sets `ref` back meanwhile. Refused when origin's has moved.
-  func pushNote(_ text: String, of commit: String, to ref: String) throws {
+  /// Gives the commit the note that `text` makes of the one origin's `ref` has, as last fetched, nil where that is to
+  /// stay, pushes it and answers it. It is read from a ref of this run's own and built there, as any fetch of the notes
+  /// in this clone moves `ref` meanwhile: a note made of the older one would take the place of the newer. Refused when
+  /// origin's has moved.
+  @discardableResult
+  func pushNote(
+    of commit: String, to ref: String, _ text: (_ noted: String?) -> String?
+  ) throws -> String? {
     let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
     if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
     defer { _ = try? read(["update-ref", "-d", own]) }
-    try read(["notes", "--ref=\(own)", "add", "--force", "--message", text, commit])
+    guard let wanted = text(note(of: commit, in: own)) else { return nil }
+    try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
+    return wanted
   }
 
   /// Every path a step may read is one of them or a folder of them. One that git lists and the checkout lacks, as it is
@@ -477,6 +508,22 @@ func passedInAnEarlierRun(
   return passed ? pass.on : nil
 }
 
+/// The last line of a run whose parts did not pass, and before it the same for the program that started it: where that
+/// cannot be written, it is said, and the run ends as it would.
+private func sayTheEnds(_ ends: [String], naming stopped: [String], say: (Line) -> Void) {
+  if !stopped.isEmpty {
+    do {
+      try WhereAGateStopped.parts(stopped).writeForTheStarter()
+    } catch {
+      say(
+        .failed(
+          "gate: where it stopped cannot be written for the program that started it, which then knows of no step: \(error)"
+        ))
+    }
+  }
+  say(.failed("gate: \(ends.joined(separator: "; "))"))
+}
+
 /// What was left to the other system when every part passed; nil when one failed.
 private func passed(
   _ parts: [Part], in repository: Repository, named names: String,
@@ -487,7 +534,7 @@ private func passed(
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
-    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
+    sayTheEnds(ran.ends, naming: ran.named, say: say)
     return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
@@ -534,8 +581,24 @@ func passRecorded(in record: String, for entry: String) throws -> String? {
 /// The line of a tree's record that says its files met the standard of OneGate's `version` with the toolchain: one of
 /// another version is no pass, as a new OneGate may hold the files to more.
 func standardEntry(on toolchain: String, version: String = oneGateVersion) -> String {
-  "\(toolchain): the standard of OneGate \(version)"
+  "\(toolchain): \(theStandard)\(version)"
 }
+
+/// Takes from a tree's record the passes of a whole run that `before`, the record's lines then, does not hold.
+func forgetPasses(in record: String, notIn before: [String]) throws {
+  let kept = try linesRecorded(in: record).filter {
+    before.contains($0) || $0.contains(": \(theStandard)")
+  }
+  try Data(kept.map { "\($0)\n" }.joined().utf8).write(
+    to: URL(fileURLWithPath: record), options: .atomic)
+}
+
+func linesRecorded(in record: String) throws -> [String] {
+  guard FileManager.default.fileExists(atPath: record) else { return [] }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
+}
+
+private let theStandard = "the standard of OneGate "
 
 /// A note's or an entry's line without the program's own SHA-256. The programs of two machines differ in their bytes,
 /// and each that notes a pass on origin is of its version's tag, as GitHub's run builds it, so the version says what
@@ -692,7 +755,7 @@ private func runChanged(
     files: files, root: repository.root, passes: passes, say: say)
   if let passes { keep(passes, say: say) }
   guard ran.ends.isEmpty else {
-    say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
+    sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1
   }
   let skipped =

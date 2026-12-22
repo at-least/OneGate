@@ -52,6 +52,15 @@ package func onegate(
   if asksForItsUsage(words) { return sayUsages(of: name) }
   switch name {
   case "test-main": return testMain(rest)
+  case "test" where rest.contains(Run.unattended):
+    do {
+      return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)
+    } catch {
+      say(.failed("onegate: \(error)"))
+      return couldNotRun
+    }
+  case "due":
+    return saidWhenSignalled { ending { try sayWhatIsDue(rest, from: folder, say: say) } }
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
   case "review":
     return saidWhenSignalled {
@@ -117,7 +126,9 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
       throw Refused("cannot enter \(root), the checkout's root")
     }
-    let described = try descriptionOfTheGate(in: root, asked: words)
+    let described = try looking(at: .description) {
+      try descriptionOfTheGate(in: root, asked: words)
+    }
     if words.first == "test" {
       say(.passed("gate: onegate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
     }
@@ -136,7 +147,8 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       // before the first part, as each shares the machine with another run of it
       if let lock = described.lock { try holdTheGateLock(named: lock) }
       // the pass is recorded for the files as they stand after the wait for memory and for that lock
-      guard try descriptionOfTheGate(in: root, asked: words) == described else {
+      let now = try looking(at: .description) { try descriptionOfTheGate(in: root, asked: words) }
+      guard now == described else {
         throw Refused(
           "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
             + words.joined(separator: " "))
@@ -162,12 +174,15 @@ func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Desc
       "\(root) holds no \(descriptionFile), which says what its gate runs: write it at the root, as\n"
         + exampleOfADescription)
   }
-  if hasPackage {
-    throw Refused(
-      "\(root) has its gate twice, in \(descriptionFile) and in \(gateFolder)/, and one alone is run: delete the folder, "
-        + "git rm -r \(gateFolder)")
-  }
+  if hasPackage { throw gateTwice(in: root) }
   return try description(reading: text, files: try Repository(holding: root).files())
+}
+
+/// Said of `place`, a checkout or main, that holds a description and the package it took the place of.
+func gateTwice(in place: String) -> Refused {
+  Refused(
+    "\(place) has its gate twice, in \(descriptionFile) and in \(gateFolder)/, and one alone is run: delete the folder, "
+      + "git rm -r \(gateFolder)")
 }
 
 /// What a repository with no description is told to write: a test holds that it is read, and laid out.

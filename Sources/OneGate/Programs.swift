@@ -6,13 +6,16 @@ import Foundation
 
 /// What a question to a program answers, and nil where the program refuses it, which is an end of its own with another
 /// status than 0. It throws where the program gave no answer: it did not start, ran past its bound or was ended by a
-/// signal, the gate's own too.
-package func answerWhereItPasses(_ words: [String], in folder: String) throws -> String? {
+/// signal, the gate's own too. `refused` is told of a refusal first, for a caller to which it is an error.
+package func answerWhereItPasses(
+  _ words: [String], in folder: String, refused told: (Refused) throws -> Void = { _ in }
+) throws -> String? {
   do {
     return try answer(words, in: folder)
   } catch let refused as Refused {
     try refuseIfInterrupted()
     guard case .exited? = refused.end else { throw refused }
+    try told(refused)
     return nil
   }
 }
@@ -25,8 +28,8 @@ func startRefusal(_ words: [String], environment: [String: String]) -> String? {
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables to leave out: this gate's place, which a gate among its programs would
-/// write over.
+/// its simctl. `start` is given the variables to leave out: the files this gate says its place and where it stopped in, which a
+/// gate among its programs would write over.
 private func started(
   _ words: [String], environment: [String: String] = [:], isOwn: Bool = false,
   by start: (_ without: [String]) throws -> ProcessRunner.Running
@@ -35,7 +38,7 @@ private func started(
   try writeStandardFiles(namedIn: words)
   reportSignalsByTheGate()
   do {
-    return try start([placeVariable])
+    return try start([placeVariable, WhereAGateStopped.variable])
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -73,14 +76,16 @@ package struct Running: ~Copyable, Sendable {
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
-  /// `output`, and once asked to end it has `grace` seconds.
+  /// `output`, and once asked to end it has `grace` seconds. It is given the files to say its place and its look in that
+  /// `environment` names, which are its own.
   package init(
     _ words: [String], in folder: String, environment: [String: String], output: String,
     endingWithin grace: Int
   ) throws {
-    program = try started(words, environment: environment, isOwn: true) {
+    program = try started(words, environment: environment, isOwn: true) { left in
       try ProcessRunner.Running(
-        words, in: folder, environment: environment, without: $0, output: output, errors: output,
+        words, in: folder, environment: environment,
+        without: left.filter { environment[$0] == nil }, output: output, errors: output,
         endingWithin: grace)
     }
   }

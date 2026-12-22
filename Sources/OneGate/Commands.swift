@@ -22,13 +22,16 @@ package struct Subcommand: Sendable {
 
 /// Every subcommand, in the order the usage lists them. A name that is not here is refused with them all.
 package let subcommands: [Subcommand] = [
-  Subcommand("test", "[--all [--give-way] [--note]]", RunByHand.ofParts, RunByHand.ofAStep),
+  Subcommand(
+    "test", "[--all [--give-way] [--note]]", "--all --note \(Run.unattended)", RunByHand.ofParts,
+    RunByHand.ofAStep),
+  Subcommand("due", wordsOfEachClone, at: .anywhere),
   Subcommand("format"),
   Subcommand("gradle", "<folder> <Gradle's words>"),
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
     "private-names", "--commit <commit>", "--text <file> [--replaced-by <words>]", at: .anywhere),
-  Subcommand("reads", "[--give-way]"),
+  Subcommand("reads", "[--give-way] [--note]"),
   Subcommand("running", at: .anywhere),
   Subcommand(
     "review", "findings [--newest <n>]", "close <id> mended <commit>",
@@ -105,10 +108,12 @@ private func gateAnswer(
       if asked.givesWay { giveWayToOtherRuns() }
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
-      if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
-        throw Refused(
-          "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
-            + "add that system to \(said(.systems)), which names \(systemsSaid)")
+      try looking(at: .description) {
+        if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
+          throw Refused(
+            "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
+              + "add that system to \(said(.systems)), which names \(systemsSaid)")
+        }
       }
       if case .traced = asked.run {
         say(
@@ -129,10 +134,12 @@ private func gateAnswer(
           // before the standard, which would have the workflow mended first
           try workflowLookedAt()
         }
-        try during("the check of the standard") {
-          try refuseWhatIsNotTheStandardOnce(
-            repository: repository, systems: systems, frozen: frozen,
-            simulatorKeepers: simulatorKeepers, say: say)
+        try looking(at: .standard) {
+          try during("the check of the standard") {
+            try refuseWhatIsNotTheStandardOnce(
+              repository: repository, systems: systems, frozen: frozen,
+              simulatorKeepers: simulatorKeepers, say: say)
+          }
         }
         if !inAContainer { try commitsLookedAt() }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
@@ -141,24 +148,32 @@ private func gateAnswer(
       // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
       // holds: so each is looked at on each run, and before a container is begun
       func workflowLookedAt() throws {
-        try during("the look at whether the repository is to have GitHub's workflow") {
-          try refuseAWorkflowOfAPrivateRepository(
-            repository: repository, say: say, privateRepositories: privateRepositories)
-          try refuseAPublicRepositoryWithNoWorkflow(
-            repository: repository, systems: systems, say: say,
-            privateRepositories: privateRepositories)
+        try looking(at: .workflow) {
+          try during("the look at whether the repository is to have GitHub's workflow") {
+            try refuseAWorkflowOfAPrivateRepository(
+              repository: repository, say: say, privateRepositories: privateRepositories)
+            try refuseAPublicRepositoryWithNoWorkflow(
+              repository: repository, systems: systems, say: say,
+              privateRepositories: privateRepositories)
+          }
         }
       }
       func commitsLookedAt() throws {
-        try during("the look for private repositories' names") {
-          try refuseNamesOfPrivateRepositories(
-            repository: repository, say: say, privateRepositories: privateRepositories)
+        try looking(at: .privateNames) {
+          try during("the look for private repositories' names") {
+            try refuseNamesOfPrivateRepositories(
+              repository: repository, say: say, privateRepositories: privateRepositories)
+          }
         }
-        try during("the look for the plans' reviews") {
-          try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+        try looking(at: .planReviews) {
+          try during("the look for the plans' reviews") {
+            try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
+          }
         }
-        try during("the look at the commits' trailers") {
-          try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
+        try looking(at: .trailers) {
+          try during("the look at the commits' trailers") {
+            try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
+          }
         }
       }
       guard asked.run == .all else { return try checked() }
@@ -212,13 +227,16 @@ private func gateAnswer(
           "onegate reads runs the steps under strace on Linux, and \(said(.systems)) names \(systems.map(\.described).joined(separator: " and ")) alone"
         )
       }
-      if let word = rest.first(where: { $0 != "--give-way" }) {
+      if let word = rest.first(where: { !["--give-way", "--note"].contains($0) }) {
         throw Refused("onegate reads takes no \(word): \(usage)")
       }
-      return try refuseReadsThatMissAFile(
-        words: rest,
-        program: try ownProgram(),
-        repository: repository, say: say)
+      let look = {
+        try refuseReadsThatMissAFile(
+          words: rest.filter { $0 != "--note" }, program: try ownProgram(), repository: repository,
+          say: say)
+      }
+      return rest.contains("--note")
+        ? try notingTheLook(in: try Repository(holding: repository), say: say, look) : try look()
     }
     if name == "shipped" {
       guard rest.count == 1, let target = rest.first else {

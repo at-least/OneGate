@@ -119,10 +119,7 @@ func noteTimes(_ times: RunTimes, in repository: Repository, say: (Line) -> Void
   }
   let line = try times.line()
   let ref = timesRef(of: .current)
-  let refusal = try pushed(commit, to: ref, in: repository) { noted in
-    let lines = (noted ?? "").split(separator: "\n").map(String.init)
-    return lines.contains(line) ? nil : (lines + [line]).joined(separator: "\n")
-  }
+  let refusal = try pushed(line: line, to: ref, of: commit, in: repository)
   say(
     refusal.map {
       .failed(
@@ -136,7 +133,7 @@ func noteTimes(_ times: RunTimes, in repository: Repository, say: (Line) -> Void
 /// of machine the runs, then the newest one's steps beside what they took before, and its slowest tests.
 func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -> Void) throws {
   do {
-    try repository.fetchNotes(timesFolder)
+    try repository.fetchNotes([timesFolder])
   } catch {
     try refuseIfInterrupted()
     say(

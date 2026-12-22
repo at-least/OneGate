@@ -168,6 +168,47 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(named == Set(subcommands.map(\.name) + helpWords + [versionFlag]))
 }
 
+/// What a machine is to have before a gate is sent to it is what the run looks at before it begins, each and no other.
+@Test func theREADMEListsEachNeedOfAnUnattendedRun() throws {
+  let list = NeedOfAnUnattendedRun.allCases.map { "- \($0.rawValue)" }.joined(separator: "\n")
+  #expect(
+    try readme().contains("no failure of the commit:\n\n\(list)\n\n"),
+    "README.md's list of what an unattended run needs is to be:\n\(list)")
+}
+
+/// Another program reads what `onegate due` prints and how it and an unattended run end, by the README's tables.
+@Test func theREADMESaysEachKeyOfWhatIsDueAndEachExitStatus() throws {
+  func rows(under heading: String) throws -> [String] {
+    let table = try #require(
+      try readme().components(separatedBy: "\n\(heading)\n").dropFirst().first)
+    return table.split(separator: "\n", omittingEmptySubsequences: false).dropFirst()
+      .prefix { $0.hasPrefix("| ") }.compactMap {
+        $0.split(separator: "|").first?.trimmingCharacters(in: CharacterSet(charactersIn: " `"))
+      }
+  }
+  let every = Due(
+    repository: "r", origin: "o", commit: "c", system: "s", run: "r", failedOnGitHub: "f",
+    noEndOnGitHub: "n")
+  let printed = try JSONSerialization.jsonObject(with: Data(try every.line().utf8))
+  #expect(
+    try rows(under: "| key | what it holds |").sorted()
+      == #require(printed as? [String: String]).keys.sorted())
+  #expect(
+    try rows(under: "| exit status | how it ended | noted on the commit |")
+      == [0, passedWithNoNote, 1, passedAtTheSecondRunAlone, couldNotRun].map(String.init)
+      + ["128 and a signal's number"])
+  #expect(try readme().contains("and `onegate due` ends with \(notEachLookedAt)."))
+  let ofReads =
+    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where"
+  #expect(try readme().contains(ofReads))
+  for command in [Due.wholeGate, Due.reads] {
+    #expect(try readme().contains("`\(command)`"), "\(command)")
+  }
+  for ref in [failuresRef, undecidedFolder, readsRef] {
+    #expect(try readme().contains("`\(ref)"), "\(ref)")
+  }
+}
+
 @Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
   #expect(try readme().contains("--add-topic \(topicOfANameThatMayBeSaid)`"))
 }

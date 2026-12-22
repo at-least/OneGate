@@ -11,15 +11,6 @@ let toldAgainAfter: TimeInterval = 24 * 3600
 /// How long a failure told to nobody, or a repository that cannot be run, waits before the user is told.
 let alertAfter: TimeInterval = 3 * 3600
 
-/// How long the reads of a gate that did not change are taken to be whole: a test may come to open another file.
-let readsHoldFor: TimeInterval = 7 * 24 * 3600
-/// How long until reads that could not be judged are tried, and told of, once more.
-let readsTriedAgainAfter: TimeInterval = 24 * 3600
-
-/// How long a commit may be without an end of GitHub's run: a schedule of once a day, which GitHub may begin late, its
-/// machines' queue and the run.
-let longestWaitForCI: TimeInterval = 30 * 3600
-
 /// A duration as a message to a session says it: "30 min", "3 hours", "a day", so that each message takes the value
 /// from its constant above.
 func inWords(_ duration: TimeInterval) -> String {
@@ -39,34 +30,6 @@ func inChinese(_ duration: TimeInterval) -> String {
   return "\(minutes) 分鐘"
 }
 
-/// What GitHub's runs of a commit came to, by the notes on it.
-enum EndOnCI: Equatable {
-  case passed(String)
-  case failed(String)
-}
-
-/// The end of the newest of the commits that has one, the newest given first. A pass noted after a failure, as of a run
-/// begun again, stands over it.
-func newestEnd(
-  of commits: [String], passed: (String) -> Bool, failed: (String) -> Bool
-) -> EndOnCI? {
-  for commit in commits {
-    if passed(commit) { return .passed(commit) }
-    if failed(commit) { return .failed(commit) }
-  }
-  return nil
-}
-
-/// The steps the gate's last lines name, or where it came to none, the last line printed, so that two failures of no
-/// step are not taken for one.
-func whatFailedOnCI(_ note: String) -> String {
-  let lines = note.split(separator: "\n").map(String.init)
-  let ends = lines.filter { $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ") }
-    .map { String($0.dropFirst("gate: ".count)) }
-  if ends.isEmpty { return "no step it names, its last line: \(lines.last ?? "none")" }
-  return Set(ends).sorted().joined(separator: "; ")
-}
-
 extension RunEnd {
   /// Which failure it is, the same for the same steps on a later commit; nil for an end that is none.
   var failure: String? {
@@ -76,15 +39,6 @@ extension RunEnd {
     case .failed(let steps): steps
     }
   }
-}
-
-enum RunEnd: Codable, Equatable {
-  case passed
-  /// The gate says that it runs on other systems alone.
-  case notForThisSystem
-  /// The steps that failed passed when they ran once more.
-  case passedAtTheSecondRun(failed: String)
-  case failed(at: String)
 }
 
 /// How old the sign of life of the other machine's schedule may be, or how long it may not be reached.
@@ -119,14 +73,6 @@ struct Known: Codable, Equatable {
   struct Ran: Codable, Equatable {
     var commit: String
     var end: RunEnd
-  }
-  /// The last run of onegate reads that came to its end.
-  struct Reads: Codable, Equatable {
-    /// Git's id of `onegate.json`, where the steps declare them.
-    var gate: String
-    var at: Date
-    /// False where the run ended before it held every step.
-    var judged: Bool
   }
   struct Told: Codable, Equatable {
     var what: String
@@ -165,7 +111,7 @@ struct Known: Codable, Equatable {
   var waitSaid: String?
   /// The commit that passed and has no note of it on origin yet.
   var owedNote: String?
-  var reads: Reads?
+  var reads: ReadsLook?
   var told: Told?
   /// A failure of the background's run, or of GitHub's.
   var undelivered: Undelivered?
@@ -272,12 +218,10 @@ struct Known: Codable, Equatable {
   }
 }
 
-/// Whether the steps' reads are to be held against what they open: of a commit that passed, where the gate changed
-/// since they were, or `readsHoldFor` went by. Beside the pass and never in it, as a program may end otherwise when traced.
+/// Whether the steps' reads of main's tip are to be held against what they open, by the rule of `readsAreDue(after:)`.
 func readsAreDue(for known: Known, gate: String, at now: Date) -> Bool {
   guard let ran = known.ran, ran.commit == known.tip, ran.end == .passed else { return false }
-  guard let reads = known.reads, reads.gate == gate else { return true }
-  return now.timeIntervalSince(reads.at) >= (reads.judged ? readsHoldFor : readsTriedAgainAfter)
+  return readsAreDue(after: known.reads, gate: gate, at: now)
 }
 
 enum Decision: Equatable {
@@ -334,43 +278,6 @@ func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> St
       "\(gigabytes(freeMemory)) of memory is free, under the \(gigabytes(memoryForARun)) a run begins with"
   }
   return nil
-}
-
-/// Where the gate's last line says it ended: `failed at server/unit site/screens`, `stopped at server/build`; nil where
-/// it names no step.
-func stepsNamed(inEndOf log: String) -> String? {
-  let lines = log.split(separator: "\n")
-  // the gate's own lines alone, at their start: a step's output may quote one
-  for line in lines.reversed()
-  where line.hasPrefix("gate: failed at ") || line.hasPrefix("gate: stopped at ") {
-    return String(line.dropFirst("gate: ".count))
-  }
-  return nil
-}
-
-/// What a run is said to have failed at where its last lines name no step: refused before any, or after the last.
-let noStepNamed = "no step it names"
-
-/// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
-/// printed, which need not be the cause (a message tells that by `endOfOutput`): the lines before it may name a file of
-/// that run alone.
-func failureKey(inEndOf log: String) -> String {
-  stepsNamed(inEndOf: log)
-    ?? "\(noStepNamed), its last line: \(log.split(separator: "\n").last ?? "none")"
-}
-
-/// How much of the end of a run's output a message holds.
-let charactersOfOutputTold = 6000
-
-/// The end of what a run printed, `charactersOfOutputTold` at most, from a line's start where one is among them; what is
-/// before it is said to be left out.
-func endOfOutput(_ log: String) -> String {
-  let whole = log.trimmingCharacters(in: .newlines)
-  if whole.isEmpty { return "nothing" }
-  let end = whole.suffix(charactersOfOutputTold)
-  if end.startIndex == whole.startIndex { return whole }
-  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end
-  return "(what it printed before this is left out)\n\(lines)"
 }
 
 /// How much of a message an alert to the user holds: Telegram refuses a text of over 4096 characters, and an alert

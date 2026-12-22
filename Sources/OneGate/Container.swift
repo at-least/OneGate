@@ -38,15 +38,13 @@ func runInAContainer(
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
+  try WhereAGateStopped.look(.image).writeForTheStarter()
   guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
-  try passing(
-    ["docker", "version", "--format", "{{.Server.Version}}"],
-    fix:
-      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
-      + "this user, this user needs to be in the group docker")
+  try refuseUnlessDockerAnswers()
+  try WhereAGateStopped.nowhereItNames.writeForTheStarter()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -57,6 +55,7 @@ func runInAContainer(
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
+  try WhereAGateStopped.look(.image).writeForTheStarter()
   let image = try during("the build of the container's image") {
     try builtImage(of: inside.checkout, in: folder, say: say)
   }
@@ -68,7 +67,7 @@ func runInAContainer(
   let record = try repository.recordFile(of: tree)
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
-  try inside.fetchPackagesReadWithAKey(say: say)
+  try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
   // ended docker's way, as ending docker run ends nothing in the container when it is killed
   defer { removeContainer(name, say: say) }
   say(
@@ -102,7 +101,10 @@ func runInAContainer(
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
-    if case .exited(let status) = end { return (status, on, times) }
+    if case .exited(let status) = end {
+      try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
+      return (status, on, times)
+    }
     throw Refused("the container \(name) ended with \(end)")
   }
   guard let line = try passRecorded(in: try copy.recordFile(of: tree), for: wanted) else {
@@ -122,6 +124,14 @@ func runInAContainer(
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)
+}
+
+func refuseUnlessDockerAnswers() throws {
+  try passing(
+    ["docker", "version", "--format", "{{.Server.Version}}"],
+    fix:
+      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
+      + "this user, this user needs to be in the group docker")
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
@@ -491,6 +501,7 @@ private func started(
   var variables = [
     "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
     placeVariable: "\(home)/\(Inside.placeInHome)",
+    WhereAGateStopped.variable: "\(home)/\(Inside.stoppedInHome)",
   ]
   // what tells a program that no person is there to answer it
   for variable in ["CI", "GITHUB_ACTIONS"] {
@@ -657,6 +668,9 @@ private struct Inside {
   /// Where the gate in the container says what it is doing.
   static let placeInHome = ".cache/onegate/place"
   var place: String { "\(home)/\(Self.placeInHome)" }
+  /// Where it says where it stopped.
+  static let stoppedInHome = ".cache/onegate/stopped"
+  var stopped: String { "\(home)/\(Self.stoppedInHome)" }
   let passwd: String
   let group: String
 
@@ -783,9 +797,14 @@ package func ownProgram() throws -> String {
 }
 
 /// This program's file, refused where it reads Swift's libraries from this machine, whose paths no container has.
-private func ownProgramForTheContainer() throws -> String {
+@discardableResult
+func ownProgramForTheContainer() throws -> String {
   let program = try ownProgram()
-  let mapped = try String(contentsOfFile: "/proc/self/maps", encoding: .utf8)
+  // to its end by a handle: a file of /proc has no size, and String(contentsOfFile:) takes its first page for the whole,
+  // which names none of the libraries
+  let maps = try FileHandle(forReadingFrom: URL(fileURLWithPath: "/proc/self/maps"))
+  defer { try? maps.close() }
+  let mapped = String(decoding: try maps.readToEnd() ?? Data(), as: UTF8.self)
   if let why = refusalOfSwiftsLibraries(mapped: mapped, by: program) { throw Refused(why) }
   return program
 }
