@@ -88,16 +88,20 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       #expect(help.end == .exited(0), "\(help.text)")
       #expect(
         help.text.split(separator: "\n").map(String.init).starts(with: usages()), "\(help.text)")
-      let more = try onegate(word, "test", in: folder, environment: environment)
-      #expect(more.end == .exited(1))
+      // of one subcommand, as that one's own --help says it
+      let ofOne = try onegate(word, "test", in: folder, environment: environment)
+      #expect(ofOne.end == .exited(0), "\(ofOne.text)")
       #expect(
-        more.text
-          == "onegate: onegate \(word) takes no test: onegate test --help says how it is called")
-      let other = try onegate(word, "tests", in: folder, environment: environment)
-      #expect(
-        other.text
-          == "onegate: onegate \(word) takes no tests: onegate <subcommand> --help says how one is called"
-      )
+        ofOne.text == (try onegate("test", "--help", in: folder, environment: environment)).text)
+      for (words, unknown) in [(["tests"], "tests"), (["test", "--all"], "--all")] {
+        let other = try attempt(
+          [try besideTheTests("onegate"), word] + words, in: folder, environment: environment)
+        #expect(other.end == .exited(1))
+        #expect(
+          other.text
+            == "onegate: onegate \(word) takes no \(unknown): it takes one subcommand, or none for all of them: "
+            + usage())
+      }
     }
     let word = try onegate("--version", "test", in: folder, environment: environment)
     #expect(word.end == .exited(1))

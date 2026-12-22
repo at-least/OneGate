@@ -40,8 +40,8 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 
 ### The subcommands
 
-`onegate --help` or `onegate help` prints each way each one is called, and `onegate <subcommand> --help` the ways of
-that one; `subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the
+`onegate --help` or `onegate help` prints each way each one is called, and `onegate <subcommand> --help` or `onegate help
+<subcommand>` the ways of that one; `subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the
 checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
 repository. Whichever it is, `onegate` first raises the files it may hold open at once from the soft limit to the hard
 one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGate/OpenFiles.swift), and says so only where the
