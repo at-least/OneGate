@@ -6,7 +6,8 @@ import Testing
 @Test func aDetektThatReportsThePlantedPrintlnPasses() throws {
   try inFolder { folder in
     var planted = ""
-    try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { plant in
+    try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this") {
+      plant in
       #expect(plant == "\(folder)/DetektPlant.kt")
       planted = try String(contentsOfFile: plant, encoding: .utf8)
       return (
@@ -31,7 +32,8 @@ import Testing
 @Test func aFindingBesideThePlantIsRefused() throws {
   _ = try inFolder { folder in
     #expect {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in
         (
           .exited(2),
           "\(folder)/DetektPlant.kt:4:5 The method println is forbidden. [ForbiddenMethodCall]\n"
@@ -50,7 +52,8 @@ import Testing
 @Test func aDetektWhoseAnalysisFoundCompilerErrorsIsRefused() throws {
   _ = try inFolder { folder in
     #expect {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in
         (
           .exited(2),
           "There were 30 compiler errors found during analysis. This affects accuracy of reporting.\n"
@@ -69,7 +72,8 @@ import Testing
 @Test func aDetektThatPassedWithThePlantIsRefusedAsSilent() throws {
   try inFolder { folder in
     #expect {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in (.exited(0), "") }
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in (.exited(0), "") }
     } throws: {
       "\($0)"
         == "detekt passed with a println and a Java platform type planted in \(folder)/DetektPlant.kt: its "
@@ -92,7 +96,8 @@ import Testing
   ]
   try inFolder { folder in
     #expect {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in
         (.exited(1), "BUILD FAILED")
       }
     } throws: {
@@ -103,7 +108,9 @@ import Testing
     }
     for output in others {
       #expect(throws: Refused.self, "\(output)") {
-        try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+        try refuseADetektThatMissesThePlant(
+          package: "app.gate", in: folder, linesByHand: "type this"
+        ) { _ in
           (.exited(1), output)
         }
       }
@@ -117,7 +124,8 @@ import Testing
     try Data("a file of the project's\n".utf8).write(to: URL(fileURLWithPath: file))
     var ran = false
     #expect {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in
         ran = true
         return (.exited(1), "")
       }
@@ -134,7 +142,8 @@ import Testing
 @Test func thePlantIsRemovedWhenDetektThrows() throws {
   try inFolder { folder in
     #expect(throws: Refused.self) {
-      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder) { _ in
+      try refuseADetektThatMissesThePlant(package: "app.gate", in: folder, linesByHand: "type this")
+      { _ in
         throw Refused("interrupted")
       }
     }
@@ -144,7 +153,9 @@ import Testing
 
 @Test func aPlantOfNoPackageIsRefusedBeforeDetektRuns() {
   #expect {
-    try refuseADetektThatMissesThePlant(package: "", in: "/nonexistent") { _ in (.exited(1), "") }
+    try refuseADetektThatMissesThePlant(package: "", in: "/nonexistent", linesByHand: "type this") {
+      _ in (.exited(1), "")
+    }
   } throws: {
     "\($0)"
       == "the plant's package is empty: give the package of the sources detekt reads, as app.api"

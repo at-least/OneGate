@@ -274,7 +274,10 @@ func gradleRefusal(_ words: [String]) -> String? {
         "--build-upon-default-config",
         "--classpath", nil, "--jdk-home", nil, "--jvm-target", nil,
       ]
-      guard rest.count == shape.count, zip(rest, shape).allSatisfy({ $1 == nil || $0 == $1 }) else {
+      // and one that says more, by which its compiler's lines are read (attemptDetekt)
+      let given = rest.last == detektDebug ? rest.dropLast() : rest[...]
+      guard given.count == shape.count, zip(given, shape).allSatisfy({ $1 == nil || $0 == $1 })
+      else {
         return
           "\(shown) runs detekt otherwise than OneGate's configuration alone has it: \(byDetekt)"
       }

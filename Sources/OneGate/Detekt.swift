@@ -1,7 +1,9 @@
 import Foundation
 
+/// `linesByHand` is what is typed to see the compiler's lines, for a run whose analysis could not resolve some.
 package func refuseADetektThatMissesThePlant(
-  package: String, in folder: String, detekt: (_ plant: String) throws -> (end: End, text: String)
+  package: String, in folder: String, linesByHand: String,
+  detekt: (_ plant: String) throws -> (end: End, text: String)
 ) throws {
   guard !package.isEmpty else {
     throw Refused(
@@ -39,7 +41,7 @@ package func refuseADetektThatMissesThePlant(
       + "by the \"jars\" of a \"detekt\", or by the task of the Gradle build that compiles them"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
-  if let blind = analysisRefusal(text) { throw Refused(blind) }
+  if let blind = analysisRefusal(text, linesByHand: linesByHand) { throw Refused(blind) }
   guard detektReportsThePlant(text) else {
     let said =
       "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
@@ -90,17 +92,35 @@ func detektReportsThePlant(_ output: String) -> Bool {
 
 /// detekt passes and reports a plant though its analysis could not resolve some lines, whose rules then check
 /// nothing: the refusal of a run whose output says so.
-private func analysisRefusal(_ text: String) -> String? {
-  guard
-    let line = text.split(separator: "\n").first(where: {
-      $0.contains("compiler errors found during analysis")
-    })
-  else { return nil }
-  return
-    "\(line)\ndetekt's type-resolving rules are blind on the lines it could not resolve: run its words once by hand "
-    + "with --debug added to list them, and mend each: a library missing from the classpath, a source read twice (a "
-    + "source set that declares what another does, read in a run of its own), a call to what a compiler plugin "
-    + "generates, which detekt never sees (X.serializer() is written serializer<X>())"
+private func analysisRefusal(_ text: String, linesByHand: String) -> String? {
+  guard let line = lineOfCompilerErrors(text) else { return nil }
+  let errors = text.split(separator: "\n").filter {
+    $0.hasPrefix("error: ") || $0.contains(": error: ")
+  }
+  return (errors + [line]).joined(separator: "\n")
+    + "\ndetekt's type-resolving rules are blind on the lines it could not resolve: mend each: a library missing from the "
+    + "classpath, a source read twice (a source set that declares what another does, read in a run of its own), a call "
+    + "to what a compiler plugin generates, which detekt never sees (X.serializer() is written serializer<X>())\n"
+    + linesByHand
+}
+
+private func lineOfCompilerErrors(_ text: String) -> Substring? {
+  text.split(separator: "\n").first { $0.contains("compiler errors found during analysis") }
+}
+
+/// Runs detekt's program, and again with `--debug` where its analysis could not resolve some lines, as it says which
+/// with that word alone, and much else.
+func attemptDetekt(_ words: [String]) throws -> (end: End, text: String) {
+  let ran = try attempt(words)
+  if lineOfCompilerErrors(ran.text) == nil { return ran }
+  return try attempt(words + [detektDebug])
+}
+
+let detektDebug = "--debug"
+
+/// How the lines detekt could not resolve are seen again, by its program's words.
+func linesByHand(_ words: [String]) -> String {
+  "to see them again, type:\n\(typedInAShell(words + [detektDebug]))"
 }
 
 /// Runs detekt's program on `input` by `detekt(reading:classpath:jdkHome:jvmTarget:)`'s words and refuses what it
@@ -111,14 +131,17 @@ package func refuseWhatDetektReports(
 )
   throws
 {
-  let (end, text) = try attempt(
-    detekt(reading: input, classpath: classpath, jdkHome: jdkHome, jvmTarget: jvmTarget))
-  if let refusal = detektRunRefusal(end: end, text: text) { throw Refused(refusal) }
+  let words = try detekt(
+    reading: input, classpath: classpath, jdkHome: jdkHome, jvmTarget: jvmTarget)
+  let (end, text) = try attemptDetekt(words)
+  if let refusal = detektRunRefusal(end: end, text: text, linesByHand: linesByHand(words)) {
+    throw Refused(refusal)
+  }
 }
 
 /// Why a run of detekt's program is refused: an analysis that could not resolve some lines, then a finding.
-func detektRunRefusal(end: End, text: String) -> String? {
-  if let blind = analysisRefusal(text) { return blind }
+func detektRunRefusal(end: End, text: String, linesByHand: String) -> String? {
+  if let blind = analysisRefusal(text, linesByHand: linesByHand) { return blind }
   guard end == .exited(0) else {
     // every finding, as one round mends them all; with none, the end of what detekt said
     let found = detektFindings(text)

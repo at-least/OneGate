@@ -252,10 +252,6 @@ func asStraceWrites(_ path: String) -> String {
   }.joined()
 }
 
-private func quotedForTheShell(_ text: String) -> String {
-  "'" + text.replacing("'", with: "'\\''") + "'"
-}
-
 /// The files each step opened, or ran the tests built of, that its reads do not name: by step, each with the test
 /// target it is built into, nil for one opened.
 func filesNotInReads(

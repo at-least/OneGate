@@ -22,6 +22,16 @@ func shellWrittenByHand(repository: String, frozen: Set<String>) throws -> [Stri
     .filter { ($0 as NSString).lastPathComponent != "gradlew" }
 }
 
+func quotedForTheShell(_ text: String) -> String {
+  "'" + text.replacing("'", with: "'\\''") + "'"
+}
+
+/// The words as they are typed in a shell, each that a shell would read otherwise in quotes.
+func typedInAShell(_ words: [String]) -> String {
+  words.map { $0.wholeMatch(of: /[A-Za-z0-9_@%+=:,.\/-]+/) == nil ? quotedForTheShell($0) : $0 }
+    .joined(separator: " ")
+}
+
 /// What a first line may name for a file to be read as shell; shellcheck reads all but zsh, which is refused.
 private let shells = ["sh", "bash", "dash", "ksh", "zsh"]
 

@@ -62,11 +62,13 @@ struct DescribedDetekt: Equatable, Sendable {
         reading: set.map { "\(root)/\($0)" }.joined(separator: ":"), classpath: classpath,
         jdkHome: jdk, jvmTarget: jvmTarget)
     }
+    func words(_ input: String) throws -> [String] {
+      try detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget)
+    }
     let copy = "\(folder)/detekt-\(UUID().uuidString)"
     do {
-      try refuseFindings(of: sourceSets[planted], plant: plant, in: root, copiedTo: copy) { input in
-        try detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget)
-      }
+      try refuseFindings(
+        of: sourceSets[planted], plant: plant, in: root, copiedTo: copy, words: words)
     } catch let refused as Refused {
       // a finding is named where it is mended
       throw Refused("\(refused)".replacing("\(copy)/", with: ""), end: refused.end)
@@ -83,9 +85,12 @@ struct DescribedDetekt: Equatable, Sendable {
         at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
       try FileManager.default.copyItem(at: URL(fileURLWithPath: "\(root)/\(source)"), to: to)
     }
-    try refuseADetektThatMissesThePlant(package: plant.package, in: "\(copy)/\(plant.folder)") {
-      _ in
-      try attempt(words(set.map { "\(copy)/\($0)" }.joined(separator: ":")))
+    // by hand it reads the sources where they are, as the copy goes with the run
+    try refuseADetektThatMissesThePlant(
+      package: plant.package, in: "\(copy)/\(plant.folder)",
+      linesByHand: linesByHand(words(set.map { "\(root)/\($0)" }.joined(separator: ":")))
+    ) { _ in
+      try attemptDetekt(words(set.map { "\(copy)/\($0)" }.joined(separator: ":")))
     }
   }
 
@@ -125,8 +130,12 @@ struct DescribedGradleDetekt: Equatable, Sendable {
 
   func refuseFindings(in root: String) throws {
     guard let plant else { throw Refused("no plant is named") }
-    try refuseADetektThatMissesThePlant(package: plant.package, in: "\(root)/\(plant.folder)") {
-      _ in
+    try refuseADetektThatMissesThePlant(
+      package: plant.package, in: "\(root)/\(plant.folder)",
+      linesByHand:
+        "to see them, write detekt { debug = true } in the build file of \(task)'s project, type, at the repository's "
+        + "root:\n\(typedInAShell(["onegate", "gradle", project, task]))\nand take the debug = true out again"
+    ) { _ in
       // the plant fails its own module's task, at which Gradle would start no other
       let (end, text) = try attempt(
         gradle([task, "--continue", "--console=plain"]), in: inPackage(root, project))

@@ -49,6 +49,7 @@ import Testing
     "17",
   ]
   #expect(gradleRefusal(run) == nil)
+  #expect(gradleRefusal(run + ["--debug"]) == nil)
   // detekt(reading:…)'s own words are the shape allowed
   #expect(
     gradleRefusal(try detekt(reading: "src", classpath: "a.jar", jdkHome: "/jdk", jvmTarget: "17"))
@@ -177,14 +178,18 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
 /// A run of detekt's program is refused for a finding, and for an analysis that could not resolve some lines though
 /// it found nothing; a clean run passes.
 @Test func aDetektRunIsRefusedForAFindingAndForABlindAnalysis() {
-  #expect(detektRunRefusal(end: .exited(0), text: "") == nil)
+  #expect(detektRunRefusal(end: .exited(0), text: "", linesByHand: "type this") == nil)
   #expect(
-    detektRunRefusal(end: .exited(2), text: "A.kt:1:1 println is forbidden. [ForbiddenMethodCall]")?
+    detektRunRefusal(
+      end: .exited(2), text: "A.kt:1:1 println is forbidden. [ForbiddenMethodCall]",
+      linesByHand: "type this")?
       .hasSuffix(
         "detekt ended with exit status 2, reporting the lines above: mend each as its rule asks")
       == true)
   #expect(
-    detektRunRefusal(end: .exited(0), text: "There were 3 compiler errors found during analysis.")?
+    detektRunRefusal(
+      end: .exited(0), text: "There were 3 compiler errors found during analysis.",
+      linesByHand: "type this")?
       .hasPrefix(
         "There were 3 compiler errors found during analysis.\ndetekt's type-resolving rules are blind"
       ) == true)
@@ -272,7 +277,8 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
   }
   let text = (findings + ["", "Analysis failed with 40 issues."]).joined(separator: "\n")
   #expect(
-    detektRunRefusal(end: .exited(2), text: text)?.contains("e: /src/A.kt:1:1 ") == true)
+    detektRunRefusal(end: .exited(2), text: text, linesByHand: "type this")?.contains(
+      "e: /src/A.kt:1:1 ") == true)
 }
 
 /// A wrapper that runs the words after its line (`exec "$@"`) starts them: Gradle there is refused, another program
