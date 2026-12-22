@@ -31,7 +31,7 @@ package let subcommands: [Subcommand] = [
   Subcommand("running", at: .anywhere),
   Subcommand(
     "review", "findings [--all]", "close <id> mended <commit>", "close <id> no-fault \"<why>\"",
-    "plan <commit>", "plans \(wordsOfEachClone)",
+    "plan <commit>", "range", "waiting \(wordsOfEachClone)",
     at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),

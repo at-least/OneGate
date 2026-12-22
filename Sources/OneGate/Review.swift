@@ -167,7 +167,7 @@ package func review(
             + "\(finding["outcome"] ?? "no outcome written")")
       }
       let pushed = try findings.change(
-        finding.closed(closing, at: timestamp()), message: "\(id): \(closing.outcome)")
+        [finding.closed(closing, at: timestamp())], message: "\(id): \(closing.outcome)")
       say(
         .passed(
           "onegate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
@@ -175,8 +175,10 @@ package func review(
     }
   case "plan" where words.count == 2:
     try reviewPlan(words[1], in: folder, home: home, say: say)
-  case "plans" where words.first == "plans" && words.dropFirst().first == eachClone:
-    try reviewPlans(Array(words.dropFirst(2)), from: folder, home: home, say: say)
+  case "range" where words.count == 1:
+    try reviewRangeOfACheckout(in: folder, home: home, say: say)
+  case "waiting" where words.dropFirst().first == eachClone:
+    try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
     throw Refused(
       "onegate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
@@ -286,7 +288,7 @@ func timestamp() -> String { reviewTimeFormat().string(from: Date()) }
 
 /// `work`'s answer, given OneGate's clone of the findings made origin's main again, which no other process changes
 /// while it works.
-private func withFindings<Made>(
+func withFindings<Made>(
   home: String, say: (Line) -> Void, _ work: (FindingsClone) throws -> Made
 ) throws -> Made {
   let origin = try findingsOrigin(home: home)
@@ -299,7 +301,7 @@ private func withFindings<Made>(
 }
 
 /// OneGate's clone of the findings, made origin's main again.
-private struct FindingsClone {
+struct FindingsClone {
   let origin: String
   let clone: String
   /// Origin's main as it was taken, by its short hash.
@@ -356,10 +358,28 @@ private struct FindingsClone {
     return finding
   }
 
-  /// Writes the finding, commits it as `message` and pushes it to origin's main: the commit's short hash. A push origin
-  /// refuses (another machine pushed first) leaves the clone as origin has it, and says to run the command again.
-  func change(_ finding: Finding, message: String) throws -> String {
-    try Data(finding.file.utf8).write(to: URL(fileURLWithPath: "\(clone)/\(finding.id).md"))
+  /// Writes the findings, and each proof, a file of the machine copied to its path in the clone, commits them as
+  /// `message` and pushes that to origin's main: the commit's short hash. A push origin refuses (another machine pushed
+  /// first) leaves the clone as origin has it, and says that `nothing` was done and to run the command again.
+  func change(
+    _ findings: [Finding], proofs: [(from: String, to: String)] = [], message: String,
+    nothing: String = "nothing closed"
+  ) throws -> String {
+    for finding in findings {
+      try FileManager.default.createDirectory(
+        atPath: ("\(clone)/\(finding.id)" as NSString).deletingLastPathComponent,
+        withIntermediateDirectories: true)
+      try Data(finding.file.utf8).write(to: URL(fileURLWithPath: "\(clone)/\(finding.id).md"))
+    }
+    for proof in proofs {
+      let to = "\(clone)/\(proof.to)"
+      try FileManager.default.createDirectory(
+        atPath: (to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      if FileManager.default.fileExists(atPath: to) {
+        try FileManager.default.removeItem(atPath: to)
+      }
+      try FileManager.default.copyItem(atPath: proof.from, toPath: to)
+    }
     // the program's own author, and no hook: the user's hooks are for what a session commits, and this repository is
     // private, so no message of it is read for private names
     let own = [
@@ -367,14 +387,15 @@ private struct FindingsClone {
       "user.name=onegate",
       "-c", "user.email=onegate@localhost",
     ]
-    _ = try answer(git(own + ["add", "--", "\(finding.id).md"]))
+    _ = try answer(
+      git(own + ["add", "--"] + findings.map { "\($0.id).md" } + proofs.map(\.to)))
     _ = try answer(git(own + ["commit", "--quiet", "--message", message]))
     let pushed = try attempt(
       git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: 120)
     guard pushed.end == .exited(0) else {
       _ = try answer(git(["-C", clone, "reset", "--quiet", "--hard", "origin/main"]))
       throw Refused(
-        "nothing closed: git push to \(origin) ended with \(pushed.end): \(why(pushed.text)); the clone is origin's "
+        "\(nothing): git push to \(origin) ended with \(pushed.end): \(why(pushed.text)); the clone is origin's "
           + "main again, so where git's words say that another push came first, run the same command again, and "
           + "else mend what they name first")
     }

@@ -142,6 +142,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) 
     try git(["push", "--quiet", "origin", ref, other], in: folder)
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
+    try fetchForReviews(folder)
     #expect(Set(try plansToReview(in: folder, by: "fake")) == [waiting, onASide])
   }
 }

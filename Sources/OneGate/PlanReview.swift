@@ -20,6 +20,9 @@ struct Reviewer: Equatable {
   let marks: [String]
   /// The file of the own words of a plan's prompt; OneGate adds what is reviewed and how to answer.
   let planPrompt: String
+  /// The file of the own words of a range's prompt, nil on a machine that reviews plans alone: the reviews of ranges
+  /// refuse to start without it.
+  let rangePrompt: String?
   /// Words of the reviewer's output that say its quota is spent.
   let quotaSpent: String
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
@@ -28,12 +31,13 @@ struct Reviewer: Equatable {
   static let wanted =
     "{\"name\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
     + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
-    + "\"plan-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
+    + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
     + "\"{repository}\", \"{message}\"]}"
 
   init(
     name: String, model: String, program: String, words: [String], copied: [String],
-    marks: [String], planPrompt: String, quotaSpent: String, tell: [String]
+    marks: [String], planPrompt: String, rangePrompt: String? = nil, quotaSpent: String,
+    tell: [String]
   ) {
     self.name = name
     self.model = model
@@ -42,6 +46,7 @@ struct Reviewer: Equatable {
     self.copied = copied
     self.marks = marks
     self.planPrompt = planPrompt
+    self.rangePrompt = rangePrompt
     self.quotaSpent = quotaSpent
     self.tell = tell
   }
@@ -52,7 +57,8 @@ struct Reviewer: Equatable {
       throw Refused("\(path)'s reviewer is no object: \(wanted)")
     }
     let keys = [
-      "name", "model", "program", "words", "copied", "marks", "plan-prompt", "quota-spent", "tell",
+      "name", "model", "program", "words", "copied", "marks", "plan-prompt", "range-prompt",
+      "quota-spent", "tell",
     ]
     if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
       throw Refused(
@@ -97,6 +103,7 @@ struct Reviewer: Equatable {
     self.init(
       name: name, model: model, program: try text("program"), words: words,
       copied: try texts("copied"), marks: try texts("marks"), planPrompt: try text("plan-prompt"),
+      rangePrompt: object["range-prompt"] == nil ? nil : try text("range-prompt"),
       quotaSpent: try text("quota-spent"), tell: tell)
   }
 }
@@ -192,9 +199,10 @@ private let reviewBound = 45 * 60
 /// commit of documents alone, reviewed by the machine's reviewer of plans in a container, its note appended on origin's
 /// `refs/notes/commit-review/<reviewer>`, and its points told to the repository's session. A quota spent is noted so,
 /// and holds no work back; any other failure is noted and refused, as it can be mended.
+@discardableResult
 func reviewPlan(
   _ given: String, in folder: String, home: String, say: (Line) -> Void
-) throws {
+) throws -> ReviewEnd {
   let began = ContinuousClock.now
   let reviewer = try ReviewMachineFile(home: home).givenReviewer()
   let root = try Repository(holding: folder).root
@@ -287,11 +295,13 @@ func reviewPlan(
     say(
       .passed(
         "onegate review: \(reviewer.name)'s quota is spent, which holds no work on the plan back"))
+    return .quotaSpent
   case .failed(let why):
     throw Refused(
       "the review failed, as \(why), which is noted, and the gate holds the work the plan describes: read "
         + "\(answer), mend what it shows, and run onegate review plan \(commit) again")
   }
+  return end
 }
 
 /// Under home, the folder of each review while it runs, `<repository>/<commit>-plan-<reviewer>/`, and its answer kept
@@ -304,13 +314,8 @@ private func reviewedAndNoted(
   _ commit: String, isFirst: Bool, plans: [String], of repository: String, in root: String,
   by reviewer: Reviewer, home: String, began: ContinuousClock.Instant, say: (Line) -> Void
 ) throws -> ReviewEnd {
-  try removeWhatEndedRunsLeft(say: say)
+  try removeWhatEndedReviewsLeft(home: home, say: say)
   let reviews = "\(home)/\(reviewsFolderInHome)"
-  for left in (try? FileManager.default.subpathsOfDirectory(atPath: reviews)) ?? []
-  where left.split(separator: "/").count == 2 && isFolder("\(reviews)/\(left)") {
-    say(.passed("onegate review: deleted \(reviews)/\(left), which a review that was ended left"))
-    try FileManager.default.removeItem(atPath: "\(reviews)/\(left)")
-  }
   let folderOfIt = "\(reviews)/\(repository)/\(commit)-plan-\(reviewer.name)"
   defer { try? FileManager.default.removeItem(atPath: folderOfIt) }
   let tree = "\(folderOfIt)/\(repository)"
@@ -328,13 +333,16 @@ private func reviewedAndNoted(
     commit: commit, plans: plans)
   let image = try reviewImage(home: home, say: say)
   let (ended, said) = try runReviewer(
-    reviewer, prompt: prompt, image: image, tree: tree, repository: repository, home: home,
+    reviewer, prompt: prompt, image: image,
+    mounts: [Mount(on: tree, at: "/review/\(repository)", readOnly: true)],
+    workdir: "/review/\(repository)", bound: reviewBound, home: home,
     reviewersHome: reviewersHome, say: say)
   let answer = "\(folderOfIt).txt"
   try Data(said.utf8).write(to: URL(fileURLWithPath: answer))
   let end = reviewEnd(ended, answer: said, quotaSpent: reviewer.quotaSpent)
   let line = planNoteLine(reviewer, commit: commit, isFirst: isFirst, end: end)
-  try appendNote(line, on: commit, of: reviewer, in: root)
+  try appendNote(
+    line, on: commit, of: reviewer, in: root, again: "onegate review plan \(commit)")
   say(
     .passed(
       "onegate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
@@ -342,8 +350,20 @@ private func reviewedAndNoted(
   return end
 }
 
+/// What a killed review left, deleted under the reviewer's lock: its containers, and the folders of reviews, which no
+/// review outlives.
+func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
+  try removeWhatEndedRunsLeft(say: say)
+  let reviews = "\(home)/\(reviewsFolderInHome)"
+  for left in (try? FileManager.default.subpathsOfDirectory(atPath: reviews)) ?? []
+  where left.split(separator: "/").count == 2 && isFolder("\(reviews)/\(left)") {
+    say(.passed("onegate review: deleted \(reviews)/\(left), which a review that was ended left"))
+    try FileManager.default.removeItem(atPath: "\(reviews)/\(left)")
+  }
+}
+
 /// The name a repository's reviews are filed by, as its findings are.
-private func reviewedName(of root: String) throws -> String {
+func reviewedName(of root: String) throws -> String {
   let origin = try answer(git(["remote", "get-url", "origin"]), in: root)
   var address = Substring(origin)
   while address.hasSuffix("/") { address = address.dropLast() }
@@ -360,7 +380,7 @@ private func reviewedName(of root: String) throws -> String {
 
 /// The image reviews run in, built once from `reviewImageFile` and named by its hash, under a lock, so that two
 /// reviews do not build it at once.
-private func reviewImage(home: String, say: (Line) -> Void) throws -> String {
+func reviewImage(home: String, say: (Line) -> Void) throws -> String {
   let hash = try inFolder { scratch in
     let file = "\(scratch)/Dockerfile"
     try Data(reviewImageFile.utf8).write(to: URL(fileURLWithPath: file))
@@ -386,11 +406,18 @@ private func reviewImage(home: String, say: (Line) -> Void) throws -> String {
   }
 }
 
-/// The reviewer run in a container of its own: the tree read-only, its home with a copy of its sign-in, docker's own
-/// network, and nothing else of the machine. The container is deleted after it.
-private func runReviewer(
-  _ reviewer: Reviewer, prompt: String, image: String, tree: String, repository: String,
-  home: String, reviewersHome: String, say: (Line) -> Void
+/// A folder of the machine given to a review's container.
+struct Mount {
+  let on: String
+  let at: String
+  let readOnly: Bool
+}
+
+/// The reviewer run in a container of its own, for `bound` seconds at most: the `mounts`, its home with a copy of its
+/// sign-in, docker's own network, and nothing else of the machine. The container is deleted after it.
+func runReviewer(
+  _ reviewer: Reviewer, prompt: String, image: String, mounts: [Mount], workdir: String,
+  bound: Int, home: String, reviewersHome: String, say: (Line) -> Void
 ) throws -> (End, String) {
   for file in reviewer.copied {
     let copy = "\(reviewersHome)/\(file)"
@@ -423,25 +450,26 @@ private func runReviewer(
       "--network", "bridge", "--memory", "8g", "--memory-swap", "8g", "--cpu-shares", "256",
       "--user", "\(getuid()):\(getgid())", "--env", "HOME=/home/reviewer",
       "--volume", "\(passwd):/etc/passwd:ro", "--volume", "\(reviewersHome):/home/reviewer",
-      "--volume", "\(tree):/review/\(repository):ro", "--volume",
-      "\(reviewer.program):/usr/local/bin/\(reviewer.name):ro", "--workdir",
-      "/review/\(repository)",
+    ]
+    + mounts.flatMap { ["--volume", "\($0.on):\($0.at)\($0.readOnly ? ":ro" : "")"] }
+    + [
+      "--volume", "\(reviewer.program):/usr/local/bin/\(reviewer.name):ro", "--workdir", workdir,
       image, reviewer.name,
     ] + reviewer.words.map { $0 == "{prompt}" ? prompt : $0 }
   say(
     .passed(
-      "onegate review: \(reviewer.name) reviews in the container \(name), for \(reviewBound / 60) minutes at most"
+      "onegate review: \(reviewer.name) reviews in the container \(name), for \(bound / 60) minutes at most"
     ))
   // one that a bound or a signal ended may stand; the copy of the sign-in goes with the review's folder
   defer { _ = try? attempt(["docker", "rm", "--force", name]) }
-  return try attempt(words, stoppingAfter: reviewBound)
+  return try attempt(words, stoppingAfter: bound)
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
 /// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
 /// gate would read as a review.
-private func appendNote(
-  _ line: String, on commit: String, of reviewer: Reviewer, in root: String
+func appendNote(
+  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
@@ -463,20 +491,24 @@ private func appendNote(
   guard pushed.end == .exited(0) else {
     throw Refused(
       "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text)); "
-        + "run onegate review plan \(commit) again once that is mended")
+        + "run \(again) again once that is mended")
   }
 }
 
-/// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, and have no
-/// plan's review by `reviewer` noted, finished or failed, in origin's notes: what the gate would hold work back for.
-/// Another reviewer's lines are passed over, as the gate takes a finished review of any. Origin and its notes are
-/// fetched first. A failed review is not run again here, as its failure is to be mended first, nor one whose quota was
-/// spent, which holds no work back, as each run would note it again while the quota stays spent.
-func plansToReview(in clone: String, by reviewer: String) throws -> [String] {
+/// Origin's branches and its review notes fetched into `clone`, so that the reviews read what origin holds.
+func fetchForReviews(_ clone: String) throws {
   _ = try answer(
     git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
   let notes = try fetchReviewNotes(repository: clone, bound: networkBound)
   guard notes.isEmpty else { throw Refused(notes) }
+}
+
+/// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, and have no
+/// plan's review by `reviewer` noted, finished or failed, in origin's notes as `fetchForReviews` fetched them: what the
+/// gate would hold work back for. Another reviewer's lines are passed over, as the gate takes a finished review of any.
+/// A failed review is not run again here, as its failure is to be mended first, nor one whose quota was
+/// spent, which holds no work back, as each run would note it again while the quota stays spent.
+func plansToReview(in clone: String, by reviewer: String) throws -> [String] {
   let branches = try answer(
     git(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"]), in: clone
   ).split(separator: "\n").map(String.init).filter { $0 != "refs/remotes/origin/HEAD" }
@@ -503,50 +535,4 @@ func plansToReview(in clone: String, by reviewer: String) throws -> [String] {
     }
   }
   return commits
-}
-
-/// `onegate review plans --each <folder of clones> [--repository <folder>]…`, for a timer of the machine that reviews
-/// plans: each plan that `plansToReview` finds in each clone reviewed, one after another. A clone that cannot be looked
-/// at, or a review that fails, is said and the rest go on; it ends refused where any did.
-func reviewPlans(
-  _ words: [String], from folder: String, home: String, say: (Line) -> Void
-) throws {
-  let began = ContinuousClock.now
-  let reviewer = try ReviewMachineFile(home: home).givenReviewer()
-  let clones = try clones(named: words, from: folder, command: "onegate review plans")
-  var failed: [String] = []
-  var reviewed = 0
-  for clone in clones {
-    do {
-      guard try attempt(git(["remote", "get-url", "origin"]), in: clone).end == .exited(0) else {
-        say(.passed("onegate review: \(clone) has no origin, so no plan of it is reviewed"))
-        continue
-      }
-      let commits = try plansToReview(in: clone, by: reviewer.name)
-      if commits.isEmpty { say(.passed("onegate review: \(clone): each plan has a review noted")) }
-      for commit in commits {
-        reviewed += 1
-        do {
-          try reviewPlan(commit, in: clone, home: home, say: say)
-        } catch {
-          // any error, so that the other plans and clones are still reviewed
-          if let status = interruptedStatus {
-            throw Refused("ended by a signal", end: .exited(status))
-          }
-          say(.failed("onegate review: \(clone) \(commit.prefix(12)): \(error)"))
-          failed.append("\(clone) \(commit.prefix(12))")
-        }
-      }
-    } catch {
-      if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
-      say(.failed("onegate review: \(clone): \(error)"))
-      failed.append(clone)
-    }
-  }
-  let summary =
-    "\(clones.count) clones looked at, \(reviewed) plans reviewed (\(seconds(since: began))s)"
-  guard failed.isEmpty else {
-    throw Refused("\(summary); failed: \(failed.joined(separator: ", ")), each said above")
-  }
-  say(.passed("onegate review: \(summary)"))
 }
