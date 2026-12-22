@@ -56,7 +56,8 @@ private func read(
   #expect(
     answer.leftOut == [
       "found/notes.txt, which is no point's file <n>.md or folder <n>/",
-      "found/1/passwd, which is no regular file", "found/3/, of no point",
+      "found/1/passwd, which is no regular file, or a repository of its own",
+      "found/3/, of no point",
     ])
 }
 

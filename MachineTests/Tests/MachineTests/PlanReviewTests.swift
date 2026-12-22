@@ -129,12 +129,95 @@
       let itsNote = try #require(text.range(of: "commit-review/other: other a-model plan"))
       let answered = try #require(text.range(of: "onegate review: fake ended"))
       #expect(answered.lowerBound < itsNote.lowerBound, "\(text)")
-      #expect(text.contains("the gate holds the work the plan describes back"), "\(text)")
+      #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       #expect(text.contains("onegate: failed by fake, each said above"), "\(text)")
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
       let again = try onegate("review", "plan", commit, in: checkout, environment: environment)
       #expect(again.end == .exited(0), "\(again.text)")
-      #expect(again.text.contains("the gate lets the work on it through"), "\(again.text)")
+      #expect(
+        again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
+    }
+  }
+
+  /// A reviewer that OneGate could not run is noted as a failure, in words that name no folder of the machine: with no
+  /// note of it, the quota another spent would be all that is noted, and would let the work through though nobody read
+  /// the plan.
+  @Test func aReviewerThatCouldNotBeRunIsNotedBesideASpentQuota() throws {
+    try withAPlanToReview(reviewer: "#!/bin/sh\necho 'QUOTA SPENT'; exit 1\n") {
+      checkout, home, commit in
+      try write(["sign/other": "signed in\n"], in: home)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0], ofItemAtPath: "\(home)/sign/other")
+      try withASecondReviewer("echo 'Points raised: 0'", copied: ["sign/other"], in: home)
+      let (end, text) = try onegate(
+        "review", "plan", commit, in: checkout,
+        environment: ["HOME": home, "KEY_OF_OTHER": "a-key"])
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
+      let origin = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
+      let note = try answer([
+        "git", "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/other", "show",
+        commit,
+      ])
+      #expect(
+        note.hasSuffix("failed: OneGate could not run it or read its answer"), "\(note)")
+    }
+  }
+
+  /// A spent quota is not noted while another reviewer's failure is on origin in no note, as it would speak for both.
+  @Test func aSpentQuotaIsNotNotedWhileAnotherReviewersNoteIsMissing() throws {
+    try withAPlanToReview(reviewer: "#!/bin/sh\necho 'QUOTA SPENT'; exit 1\n") {
+      checkout, home, commit in
+      let origin = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
+      try write(
+        ["hooks/update": "#!/bin/sh\n[ \"$1\" != refs/notes/commit-review/other ]\n"], in: origin)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(origin)/hooks/update")
+      try withASecondReviewer("exit 3", in: home)
+      let (end, text) = try onegate(
+        "review", "plan", commit, in: checkout,
+        environment: ["HOME": home, "KEY_OF_OTHER": "a-key"])
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("while the review by other has no note"), "\(text)")
+      let notes = try answer([
+        "git", "--git-dir", origin, "for-each-ref", "--format=%(refname)", "refs/notes/",
+      ])
+      #expect(notes == "", "\(notes)")
+    }
+  }
+
+  /// A file the reviewer is to be given and the machine has not is refused before any reviewer is run.
+  @Test func aMissingSignInIsRefusedBeforeAnyReviewIsBegun() throws {
+    try withAPlanToReview(reviewer: "#!/bin/sh\necho 'Points raised: 0'\n") {
+      checkout, home, commit in
+      try FileManager.default.removeItem(atPath: "\(home)/sign/in")
+      let (end, text) = try onegate(
+        "review", "plan", commit, in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("there is no \(home)/sign/in, which the machine's file names"), "\(text)")
+      #expect(!text.contains("reviews in the sandbox"), "\(text)")
+    }
+  }
+
+  /// What the command says of the gate is read where the check of plans reads it: at the commit that added the plan,
+  /// though the one reviewed only changed it.
+  @Test func aReviewedChangeOfAPlanNobodyReviewedIsSaidToHoldTheWork() throws {
+    try withAPlanToReview(reviewer: "#!/bin/sh\necho 'Points raised: 0'\n") {
+      checkout, home, added in
+      let environment = ["HOME": home]
+      try write(["plans/a.md": "# A plan\n\nBuild the red kite.\n"], in: checkout)
+      try commit("The kite is red", in: checkout)
+      try git(["push", "--quiet", "origin", "main"], in: checkout)
+      let changed = try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
+      #expect(changed.end == .exited(0), "\(changed.text)")
+      #expect(
+        changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
+      #expect(changed.text.contains("onegate review plan \(added)"), "\(changed.text)")
+      _ = try onegate("review", "plan", added, in: checkout, environment: environment)
+      let again = try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
+      #expect(
+        again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
     }
   }
 
@@ -146,9 +229,10 @@
       let (end, text) = try onegate(
         "review", "plan", commit, in: checkout, environment: ["HOME": home])
       #expect(end == .exited(1), "\(text)")
-      #expect(text.contains("the review failed, as the reviewer ended with"), "\(text)")
+      #expect(
+        text.contains("the review failed, which is noted, as the reviewer ended with"), "\(text)")
       #expect(text.contains("-plan-fake.txt and mend what it shows"), "\(text)")
-      #expect(text.contains("the gate holds the work the plan describes back"), "\(text)")
+      #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       let note = try noteOnOrigin(of: commit, in: checkout)
       #expect(
         note.hasPrefix("fake a-model plan \(commit)^..\(commit) failed: the reviewer ended with"))

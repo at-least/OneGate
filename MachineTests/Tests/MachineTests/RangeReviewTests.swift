@@ -88,8 +88,8 @@
 
   /// A repository the reviewer reviewed no range of has a start noted on its tip; the range after it is reviewed in a
   /// sandbox given its history cut at the start, in a copy it writes in, without the paths left out, and a folder it writes its
-  /// points in; each point is a finding with its regular proofs, a link left out and named, the tip's note says its
-  /// count, the review's folder is gone after it, and the tip is then reviewed already.
+  /// points in; each point is a finding with its regular proofs, one that a proof's own .gitignore matches among them,
+  /// a link and a repository left out and named, the tip's note says its count, the review's folder is gone after it, and the tip is then reviewed already.
   @Test func aRangeIsReviewedItsPointsWrittenAsFindingsAndNoted() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
@@ -110,6 +110,8 @@
         printf '# The kite has no string\\n\\nWhere: string.txt\\n' > /review/found/1.md
         printf 'grep -q string string.txt\\n' > /review/found/1/proof.sh
         ln -s /etc/passwd /review/found/1/passwd
+        echo '*' > /review/found/1/.gitignore
+        git init --quiet /review/found/1
         echo 'Points raised: 1'
         """, in: home)
       let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
@@ -119,7 +121,12 @@
       let finding = try #require(try findingsFile("\(id).md", beside: checkout), "\(text)")
       #expect(finding.contains("# The kite has no string"))
       #expect(finding.contains("point: 1 of 1"))
-      #expect(finding.contains("Left out of the answer: found/1/passwd, which is no regular file."))
+      for left in [".git", "passwd"] {
+        #expect(
+          finding.contains(
+            "found/1/\(left), which is no regular file, or a repository of its own"), "\(finding)")
+      }
+      #expect(try findingsFile("\(id)/.gitignore", beside: checkout) == "*")
       #expect(try findingsFile("\(id)/proof.sh", beside: checkout) == "grep -q string string.txt")
       #expect(try findingsFile("\(id)/passwd", beside: checkout) == nil)
       let kept = try FileManager.default.subpathsOfDirectory(
@@ -255,8 +262,29 @@
     }
   }
 
-  /// A reviewer whose program is not on the machine is refused before anything is noted, and docker makes no folder
-  /// in its place.
+  /// Points that cannot be written are the range's failure, noted and one finding, as a range with no note would be
+  /// reviewed again at each of the timer's runs, before every other. git takes no file of the name `git~1`.
+  @Test func pointsThatCannotBeWrittenAreTheRangesFailure() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer(
+        """
+        mkdir /review/found/1; echo x > '/review/found/1/git~1'
+        printf '# A point\\n\\nWhere: kite.txt\\n' > /review/found/1.md
+        echo 'Points raised: 1'
+        """, in: home)
+      let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
+      #expect(end == .exited(1), "\(text)")
+      let note = try noteOnOrigin(of: tip, in: checkout)
+      #expect(note.contains("write its points, as its finding says"), "\(note)")
+      let finding = try findingsFile(
+        "kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout)
+      #expect(finding?.contains("git~1") == true, "\(finding ?? text)")
+    }
+  }
+
+  /// A reviewer whose program is not on the machine is refused before anything is noted.
   @Test func aReviewerWithNoProgramIsRefused() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
@@ -265,7 +293,6 @@
       let (end, text) = try onegate("review", "range", in: checkout, environment: ["HOME": home])
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("the program \(home)/reviewer.sh, which is no file"), "\(text)")
-      #expect(!FileManager.default.fileExists(atPath: "\(home)/reviewer.sh"))
     }
   }
 
@@ -450,7 +477,9 @@
 
   /// What a review's sandbox holds of the machine: the system's programs, the tools `shown`, read-only, and the
   /// reviewer's own folders, with a home at the home folder's path that has the copied sign-in alone. Of the rest of the
-  /// machine it has no folder, no process, no socket, no variable, no port of the loopback address, and no right.
+  /// machine it has no folder, no process, no socket, no variable, no port of the loopback address, and no right; its
+  /// terminals and its shared memory are its own, and of the control groups, by which the user's other programs could be
+  /// ended, it writes to none but its own unit's memory.pressure, which ends nothing.
   @Test func aSandboxHoldsNothingElseOfTheMachine() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       _ = try onegate("review", "range", in: checkout, environment: ["HOME": home])
@@ -483,7 +512,15 @@
           [ ! -e "$left" ] || no "$left is given"
         done
         [ "$(ls -d /home/* 2>/dev/null)" = "" ] || no "a home is given: $(ls /home)"
-        [ -z "$DBUS_SESSION_BUS_ADDRESS$XDG_RUNTIME_DIR$SSH_AUTH_SOCK" ] || no "a socket's variable is given"
+        given="HOME|PATH|LANG|USER|LOGNAME|SHELL|PWD|INVOCATION_ID|MANAGERPID|SYSTEMD_EXEC_PID|MEMORY_PRESSURE_(WATCH|WRITE)"
+        others=$(env | cut -d= -f1 | grep -v -x -E "$given")
+        [ -z "$others" ] || no "it is given the variables $others"
+        groups=$(find /sys/fs/cgroup -writable 2>/dev/null | grep -v '/onegate-review-[^/]*/memory.pressure$')
+        [ -z "$groups" ] || no "it writes to $groups"
+        [ "$(ls /dev/pts)" = ptmx ] || no "it is given the terminals $(ls /dev/pts)"
+        python3 -I -c 'import pty; pty.openpty()' || no "it opens no terminal of its own"
+        [ -O /dev/shm ] || no "its shared memory is the machine's, which root owns"
+        touch /dev/shm/x || no "its shared memory is not written"
         [ "$(ps -e -o comm= | grep -c -v -E '^(pasta|catatonit|fake|sh|ps|grep)')" = 0 ] || no "it sees $(ps -e)"
         grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status || no "it has a right"
         grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status || no "it may gain a right"

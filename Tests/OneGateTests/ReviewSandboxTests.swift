@@ -12,7 +12,8 @@ private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"
       Mount(on: path, at: "/review/copy", readOnly: false),
       Mount(on: "/a/tool", at: "/a/tool", readOnly: true),
     ],
-    workdir: "/review/copy", path: "/usr/bin", variables: variables, bound: 60)
+    workdir: "/review/copy", path: "/usr/bin", variables: variables,
+    ofTheManager: ["LANG", "USER", "A_KEY", "ANOTHER_KEY"], bound: 60)
 }
 
 /// The words of a sandbox can be read by every user of the machine, so a variable stands there by its name alone; what
@@ -20,11 +21,20 @@ private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"
 @Test func aSandboxsWordsGiveAVariableByNameAndEachPathItsRight() throws {
   let words = try sandbox().words(["fake", "a $prompt"])
   let set = words.indices.filter { words[$0] == "--setenv" }.map { words[$0 + 1] }
-  #expect(set == ["HOME=/home/kite", "PATH=/usr/bin", "A_KEY"])
+  #expect(set == ["HOME=/home/kite", "PATH=/usr/bin", "LANG=C.UTF-8", "A_KEY"])
   #expect(words.contains("BindPaths=/a/copy:/review/copy"))
   #expect(words.contains("BindReadOnlyPaths=/a/tool:/a/tool"))
   #expect(words.contains("--expand-environment=no"))
   #expect(words.suffix(4) == ["catatonit", "--", "fake", "a $prompt"])
+}
+
+/// A unit begins with every variable of the user's service manager, and a key among them would reach each reviewer and
+/// be kept out of no answer: all are taken away but what the sandbox is given itself, as systemd takes those away last.
+@Test func aSandboxIsGivenNoVariableOfTheServiceManager() throws {
+  let words = try sandbox().words(["fake"])
+  #expect(
+    words.contains("UnsetEnvironment=ANOTHER_KEY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR"),
+    "\(words)")
 }
 
 /// systemd parts the paths of a mount at a blank and a colon, and would mount another path in silence.

@@ -14,7 +14,9 @@ struct Mount: Equatable {
 /// else of the machine, no other home, no socket of a daemon and no process of another session. Its network is its own,
 /// by pasta: no port the machine listens on at its loopback address is reached, a production's among them; a port that
 /// listens at every address of the machine is, by another of them, as is what any machine beside it reaches. A unit of the
-/// user's systemd has no wall of its own for that, as `IPAddressDeny` needs root.
+/// user's systemd has no wall of its own for that, as `IPAddressDeny` needs root. Its devices are /dev/null and its like,
+/// its shared memory and its terminals are its own, and it writes to no control group, by which the user's other
+/// programs could be ended, as it runs as the same user.
 struct ReviewSandbox {
   /// The unit's name, by which it is stopped: it holds the number of the program that made it (`unitOfAReview`).
   let unit: String
@@ -24,9 +26,12 @@ struct ReviewSandbox {
   let workdir: String
   /// The PATH in it, before which the reviewer's own program stands.
   let path: String
-  /// The variables given it beside HOME and PATH, by name alone: systemd-run reads each value from its own environment,
-  /// as its words can be read by every user of the machine.
+  /// The variables given it beside HOME, PATH and LANG, by name alone: systemd-run reads each value from its own
+  /// environment, as its words can be read by every user of the machine.
   let variables: [String]
+  /// The names of the variables of the user's service manager, which a unit begins with: a session or a login may have
+  /// given it any, a key among them.
+  let ofTheManager: [String]
   /// The seconds after which systemd ends it, should the program that made it be gone.
   let bound: Int
 
@@ -39,15 +44,25 @@ struct ReviewSandbox {
     "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
   ]
 
+  private static let ownTerminals =
+    "mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts && "
+    + "mount --bind /dev/pts/ptmx /dev/ptmx && exec \"$@\""
+
   /// systemd-run's words, which run `program` in it.
   func words(_ program: [String]) throws -> [String] {
+    let given = ["HOME", "PATH", "LANG"] + variables
+    // systemd gives each unit these of the user's own, and the rest of what the manager holds is taken away
+    let withheld =
+      Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])
+      .subtracting(given + ["USER", "LOGNAME", "SHELL"]).sorted()
     var properties = [
       // of a build's: the largest of a repository's own whole gate needs less
       "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue", "CPUWeight=20",
       "RuntimeMaxSec=\(bound)", "TimeoutStopSec=10",
       // nothing of the machine but what is bound below
-      "TemporaryFileSystem=/:ro", "PrivatePIDs=yes", "PrivateIPC=yes",
-      "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK GPG_AGENT_INFO",
+      "TemporaryFileSystem=/:ro /dev/shm", "PrivatePIDs=yes", "PrivateIPC=yes",
+      "ProtectControlGroups=yes", "PrivateDevices=yes", "BindPaths=/dev/net/tun",
+      "UnsetEnvironment=\(withheld.joined(separator: " "))",
       "BindReadOnlyPaths=\(Self.system.joined(separator: " "))",
     ]
     for mount in mounts {
@@ -64,15 +79,26 @@ struct ReviewSandbox {
     // a $ in the prompt is the prompt's
     words += ["--expand-environment=no", "--unit", unit, "--working-directory", workdir]
     words += properties.flatMap { ["--property", $0] }
-    words += (["HOME=\(home)", "PATH=\(path)"] + variables).flatMap { ["--setenv", $0] }
+    words += (["HOME=\(home)", "PATH=\(path)", "LANG=C.UTF-8"] + variables).flatMap {
+      ["--setenv", $0]
+    }
     // no port of the machine is forwarded in, nor one of its loopback out, which are pasta's defaults
     words += ["pasta", "--config-net", "--no-map-gw", "--quiet"]
     words += ["-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"]
+    // the machine's terminals, which the user's other sessions are in, stand in /dev/pts until these stand in their place
+    words += ["unshare", "--mount", "--", "sh", "-c", Self.ownTerminals, "sh"]
     // pasta makes its user root in a user namespace of its own; this one makes it the user again, with no right left
     words += ["unshare", "--user", "--map-user=\(getuid())", "--map-group=\(getgid())", "--"]
     words += ["setpriv", "--no-new-privs", "--"]
     // reaps what the reviewer's programs leave, and answers a signal's status, for which pasta alone answers 0
     return words + ["catatonit", "--"] + program
+  }
+}
+
+/// The names of the variables the user's service manager holds now.
+private func variablesOfTheManager() throws -> [String] {
+  try answer(["systemctl", "--user", "show-environment"]).split(separator: "\n").map {
+    String($0.prefix { $0 != "=" })
   }
 }
 
@@ -114,7 +140,8 @@ func refuseUnlessASandboxStarts(shown: [String]) throws {
         unit: unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
         mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
-        workdir: "/", path: "/usr/bin:/bin", variables: [], bound: 60)
+        workdir: "/", path: "/usr/bin:/bin", variables: [],
+        ofTheManager: try variablesOfTheManager(), bound: 60)
       do { return try attempt(try sandbox.words(["true"]), stoppingAfter: 60) } catch {
         try refuseIfInterrupted()
         throw Refused("\(error): \(wanted)")
@@ -212,11 +239,6 @@ func runReviewer(
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
   for file in reviewer.copied {
-    guard FileManager.default.fileExists(atPath: "\(home)/\(file)") else {
-      throw Refused(
-        "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
-          + "this machine first where it is its sign-in, else write the file")
-    }
     try FileManager.default.copyItem(atPath: resolved("\(home)/\(file)"), toPath: try placed(file))
   }
   for mark in reviewer.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
@@ -229,7 +251,8 @@ func runReviewer(
       Mount(on: resolved(reviewer.program), at: "\(programs)/\(reviewer.name)", readOnly: true),
     ] + mounts + (try shownMounts(shown)),
     workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? "/usr/bin:/bin")",
-    variables: reviewer.environment.keys.sorted(), bound: bound + 60)
+    variables: reviewer.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
+    bound: bound + 60)
   let words = try sandbox.words(
     [reviewer.name] + reviewer.words.map { $0 == "{prompt}" ? prompt : $0 })
   let values = reviewer.values()

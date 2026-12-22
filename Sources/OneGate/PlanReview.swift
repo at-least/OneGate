@@ -238,45 +238,81 @@ func reviewPlan(
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
-  try refuseWhatIsMissing(for: reviewers, shown: shown)
+  try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
   var unfinished = ReviewersThatDidNotFinish()
-  var held: [(reviewer: Reviewer, end: ReviewEnd)] = []
+  var failures: [String: (why: String, told: String)] = [:]
+  var spent: [String] = []
+  // whose end is on origin in no note, for which a spent quota would speak
+  var unnoted: [String] = []
+  func noted(_ end: ReviewEnd, by reviewer: Reviewer) throws {
+    unnoted.append(reviewer.name)
+    try note(end, on: plan, by: reviewer, home: home, say: say)
+    unnoted.removeLast()
+  }
   unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
-    let end = try reviewed(plan, by: reviewer, shown: shown, home: home, say: say)
-    guard case .points(let points) = end else { return held.append((reviewer, end)) }
-    try note(end, on: plan, by: reviewer, home: home, say: say)
-    try tell(points, of: plan, by: reviewer, home: home, say: say)
-  }
-  unfinished.failed += try failing(of: held.map(\.reviewer), say: say) { reviewer in
-    guard let end = held.first(where: { $0.reviewer == reviewer })?.end else { return }
-    try note(end, on: plan, by: reviewer, home: home, say: say)
-    if case .failed(let why) = end {
-      throw Refused(
-        "the review failed, as \(why), which is noted: read \(plan.answer(of: reviewer, home: home)) and mend what it "
-          + "shows")
+    let end: ReviewEnd
+    do { end = try reviewed(plan, by: reviewer, shown: shown, home: home, say: say) } catch {
+      try refuseIfInterrupted()
+      // the note is on origin, which may be public, and an error's words may name the machine's folders
+      failures[reviewer.name] = ("OneGate could not run it or read its answer", "\(error)")
+      return
     }
-    unfinished.quotaSpent.append(reviewer.name)
+    switch end {
+    case .points(let points):
+      try noted(end, by: reviewer)
+      try tell(points, of: plan, by: reviewer, home: home, say: say)
+    case .quotaSpent: spent.append(reviewer.name)
+    case .failed(let why):
+      let answer = plan.answer(of: reviewer, home: home)
+      failures[reviewer.name] = (why, "\(why): read \(answer) and mend what it shows")
+    }
   }
-  let notes = try fetchReviewNotes(repository: root, bound: networkBound)
-  guard notes.isEmpty else { throw Refused(notes) }
-  switch NotedOnAPlan(lines: try reviewLines(of: plan.commit, repository: root)) {
-  case .finished:
-    say(
-      .passed(
-        "onegate review: a finished review of the plan is noted, so the gate lets the work on it through"
-      ))
-  case .noQuota:
-    say(
-      .passed(
-        "onegate review: each reviewer's quota is spent, which holds no work on the plan back"))
-  case .unfinished:
-    say(
-      .failed(
-        "onegate review: the gate holds the work the plan describes back until a review of it finishes: once what is said "
-          + "above is mended, onegate review plan \(plan.commit) has each reviewer review it again")
-    )
+  unfinished.failed += try failing(of: reviewers.filter { failures[$0.name] != nil }, say: say) {
+    guard let failure = failures[$0.name] else { return }
+    try noted(.failed(failure.why), by: $0)
+    throw Refused("the review failed, which is noted, as \(failure.told)")
   }
+  unfinished.failed += try failing(of: reviewers.filter { spent.contains($0.name) }, say: say) {
+    unfinished.quotaSpent.append($0.name)
+    guard unnoted.isEmpty else {
+      throw Refused(
+        "its quota is spent, which is not noted, as the gate would let the work through by it while the review by "
+          + "\(unnoted.joined(separator: ", ")) has no note: once that is mended, run onegate review plan "
+          + "\(plan.commit) again")
+    }
+    try note(.quotaSpent, on: plan, by: $0, home: home, say: say)
+  }
+  try sayWhatTheGateDoes(with: plan, say: say)
   return unfinished
+}
+
+/// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
+/// plan, another one where this commit changes it.
+private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
+  let notes = try fetchReviewNotes(repository: plan.root, bound: networkBound)
+  guard notes.isEmpty else { throw Refused(notes) }
+  for path in plan.plans {
+    let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)
+    let short = added.prefix(12)
+    switch NotedOnAPlan(lines: try reviewLines(of: added, repository: plan.root)) {
+    case .finished:
+      say(
+        .passed(
+          "onegate review: the gate lets the work on \(path) through, by a finished review noted on \(short), which "
+            + "added it"))
+    case .noQuota:
+      say(
+        .passed(
+          "onegate review: the gate lets the work on \(path) through, as each quota is spent by the notes on "
+            + "\(short), which added it"))
+    case .unfinished:
+      say(
+        .failed(
+          "onegate review: the gate holds the work on \(path) back, as no finished review is noted on \(short), which "
+            + "added it: once what is said above is mended, onegate review plan \(added) has each reviewer review it"
+        ))
+    }
+  }
 }
 
 /// A plan as a pushed commit of documents alone adds or changes it.
@@ -367,14 +403,14 @@ func inTurn<Made>(
 }
 
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
-func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String]) throws {
-  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer) }
+func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
+  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer, home: home) }
   try refuseUnlessASandboxStarts(shown: shown)
 }
 
-/// Refuses a reviewer whose program or prompts are no files on this machine, or whose variables onegate was not started
-/// with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
-private func refuseWhatIsMissing(for reviewer: Reviewer) throws {
+/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, or whose variables onegate
+/// was not started with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
+private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
   let missing = reviewer.environment.values.sorted().filter {
     (environmentOfTheGate[$0] ?? "").isEmpty
   }
@@ -383,6 +419,11 @@ private func refuseWhatIsMissing(for reviewer: Reviewer) throws {
       "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the variables "
         + "\(missing.joined(separator: " ")), which this command was not started with: start it with each in its "
         + "environment, by the program that keeps this machine's keys")
+  }
+  for file in reviewer.copied where !FileManager.default.fileExists(atPath: "\(home)/\(file)") {
+    throw Refused(
+      "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
+        + "this machine first where it is its sign-in, else write the file")
   }
   for (key, path) in [
     ("program", reviewer.program), ("plan-prompt", reviewer.planPrompt),

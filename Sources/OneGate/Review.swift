@@ -385,8 +385,9 @@ struct FindingsClone {
       "user.name=onegate",
       "-c", "user.email=onegate@localhost",
     ]
+    // by force, as a proof may be a .gitignore that another of them matches
     _ = try answer(
-      git(own + ["add", "--"] + findings.map { "\($0.id).md" } + proofs.map(\.to)))
+      git(own + ["add", "--force", "--"] + findings.map { "\($0.id).md" } + proofs.map(\.to)))
     _ = try answer(git(own + ["commit", "--quiet", "--message", message]))
     let pushed = try attempt(
       git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: 120)

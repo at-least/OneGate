@@ -95,8 +95,16 @@ func reviewRange(
       answer:
         "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt")
     let end = try withAReviewsFolder(home: home, say: say) { folder in
-      let answered = try underReview.answered(shown: shown, home: home, folder: folder, say: say)
-      try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
+      var answered = try underReview.answered(shown: shown, home: home, folder: folder, say: say)
+      do {
+        try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
+      } catch {
+        try refuseIfInterrupted()
+        guard case .points = answered.end else { throw error }
+        // as a range with no note is reviewed again at each run, before every other
+        answered = answered.failed(as: error)
+        try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
+      }
       return answered.end
     }
     let line = try note(end)
@@ -115,6 +123,13 @@ private struct RangeAnswered {
   var given = FoundAnswer(points: [], leftOut: [])
   /// The failure in full, for its finding, which is private.
   var failure = ""
+
+  /// The range's failure as an error of OneGate's own: the note is on origin, which may be public, and the error's words,
+  /// which may name the machine's folders, stand in the finding alone.
+  func failed(as error: any Error) -> RangeAnswered {
+    let why = "OneGate could not run it, read its answer or write its points, as its finding says"
+    return RangeAnswered(end: .failed(at: timestamp(), why: why), form: form, failure: "\(error)")
+  }
 }
 
 /// A range of a clone while a reviewer has it, in the review's folder, in which `found/` is what the reviewer writes.
@@ -172,10 +187,7 @@ private struct RangeUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
-      // the note is on origin, which may be public, and an error's words may name the machine's folders
-      answered.failure = "\(error)"
-      answered.end = .failed(
-        at: timestamp(), why: "OneGate could not run it or read its answer, as its finding says")
+      answered = answered.failed(as: error)
     }
     return answered
   }
@@ -230,7 +242,7 @@ func reviewRangeOfACheckout(
   in folder: String, by reviewers: [Reviewer], shown: [String], home: String, say: (Line) -> Void
 ) throws -> [String] {
   let root = try Repository(holding: folder).root
-  try refuseWhatIsMissing(for: reviewers, shown: shown)
+  try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
   try fetchForReviews(root)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
@@ -282,7 +294,7 @@ func reviewWaiting(
   let began = ContinuousClock.now
   let machine = try ReviewMachineFile(home: home)
   let reviewers = try machine.givenReviewers()
-  try refuseWhatIsMissing(for: reviewers, shown: machine.shown)
+  try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
   let clones = try clones(named: words, from: folder, command: "onegate review waiting")
   var failed: [String] = []
   // any error, so that the other plans, reviewers and clones still have their turn

@@ -82,7 +82,9 @@ func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
     var proofs: [String] = []
     if folders.contains(number) {
       let (taken, notTaken, bytes) = try regularFiles(under: "\(found)/\(number)")
-      leftOut += notTaken.map { "found/\(number)/\($0), which is no regular file" }
+      leftOut += notTaken.map {
+        "found/\(number)/\($0), which is no regular file, or a repository of its own"
+      }
       if bytes > proofsBound {
         leftOut.append(
           "found/\(number)/, of \(bytes) bytes, past the \(proofsBound) a point's proofs may hold")
@@ -116,6 +118,11 @@ private func regularFiles(under folder: String) throws -> (
     let here = relative.isEmpty ? folder : "\(folder)/\(relative)"
     for name in try FileManager.default.contentsOfDirectory(atPath: here).sorted() {
       let path = relative.isEmpty ? name : "\(relative)/\(name)"
+      // git adds no path of such a name to a repository
+      if name.lowercased() == ".git" {
+        notTaken.append(path)
+        continue
+      }
       let attributes = try FileManager.default.attributesOfItem(atPath: "\(folder)/\(path)")
       switch attributes[.type] as? FileAttributeType {
       case .typeRegular?:
