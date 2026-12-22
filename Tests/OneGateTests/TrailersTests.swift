@@ -210,7 +210,11 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
   ("swift test", "tbd", "Untested: says tbd"),
   ("swift test", "UNTESTED", "Untested: says UNTESTED"),
   ("swift test", "To be filled in.", "Untested: says To be filled in."),
-  ("…", "none", "Gate: says …"),
+  ("…", "none", "Gate: says …"), ("GATE1, GATE2", "none", "Gate: says GATE1, GATE2"),
+  ("to be written after the run", "none", "Gate: says to be written after the run"),
+  ("todo once it ran", "none", "Gate: says todo once it ran"),
+  ("swift test", "to be determined", "Untested: says to be determined"),
+  ("swift test", "todo later", "Untested: says todo later"),
 ])
 func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)\n\(attribution)"]) { folder in
@@ -224,6 +228,8 @@ func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throw
 @Test(arguments: [
   ("none", "none"), ("make test", "macOS"), ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
   ("onegate standard", "MachineTests, to be written about nowhere"),
+  ("onegate standard", "TODO comments in the editor"),
+  ("onegate standard", "to be run on a Mac: the iOS tests"),
 ])
 func anAnswerOfAFewWordsIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in

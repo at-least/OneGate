@@ -68,17 +68,22 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
 }
 
 /// Whether what a trailer says stands there until its writer knows better: `GATE1`, `TODO: the count`, `to be written`.
-/// Of a `Gate:` one word alone is no command with its end; `none` is an answer to either.
+/// Of a `Gate:` one word alone is no command with its end, nor is what begins as one yet to run; `none` is an answer to
+/// either.
 private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   let said = value.lowercased().trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
   if said == "none" { return false }
-  // UNTESTED, UNTESTED2
-  let isTheTrailersName =
-    said.hasPrefix(trailer.lowercased()) && said.dropFirst(trailer.count).allSatisfy(\.isNumber)
-  return said.isEmpty || isTheTrailersName
-    || value.contains(/^(?:TODO|TBD|FIXME|XXX)\b/)
-    || said.contains(/^(?:(?:todo|tbd|fixme|xxx)(?::.*)?|to be (?:written|filled in|done|added))$/)
-    || (trailer == "Gate" && !said.contains(/\s/))
+  // GATE1, or GATE1, GATE2
+  let isTheTrailersName = said.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).allSatisfy {
+    $0.hasPrefix(trailer.lowercased()) && $0.dropFirst(trailer.count).allSatisfy(\.isNumber)
+  }
+  if isTheTrailersName { return true }
+  if trailer == "Gate" {
+    return !said.contains(/\s/) || said.contains(/^(?:(?:todo|tbd|fixme|xxx)\b|to be [a-z])/)
+  }
+  return said.contains(
+    /^(?:(?:todo|tbd|fixme|xxx)(?: later)?(?::.*)?|to be (?:written|filled in|done|added|determined|decided|run))$/
+  )
 }
 
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
