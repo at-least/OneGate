@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: at-least/OneGate
-          ref: v0.40.2
+          ref: v0.41.0
           path: onegate-source
       - name: the machine is made ready
         run: |
