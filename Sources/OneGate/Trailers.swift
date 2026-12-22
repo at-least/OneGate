@@ -67,16 +67,42 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
     ))
 }
 
+/// Whether what a trailer says stands there until its writer knows better: `GATE1`, `TODO: the count`, `to be written`.
+/// Of a `Gate:` one word alone is no command with its end; `none` is an answer to either.
+private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
+  let said = value.lowercased().trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+  if said == "none" { return false }
+  // UNTESTED, UNTESTED2
+  let isTheTrailersName =
+    said.hasPrefix(trailer.lowercased()) && said.dropFirst(trailer.count).allSatisfy(\.isNumber)
+  return said.isEmpty || isTheTrailersName
+    || value.contains(/^(?:TODO|TBD|FIXME|XXX)\b/)
+    || said.contains(/^(?:(?:todo|tbd|fixme|xxx)(?::.*)?|to be (?:written|filled in|done|added))$/)
+    || (trailer == "Gate" && !said.contains(/\s/))
+}
+
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
   for commit in commits {
     let read = try answer(
       git(["log", "-1", "--format=%h %s%x00%(trailers:only,unfold)", commit]), in: repository)
     let parts = read.split(separator: "\0", maxSplits: 1, omittingEmptySubsequences: false)
-    let keys = (parts.count == 2 ? parts[1] : "").split(separator: "\n").compactMap {
-      $0.split(separator: ":", maxSplits: 1).first.map(String.init)
+    let trailers = (parts.count == 2 ? parts[1] : "").split(separator: "\n").map { line in
+      let said = line.split(separator: ":", maxSplits: 1).map {
+        $0.trimmingCharacters(in: .whitespaces)
+      }
+      return (key: said.first ?? "", value: said.dropFirst().first ?? "")
     }
-    let missing = trailersOfACommit.filter { !keys.contains($0) }
+    let missing = trailersOfACommit.filter { key in !trailers.contains { $0.key == key } }
+    for (key, value) in trailers
+    where trailersOfACommit.contains(key) && isAPlaceholder(value, of: key) {
+      off.append(
+        "commit \(parts[0]): \(key): says \(value), which stands in place of an answer: "
+          + (key == "Gate"
+            ? "write the commands that ran and the line of their output that tells how they ended (Gate: onegate test "
+              + "(exit 0: 12 tests)), or none"
+            : "write what nothing ran, or none"))
+    }
     if !missing.isEmpty {
       off.append(
         "commit \(parts[0]): git reads no \(missing.map { "\($0):" }.joined(separator: " and ")) trailer in its "

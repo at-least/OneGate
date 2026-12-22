@@ -55,8 +55,9 @@ system does not let it.
   the plan has a finished plan review noted on origin by `onegate review plan`, or the newest review of each reviewer
   failed for its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
-  not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them:
-  `refuseMessagesWithoutTheirTrailers` there says the form. What asks GitHub and origin with the machine's keys (the
+  not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
+  what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
+  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), and
   the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
   so.

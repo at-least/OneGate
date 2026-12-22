@@ -37,7 +37,7 @@ private func refusal(_ folder: String) -> String? {
   "Title\n\nGate: swift test: 3 passed, and the full gate\n  is left to make test\nUntested: none\n\(attribution)",
   "Title\n\nGate: swift test\nUntested: none",
   // a --- line ends no commit message, though git interpret-trailers --parse without --no-divider stops there
-  "Title\n\nBody.\n---\nMore body.\n\nGate: a\nUntested: none\n\(attribution)",
+  "Title\n\nBody.\n---\nMore body.\n\nGate: swift test\nUntested: none\n\(attribution)",
 ])
 func aMessageThatEndsWithItsTrailersPasses(message: String) throws {
   try withUnpushed([message]) { folder in
@@ -48,14 +48,14 @@ func aMessageThatEndsWithItsTrailersPasses(message: String) throws {
 /// The shapes of messages whose Gate: and Untested: lines git reads as no trailers: a blank line before the attribution,
 /// a paragraph of prose run into them, a trailer wrapped onto a line that starts with no space, and none at all.
 @Test(arguments: [
-  "Title\n\nBody.\n\nGate: a\nUntested: none\n\n\(attribution)",
-  "Title\n\nBody that goes on.\nGate: a\nUntested: none\n\(attribution)",
+  "Title\n\nBody.\n\nGate: swift test\nUntested: none\n\n\(attribution)",
+  "Title\n\nBody that goes on.\nGate: swift test\nUntested: none\n\(attribution)",
   "Title\n\nGate: a long line\nwrapped\nUntested: none\n\(attribution)",
   "Title\n\nBody.",
-  "Title\n\nBody.\n\nGate: a\nUntested: none\n---\n\(attribution)",
+  "Title\n\nBody.\n\nGate: swift test\nUntested: none\n---\n\(attribution)",
 ])
 func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
-  try withUnpushed(["Good\n\nGate: a\nUntested: none", message]) { folder in
+  try withUnpushed(["Good\n\nGate: swift test\nUntested: none", message]) { folder in
     let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
     let said = try #require(refusal(folder))
     #expect(
@@ -72,10 +72,10 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
 
 /// git writes a merge's message and a revert's with no trailers: the refusal says how to give each its own.
 @Test func aMergeGitWritesIsRefusedWithHowToGiveItsMessage() throws {
-  try withUnpushed(["Good\n\nGate: a\nUntested: none"]) { folder in
+  try withUnpushed(["Good\n\nGate: swift test\nUntested: none"]) { folder in
     try git(["checkout", "--quiet", "-b", "side", "HEAD~1"], in: folder)
     try write(["side": "1\n"], in: folder)
-    try commit("Side\n\nGate: a\nUntested: none", in: folder)
+    try commit("Side\n\nGate: swift test\nUntested: none", in: folder)
     try git(["checkout", "--quiet", "-"], in: folder)
     try git(["merge", "--quiet", "--no-edit", "side"], in: folder)
     let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
@@ -90,7 +90,7 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
 
 /// One commit is said as one.
 @Test func oneCommitIsSaidAsOne() throws {
-  try withUnpushed(["Title\n\nGate: a\nUntested: none"]) { folder in
+  try withUnpushed(["Title\n\nGate: swift test\nUntested: none"]) { folder in
     var said: [Line] = []
     try refuseMessagesWithoutTheirTrailers(repository: folder) { said.append($0) }
     let line = try #require(said.first)
@@ -108,7 +108,8 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
 
 /// A branch of origin that holds a commit hides it from the gate, so the hook before the push asks of the commits alone.
 @Test func theCommitsGivenAreReadForTheirTrailersWhateverOriginHolds() throws {
-  try withUnpushed(["Of prose", "Of prose too", "Title\n\nGate: a\nUntested: none"]) { folder in
+  try withUnpushed(["Of prose", "Of prose too", "Title\n\nGate: swift test\nUntested: none"]) {
+    folder in
     try git(["push", "--quiet", "origin", "HEAD:refs/heads/aside"], in: folder)
     #expect(refusal(folder) == nil)
     let both = try #require(asked(["HEAD~2", "HEAD~1", "HEAD"], in: folder).refused)
@@ -126,8 +127,10 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
 
 /// A push may leave from a bare mirror, which has no work tree, as from a checkout.
 @Test func commitsOfABareRepositoryAreReadForTheirTrailers() throws {
-  try withUnpushed(["Of prose", "One\n\nGate: a\nUntested: none", "Two\n\nGate: a\nUntested: none"])
-  {
+  try withUnpushed([
+    "Of prose", "One\n\nGate: swift test\nUntested: none",
+    "Two\n\nGate: swift test\nUntested: none",
+  ]) {
     folder in
     let bare = "\(folder)/../mirror.git"
     try git(["clone", "--quiet", "--mirror", folder, bare], in: folder)
@@ -158,7 +161,7 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
 
 /// One trailer of the two missing is named alone.
 @Test func theMissingTrailerIsNamed() throws {
-  try withUnpushed(["Title\n\nGate: a\n\(attribution)"]) { folder in
+  try withUnpushed(["Title\n\nGate: swift test\n\(attribution)"]) { folder in
     #expect(refusal(folder)?.contains("git reads no Untested: trailer") == true)
   }
 }
@@ -195,6 +198,35 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
     try git(
       ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/main:\(backgroundsMain)"], in: folder
     )
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// A message is often written before its gate ran, and reworded after it: what stands there meanwhile is no answer.
+@Test(arguments: [
+  ("GATE1", "none", "Gate: says GATE1"), ("to be written", "none", "Gate: says to be written"),
+  ("TODO: the count", "none", "Gate: says TODO: the count"),
+  ("passed", "none", "Gate: says passed"),
+  ("swift test", "tbd", "Untested: says tbd"),
+  ("swift test", "UNTESTED", "Untested: says UNTESTED"),
+  ("swift test", "To be filled in.", "Untested: says To be filled in."),
+  ("…", "none", "Gate: says …"),
+])
+func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)\n\(attribution)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    let refused = try #require(refusal(folder))
+    #expect(refused.hasPrefix("commit \(short) Title: \(said), "), "\(refused)")
+    #expect(!refused.contains("git reads no"), "\(refused)")
+  }
+}
+
+@Test(arguments: [
+  ("none", "none"), ("make test", "macOS"), ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
+  ("onegate standard", "MachineTests, to be written about nowhere"),
+])
+func anAnswerOfAFewWordsIsATrailer(gate: String, untested: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
     #expect(refusal(folder) == nil)
   }
 }
