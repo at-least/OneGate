@@ -916,10 +916,18 @@ with what is left out and why. Each object has the first three keys, and those o
 - A whole gate is due of main's tip, on each system `onegate.json` names there, unless origin has a note of its pass on
   that system, or of its failure: a commit that failed is run again by hand alone, and what is due next is main's next
   tip. Linux's is left to GitHub where `.github/workflows/gate.yml` has GitHub run it.
-- A failure is the commit's where the gate ended by itself at each try, at a step or with a refusal before the first (the
-  standard's, a missing trailer's, the container's image that is not built), as GitHub's run notes it too. An image that
-  the network alone failed, or a docker that went away in the run, is noted so as well, and stands until the gate is run
-  by hand.
+- A failure is the commit's where the gate ended by itself at each try, at a step or with a refusal before the first
+  (the standard's, a missing trailer's, the container's image that is not built), as GitHub's run notes it too. What the
+  machine lacks is noted so as well where it is met only once the run began, as these are: an image that the network
+  alone failed, a docker that went away, less free memory than a run begins with for all the time a try waits for it, no
+  key for the Swift packages read with one, or a `gh` signed in as an account that does not see a private repository,
+  which is then taken for a public one with no workflow. Such a note stands until main moves or the commit has a pass:
+  `onegate test --all --note`, run by hand in a clone with that commit checked out, on a machine that has what was
+  lacking, gives it one.
+- An `onegate.json` that the machine's OneGate does not read is no failure of the commit: `onegate due` names no run of
+  a commit whose file it does not read itself, so where a run it named meets one its machine's OneGate is older than a
+  key of the file. Such a run ends as one that could not begin, and another machine may run it, or this one once it has
+  the newer version.
 - A run that decides nothing of the commit is neither: its failed steps passed when they ran once more, or a try did not
   end by itself, but by a signal, as the kernel's for memory, at its bound or with a status over 128. It is noted by
   itself, a line for each such run in `refs/notes/gate-undecided/<system>`, and the commit stays due until
@@ -944,13 +952,24 @@ with what is left out and why. Each object has the first three keys, and those o
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
   refused, and a folder whose name begins with a dot is looked at where a `--repository` names it alone.
 
-`onegate test --all --note --unattended` runs in a clone, or a worktree of its own, where the commit is checked out and
-the files are as the commit has them; its origin takes the push of a note, and git has a name and an address for one
-(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift, that name, an `onegate` a container can run) is looked at first, and is no
-failure of the commit. All that the gate prints goes into files of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift,
-named as each run begins. After a failure the failed steps run once more, as after `onegate test-main`'s. The last lines
-say what failed each time, the end of what each run printed, the files with the rest and the commits since the last pass
-noted; the very last says how it ended in one line. Its exit status says the same:
+`onegate test --all --note --unattended` runs in a clone, or a worktree of its own, where the commit is checked out, and
+whose origin takes the push of a note. What else it needs is looked at before it begins, in this order, and what is lacking is
+no failure of the commit:
+
+- an origin whose address names the repository
+- the files as the commit has them, as how the run ends is noted on it
+- an `onegate.json` that this OneGate reads, and that names this system
+- a name and an address for git (`git config user.name`, `user.email`)
+- on Linux, a docker that answers
+- on Linux, an `onegate` a container can run: one built with Swift's libraries in it
+- free memory, as much as `memoryForARun` in Sources/OneGate/Memory.swift
+- a home folder it can keep its output in
+
+With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
+of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins. After a failure the failed
+steps run once more, as after `onegate test-main`'s. The last lines say what failed each time, the end of what each run
+printed, the files with the rest and the commits since the last pass noted; the very last says how it ended in one line.
+Its exit status says the same:
 
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
@@ -958,7 +977,7 @@ noted; the very last says how it ended in one line. Its exit status says the sam
 | 75 | every step passed, and origin did not take the note | nothing: `onegate test --all --note` in the same clone notes it and runs no step |
 | 1 | it failed, twice where it did not reach its bound | the failure, in `refs/notes/gate-failed`; where a try of it did not end by itself, that, in `refs/notes/gate-undecided/<system>` |
 | 76 | it failed first, and the failed steps passed when they ran once more | that, in `refs/notes/gate-undecided/<system>` |
-| 77 | it could not be run at all | nothing: it may run on another machine |
+| 77 | nothing is known of the commit, as its last lines say why: something it needs (above) is lacking, its words are refused, or OneGate met an error of its own | nothing: where a need is lacking, it may run on another machine |
 | 128 and a signal's number | a signal ended it | nothing |
 
 Where the note of a failure could not be pushed, the exit status is the failure's, and the last lines say that `onegate

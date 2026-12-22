@@ -174,12 +174,15 @@ func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Desc
       "\(root) holds no \(descriptionFile), which says what its gate runs: write it at the root, as\n"
         + exampleOfADescription)
   }
-  if hasPackage {
-    throw Refused(
-      "\(root) has its gate twice, in \(descriptionFile) and in \(gateFolder)/, and one alone is run: delete the folder, "
-        + "git rm -r \(gateFolder)")
-  }
+  if hasPackage { throw gateTwice(in: root) }
   return try description(reading: text, files: try Repository(holding: root).files())
+}
+
+/// Said of `place`, a checkout or main, that holds a description and the package it took the place of.
+func gateTwice(in place: String) -> Refused {
+  Refused(
+    "\(place) has its gate twice, in \(descriptionFile) and in \(gateFolder)/, and one alone is run: delete the folder, "
+      + "git rm -r \(gateFolder)")
 }
 
 /// What a repository with no description is told to write: a test holds that it is read, and laid out.

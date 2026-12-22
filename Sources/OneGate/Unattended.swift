@@ -25,8 +25,7 @@ private struct Ready {
 /// where it passed then or a try did not end by itself (`isOfTheCommit`), in `undecidedRef`. `program` is the file of
 /// this one, which runs the gate, and `words` are those after `test`.
 ///
-/// What a machine lacks (docker, memory, a name for git, a program a container can run) is looked at before the first run, and ends with `couldNotRun`:
-/// noted as the commit's failure, it would keep the gate from a machine that has it.
+/// What it needs (`NeedOfAnUnattendedRun`) is looked at before the first run, and what is lacking ends with `couldNotRun`.
 func runUnattended(
   _ words: [String], in folder: String, home: String, program: String, say: @escaping (Line) -> Void
 ) -> Int32 {
@@ -67,84 +66,21 @@ private func ready(
 ) throws -> Ready {
   _ = try Run.asked(by: words)
   let repository = try Repository(holding: folder)
-  let name = try reviewedName(of: repository.root)
-  guard let commit = try repository.commitOfTheFiles() else {
-    throw Refused(
-      "the files of \(repository.root) are not all as HEAD has them, and how the run ends is noted on HEAD: commit "
-        + "them, or check the commit out in a clone or a worktree of its own (git status names them)"
-    )
-  }
-  let systems = try systemsOfAGateThatReads(in: repository.root, asked: ["test"] + words, say: say)
-  if let systems, !systems.contains(.current) {
-    throw Refused(
-      "the gate runs on \(systems.map(\.described).joined(separator: " and ")) alone, as \(said(.systems)) says, and "
-        + "this is \(GateSystem.current.rawValue): run it there")
-  }
-  try refuseUnlessGitHasAName(in: repository.root)
-  if GateSystem.current == .linux, !isInTheContainer {
-    try refuseUnlessDockerAnswers()
-    try ownProgramForTheContainer()
-  }
-  try waitForMemory(say: say)
   let logs = "\(home)/\(unattendedLogsInHome)"
-  try FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
+  for need in NeedOfAnUnattendedRun.allCases {
+    try need.ensureItIsMet(in: repository, asked: ["test"] + words, logs: logs, say: say)
+  }
   try deleteOldLogs(in: logs, say: say)
+  // asked again, as a file may have changed in the wait for memory
+  let commit = try commitToNoteOn(in: repository)
   guard let tree = repository.tree(of: commit) else {
     throw Refused("git gives no tree of the commit \(commit)")
   }
   let record = try repository.recordFile(of: tree)
   return Ready(
-    repository: repository, name: name, commit: commit, logs: logs, record: record,
+    repository: repository, name: try reviewedName(of: repository.root), commit: commit, logs: logs,
+    record: record,
     recorded: try linesRecorded(in: record))
-}
-
-/// Nil where the description is refused, which is said: that is the commit's failure and none of the machine's, and the
-/// gate ends with it itself.
-private func systemsOfAGateThatReads(
-  in root: String, asked words: [String], say: (Line) -> Void
-) throws -> [GateSystem]? {
-  do {
-    return try descriptionOfTheGate(in: root, asked: words).systems
-  } catch {
-    try refuseIfInterrupted()
-    say(
-      .passed(
-        "gate: \(descriptionFile) is refused, so which systems the gate runs on is not known, and the run below ends "
-          + "with that refusal"))
-    return nil
-  }
-}
-
-/// A note is a commit of git's, which it makes for nobody it has no name and no address of: asked before the run, as it
-/// would be lost after it. The committer's and the author's are two, as a variable may give one alone.
-private func refuseUnlessGitHasAName(in root: String) throws {
-  do {
-    for name in ["GIT_COMMITTER_IDENT", "GIT_AUTHOR_IDENT"] {
-      _ = try answer(git(["var", name]), in: root)
-    }
-  } catch {
-    try refuseIfInterrupted()
-    throw Refused(
-      """
-      git has no name and address to note the run's end with, so it was not begun: give this checkout both, as
-      git config user.name "<the machine's name>"
-      git config user.email "<an address, as gate@example.com>"
-      git said: \(error)
-      """)
-  }
-}
-
-/// Another run of this machine may delete the same log at the same moment: what is left then is the next run's to delete.
-private func deleteOldLogs(in folder: String, say: (Line) -> Void) throws {
-  do {
-    try removeOldLogs(in: folder, now: Date())
-  } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code)
-  {
-    say(
-      .passed(
-        "gate: another run deleted an old log of \(folder) at the same time, so the old ones after it are left to the "
-          + "next run: \(error)"))
-  }
 }
 
 private let notedAsUndecided =

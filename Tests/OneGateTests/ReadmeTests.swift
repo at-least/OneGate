@@ -168,6 +168,14 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(named == Set(subcommands.map(\.name) + helpWords + [versionFlag]))
 }
 
+/// What a machine is to have before a gate is sent to it is what the run looks at before it begins, each and no other.
+@Test func theREADMEListsEachNeedOfAnUnattendedRun() throws {
+  let list = NeedOfAnUnattendedRun.allCases.map { "- \($0.rawValue)" }.joined(separator: "\n")
+  #expect(
+    try readme().contains("no failure of the commit:\n\n\(list)\n\n"),
+    "README.md's list of what an unattended run needs is to be:\n\(list)")
+}
+
 /// Another program reads what `onegate due` prints and how it and an unattended run end, by the README's tables.
 @Test func theREADMESaysEachKeyOfWhatIsDueAndEachExitStatus() throws {
   func rows(under heading: String) throws -> [String] {

@@ -53,6 +53,32 @@ private func ran(_ ends: [End], printing printed: String = "gate: failed at p/a"
   }
 }
 
+/// Another run of the machine deletes an old log after this one has listed it, before it is asked its age and before it is
+/// deleted itself: neither ends a run, and each is said.
+@Test func anOldLogAnotherRunDeletesAtTheSameMomentEndsNoRun() throws {
+  try inFolder { folder in
+    let logs = "\(folder)/logs"
+    let long = Date().addingTimeInterval(-365 * 24 * 3600)
+    for isAskedFirst in [true, false] {
+      try write(["old.txt": "1"], in: logs)
+      var said: [Line] = []
+      try deleteOldLogs(
+        in: logs,
+        modified: { log in
+          try FileManager.default.removeItem(atPath: log)
+          return isAskedFirst ? try modificationDate(of: log) : long
+        }, say: { said.append($0) })
+      #expect(said.count == 1)
+      #expect("\(said)".contains("another run deleted an old log of \(logs)"), "\(said)")
+    }
+    // any other error is one
+    try write(["old.txt": "1"], in: logs)
+    #expect(throws: Refused.self) {
+      try deleteOldLogs(in: logs, modified: { _ in throw Refused("no") }, say: { _ in })
+    }
+  }
+}
+
 /// A step's line in what a run printed may read like the gate's own: where the gate said itself where it stopped, that
 /// alone says which steps failed, and so what runs once more.
 @Test func theStepsThatFailedAreThoseTheGateItselfNames() throws {

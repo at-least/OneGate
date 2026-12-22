@@ -99,8 +99,9 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     return try answer(git(["show", "\(tip):\(path)"]), in: clone)
   }
   let described = try file(descriptionFile)
+  let hasPackage = try file("\(gateFolder)/Package.swift") != nil
   // before GitHub's run is told of, whose mend would be told in the words of a program its repository does not have
-  if described == nil, try file("\(gateFolder)/Package.swift") != nil {
+  if described == nil, hasPackage {
     look.said.append(
       "left out, as main has its gate in \(gateFolder)/, which the program gate runs")
     return look
@@ -136,6 +137,11 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
 
   guard let described else {
     look.said.append("left out, as main has no \(descriptionFile)")
+    return look
+  }
+  // no run of it begins, and none notes that, so it would be due for ever
+  if hasPackage {
+    look.refused = gateTwice(in: "main")
     return look
   }
   let files = try answer(git(["ls-tree", "-r", "-z", "--name-only", tip]), in: clone)

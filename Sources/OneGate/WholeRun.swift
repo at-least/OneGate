@@ -74,14 +74,20 @@ package func runOfAGate(
   return GateRun(end: end, log: path, gaveWay: gaveWay)
 }
 
-package func removeOldLogs(in folder: String, now: Date) throws {
+package func removeOldLogs(
+  in folder: String, now: Date,
+  modified: (_ log: String) throws -> Date? = modificationDate(of:)
+) throws {
   for name in try FileManager.default.contentsOfDirectory(atPath: folder) {
     let path = "\(folder)/\(name)"
-    let made = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
-    if let made, now.timeIntervalSince(made) > logsKept {
+    if let made = try modified(path), now.timeIntervalSince(made) > logsKept {
       try FileManager.default.removeItem(atPath: path)
     }
   }
+}
+
+package func modificationDate(of file: String) throws -> Date? {
+  try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date
 }
 
 /// What a gate's file holds; what is not UTF-8 in it reads as marks.

@@ -216,14 +216,16 @@ private func refuseEachPush(to origin: String) throws {
   }
 }
 
-/// The machine is not at fault, so the run begins, and ends with the description's refusal at both tries.
-@Test func anUnattendedRunWhoseDescriptionIsRefusedIsNotedAsTheCommitsFailure() throws {
-  try withAGate("true", files: ["onegate.json": "{\"a-customers-name\": 1}\n"]) { sent in
+/// The description is read before the run begins, and by each of its tries: what a step made of it ends the second, which
+/// is told as any refusal of the gate's.
+@Test func aTryThatRefusesTheDescriptionIsNotedByThatLook() throws {
+  try withAGate("echo x >>onegate.json; exit 1") { sent in
     let ran = try sent.unattended()
     #expect(ran.end == .exited(1), "\(ran.text)")
     #expect(
       try sent.failure() == [
-        "gate: stopped at the description, onegate.json, before its first part, with exit status 1"
+        "gate: failed at src/unit",
+        "gate: stopped at the description, onegate.json, before its first part, with exit status 1",
       ])
   }
 }
@@ -333,6 +335,18 @@ private func refuseEachPush(to origin: String) throws {
         notStatic.text.contains(" reads Swift's libraries from this machine ("),
         "\(notStatic.text)")
     #endif
+
+    // a file its own OneGate reads may be refused by an older one, and a checkout may have its gate elsewhere
+    try write(["onegate.json": "{\"a-key-of-a-later-version\": 1}\n"], in: sent.clone)
+    try commit("a later version's", in: sent.clone)
+    let refused = try sent.unattended()
+    #expect(refused.end == .exited(77), "\(refused.text)")
+    #expect(refused.text.contains("needs that version installed here"), "\(refused.text)")
+    try FileManager.default.removeItem(atPath: "\(sent.clone)/onegate.json")
+    try commit("none", in: sent.clone)
+    let missing = try sent.unattended()
+    #expect(missing.end == .exited(77), "\(missing.text)")
+    #expect(missing.text.contains(" holds no onegate.json, "), "\(missing.text)")
 
     try write(["src/a": "not committed"], in: sent.clone)
     let ran = try sent.unattended()
