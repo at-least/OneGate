@@ -98,8 +98,8 @@ cleared, so a git hook's finds the folder's repository.
   program that waits for them.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
   below).
-- `onegate private-names` reads a commit's message or a text for the names of private repositories ("A commit's message,
-  or a text to publish", below).
+- `onegate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
+  with each written as other words ("A commit's message, or a text to publish", below).
 - `onegate review findings` shows the open findings of the models' reviews of the checkout's repository, filed by the
   last part of its origin's address, for a session's start: the points, the newest first, then the reviews that
   failed; each of them up to 20, past that their number, the first 10 and `onegate review findings --all`, which shows
@@ -831,7 +831,8 @@ status it ends with. It needs git and gh alone, and no `onegate.json`.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `onegate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
-decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`.
+decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`. A name with a
+dot in it is refused all the same where a part of it between dots is the name of another that has no such topic.
 
 ### This repository's own gate
 

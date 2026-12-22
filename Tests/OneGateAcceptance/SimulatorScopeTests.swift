@@ -143,7 +143,8 @@ private func onTheStandIn(
     let state = "\(folder)/state"
     try write(
       [
-        "xcrun": standIn, "ps": standInForPs, "log": "#!/bin/sh\ncat \"${0%/*}/macos-log\"\n",
+        "xcrun": standIn, "ps": standInForPs,
+        "log": "#!/bin/sh\necho \"log $*\" >>\"${0%/*}/calls\"\ncat \"${0%/*}/macos-log\"\n",
         "macos-log": "", "calls": "", "devices/.keep": "", "holds/.keep": "",
       ], in: state)
     try FileManager.default.removeItem(atPath: "\(state)/holds/.keep")
@@ -336,10 +337,11 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
 }
 
 /// Apple's service stands still behind a question for a permission that waits on the Mac's screen, and starting it anew
-/// does not help: what hangs then names the question, and one that was answered is none.
+/// does not help: what hangs then names the question, and one that was answered is none,
+/// nor is one whose tccd has ended.
 @Test func aSimctlThatHangsNamesTheQuestionThatWaitsOnTheScreen() throws {
-  func asked(_ id: String, _ program: String) -> String {
-    "2026-12-22 12:18:59.298 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.\(id), "
+  func asked(_ id: String, _ program: String, by tccd: String = "1") -> String {
+    "2026-12-22 12:18:59.298 Df tccd[\(tccd):a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.\(id), "
       + "service=kTCCServiceSystemPolicyRemovableVolumes, subject=Sub:{\(program)}Resp:{TCCDProcess: pid=7}, \n"
   }
   let answered =
@@ -355,8 +357,16 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(
     waits.contains(
       "macOS asks on this Mac's screen, since 2026-12-22 12:18:59.298 whether com.example.runner may have "
-        + "kTCCServiceSystemPolicyRemovableVolumes, and nobody has answered"), "\(waits)")
-  let none = try said(of: asked("1", "com.example.first") + answered)
+        + "kTCCServiceSystemPolicyRemovableVolumes, and its log tells of no answer"), "\(waits)")
+  #expect(waits.contains("launchctl kickstart -k "), "\(waits)")
+  let unread = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+    try write(["devices/stuck": "onegate-a-b-1\n", "hangs-delete": ""], in: $0)
+    try FileManager.default.removeItem(atPath: "\($0)/macos-log")
+  }.text
+  #expect(unread.contains("is not known, as its log was not read: "), "\(unread)")
+  let none = try said(
+    of: asked("1", "com.example.first") + answered
+      + asked("2", "com.example.gone", by: "2147483000"))
   #expect(
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
 }
@@ -373,6 +383,10 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(
     ran.text.contains("simulator: try 1 of 6 to delete onegate-a-b-1 failed: "), "\(ran.text)")
   #expect(ran.text.contains("no further try is made, as 1 took "), "\(ran.text)")
+  // its shutdown hangs and its deletion, for one cause, which macOS's log since the Mac's start is read for once
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show --last boot ") } == 1)
+  #expect(
+    ran.text.contains("simulator: reads macOS's log for a question that waits"), "\(ran.text)")
   #expect(ran.left == ["onegate-a-b-1\n"])
   #expect(ContinuousClock.now - began < .seconds(30))
 }

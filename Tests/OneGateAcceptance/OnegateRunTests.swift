@@ -240,7 +240,8 @@ import Testing
     let tools = "\(home)/tools"
     try write(
       [
-        "gh": "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\tfalse\\no/out\\ttrue\\n'\n",
+        "gh":
+          "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\no/out\\tname-may-be-said\\n'\n",
         "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
       ], in: tools)
     for tool in ["gh", "ssh"] {
@@ -274,6 +275,35 @@ import Testing
       #expect(refused.end == .exited(1), "\(refused.text)")
       #expect(refused.text.contains(refusal), "\(refused.text)")
     }
+  }
+}
+
+/// The program itself, GitHub's answer a stand-in's: which names may be said is read from the topics, and the text stands
+/// alone on standard output, as what reads it publishes it.
+@Test func aTextWithItsPrivateNamesReplacedStandsAloneOnStandardOutput() throws {
+  let program = try besideTheTests("onegate")
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:o/tool.git"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let beside = "\(folder)/../beside"
+    try write(
+      [
+        "gh":
+          "#!/bin/sh\nprintf 'o/heron\\nother/lark\\tswift\\no/kite\\tswift\\tname-may-be-said\\n'\n",
+        "report.md": "heron, kite and lark\n",
+      ], in: beside)
+    try makeExecutable("\(beside)/gh")
+    let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+    let (end, text) = try attempt(
+      [
+        "sh", "-c",
+        "\"$0\" private-names --text ../beside/report.md --replaced-by X >../beside/out 2>../beside/err",
+        program,
+      ], in: folder, environment: ["PATH": "\(beside):\(path)"])
+    #expect(end == .exited(0), "\(text)")
+    #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite and X\n")
+    let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
+    #expect(told.contains(#""names":{"heron":1,"lark":1},"replaced":2,"#), "\(told)")
   }
 }
 

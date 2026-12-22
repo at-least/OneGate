@@ -168,6 +168,10 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(named == Set(subcommands.map(\.name)))
 }
 
+@Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
+  #expect(try readme().contains("--add-topic \(topicOfANameThatMayBeSaid)`"))
+}
+
 /// What a person or an agent is told to run is this program's: `gate` runs the repositories whose gate is still a
 /// package, and the one text that names it there makes its words as it is asked.
 @Test func noTextNamesASubcommandOfTheOldProgram() throws {

@@ -369,7 +369,7 @@ private func deviceTool(
     guard end == .exited(0) else {
       let hung =
         if case .stopped = end {
-          ": \(whySimctlHangs())"
+          ": \(whySimctlHangs(say: say))"
         } else { "" }
       throw Refused(
         "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)"

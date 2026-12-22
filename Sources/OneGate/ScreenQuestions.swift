@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A question for a permission that macOS has put on the Mac's screen and that nobody has answered. While one waits, each
 /// program that asks for a permission of the same user stands still behind it, with no word of why.
@@ -9,6 +10,8 @@ struct PermissionQuestion: Equatable {
   let program: String
   /// macOS's name of the permission, as `kTCCServiceSystemPolicyRemovableVolumes`
   let permission: String
+  /// the number of the tccd that asks, as one that ended took its question with it and wrote no result
+  let asker: String
 }
 
 /// Those that `log show --style compact` has a prompt of and no result after it.
@@ -16,11 +19,13 @@ func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
   var waiting: [(id: Substring, question: PermissionQuestion)] = []
   for line in log.split(separator: "\n") {
     if let asked = line.firstMatch(
-      of: /^(\S+ \S+)\s.*AUTHREQ_PROMPTING: msgID=([^,]+), service=([^,]+), subject=Sub:\{([^}]*)\}/
+      of:
+        /^(\S+ \S+)\s.*tccd\[(\d+):.*AUTHREQ_PROMPTING: msgID=([^,]+), service=([^,]+), subject=Sub:\{([^}]*)\}/
     ) {
       let question = PermissionQuestion(
-        since: String(asked.1), program: String(asked.4), permission: String(asked.3))
-      waiting.append((asked.2, question))
+        since: String(asked.1), program: String(asked.5), permission: String(asked.4),
+        asker: String(asked.2))
+      waiting.append((asked.3, question))
     } else if let answered = line.firstMatch(of: /AUTHREQ_RESULT: msgID=([^,]+),/) {
       waiting.removeAll { $0.id == answered.1 }
     }
@@ -28,19 +33,39 @@ func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
   return waiting.map(\.question)
 }
 
-/// The same since this Mac was started, as its log tells, which takes some 15 seconds for a day's.
-func permissionQuestionsWaiting() throws -> [PermissionQuestion] {
+/// The same since this Mac was started, as its log tells: some 20 seconds on one up for 17 days, as the log keeps less.
+private func permissionQuestionsWaiting() throws -> [PermissionQuestion] {
   let asked =
     "subsystem == \"com.apple.TCC\" AND (eventMessage BEGINSWITH \"AUTHREQ_PROMPTING\" "
     + "OR eventMessage BEGINSWITH \"AUTHREQ_RESULT\")"
   return permissionQuestionsWaiting(
     inLog: try answer(
       ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
-      stoppingAfter: 60))
+      stoppingAfter: logBound)
+  ).filter { !isGone(process: $0.asker[...]) }
 }
 
-/// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound.
-func whySimctlHangs() -> String {
+private let logBound = 60
+
+/// What this process last found of the cause, and when: simctl hangs at each try of one deletion, for one cause.
+private let causeFound = Mutex<(why: String, at: ContinuousClock.Instant)?>(nil)
+
+/// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound. The
+/// log is read once in ten minutes, and that is said, as it is one more wait.
+func whySimctlHangs(say: (Line) -> Void) -> String {
+  causeFound.withLock { found in
+    if let found, found.at.duration(to: .now) < .seconds(600) { return found.why }
+    say(
+      .passed(
+        "simulator: reads macOS's log for a question that waits on this Mac's screen, for at most \(logBound)s"
+      ))
+    let why = causeOfTheHang()
+    found = (why, .now)
+    return why
+  }
+}
+
+private func causeOfTheHang() -> String {
   let anew =
     "Apple's CoreSimulatorService may answer nobody any more: it starts anew once launchctl kickstart -k "
     + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
@@ -57,7 +82,8 @@ func whySimctlHangs() -> String {
     "since \($0.since) whether \($0.program) may have \($0.permission)"
   }
   return
-    "macOS asks on this Mac's screen, \(questions.joined(separator: ", and ")), and nobody has answered: until someone "
-    + "does, at the screen, Apple's CoreSimulatorService may stand still behind it, as it does where the simulators' folder "
-    + "is on another volume, and starting it anew does not help"
+    "macOS asks on this Mac's screen, \(questions.joined(separator: ", and ")), and its log tells of no answer: until "
+    + "someone answers there, Apple's CoreSimulatorService may stand still behind it, where the simulators' folder is on "
+    + "another volume. Where nothing is asked on the screen, or simctl hangs once it is answered, the cause is another: "
+    + anew
 }

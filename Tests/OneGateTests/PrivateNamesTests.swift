@@ -172,12 +172,14 @@ private func checked(
   #expect(passed.refused == nil)
   #expect(
     passed.said.contains(
-      "names none of the 1 private repositories GitHub gave; kite may be said, by the topic name-may-be-said of the "
-        + "repository on GitHub"), "\(passed.said)")
+      "names none of the 1 private repositories GitHub gave; not counted: kite, which may be said, by the topic "
+        + "name-may-be-said of the repository on GitHub"), "\(passed.said)")
   let beside = try checkedOf(tool, listed: [open, "owner/heron"])
   #expect(beside.refused?.hasPrefix("notes.md:1, not committed: heron\neach place") == true)
   let kept = try checkedOf(tool, listed: [open, "other/kite"])
   #expect(kept.refused?.hasPrefix("notes.md:1, not committed: kite\neach place") == true)
+  let unsaid = try checked(origin: tool, adding: "nothing\n", listed: { [open, "other/kite"] })
+  #expect(!"\(unsaid.said)".contains("may be said"), "\(unsaid.said)")
   let own = try checkedOf("git@github.com:owner/kite.git", listed: [open, "owner/heron"])
   #expect(own.said.contains("owner/kite is private itself"), "\(own.said)")
 }
@@ -346,8 +348,9 @@ private func messageChecked(
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     var said: [Line] = []
     do {
-      try refusePrivateNamesInTheCommit(
-        of: "HEAD", repository: folder, say: { said.append($0) }, privateRepositories: listed)
+      let passed = try refusePrivateNamesInTheCommit(
+        of: "HEAD", repository: folder, privateRepositories: listed)
+      said.append(.passed("onegate private-names: \(passed)"))
       return (said, nil, true, tip)
     } catch let found as PrivateNameFound {
       return (said, found.description, true, tip)
@@ -485,11 +488,12 @@ private func ended(
   _ words: [String], in folder: String,
   listed: @escaping () throws -> [PrivateRepository] = {
     ["owner/kite", "owner/reed", "owner/dotfiles"]
-  }
+  },
+  print: (String) throws -> Void = { _ in }
 ) -> (status: Int32, line: String, wrong: [String]) {
   var said: [Line] = []
   let status = privateNamesMain(
-    words, in: folder, say: { said.append($0) }, privateRepositories: listed)
+    words, in: folder, say: { said.append($0) }, print: print, privateRepositories: listed)
   let texts = said.map { line in
     switch line {
     case .passed(let text), .failed(let text): text
@@ -976,7 +980,13 @@ private func ended(
     ("as kite's report\r\nsays: KITE\r\n", "as X's report\r\nsays: X\r\n", ["kite": 2]),
     ("e\u{301} --kite-- 說 kite.", "e\u{301} --X-- 說 X.", ["kite": 2]),
     ("kite.js and kite.json", "X and X.json", ["kite.js": 1, "kite": 1]),
-    ("kite.github.io", "(X)(X).io", ["kite": 1, ".github": 1]), ("kiteboard\n", "kiteboard\n", [:]),
+    ("kite.github.io", "(X)(X).io", ["kite": 1, ".github": 1]),
+    // the most of them, each made by the one before
+    (
+      "kite" + String(repeating: ".github", count: 9), String(repeating: "(X)", count: 10),
+      ["kite": 1, ".github": 9]
+    ),
+    ("kiteboard\n", "kiteboard\n", [:]),
     ("", "", [:]),
   ] as [(String, String, [String: Int])])
 func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, counts: [String: Int])
@@ -998,7 +1008,11 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
   let makes = #expect(throws: Refused.self) {
     try replacingPrivateNames(in: "kite.kite", among: ["kite", "a.a", "b.b", "b.a"], by: "a.b")
   }
-  #expect(makes?.description.contains("however often that is replaced") == true)
+  #expect(
+    makes?.description.contains(
+      "still holds a.a, a private repository's name, as the words given to --replaced-by, a.b, make one"
+    ) == true,
+    "\(String(describing: makes))")
 }
 
 /// A program reads both outputs: the text stands alone on one, so nothing is printed there of a text not judged.
@@ -1007,35 +1021,48 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
     try reachOrigin(by: "false", in: folder)
     try write(["../report.md": "kite and reed: Kite.\n"], in: folder)
+    var wrong: [String] = []
     func replaced(
       _ words: String...,
       listed: @escaping () throws -> [PrivateRepository] = { ["owner/kite", "owner/reed"] }
-    ) -> (status: Int32, printed: [String], said: [Line]) {
-      var (printed, said): ([String], [Line]) = ([], [])
-      let status = privateNamesMain(
-        ["--text"] + words, in: folder, say: { said.append($0) }, print: { printed.append($0) },
-        privateRepositories: listed)
-      return (status, printed, said)
+    ) -> (status: Int32, printed: [String], line: String) {
+      var printed: [String] = []
+      let result = ended(
+        ["--text"] + words, in: folder, listed: listed, print: { printed.append($0) })
+      // of one that printed the text the line is JSON, which a program reads
+      if printed.isEmpty { wrong += result.wrong }
+      return (result.status, printed, result.line)
     }
     let unfetched = replaced("../report.md", "--replaced-by", "(a repository)")
     #expect(unfetched.status == 69)
     #expect(unfetched.printed == [])
+    #expect(
+      unfetched.line.contains("in ../report.md (21 bytes), as origin's branch is not fetched"))
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let done = replaced("../report.md", "--replaced-by", "(a repository)")
     #expect(done.status == 0)
     #expect(done.printed == ["(a repository) and reed: (a repository).\n"])
-    let isSaid =
-      done.said.count == 1 && "\(done.said)".contains(#"{\"names\":{\"kite\":2},\"replaced\":2,"#)
-    #expect(isSaid, "\(done.said)")
+    let told = try JSONSerialization.jsonObject(with: Data(done.line.utf8)) as? [String: Any]
+    #expect(told?["replaced"] as? Int == 2)
+    #expect(told?["names"] as? [String: Int] == ["kite": 2])
+    #expect(told?["file"] as? String == "../report.md")
+    #expect(told?["bytes"] as? Int == 21)
+    #expect(told?["seconds"] as? Int != nil)
     let own = replaced("../report.md", "--replaced-by", "X") { ["owner/tool", "owner/kite"] }
     #expect(own.status == 0)
     #expect(own.printed == ["kite and reed: Kite.\n"])
-    #expect(replaced("../report.md", "--replaced-by", "").status == 1)
-    #expect(replaced("../report.md", "--replaced-by").status == 1)
     try Data([0x6b, 0xff, 0x0a]).write(to: URL(fileURLWithPath: "\(folder)/../bytes.md"))
     let bytes = replaced("../bytes.md", "--replaced-by", "X")
-    #expect(bytes.status == 1)
-    #expect(bytes.printed == [])
-    #expect("\(bytes.said)".contains("holds bytes that are no UTF-8"), "\(bytes.said)")
+    #expect(bytes.line.contains("no UTF-8, the first after 1 bytes"), "\(bytes.line)")
+    // of a repository off GitHub it is not known whether a name may stand there
+    try git(["remote", "set-url", "origin", "/srv/tool.git"], in: folder)
+    let refused = [
+      bytes, replaced("../report.md", "--replaced-by", "X"),
+      replaced("../report.md", "--replaced-by", ""),
+      replaced("../report.md", "--replaced-by"),
+    ]
+    #expect(refused.map(\.status) == [1, 1, 1, 1])
+    #expect(refused.flatMap(\.printed) == [])
+    #expect(wrong == [], "each ending is one line, of the program's name, with how long it took")
   }
 }

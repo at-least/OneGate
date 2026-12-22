@@ -1,53 +1,76 @@
 import Foundation
 
-/// How many times the text that was written is read again: a name may come together of the words given and what stood
-/// beside the name they took the place of, as `.github` of `kite.github`.
-private let mostReadings = 10
+/// How many times names are replaced: one may come together of the words given and what stood beside the name they took
+/// the place of, as `.github` of `kite.github`.
+private let mostReplacings = 10
 
 /// What `onegate private-names --text <file> --replaced-by <words>` says of itself, on standard error, as one line of
 /// JSON for the program that ran it.
-private struct NamesReplaced: Encodable {
+struct NamesReplaced: Encodable {
   /// in how many places a name was replaced, of all of `names`
   let replaced: Int
-  /// each name replaced, in small letters, with its places
+  /// each name replaced, in small letters, with its places, one that came together of the words given and what stood
+  /// beside them among them
   let names: [String: Int]
   /// what was looked for, or why nothing was
   let said: String
+  /// the file, as it was given, and how much was read of it
+  let file: String
+  let bytes: Int
+  var seconds: Int64 = 0
+
+  init(names: [String: Int], said: String, file: String, bytes: Int) {
+    self.replaced = names.values.reduce(0, +)
+    self.names = names
+    self.said = said
+    self.file = file
+    self.bytes = bytes
+  }
+
+  func asJSON(took seconds: Int64) throws -> String {
+    var line = self
+    line.seconds = seconds
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return String(decoding: try encoder.encode(line), as: UTF8.self)
+  }
 }
 
-/// The text of a file with each place that `--text` would refuse written as `words`, and the line that says what was
-/// replaced: every other byte is the file's own, and the text holds no name when read again. Throws what `--text` does
-/// where nothing is judged. A file that is no UTF-8 is refused, as its bytes could not be given back.
+/// The text of a file with each place that `--text` would refuse written as `words`, and what was replaced: every other
+/// byte is the file's own, and the text holds no name when read again. Where no name need be looked for, as in a private
+/// repository, it is the file's text whole; where the names are not known, `NotJudged` is thrown, as by `--text`. A file
+/// that is no UTF-8 is refused, as its bytes could not be given back.
 func textWithPrivateNamesReplaced(
   of file: String, by words: String, in folder: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository]
-) throws -> (text: String, said: String) {
-  let began = ContinuousClock.now
+) throws -> (text: String, said: NamesReplaced) {
   if words.isEmpty {
     throw Refused("--replaced-by was given no words: give those a name is to be written as")
   }
-  let (text, bytes) = try textToRead(of: file, in: folder, began: began)
+  let (text, bytes) = try textToRead(of: file, in: folder)
   guard Data(text.utf8) == bytes else {
+    let same = zip(text.utf8, bytes).prefix { $0 == $1 }.count
     throw Refused(
-      "\(file) holds bytes that are no UTF-8, which could not be given back: write it in UTF-8")
-  }
-  func answer(_ text: String, _ counts: [String: Int], _ said: String) throws -> (String, String) {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    let line = NamesReplaced(replaced: counts.values.reduce(0, +), names: counts, said: said)
-    return (text, String(decoding: try encoder.encode(line), as: UTF8.self))
+      "\(file) holds bytes that are no UTF-8, the first after \(same) bytes, which could not be given back: write it in "
+        + "UTF-8")
   }
   switch try privateNamesLookedFor(
-    in: file, offGitHub: offGitHubFix, repository: repository, privateRepositories: listed)
+    in: "\(file) (\(bytes.count) bytes)", offGitHub: offGitHubFix, repository: repository,
+    privateRepositories: listed)
   {
   case .nothing(let why):
-    return try answer(text, [:], "no private repository's name was looked for, as \(why)")
-  case .names(_, let sought, let ordinary, let open):
+    return (
+      text,
+      NamesReplaced(
+        names: [:], said: "no private repository's name was looked for, as \(why)", file: file,
+        bytes: bytes.count)
+    )
+  case .names(_, let sought, let ordinary, let mayBeSaid):
     let (written, counts) = try replacingPrivateNames(in: text, among: sought, by: words)
-    return try answer(
-      written, counts,
-      "the names of \(sought.count) private repositories were looked for"
-        + butFor(ordinary) + saidOfOpenNames(open))
+    let said =
+      "the names of \(sought.count) private repositories were looked for" + butFor(ordinary)
+      + saidOfNamesThatMayBeSaid(mayBeSaid)
+    return (written, NamesReplaced(names: counts, said: said, file: file, bytes: bytes.count))
   }
 }
 
@@ -60,9 +83,9 @@ func replacingPrivateNames(in text: String, among names: Set<String>, by words: 
       "the words given to --replaced-by hold \(name), a private repository's name: give others")
   }
   var (text, counts): (String, [String: Int]) = (text, [:])
-  for _ in 0..<mostReadings {
+  for _ in 0..<mostReplacings {
     let places = placesOfPrivateNames(in: text, among: names)
-    if places.isEmpty { return (text, counts) }
+    if places.isEmpty { break }
     var written = ""
     var end = text.startIndex
     // of two that share a word the first is taken, and of two that begin together the longer
@@ -75,7 +98,11 @@ func replacingPrivateNames(in text: String, among names: Set<String>, by words: 
     }
     text = written + text[end...]
   }
-  throw Refused(
-    "the words given to --replaced-by make a private repository's name with what stands beside them, however often "
-      + "that is replaced: give words with none of its letters")
+  if let name = privateNamesIn(text, among: names).first {
+    throw Refused(
+      "after \(mostReplacings) times each name was replaced the text still holds \(name), a private repository's name, "
+        + "as the words given to --replaced-by, \(words), make one with what stands beside them: give words that hold no "
+        + "dot and that begin and end with a letter")
+  }
+  return (text, counts)
 }
