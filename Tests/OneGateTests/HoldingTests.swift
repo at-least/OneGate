@@ -27,6 +27,13 @@ import Testing
         "onegate: still waiting, for 0s now, for the other process that holds the kite",
         "onegate: waited 0s for the kite, and holds it now", "worked",
       ])
-    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
+    // a program that another test starts at that moment has the file held too, until it runs: it is let go of then
+    let limit = ContinuousClock.now + .seconds(30)
+    var isLetGo = false
+    while !isLetGo, ContinuousClock.now < limit {
+      isLetGo = flock(other, LOCK_EX | LOCK_NB) == 0
+      if !isLetGo { usleep(10_000) }
+    }
+    #expect(isLetGo, "the file was still held half a minute after the work")
   }
 }
