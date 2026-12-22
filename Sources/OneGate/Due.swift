@@ -55,6 +55,7 @@ func sayWhatIsDue(
       let look = try lookForWhatIsDue(in: clone, named: name, at: now)
       // written before the next clone is looked at, as a look may end at any
       for due in look.due { say(.passed(try due.line())) }
+      if let refused = look.refused { throw refused }
       say(.failed("onegate due: \(name): \(look.said.joined(separator: "; "))"))
     } catch {
       try refuseIfInterrupted()
@@ -66,8 +67,8 @@ func sayWhatIsDue(
   guard notLookedAt.isEmpty else {
     say(
       .failed(
-        "onegate due: \(notLookedAt.joined(separator: " ")) could not be looked at, as said above, so what is due of it is "
-          + "not known (exit status \(notEachLookedAt))"))
+        "onegate due: \(notLookedAt.joined(separator: " ")) could not be looked at, as said above, so what is due of it "
+          + "beside the lines printed is not known (exit status \(notEachLookedAt))"))
     return notEachLookedAt
   }
   return 0
@@ -77,6 +78,8 @@ private struct LookForDue {
   var due: [Due] = []
   /// What is due and what is left out and why, in the words of the clone's one line.
   var said: [String] = []
+  /// Why its description does not read, which leaves what is due of its runs unknown and `due` as it is.
+  var refused: (any Error)?
 }
 
 private func lookForWhatIsDue(in clone: String, named name: String, at now: Date) throws
@@ -95,23 +98,20 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     }
     return try answer(git(["show", "\(tip):\(path)"]), in: clone)
   }
-  guard let described = try file(descriptionFile) else {
+  let described = try file(descriptionFile)
+  // before GitHub's run is told of, whose mend would be told in the words of a program its repository does not have
+  if described == nil, try file("\(gateFolder)/Package.swift") != nil {
     look.said.append(
-      "left out, as "
-        + (try file("\(gateFolder)/Package.swift") == nil
-          ? "main has no \(descriptionFile)"
-          : "main has its gate in \(gateFolder)/, which the program gate runs"))
+      "left out, as main has its gate in \(gateFolder)/, which the program gate runs")
     return look
   }
-  let files = try answer(git(["ls-tree", "-r", "-z", "--name-only", tip]), in: clone)
-  let systems = try description(
-    reading: Data(described.utf8), files: files.split(separator: "\0").map(String.init)
-  ).systems
   let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
   func due(of commit: String = tip) -> Due {
     Due(repository: name, origin: origin, commit: commit)
   }
 
+  // before the description is read, as GitHub's run of a commit with none, or with one that is refused, fails there and
+  // is to be told
   let onGitHub = try file(gateWorkflow).map(systemsOfTheGateCall) ?? []
   if !onGitHub.isEmpty {
     let ends = try notes.onGitHub(running: onGitHub, tip: tip)
@@ -132,6 +132,21 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
         look.due.append(unended)
       }
     }
+  }
+
+  guard let described else {
+    look.said.append("left out, as main has no \(descriptionFile)")
+    return look
+  }
+  let files = try answer(git(["ls-tree", "-r", "-z", "--name-only", tip]), in: clone)
+  let systems: [GateSystem]
+  do {
+    systems = try description(
+      reading: Data(described.utf8), files: files.split(separator: "\0").map(String.init)
+    ).systems
+  } catch {
+    look.refused = error
+    return look
   }
 
   let failure = try notes.failure(of: tip)

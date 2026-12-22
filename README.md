@@ -932,18 +932,20 @@ with what is left out and why. Each object has the first three keys, and those o
 - A failure on GitHub's machines is printed at each look until a later commit's run ended, or a run begun again passed.
   That no run ended is printed once `longestWaitForCI` in Sources/OneGate/MainsNotes.swift went by since the oldest
   commit that waits was made: git knows no time of a push, so a commit made long before its push is named too early.
-- A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it) is a line on
-  standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and
-  with 1 where its words are refused and none was.
+- What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
+  fails there. A repository whose main has its gate in `Gate/` is left out whole.
+- A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
+  `onegate.json`) is a line on standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0
+  where each was looked at, and with 1 where its words are refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
-  refused.
+  refused, and a folder whose name begins with a dot is none.
 
 `onegate test --all --note --unattended` runs in a clone, or a worktree of its own, where the commit is checked out and
 the files are as the commit has them; its origin takes the push of a note, and git has a name and an address for one
-(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift) is looked at first, and is no failure
-of the commit. All that the gate prints goes into files of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift,
+(`git config user.name`, `user.email`). What a machine lacks (docker, memory, Swift, that name) is looked at first, and is no
+failure of the commit. All that the gate prints goes into files of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift,
 named as each run begins. After a failure the failed steps run once more, as after `onegate test-main`'s. The last lines
 say what failed each time, the end of what each run printed, the files with the rest and the commits since the last pass
 noted; the very last says how it ended in one line. Its exit status says the same:

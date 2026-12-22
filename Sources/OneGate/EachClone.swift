@@ -15,7 +15,8 @@ func isBareClone(_ path: String) -> Bool {
 }
 
 /// The paths of the clones that `words`, what stands after `--each`, name: those of the folder given first, in the order
-/// of their names, then each given by itself. A path is read from `folder`; `command` is what is refused, and
+/// of their names, then each given by itself. A folder there whose name begins with a dot is none: the .git of one that
+/// is itself a repository would be read as a bare clone. A path is read from `folder`; `command` is what is refused, and
 /// `isClone` says which folder is a clone it can look at.
 func clones(
   named words: [String], from folder: String, command: String = "onegate standard",
@@ -31,7 +32,7 @@ func clones(
   }
   let together = path(first)
   var clones = try FileManager.default.contentsOfDirectory(atPath: together).sorted()
-    .map { "\(together)/\($0)" }.filter(isClone)
+    .filter { !$0.hasPrefix(".") }.map { "\(together)/\($0)" }.filter(isClone)
   guard !clones.isEmpty else {
     throw Refused(
       "\(together) holds no clone: give \(command) \(eachClone) the folder they are in")

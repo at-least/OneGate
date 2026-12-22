@@ -169,6 +169,61 @@ import Testing
   }
 }
 
+/// Another program reads what `onegate due` prints: it is on standard output with nothing beside it, on a machine that has
+/// git and nothing of Swift. A look asks for each list of notes once, as it has one for each of a few refs.
+@Test func dueIsAnsweredWithGitAloneAndItsLinesApartFromWhatItSays() throws {
+  try inFolder { home in
+    let gate = describedGate(describedStep("unit", "true"), systems: ["linux"])
+    try inRepository(["src/a": "1", "onegate.json": gate]) { origin in
+      try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/app"], in: home)
+    }
+    try git(["clone", "--quiet", "\(home)/origins/app", "\(home)/clones/app"], in: home)
+    let real = try programOnPath("git")
+    try write(
+      ["bin/git": "#!/bin/sh\necho \"$*\" >>'\(home)/asked'\nexec \(real) \"$@\"\n"], in: home)
+    try makeExecutable("\(home)/bin/git")
+    for program in ["env", "sh"] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(home)/bin/\(program)", withDestinationPath: try programOnPath(program))
+    }
+    func due(_ words: String...) throws -> (end: End, lines: String, said: String) {
+      let (lines, said) = ("\(home)/lines", "\(home)/said")
+      let end = try Running(
+        [try besideTheTests("onegate"), "due"] + words, in: home,
+        environment: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"], output: lines, errors: said
+      ).wait()
+      return (
+        end, try String(contentsOfFile: lines, encoding: .utf8),
+        try String(contentsOfFile: said, encoding: .utf8)
+      )
+    }
+    let tip = try gitAnswer(["rev-parse", "main"], in: "\(home)/origins/app")
+    let line =
+      #"{"commit":"\#(tip)","origin":"\#(home)/origins/app","repository":"app","run":"onegate test --all --note --unattended","system":"Linux"}"#
+    let look = try due("--each", "clones")
+    #expect(look.end == .exited(0), "\(look.said)")
+    #expect(look.lines == "\(line)\n")
+    #expect(
+      look.said.hasPrefix("onegate due: app: main is at \(tip.prefix(12)); "), "\(look.said)")
+    let lists = try String(contentsOfFile: "\(home)/asked", encoding: .utf8).split(separator: "\n")
+      .filter { $0.hasSuffix(" list") }
+    #expect(!lists.isEmpty)
+    #expect(Set(lists).count == lists.count, "\(lists)")
+
+    try git(["init", "--quiet", "\(home)/clones/no-origin"], in: home)
+    let without = try due("--each", "clones")
+    #expect(without.end == .exited(75), "\(without.said)")
+    #expect(without.lines == "\(line)\n")
+    #expect(
+      without.said.contains("onegate due: no-origin: could not be looked at: it has no origin"))
+
+    let refused = try due()
+    #expect(refused.end == .exited(1))
+    #expect(refused.lines == "")
+    #expect(refused.said.contains("onegate due takes --each and the folder"), "\(refused.said)")
+  }
+}
+
 /// What an upgrade refuses is met in every clone before it is installed, and no clone is written into.
 @Test func standardEachHoldsTheTipOfEachClonesMainAndWritesInNoClone() throws {
   try inFolder { home in

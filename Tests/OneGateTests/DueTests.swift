@@ -235,6 +235,35 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       #expect(said.count == 1, "\(name): \(look.said)")
       #expect(try #require(said.first).contains(why), "\(name): \(look.said)")
     }
+    // the folder's own .git is none of its clones: app, the four and the line that names those
+    #expect(look.said.count == 6, "\(look.said)")
+  }
+}
+
+/// GitHub's run of a commit with no description, or with one that is refused, fails and is noted, whatever a look here
+/// can say of what is due.
+@Test func whatGitHubNotedIsNamedThoughMainsDescriptionDoesNotRead() throws {
+  for (described, status, said) in [
+    (nil, 0, "; left out, as main has no onegate.json"),
+    ("{", notEachLookedAt, "onegate due: app: could not be looked at: onegate.json:1: "),
+  ] as [(String?, Int32, String)] {
+    var files = [gateWorkflow: gateWorkflowToWrite]
+    files["onegate.json"] = described
+    try withApp(files) { app in
+      let failed = try app.push(["src/a": "2"], ago: longestWaitForCI + hour, amending: true)
+      let named = try app.due()
+      #expect(named.lines.count == 1, "\(named)")
+      #expect(named.lines.first?.contains(#""noEndOnGitHub":""#) == true, "\(named)")
+
+      try app.note("https://github.com/o/app/actions/runs/7\n-- Linux\nno gate", in: "gate-failed")
+      let look = try app.due()
+      #expect(
+        look.lines == [
+          #"{"commit":"\#(failed)","failedOnGitHub":"no step it names, its last line: no gate","origin":"\#(app.origin)","repository":"app"}"#
+        ])
+      #expect(look.status == status)
+      #expect(look.said.contains { $0.contains(said) }, "\(look.said)")
+    }
   }
 }
 
