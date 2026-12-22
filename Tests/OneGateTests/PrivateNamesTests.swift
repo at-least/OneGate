@@ -144,7 +144,9 @@ private func checked(
       == "notes.md:1, not committed: kite\neach place above names a private repository of the owner's, which owner/tool, a public one, must not: say "
       + "what it is in general words (an app, a user's report, a server); a file not yet committed is reworded "
       + "before its commit, and a commit before the push, by git commit --amend for HEAD and git rebase's edit or "
-      + "reword for an older one")
+      + "reword for an older one; a word that is said here as an ordinary one may "
+      + "stand once the private repository's owner lets its name be said, which is the owner's to decide: gh repo edit "
+      + "<owner>/<name> --add-topic name-may-be-said")
   let passed = try checked(origin: "git@github.com:owner/tool.git")
   #expect(passed.refused == nil)
   guard case .passed(let line)? = passed.said.first, passed.said.count == 1 else {
@@ -176,6 +178,13 @@ private func checked(
         + "name-may-be-said of the repository on GitHub"), "\(passed.said)")
   let beside = try checkedOf(tool, listed: [open, "owner/heron"])
   #expect(beside.refused?.hasPrefix("notes.md:1, not committed: heron\neach place") == true)
+  // a name that is an ordinary word is refused as any, and nothing else tells the way out there is
+  #expect(
+    beside.refused?.contains(
+      "a word that is said here as an ordinary one may stand once the private repository's owner lets its name be said, "
+        + "which is the owner's to decide: gh repo edit <owner>/<name> --add-topic name-may-be-said"
+    ) == true,
+    "\(beside.refused ?? "")")
   let kept = try checkedOf(tool, listed: [open, "other/kite"])
   #expect(kept.refused?.hasPrefix("notes.md:1, not committed: kite\neach place") == true)
   let unsaid = try checked(origin: tool, adding: "nothing\n", listed: { [open, "other/kite"] })
@@ -533,7 +542,9 @@ private func ended(
       named.line.hasPrefix(
         "onegate private-names: \(texts)/named.md:2: kite\neach place above names a private repository of the "
           + "owner's, which owner/tool, a public one, must not: say what it is in general words (an app, a user's "
-          + "report, a server); a text is reworded before it is published, and read again ("),
+          + "report, a server); a text is reworded before it is published, and read again; a word that is said here as an ordinary one may "
+          + "stand once the private repository's owner lets its name be said, which is the owner's to decide: gh repo edit "
+          + "<owner>/<name> --add-topic name-may-be-said ("),
       "\(named)")
     try FileManager.default.createSymbolicLink(
       atPath: "\(texts)/link.md", withDestinationPath: "\(texts)/named.md")

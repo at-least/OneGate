@@ -394,7 +394,9 @@ private let originOffGitHub = "origin is no repository on GitHub"
 
 private func namedPrivately(_ repository: String, mended: String) -> String {
   "each place above names a private repository of the owner's, which \(repository), a public one, must not: say "
-    + "what it is in general words (an app, a user's report, a server); \(mended)"
+    + "what it is in general words (an app, a user's report, a server); \(mended); a word that is said here as an "
+    + "ordinary one may stand once the private repository's owner lets its name be said, which is the owner's to decide: "
+    + "gh repo edit <owner>/<name> --add-topic \(topicOfANameThatMayBeSaid)"
 }
 
 func butFor(_ ordinary: [String]) -> String {
