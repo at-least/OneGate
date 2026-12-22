@@ -15,7 +15,7 @@ import Testing
   #expect(
     refused?.description
       == "onegate test takes no --al: --all runs every step (onegate test --all), and with none the steps that read a "
-      + "change run (onegate test)")
+      + "change run (onegate test): \(usage(of: "test"))")
 }
 
 private final class Said {

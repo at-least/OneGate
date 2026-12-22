@@ -163,8 +163,12 @@ private func gateAnswer(
       if GateSystem.current == .linux, !inAContainer {
         try workflowLookedAt()
         try commitsLookedAt()
-        (status, on, times) = try runInAContainer(
-          repository: holding, names: parts.map(\.name), say: say)
+        let names = parts.map(\.name)
+        if let earlier = try passedInAnEarlierRun(names, in: holding, say: say) {
+          (status, on, times) = (0, earlier, nil)
+        } else {
+          (status, on, times) = try runInAContainer(repository: holding, names: names, say: say)
+        }
       } else {
         let timer = RunTimer()
         let commit = try holding.commitOfTheFiles()
@@ -178,7 +182,13 @@ private func gateAnswer(
       }
       if let interruptedStatus { return interruptedStatus }
       if let times { try times.keep(in: holding) }
-      guard asked.notes else { return status }
+      guard asked.notes else {
+        // a run in a container is told of by the gate that started it
+        if status == 0, !inAContainer {
+          try sayWhereThePassHasNoNote(parts.map(\.name), on: on, in: holding, say: say)
+        }
+        return status
+      }
       if let times { try noteTimes(times, in: holding, say: say) }
       return status == 0 ? try noted(parts, on: on, for: systems, in: holding, say: say) : status
     }

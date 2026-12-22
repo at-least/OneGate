@@ -66,12 +66,6 @@ func runInAContainer(
   let on = try toolchain(printedBy: ["docker", "run", "--rm", image, "swift", "--version"])
   let wanted = entry(of: names, on: on)
   let record = try repository.recordFile(of: tree)
-  if try alreadyPassed(
-    names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted,
-    again: try shippedFromAnotherCommit(in: repository, tree: tree), say: say)
-  {
-    return (0, on, nil)
-  }
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try inside.fetchPackagesReadWithAKey(say: say)

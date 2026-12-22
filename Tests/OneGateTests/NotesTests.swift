@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -97,6 +98,67 @@ private func refusal(_ work: () throws -> Void) -> String? {
     }
     #expect(why?.contains("the pass is recorded for no files HEAD holds") == true)
   }
+}
+
+private final class Ran: Sendable {
+  let times = Mutex(0)
+}
+
+/// A release asks onegate passed, which knows nothing of a pass no note tells, and to run every step again for the note
+/// may take an hour.
+@Test func aPassWithNoNoteIsToldWithTheCommandThatNotesItAndRunsNoStep() throws {
+  let ran = Ran()
+  let counted = Part("server") { (steps) throws(PartStopped) in
+    try steps.step("unit") { ran.times.withLock { $0 += 1 } }
+  }
+  try withPassedClone(of: [counted]) { clone, _ in
+    /// As by hand on the machine, where a whole run begins a container on Linux: this clone names none, so a run that
+    /// asks for one is refused.
+    func test(_ words: String...) -> (status: Int32, said: [Line]) {
+      var said: [Line] = []
+      let status = gateRun(
+        ["test"] + words, on: [.current], repository: clone.root, inAContainer: false,
+        say: { said.append($0) }, privateRepositories: { [] }
+      ) { [counted] }
+      return (status, said)
+    }
+    let toNote =
+      "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "
+      + "alone: "
+    let notNoted = test("--all")
+    #expect(notNoted.status == 0, "\(notNoted.said)")
+    let told = Line.passed("\(toNote)onegate test --all --note notes it, and runs no step again")
+    #expect(notNoted.said.last == told)
+
+    let noted = test("--all", "--note")
+    #expect(noted.status == 0, "\(noted.said)")
+    try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in }
+    #expect(ran.times.withLock { $0 } == 1)
+    let after = test("--all")
+    #expect(!after.said.contains(told), "\(after.said)")
+    // onegate passed takes the note of another machine's Swift or OneGate too
+    let head = try #require(clone.commit("HEAD"))
+    let refusal = try pushed(head, to: noteRef(of: .current), in: clone) { noted in
+      noted == "another: server" ? nil : "another: server"
+    }
+    #expect(refusal == nil)
+    let byAnother = test("--all")
+    #expect(!byAnother.said.contains(told), "\(byAnother.said)")
+
+    try write(["a": "2"], in: clone.root)
+    #expect(runGate([counted], repository: clone.root, run: .all, say: { _ in }) == 0)
+    let notCommitted = test("--all")
+    #expect(
+      notCommitted.said.last
+        == .passed(
+          "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run onegate test --all --note"
+        ))
+  }
+}
+
+@Test func aMistypedNoteIsRefusedWithEveryWordOfTheRun() {
+  let refused = #expect(throws: Refused.self) { try Run.asked(by: ["--all", "--notes"]) }
+  #expect(refused?.description.hasSuffix(": \(usage(of: "test"))") == true)
 }
 
 /// The clone's own ref holds a note the push did not bring: it was taken for origin's.

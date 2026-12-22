@@ -397,6 +397,28 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   }
 }
 
+/// On Linux the image of the container is built first, which takes minutes: a run by hand says before it why the tree
+/// that passed runs again. The repository names no container here, so that run is refused after it.
+@Test func whyWhatShipsIsBuiltAgainIsSaidBeforeAContainerIsBegun() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let shipping = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
+        try write(["out/app": "1"], in: folder)
+      }
+      try steps.step("uses") {}
+    }
+    #expect(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
+    try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
+    var said: [Line] = []
+    _ = gateRun(
+      ["test", "--all"], on: [.current], repository: folder, inAContainer: false,
+      say: { said.append($0) }, privateRepositories: { [] }
+    ) { [shipping] }
+    let why = text(said).filter { $0.hasSuffix(", so it runs again to build them from it") }
+    #expect(why.count == 1, "\(said)")
+  }
+}
+
 /// A tree that passed with no shipped file kept is told how to run again, as a second run would run nothing.
 @Test func aTreeThatPassedWithNothingKeptIsToldHowToRunAgain() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in

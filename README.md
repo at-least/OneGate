@@ -66,9 +66,10 @@ Sources/OneGate/OpenFiles.swift), and says so only where the system does not let
   `"systems"` names: it says each system's pass and refuses when one is missing, naming it, so a release or a library's
   tag asks it. It reads what `onegate test --all --note` wrote on each system: a git note on the commit, the record's
   line, in a ref of that system's own (`refs/notes/gate/linux`), pushed to origin. `--note` takes files that are
-  committed. `onegate passed` also refuses what each system left to the other. It speaks of the commit alone: a release
-  that builds the checkout's files as they lie asks `git status --porcelain` itself, or `onegate passed --here`, which
-  answers for the files as they are, by this machine's record.
+  committed, and a pass recorded before is noted by it with no step run again; a run without it whose pass has no note
+  ends with a line that says so. `onegate passed` also refuses what each system left to the other. It speaks of the
+  commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or `onegate
+  passed --here`, which answers for the files as they are, by this machine's record.
 - `onegate shipped <folder>` copies into the folder the files a passed `onegate test --all` of the tree of HEAD's commit
   built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
 - `onegate times` says how long the last runs of `onegate test --all` took, for each system and kind of machine
@@ -655,10 +656,11 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   untracked ones too, the tree their commit would have) already passed the same parts on this system: it then says so
   and runs nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's
   worktrees share, with the system, the Swift on the PATH and OneGate's version and build, so another of any runs the
-  parts again; a pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that
-  may not be the files (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or
-  one it cannot add) has no record read or written; on Linux `onegate test --all` refuses it, as its container is given
-  the tree.
+  parts again, but on Linux, where a pass of any Swift counts, as the container's is named by a file of the tree, and is
+  found before a container is begun: an image tag that moves (`swift:6.4`) is not looked at, so name the whole version. A
+  pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files (a repository inside them, a submodule or a clone, a file git is told to
+  take as unchanged, or one it cannot add) has no record read or written; on Linux `onegate test --all` refuses it, as
+  its container is given the tree.
 - A program runs for `"stops-after"` seconds at most, `programBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
   it printed is kept, as one waiting for a lock another process holds or for a thread blocked for good would hold the

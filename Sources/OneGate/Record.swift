@@ -41,7 +41,7 @@ enum Run: Sendable, Equatable {
   private static func noSuchWord(_ word: String) -> Refused {
     Refused(
       "onegate test takes no \(word): --all runs every step (onegate test --all), and with none the steps that read a "
-        + "change run (onegate test)")
+        + "change run (onegate test): \(usage(of: "test"))")
   }
 }
 
@@ -457,6 +457,24 @@ func alreadyPassed(
       "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
         + "them again"))
   return true
+}
+
+/// The toolchain of a whole run here that this clone recorded for the files as they are, where nothing is to run, which
+/// is said; nil where the steps are to run, and where they run again for what they ship, that is said. It is asked before
+/// a container is begun, as its image takes minutes to build, so a pass of any Swift counts: the file that names the
+/// container's is among the files, and an image whose tag (`swift:6.4`) names another Swift since is not met.
+func passedInAnEarlierRun(
+  _ names: [String], in repository: Repository, say: (Line) -> Void
+) throws -> String? {
+  let (tree, untrusted) = try repository.writeTree()
+  guard untrusted == nil,
+    let pass = try recordedPass(of: names, repository: repository.root)
+  else { return nil }
+  let passed = try alreadyPassed(
+    names.joined(separator: " "), on: pass.on, tree: tree,
+    record: try repository.recordFile(of: tree), entry: entry(of: names, on: pass.on),
+    again: try shippedFromAnotherCommit(in: repository, tree: tree), say: say)
+  return passed ? pass.on : nil
 }
 
 /// What was left to the other system when every part passed; nil when one failed.

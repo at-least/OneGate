@@ -54,6 +54,34 @@ func notePass(
         : "gate: noted on \(short) and pushed, \(ref): \(line)"))
 }
 
+/// Says after a run that noted nothing that its pass, where it is recorded, has no note, and what notes it: `onegate
+/// passed` would refuse the commit, and nothing else says so before a release or a tag asks it. It is silent where this
+/// clone knows of a note, by another Swift or OneGate too, as `onegate passed` takes any; origin is not asked, whose newer
+/// one the command that is told fetches.
+func sayWhereThePassHasNoNote(
+  _ names: [String], on toolchain: String, in repository: Repository, say: (Line) -> Void
+) throws {
+  let (tree, untrusted) = try repository.writeTree()
+  guard untrusted == nil,
+    try passRecorded(
+      in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)) != nil
+  else { return }
+  let isCommitted = tree == repository.tree(of: "HEAD")
+  if isCommitted, let commit = repository.commit("HEAD"),
+    repository.note(of: commit, in: noteRef(of: .current)) != nil
+  {
+    return
+  }
+  say(
+    .passed(
+      "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "
+        + "alone: "
+        + (isCommitted
+          ? "onegate test --all --note notes it, and runs no step again"
+          : "a note is a commit's, and HEAD holds other files: commit these, then run onegate test --all --note")
+    ))
+}
+
 /// Gives the commit the note that `text` makes of what origin's has, nil where that is to stay, and answers why origin
 /// does not have it, nil once it has.
 func pushed(
