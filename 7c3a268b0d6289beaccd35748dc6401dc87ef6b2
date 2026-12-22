@@ -1,0 +1,54 @@
+https://github.com/at-least/OneGate/actions/runs/51094825335
+-- Linux
+onegate: acceptance failed after 56s: all it printed: /home/runner/.cache/onegate/failures/gate-3107-61546ce6/OneGate-2026-12-22-153028-1A2F.txt
+onegate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/onegate/failures, is in this run's artifact failures-Linux
+-- its last lines
+xample:
+  env:
+    GH_TOKEN: ${{ github.token }}
+gh api --paginate user/repos?visibility=private&per_page=100 --jq .[] | [.full_name] + .topics | @tsv ended with exit status 4
+gate: no private repository's name was looked for, as GitHub did not give them: gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable. Example:
+  env:
+    GH_TOKEN: ${{ github.token }}
+gh api --paginate user/repos?visibility=private&per_page=100 --jq .[] | [.full_name] + .topics | @tsv ended with exit status 4
+gate: nothing a push would publish or the working tree holds is outside plans/, so no plan's review was looked for
+gate: no commit waits for a push, so no message was read for its trailers
+gate: building the container's image from onegate.Dockerfile, every line of it run anew; its output is shown if it fails
+gate: the container's image is built from onegate.Dockerfile (53s)
+gate: every step runs in a container of its own, gate-3107-61546ce6, made from onegate.Dockerfile and gone once it ends
+gate: onegate 0.40.1 runs what /home/runner/work/OneGate/OneGate/onegate.json says
+gate: private repositories' names, the workflow of a private repository, the plans' reviews and the commits' trailers were looked at by the gate that started this container
+gate: the files meet the standard (9s)
+onegate: build passed (80s)
+onegate: acceptance-sees-what-a-user-sees passed (0s)
+onegate: test-programs-are-startable passed (0s)
+onegate: machine-tests-are-apart: MachineTests did not run here: make test runs them, then this gate by the program it built
+onegate: machine-tests-are-apart passed (0s)
+onegate: test-list passed (0s)
+onegate: unit: 645 tests ran, as swift test list lists them
+onegate: unit passed (118s)
+onegate: background: 67 tests ran, as swift test list lists them
+onegate: background passed (4s)
+onegate: acceptance failed after 56s: all it printed: /home/runner/.cache/onegate/failures/gate-3107-61546ce6/OneGate-2026-12-22-153028-1A2F.txt
+(394 of the 410 lines printed are left out, 0 of them marked as a failure's)
+✘ Test aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo() recorded an issue at SimulatorScopeTests.swift:239:3: Expectation failed: ran.text.contains(" Deleted: the simulator onegate-repository-repository-")
+↳ simulator: onegate-settled-iPhone 17 Pro 27.2 is not copied, so it is tried once more: remained in Creating state
+↳ ran.text.contains(" Deleted: the simulator onegate-repository-repository-") → false
+↳   ran.text → "simulator: onegate-settled-iPhone 17 Pro 27.2 is not copied, so it is tried once more: remained in Creating state
+✘ Test aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo() failed after 51.003 seconds with 1 issue.
+↳ /// A run's own is made by create where the settled one is not copied.
+✔ Test readsNamesTheFileAStepOpensAndItsReadsDoNot() passed after 49.916 seconds.
+✔ Test theFilesListedAreGitsUnderTheFoldersGivenAndNoneItIgnores() passed after 49.344 seconds.
+✔ Test theFilesOfARepositoryInAFolderOfAGitRepositoryAreItsOwnPaths() passed after 49.344 seconds.
+✔ Test aSimulatorIsACopyOfTheSettledOneMadeOnce() passed after 49.062 seconds.
+✔ Test aProgramInAFolderThatIsNotThereIsRefusedNamingTheFolder() passed after 48.705 seconds.
+✔ Test aDetektThatPassedWithThePlantIsRefusedAsSilent() passed after 48.705 seconds.
+✔ Test nothingIsMadeOrBootedAfterASignal(at:) with 4 test cases passed after 52.379 seconds.
+✘ Test run with 172 tests in 0 suites failed after 55.677 seconds with 1 issue.
+Note: Some test targets reported failures:
+  - OneGateAcceptance (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, OneGateAcceptance 172
+onegate.json says why acceptance is there: its tests run the program onegate and the gate a test interrupts, which are no target's sources
+gate: failed at onegate/acceptance
+gate: its times are noted on 7c3a268b0d62, refs/notes/gate-times/linux: onegate times compares them
