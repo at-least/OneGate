@@ -219,6 +219,220 @@ private let one = "public let one = 1\n"
   }
 }
 
+@Test func aDependencyUnderATraitThatIsOffIsOne() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      traits: [.trait(name: "Extra")], dependencies: [.package(path: "words")],
+      targets: [
+        .target(name: "Store"),
+        .target(
+          name: "Pages",
+          dependencies: [
+            .target(name: "Store", condition: .when(traits: ["Extra"])),
+            .product(name: "Words", package: "words", condition: .when(traits: ["Extra"])),
+          ]),
+      ]
+      """),
+    "Sources/Store/a.swift": one,
+    "Sources/Pages/a.swift": "#if Extra\n  import Store\n  import Nouns\n#endif\n",
+    "words/Package.swift": manifest(
+      "words",
+      "products: [.library(name: \"Words\", targets: [\"Nouns\"])], targets: [.target(name: \"Nouns\")]"
+    ),
+    "words/Sources/Nouns/a.swift": one,
+  ]) { folder in
+    let found = try off(folder)
+    #expect(found == [])
+  }
+}
+
+@Test func aModuleOfCIsNamedByItsModuleMap() throws {
+  let map =
+    "// module of_no_use {\nmodule zipper [system] {\n  header \"a.h\"\n  module inner { export * }\n}\n"
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "words")],
+      targets: [
+        .target(name: "CNamed"), .target(name: "CElsewhere", publicHeadersPath: "public"),
+        .systemLibrary(name: "CSystem"), .target(name: "CUser", dependencies: ["CNamed"]),
+        .target(
+          name: "ByTheMap",
+          dependencies: ["CNamed", "CElsewhere", "CSystem", .product(name: "CWords", package: "words")]),
+        .target(name: "Undeclared"),
+        .target(name: "Unused", dependencies: ["CNamed", "CSystem"]),
+      ]
+      """),
+    "Sources/CNamed/a.c": "int a = 1;\n",
+    "Sources/CNamed/include/a.h": "extern int a;\n",
+    "Sources/CNamed/include/module.modulemap": map,
+    "Sources/CElsewhere/a.c": "int b = 1;\n",
+    "Sources/CElsewhere/public/b.h": "extern int b;\n",
+    "Sources/CElsewhere/public/module.modulemap":
+      "framework module \"elsewhere\" { header \"b.h\" }\n",
+    "Sources/CSystem/module.modulemap": "module SQLite3sys [system] {\n  link \"sqlite3\"\n}\n",
+    // its files include what they need, and none of them is Swift
+    "Sources/CUser/a.c": "#include \"a.h\"\n",
+    "Sources/CUser/include/c.h": "extern int c;\n",
+    "Sources/ByTheMap/a.swift":
+      "import zipper\nimport elsewhere\nimport SQLite3sys\nimport words_of_c\n",
+    "Sources/Undeclared/a.swift": "import SQLite3sys\nimport inner\n",
+    "Sources/Unused/a.swift": one,
+    "words/Package.swift": manifest(
+      "words",
+      "products: [.library(name: \"CWords\", targets: [\"CWords\"])], targets: [.target(name: \"CWords\")]"
+    ),
+    "words/Sources/CWords/a.c": "int d = 1;\n",
+    "words/Sources/CWords/include/d.h": "extern int d;\n",
+    "words/Sources/CWords/include/module.modulemap": "module words_of_c { header \"d.h\" }\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Undeclared imports SQLite3sys (Sources/Undeclared/a.swift:1) and does not depend on it: add \"CSystem\" "
+          + "to its dependencies",
+        "target Unused depends on the target CNamed, and none of its files imports zipper: delete \"CNamed\" from its "
+          + "dependencies",
+        "target Unused depends on the target CSystem, and none of its files imports SQLite3sys: delete \"CSystem\" from "
+          + "its dependencies",
+      ])
+  }
+}
+
+@Test func whatIsNotThereToBeImportedMayBeDependedOn() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .binaryTarget(name: "Built", path: "Built.artifactbundle"),
+        .plugin(name: "Writes", capability: .buildTool()),
+        .target(name: "Pages", dependencies: ["Built"], plugins: ["Writes"]),
+        .target(name: "Store"),
+      ]
+      """),
+    "Built.artifactbundle/info.json": "{\"schemaVersion\": \"1.0\", \"artifacts\": {}}\n",
+    "Plugins/Writes/a.swift": "import PackagePlugin\n",
+    "Sources/Pages/a.swift": one,
+    "Sources/Store/a.swift": one,
+    // SwiftPM has it depend on Pages and Store
+    "Snippets/Shown.swift": "import Pages\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(found == [])
+  }
+}
+
+/// Read on this system, the manifest does not hold what it gives to another.
+@Test func aDependencyUnderAnIfOfTheManifestIsToldHowToBeWritten() throws {
+  func files(_ dependency: String) -> [String: String] {
+    [
+      "Package.swift": manifest(
+        "P",
+        "targets: [.target(name: \"Windows\"), .target(name: \"Pages\", dependencies: dependencies)]"
+      )
+      .replacingOccurrences(of: "let package", with: "\(dependency)\nlet package"),
+      "Sources/Windows/a.swift": one,
+      "Sources/Pages/a.swift": "#if os(Windows)\n  import Windows\n#endif\n",
+    ]
+  }
+  try inRepository(
+    files(
+      """
+      #if os(Windows)
+        let dependencies: [Target.Dependency] = ["Windows"]
+      #else
+        let dependencies: [Target.Dependency] = []
+      #endif
+      """)
+  ) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Pages imports Windows (Sources/Pages/a.swift:2) and does not depend on it: add \"Windows\" to its "
+          + "dependencies; where an #if of the manifest gives it to another system alone, write "
+          + ".target(name: \"Windows\", condition: .when(platforms: [.macOS])) there, with the systems it is for and in "
+          + "no #if, so that each system reads it"
+      ])
+  }
+  try inRepository(
+    files(
+      "let dependencies: [Target.Dependency] = [.target(name: \"Windows\", condition: .when(platforms: [.windows]))]"
+    )
+  ) { folder in
+    let found = try off(folder)
+    #expect(found == [])
+  }
+}
+
+@Test func aTestTargetIsDependedOnToBeImported() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .testTarget(name: "HelpTests"), .testTarget(name: "NamedTests", dependencies: ["HelpTests"]),
+        .testTarget(name: "NotNamedTests"), .testTarget(name: "UnusedTests", dependencies: ["HelpTests"]),
+      ]
+      """),
+    "Tests/HelpTests/a.swift": one,
+    "Tests/NamedTests/a.swift": "import HelpTests\n",
+    "Tests/NotNamedTests/a.swift": "import HelpTests\n",
+    "Tests/UnusedTests/a.swift": one,
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target NotNamedTests imports HelpTests (Tests/NotNamedTests/a.swift:1) and does not depend on it: add "
+          + "\"HelpTests\" to its dependencies",
+        "target UnusedTests depends on the target HelpTests, and none of its files imports HelpTests: delete "
+          + "\"HelpTests\" from its dependencies",
+      ])
+  }
+}
+
+@Test func anImportIsKnownByItsNameWithoutBackticks() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      "targets: [.target(name: \"Store\"), .target(name: \"Pages\", dependencies: [\"Store\"])]"),
+    "Sources/Store/a.swift": one,
+    // the compiler warns of the second, which no dependency could mend
+    "Sources/Pages/a.swift": "import `Store`\nimport Pages\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(found == [])
+  }
+}
+
+/// Whatever it imports is not known, and the rules on Swift's syntax refuse it.
+@Test func nothingIsUnusedByATargetWithAFileThatIsNotUTF8() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .target(name: "Store"), .target(name: "Journal"), .target(name: "Pages", dependencies: ["Store"]),
+      ]
+      """),
+    "Sources/Store/a.swift": one,
+    "Sources/Journal/a.swift": one,
+    "Sources/Pages/a.swift": "import Journal\n",
+  ]) { folder in
+    try Data([0x2f, 0x2f, 0xe9, 0x0a]).write(
+      to: URL(fileURLWithPath: "\(folder)/Sources/Pages/b.swift"))
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Pages imports Journal (Sources/Pages/a.swift:1) and does not depend on it: add \"Journal\" to its "
+          + "dependencies"
+      ])
+  }
+}
+
 /// A raised requirement would otherwise change the Package.resolved git holds, and the first run would add one.
 @Test func thePackageJudgedIsLeftAsItWas() throws {
   try inFolder { words in

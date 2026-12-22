@@ -352,7 +352,8 @@ final class BuiltOf: ~Sendable {
 
   private func described(_ folder: String) throws -> SwiftPackage {
     if let known = packages[folder] { return known }
-    let answered = try SwiftPackage.described(in: folder)
+    // a step's tests are built with the traits that are on by default
+    let answered = try SwiftPackage.described(in: folder, withEveryTrait: false)
     packages[folder] = answered
     return answered
   }

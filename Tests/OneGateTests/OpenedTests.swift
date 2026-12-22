@@ -91,8 +91,14 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   let settings = "// swift-tools-version: 6.2\nimport PackageDescription\n"
   try inRepository([
     "app/Package.swift": settings + """
-      let package = Package(name: "app", dependencies: [.package(path: "../kit")], targets: [
-        .target(name: "App", dependencies: [.product(name: "Kit", package: "kit")]),
+      let package = Package(name: "app", traits: ["Extra"], dependencies: [.package(path: "../kit")], targets: [
+        .target(
+          name: "App",
+          dependencies: [
+            .product(name: "Kit", package: "kit"),
+            // the trait is off as the step builds it
+            .target(name: "Unused", condition: .when(traits: ["Extra"])),
+          ]),
         .target(name: "Unused"),
         .testTarget(name: "AppTests", dependencies: ["App"]),
       ])
