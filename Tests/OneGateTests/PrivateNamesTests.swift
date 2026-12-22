@@ -112,7 +112,7 @@ private func reachAnEmptyOrigin(in folder: String) throws {
 private func checked(
   origin url: String?, fetched: Bool = true, isEmpty: Bool = false,
   adding text: String = "of nothing\n",
-  listed: @escaping () throws -> [String] = { ["owner/kite", "other/reed"] }
+  listed: @escaping () throws -> [PrivateRepository] = { ["owner/kite", "other/reed"] }
 ) throws -> (said: [Line], refused: String?) {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     if let url { try git(["remote", "add", "origin", url], in: folder) }
@@ -155,6 +155,31 @@ private func checked(
     line.hasPrefix(
       "gate: what a push would publish names none of the 2 private repositories GitHub gave, but for reed, taken as "
         + "words of the repository's own as origin's tree holds them"), "\(line)")
+}
+
+/// Its topic on GitHub lets the name of one private repository be said and opens nothing else of it: another owner's of
+/// the same name keeps it, and the repository is a private one still, in which no name is looked for.
+@Test func aNameWhoseRepositoryLetsItBeSaidIsNotRefused() throws {
+  let open = PrivateRepository("owner/kite", nameMayBeSaid: true)
+  func checkedOf(_ url: String, listed: [PrivateRepository]) throws -> (
+    said: String, refused: String?
+  ) {
+    let result = try checked(origin: url, adding: "kite and heron\n", listed: { listed })
+    return ("\(result.said)", result.refused)
+  }
+  let tool = "git@github.com:owner/tool.git"
+  let passed = try checkedOf(tool, listed: [open, "owner/plover"])
+  #expect(passed.refused == nil)
+  #expect(
+    passed.said.contains(
+      "names none of the 1 private repositories GitHub gave; kite may be said, by the topic name-may-be-said of the "
+        + "repository on GitHub"), "\(passed.said)")
+  let beside = try checkedOf(tool, listed: [open, "owner/heron"])
+  #expect(beside.refused?.hasPrefix("notes.md:1, not committed: heron\neach place") == true)
+  let kept = try checkedOf(tool, listed: [open, "other/kite"])
+  #expect(kept.refused?.hasPrefix("notes.md:1, not committed: kite\neach place") == true)
+  let own = try checkedOf("git@github.com:owner/kite.git", listed: [open, "owner/heron"])
+  #expect(own.said.contains("owner/kite is private itself"), "\(own.said)")
 }
 
 /// The first push to a repository just made publishes every commit, so each is read, and no word is origin's own.
@@ -304,7 +329,9 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
 private func messageChecked(
   _ message: String, origin url: String = "git@github.com:owner/tool.git", fetched: Bool = true,
   isEmpty: Bool = false,
-  listed: @escaping () throws -> [String] = { ["owner/kite", "owner/dotfiles", "other/reed"] }
+  listed: @escaping () throws -> [PrivateRepository] = {
+    ["owner/kite", "owner/dotfiles", "other/reed"]
+  }
 ) throws -> (said: [Line], refused: String?, judged: Bool, commit: String) {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
     try git(["remote", "add", "origin", url], in: folder)
@@ -422,7 +449,7 @@ private func messageChecked(
     var wrong: [String] = []
     func ending(
       _ words: [String], in place: String? = nil,
-      listed: @escaping () throws -> [String] = { ["owner/kite"] }
+      listed: @escaping () throws -> [PrivateRepository] = { ["owner/kite"] }
     ) -> Int32 {
       let result = ended(words, in: place ?? "\(folder)/docs", listed: listed)
       wrong += result.wrong
@@ -456,7 +483,9 @@ private func messageChecked(
 /// line, which names the program and ends with its time.
 private func ended(
   _ words: [String], in folder: String,
-  listed: @escaping () throws -> [String] = { ["owner/kite", "owner/reed", "owner/dotfiles"] }
+  listed: @escaping () throws -> [PrivateRepository] = {
+    ["owner/kite", "owner/reed", "owner/dotfiles"]
+  }
 ) -> (status: Int32, line: String, wrong: [String]) {
   var said: [Line] = []
   let status = privateNamesMain(

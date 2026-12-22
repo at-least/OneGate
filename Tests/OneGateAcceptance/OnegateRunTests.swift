@@ -240,7 +240,7 @@ import Testing
     let tools = "\(home)/tools"
     try write(
       [
-        "gh": "#!/bin/sh\necho asked >>\(home)/asked\necho o/in\necho o/out\n",
+        "gh": "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\tfalse\\no/out\\ttrue\\n'\n",
         "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
       ], in: tools)
     for tool in ["gh", "ssh"] {

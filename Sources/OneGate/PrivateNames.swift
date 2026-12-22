@@ -1,7 +1,8 @@
 import Foundation
 
 /// A public repository names none of its owner's private ones: not in a file, a path or a commit's message. GitHub
-/// gives the names at each run (`privateRepositories`, `owner/name` each), so no list of them is written anywhere;
+/// gives the names at each run (`privateRepositories`), so no list of them is written anywhere, and says which of them
+/// may be said, by the topic `topicOfANameThatMayBeSaid` of the private repository itself;
 /// what a push would publish (each commit origin lacks, with its message, and what is not yet committed) is read for
 /// them, and a name that stands in origin's tree already, in a file or a path, is taken as a word of the repository's own (a common word
 /// that names a repository too). Where they cannot be had, as on GitHub's machines, the check says
@@ -9,17 +10,17 @@ import Foundation
 /// tip; one committed after the run and pushed at once is read by no run.
 package func refuseNamesOfPrivateRepositories(
   repository: String, say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+  privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
   let began = ContinuousClock.now
   func skipped(_ why: String) {
     say(.passed("gate: no private repository's name was looked for, as \(why)"))
   }
-  let (name, names): (String, Set<String>)
+  let (name, names, open): (String, Set<String>, [String])
   switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why), .notKnown(let why): return skipped(why)
   case .offGitHub: return skipped(originOffGitHub)
-  case .sought(let own, let sought): (name, names) = (own, sought)
+  case .sought(let own, let sought, let mayBeSaid): (name, names, open) = (own, sought, mayBeSaid)
   }
   guard let (found, ordinary) = try privateNamesUnpublished(repository: repository, names: names)
   else {
@@ -32,7 +33,7 @@ package func refuseNamesOfPrivateRepositories(
   say(
     .passed(
       "gate: what a push would publish names none of the \(names.count) private repositories GitHub gave"
-        + butFor(ordinary) + " (\(seconds(since: began))s)"))
+        + butFor(ordinary) + saidOfOpenNames(open) + " (\(seconds(since: began))s)"))
 }
 
 /// `onegate private-names`, run inside the repository the words go to, which reads them as `onegate test`
@@ -54,7 +55,7 @@ package func refuseNamesOfPrivateRepositories(
 /// which its last line tells. Each ending is one line, with how long it took.
 package func privateNamesMain(
   _ words: [String], in folder: String = ".", say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+  privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) -> Int32 {
   let began = ContinuousClock.now
   // a signal ends it with 128 and the signal's number, whatever the work answered, as a gate's command does: a git
@@ -125,7 +126,7 @@ private func repositoryRead(in folder: String, goesTo: String, began: Continuous
 /// paths and lines it adds (`placesAdded`).
 func refusePrivateNamesInTheCommit(
   of commit: String, repository: String, say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+  privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
   let began = ContinuousClock.now
   let (end, _) = try attempt(
@@ -173,7 +174,7 @@ private func placesAdded(
 /// the file with the bytes read of it, so a file written in part is seen to be.
 private func refusePrivateNamesInTheText(
   of file: String, in folder: String, repository: String, say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String]
+  privateRepositories listed: () throws -> [PrivateRepository]
 ) throws {
   let began = ContinuousClock.now
   let (text, bytes) = try textToRead(of: file, in: folder, began: began)
@@ -247,12 +248,12 @@ private let commitMended =
 private func refusePrivateNames(
   at named: String, read: String, mended: String, offGitHub: String?,
   repository: String, began: ContinuousClock.Instant, say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String],
+  privateRepositories listed: () throws -> [PrivateRepository],
   placesOf: (Set<String>) throws -> [String]
 ) throws {
   func took() -> String { " (\(seconds(since: began))s)" }
   let place = named + read
-  let (name, names): (String, Set<String>)
+  let (name, names, open): (String, Set<String>, [String])
   switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why):
     return say(
@@ -272,7 +273,7 @@ private func refusePrivateNames(
   case .notKnown(let why):
     throw NotJudged(
       description: "no private repository's name was looked for in \(place), as \(why)" + took())
-  case .sought(let own, let sought): (name, names) = (own, sought)
+  case .sought(let own, let sought, let mayBeSaid): (name, names, open) = (own, sought, mayBeSaid)
   }
   guard let published = try originsBranch(in: repository) else {
     if try isMirror(repository) {
@@ -309,7 +310,7 @@ private func refusePrivateNames(
   say(
     .passed(
       "onegate private-names: \(place) names none of the \(names.count) private repositories GitHub gave"
-        + butFor(ordinary.sorted()) + took()))
+        + butFor(ordinary.sorted()) + saidOfOpenNames(open) + took()))
 }
 
 /// `onegate private-names`' exit status when the words it reads name a private repository, apart from 1, any other
@@ -331,29 +332,40 @@ private enum NamesSought {
   /// origin's URL, nil where it has none
   case offGitHub(String?)
   case notKnown(String)
-  case sought(repository: String, names: Set<String>)
+  /// `open` are the names not looked for as they may be said
+  case sought(repository: String, names: Set<String>, open: [String])
 }
 
 /// Throws where a signal ended what it asked: that is no answer that origin is elsewhere, which would pass.
-private func namesSought(repository: String, privateRepositories listed: () throws -> [String])
+private func namesSought(
+  repository: String, privateRepositories listed: () throws -> [PrivateRepository]
+)
   throws -> NamesSought
 {
   guard let name = try originOnGitHub(of: repository) else {
     return .offGitHub(try configuredOrigin(of: repository))
   }
-  let privateRepositories: [String]
+  let privateRepositories: [PrivateRepository]
   do {
     privateRepositories = try listed()
   } catch {
     try refuseIfInterrupted()
     return .notKnown("GitHub did not give them: \(error)")
   }
-  if privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) {
+  if privateRepositories.contains(where: { $0.name.lowercased() == name.lowercased() }) {
     return .notNeeded("\(name) is private itself")
   }
-  let names = Set(privateRepositories.compactMap { $0.split(separator: "/").last?.lowercased() })
+  func words(whereOpen isOpen: Bool) -> Set<String> {
+    Set(
+      privateRepositories.filter { $0.nameMayBeSaid == isOpen }.compactMap {
+        $0.name.split(separator: "/").last?.lowercased()
+      }
+    ).subtracting([commonWordNeverLookedFor])
+  }
+  // two owners' may share a name that one of them keeps
+  let names = words(whereOpen: false)
   return .sought(
-    repository: name, names: names.subtracting([commonWordNeverLookedFor]))
+    repository: name, names: names, open: words(whereOpen: true).subtracting(names).sorted())
 }
 
 /// Why nothing is looked for in a repository off GitHub, where its words are passed.
@@ -371,19 +383,46 @@ private func butFor(_ ordinary: [String]) -> String {
       + "holds them: one that names the private repository there is mended in the tree"
 }
 
-/// The `owner/name` of each private repository the user gh is logged in as can see, of every owner; a network that
-/// stalls ends it in seconds, as each run asks it.
-package func privateRepositoriesGitHubGives() throws -> [String] {
+private func saidOfOpenNames(_ open: [String]) -> String {
+  open.isEmpty
+    ? ""
+    : "; \(open.joined(separator: " ")) may be said, by the topic \(topicOfANameThatMayBeSaid) of the repository on GitHub"
+}
+
+/// The topic, on GitHub, of a private repository whose name may stand in a public one. Its owner alone sets it.
+let topicOfANameThatMayBeSaid = "name-may-be-said"
+
+package struct PrivateRepository: Sendable {
+  /// `owner/name`
+  let name: String
+  let nameMayBeSaid: Bool
+
+  package init(_ name: String, nameMayBeSaid: Bool) {
+    self.name = name
+    self.nameMayBeSaid = nameMayBeSaid
+  }
+}
+
+/// Each private repository the user gh is logged in as can see, of every owner; a network that stalls ends it in
+/// seconds, as each run asks it.
+package func privateRepositoriesGitHubGives() throws -> [PrivateRepository] {
   guard (try? programOnPath("gh")) != nil else {
     throw Refused("this machine has no gh, which asks GitHub for them")
   }
   return try answer(
     [
       "gh", "api", "--paginate", "user/repos?visibility=private&per_page=100", "--jq",
-      ".[].full_name",
+      ".[] | [.full_name, ((.topics // []) | index(\"\(topicOfANameThatMayBeSaid)\") != null)] | @tsv",
     ],
     stoppingAfter: 30
-  ).split(separator: "\n").map(String.init)
+  ).split(separator: "\n").map { line in
+    let fields = line.split(separator: "\t")
+    guard fields.count == 2, let nameMayBeSaid = Bool(String(fields[1])) else {
+      throw Refused(
+        "GitHub's list of them holds a line of no owner/name, tab, and true or false: \(line)")
+    }
+    return PrivateRepository(String(fields[0]), nameMayBeSaid: nameMayBeSaid)
+  }
 }
 
 /// Where each of `names` stands in what a push to origin would publish, as `<place>: <name>`: each commit origin

@@ -60,8 +60,8 @@ func holdEachCloneToTheStandard(
 ) throws -> Int32 {
   let clones = try clones(named: words, from: folder)
   // GitHub is asked once, and only where a workflow stands
-  var listed: Result<[String], any Error>?
-  func privateRepositories() throws -> [String] {
+  var listed: Result<[PrivateRepository], any Error>?
+  func privateRepositories() throws -> [PrivateRepository] {
     let answer = listed ?? Result { try privateRepositoriesGitHubGives() }
     listed = answer
     return try answer.get()
@@ -116,7 +116,7 @@ private enum EndOfTheStandard {
 
 private func endOfTheStandard(
   ofTheTipOf clone: String, copiedTo copy: String, program: String, say: (Line) -> Void,
-  privateRepositories: () throws -> [String]
+  privateRepositories: () throws -> [PrivateRepository]
 ) throws -> EndOfTheStandard {
   guard let origin = try configuredOrigin(of: clone)
   else {

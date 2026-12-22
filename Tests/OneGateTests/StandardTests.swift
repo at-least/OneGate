@@ -378,7 +378,7 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
   try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
     var said: [String] = []
-    func check(_ listed: @escaping () throws -> [String]) throws {
+    func check(_ listed: @escaping () throws -> [PrivateRepository]) throws {
       try refuseAWorkflowOfAPrivateRepository(
         repository: folder, say: { said.append("\($0)") }, privateRepositories: listed)
     }

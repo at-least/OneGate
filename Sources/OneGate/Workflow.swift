@@ -153,13 +153,13 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
 /// in a container does not ask it: the gate that starts the container did.
 package func refuseAWorkflowOfAPrivateRepository(
   repository: String, say: (Line) -> Void,
-  privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
+  privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
   guard FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
   guard let name = try originOnGitHub(of: repository) else {
     return say(.passed("gate: \(gateWorkflow) stands, and origin is no repository on GitHub"))
   }
-  let privateRepositories: [String]
+  let privateRepositories: [PrivateRepository]
   do {
     privateRepositories = try listed()
   } catch {
@@ -169,7 +169,7 @@ package func refuseAWorkflowOfAPrivateRepository(
         "gate: whether \(name), whose \(gateWorkflow) stands, is private is not known, as GitHub did not say: \(error)"
       ))
   }
-  guard privateRepositories.contains(where: { $0.lowercased() == name.lowercased() }) else {
+  guard privateRepositories.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
     return say(
       .passed(
         "gate: \(name), whose \(gateWorkflow) stands, is not among the private repositories GitHub listed"

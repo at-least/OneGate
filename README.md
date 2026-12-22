@@ -828,6 +828,10 @@ readers see it (an issue). Each runs inside the checkout of the repository the w
 Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git and gh
 alone, and no `onegate.json`.
 
+A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `onegate
+test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
+decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`.
+
 ### This repository's own gate
 
 `make test` builds `onegate` from the checkout and has it run the whole gate that `onegate.json` here describes. Before

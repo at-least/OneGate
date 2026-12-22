@@ -85,7 +85,8 @@ if place == "private-names" {
   // a commit's message read as onegate private-names reads it, GitHub's list given
   exit(
     privateNamesMain(
-      Array(CommandLine.arguments.dropFirst(2)), say: say, privateRepositories: { ["owner/kite"] }))
+      Array(CommandLine.arguments.dropFirst(2)), say: say,
+      privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] }))
 }
 if place == "ended-by" {
   let by = CommandLine.arguments.dropFirst(2).first ?? ""

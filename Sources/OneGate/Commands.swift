@@ -60,7 +60,7 @@ func gateRun(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
   simulatorKeepers: [String] = [], repository: String,
   inAContainer: Bool = isInTheContainer, say: @escaping (Line) -> Void = say,
-  privateRepositories: @escaping () throws -> [String] = privateRepositoriesGitHubGives,
+  privateRepositories: @escaping () throws -> [PrivateRepository] = privateRepositoriesGitHubGives,
   parts: @escaping () throws -> [Part]
 ) -> Int32 {
   saidWhenSignalled(say: say) {
@@ -74,7 +74,8 @@ func gateRun(
 private func gateAnswer(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String],
   simulatorKeepers: [String], repository: String, inAContainer: Bool,
-  privateRepositories: @escaping () throws -> [String], parts: @escaping () throws -> [Part],
+  privateRepositories: @escaping () throws -> [PrivateRepository],
+  parts: @escaping () throws -> [Part],
   say: @escaping (Line) -> Void
 ) -> Int32 {
   do {

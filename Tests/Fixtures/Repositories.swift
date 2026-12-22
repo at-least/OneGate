@@ -60,3 +60,8 @@ public func swiftPMLocks(beside folder: String) throws -> [String] {
   for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
   return locks
 }
+
+/// One whose name is refused in a public repository, by its `owner/name`.
+extension PrivateRepository: ExpressibleByStringLiteral {
+  public init(stringLiteral name: String) { self.init(name, nameMayBeSaid: false) }
+}
