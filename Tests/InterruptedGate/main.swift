@@ -34,11 +34,17 @@ if place == "no-path" {
   }
 }
 if place == "holds-lock" {
-  // holds the lock named, says so in the file given, and ends a second later
+  // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or a
+  // minute later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
   exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
-  sleep(1)
+  if let other = words.dropFirst(2).first {
+    let limit = ContinuousClock.now + .seconds(60)
+    while !FileManager.default.fileExists(atPath: other), ContinuousClock.now < limit {
+      usleep(10_000)
+    }
+  }
   exit(0)
 }
 if place == "waits-for-lock" {
@@ -210,10 +216,13 @@ let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("after") { print("after ran") }
   } else if place == "twice" {
     let script = """
-      trap '' INT
+      # the second once the gate has passed the first on, as two of one kind that wait are given as one; no program is
+      # started meanwhile, which might be given the signal in the shell's place
+      trap ': >"$1.passed"' INT
       echo $$ > "$1"
       kill -INT $PPID
-      sleep 0.3
+      until [ -e "$1.passed" ]; do :; done
+      trap '' INT
       kill -INT $PPID
       sleep 10
       """

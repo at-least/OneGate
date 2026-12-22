@@ -408,16 +408,21 @@ import Testing
 
 #if os(Linux)
   /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
-  /// running that opens a file once the next step runs, and `made` reads what it wrote itself.
+  /// running that opens a file once the last step runs, and `made`, the last, waits for that and reads what it wrote
+  /// itself.
   @Test func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
     let steps = [
       ("whole", "cat a"), ("misses", "cat a b"),
       (
         "left",
-        "setsid sh -c 'sleep 1; cat late; sleep 100; echo 1 >.build/outlived' >/dev/null 2>&1 &"
+        "setsid sh -c 'until [ -e .build/last ]; do sleep 0.05; done; cat late; : >.build/read; sleep 100; "
+          + "echo 1 >.build/outlived' >/dev/null 2>&1 &"
       ),
       ("native", "cd kit && swift test --build-system native"),
-      ("made", "echo 1 >made; cat made; echo 1 >c; sleep 2"),
+      (
+        "made",
+        ": >.build/last; echo 1 >made; cat made; echo 1 >c; until [ -e .build/read ]; do sleep 0.05; done"
+      ),
     ].map { describedStep($0.0, $0.1, reads: "a") }
     try inRepository([
       ".gitignore": ".build/\n", ".build/a": "", "a": "1", "b": "1", "c": "1", "late": "1",

@@ -9,10 +9,16 @@ import Testing
   defer { try? FileManager.default.removeItem(atPath: lock) }
   try inFolder { folder in
     let ready = "\(folder)/ready"
-    let holder = try Running([try besideTheTests("interrupted-gate"), "holds-lock", name, ready])
+    let waited = "\(folder)/waited"
+    let holder = try Running([
+      try besideTheTests("interrupted-gate"), "holds-lock", name, ready, waited,
+    ])
     while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
     var said: [Line] = []
-    try holdTheGateLock(named: name) { said.append($0) }
+    try holdTheGateLock(named: name) {
+      said.append($0)
+      _ = FileManager.default.createFile(atPath: waited, contents: nil)
+    }
     #expect(
       said == [.passed("gate: waiting for the other run of the gate \(name) to end (\(lock))")])
     #expect(try holder.wait() == .exited(0))
