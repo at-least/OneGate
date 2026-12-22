@@ -451,6 +451,23 @@ func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
   }
 }
 
+/// As Android's build files write it, a call on the version.
+@Test func aCallOnTheVersionIsOfThatVersion() throws {
+  try inFolder { folder in
+    let choice = DescribedChoice(file: "build.gradle", holds: "VERSION_1", line: 7)
+    for (text, holds) in [
+      ("jvmTarget = VERSION_1.toString()", true), ("jvmTarget = VERSION_1_8.toString()", false),
+      ("jvmTarget = VERSION_1.8", false), ("jvmTarget = VERSION_17", false),
+    ] {
+      try text.write(toFile: "\(folder)/build.gradle", atomically: true, encoding: .utf8)
+      let refused = Result {
+        try choice.refuseAnother(than: "a", fix: "b", in: folder, isCode: true)
+      }
+      #expect(((try? refused.get()) != nil) == holds, "\(text)")
+    }
+  }
+}
+
 @Test(arguments: [
   ("17", "jvmToolchain(17)", true), ("1.8", "JvmTarget.JVM_1_8", true),
   ("1.8", "jvmTarget = \"1.8\"", true), ("17", "JvmTarget.JVM_170", false),

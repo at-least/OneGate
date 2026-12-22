@@ -69,6 +69,26 @@ import Testing
   }
 }
 
+/// The println is not resolved where the Kotlin library is missing, so the plant is not reported either.
+@Test func aBlindDetektThatPassedWithThePlantIsRefusedWithTheLinesToMend() throws {
+  try inFolder { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseADetektThatMissesThePlant(
+        package: "app.gate", in: folder, linesByHand: "type this"
+      ) { _ in
+        (
+          .exited(0),
+          "Loaded extensions:\n/src/A.kt:4:5: error: unresolved reference 'println'.\n"
+            + "There were 1 compiler errors found during analysis."
+        )
+      }
+    }
+    let said = refused?.description ?? ""
+    #expect(said.hasPrefix("/src/A.kt:4:5: error: unresolved reference 'println'.\nThere were 1 "))
+    #expect(said.hasSuffix("\ntype this"))
+  }
+}
+
 @Test func aDetektThatPassedWithThePlantIsRefusedAsSilent() throws {
   try inFolder { folder in
     #expect {

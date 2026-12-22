@@ -15,13 +15,15 @@ struct DescribedChoice: Equatable, Sendable {
 
   /// Refuses a build that has moved to another version than `what`, which detekt would resolve types by, naming where
   /// each says its own.
-  func refuseAnother(than what: String, fix: String, in root: String) throws {
+  /// `isCode` where `holds` is of the build's own language, on which a call may follow: JavaVersion.VERSION_17.toString().
+  func refuseAnother(than what: String, fix: String, in root: String, isCode: Bool = false) throws {
     let text = try String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)
     // a version grown by a digit, 1.2 in 1.20 or in 1.2-beta, is another one
     let held = text.ranges(of: holds).contains { place in
       guard place.upperBound < text.endIndex else { return true }
-      let next = text[place.upperBound]
-      return !next.isLetter && !next.isNumber && !"._-+".contains(next)
+      let after = text[place.upperBound...]
+      if isCode, after.contains(/^\.[A-Za-z]/) { return true }
+      return !after.contains(/^[\p{L}\p{N}._+-]/)
     }
     guard held else {
       throw Refused(
@@ -86,7 +88,7 @@ struct DescribedDetekt: Equatable, Sendable {
       than: "the JVM target \(jvmTarget.version)",
       fix:
         "give \"jvm-target\" the version it builds for now, and in \"holds\" the text that says it",
-      in: root)
+      in: root, isCode: true)
     let classpath = try self.classpath(in: root)
     let jdk = URL(fileURLWithPath: try programOnPath("java")).resolvingSymlinksInPath()
       .deletingLastPathComponent().deletingLastPathComponent().path

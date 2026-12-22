@@ -33,6 +33,8 @@ package func refuseADetektThatMissesThePlant(
     throw Refused("\(plant), the plant, cannot be removed: \(error); remove it")
   }
   let (end, text) = try ran.get()
+  // first, as it may be why the plant is not reported, and then names the lines
+  if let blind = analysisRefusal(text, linesByHand: linesByHand) { throw Refused(blind) }
   guard end != .exited(0) else {
     let said =
       "detekt passed with a println and a Java platform type planted in \(plant): its type-resolving rules are "
@@ -41,7 +43,6 @@ package func refuseADetektThatMissesThePlant(
       + "by the \"jars\" of a \"detekt\", or by the task of the Gradle build that compiles them"
     throw Refused(text.isEmpty ? said : "\(text)\n\(said)")
   }
-  if let blind = analysisRefusal(text, linesByHand: linesByHand) { throw Refused(blind) }
   guard detektReportsThePlant(text) else {
     let said =
       "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
