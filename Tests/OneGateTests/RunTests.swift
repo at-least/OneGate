@@ -26,7 +26,9 @@ private func gate(
   _ arguments: [String], on systems: [GateSystem] = [.linux, .macOS], _ said: Said,
   parts: @escaping () throws -> [Part] = { [] }
 ) -> Int32 {
-  gateRun(arguments, on: systems, say: { said.lines.append($0) }, parts: parts)
+  gateRun(
+    arguments, on: systems, repository: FileManager.default.currentDirectoryPath,
+    say: { said.lines.append($0) }, parts: parts)
 }
 
 /// Each subcommand stands in the usage once at least, with the words it takes, and a word it does not take is refused
@@ -205,4 +207,16 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
         "gate: onegate standard takes no old.sh: onegate standard, onegate standard --each "),
       "\(usage)")
   }
+}
+
+/// An error of the system that no refusal was made for says where the run was and that no fix is known; a refusal's own
+/// words stand alone, as they hold the fix.
+@Test func anErrorNoRefusalWasMadeForIsSaidWithWhereTheRunWas() {
+  let path = "/a/repository/src/kite.txt"
+  let error = CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
+  let said = saidOfAnEnd(by: error, in: "the check of the standard")
+  #expect(said.hasPrefix("in the check of the standard, the system gave an error"), "\(said)")
+  #expect(said.contains("it knows no fix: "), "\(said)")
+  #expect(said.contains(path), "\(said)")
+  #expect(saidOfAnEnd(by: Refused("mend it"), in: "the check of the standard") == "mend it")
 }

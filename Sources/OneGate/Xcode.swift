@@ -187,7 +187,7 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
 /// The project with each local package's path made whole from the spec's folder: xcodegen writes the path as the
 /// spec gives it, which from the folder the project is generated in names nothing.
 func packagesFoundFrom(_ folder: String, in pbxproj: String) throws -> String {
-  // a path given from where the run is (onegate test reads ".") is made whole first
+  // a path given from where the run is is made whole first
   let base = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL
   guard let begin = pbxproj.range(of: "/* Begin XCLocalSwiftPackageReference section */"),
     let end = pbxproj.range(

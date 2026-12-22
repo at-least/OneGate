@@ -29,8 +29,8 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
   var excepted: [String] = []
   var importing: [String] = []
   for file in all {
-    guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
-      throw Refused("\(file) cannot be read as UTF-8: write it in UTF-8")
+    guard let text = try textInUTF8(ofFile: "\(repository)/\(file)") else {
+      throw Refused("\(file) is no text in UTF-8: write it in UTF-8")
     }
     var written = exceptions(in: text)
     if file.hasSuffix(refusedByTsc) {

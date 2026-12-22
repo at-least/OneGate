@@ -11,15 +11,24 @@ func refuseWhatTheSwiftRulesFind(
 ) throws {
   let found = Mutex<[String]>([])
   let unread = Mutex<[String]>([])
+  let notGiven = Mutex<NotRead?>(nil)
   DispatchQueue.concurrentPerform(iterations: files.count) { index in
     let file = files[index]
-    guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
-      unread.withLock { $0.append(file) }
+    let text: String
+    do throws(NotRead) {
+      guard let read = try textInUTF8(ofFile: "\(repository)/\(file)") else {
+        unread.withLock { $0.append(file) }
+        return
+      }
+      text = read
+    } catch {
+      notGiven.withLock { $0 = error }
       return
     }
     let findings = swiftFindings(in: text, of: file, builtOnMacOS: builtOnMacOS)
     if !findings.isEmpty { found.withLock { $0 += findings } }
   }
+  if let error = notGiven.withLock({ $0 }) { throw error }
   let notRead = unread.withLock { $0.sorted() }
   let findings = found.withLock {
     $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -28,7 +37,7 @@ func refuseWhatTheSwiftRulesFind(
     {
       if !notRead.isEmpty {
         throw Refused(
-          "\(notRead.joined(separator: " ")) cannot be read as UTF-8: write it in UTF-8")
+          "\(notRead.joined(separator: " ")) is no text in UTF-8: write it in UTF-8")
       }
     },
     {

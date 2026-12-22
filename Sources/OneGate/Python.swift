@@ -67,13 +67,13 @@ func pythonWrittenByHand(repository: String, frozen: Set<String>) throws -> [Str
 func refusePythonOffTheStandard(repository: String, frozen: Set<String>) throws {
   let written = try pythonWrittenByHand(repository: repository, frozen: frozen)
   if written.isEmpty { return }
-  let python = written.filter { (try? linesOfText(ofFile: $0, repository: repository)) != nil }
+  let python = try written.filter { try textInUTF8(ofFile: "\(repository)/\($0)") != nil }
   try refuseTogether([
     {
       let unread = written.filter { !python.contains($0) }
       if !unread.isEmpty {
         throw Refused(
-          "\(unread.joined(separator: " ")) cannot be read as UTF-8, and was checked for nothing else: write it in UTF-8"
+          "\(unread.joined(separator: " ")) is no text in UTF-8, and was checked for nothing else: write it in UTF-8"
         )
       }
     },

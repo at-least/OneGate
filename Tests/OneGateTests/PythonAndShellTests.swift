@@ -174,7 +174,7 @@ func noFormOfAFaultIsPassedOver(name: String, text: String, says: String) throws
     return #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
   let said = "\(try #require(refused))"
-  #expect(said.contains("a.sh cannot be read as UTF-8"))
+  #expect(said.contains("a.sh is no text in UTF-8"))
   #expect(said.contains("b.sh:3: "))
   #expect(said.contains("b.py:1: "))
   #expect(said.contains("c.sh:3: "))

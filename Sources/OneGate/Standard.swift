@@ -258,6 +258,9 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
   for check in checks {
     do {
       try check()
+    } catch let error as NotRead {
+      // the other checks read the same files, and would say the same
+      throw error
     } catch let refusal as Refused {
       refused.append(refusal)
     } catch {
@@ -328,9 +331,11 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
   // a hidden folder's too, as it holds rules an agent reads
   let texts = try filesWrittenByHand(
     endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true)
-  let found = texts.flatMap { file -> [String] in
-    // what is no text holds no words: a picture, a database
-    guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
+  let found = try texts.flatMap { file -> [String] in
+    // what is no text holds no words: a picture, a database, the folder of a repository within this one
+    guard !isFolder("\(repository)/\(file)"),
+      let text = try textInUTF8(ofFile: "\(repository)/\(file)")
+    else {
       return []
     }
     return tag.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {

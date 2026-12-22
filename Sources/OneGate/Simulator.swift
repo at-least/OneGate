@@ -815,7 +815,7 @@ func refuseSimulatorsOfItsOwn(
     let isDocument = ["md", "markdown", "rst", "txt", "adoc"].contains(
       (name as NSString).pathExtension.lowercased())
     if isDocument, name != "AGENTS.md" { return [] }
-    let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(repository)/\(file)"))
+    let bytes = try OneGate.bytes(ofFile: "\(repository)/\(file)")
     // a picture, a database
     if bytes.contains(0) { return [] }
     return simulatorsOfItsOwn(in: String(decoding: bytes, as: UTF8.self), isDocument: isDocument)

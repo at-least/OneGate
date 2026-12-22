@@ -132,3 +132,19 @@ func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
   #expect(said.contains("has \"says\", which goes with \"run\" alone: delete it"))
   #expect(said.contains("reads \"Sources\", which its \"reads\" do not hold"))
 }
+
+/// A file the system does not give is no finding about the file, whose fix would change the wrong thing: the run ends
+/// with the system's own words and the file's whole path. A folder is one it gives nobody the bytes of, root neither.
+@Test func aFileTheSystemDoesNotGiveEndsTheRunWithItsWords() throws {
+  try inFolder { folder in
+    let error = #expect(throws: NotRead.self) {
+      try DescribedLines(pattern: "b", among: ["."]).refuse(in: ["a.swift"], fix: "f") { _ in
+        try textInUTF8(ofFile: folder)
+      }
+    }
+    let said = error?.description ?? ""
+    #expect(
+      said.hasPrefix("\(folder) was not read, as the system answered Is a directory"), "\(said)")
+    #expect(!said.contains("except"), "\(said)")
+  }
+}

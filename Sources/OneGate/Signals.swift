@@ -86,6 +86,14 @@ private func placeNow() -> Place? {
   return unsafe UnsafePointer<Place>(bitPattern: address)?.pointee
 }
 
+/// What is said of an error that ended a run: a refusal's own words, which hold its fix; and an error of the system that
+/// no refusal was made for with where the run was, `place`, and that OneGate knows no fix.
+func saidOfAnEnd(by error: any Error, in place: String? = placeNow()?.said) -> String {
+  guard error is CocoaError || error is POSIXError else { return "\(error)" }
+  return
+    "in \(place ?? "its start"), the system gave an error OneGate has no refusal for, so it knows no fix: \(error)"
+}
+
 private func copy(_ text: String) -> UnsafePointer<CChar> {
   let bytes = onOneLine(text).utf8CString
   let made = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)

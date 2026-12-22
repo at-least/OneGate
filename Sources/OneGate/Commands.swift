@@ -54,10 +54,11 @@ package func usage(of name: String? = nil) -> String {
 }
 
 /// Runs a subcommand that goes by the checkout's description, of which the rest are the parts: `parts` makes them once
-/// the run may begin, so what holds the machine for it (a lock) goes there too. `repository` is the root.
+/// the run may begin, so what holds the machine for it (a lock) goes there too. `repository` is the root
+/// by its whole path, so that an error names a file by its own.
 func gateRun(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
-  simulatorKeepers: [String] = [], repository: String = ".",
+  simulatorKeepers: [String] = [], repository: String,
   inAContainer: Bool = isInTheContainer, say: @escaping (Line) -> Void = say,
   privateRepositories: @escaping () throws -> [String] = privateRepositoriesGitHubGives,
   parts: @escaping () throws -> [Part]
@@ -255,7 +256,7 @@ private func gateAnswer(
       "onegate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
   } catch {
     if let status = interruptedStatus { return status }
-    say(.failed("gate: \(error)"))
+    say(.failed("gate: \(saidOfAnEnd(by: error))"))
     if arguments.first == "test", let flag = arguments.first(where: { $0.hasPrefix(Run.stepsTo) }) {
       TracedEnd.write(refusal: error, beside: String(flag.dropFirst(Run.stepsTo.count)), say: say)
     }

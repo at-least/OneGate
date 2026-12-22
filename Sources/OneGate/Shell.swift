@@ -30,13 +30,13 @@ private let shells = ["sh", "bash", "dash", "ksh", "zsh"]
 func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
   let written = try shellWrittenByHand(repository: repository, frozen: frozen)
   if written.isEmpty { return }
-  let shell = written.filter { (try? linesOfText(ofFile: $0, repository: repository)) != nil }
+  let shell = try written.filter { try textInUTF8(ofFile: "\(repository)/\($0)") != nil }
   try refuseTogether([
     {
       let unread = written.filter { !shell.contains($0) }
       if !unread.isEmpty {
         throw Refused(
-          "\(unread.joined(separator: " ")) cannot be read as UTF-8, and was checked for nothing else: write it in UTF-8"
+          "\(unread.joined(separator: " ")) is no text in UTF-8, and was checked for nothing else: write it in UTF-8"
         )
       }
     },
@@ -217,8 +217,8 @@ func program(runningAFileThatStarts line: Substring) -> String? {
 
 /// The lines of a file, one that ends in a carriage return and a line feed too.
 func linesOfText(ofFile file: String, repository: String) throws -> [Substring] {
-  guard let text = try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8) else {
-    throw Refused("\(file) cannot be read as UTF-8: write it in UTF-8")
+  guard let text = try textInUTF8(ofFile: "\(repository)/\(file)") else {
+    throw Refused("\(file) is no text in UTF-8: write it in UTF-8")
   }
   return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }

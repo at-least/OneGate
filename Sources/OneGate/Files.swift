@@ -24,3 +24,29 @@ package func files(under folders: [String], endingIn suffix: String, repository:
     }
     .sorted()
 }
+
+/// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
+/// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
+struct NotRead: Error, CustomStringConvertible {
+  let path: String
+  let why: String
+
+  var description: String {
+    "\(path) was not read, as the system answered \(why): nothing is known of what the file holds, so mend what keeps this "
+      + "process from it, its rights or the volume it is on, and run the command again"
+  }
+}
+
+func bytes(ofFile path: String) throws(NotRead) -> Data {
+  do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
+    let cause = (error as? CocoaError)?.underlying as? POSIXError
+    throw NotRead(
+      path: path,
+      why: cause.map { unsafe String(cString: strerror($0.code.rawValue)) } ?? "\(error)")
+  }
+}
+
+/// The text of a file, nil where its bytes are no UTF-8.
+func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
+  String(data: try bytes(ofFile: path), encoding: .utf8)
+}

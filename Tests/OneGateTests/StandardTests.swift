@@ -735,7 +735,7 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     return #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
   let said = "\(try #require(refused))"
-  #expect(said.contains("a.swift cannot be read as UTF-8"))
+  #expect(said.contains("a.swift is no text in UTF-8"))
   #expect(said.contains("b.swift:1: XCTest is imported"))
 }
 

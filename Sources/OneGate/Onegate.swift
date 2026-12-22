@@ -84,7 +84,7 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     }
     return gateRun(
       words, on: described.systems, frozen: described.frozen,
-      simulatorKeepers: described.simulatorKeepers
+      simulatorKeepers: described.simulatorKeepers, repository: root
     ) {
       // before the first part, as each shares the machine with another run of it
       if let lock = described.lock { try holdTheGateLock(named: lock) }

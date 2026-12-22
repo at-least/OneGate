@@ -36,6 +36,8 @@ struct DescribedLines: Equatable, Sendable {
       do {
         guard let text = try text(file) else { continue }
         held = text
+      } catch let error as NotRead {
+        throw error
       } catch {
         // an exception may stand for a file that is no text
         if exceptions.isEmpty { unread.append("\(error)") }
@@ -77,16 +79,13 @@ struct DescribedLines: Equatable, Sendable {
 
 /// What a file git lists holds, nil where it is deleted and the deletion not yet committed. One whose lines cannot be read
 /// is refused, as it would pass unseen.
-func textOfATrackedFile(_ path: String) throws(Refused) -> String? {
+func textOfATrackedFile(_ path: String) throws -> String? {
   let files = FileManager.default
   guard (try? files.attributesOfItem(atPath: path)) != nil else { return nil }
   if isFolder(path) {
     throw Refused("\(path) is a link to a folder, or a repository within this one")
   }
-  guard let held = files.contents(atPath: path) else {
-    throw Refused("\(path) cannot be read")
-  }
-  guard let text = String(data: held, encoding: .utf8) else {
+  guard let text = try textInUTF8(ofFile: path) else {
     throw Refused("\(path) is no text in UTF-8")
   }
   return text

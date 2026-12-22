@@ -334,7 +334,7 @@ func runGate(
     return status
   } catch {
     if let status = interruptedStatus { return status }
-    say(.failed("gate: \(error)"))
+    say(.failed("gate: \(saidOfAnEnd(by: error))"))
     if case .traced(let noted) = run { TracedEnd.write(refusal: error, beside: noted, say: say) }
     return 1
   }
