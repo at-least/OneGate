@@ -52,7 +52,7 @@ import Testing
 private let standIn = """
   #!/bin/sh
   state=${0%/*}
-  echo "$*" >>"$state/log"
+  echo "$*" >>"$state/calls"
   [ "$1" = simctl ] || exit 0
   verb=$2
   [ ! -e "$state/hangs-$verb" ] || exec sleep 60
@@ -117,8 +117,8 @@ private let standIn = """
 private let standInForPs = """
   #!/bin/sh
   state=${0%/*}
-  echo "ps" >>"$state/log"
-  looks=$(grep -c '^ps$' "$state/log")
+  echo "ps" >>"$state/calls"
+  looks=$(grep -c '^ps$' "$state/calls")
   busy=$(cat "$state/busy" 2>/dev/null || echo 0)
   [ "$looks" -lt "$busy" ] || looks=$busy
   for one in "$state"/devices/*; do echo "7 1 0:$looks.00 launchd_sim ${one##*/}"; done
@@ -142,10 +142,12 @@ private func onTheStandIn(
   try inRepository(["a": "a"]) { folder in
     let state = "\(folder)/state"
     try write(
-      ["xcrun": standIn, "ps": standInForPs, "log": "", "devices/.keep": "", "holds/.keep": ""],
-      in: state)
+      [
+        "xcrun": standIn, "ps": standInForPs, "log": "#!/bin/sh\ncat \"${0%/*}/macos-log\"\n",
+        "macos-log": "", "calls": "", "devices/.keep": "", "holds/.keep": "",
+      ], in: state)
     try FileManager.default.removeItem(atPath: "\(state)/holds/.keep")
-    for program in ["xcrun", "ps"] {
+    for program in ["xcrun", "ps", "log"] {
       try makeExecutable("\(state)/\(program)")
     }
     try plant(state)
@@ -158,7 +160,7 @@ private func onTheStandIn(
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
       .filter { $0 != "\(settled)\n" }
     return Ran(
-      end: end, text: text, log: try String(contentsOfFile: "\(state)/log", encoding: .utf8),
+      end: end, text: text, log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
       left: left)
   }
 }
@@ -331,6 +333,32 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices") == [".keep"])
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
+}
+
+/// Apple's service stands still behind a question for a permission that waits on the Mac's screen, and starting it anew
+/// does not help: what hangs then names the question, and one that was answered is none.
+@Test func aSimctlThatHangsNamesTheQuestionThatWaitsOnTheScreen() throws {
+  func asked(_ id: String, _ program: String) -> String {
+    "2026-12-22 12:18:59.298 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.\(id), "
+      + "service=kTCCServiceSystemPolicyRemovableVolumes, subject=Sub:{\(program)}Resp:{TCCDProcess: pid=7}, \n"
+  }
+  let answered =
+    "2026-12-22 12:19:01.100 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_RESULT: msgID=9.1, authValue=2, \n"
+  func said(of log: String) throws -> String {
+    try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+      try write(
+        ["devices/stuck": "onegate-a-b-1\n", "hangs-delete": "", "macos-log": log], in: $0)
+    }.text
+  }
+  let waits = try said(
+    of: asked("1", "com.example.first") + answered + asked("12", "com.example.runner"))
+  #expect(
+    waits.contains(
+      "macOS asks on this Mac's screen, since 2026-12-22 12:18:59.298 whether com.example.runner may have "
+        + "kTCCServiceSystemPolicyRemovableVolumes, and nobody has answered"), "\(waits)")
+  let none = try said(of: asked("1", "com.example.first") + answered)
+  #expect(
+    none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
 }
 
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's

@@ -369,9 +369,7 @@ private func deviceTool(
     guard end == .exited(0) else {
       let hung =
         if case .stopped = end {
-          ": Apple's CoreSimulatorService may answer nobody any more: xcrun simctl list devices shows whether it does, and "
-            + "where it does not, it starts anew once launchctl kickstart -k "
-            + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
+          ": \(whySimctlHangs())"
         } else { "" }
       throw Refused(
         "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)"
