@@ -74,6 +74,25 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
     refusalOfBuildSettings(givenToTheRunOf: "Test Suite 'All tests' started\n    A = 1") == nil)
 }
 
+/// The tests may wait for the value for good, so the run ends as one that hangs before its output is judged.
+@Test func aRunThatFellSilentTellsTheBuildSettingItWasGiven() throws {
+  let refused = #expect(throws: Refused.self) {
+    try attempt(
+      [
+        "sh", "-c",
+        "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; exec sleep 60",
+      ],
+      in: "/", environment: [:], stoppingAfter: 60, orSilentFor: 1, fix: "mend it",
+      asItHangs: tellingBuildSettings { program, output in
+        _ = consume program
+        return (try String(contentsOfFile: output, encoding: .utf8), "")
+      })
+  }
+  #expect(
+    refused?.description.contains("\"under\" gave the run the build settings API_URL = a") == true,
+    "\(refused?.description ?? "not refused")")
+}
+
 /// The app is started for the list without `under`, so one that stops where it is told no address ends the gate there.
 @Test func aListingThatFailsNamesWhatUnderDidNotGiveIt() {
   let refused = Refused("xcodebuild ended with exit status 65")

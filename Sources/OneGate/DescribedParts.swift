@@ -401,7 +401,8 @@ private final class DescribedRun {
       tests.words(
         ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
         destination: destination),
-      in: root, fix: "mend the test that hangs", asItHangs: endWithStacksOfTheApps)
+      in: root, fix: "mend the test that hangs",
+      asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
       let record = "\(failuresFolder)/\(name).xcresult"

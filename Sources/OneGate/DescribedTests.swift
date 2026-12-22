@@ -101,6 +101,15 @@ func refusalOfBuildSettings(givenToTheRunOf output: String) -> String? {
     + "TEST_RUNNER_<NAME>, which a test reads as <NAME>"
 }
 
+/// `end`, telling also of the build settings the run was given, which it may have hung for.
+func tellingBuildSettings(_ end: @escaping EndOfOneThatHangs) -> EndOfOneThatHangs {
+  { program, output in
+    let (text, seen) = try end(program, output)
+    let settings = refusalOfBuildSettings(givenToTheRunOf: text)
+    return (text, [seen, settings ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+  }
+}
+
 /// `refused` of a listing, with what it lacked that the run has.
 func listingRefused(_ refused: Refused, under: [String]) -> Refused {
   if under.isEmpty { return refused }
