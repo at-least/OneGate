@@ -201,6 +201,16 @@ func gateSimulatorRefusesWordsItCannotTakeBeforeItMakesOne(words: [String], says
   }
 }
 
+/// Of one that ended with no answer the simulator may come yet.
+@Test(
+  arguments: [
+    (.exited(0), true), (.exited(22), true), (.signaled(SIGKILL), false),
+    (.stopped(after: 180), false), (nil, false),
+  ] as [(End?, Bool)])
+func aSimctlThatWasEndedGaveNoAnswer(end: End?, isAnswer: Bool) {
+  #expect(isAnAnswer(end) == isAnswer)
+}
+
 @Test func aSimulatorsCPUSecondsAreThoseOfAllItStarted() {
   let listed = """
         1     0   9:00.00 /sbin/launchd
