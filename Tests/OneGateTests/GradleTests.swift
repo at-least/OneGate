@@ -329,9 +329,8 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
 func gateGradleRunsTheProjectsWrapperWithOneGatesInitScript(wholePath: Bool) throws {
   try inRepository(["android/settings.gradle.kts": "\n"]) { folder in
     let gradlew = "#!/bin/sh\nprintf '%s\\n' \"$@\" > given\nexit 3\n"
-    _ = FileManager.default.createFile(
-      atPath: "\(folder)/android/gradlew", contents: Data(gradlew.utf8),
-      attributes: [.posixPermissions: 0o755])
+    try write(["android/gradlew": gradlew], in: folder)
+    try makeExecutable("\(folder)/android/gradlew")
     var said: [Line] = []
     // an empty word is Gradle's to take, as gradle(_:) gives it
     let words = ["testDebugUnitTest", "--offline", ""]

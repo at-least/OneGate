@@ -156,8 +156,7 @@ package func refuseAWorkflowOfAPrivateRepository(
   privateRepositories listed: () throws -> [String] = privateRepositoriesGitHubGives
 ) throws {
   guard FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
-  let url = try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: repository)
-  guard let url, let name = gitHubName(ofOrigin: url) else {
+  guard let name = try originOnGitHub(of: repository) else {
     return say(.passed("gate: \(gateWorkflow) stands, and origin is no repository on GitHub"))
   }
   let privateRepositories: [String]

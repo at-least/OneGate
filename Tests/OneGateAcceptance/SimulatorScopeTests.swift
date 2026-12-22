@@ -146,8 +146,7 @@ private func onTheStandIn(
       in: state)
     try FileManager.default.removeItem(atPath: "\(state)/holds/.keep")
     for program in ["xcrun", "ps"] {
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(state)/\(program)")
+      try makeExecutable("\(state)/\(program)")
     }
     try plant(state)
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])

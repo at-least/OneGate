@@ -118,7 +118,7 @@ private func endOfTheStandard(
   ofTheTipOf clone: String, copiedTo copy: String, program: String, say: (Line) -> Void,
   privateRepositories: () throws -> [String]
 ) throws -> EndOfTheStandard {
-  guard let origin = try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: clone)
+  guard let origin = try configuredOrigin(of: clone)
   else {
     return .leftOut("it has no origin")
   }

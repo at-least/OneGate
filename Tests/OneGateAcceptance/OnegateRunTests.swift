@@ -104,10 +104,8 @@ import Testing
     try inFolder { home in
       let swiftly = "\(home)/.local/share/swiftly/bin"
       try FileManager.default.createDirectory(atPath: swiftly, withIntermediateDirectories: true)
-      try #require(
-        FileManager.default.createFile(
-          atPath: "\(swiftly)/swift", contents: Data("#!/bin/sh\necho Swift version 6.4.3\n".utf8),
-          attributes: [.posixPermissions: 0o755]))
+      try write(["swift": "#!/bin/sh\necho Swift version 6.4.3\n"], in: swiftly)
+      try makeExecutable("\(swiftly)/swift")
       // these alone on the PATH, as /bin holds swift on Linux images
       let bin = "\(home)/bin"
       try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
@@ -245,8 +243,7 @@ import Testing
         "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
       ], in: tools)
     for tool in ["gh", "ssh"] {
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(tools)/\(tool)")
+      try makeExecutable("\(tools)/\(tool)")
     }
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
     func each(_ words: String...) throws -> (end: End, text: String) {
@@ -514,7 +511,7 @@ import Testing
       "onegate.json": describedGate(describedStep("unit", "true"), systems: ["linux"]),
       "fakebin/docker": "#!/bin/sh\n\(script)\n",
     ]) { folder in
-      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      try makeExecutable("\(folder)/fakebin/docker")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
       try work(folder, ["PATH": "\(folder)/fakebin:\(path)"])
     }

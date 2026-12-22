@@ -102,7 +102,7 @@ private func failureNote(printed: String, status: String?) throws -> String {
       ("onegate", "echo 'gate: failed at p/a'; exit 1"), ("swift", "echo 'Swift version 6'"),
     ] {
       try Data("#!/bin/sh\n\(text)\n".utf8).write(to: URL(fileURLWithPath: "\(temp)/bin/\(name)"))
-      try run(["chmod", "+x", "\(temp)/bin/\(name)"])
+      try makeExecutable("\(temp)/bin/\(name)")
     }
     let gateStep = try script(ofStep: "onegate test --all --note")
     let path = "\(temp)/bin:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"

@@ -255,8 +255,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
       try write(
         ["pre-receive": "#!/bin/sh\necho another machine pushed first >&2\nexit 1\n"],
         in: "\(folders.origin)/hooks")
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(folders.origin)/hooks/pre-receive")
+      try makeExecutable("\(folders.origin)/hooks/pre-receive")
     },
     after: { folders in
       between = try gitAnswer(

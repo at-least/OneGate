@@ -377,22 +377,6 @@ func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
   }
 }
 
-/// The name a repository's reviews are filed by, as its findings are.
-func reviewedName(of root: String) throws -> String {
-  let origin = try answer(git(["remote", "get-url", "origin"]), in: root)
-  var address = Substring(origin)
-  while address.hasSuffix("/") { address = address.dropLast() }
-  var last = String(address.split(whereSeparator: { "/:".contains($0) }).last ?? "")
-  if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
-  guard !last.isEmpty, !last.hasPrefix("."), last.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else {
-    throw Refused(
-      "\(root)'s origin \(origin) ends in no repository's name, which is letters, digits, ., _ and -, not first a dot, "
-        + "as its reviews are filed by it: set the origin's address with git remote set-url origin <address>"
-    )
-  }
-  return last
-}
-
 /// The image reviews run in, built once from `reviewImageFile` and named by its hash, under a lock, so that two
 /// reviews do not build it at once.
 func reviewImage(home: String, say: (Line) -> Void) throws -> String {

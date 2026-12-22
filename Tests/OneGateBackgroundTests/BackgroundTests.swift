@@ -38,7 +38,7 @@ private let systemTold = GateSystem.current == .linux ? "linux" : "macos"
 
 private func program(_ text: String, at path: String) throws {
   try Data("#!/bin/sh\n\(text)\n".utf8).write(to: URL(fileURLWithPath: path))
-  try run(["chmod", "+x", path])
+  try makeExecutable(path)
 }
 
 /// As it is six hours after the commit came, so that the machine's load has no say in a test.

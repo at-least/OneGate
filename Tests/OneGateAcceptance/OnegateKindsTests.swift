@@ -73,7 +73,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
         #"{"step": "unit", "gradle-test": {"project": "sdk", "task": ":app:test", "sources": ["sdk/app/src/test"]}, "reads": ["sdk"]}"#
       ),
     ]) { folder in
-      try run(["chmod", "+x", "sdk/gradlew"], in: folder)
+      try makeExecutable("\(folder)/sdk/gradlew")
       let passed = try runs(in: folder)
       #expect(passed.end == .exited(0), "\(passed.text)")
       #expect(
@@ -127,7 +127,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
         #"{"step": "detekt", "gradle-detekt": {"project": "sdk", "task": "detekt", "plant": {"kotlin-package": "a", "folder": "sdk/a"}}, "reads": ["sdk"]}"#
       ),
     ]) { folder in
-      try run(["chmod", "+x", "sdk/gradlew"], in: folder)
+      try makeExecutable("\(folder)/sdk/gradlew")
       let passed = try runs(in: folder)
       #expect(passed.end == .exited(0), "\(passed.text)")
       try write(["sdk/broken": ""], in: folder)
@@ -275,7 +275,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
       """,
     ]) { folder in
       try run(["xcodegen", "generate", "--quiet"], in: folder)
-      try run(["chmod", "+x", "tools/xcodebuild"], in: folder)
+      try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let again = try attempt(
         [try besideTheTests("onegate"), "test", "p"], in: folder,
@@ -309,7 +309,7 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
       """,
     ]) { folder in
       try run(["xcodegen", "generate", "--quiet"], in: folder)
-      try run(["chmod", "+x", "tools/xcodebuild"], in: folder)
+      try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let hung = try attempt(
         [try besideTheTests("onegate"), "test", "p"], in: folder,

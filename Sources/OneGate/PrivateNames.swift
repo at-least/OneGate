@@ -338,9 +338,8 @@ private enum NamesSought {
 private func namesSought(repository: String, privateRepositories listed: () throws -> [String])
   throws -> NamesSought
 {
-  let url = try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: repository)
-  guard let url, let name = gitHubName(ofOrigin: url) else {
-    return .offGitHub(url)
+  guard let name = try originOnGitHub(of: repository) else {
+    return .offGitHub(try configuredOrigin(of: repository))
   }
   let privateRepositories: [String]
   do {

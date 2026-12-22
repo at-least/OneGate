@@ -16,6 +16,12 @@
           "fix": "move a test that needs @testable to Tests/OneGateTests"
         },
         {
+          "check": "test-programs-are-startable",
+          "why": "a program the test process wrote may still be open for writing in a child another test forked, and Linux then refuses to start it",
+          "refuse-lines": { "pattern": "\"chmod\", \"\\+x\"", "among": ["Tests"] },
+          "fix": "make it a program by makeExecutable(path), of Tests/Fixtures/Programs.swift"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

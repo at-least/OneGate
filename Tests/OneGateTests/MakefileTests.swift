@@ -37,10 +37,8 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     try FileManager.default.createDirectory(
       atPath: "\(folder)/stand-ins", withIntermediateDirectories: true)
     for program in ["ssh", "rsync"] {
-      _ = FileManager.default.createFile(
-        atPath: "\(folder)/stand-ins/\(program)",
-        contents: Data("#!/bin/sh\necho \"$0 $*\"\nexit 9\n".utf8),
-        attributes: [.posixPermissions: 0o755])
+      try write([program: "#!/bin/sh\necho \"$0 $*\"\nexit 9\n"], in: "\(folder)/stand-ins")
+      try makeExecutable("\(folder)/stand-ins/\(program)")
     }
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
@@ -89,9 +87,8 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
     try FileManager.default.createDirectory(
       atPath: "\(folder)/bin", withIntermediateDirectories: true)
     if swiftFound {
-      _ = FileManager.default.createFile(
-        atPath: "\(folder)/bin/swift", contents: Data("#!/bin/sh\n".utf8),
-        attributes: [.posixPermissions: 0o755])
+      try write(["bin/swift": "#!/bin/sh\n"], in: folder)
+      try makeExecutable("\(folder)/bin/swift")
     }
     let path = "\(folder)/bin"
     let text = try answer(

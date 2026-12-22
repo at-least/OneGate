@@ -88,13 +88,12 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
       atPath: "\(folder)/.stand-ins", withIntermediateDirectories: true)
     let standIn = """
       #!/bin/sh
-      case " $* " in *" get-url "*) kill -\(name) $PPID; while :; do :; done ;; esac
+      case " $* " in *" remote.origin.url "*) kill -\(name) $PPID; while :; do :; done ;; esac
       exec /usr/bin/git "$@"
 
       """
-    _ = FileManager.default.createFile(
-      atPath: "\(folder)/.stand-ins/git", contents: Data(standIn.utf8),
-      attributes: [.posixPermissions: 0o755])
+    try write([".stand-ins/git": standIn], in: folder)
+    try makeExecutable("\(folder)/.stand-ins/git")
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "private-names", "--commit", "HEAD"], in: folder,
       environment: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"])

@@ -30,8 +30,7 @@ private func shipping(
         withIntermediateDirectories: true)
       if makes {
         try write([path: text], in: root)
-        try FileManager.default.setAttributes(
-          [.posixPermissions: 0o755], ofItemAtPath: "\(root)/\(path)")
+        try makeExecutable("\(root)/\(path)")
       }
     }
     if !suiteFirst { try suite() }

@@ -186,30 +186,14 @@ package func review(
   }
 }
 
-/// The checkout a session works in, and the name its findings are filed by: the last part of its origin's address,
-/// with no .git, so that a worktree or a clone in any folder is filed with the repository.
+/// The checkout a session works in, and the name its findings are filed by.
 private struct ReviewedCheckout {
   let root: String
   let name: String
 
   init(holding folder: String) throws {
     root = try Repository(holding: folder).root
-    let origin = try attempt(git(["remote", "get-url", "origin"]), in: root)
-    guard origin.end == .exited(0), !origin.text.isEmpty else {
-      throw Refused(
-        "\(root) has no origin, whose name its findings are filed by: git remote add origin <address>"
-      )
-    }
-    var address = Substring(origin.text)
-    while address.hasSuffix("/") { address = address.dropLast() }
-    var last = String(address.split(whereSeparator: { "/:".contains($0) }).last ?? "")
-    if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
-    guard isAName(last) else {
-      throw Refused(
-        "\(root)'s origin \(origin.text) ends in no repository's name, which is letters, digits, ., _ and -, not "
-          + "first a dot")
-    }
-    name = last
+    name = try reviewedName(of: root)
   }
 }
 
@@ -319,7 +303,7 @@ struct FindingsClone {
             + "machine's file ~/\(reviewFileInHome), and at this machine's sign-in to it")
       }
     }
-    let configured = try answer(git(["-C", clone, "remote", "get-url", "origin"]))
+    let configured = try configuredOrigin(of: clone) ?? "no origin"
     guard configured == origin else {
       throw Refused(
         "\(clone) is a clone of \(configured), and the machine's file \(reviewFileInHome) names \(origin): delete "

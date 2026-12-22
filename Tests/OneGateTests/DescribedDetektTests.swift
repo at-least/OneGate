@@ -42,7 +42,7 @@ import Testing
         "bin/java": java, ".cache/onegate/jars/detekt-cli-\(Jar.detektVersion)-all.jar": "",
         ".cache/onegate/jars/00/a.jar": "",
       ], in: home)
-    try run(["chmod", "+x", "\(home)/bin/java"])
+    try makeExecutable("\(home)/bin/java")
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     func detekt() throws -> (end: End, text: String) {
       try attempt(

@@ -126,7 +126,7 @@ private func refusal(_ work: () throws -> Void) -> String? {
 /// hooks folder) would hide .git/hooks, so the repository names its own.
 private func hook(_ name: String, _ script: String, in repository: String) throws {
   try write([".git/hooks/\(name)": "#!/bin/sh\n\(script)\n"], in: repository)
-  try run(["chmod", "+x", "\(repository)/.git/hooks/\(name)"])
+  try makeExecutable("\(repository)/.git/hooks/\(name)")
   try git(["config", "core.hooksPath", "\(repository)/.git/hooks"], in: repository)
 }
 

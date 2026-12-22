@@ -12,7 +12,7 @@ private func with(
   try inRepository(files.merging(gate) { $1 }) { folder in
     let programs = "\(folder)/../programs"
     try write([program: "#!/bin/sh\n\(script)\n"], in: programs)
-    try run(["chmod", "+x", "\(programs)/\(program)"])
+    try makeExecutable("\(programs)/\(program)")
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     try work(folder, ["PATH": "\(programs):\(path)"])
   }
