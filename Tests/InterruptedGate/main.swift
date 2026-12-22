@@ -35,6 +35,20 @@ if place == "holds-lock" {
   sleep(1)
   exit(0)
 }
+if place == "waits-for-lock" {
+  // waits for the lock named, a SIGTERM going to another thread than the one that waits, as macOS may give it
+  let name = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      Thread.detachNewThread { while true { sleep(60) } }
+      var held = sigset_t()
+      unsafe sigemptyset(&held)
+      unsafe sigaddset(&held, SIGTERM)
+      unsafe pthread_sigmask(SIG_BLOCK, &held, nil)
+      exitOnError { try holdTheGateLock(named: name) }
+      return 0
+    })
+}
 if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
   let words = CommandLine.arguments.dropFirst(2)

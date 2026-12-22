@@ -43,6 +43,35 @@ import Testing
   }
 }
 
+@Test func aSignalEndsTheWaitForAGatesLockWhateverThreadIsGivenIt() throws {
+  let name = "test-\(UUID().uuidString)"
+  let lock = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name)"
+  defer {
+    for end in ["lock", "waiting"] { try? FileManager.default.removeItem(atPath: "\(lock).\(end)") }
+  }
+  try inFolder { folder in
+    try write(["\(name).lock": ""], in: (lock as NSString).deletingLastPathComponent)
+    let held = unsafe open("\(lock).lock", O_RDWR | O_CLOEXEC)
+    defer { close(held) }
+    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+    let script = """
+      "$1" waits-for-lock "$2" >"$3" 2>&1 &
+      pid=$!
+      until grep -qs "waiting for the other run of the gate" "$3"; do sleep 0.05; done
+      sleep 0.5
+      kill -TERM $pid
+      wait $pid
+      """
+    let said = "\(folder)/said"
+    let (end, _) = try attempt(
+      ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), name, said],
+      stoppingAfter: 20)
+    #expect(
+      end == .exited(128 + SIGTERM),
+      "\((try? String(contentsOfFile: said, encoding: .utf8)) ?? "")")
+  }
+}
+
 @Test func aLockNameThatHoldsASlashIsRefused() {
   #expect(throws: Refused.self) { try holdTheGateLock(named: "a/b") { _ in } }
 }
