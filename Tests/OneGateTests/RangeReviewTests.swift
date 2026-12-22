@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -99,4 +100,96 @@ private let reviewer = Reviewer(
   #expect(
     rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed) == failed
       + rangeWait)
+}
+
+/// A clone whose origin's default branch has the commits `messages` on its first, each changing a file, with origin's
+/// HEAD set: the commits, the first first.
+private func cloneWithCommits(
+  _ messages: [String], _ work: (_ clone: String, _ commits: [String]) throws -> Void
+) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    var commits = [try gitAnswer(["rev-parse", "HEAD"], in: folder)]
+    for message in messages {
+      try write(["\(message).txt": "\(message)\n"], in: folder)
+      try commit(message, in: folder)
+      commits.append(try gitAnswer(["rev-parse", "HEAD"], in: folder))
+    }
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try git(["remote", "set-head", "origin", "main"], in: folder)
+    try work(folder, commits)
+  }
+}
+
+/// Notes `line` on `commit` in the reviewer's ref as `onegate test` fetches it from origin.
+private func noted(_ line: String, on commit: String, in clone: String) throws {
+  try git(
+    ["notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", line, commit], in: clone)
+}
+
+/// A reviewer with no finished line has its ranges begin at the tip; with one, its range is the commits after its B,
+/// and is reviewed once a finished line stands on the tip.
+@Test func aClonesRangeBeginsAtTheTipOrAfterTheFinishedLine() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    #expect(try rangeToReview(in: clone, by: "fake").found == .start(tip: commits[3]))
+    try noted("fake m start \(commits[1])", on: commits[1], in: clone)
+    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(range.branch == "refs/remotes/origin/main")
+    #expect(range.tip == commits[3])
+    #expect(range.excluded == [commits[1]])
+    #expect(range.commits == [commits[2], commits[3]])
+    try noted("fake m range \(commits[1])..\(commits[3]) 2", on: commits[3], in: clone)
+    #expect(try rangeToReview(in: clone, by: "fake").found == .reviewed(tip: commits[3]))
+  }
+}
+
+/// A finished line whose B is gone, or stands only on another branch, is passed over and said, so its commits are in
+/// the default branch's range; of two that count, the one the other reaches is left out of the A's.
+@Test func aFinishedLineOffTheDefaultBranchIsPassedOver() throws {
+  try cloneWithCommits(["two", "three"]) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[1]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    let gone = "1234567890abcdef1234567890abcdef12345678"
+    try noted("fake m range \(commits[0])..\(gone) 0", on: commits[0], in: clone)
+    try noted("fake m range \(commits[0])..\(side) 1", on: side, in: clone)
+    let (alone, said) = try rangeToReview(in: clone, by: "fake")
+    #expect(alone == .start(tip: commits[2]))
+    // in the order of the notes' files, which is the commits' hashes
+    #expect(
+      Set(said) == [
+        "1234567890ab of a finished line is no commit of this clone, so it is passed over",
+        "\(side.prefix(12)) of a finished line is no commit that refs/remotes/origin/main reaches, so it is passed "
+          + "over",
+      ])
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    try noted("fake m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
+    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(range.excluded == [commits[1]])
+    #expect(range.commits == [commits[2]])
+  }
+}
+
+/// A range whose tip has a failed review of R2 noted is due a day after the time noted there.
+@Test func aRangeThatFailedOnItsTipIsDueADayAfterTheFailure() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    try noted(
+      "fake m range \(commits[0])..\(commits[1]) failed at 2026-12-22T07:00:00+0800: it broke",
+      on: commits[1], in: clone)
+    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(range.due == Date(timeIntervalSince1970: 1_797_894_000) + rangeWait)
+  }
 }

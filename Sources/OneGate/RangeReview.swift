@@ -76,7 +76,7 @@ private func isAHash(_ word: String) -> Bool {
   (7...40).contains(word.count) && word.allSatisfy { $0.isHexDigit && !$0.isUppercase }
 }
 
-/// The commits after which `reviewer`'s ranges begin, in the order of its lines: the B of each whole range it finished,
+/// The commits after which `reviewer`'s ranges begin, in the order of `lines`: the B of each whole range it finished,
 /// of each range whose every part it finished, and of each start line. A failed range covers nothing, so its commits
 /// are in the next range; whether a B is a commit the default branch reaches is git's to say (`rangeOf`).
 func rangesBeganAfter(by reviewer: String, lines: [String]) -> [String] {
@@ -146,3 +146,97 @@ func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?) ->
 
 /// The time of a line R2 noted, nil where it is none.
 func rangeLineTime(_ given: String) -> Date? { reviewTimeFormat().date(from: given) }
+
+/// The range of a clone that a reviewer has not reviewed, as `rangeToReview` finds it.
+struct ReviewRange: Equatable {
+  /// Origin's default branch, `refs/remotes/origin/<name>`.
+  let branch: String
+  /// Its tip, B, whole.
+  let tip: String
+  /// The B of each finished line that no other of them reaches, whole: A, or the A's.
+  let excluded: [String]
+  /// The commits of the range, the oldest first.
+  let commits: [String]
+  /// When it is due (`rangeDue`).
+  let due: Date
+}
+
+/// What `rangeToReview` found in a clone.
+enum RangeFound: Equatable {
+  /// The reviewer has no finished line the default branch reaches: its ranges begin after this tip, which a start line
+  /// is to be noted on.
+  case start(tip: String)
+  /// The default branch's tip is reviewed already.
+  case reviewed(tip: String)
+  case range(ReviewRange)
+}
+
+/// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
+/// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line:
+/// a finished line counts where its B is a commit of the clone that the default branch's tip reaches, as the old program
+/// noted every branch and a branch rebased or deleted since holds commits the default branch does not.
+func rangeToReview(in clone: String, by reviewer: String) throws -> (
+  found: RangeFound, said: [String]
+) {
+  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
+  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
+    throw Refused(
+      "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names none: set it with git remote "
+        + "set-head origin --auto, then run the command again")
+  }
+  let branch = head.text
+  let tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
+  let ref = "\(reviewNotesFetched)\(reviewer)"
+  let refThere = try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)
+  let lines =
+    refThere.isEmpty
+    ? []
+    : try answer(git(["grep", "--no-color", "-h", "-I", "-e", ".", ref]), in: clone)
+      .split(separator: "\n").map(String.init)
+  var said: [String] = []
+  var counted: [String] = []
+  for given in rangesBeganAfter(by: reviewer, lines: lines) {
+    let found = try attempt(
+      git(["rev-parse", "--verify", "--quiet", "\(given)^{commit}"]), in: clone)
+    guard found.end == .exited(0) else {
+      said.append(
+        "\(given.prefix(12)) of a finished line is no commit of this clone, so it is passed over")
+      continue
+    }
+    let reached = try attempt(git(["merge-base", "--is-ancestor", found.text, tip]), in: clone)
+    guard reached.end == .exited(0) else {
+      said.append(
+        "\(given.prefix(12)) of a finished line is no commit that \(branch) reaches, so it is passed over"
+      )
+      continue
+    }
+    if !counted.contains(found.text) { counted.append(found.text) }
+  }
+  guard !counted.isEmpty else { return (.start(tip: tip), said) }
+  let excluded = try answer(git(["merge-base", "--independent"] + counted), in: clone)
+    .split(separator: "\n").map(String.init).sorted()
+  let commits = try answer(
+    git(["rev-list", "--reverse", "--topo-order", tip] + excluded.map { "^\($0)" }), in: clone
+  ).split(separator: "\n").map(String.init)
+  guard let first = commits.first else { return (.reviewed(tip: tip), said) }
+  func committed(_ commit: String) throws -> Date {
+    let given = try answer(git(["show", "-s", "--format=%ct", commit]), in: clone)
+    guard let seconds = TimeInterval(given) else {
+      throw Refused("git show -s --format=%ct \(commit) gave \(given), which is no time in seconds")
+    }
+    return Date(timeIntervalSince1970: seconds)
+  }
+  // the newest failed line of R2 on this tip, as lines stand in their order of time; one finished would have ended
+  // the range above
+  var failedAt: Date?
+  for line in lines.compactMap(RangeLine.init)
+  where line.reviewer == reviewer && tip.hasPrefix(line.tip) {
+    if case .failed(let at?, _) = line.end { failedAt = rangeLineTime(at) }
+  }
+  let due = rangeDue(
+    firstCommitted: try committed(first), tipCommitted: try committed(tip), failedOnTipAt: failedAt)
+  return (
+    .range(ReviewRange(branch: branch, tip: tip, excluded: excluded, commits: commits, due: due)),
+    said
+  )
+}
