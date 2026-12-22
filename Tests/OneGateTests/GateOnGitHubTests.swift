@@ -126,7 +126,9 @@ private func failureNote(printed: String, status: String?) throws -> String {
   // a review's sandbox needs a newer systemd than ubuntu-24.04 has, and what is built on this one starts in no Debian 13
   #expect(own.contains("    runs-on: ubuntu-26.04\n"))
   let words = "make --old-file=build test"
-  #expect(own.contains("run: \(words)\n"))
+  // ended before its job is, as a failure: GitHub calls a job past its own bound cancelled, and keeps nothing of it
+  #expect(own.contains("    timeout-minutes: 150\n"))
+  #expect(own.contains("timeout-minutes: 120\n        run: \(words)\n"))
   #expect(own.contains(" onegate-build make build\n"))
   // the program built in the container is not built again, and the Makefile's own lines run
   let lines = try answer(

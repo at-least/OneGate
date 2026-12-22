@@ -16,7 +16,8 @@ jobs:
   # ubuntu-24.04 has systemd 255
   make-test:
     runs-on: ubuntu-26.04
-    # over 60, after which the gate itself ends a program that hangs, and says which and what it printed
+    # over the bound of make test below, which is ended first, as a failure that keeps its output: a job past its own
+    # bound is cancelled
     timeout-minutes: 150
     permissions:
       contents: read
@@ -54,6 +55,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "$PWD:$PWD" --workdir "$PWD" onegate-build make build
       # with the program as it was built above
       - name: make test
+        timeout-minutes: 120
         run: make --old-file=build test
       # so that no reader runs a failed program again to see what it printed
       - if: failure()
