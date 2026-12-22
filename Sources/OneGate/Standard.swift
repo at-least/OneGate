@@ -93,6 +93,13 @@ let standardSwiftSettingsWritten = """
   ]
   """
 
+/// Where a package with none of the settings may be: git holds none, as nothing would tell it from one that forgot
+/// them, and a mark that says so would be an exception a file writes for itself.
+let plainConsumerWritten =
+  "a package that has to show what a consumer with none of these settings sees is written by the test that builds it, its "
+  + "Package.swift with it, into a temporary folder it deletes after: git holds no such package, and no key or comment "
+  + "lets one be"
+
 /// Has the compiler ask of each public type whether it is Sendable. A type that does not say so compiles in its own
 /// package and is refused where another first shares it, which its author never sees.
 private let explicitSendable = #"{"treatWarning":{"_0":"ExplicitSendable","_1":"error"}}"#
@@ -512,7 +519,8 @@ private func refusePackagesOffTheStandard(
       if !off.isEmpty {
         throw Refused(
           "\(off.joined(separator: "\n"))\nevery Swift target is built with the standard settings alone, "
-            + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)")
+            + "unconditioned, in Swift 6, written once:\n\(standardSwiftSettingsWritten)\n\(plainConsumerWritten)"
+        )
       }
     },
     {

@@ -458,7 +458,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   so must each target of the package that one depends on, as without it a type that does not say is first refused in the
   package that shares it.
 
-  A target of C alone takes none, and a target in no folder is refused.
+  A target of C alone takes none, and a target in no folder is refused. A package that has to show what a consumer with
+  none of the settings sees is written by the test that builds it into a temporary folder, with its `Package.swift`: git
+  holds no such package, as nothing would tell it from one that forgot them.
 
   ```swift
   // swift-tools-version: 6.2

@@ -248,6 +248,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
     } throws: {
       "\($0)".hasPrefix("Package.swift: target Loose lacks .treatAllWarnings(as: .error), ")
         && "\($0)".contains("in Swift 6, written once:\nlet strict: [SwiftSetting] = [")
+        // a target with none on purpose looks as one that forgot them, so a test makes such a package itself
+        && "\($0)".hasSuffix(plainConsumerWritten)
     }
   }
 }
