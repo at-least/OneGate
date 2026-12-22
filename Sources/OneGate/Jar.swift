@@ -31,9 +31,11 @@ package struct Jar: Sendable {
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let part = "\(kept).\(UUID().uuidString)"
     defer { try? FileManager.default.removeItem(atPath: part) }
-    // a server's passing refusal (a 504, a 429) is asked again, as a run in a new container fetches every tool anew
+    // a server's passing refusal (a 504, a 429) is asked again, as a run in a new container fetches every tool anew.
+    // curl 8.14.1, macOS 27's, ends with 0 after a failure that --retry asks no second time (a 404), and says it in words
+    // alone, so that the file is looked for too; one cut short is refused by its sum
     let fetch = try attempt(["curl", "-fsSL", "--retry", "5", "-o", part, url])
-    guard fetch.end == .exited(0) else {
+    guard fetch.end == .exited(0), FileManager.default.fileExists(atPath: part) else {
       throw Refused(
         "\(fetch.text)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
           + "file there")
