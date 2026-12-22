@@ -131,7 +131,7 @@ func isAPlan(_ path: String) -> Bool {
 
 /// What a review gave, in OneGate's own words: a note is on origin, which may be public, and holds nothing a reviewer
 /// wrote.
-enum PlanReviewEnd: Equatable {
+enum ReviewEnd: Equatable {
   case points(Int)
   case quotaSpent
   case failed(String)
@@ -141,7 +141,7 @@ enum PlanReviewEnd: Equatable {
 /// (`isAFinishedPlanReview`, `isAPlanReviewWithNoQuota`): `<reviewer> <model> plan <parent>..<commit> <points>`, or
 /// `failed: <why>` in place of the points; the parent is `<commit>^`, or `none` for a first commit.
 func planNoteLine(
-  _ reviewer: Reviewer, commit: String, isFirst: Bool, end: PlanReviewEnd
+  _ reviewer: Reviewer, commit: String, isFirst: Bool, end: ReviewEnd
 ) -> String {
   let given =
     switch end {
@@ -156,7 +156,7 @@ func planNoteLine(
 
 /// How a review ended, from its answer: the count its last line gives where it exited 0, else a spent quota where its
 /// output says so, else a failure in OneGate's words. A finished answer may quote the words of a spent quota.
-func planReviewEnd(_ ended: End, answer: String, quotaSpent: String) -> PlanReviewEnd {
+func reviewEnd(_ ended: End, answer: String, quotaSpent: String) -> ReviewEnd {
   let last = answer.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
   if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
     return .points(Int(count.output.1) ?? 0)
@@ -303,7 +303,7 @@ package let reviewsFolderInHome = ".cache/onegate/reviews"
 private func reviewedAndNoted(
   _ commit: String, isFirst: Bool, plans: [String], of repository: String, in root: String,
   by reviewer: Reviewer, home: String, began: ContinuousClock.Instant, say: (Line) -> Void
-) throws -> PlanReviewEnd {
+) throws -> ReviewEnd {
   try removeWhatEndedRunsLeft(say: say)
   let reviews = "\(home)/\(reviewsFolderInHome)"
   for left in (try? FileManager.default.subpathsOfDirectory(atPath: reviews)) ?? []
@@ -332,7 +332,7 @@ private func reviewedAndNoted(
     reviewersHome: reviewersHome, say: say)
   let answer = "\(folderOfIt).txt"
   try Data(said.utf8).write(to: URL(fileURLWithPath: answer))
-  let end = planReviewEnd(ended, answer: said, quotaSpent: reviewer.quotaSpent)
+  let end = reviewEnd(ended, answer: said, quotaSpent: reviewer.quotaSpent)
   let line = planNoteLine(reviewer, commit: commit, isFirst: isFirst, end: end)
   try appendNote(line, on: commit, of: reviewer, in: root)
   say(

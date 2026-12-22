@@ -31,7 +31,7 @@ private let reviewer = Reviewer(
 /// failure.
 @Test(
   arguments: [
-    (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", PlanReviewEnd.points(1)),
+    (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", ReviewEnd.points(1)),
     (.exited(0), "Nothing found.\nPoints raised: 0", .points(0)),
     (.exited(1), "QUOTA SPENT, resets Monday", .quotaSpent),
     // a finished answer may quote the words, as of a plan about quotas
@@ -40,8 +40,8 @@ private let reviewer = Reviewer(
     (.exited(3), "Points raised: 1", .failed("the reviewer ended with exit status 3")),
     (.exited(0), "### 1. A\n", .failed("its answer does not end with the line Points raised: <n>")),
   ])
-func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: PlanReviewEnd) {
-  #expect(planReviewEnd(ended, answer: answer, quotaSpent: "QUOTA SPENT") == end)
+func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) {
+  #expect(reviewEnd(ended, answer: answer, quotaSpent: "QUOTA SPENT") == end)
 }
 
 /// The machine's reviewer of plans is refused with what to write where a key is missing or unknown, where a name

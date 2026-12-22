@@ -1,0 +1,239 @@
+import Foundation
+
+/// A point of a range's review as the reviewer wrote it: `found/<n>.md`, its title line `# …` and the text after it,
+/// and the proofs of `found/<n>/` taken, by their paths in that folder.
+struct FoundPoint: Equatable {
+  let number: Int
+  let title: String
+  let text: String
+  let proofs: [String]
+}
+
+/// What `found/` gave: its points in their order, and each thing of it left out, in OneGate's words.
+struct FoundAnswer: Equatable {
+  let points: [FoundPoint]
+  let leftOut: [String]
+}
+
+/// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so.
+let proofsBound = 1 << 20
+
+/// The reviewer's `found/` read for an answer whose last line says `count` points. Only regular files are taken, as a
+/// link would bring a file of the machine into the findings' repository: a link or anything else is left out and named,
+/// and so is a name that is no point's file `<n>.md` or folder `<n>/`, and a folder of proofs past `proofsBound`. Refused,
+/// with why, where the point files are not `1.md` to `<count>.md` or one has no title line, as then the last line or the
+/// files are wrong.
+func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
+  var leftOut: [String] = []
+  var files: [Int: String] = [:]
+  var folders: Set<Int> = []
+  for name in try FileManager.default.contentsOfDirectory(atPath: found).sorted() {
+    let path = "\(found)/\(name)"
+    let kind = try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+    let stem = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
+    guard let number = Int(stem), String(number) == stem, number >= 1 else {
+      leftOut.append("found/\(name), which is no point's file <n>.md or folder <n>/")
+      continue
+    }
+    switch (name.hasSuffix(".md"), kind) {
+    case (true, .typeRegular?): files[number] = path
+    case (false, .typeDirectory?): folders.insert(number)
+    default: leftOut.append("found/\(name), which is no regular file or folder")
+    }
+  }
+  let numbers = files.keys.sorted()
+  guard numbers == Array(stride(from: 1, through: count, by: 1)) else {
+    throw Refused(
+      "its last line says \(count) points, and found/ holds the point files "
+        + (numbers.isEmpty ? "of none" : numbers.map { "\($0).md" }.joined(separator: ", ")))
+  }
+  var points: [FoundPoint] = []
+  for (number, file) in files.sorted(by: { $0.key < $1.key }) {
+    let lines = try String(contentsOfFile: file, encoding: .utf8)
+      .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    let body = lines.drop { $0.allSatisfy(\.isWhitespace) }
+    guard let title = body.first, title.hasPrefix("# "), title.count > 2 else {
+      throw Refused("found/\(number).md begins with no title line # <title>")
+    }
+    var proofs: [String] = []
+    if folders.contains(number) {
+      let (taken, notTaken, bytes) = try regularFiles(under: "\(found)/\(number)")
+      leftOut += notTaken.map { "found/\(number)/\($0), which is no regular file" }
+      if bytes > proofsBound {
+        leftOut.append(
+          "found/\(number)/, of \(bytes) bytes, past the \(proofsBound) a point's proofs may hold")
+      } else {
+        proofs = taken
+      }
+    }
+    var text = Array(body.dropFirst())
+    while text.first?.allSatisfy(\.isWhitespace) == true { text.removeFirst() }
+    while text.last?.allSatisfy(\.isWhitespace) == true { text.removeLast() }
+    points.append(
+      FoundPoint(
+        number: number, title: String(title.dropFirst(2)), text: text.joined(separator: "\n"),
+        proofs: proofs))
+  }
+  for number in folders.subtracting(numbers).sorted() {
+    leftOut.append("found/\(number)/, of no point")
+  }
+  return FoundAnswer(points: points, leftOut: leftOut)
+}
+
+/// The regular files under `folder`, by their paths there, sorted; what is no regular file or folder, by its path; and
+/// the bytes of the files taken. A link is not followed.
+private func regularFiles(under folder: String) throws -> (
+  taken: [String], notTaken: [String], bytes: Int
+) {
+  var taken: [String] = []
+  var notTaken: [String] = []
+  var bytes = 0
+  func walk(_ relative: String) throws {
+    let here = relative.isEmpty ? folder : "\(folder)/\(relative)"
+    for name in try FileManager.default.contentsOfDirectory(atPath: here).sorted() {
+      let path = relative.isEmpty ? name : "\(relative)/\(name)"
+      let attributes = try FileManager.default.attributesOfItem(atPath: "\(folder)/\(path)")
+      switch attributes[.type] as? FileAttributeType {
+      case .typeRegular?:
+        guard let size = (attributes[.size] as? NSNumber)?.intValue else {
+          throw Refused("the size of \(folder)/\(path) was not given by the system")
+        }
+        taken.append(path)
+        bytes += size
+      case .typeDirectory?: try walk(path)
+      default: notTaken.append(path)
+      }
+    }
+  }
+  try walk("")
+  return (taken, notTaken, bytes)
+}
+
+/// What a range's finding says of its range, beside its points.
+struct RangeReviewed {
+  let repository: String
+  let range: ReviewRange
+  let reviewer: Reviewer
+  let form: RangeCopyForm
+  /// Each commit of the range as `<short> <subject>`, the newest first.
+  let commits: [String]
+  /// The machine it ran on, and where its answer is kept there.
+  let machine: String
+  let answer: String
+  let raised: String
+
+  /// `<A>[,<A>…]..<B>`, as its note and its findings name it.
+  var reviewed: String { "\(range.excluded.joined(separator: ","))..\(range.tip)" }
+
+  var given: String {
+    switch form {
+    case .history: "the range's history cut at its first A, read-only"
+    case .lastTree(let why):
+      "the tip's tree alone, as \(why), with the difference from each A and each commit's patch beside it"
+    }
+  }
+}
+
+/// The id of a range's finding: `<repository>/range-<B12>-<reviewer>-<n>`, its proofs in the folder of that name.
+func rangeFindingId(repository: String, tip: String, reviewer: String, number: Int) -> String {
+  "\(repository)/range-\(tip.prefix(12))-\(reviewer)-\(number)"
+}
+
+/// The finding of `point`, the `number`th of `total`, as the findings' repository holds it.
+func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, leftOut: [String])
+  -> Finding?
+{
+  let id = rangeFindingId(
+    repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name,
+    number: point.number)
+  let proofs =
+    point.proofs.isEmpty
+    ? ["None written."] : point.proofs.map { "- `\(id)/\($0)`" }
+  let file = """
+    ---
+    state: open
+    kind: range
+    repository: \(review.repository)
+    reviewer: \(review.reviewer.name)
+    model: \(review.reviewer.model)
+    reviewed: \(review.reviewed)
+    point: \(point.number) of \(total)
+    machine: \(review.machine)
+    system: linux
+    raised: \(review.raised)
+    ---
+    # \(point.title)
+
+    Point \(point.number) of \(total) of the review by \(review.reviewer.name) (\(review.reviewer.model)) of the range \
+    `\(review.reviewed)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
+    `\(review.answer)`.
+
+    **Found by reading alone: the review built nothing and ran no test, so this point is not proven by a run. Check it \
+    in the code or by a test before anything else.**
+
+    The range's \(review.commits.count) commit\(review.commits.count == 1 ? "" : "s"), newest first:
+
+    \(review.commits.map { "- \($0)" }.joined(separator: "\n"))
+
+    ## The point
+
+    \(point.text)
+
+    ## Its proof
+
+    \((proofs + leftOut.map { "Left out of the answer: \($0)." }).joined(separator: "\n"))
+
+    ## How to handle it
+
+    - It is reference, not a verdict: verify it in the code or by a test before it counts. Read a proof before you run \
+    it, and run it as a test would be run; weigh a patch as one of your own, never applied unread.
+    - Close it: \(closingCommands(id)).
+    - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
+
+    """
+  return Finding(id: id, file: file)
+}
+
+/// The id of the finding of a range's failed review: `<repository>/failed-range-<B12>-<reviewer>`.
+func failedRangeFindingId(repository: String, tip: String, reviewer: String) -> String {
+  "\(repository)/failed-range-\(tip.prefix(12))-\(reviewer)"
+}
+
+/// The finding of a range's review that failed as `why`, at the time `raised` names: the `failures`th failure of a
+/// range ending at its tip.
+func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) -> Finding? {
+  let id = failedRangeFindingId(
+    repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name)
+  let tip = String(review.range.tip.prefix(12))
+  let file = """
+    ---
+    state: open
+    kind: failed
+    repository: \(review.repository)
+    reviewer: \(review.reviewer.name)
+    model: \(review.reviewer.model)
+    reviewed: \(review.reviewed)
+    failures: \(failures)
+    machine: \(review.machine)
+    system: linux
+    raised: \(review.raised)
+    ---
+    # Review failed (\(review.reviewer.name) \(review.reviewer.model)): the range ending at \(tip)
+
+    The review of the range `\(review.reviewed)` of \(review.repository) by \(review.reviewer.name) \
+    (\(review.reviewer.model)) failed on \(review.machine) at \(review.raised), its failure \(failures) of that range.
+
+    **Why:** \(why.split(whereSeparator: \.isNewline).joined(separator: " "))
+
+    **What follows:** its commits are not counted as reviewed. It is tried again with the next range that holds \(tip): \
+    a new tip once it is due, or this tip a day after \(review.raised). What the reviewer said is on \(review.machine) \
+    at `\(review.answer)`.
+
+    ## How to handle it
+
+    - The failure is the review's: where its why names nothing of this repository, nothing here is to mend. It is closed \
+    as reviewed once a range holding \(tip) is reviewed, or by \(closingCommands(id)).
+
+    """
+  return Finding(id: id, file: file)
+}

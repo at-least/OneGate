@@ -68,11 +68,15 @@ package enum Closing: Equatable, Sendable {
   case mended(commit: String)
   /// It did not hold, and why.
   case noFault(why: String)
+  /// A failed review's, closed by OneGate once the same reviewer reviewed a range holding its tip: that range,
+  /// `<A>[,<A>…]..<B>`.
+  case reviewed(range: String)
 
   var outcome: String {
     switch self {
     case .mended(let commit): "mended \(commit)"
     case .noFault: "no-fault"
+    case .reviewed(let range): "reviewed \(range)"
     }
   }
 
@@ -80,6 +84,8 @@ package enum Closing: Equatable, Sendable {
     switch self {
     case .mended(let commit): "Held, and mended in commit \(commit)."
     case .noFault(let why): "Did not hold: \(why)"
+    case .reviewed(let range):
+      "Its commits were reviewed in the range \(range), by the same reviewer."
     }
   }
 }

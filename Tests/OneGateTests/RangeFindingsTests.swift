@@ -1,0 +1,126 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// What `foundAnswer` gave: its answer, or its refusal's words.
+private enum Read: Equatable {
+  case answer(FoundAnswer)
+  case refused(String)
+
+  func get() throws -> FoundAnswer {
+    guard case .answer(let answer) = self else {
+      throw Refused("an answer was wanted, and found/ was refused: \(self)")
+    }
+    return answer
+  }
+}
+
+/// A found/ of points written as `files`, with a link to a file of the machine among the proofs: what is read of it.
+private func read(
+  _ files: [String: String], raised count: Int, more: (String) throws -> Void = { _ in }
+) throws -> Read {
+  try inFolder { folder in
+    let found = "\(folder)/found"
+    try FileManager.default.createDirectory(atPath: found, withIntermediateDirectories: true)
+    try write(files, in: found)
+    try more(found)
+    do {
+      return .answer(try foundAnswer(in: found, raised: count))
+    } catch let refused as Refused {
+      return .refused("\(refused)")
+    }
+  }
+}
+
+/// The points are the files 1.md to n.md with their regular proofs; a link, a name of no point, and a folder of no point
+/// are left out and named.
+@Test func foundIsReadForItsPointsAndItsRegularProofs() throws {
+  let got = try read(
+    [
+      "1.md": "\n# One\n\nWhere: a.swift\n\n", "2.md": "# Two\nwhat\n", "2/proof.txt": "p\n",
+      "2/sub/run.sh": "true\n", "notes.txt": "n\n", "3/x.txt": "x\n",
+    ], raised: 2
+  ) { found in
+    try FileManager.default.createDirectory(atPath: "\(found)/1", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(found)/1/passwd", withDestinationPath: "/etc/passwd")
+  }
+  let answer = try got.get()
+  #expect(
+    answer.points == [
+      FoundPoint(number: 1, title: "One", text: "Where: a.swift", proofs: []),
+      FoundPoint(number: 2, title: "Two", text: "what", proofs: ["proof.txt", "sub/run.sh"]),
+    ])
+  #expect(
+    answer.leftOut == [
+      "found/notes.txt, which is no point's file <n>.md or folder <n>/",
+      "found/1/passwd, which is no regular file", "found/3/, of no point",
+    ])
+}
+
+/// An answer whose last line's count is not its point files, or a point with no title line, is refused with why; a
+/// folder of proofs past the bound is left out whole.
+@Test func aWrongCountOrTitleIsRefusedAndTooManyProofsAreLeftOut() throws {
+  let files = ["1.md": "# One\n", "2.md": "# Two\n"]
+  #expect(
+    try read(files, raised: 3)
+      == .refused("its last line says 3 points, and found/ holds the point files 1.md, 2.md"))
+  #expect(
+    try read([:], raised: 1)
+      == .refused("its last line says 1 points, and found/ holds the point files of none"))
+  #expect(
+    try read(["1.md": "One\n"], raised: 1)
+      == .refused("found/1.md begins with no title line # <title>"))
+  let big = try read(
+    ["1.md": "# One\n", "1/big": String(repeating: "x", count: proofsBound + 1)], raised: 1
+  )
+  .get()
+  #expect(big.points.first?.proofs == [])
+  #expect(big.leftOut == ["found/1/, of 1048577 bytes, past the 1048576 a point's proofs may hold"])
+}
+
+private let range = ReviewRange(
+  branch: "refs/remotes/origin/main", tip: "3ed36bb0bf64470f4d70035c627361ee76b38ff2",
+  excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
+  commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0))
+private let reviewed = RangeReviewed(
+  repository: "tool", range: range,
+  reviewer: Reviewer(
+    name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+    planPrompt: "/p", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
+  form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "boss",
+  answer: "/home/u/.cache/onegate/reviews/tool/3ed36bb0bf64-range-fake.txt",
+  raised: "2026-12-22T07:00:00+0800")
+
+/// A range's point is a finding the reader of findings reads, with the fields a session is shown, its proofs by
+/// their paths in the findings' repository, what was left out, and how to close it.
+@Test func aRangesPointIsAFindingWithItsProofsAndHowToCloseIt() throws {
+  let point = FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"])
+  let finding = try #require(
+    rangeFinding(point, of: 2, reviewed, leftOut: ["found/1/link, which is no regular file"]))
+  #expect(finding.id == "tool/range-3ed36bb0bf64-fake-1")
+  #expect(finding.title == "A fault")
+  #expect(finding.isOpen)
+  #expect(finding["kind"] == "range")
+  #expect(finding["point"] == "1 of 2")
+  #expect(finding["reviewed"] == "\(range.excluded[0])..\(range.tip)")
+  #expect(finding.file.contains("- `tool/range-3ed36bb0bf64-fake-1/run.sh`"))
+  #expect(finding.file.contains("Left out of the answer: found/1/link, which is no regular file."))
+  #expect(finding.file.contains(closingCommands(finding.id)))
+}
+
+/// A failed review is one finding of its range, which says why and when it is tried again, and is closed as reviewed
+/// by the range that holds its tip.
+@Test func aFailedRangeIsAFindingClosedAsReviewed() throws {
+  let failed = try #require(
+    failedRangeFinding(reviewed, why: "the reviewer ended with exited(3)", failures: 2))
+  #expect(failed.id == "tool/failed-range-3ed36bb0bf64-fake")
+  #expect(failed["kind"] == "failed")
+  #expect(failed["failures"] == "2")
+  #expect(failed.file.contains("**Why:** the reviewer ended with exited(3)"))
+  let closed = failed.closed(.reviewed(range: "a..b"), at: "2026-12-23T07:00:00+0800")
+  #expect(closed["outcome"] == "reviewed a..b")
+  #expect(!closed.isOpen)
+}
