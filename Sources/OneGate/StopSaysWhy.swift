@@ -40,6 +40,31 @@ struct Stop {
     rest = given.dropFirst(condition == nil ? 0 : 1)
   }
 
+  /// Whether it is a `precondition(false, …)` with statements after it, as one the compiler wants for a value to return:
+  /// it warns of each that stands after a `fatalError`, which it knows never returns.
+  var stopsWhatFollows: Bool {
+    condition?.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.false)
+      && Self.isFollowed(call.parent)
+  }
+
+  /// Whether `onegate format` writes it: the rest are the refusal's to tell.
+  var isWrittenByTheFormat: Bool {
+    function != "fatalError" && isAStatement && saysWhy && !stopsWhatFollows
+  }
+
+  /// Whether a statement stands after this one that runs only once this one has: in its block, and where the block is an
+  /// `#if`'s or a `do`'s, after that.
+  private static func isFollowed(_ statement: Syntax?) -> Bool {
+    guard let statement = statement?.as(CodeBlockItemSyntax.self),
+      let block = statement.parent?.as(CodeBlockItemListSyntax.self)
+    else { return false }
+    if block.last?.id != statement.id { return true }
+    if let clause = block.parent?.as(IfConfigClauseSyntax.self) {
+      return isFollowed(clause.parent?.parent?.parent)
+    }
+    return isFollowed(block.parent?.parent?.as(DoStmtSyntax.self)?.parent)
+  }
+
   static let functions: Set = ["fatalError", "precondition", "preconditionFailure"]
 
   /// Whether a message is given that is not the empty one.
@@ -159,8 +184,7 @@ private struct Written {
   }
 }
 
-/// `text` with each stop the rule refuses written as it wants it, where it is a statement of its own and says why: the
-/// others are the refusal's to tell. A test's are left, as there no stop is to be, and so is a file that does not parse.
+/// `text` with each stop the rule refuses that the format writes (`isWrittenByTheFormat`) as the rule wants it. A test's are left, as there no stop is to be, and so is a file that does not parse.
 func withStopsThatSayWhy(_ text: String) -> String {
   var text = text
   while true {
@@ -184,8 +208,7 @@ private final class StopsToWrite: SyntaxVisitor {
   private(set) var found: [(call: FunctionCallExprSyntax, stop: Stop)] = []
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    guard let stop = Stop(node), stop.function != "fatalError", stop.isAStatement, stop.saysWhy
-    else { return .visitChildren }
+    guard let stop = Stop(node), stop.isWrittenByTheFormat else { return .visitChildren }
     found.append((node, stop))
     return .skipChildren
   }

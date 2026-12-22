@@ -557,9 +557,10 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
-/// Answers the files it changed, as their bytes before and after tell.
+/// Answers the files it changed, as their bytes before and after tell; `say` is told of those whose stops it wrote, as
+/// that changes the code and not its layout alone.
 package func rewriteToTheStandard(
-  repository: String, frozen: Set<String> = []
+  repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
@@ -573,11 +574,12 @@ package func rewriteToTheStandard(
   let before = Dictionary(
     all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
   var describedAnew = false
-  // a file one tool cannot read leaves the other languages laid out
+  // a file one tool cannot parse leaves the other languages laid out
   try refuseTogether([
     {
       try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
         if !swift.isEmpty {
+          var stopsWritten: [String] = []
           for (file, text) in zip(
             swift,
             try fromEachText(swift, in: repository) { _, text in
@@ -588,7 +590,14 @@ package func rewriteToTheStandard(
             // not in place of the file, whose mode and links stay
             if let text = text.flatMap(\.self) {
               try Data(text.utf8).write(to: URL(fileURLWithPath: "\(repository)/\(file)"))
+              stopsWritten.append(file)
             }
+          }
+          if !stopsWritten.isEmpty {
+            say(
+              .passed(
+                "gate: a precondition or preconditionFailure, whose message a release build does not print, is written as a "
+                  + "fatalError in \(stopsWritten.joined(separator: " "))"))
           }
           try layOut(
             by: "swift-format",

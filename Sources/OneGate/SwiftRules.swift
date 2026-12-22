@@ -283,7 +283,6 @@ private final class SwiftRules: SyntaxVisitor {
   /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both.
   private func refuseSilence(of stop: Stop, _ node: FunctionCallExprSyntax) {
     if stop.function == "fatalError", stop.saysWhy { return }
-    let isWritten = stop.isAStatement && stop.saysWhy
     let written = stop.written
     let text =
       written.contains("\n")
@@ -298,7 +297,10 @@ private final class SwiftRules: SyntaxVisitor {
         + (stop.function == "precondition" && !stop.isAStatement ? ", a statement of its own" : "")
         + (stop.saysWhy
           ? "" : " with why the program stops there in place of …, which nothing here says")
-        + (isWritten ? ", which onegate format writes too" : ""))
+        + (stop.stopsWhatFollows
+          ? ", and delete the statements after it, which never run and which the compiler then warns of"
+          : "")
+        + (stop.isWrittenByTheFormat ? ", which onegate format writes too" : ""))
   }
 
   /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it

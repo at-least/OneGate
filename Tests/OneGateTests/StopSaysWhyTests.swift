@@ -261,3 +261,31 @@ func eachStopOfALineIsWritten(line: String, written: String) {
     }
   }
 }
+
+/// The compiler wants a value after a `precondition(false, …)` and warns of any statement after a `fatalError`, so one
+/// written by the format would not build in the standard's settings.
+@Test(arguments: [
+  "func f() -> Int {\n  precondition(false, \"x\")\n  return 0\n}\n",
+  "func f() -> Int {\n  #if DEBUG\n    precondition(false, \"x\")\n  #endif\n  return 0\n}\n",
+  "func f() -> Int {\n  do {\n    precondition(false, \"x\")\n  }\n  return 0\n}\n",
+])
+func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
+  #expect(withStopsThatSayWhy(text) == text)
+  #expect(
+    swiftFindings(in: text, of: "Sources/a.swift", builtOnMacOS: true).contains {
+      $0.contains("write fatalError(\"x\"), and delete the statements after it")
+        && !$0.contains("onegate format")
+    })
+}
+
+@Test func theFormatSaysWhichFilesStopsItWrote() throws {
+  try inRepository(["a.swift": "precondition(a, \"x\")\n", "b.swift": "let  b = 1\n"]) { folder in
+    var said: [String] = []
+    let changed = try rewriteToTheStandard(repository: folder) { said.append("\($0)") }
+    #expect(changed == ["a.swift", "b.swift"])
+    #expect(said.count == 1)
+    #expect(said.first?.contains("written as a fatalError") == true, "\(said)")
+    #expect(said.first?.contains("a.swift") == true)
+    #expect(said.first?.contains("b.swift") == false)
+  }
+}
