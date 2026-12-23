@@ -721,8 +721,10 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   Swift's own by a full version or a digest (`FROM swift:6.4.3-trixie`), a pass of any Swift counts and is found before
   the image is built. Where it does not (`FROM swiftlang/swift:nightly-main-trixie`, or `FROM debian:13` with a `RUN`
   that installs Swift; `whatFixesNoSwift` in Sources/OneGate/Container.swift tells), the image is built first and asked
-  for its Swift, and a pass of that one alone counts. A `FROM swift:` whose tag names no full version (`swift:6.4`) is
-  refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  for its Swift, and a pass of that one alone counts. Whether the file fixes the Swift is read from the `FROM` that
+  the last stage begins with alone, through the names of earlier stages: a `RUN` or a `COPY --from` that puts another
+  Swift over that of a `FROM swift:6.4.3-trixie` is not seen, and a pass of any Swift counts there too. A `FROM swift:`
+  whose tag names no full version (`swift:6.4`) is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
   while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
   (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
   no record read or written; on Linux `one-gate test --all` refuses it, as

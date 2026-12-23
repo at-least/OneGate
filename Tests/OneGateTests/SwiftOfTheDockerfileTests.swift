@@ -101,6 +101,28 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
     }
   }
 
+  /// A whole run makes its container from that file, so a pass of files without it is not taken for one of such a run.
+  @Test func aTreeThatPassedWithNoDockerfileIsRefusedWithTheFileToWrite() throws {
+    try inRepository(["a": "1"]) { folder in
+      let passed = runGate(
+        [Part("src") { (steps) throws(PartStopped) in try steps.step("unit") {} }],
+        repository: folder,
+        run: .all
+      ) { _ in }
+      #expect(passed == 0)
+      #expect(try recordedPass(of: ["src"], repository: folder) != nil)
+      var said: [Line] = []
+      let status = gateRun(
+        ["test", "--all"], on: [.linux], repository: folder, inAContainer: false,
+        say: { said.append($0) }, privateRepositories: { [] }
+      ) { [Part("src") { (steps) throws(PartStopped) in try steps.step("unit") {} }] }
+      #expect(status == 1, "\(said)")
+      let missing = "gate: \(missingContainerFile(swift: try toolchain(), python: false))"
+      #expect(said.last == .failed(missing), "\(said)")
+      #expect(missing.hasPrefix("gate: one-gate.Dockerfile is not there, "))
+    }
+  }
+
   /// In a process of its own, as it puts a docker first on the PATH of the whole process and gives it another home.
   @Test func aPassOfTheSwiftInTheImageRunsNoContainerAndOneOfAnotherDoes() async {
     await #expect(processExitsWith: .success) {
