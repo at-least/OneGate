@@ -25,13 +25,26 @@ func tracer(inStatus text: String) throws -> Int32? {
   return process == 0 ? nil : process
 }
 
-#if os(Linux)
-  /// What traces this process, nil where nothing does.
-  package func tracerOfThisProcess() throws -> Tracer? {
+/// What traces this process, nil where nothing does, and on macOS, which has no strace.
+package func tracerOfThisProcess() throws -> Tracer? {
+  #if os(Linux)
     let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
     return try tracer(inStatus: status).map { process in
       let name = try? String(contentsOfFile: "/proc/\(process)/comm", encoding: .utf8)
       return Tracer(process: process, name: name?.trimmingCharacters(in: .newlines))
     }
-  }
-#endif
+  #else
+    return nil
+  #endif
+}
+
+/// Names, by its process number, the gate that something traces to all it starts, which are traced with it.
+package let tracedGateVariable = "ONE_GATE_TRACED_GATE"
+
+/// What traces this gate, nil where nothing does, and where a gate that is traced started it, however many programs
+/// stand between: it is then one that a test of that gate runs, in a repository of the test's own, whose record the test
+/// asks about and no other run reads. So the tests of a gate pass in the traced run of `one-gate reads` too.
+func tracerOfThisGate() throws -> Tracer? {
+  if let outer = environmentOfTheGate[tracedGateVariable], outer != "\(getpid())" { return nil }
+  return try tracerOfThisProcess()
+}

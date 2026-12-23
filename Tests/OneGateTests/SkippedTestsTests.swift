@@ -65,6 +65,22 @@ private func saidOfTheSkipped(in output: String) -> String {
       ])
 }
 
+/// The first line of a reason may end as the line of a test that started, or of one that ended, does.
+@Test func aSkipWhoseReasonReadsLikeAnotherLineIsOneAllTheSame() {
+  let output = """
+    ➜ Test started() skipped: "the server has not started.
+    and will not"
+    ➜ Test passed() skipped: "it passed after 0.500 seconds.
+    and then hung"
+    """
+  #expect(
+    swiftTestsSkipped(output) == [
+      SkippedTest(name: "started()", reason: "the server has not started. and will not"),
+      SkippedTest(name: "passed()", reason: "it passed after 0.500 seconds. and then hung"),
+    ])
+  #expect(testsStartedAndNotEnded(output) == [])
+}
+
 /// `Test.cancel` ends a test as one that is left out, after it started; the run counts it as passed.
 @Test func aTestThatCancelledItselfIsOneSkippedAndHasEnded() {
   let output = """
@@ -72,11 +88,20 @@ private func saidOfTheSkipped(in output: String) -> String {
     ◇ Test why() started.
     ➜ Test bare() was cancelled after 0.001 seconds.
     ➜ Test why() was cancelled after 0.001 seconds: "no server"
+    ◇ Test warned() started.
+    ◇ Test known() started.
+    ◇ Test "ends (b) with 1 issue: "z"" started.
+    ➜ Test warned() was cancelled after 0.001 seconds with 1 warning.
+    ➜ Test known() was cancelled after 0.001 seconds with 2 warnings and 1 known issue: "no "server""
+    ➜ Test "ends (b) with 1 issue: "z"" was cancelled after 0.001 seconds with 1 known issue: "why"
     """
   #expect(
     swiftTestsSkipped(output) == [
       SkippedTest(name: "bare()", reason: nil),
       SkippedTest(name: "why()", reason: "no server"),
+      SkippedTest(name: "warned()", reason: nil),
+      SkippedTest(name: "known()", reason: "no \"server\""),
+      SkippedTest(name: "\"ends (b) with 1 issue: \"z\"\"", reason: "why"),
     ])
   #expect(testsStartedAndNotEnded(output) == [])
 }

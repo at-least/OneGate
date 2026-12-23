@@ -623,7 +623,8 @@ is skipped when what it tests changed. So a gate has two runs:
   target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails. A process has one tracer
   only, so in a process that is traced already it refuses before it runs a step, and names what traces it. A test that
   starts a tracer of its own fails under it for the same cause, and is to be skipped where `TracerPid` in
-  `/proc/self/status` is not 0, with the reason, which the step's line then says.
+  `/proc/self/status` is not 0, with the reason, which the step's line then says. So `one-gate test` in a process that is
+  traced runs every step and records no pass, of a step or of the whole, and says what traces it.
 - `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
   (below), and by hand before a release and before a library's tag: every test step, and a pass recorded. A step it
   fails that reads none of the files changed since that last pass was skipped by every run since, and it says so: when

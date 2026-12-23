@@ -269,6 +269,15 @@ func testLine(_ line: Substring) -> TestLine? {
   let rest = line[mark.range.upperBound...]
   // one argument's case of a test: its start has a line, its end none, and the test's own end stands for it
   if rest.hasPrefix("case passing ") { return nil }
+  // before the others, as the first line of a reason may end as a start's or an end's line does. A display name may hold
+  // the words of a skip too: the first after the end of a name are the line's own. A test that cancelled itself is one
+  // left out too, and its line may count the warnings and known issues it had
+  if let end = rest.wholeMatch(
+    of:
+      /(".*?"|[^"].*?\))\ (?:skipped|was\ cancelled\ after\ [0-9]+\.[0-9]+\ seconds(?:\ with\ [^:"]+)?)(?:\.|:\ "(.*))/
+  ), let name = testName(end.1) {
+    return .skipped(name, quoted: end.2)
+  }
   if rest.hasSuffix(" started.") {
     return testName(rest.dropLast(" started.".count)).map { .started($0) }
   }
@@ -278,14 +287,6 @@ func testLine(_ line: Substring) -> TestLine? {
     let seconds = Double(end.2)
   {
     return testName(end.1).map { .ended($0, seconds: seconds) }
-  }
-  // the reason comes after it, and may hold such words as a display name may: the first after the end of a name are the
-  // line's own. A test that cancelled itself is one left out too
-  if let end = rest.wholeMatch(
-    of:
-      /((?:".*?"|[^"].*?\))(?:\ with\ \d+\ test\ cases?)?)\ (?:skipped|was\ cancelled\ after\ [0-9]+\.[0-9]+\ seconds)(?:\.|:\ "(.*))/
-  ) {
-    return testName(end.1).map { .skipped($0, quoted: end.2) }
   }
   return nil
 }

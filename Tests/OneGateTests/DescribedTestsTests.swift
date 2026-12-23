@@ -68,7 +68,7 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
       """#.utf8))
   let names =
     "T/a() (the reason given: no \"server\"); T/b(), T/c() (the reason given: later); "
-    + "T/d() (the run's record gives no reason)"
+    + "T/d() (OneGate read no reason in the run's record)"
   #expect(
     saidSkipped(ran.skipped, noReason: XcodeTestsRan.noReason) == ", 4 of them skipped: \(names)")
   #expect(
@@ -179,6 +179,14 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
 ) {
   let refusal = tests.refusal(listed: ["T/a()", "T/b()", "U/c()"], ran: XcodeTestsRan(ends: ran))
   #expect(refusal?.contains(why) == true, "\(refusal ?? "passed")")
+}
+
+@Test func aRunOfXcodebuildThatRanNothingIsToldOfTheTestsMissingAlone() {
+  let refusal = chosen(only: ["T"]).refusal(listed: ["T/a()", "U/c()"], ran: XcodeTestsRan())
+  #expect(
+    refusal
+      == "T/a()\nxcodebuild built the tests above and ran none of them: look at what its output says of them"
+  )
 }
 
 /// A name of no test is refused from the build's list, before any test runs.

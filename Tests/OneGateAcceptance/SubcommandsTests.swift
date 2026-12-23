@@ -642,6 +642,48 @@ import Testing
     }
   }
 
+  /// A test that starts a strace skips in a traced gate, so a pass there would have the next run skip its step. A gate that
+  /// a step of a traced one starts in another repository, as the tests of a gate do, records its own as ever.
+  @Test(.startsAStrace) func aGateThatIsTracedRecordsNoPassAndOneItsStepStartsElsewhereDoes() throws
+  {
+    let program = try besideTheTests("one-gate")
+    func gate(_ script: String) -> [String: String] {
+      [
+        "a": "1",
+        "one-gate.json": describedGate(
+          describedStep("s", script, reads: "a"), part: "p", systems: ["linux"]),
+      ]
+    }
+    try inRepository(gate("echo ran >>../inner-ran")) { inner in
+      try inRepository(
+        gate("echo ran >>../ran; cd '\(inner)' && env -u ONE_GATE_CONTAINER '\(program)' test")
+      ) { folder in
+        func ran(_ file: String) -> Int {
+          ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        // the changed steps, and as in the container the whole, which records a pass of the tree
+        for (count, words) in [(1, ["test"]), (2, ["test", "--all"])] {
+          let (end, text) = try attempt(
+            ["strace", "-f", "-o", "/dev/null", "env"]
+              + (words.count > 1 ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
+              + [program] + words, in: folder)
+          #expect(end == .exited(0), "\(text)")
+          let said = text.matches(
+            of: /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests/)
+          #expect(said.count == 1, "\(text)")
+          #expect(ran("\(folder)/../ran") == count, "\(text)")
+        }
+        // the gate inside passed once for its files, in the first
+        #expect(ran("\(inner)/../inner-ran") == 1)
+        let untraced = try oneGate("test", in: folder)
+        #expect(untraced.end == .exited(0), "\(untraced.text)")
+        #expect(ran("\(folder)/../ran") == 3, "\(untraced.text)")
+        let again = try oneGate("test", in: folder)
+        #expect(ran("\(folder)/../ran") == 3, "\(again.text)")
+      }
+    }
+  }
+
   /// `one-gate test-main` runs one-gate reads in a worktree git added, which holds none of the main checkout's ignored
   /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
   /// after it.

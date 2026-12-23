@@ -125,7 +125,7 @@ private let failedAndPassed = "failed a try and passed another"
 
 /// What a result bundle says of its tests, each by its name as xcodebuild lists it.
 struct XcodeTestsRan {
-  static let noReason = "the run's record gives no reason"
+  static let noReason = "OneGate read no reason in the run's record"
 
   /// How each ended.
   var ends: [String: String] = [:]
@@ -239,7 +239,8 @@ extension DescribedXcodebuildTest {
         failed.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
           + "\nthe tests above did not pass: mend each")
     }
-    if failed.isEmpty, !ran.ends.values.contains("Passed") {
+    // of a run that ran nothing, the tests missing say all there is to say
+    if failed.isEmpty, !ran.ends.isEmpty, !ran.ends.values.contains("Passed") {
       let skipped = ran.skipped
       refusals.append(
         skipped.isEmpty
@@ -380,8 +381,8 @@ let nodeReporter = """
       if (type === 'test:summary') {
         said = data.file ? { file: data.file, tests: data.counts.tests } : { passed: data.counts.passed };
       } else if (type === 'test:pass' && data.skip !== undefined) {
-        // a skip that gives no reason is the value true
-        said = { skipped: data.name, reason: data.skip === true ? undefined : data.skip };
+        // a skip that gives no reason is the value true, and a reason is whatever the test gave: a number, an Error
+        said = { skipped: data.name, reason: data.skip === true ? undefined : String(data.skip) };
       } else if (type === 'test:fail' && data.todo !== undefined) said = { failedTodo: data.name };
       if (said) yield JSON.stringify(said) + '\\n';
     }
