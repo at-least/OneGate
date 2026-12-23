@@ -816,13 +816,15 @@ the version that gave it, so what the faulty one passed runs again.
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
 installed beside it until each repository has moved. You move it in one commit:
 
-1. Run `one-gate format` in its checkout. In each text file git tracks or would add, those in hidden folders and in
-   `testdata` and generated ones too, it writes `one-gate` for the word `onegate` and `at-least/one-gate` for
-   `at-least/OneGate`, says how many lines of which file, renames `onegate.json` and `onegate.Dockerfile` by `git mv`, and
-   lays the files out. One that was stopped midway is finished by running it again.
+1. Run `one-gate format` in its checkout, with no other work uncommitted, as all is committed at the end. In each text
+   file git tracks or would add, those in hidden folders and in `testdata` and generated ones too, it writes `one-gate`
+   for the word `onegate` and `at-least/one-gate` for `at-least/OneGate`, says how many lines of which file, renames
+   `onegate.json` and `onegate.Dockerfile` by `git mv`, and lays the files out. One that was stopped midway is finished by
+   running it again.
 2. Read what it lists as left, each with its place and why (`WhyLeft` in Sources/OneGate/MoveFromTheFormerProgram.swift),
-   and write by hand what is to say `one-gate` there. Look at the articles too, as "an `onegate.json`" is now "an
-   `one-gate.json`".
+   and write by hand what is to say `one-gate` there. An "an" before the word is written "a", but not one that ends the
+   line before: look at those. Read the whole diff of each file it names as one where `one-gate` stood already, as a line
+   of it that was about the program before alone was written too.
 3. Run `one-gate test`, and commit all of it.
 
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what

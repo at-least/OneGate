@@ -8,8 +8,14 @@ import Testing
 
 private let picture = Data([0x89, 0x50, 0x00]) + Data("onegate".utf8)
 /// A line in Latin-1, whose é is no UTF-8.
-private let latin = Data("caf".utf8) + Data([0xE9]) + Data(" onegate test\n".utf8)
-private let movedLatin = Data("caf".utf8) + Data([0xE9]) + Data(" one-gate test\n".utf8)
+private let latin = Data("caf".utf8) + Data([0xE9]) + Data("\tonegate test\u{0C}\r\n".utf8)
+private let movedLatin = Data("caf".utf8) + Data([0xE9]) + Data("\tone-gate test\u{0C}\r\n".utf8)
+/// Binaries that git takes for texts: a NUL far from the start, and none at all.
+private let binaries = [
+  "late.pdf": Data("onegate\n\(String(repeating: "x", count: 9000))".utf8) + Data([0]),
+  "control.font": Data("onegate ".utf8) + Data([0xE9, 0x01]),
+  "delete.font": Data("onegate ".utf8) + Data([0xE9, 0x7F]),
+]
 private let migration = "-- applied by onegate\n"
 
 /// Laid out as the standard has it, before and after: the longer name takes one line of it over the bound.
@@ -90,6 +96,8 @@ private let instructions = """
   - onegateTest, my_onegate and onegate2 are other names; "\\nonegate test" ends an escape.
   - not-onegate, onegate.reads and "onegate" hold the word, and 用 onegate 跑 does.
   - ONEGATE_CONTAINER is a variable.
+  - An `onegate test` reads an "onegate.json", an *onegate* and an  (`onegate`); we can onegate, by an at-least/OneGate or an
+    onegate.
 
   """
 
@@ -119,6 +127,8 @@ private let texts: KeyValuePairs<String, (before: String, after: String?)> = [
     - onegateTest, my_onegate and onegate2 are other names; "\\nonegate test" ends an escape.
     - not-one-gate, one-gate.reads and "one-gate" hold the word, and 用 one-gate 跑 does.
     - ONEGATE_CONTAINER is a variable.
+    - A `one-gate test` reads a "one-gate.json", a *one-gate* and a  (`one-gate`); we can one-gate, by an at-least/one-gate or an
+      one-gate.
 
     """
   ),
@@ -152,6 +162,7 @@ private let texts: KeyValuePairs<String, (before: String, after: String?)> = [
   "migrations/onegate.sql": ("-- two\n", nil),
   "onegate.env": ("KEY=onegate\n", nil),
   "one.min.js": ("run('onegate')\n", "run('one-gate')\n"),
+  "plans/onegate/move.md": ("Nothing.\n", nil),
   "scripts/gate.sh": (
     "#!/bin/sh\nset -eu\nonegate test --all\n", "#!/bin/sh\nset -eu\none-gate test --all\n"
   ),
@@ -176,7 +187,8 @@ private func tree(of folder: String) throws -> [String: String] {
   return found
 }
 
-/// A repository `onegate` runs, with a file of each kind; notes.md is not added to git.
+/// A repository `onegate` runs, with a file of each kind; notes.md is not added to git, and one was changed since the
+/// last commit.
 private func inARepositoryToMove<Result>(_ work: (String) throws -> Result) throws -> Result {
   try inRepository([".gitignore": "left/\n"]) { folder in
     try write(
@@ -186,6 +198,9 @@ private func inARepositoryToMove<Result>(_ work: (String) throws -> Result) thro
       in: folder)
     try picture.write(to: URL(fileURLWithPath: "\(folder)/picture.png"))
     try latin.write(to: URL(fileURLWithPath: "\(folder)/latin.txt"))
+    for (name, bytes) in binaries {
+      try bytes.write(to: URL(fileURLWithPath: "\(folder)/\(name)"))
+    }
     try makeExecutable("\(folder)/scripts/gate.sh")
     try FileManager.default.createSymbolicLink(
       atPath: "\(folder)/link", withDestinationPath: "onegate.json")
@@ -194,8 +209,9 @@ private func inARepositoryToMove<Result>(_ work: (String) throws -> Result) thro
     try FileManager.default.createSymbolicLink(
       atPath: "\(folder)/inner/0", withDestinationPath: "gone")
     try commit("inner", in: "\(folder)/inner")
+    try write(["docs/onegate-notes.md": "Something.\n"], in: folder)
     try commit("a gate", in: folder)
-    try write(["notes.md": "onegate"], in: folder)
+    try write(["docs/onegate-notes.md": "Nothing.\n", "notes.md": "onegate"], in: folder)
     return try work(folder)
   }
 }
@@ -226,11 +242,14 @@ private func root(of folder: String) throws -> String {
     #expect(ran.end == .exited(0), "\(ran.text)")
     let whole = """
       gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
+      gate: git shows these as changed or untracked already, by other work or by a move that was stopped; they are written like the others, and one commit of it all would take them in, so keep out of it what is no part of the move:
+      docs/onegate-notes.md
+      notes.md
       gate: .claude/rules/gate.md: one-gate written in 1 line
       gate: .gitattributes: one-gate written in 1 line
       gate: .github/workflows/gate.yml: one-gate written in 1 line
       gate: .gitmodules: one-gate written in 1 line
-      gate: AGENTS.md: one-gate written in 2 lines
+      gate: AGENTS.md: one-gate written in 4 lines
       gate: app/a.swift: one-gate written in 2 lines
       gate: app/api.swift: one-gate written in 1 line
       gate: app/windows.txt: one-gate written in 2 lines
@@ -248,7 +267,7 @@ private func root(of folder: String) throws -> String {
       AGENTS.md:4: - Its lock is in ~/.cache/onegate/locks, and `onegate-settled-iPhone 17 27.2` is its simulator.
       gate: left, as it names both programs already:
       AGENTS.md:5: - onegate is one-gate now.
-      gate: left, as git ignores or encrypts a file, finds a submodule, or the gate holds a file as frozen by the name there, and the file keeps its own: change both together:
+      gate: left, as by the name there git ignores or encrypts a file or finds a submodule, or the gate holds a file as frozen, and that file keeps its name, while the other texts that name it were written: put the old name back in those, or rename the file in every checkout and change this line:
       .gitattributes:2: secrets/onegate.key filter=git-crypt
       .gitignore:2: /onegate.env
       .gitmodules:1: [submodule "onegate"]
@@ -260,17 +279,24 @@ private func root(of folder: String) throws -> String {
       migrations/0001.sql
       gate: left whole, though it holds onegate: a secret of git-crypt's, so no line of it is shown:
       secrets/onegate.key
-      gate: left whole, though it holds onegate: git holds it as binary:
+      gate: left whole, though it holds onegate: a binary file, by its bytes or by .gitattributes:
       a.dat
+      control.font
+      delete.font
+      late.pdf
       picture.png
       gate: left whole, though it holds onegate: a symbolic link to what is named so: make it anew where that was renamed:
       link -> onegate.json
       gate: left whole, though it holds onegate: a repository of its own, which moves by itself:
       inner
+      gate: the name stays, as a secret of git-crypt's is encrypted by it, "frozen" of one-gate.json holds a file by it, or a plan's review is of it: put it back in each text that says one-gate for it now:
+      migrations/onegate.sql
+      plans/onegate
+      secrets/onegate.key
       gate: the name is left, as what names it cannot be known: git mv it, or mend each text that says one-gate for it now:
       docs/onegate-notes.md
-      migrations/onegate.sql
-      secrets/onegate.key
+      gate: one-gate stood in it already, so a line of it that named onegate alone was written too, and may have been about the program before: read its diff whole:
+      AGENTS.md
       gate: laid out as the standard has them: app/a.swift one-gate.json
       gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, and make one commit of it all
       """
@@ -347,5 +373,52 @@ private func root(of folder: String) throws -> String {
     let moved = try oneGate("format", in: folder)
     #expect(moved.end == .exited(0), "\(moved.text)")
     #expect(try tree(of: folder) == ["app/a.md": "one-gate\n", "one-gate.json": movedDescription])
+  }
+}
+
+/// Both files are renamed by then, so the next `one-gate format` is one of a repository that has moved, and says nothing of
+/// the move.
+@Test(arguments: [
+  // a name in Swift that is written so is none
+  (
+    more: ["src/a.swift": "let onegate = 1\n"], reads: "src", said: "src/a.swift:1:",
+    next: "mend what is said above (nothing was left), run one-gate format again"
+  ),
+  // the file keeps its name, and the step reads it by another
+  (
+    more: ["src/onegate.txt": "a\n"], reads: "src/onegate.txt", said: "src/one-gate.txt",
+    next:
+      "mend what is said above, and what is left above where it is to say one-gate, run one-gate format again"
+  ),
+])
+func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
+  more: [String: String], reads: String, said: String, next: String
+) throws {
+  let description = describedGate(describedStep("unit", "exit 0", reads: reads))
+  try inRepository(more.merging(["onegate.json": description]) { $1 }) { folder in
+    let ran = try oneGate("format", in: folder)
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.text.contains("gate: onegate.json renamed one-gate.json\n"), "\(ran.text)")
+    #expect(ran.text.contains(said), "\(ran.text)")
+    #expect(
+      ran.text.hasSuffix(
+        "\ngate: the repository has moved to one-gate, and is not laid out: \(next), then one-gate test, and make one "
+          + "commit of it all"), "\(ran.text)")
+  }
+}
+
+@Test func aMoveThatLeavesNothingAsksForNoMendOfIt() throws {
+  let description = describedGate(describedStep("unit", "exit 0"))
+  try inRepository(["src/a.md": "onegate\n", "onegate.json": description]) { folder in
+    let ran = try oneGate("format", in: folder)
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(
+      ran.text == """
+        gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
+        gate: src/a.md: one-gate written in 1 line
+        gate: onegate.json renamed one-gate.json
+        gate: every file was laid out as the standard has it already, so none changed
+        gate: the repository has moved to one-gate, and nothing was left: run one-gate test, and make one commit of it all
+        """)
   }
 }

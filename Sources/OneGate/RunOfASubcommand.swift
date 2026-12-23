@@ -117,7 +117,9 @@ private func ending(_ work: () throws -> Int32) -> Int32 {
 }
 
 private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32 {
-  ending {
+  // whether the move left anything, once it is made
+  var leftByTheMove: Bool?
+  let status = ending {
     let root = try Repository(holding: folder).root
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
       throw Refused("cannot enter \(root), the checkout's root")
@@ -128,7 +130,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     if moves {
       let status = saidWhenSignalled {
         ending {
-          try moveFromTheFormerProgram(repository: root, say: say)
+          leftByTheMove = try moveFromTheFormerProgram(repository: root, say: say)
           return 0
         }
       }
@@ -148,7 +150,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
         ending { try refuseUnlessPassedHere(described.parts.map(\.name), in: root) }
       }
     }
-    let status = gateRun(
+    return gateRun(
       words, on: described.systems, frozen: described.frozen,
       simulatorKeepers: described.simulatorKeepers, repository: root
     ) {
@@ -163,9 +165,11 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       }
       return described.gateParts()
     }
-    if moves, status == 0 { say(.passed(whatIsNextAfterTheMove)) }
-    return status
   }
+  if let leftByTheMove {
+    say(whatIsNextAfterTheMove(isLaidOut: status == 0, leftAnything: leftByTheMove))
+  }
+  return status
 }
 
 /// What the description says under a key, as a refusal names it.

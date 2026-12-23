@@ -3,7 +3,7 @@ import Foundation
 /// Why the move leaves a line, a file or a name as it is, in the order it says so.
 private enum WhyLeft: CaseIterable {
   case shared, namesBoth, fileNames, inALongerName, frozen, secret, binary, link, repository,
-    ownName
+    keptName, ownName
 
   var said: String {
     let whole = "left whole, though it holds \(formerProgram): "
@@ -13,17 +13,21 @@ private enum WhyLeft: CaseIterable {
         + "says of \(formerProgram) is yours to write"
     case .namesBoth: "left, as it names both programs already"
     case .fileNames:
-      "left, as git ignores or encrypts a file, finds a submodule, or the gate holds a file as frozen by the name there, and "
-        + "the file keeps its own: change both together"
+      "left, as by the name there git ignores or encrypts a file or finds a submodule, or the gate holds a file as frozen, "
+        + "and that file keeps its name, while the other texts that name it were written: put the old name back in those, or "
+        + "rename the file in every checkout and change this line"
     case .inALongerName:
       "left, as \(formerProgram) is part of a longer name there, by the letter, the digit or the underscore beside it, or "
         + "stands behind an escape as \\n, or in capitals, as in a variable's name, where one-gate has ONE_GATE: write it "
         + "yourself where it is the program"
     case .frozen: "\(whole)\(OneGate.said(.frozen)) names it, so no mend may change it"
     case .secret: "\(whole)a secret of git-crypt's, so no line of it is shown"
-    case .binary: "\(whole)git holds it as binary"
+    case .binary: "\(whole)a binary file, by its bytes or by .gitattributes"
     case .link: "\(whole)a symbolic link to what is named so: make it anew where that was renamed"
     case .repository: "\(whole)a repository of its own, which moves by itself"
+    case .keptName:
+      "the name stays, as a secret of git-crypt's is encrypted by it, \(OneGate.said(.frozen)) holds a file by it, or a "
+        + "plan's review is of it: put it back in each text that says one-gate for it now"
     case .ownName:
       "the name is left, as what names it cannot be known: git mv it, or mend each text that says one-gate for it now"
     }
@@ -36,11 +40,22 @@ private enum WhyLeft: CaseIterable {
 ///
 /// The two files that are named for the former program are renamed last, its description after all else: that one says
 /// that the repository has not moved, so what a run that was stopped left is found and written by the next.
-func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) throws {
+///
+/// Answers whether it left anything that it lists.
+func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) throws -> Bool {
   say(
     .passed(
       "gate: \(root) has \(formerDescriptionFile) and no \(descriptionFile), so it moves from \(formerProgram) to one-gate"
     ))
+  let uncommitted = try pathsNotCommitted(in: root)
+  if !uncommitted.isEmpty {
+    say(
+      .passed(
+        "gate: git shows these as changed or untracked already, by other work or by a move that was stopped; they are "
+          + "written like the others, and one commit of it all would take them in, so keep out of it what is no part of "
+          + "the move:"))
+    for path in uncommitted { say(.passed(path)) }
+  }
   let paths = try Repository(holding: root).files().sorted()
   let frozen = try frozenByTheFormerDescription(in: root)
   let secrets = try secretsOfGitCrypt(among: paths, repository: root)
@@ -48,6 +63,7 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
   let binaries = try filesOf("binary", among: paths, repository: root) { $0 == "set" }
   let names = try NamesOfTheFormerProgram()
   var left: [WhyLeft: [String]] = [:]
+  var speakingOfBoth: [String] = []
   for path in paths {
     try refuseIfInterrupted()
     let file = "\(root)/\(path)"
@@ -86,6 +102,7 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
       left[why, default: []].append("\(place):\(line): \(text)")
     }
     if moved.written == 0 { continue }
+    if names.standBesideThePresent(in: textOfAnyBytes(bytes)) { speakingOfBoth.append(place) }
     do {
       // in one go, so that no end of this run leaves half a file
       try moved.bytes.write(to: URL(fileURLWithPath: file), options: .atomic)
@@ -111,12 +128,35 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
     }
     say(.passed("gate: \(former) renamed \(name)"))
   }
-  left[.ownName] = namesHoldingTheFormer(in: paths)
+  let kept = paths.filter {
+    secrets.contains($0) || frozen[$0] != nil || $0.hasPrefix(plansFolder)
+  }
+  for name in namesHoldingTheFormer(in: paths) {
+    // a folder's name is part of each path in it
+    let isKept = kept.contains { $0 == name || $0.hasPrefix("\(name)/") }
+    left[isKept ? .keptName : .ownName, default: []].append(name)
+  }
   for why in WhyLeft.allCases {
     guard let places = left[why], !places.isEmpty else { continue }
     say(.passed("gate: \(why.said):"))
     for place in places { say(.passed(place)) }
   }
+  if !speakingOfBoth.isEmpty {
+    say(
+      .passed(
+        "gate: one-gate stood in it already, so a line of it that named \(formerProgram) alone was written too, and may have "
+          + "been about the program before: read its diff whole:"))
+    for place in speakingOfBoth { say(.passed(place)) }
+  }
+  return !left.isEmpty
+}
+
+/// The files that git shows as changed since the last commit, staged or not, and those it does not hold.
+private func pathsNotCommitted(in root: String) throws -> [String] {
+  try [
+    ["diff", try headOrNoFile(of: root), "--name-only", "-z", "--no-renames"],
+    ["ls-files", "-z", "--others", "--exclude-standard"],
+  ].flatMap { try answer(git($0), in: root).split(separator: "\0").map(String.init) }.sorted()
 }
 
 /// The files named for the former program, in the order they are renamed.
@@ -125,10 +165,22 @@ private let renamed = [
   (former: formerDescriptionFile, name: descriptionFile),
 ]
 
-/// What is said last once the repository has moved and is laid out.
-let whatIsNextAfterTheMove =
-  "gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate "
-  + "test, and make one commit of it all"
+/// What is said last once the repository has moved, whether it is laid out or not: the next `one-gate format` is one of a
+/// repository that has moved, and says nothing of it.
+func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool) -> Line {
+  let left = "what is left above where it is to say one-gate"
+  let last = "one-gate test, and make one commit of it all"
+  if isLaidOut {
+    return .passed(
+      "gate: the repository has moved to one-gate"
+        + (leftAnything
+          ? ": mend \(left), then run \(last)" : ", and nothing was left: run \(last)"))
+  }
+  return .failed(
+    "gate: the repository has moved to one-gate, and is not laid out: mend what is said above"
+      + (leftAnything ? ", and \(left)" : " (nothing was left)")
+      + ", run one-gate format again, then \(last)")
+}
 
 /// Whether a line of a file git reads says by their names which files it ignores, how it holds them (as a secret of
 /// git-crypt's) or where a submodule is. One written anew would no longer say it of the file, which keeps its name: an
@@ -172,8 +224,14 @@ private func namesHoldingTheFormer(in paths: [String]) -> [String] {
   return Set(named).sorted()
 }
 
-/// As git tells it of a file that .gitattributes says nothing of: by a NUL near its start.
-private func isBinary(_ bytes: Data) -> Bool { bytes.prefix(8000).contains(0) }
+/// By a NUL anywhere, where git looks for one near the start alone, as a font or an archive may have its first further on;
+/// or, in what is no UTF-8, by a control byte that no text holds.
+private func isBinary(_ bytes: Data) -> Bool {
+  if bytes.contains(0) { return true }
+  if String(validating: bytes, as: UTF8.self) != nil { return false }
+  let ofTexts = "\t\n\u{0C}\r".utf8
+  return bytes.contains { ($0 < 0x20 && !ofTexts.contains($0)) || $0 == 0x7F }
+}
 
 /// Bytes that are no UTF-8 read a character each, so that what is written of the text is those bytes again; and a byte
 /// order mark is a character of it, which `String(data:encoding:)` would leave out.
@@ -186,18 +244,22 @@ private func textOfAnyBytes(_ bytes: Data) -> String {
 private struct NamesOfTheFormerProgram {
   private let names: [(regex: NSRegularExpression, former: String, name: String)]
   private let present: NSRegularExpression
+  /// The first name after an `an`, with nothing but spaces and marks between: `one-gate` takes an `a`.
+  private let afterAnArticle: NSRegularExpression
   private let inCapitals = formerProgram.uppercased()
 
   init() throws {
-    func word(_ name: String) throws -> NSRegularExpression {
+    func word(_ name: String, after before: String = "") throws -> NSRegularExpression {
       let beside = #"[\p{L}\p{Nd}_]"#
       return try NSRegularExpression(
-        pattern: "(?<!\(beside))\(NSRegularExpression.escapedPattern(for: name))(?!\(beside))")
+        pattern:
+          "(?<!\(beside))\(before)\(NSRegularExpression.escapedPattern(for: name))(?!\(beside))")
     }
     names = try [(formerProgram, "one-gate"), (formerAddressOnGitHub, addressOnGitHub)].map {
       (try word($0), $0, $1)
     }
     present = try word("one-gate")
+    afterAnArticle = try word(formerProgram, after: #"([Aa])n([ `"'(*]+)"#)
   }
 
   /// Whether a line of them is to be looked at.
@@ -206,6 +268,10 @@ private struct NamesOfTheFormerProgram {
   }
 
   func stand(in text: String) -> Bool { names.contains { stands($0.regex, in: text) } }
+
+  func standBesideThePresent(in text: String) -> Bool {
+    stand(in: text) && stands(present, in: text)
+  }
 
   /// Whether a file of the repository in `folder` holds one: none where a submodule is not checked out, as its folder is
   /// then empty.
@@ -250,9 +316,11 @@ private struct NamesOfTheFormerProgram {
       if wordsOfWhatIsShared.contains(where: line.contains) { return (line, .shared) }
       if stands(names[0].regex, in: line), stands(present, in: line) { return (line, .namesBoth) }
     }
-    let written = names.reduce(line) { text, name in
-      name.regex.stringByReplacingMatches(
-        in: text, range: NSRange(text.startIndex..., in: text), withTemplate: name.name)
+    let replacements =
+      [(afterAnArticle, "$1$2one-gate")] + names.map { ($0.regex, $0.name) }
+    let written = replacements.reduce(line) { text, each in
+      each.0.stringByReplacingMatches(
+        in: text, range: NSRange(text.startIndex..., in: text), withTemplate: each.1)
     }
     let isLeft = [formerProgram, inCapitals].contains(where: written.contains)
     return (written, isLeft ? .inALongerName : nil)
