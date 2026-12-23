@@ -65,18 +65,81 @@
     }
   }
 
-  /// A local package is found from the spec's folder, though the project is generated elsewhere: here the
-  /// repository's own package, as an app takes the SDK its repository holds, whose path from that folder names a
-  /// folder with no package (xcodebuild skips a path that names nothing, so that would prove nothing).
-  @Test func anXcodeProjectWithALocalPackageIsRead() throws {
-    let packaged = spec(target: sources + "    dependencies:\n      - package: Lib\n")
-      .replacingOccurrences(
-        of: "targets:\n", with: "packages:\n  Lib:\n    path: ..\ntargets:\n")
+  /// The library of the repository's root, whose one dependency is under a trait that is off.
+  private let traitedManifest = libraryManifest.replacingOccurrences(
+    of: """
+        targets: [
+          .target(
+            name: "Lib", swiftSettings:
+      """,
+    with: """
+        traits: ["Parsing"],
+        dependencies: [
+          .package(url: "https://github.com/apple/swift-argument-parser", exact: "1.6.1")
+        ],
+        targets: [
+          .target(
+            name: "Lib",
+            dependencies: [
+              .product(
+                name: "ArgumentParser", package: "swift-argument-parser",
+                condition: .when(traits: ["Parsing"]))
+            ],
+            swiftSettings:
+      """)
+
+  private let pins = """
+    {
+      "originHash" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "pins" : [
+        {
+          "identity" : "swift-argument-parser",
+          "kind" : "remoteSourceControl",
+          "location" : "https://github.com/apple/swift-argument-parser",
+          "state" : {
+            "revision" : "309a47b2b1d9b5e991f36961c983ecec72275be3",
+            "version" : "1.6.1"
+          }
+        }
+      ],
+      "version" : 3
+    }
+
+    """
+
+  /// Before each answer xcodebuild resolves a project's packages, and writes the Package.resolved of one in the
+  /// repository: here it would delete it, as the one dependency is off. So it is asked of the project without them, which
+  /// takes nothing from what is refused of the project's own targets.
+  @Test func theStandardsQuestionsLeaveAPackageOfTheRepositoryAsItIs() throws {
+    #expect(traitedManifest.contains("condition: .when(traits: [\"Parsing\"])"))
+    func packaged(_ settings: String = "") -> String {
+      spec(target: sources + "    dependencies:\n      - package: Lib\n" + settings)
+        .replacingOccurrences(
+          of: "targets:\n", with: "packages:\n  Lib:\n    path: ../..\ntargets:\n")
+    }
     _ = try inRepository([
-      "app/project.yml": packaged, "app/Tool/main.swift": "import Lib\n\nprint(1)\n",
-      "Package.swift": libraryManifest, "Sources/Lib/Lib.swift": "public let one = 1\n",
+      "e2e/app/project.yml": packaged(), "e2e/app/Tool/main.swift": "import Lib\n\nprint(1)\n",
+      "Package.swift": traitedManifest, "Package.resolved": pins, ".gitignore": ".build/\n",
+      "Sources/Lib/Lib.swift":
+        "#if Parsing\n  import ArgumentParser\n#endif\n\npublic let one = 1\n",
     ]) { folder in
       try refuseWhatIsNotTheStandard(repository: folder)
+      #expect(try String(contentsOfFile: "\(folder)/Package.resolved", encoding: .utf8) == pins)
+      let status = try answer(["git", "status", "--porcelain"], in: folder)
+      #expect(status == "")
+      try write(
+        [
+          "e2e/app/project.yml": packaged(
+            "    settings:\n      base:\n        SWIFT_STRICT_MEMORY_SAFETY: NO\n")
+        ], in: folder)
+      #expect {
+        try refuseWhatIsNotTheStandard(repository: folder)
+      } throws: {
+        "\($0)".hasPrefix(
+          "e2e/app/project.yml: target Tool (Debug) resolves SWIFT_STRICT_MEMORY_SAFETY to NO, not YES\n"
+        )
+      }
+      #expect(try String(contentsOfFile: "\(folder)/Package.resolved", encoding: .utf8) == pins)
     }
   }
 

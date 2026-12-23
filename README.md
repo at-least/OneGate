@@ -534,8 +534,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   whole, over any lines, an alias as its anchor's value, a merge key's (`<<`) keys as the mapping's own and a key ending
   in `:REPLACE` as the key it replaces; a spec that does not parse, or writes a key twice in one mapping (of which
   xcodegen takes the later), is refused at the line its parser names. On macOS, where Xcode is, each spec is generated
-  by xcodegen into a folder of the run's own (its local packages found from the spec's folder, derived data kept there,
-  the checkout left as it was), and every target, in every configuration, must resolve by `xcodebuild
+  by xcodegen into a folder of the run's own (without its packages, which give none of these settings and whose
+  `Package.resolved` xcodebuild would write in the repository; derived data kept there, the checkout left as it was),
+  and every target, in every configuration, must resolve by `xcodebuild
   -showBuildSettings` to these settings, best written once at the top of the spec:
 
   ```yaml

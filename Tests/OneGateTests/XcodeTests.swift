@@ -107,27 +107,118 @@ private let meeting = Dictionary(
   }
 }
 
-/// xcodegen writes a local package's path as the spec gives it, so the project generated elsewhere finds it from the
-/// spec's folder.
-@Test func aLocalPackageIsFoundFromTheSpecsFolder() throws {
-  let pbxproj = """
-    /* Begin XCLocalSwiftPackageReference section */
-    \t\tA /* XCLocalSwiftPackageReference "../.." */ = {
-    \t\t\tisa = XCLocalSwiftPackageReference;
-    \t\t\trelativePath = ../..;
-    \t\t};
-    \t\tB /* x */ = {
-    \t\t\trelativePath = "../../app/swift/Timeline Kit";
-    \t\t};
-    /* End XCLocalSwiftPackageReference section */
-    \t\trelativePath = other;
+/// A project as xcodegen writes one: the app takes a local package's library, a remote's, and a build tool plugin's, and
+/// holds a folder of resources beside a Swift file. `folderOfThePackage` is the path xcodegen writes of the local
+/// package's folder, which is a file reference as the resources' is.
+private func projectWithPackages(
+  folderOfThePackage: String = "../..", flags: String = ""
+) -> Data {
+  Data(
     """
+    // !$*UTF8*$!
+    {
+    \tarchiveVersion = 1;
+    \tobjectVersion = 77;
+    \tobjects = {
+    /* Begin PBXBuildFile section */
+    \t\tB1 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1 /* main.swift */; \(flags)};
+    \t\tB2 /* Kit in Resources */ = {isa = PBXBuildFile; fileRef = F2 /* Kit */; };
+    \t\tB3 /* Kit in Frameworks */ = {isa = PBXBuildFile; productRef = P1 /* Kit */; };
+    \t\tB4 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = P2 /* Yams */; settings = {ATTRIBUTES = (Weak, ); }; };
+    \t\tB5 /* repository in Resources */ = {isa = PBXBuildFile; fileRef = F3 /* repository */; };
+    /* End PBXBuildFile section */
+    \t\tF1 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+    \t\tF2 /* Kit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Kit; sourceTree = SOURCE_ROOT; };
+    \t\tF3 /* repository */ = {isa = PBXFileReference; lastKnownFileType = folder; name = repository; path = "\(folderOfThePackage)"; sourceTree = SOURCE_ROOT; };
+    \t\tF4 /* of a group, so from elsewhere */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../..; sourceTree = "<group>"; };
+    \t\tG1 = {isa = PBXGroup; children = (G2, F1, F2, F4, ); sourceTree = "<group>"; };
+    \t\tG2 /* Packages */ = {isa = PBXGroup; children = (F3 /* repository */, ); name = Packages; sourceTree = SOURCE_ROOT; };
+    \t\tS1 /* Sources */ = {isa = PBXSourcesBuildPhase; files = (B1, ); };
+    \t\tS2 /* Resources */ = {isa = PBXResourcesBuildPhase; files = (B2, B5, ); };
+    \t\tS3 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; files = (B3, B4, ); };
+    \t\tD1 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = T2; };
+    \t\tD2 /* PBXTargetDependency */ = {isa = PBXTargetDependency; productRef = P3 /* Lint */; };
+    \t\tT1 /* App */ = {isa = PBXNativeTarget; buildPhases = (S1, S2, S3, ); dependencies = (D1, D2, ); name = App; packageProductDependencies = (P1, P2, ); };
+    \t\tT2 /* Other */ = {isa = PBXAggregateTarget; dependencies = (); name = Other; };
+    \t\tR0 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; }; knownRegions = (Base, en, ); mainGroup = G1; packageReferences = (L1, L2, ); targets = (T1, T2, ); };
+    \t\tL1 /* XCLocalSwiftPackageReference "../.." */ = {isa = XCLocalSwiftPackageReference; relativePath = ../..; };
+    \t\tL2 /* XCRemoteSwiftPackageReference "Yams" */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://example.com/Yams"; requirement = {kind = exactVersion; version = 6.0.0; }; };
+    \t\tP1 /* Kit */ = {isa = XCSwiftPackageProductDependency; productName = Kit; };
+    \t\tP2 /* Yams */ = {isa = XCSwiftPackageProductDependency; package = L2; productName = Yams; };
+    \t\tP3 /* Lint */ = {isa = XCSwiftPackageProductDependency; package = L1; productName = "plugin:Lint"; };
+    \t};
+    \trootObject = R0 /* Project object */;
+    }
+    """.utf8)
+}
+
+/// The project of `pbxproj` with its packages taken out, generated in `/tmp/run` from a spec in `/r/e2e/ios`, as it is read
+/// back once written.
+private func withoutPackages(_ pbxproj: Data) throws -> [String: Any] {
+  let project = try #require(GeneratedXcodeProject(pbxproj))
+  let written = try project.withoutPackages(generatedIn: "/tmp/run", ofASpecIn: "/r/e2e/ios")
+    .propertyList()
+  return try #require(
+    try unsafe PropertyListSerialization.propertyList(from: written, format: nil) as? [String: Any])
+}
+
+/// xcodebuild resolves a project's packages before each answer, which writes into the repository's own package: so it is
+/// asked of the project without them, of which nothing names one that is gone and all else is as it was. The package's
+/// folder is known from the spec's folder and from the one the project was generated in.
+@Test(arguments: ["../..", "../../r", "/r"])
+func theProjectXcodebuildIsAskedOfHasNoPackages(folderOfThePackage: String) throws {
+  let pbxproj = projectWithPackages(folderOfThePackage: folderOfThePackage)
+  let left = try withoutPackages(pbxproj)
+  let objects = try #require(left["objects"] as? [String: [String: Any]])
   #expect(
-    try packagesFoundFrom("/r/e2e/ios", in: pbxproj)
-      == pbxproj.replacingOccurrences(of: "relativePath = ../..;", with: "relativePath = \"/r\";")
-      .replacingOccurrences(
-        of: "relativePath = \"../../app/swift/Timeline Kit\";",
-        with: "relativePath = \"/r/app/swift/Timeline Kit\";"))
+    objects.keys.sorted() == [
+      "B1", "B2", "D1", "F1", "F2", "F4", "G1", "G2", "R0", "S1", "S2", "S3", "T1", "T2",
+    ])
+  func list(_ id: String, _ key: String) -> [String]? { objects[id]?[key] as? [String] }
+  #expect(list("R0", "packageReferences") == [])
+  #expect(list("T1", "packageProductDependencies") == [])
+  #expect(list("T1", "dependencies") == ["D1"])
+  #expect(list("S2", "files") == ["B2"])
+  #expect(list("S3", "files") == [])
+  #expect(list("G2", "children") == [])
+  // the rest as it was
+  #expect(list("G1", "children") == ["G2", "F1", "F2", "F4"])
+  #expect(list("T1", "buildPhases") == ["S1", "S2", "S3"])
+  #expect(list("R0", "targets") == ["T1", "T2"])
+  #expect(list("R0", "knownRegions") == ["Base", "en"])
+  #expect(objects["F1"]?["path"] as? String == "main.swift")
+  #expect(left["rootObject"] as? String == "R0")
+  #expect(left["objectVersion"] as? String == "77")
+}
+
+@Test func aFolderThatIsNoPackagesStaysInTheProjectXcodebuildIsAskedOf() throws {
+  let left = try withoutPackages(projectWithPackages(folderOfThePackage: "../../repository"))
+  let objects = try #require(left["objects"] as? [String: [String: Any]])
+  #expect(objects["F3"]?["path"] as? String == "../../repository")
+  #expect(objects["S2"]?["files"] as? [String] == ["B2", "B5"])
+}
+
+/// What a file's own flags do no target's settings show. A flag of another build file, or another setting of a Swift
+/// file's, is none.
+@Test func aSwiftFilesOwnCompilerFlagsAreReadFromTheProject() throws {
+  func gives(_ flags: String) throws -> Bool {
+    try #require(GeneratedXcodeProject(projectWithPackages(flags: flags)))
+      .givesASwiftFileFlagsOfItsOwn
+  }
+  #expect(try gives("settings = {COMPILER_FLAGS = \"-suppress-warnings\"; };"))
+  #expect(try !gives(""))
+  #expect(try !gives("settings = {ATTRIBUTES = (Public, ); };"))
+  let ofC = String(
+    decoding: projectWithPackages(flags: "settings = {COMPILER_FLAGS = \"-w\"; };"), as: UTF8.self
+  ).replacingOccurrences(of: "path = main.swift", with: "path = main.c")
+  #expect(
+    try !#require(GeneratedXcodeProject(Data(ofC.utf8))).givesASwiftFileFlagsOfItsOwn)
+}
+
+@Test func aProjectThatIsNoListOfObjectsIsNotRead() {
+  for text in ["", "{", "{objects = (a, b); }", "a = b;"] {
+    #expect(GeneratedXcodeProject(Data(text.utf8)) == nil, "\(text)")
+  }
 }
 
 /// A spec gives the settings itself: no other file, command, environment, build rule or condition decides them.
@@ -179,22 +270,6 @@ private let meeting = Dictionary(
         == "ios/App.yml: an Xcode project's spec is named project.yml, the one name OneGate reads: rename it"
     }
   }
-}
-
-/// A local package's path is found from the spec's folder given from where the run is, as onegate test gives ".", and
-/// a path given whole stays.
-@Test func aLocalPackageIsFoundFromASpecFolderGivenFromHere() throws {
-  let pbxproj = """
-    /* Begin XCLocalSwiftPackageReference section */
-    \t\t\trelativePath = ..;
-    \t\t\trelativePath = /abs/Lib;
-    /* End XCLocalSwiftPackageReference section */
-    """
-  let here = FileManager.default.currentDirectoryPath
-  #expect(
-    try packagesFoundFrom("./app", in: pbxproj)
-      == pbxproj.replacingOccurrences(of: "relativePath = ..;", with: "relativePath = \"\(here)\";")
-      .replacingOccurrences(of: "relativePath = /abs/Lib;", with: "relativePath = \"/abs/Lib\";"))
 }
 
 /// An xcodebuild given a setting or an xcconfig would build apart from the spec the standard read.

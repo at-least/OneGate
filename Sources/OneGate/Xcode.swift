@@ -121,8 +121,9 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
 #if os(macOS)
   /// Each target of the project `spec` (a project.yml, its path whole) resolves to, in every configuration: generated
   /// by xcodegen into a folder of the run's own, the spec read where it is so its paths hold, then read by xcodebuild
-  /// with its derived data in that folder too. A Swift file's own compiler flags, which no target's settings show, are
-  /// refused.
+  /// with its derived data in that folder too. It is asked of the project without its packages: they give no setting
+  /// the standard reads, and before each answer xcodebuild resolves them, which writes the Package.resolved of a package
+  /// in the repository. A Swift file's own compiler flags, which no target's settings show, are refused.
   func resolvedXcodeTargets(spec: String) throws -> [ResolvedXcodeTarget] {
     try inFolder { folder in
       try run(
@@ -134,18 +135,23 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
       guard let project = project.first.map({ "\(folder)/\($0)" }) else {
         throw Refused("xcodegen made no project of \(spec): give it a project.yml that names one")
       }
-      let pbxproj = try packagesFoundFrom(
-        (spec as NSString).deletingLastPathComponent,
-        in: try String(contentsOfFile: "\(project)/project.pbxproj", encoding: .utf8))
-      try pbxproj.write(toFile: "\(project)/project.pbxproj", atomically: true, encoding: .utf8)
-      let flagged = pbxproj.split(separator: "\n").filter {
-        $0.contains(".swift in ") && $0.contains("COMPILER_FLAGS")
+      let pbxproj = "\(project)/project.pbxproj"
+      guard
+        let written = GeneratedXcodeProject(
+          try Data(contentsOf: URL(fileURLWithPath: pbxproj)))
+      else {
+        throw Refused(
+          "xcodegen wrote a project of \(spec) that OneGate cannot read, as it is no property list of objects: read what "
+            + "xcodegen generate --spec \(spec) writes")
       }
-      if !flagged.isEmpty {
+      if written.givesASwiftFileFlagsOfItsOwn {
         throw Refused(
           "\(spec) gives a Swift file compiler flags of its own (compilerFlags), which take it off the standard: "
             + "delete them")
       }
+      try written.withoutPackages(
+        generatedIn: folder, ofASpecIn: (spec as NSString).deletingLastPathComponent
+      ).propertyList().write(to: URL(fileURLWithPath: pbxproj))
       let derived = ["-IDECustomDerivedDataLocation=\(folder)/derived"]
       let listed = try answer(["xcodebuild", "-list", "-json", "-project", project] + derived)
       guard let list = try JSONSerialization.jsonObject(with: Data(listed.utf8)) as? [String: Any],
@@ -186,31 +192,86 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
   }
 #endif
 
-/// The project with each local package's path made whole from the spec's folder: xcodegen writes the path as the
-/// spec gives it, which from the folder the project is generated in names nothing.
-func packagesFoundFrom(_ folder: String, in pbxproj: String) throws -> String {
-  // a path given from where the run is is made whole first
-  let base = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL
-  guard let begin = pbxproj.range(of: "/* Begin XCLocalSwiftPackageReference section */"),
-    let end = pbxproj.range(
-      of: "/* End XCLocalSwiftPackageReference section */",
-      range: begin.upperBound..<pbxproj.endIndex)
-  else { return pbxproj }
-  let section = String(pbxproj[begin.upperBound..<end.lowerBound])
-  let path = try NSRegularExpression(pattern: #"relativePath = "?([^";]*)"?;"#)
-  var whole = section
-  for match in path.matches(in: section, range: NSRange(section.startIndex..., in: section))
-    .reversed()
-  {
-    guard let given = Range(match.range(at: 1), in: section),
-      let line = Range(match.range, in: whole)
-    else { continue }
-    // a path the spec gives whole stays as it is
-    let found = URL(fileURLWithPath: String(section[given]), relativeTo: base).standardizedFileURL
-      .path
-    whole.replaceSubrange(line, with: "relativePath = \"\(found)\";")
+/// A project.pbxproj xcodegen wrote, read as the property list it is: its objects by their ids, each naming others by
+/// theirs.
+struct GeneratedXcodeProject {
+  private var list: [String: Any]
+  private var objects: [String: [String: Any]]
+
+  /// Nil where `pbxproj` is no property list of objects.
+  init?(_ pbxproj: Data) {
+    guard
+      let list = try? unsafe PropertyListSerialization.propertyList(from: pbxproj, format: nil)
+        as? [String: Any],
+      let objects = list["objects"] as? [String: [String: Any]]
+    else { return nil }
+    self.list = list
+    self.objects = objects
   }
-  return pbxproj.replacingCharacters(in: begin.upperBound..<end.lowerBound, with: whole)
+
+  /// In XML, which xcodebuild reads as well: no Foundation writes the format xcodegen does.
+  func propertyList() throws -> Data {
+    try PropertyListSerialization.data(
+      fromPropertyList: list.merging(["objects": objects]) { $1 }, format: .xml, options: 0)
+  }
+
+  /// Whether a Swift file is built with compiler flags no other file is.
+  var givesASwiftFileFlagsOfItsOwn: Bool {
+    objects.values.contains { object in
+      guard object["isa"] as? String == "PBXBuildFile",
+        (object["settings"] as? [String: Any])?["COMPILER_FLAGS"] != nil,
+        let file = (object["fileRef"] as? String).flatMap({ objects[$0] })
+      else { return false }
+      return ["name", "path"].contains { (file[$0] as? String)?.hasSuffix(".swift") == true }
+    }
+  }
+
+  /// The project without its packages, local and remote: their references, their products, what builds or depends on one
+  /// of those, and each mention in a list. A local package's folder goes too, as xcodegen writes it as a file as well, by
+  /// which xcodebuild finds the package again; it is known by the package's path alone, as a folder of an app's resources
+  /// is a file of the same kind. `folder` is the one the project was generated in and `specs` the spec's: a package's path
+  /// is written as the spec gives it, and its folder's from either, as xcodegen's version has it.
+  func withoutPackages(generatedIn folder: String, ofASpecIn specs: String) -> Self {
+    func whole(_ path: Any?, from base: String) -> String? {
+      guard let path = path as? String else { return nil }
+      return URL(
+        fileURLWithPath: path, relativeTo: URL(fileURLWithPath: base, isDirectory: true)
+      ).standardizedFileURL.path
+    }
+    func ids(where isOne: ([String: Any]) -> Bool) -> Set<String> {
+      Set(objects.filter { isOne($0.value) }.keys)
+    }
+    let folders = Set(
+      objects.values.filter { $0["isa"] as? String == "XCLocalSwiftPackageReference" }
+        .compactMap { whole($0["relativePath"], from: specs) })
+    let packages = ids { object in
+      switch object["isa"] as? String {
+      case "XCLocalSwiftPackageReference", "XCRemoteSwiftPackageReference",
+        "XCSwiftPackageProductDependency":
+        return true
+      case "PBXFileReference":
+        return object["sourceTree"] as? String == "SOURCE_ROOT"
+          && [folder, specs].contains { base in
+            whole(object["path"], from: base).map(folders.contains) == true
+          }
+      default: return false
+      }
+    }
+    let gone = packages.union(
+      ids { object in
+        ["PBXBuildFile", "PBXTargetDependency"].contains(object["isa"] as? String)
+          && ["productRef", "fileRef"].contains { key in
+            (object[key] as? String).map(packages.contains) == true
+          }
+      })
+    var left = self
+    left.objects = objects.filter { !gone.contains($0.key) }.mapValues { object in
+      object.mapValues { value in
+        (value as? [String]).map { $0.filter { !gone.contains($0) } } ?? value
+      }
+    }
+    return left
+  }
 }
 
 /// Why a spec's text is off the standard, on every system and before xcodegen runs it: the settings are this one
