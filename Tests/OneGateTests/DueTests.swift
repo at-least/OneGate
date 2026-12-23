@@ -603,26 +603,41 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
 }
 
 /// Its runs are the former program's to name, those that GitHub ended too, whose mend would be told in the words of a
-/// program that runs nothing there yet; and so with a description of each, whose runs would be refused.
-@Test func aRepositoryWithTheFormerDescriptionIsLeftOutWholeAndSaid() throws {
-  let both =
-    "left out, as it has moved to one-gate: its main has one-gate.json, and onegate.json still: put what was added to "
-    + "onegate.json since into one-gate.json, delete onegate.json (git rm onegate.json)"
-  for (more, why) in [
-    ([:], "left out, as it has not moved to one-gate yet: its main has onegate.json"),
-    (["one-gate.json": linuxAlone], both),
-  ] {
-    try withApp(
-      [gateWorkflow: gateWorkflowToWrite, "onegate.json": linuxAlone].merging(more) { $1 }
-    ) {
-      app in
-      try app.note("-- Linux\nno gate", in: "gate-failed")
-      let look = try app.due()
-      #expect(look.lines == [])
-      #expect(look.status == 0)
-      #expect(look.said.count == 1)
-      #expect(look.said.first?.hasSuffix("; \(why)") == true, "\(look.said)")
-    }
+/// program that runs nothing there yet.
+@Test func aRepositoryThatHasNotMovedFromTheFormerProgramIsLeftOutWholeAndSaid() throws {
+  try withApp([gateWorkflow: gateWorkflowToWrite, "onegate.json": linuxAlone]) { app in
+    try app.note("-- Linux\nno gate", in: "gate-failed")
+    let look = try app.due()
+    #expect(look.lines == [])
+    #expect(look.status == 0)
+    #expect(look.said.count == 1)
+    #expect(
+      look.said.first?.hasSuffix(
+        "; left out, as it has not moved to one-gate yet: its main has onegate.json") == true,
+      "\(look.said)")
+  }
+}
+
+/// Neither program runs a gate of it, so it is a mistake to mend, told as a clone that could not be looked at is: a
+/// program that reads the lines and the status alone hears of it. What GitHub noted of it is no line.
+@Test func aMainThatHoldsBothDescriptionsEndsWith75AndTheOthersAreLookedAt() throws {
+  try withApp(["one-gate.json": linuxAlone]) { app in
+    let both = "\(app.folder)/clones/a-both"
+    try git(["clone", "--quiet", app.origin, both], in: app.folder)
+    try write(["onegate.json": linuxAlone, gateWorkflow: gateWorkflowToWrite], in: both)
+    try commit("the description of the program before, brought back", in: both)
+    try git(["notes", "--ref=gate-failed", "add", "-m", "-- Linux\nno gate"], in: both)
+    try git(["remote", "set-url", "origin", "."], in: both)
+    let look = try app.due()
+    #expect(look.lines == [try app.wholeGate(on: "Linux")])
+    #expect(look.status == notEachLookedAt)
+    #expect(look.said.count == 3, "\(look.said)")
+    #expect(
+      look.said.first
+        == "one-gate due: a-both: could not be looked at: it has moved to one-gate: its main has one-gate.json, and "
+        + "onegate.json still: put what was added to onegate.json since into one-gate.json, delete onegate.json (git rm "
+        + "onegate.json)")
+    #expect(look.said.last?.hasPrefix("one-gate due: a-both could not be looked at, ") == true)
   }
 }
 
