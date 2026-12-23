@@ -540,28 +540,53 @@ private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 /// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
 /// made yet. The ref alone is asked for and no object: a commit git cannot read is HEAD all the same, and the command that
-/// is given it refuses it by git's own words. git ends with 1 for a branch with no commit yet, and without a word also for
-/// one whose ref it cannot read (a file emptied by a full disk, or that it may not open), so whether the ref is there is
-/// asked by itself: `git show-ref --exists`, of git 2.43, ends with 2 for one that is not, and for that alone.
+/// is given it refuses it by git's own words.
 func headOrNoFile(of repository: String) throws -> String {
-  func notKnown(as why: Refused) -> Refused {
-    Refused(
-      "whether \(repository) has a commit yet is not known, as git cannot read its HEAD: \(why)",
-      end: why.end)
+  try holds("HEAD", in: repository, asking: "whether \(repository) has a commit yet")
+    ? "HEAD" : emptyTree
+}
+
+/// Whether a repository has the ref, or the one it links to, as HEAD does to a branch: false where that one is not there,
+/// and refused where git cannot tell, as `question` is not known then. `git rev-parse` ends with 1 and without a word for a
+/// ref that is not there and also for one it cannot read (a file emptied by a full disk, or that it may not open), so
+/// whether it is there is asked by itself: `git show-ref --exists` ends with 2 for one that is not, and for that alone. It
+/// is asked of the ref that is meant (`refMeant`), as a link to one that is gone is there itself.
+private func holds(_ ref: String, in repository: String, asking question: String) throws -> Bool {
+  func notKnown(asOf unread: String, _ why: Refused) -> Refused {
+    Refused("\(question) is not known, as git cannot read \(unread): \(why)", end: why.end)
   }
-  let head = try answerWhereItPasses(
-    git(["rev-parse", "--verify", "--quiet", "HEAD"]), in: repository,
-    refused: { if $0.end != .exited(1) { throw notKnown(as: $0) } })
-  if head != nil { return "HEAD" }
-  let branch = try answerWhereItPasses(
-    git(["symbolic-ref", "HEAD"]), in: repository, refused: { throw notKnown(as: $0) })
-  let exists = git(["show-ref", "--exists", branch ?? "HEAD"])
+  let commit = try answerWhereItPasses(
+    git(["rev-parse", "--verify", "--quiet", ref]), in: repository,
+    refused: { if $0.end != .exited(1) { throw notKnown(asOf: ref, $0) } })
+  if commit != nil { return true }
+  let meant = try refMeant(by: ref, in: repository)
+  let unread = meant == ref ? ref : "\(meant), to which \(ref) links"
+  let exists = git(["show-ref", "--exists", meant])
   let isThere = try answerWhereItPasses(
-    exists, in: repository, refused: { if $0.end != .exited(2) { throw notKnown(as: $0) } })
-  if isThere == nil { return emptyTree }
+    exists, in: repository,
+    refused: { refused in
+      if refused.end == .exited(129) {
+        throw Refused(
+          "\(question) is not known, as git show-ref --exists is of git 2.43 or later, and "
+            + "\(try answer(git(["--version"]), in: repository)) answered: install git 2.43 or later here"
+        )
+      }
+      if refused.end != .exited(2) { throw notKnown(asOf: unread, refused) }
+    })
+  if isThere == nil { return false }
   throw notKnown(
-    as: Refused(
-      "\(named(exists)) ends with 0, as the branch is there, and git gives no commit of it"))
+    asOf: unread,
+    Refused("\(named(exists)) ends with 0, as it is there, and git gives no commit of it"))
+}
+
+/// The ref that `ref` links to, or itself where it is no link. git follows a link to its last ref where it can read that,
+/// even one that is not there; of one to a ref it cannot read it names the first alone.
+private func refMeant(by ref: String, in repository: String) throws -> String {
+  for options in [["--quiet"], ["--no-recurse"]] {
+    let (end, meant) = try attempt(git(["symbolic-ref"] + options + [ref]), in: repository)
+    if end == .exited(0), !meant.isEmpty { return meant }
+  }
+  return ref
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main. Where none is fetched origin is asked: one with no
@@ -579,11 +604,12 @@ func publishedBranch(of repository: String) throws -> String? {
   }
 }
 
-/// origin's branch as fetched into origin/…, its HEAD or its main; nil where neither is.
+/// origin's branch as fetched into origin/…, its HEAD or its main; nil where neither is, as where its HEAD links to a
+/// branch that is gone. One that git cannot read is refused: a push from there publishes what no look then read.
 private func fetchedOriginBranch(in repository: String) throws -> String? {
   for ref in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"] {
-    let (end, _) = try attempt(git(["rev-parse", "--verify", "--quiet", ref]), in: repository)
-    if end == .exited(0) { return ref }
+    let question = "whether origin's branch is fetched into \(repository)"
+    if try holds(ref, in: repository, asking: question) { return ref }
   }
   return nil
 }

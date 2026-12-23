@@ -333,6 +333,10 @@ func loseTheObject(_ id: String, in folder: String) throws {
   try inFolder { folder in
     try git(["init", "--quiet"], in: folder)
     #expect(try headOrNoFile(of: folder) == "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+    // by a branch that links to the one without a commit
+    try git(["symbolic-ref", "refs/heads/link", "refs/heads/unborn"], in: folder)
+    try git(["symbolic-ref", "HEAD", "refs/heads/link"], in: folder)
+    #expect(try headOrNoFile(of: folder) == "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
   }
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
@@ -351,7 +355,7 @@ func loseTheObject(_ id: String, in folder: String) throws {
     let noRef = #expect(throws: Refused.self) { try headOrNoFile(of: folder) }
     #expect(
       noRef?.description.hasPrefix(
-        "whether \(folder) has a commit yet is not known, as git cannot read its HEAD: fatal: ")
+        "whether \(folder) has a commit yet is not known, as git cannot read HEAD: fatal: ")
         == true,
       "\(noRef?.description ?? "")")
   }
@@ -373,8 +377,74 @@ func aBranchWhoseRefGitCannotReadIsNoRepositoryWithoutACommit(ref: String) throw
     }
     #expect(
       refused?.description.hasPrefix(
-        "whether \(folder) has a commit yet is not known, as git cannot read its HEAD: ") == true,
+        "whether \(folder) has a commit yet is not known, as git cannot read \(branch), to which HEAD links: "
+      )
+        == true,
       "\(refused?.description ?? "")")
+  }
+}
+
+/// A clone with a commit that is not pushed and names a private repository, origin's branch fetched into it, once `changes`
+/// was made of its refs: what the look for private names refused, and what it said.
+private func checkedOnceItsRefsChanged(_ changes: (String) throws -> Void) throws -> (
+  refused: String?, said: [Line]
+) {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    let origin = "\(folder)/../origin"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    // git's own address in place of the one the look reads, so that origin answers
+    try git(["config", "url.\(origin).insteadOf", "git@github.com:owner/tool.git"], in: folder)
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try write(["notes.md": "of kite\n"], in: folder)
+    try commit("Tell of kite", in: folder)
+    try changes(folder)
+    var said: [Line] = []
+    do {
+      try refuseNamesOfPrivateRepositories(
+        repository: folder, say: { said.append($0) }, privateRepositories: { ["owner/kite"] })
+    } catch let refused as Refused { return ("\(refused)", said) }
+    return (nil, said)
+  }
+}
+
+/// A ref of origin's that git cannot read is no branch that is not fetched, at which the look would pass over what a push
+/// publishes: it is refused by the ref that is broken, origin/main or the one its HEAD links to.
+@Test(arguments: ["main", "other"])
+func aBranchOfOriginsWhoseRefGitCannotReadIsNotTakenForOneNotFetched(branch: String) throws {
+  let (refused, said) = try checkedOnceItsRefsChanged { folder in
+    if branch != "main" {
+      try git(
+        ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/\(branch)"], in: folder)
+    }
+    try write([".git/refs/remotes/origin/\(branch)": ""], in: folder)
+  }
+  let words = try #require(refused, "\(said)")
+  let link = branch == "main" ? "" : ", to which refs/remotes/origin/HEAD links"
+  #expect(
+    words.contains(
+      " is not known, as git cannot read refs/remotes/origin/\(branch)\(link): error: "),
+    "\(words)")
+}
+
+/// A fetch that prunes leaves origin's HEAD where the branch it links to is gone: git can read that, and origin's branch is
+/// its main where that is fetched, and else is not fetched.
+@Test(arguments: [true, false])
+func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool) throws {
+  let (refused, said) = try checkedOnceItsRefsChanged { folder in
+    try git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"], in: folder)
+    if !mainIsFetched { try git(["update-ref", "-d", "refs/remotes/origin/main"], in: folder) }
+  }
+  if mainIsFetched {
+    #expect(refused?.contains("notes.md:1: kite") == true, "\(refused ?? "\(said)")")
+  } else {
+    #expect(refused == nil)
+    #expect(
+      said == [
+        .passed(
+          "gate: no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
+            + "publish is not known")
+      ])
   }
 }
 

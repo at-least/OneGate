@@ -672,6 +672,28 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
   }
 }
 
+/// A git older than `show-ref --exists` ends with 129 for it, which says nothing of the ref: the version that is wanted is
+/// told, and the one that answered.
+@Test func aGitThatCannotSayWhetherARefIsThereIsToldByTheVersionThatCan() throws {
+  let git = """
+    case " $* " in
+      *" show-ref --exists "*) echo "error: unknown option" >&2; exit 129 ;;
+      *" --version "*) echo "git version 2.39.5"; exit 0 ;;
+    esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("true") { sent in
+    // origin's HEAD links to its main, which is gone
+    try OneGateFixtures.git(["update-ref", "-d", "refs/remotes/origin/main"], in: sent.clone)
+    let ran = try sent.onegate(beside: ["git": git], isInside: false, "test")
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        " is not known, as git show-ref --exists is of git 2.43 or later, and git version 2.39.5 answered: install git "
+          + "2.43 or later here"), "\(ran.text)")
+  }
+}
+
 /// A look reads each file that git does not know whole, so a run takes no two beside each other.
 @Test(arguments: [("standard", 2), ("test", 4)])
 func aRunLooksAtTheFilesNoOftenerThanItNeeds(command: String, looks: Int) throws {
