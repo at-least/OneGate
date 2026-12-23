@@ -232,6 +232,15 @@ package func attempt(
   }
 }
 
+/// A cleanup's program, by `attempt`, asked once more where it gave no end: one that was begun before the signal is ended
+/// by it as the work's are, and one begun after it runs to its end. Nil where the second gave none either.
+func attemptOfACleanup(_ words: [String], in folder: String? = nil) -> (end: End, text: String)? {
+  func tried() -> (end: End, text: String)? {
+    try? attempt(words, in: folder, afterASignal: .startsAsCleanup)
+  }
+  return tried() ?? tried()
+}
+
 @discardableResult
 package func passing(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
@@ -320,6 +329,19 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
     throw Refused("\(folder.path) cannot be removed: \(error)")
   }
   return result
+}
+
+/// Deletes the folder of a run or a review that has ended, in which a program may have taken its own right to a folder
+/// away, as Go's modules are and as a reviewer may: nothing is deleted out of such a one before the right is given back.
+/// It is deleted whatever came of that, as most hold none. One that is left is named in a signal's last line.
+func removeFolderWithRightsTaken(_ folder: String) throws {
+  _ = attemptOfACleanup(["chmod", "-R", "u+rwX", folder])
+  do {
+    try FileManager.default.removeItem(atPath: folder)
+  } catch {
+    tellOfTheEnd(left: "the folder \(folder), which cannot be deleted: \(error)")
+    throw error
+  }
 }
 
 /// Removes `folder`, a folder of the temporary folder, and the lock files SwiftPM leaves in the temporary folder for

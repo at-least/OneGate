@@ -185,11 +185,7 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
 }
 
 private func removeImage(_ image: String, say: (Line) -> Void) {
-  func removed() -> (end: End, text: String)? {
-    try? attempt(["docker", "rmi", image], afterASignal: .startsAsCleanup)
-  }
-  // a signal that comes while it is removed ends that try alone
-  let end = removed() ?? removed()
+  let end = attemptOfACleanup(["docker", "rmi", image])
   if end?.end == .exited(0) || end?.text.contains("No such image") == true {
     tellOfTheEnd(deleted: "the image \(image)")
   } else {
@@ -981,19 +977,15 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   return image
 }
 
-/// Answers whether it is gone, and says why it is not: a run passed or failed all the same. A step may leave folders it
-/// took its own right to write from, as Go's modules are, and nothing is deleted out of such a one. A run a signal ended
-/// deletes its own, so the start is the cleanup's.
+/// Answers whether it is gone, and says why it is not: a run passed or failed all the same.
 @discardableResult
 private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
   if !FileManager.default.fileExists(atPath: folder) { return true }
-  _ = try? attempt(["chmod", "-R", "u+rwX", folder], afterASignal: .startsAsCleanup)
   do {
-    try FileManager.default.removeItem(atPath: folder)
+    try removeFolderWithRightsTaken(folder)
     tellOfTheEnd(deleted: "the folder \(folder)")
     return true
   } catch {
-    tellOfTheEnd(left: "the folder \(folder), which cannot be deleted: \(error)")
     say(.failed("gate: \(folder) of a container's run cannot be deleted: \(error): delete it"))
     return false
   }

@@ -520,10 +520,7 @@ func appendNote(
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
-  defer {
-    _ = try? attempt(
-      git(["update-ref", "-d", writing]), in: root, afterASignal: .startsAsCleanup)
-  }
+  defer { deleteAWrittenRef(writing, in: root) }
   _ = try attempt(git(["update-ref", "-d", writing]), in: root)
   let there = try answer(git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
   if !there.isEmpty {

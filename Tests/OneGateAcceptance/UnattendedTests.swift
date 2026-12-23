@@ -89,16 +89,29 @@ private func withAGate(
   }
 }
 
-/// A note is built in a ref of the clone's own, which a signal in its push leaves none of.
-@Test func aSignalInANotesPushLeavesNoRefOfItsMaking() throws {
+/// A note is built in a ref of the clone's own, which no signal leaves: one that comes as git has written it of what
+/// origin's has, one in its push, or one in its deletion, whose git it then ends.
+@Test(arguments: ["writing", "push", "deletion"])
+func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
   try withAGate("true") { sent in
+    try git(
+      ["notes", "--ref=gate/\(system.lowercased())", "add", "--message", "of another run", "main"],
+      in: sent.origin)
     let git = """
       #!/bin/sh
-      case " $* " in *" push "*)
-        /usr/bin/git for-each-ref "--format=%(refname)" >"${0%/*}/refs"
-        kill -TERM $PPID
-        sleep 20 ;;
+      beside=${0%/*}
+      now=
+      case " $* " in
+        *" push "*) now=push ;;
+        *" update-ref -d refs/notes/gate-unpushed/"*) now=deletion ;;
+        *" update-ref refs/notes/gate-unpushed/"*) now=writing ;;
       esac
+      if [ "$now" = \(at) ] && [ ! -e "$beside/refs" ]; then
+        [ $now != writing ] || /usr/bin/git "$@"
+        /usr/bin/git for-each-ref "--format=%(refname)" >"$beside/refs"
+        kill -TERM $PPID
+        sleep 20
+      fi
       exec /usr/bin/git "$@"
       """
     try write(["bin/git": git], in: sent.home)
@@ -113,8 +126,8 @@ private func withAGate(
     #expect(ran.text.contains("\ngate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
     #expect(!ran.text.contains("was not started"), "\(ran.text)")
     let own = "refs/notes/gate-unpushed/"
-    let atThePush = try String(contentsOfFile: "\(sent.home)/bin/refs", encoding: .utf8)
-    #expect(atThePush.contains(own), "\(atThePush)")
+    let atTheSignal = try String(contentsOfFile: "\(sent.home)/bin/refs", encoding: .utf8)
+    #expect(atTheSignal.contains(own), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: sent.clone)
     #expect(!after.contains(own), "\(after)")
   }

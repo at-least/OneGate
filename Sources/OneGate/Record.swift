@@ -277,10 +277,11 @@ struct Repository {
     of commit: String, to ref: String, _ text: (_ noted: String?) -> String?
   ) throws -> String? {
     let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
+    // before anything writes it: the wait for a git that wrote it throws where a signal came
+    defer { deleteAWrittenRef(own, in: root) }
     if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
-    defer { _ = try? read(["update-ref", "-d", own], afterASignal: .startsAsCleanup) }
     guard let wanted = text(note(of: commit, in: own)) else { return nil }
     try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
@@ -298,12 +299,10 @@ struct Repository {
   /// A failure is named by its git words, not by what runs git.
   @discardableResult
   private func read(
-    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound,
-    afterASignal: AfterASignal = .isRefused
+    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound
   ) throws -> String {
     do {
-      return try answer(
-        git(words, index: index), in: root, stoppingAfter: seconds, afterASignal: afterASignal)
+      return try answer(git(words, index: index), in: root, stoppingAfter: seconds)
     } catch {
       throw Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
     }
@@ -311,6 +310,14 @@ struct Repository {
 
   private func paths(_ output: String) -> [String] {
     output.split(separator: "\0").map(String.init)
+  }
+}
+
+/// Deletes the ref a note was built in once it is pushed or given up. Git refuses none that was never written. One that is
+/// left is named in a signal's last line.
+func deleteAWrittenRef(_ ref: String, in root: String) {
+  if attemptOfACleanup(git(["update-ref", "-d", ref]), in: root)?.end != .exited(0) {
+    tellOfTheEnd(left: "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it")
   }
 }
 

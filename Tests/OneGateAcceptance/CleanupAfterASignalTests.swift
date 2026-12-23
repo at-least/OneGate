@@ -142,6 +142,54 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// The chmod that gives a folder's rights back before the review's folder is deleted, begun before the signal, is ended by
+  /// it: it is begun again, so that the folder goes, a copy of a sign-in in it. It goes too where chmod refuses and no right
+  /// was taken; where one was and is not given back the folder is left, and the last line names it.
+  @Test(arguments: [
+    (isLocked: true, chmod: #"exec /bin/chmod "$@""#, isLeft: false),
+    (isLocked: false, chmod: "exit 1", isLeft: false),
+    (isLocked: true, chmod: "exit 1", isLeft: true),
+  ])
+  func aSignalInTheDeletionOfAReviewsFolderLeavesNoneUnsaid(
+    isLocked: Bool, chmod then: String, isLeft: Bool
+  ) throws {
+    let systemdRun = """
+      for word; do
+        case $word in
+          BindPaths=*:/tmp)
+            place=${word#BindPaths=}
+            mkdir -p "${place%:/tmp}/locked/inside"
+            \(isLocked ? #"/bin/chmod 0 "${place%:/tmp}/locked""# : ":") ;;
+        esac
+      done
+      """
+    let chmod = """
+      if [ ! -e "$home/signalled" ]; then : >"$home/signalled"; kill -TERM $PPID; sleep 20; fi
+      \(then)
+      """
+    try besideStandIns(["systemd-run": systemdRun, "systemctl": ":", "chmod": chmod]) {
+      _, home, run in
+      let running = "\(home)/.cache/onegate/reviews/.running"
+      // else the test's own folder could not be deleted
+      defer { _ = try? attempt(["chmod", "-R", "u+rwX", home]) }
+      let ran = try run("review")
+      #expect(try names(in: home).contains("signalled"), "\(ran.text)")
+      let left = try names(in: running)
+      if !isLeft {
+        #expect(ran.wrong == [], "\(ran.text)")
+        #expect(left == [], "\(ran.text)")
+        #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
+      } else {
+        #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+        let folder = "\(running)/\(try #require(left.first, "\(ran.text)"))"
+        #expect(
+          ran.last.contains(" Left: the folder \(folder), which cannot be deleted: "),
+          "\(ran.text)")
+        #expect(ran.text.contains("\(folder) is not deleted, delete it by hand: "), "\(ran.text)")
+      }
+    }
+  }
+
   /// What killed runs and reviews left is deleted before the work, and no deletion of it is begun after a signal: the
   /// next run deletes the rest.
   @Test(arguments: [
@@ -164,22 +212,31 @@ private func names(in folder: String) throws -> [String] {
       let ran = try run(place)
       #expect(ran.wrong == [], "\(ran.text)")
       #expect(!ran.text.contains("went on"), "\(ran.text)")
+      // of the one begun before the signal twice
       let begun = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
-      let notBegun = ["\(by)-a", "\(by)-b"].filter { begun != "\(folder)/\($0)\n" }
+        .split(separator: "\n")
+      let notBegun = ["\(by)-a", "\(by)-b"].filter { !begun.contains("\(folder)/\($0)") }
       #expect(notBegun.count == 1, "\(begun)")
       #expect(try Set(names(in: folder)).isSuperset(of: notBegun), "\(ran.text)")
     }
   }
 #endif
 
-/// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed.
-@Test func aSignalLeavesNoRefOfAReviewsNote() throws {
+/// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed. A
+/// signal may come while the ref is pushed, and in its deletion, whose git it then ends.
+@Test(arguments: ["push", "deletion"])
+func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
   let git = """
-    case " $* " in *" push "*)
+    now=
+    case " $* " in
+      *" push "*) : >"$home/pushed"; now=push ;;
+      *" update-ref -d "*) [ ! -e "$home/pushed" ] || now=deletion ;;
+    esac
+    if [ "$now" = \(at) ] && [ ! -e "$home/refs" ]; then
       /usr/bin/git for-each-ref "--format=%(refname)" >"$home/refs"
       kill -TERM $PPID
-      sleep 20 ;;
-    esac
+      sleep 20
+    fi
     exec /usr/bin/git "$@"
     """
   try besideStandIns(["git": git]) { folder, home, run in
@@ -189,8 +246,8 @@ private func names(in folder: String) throws -> [String] {
     let ran = try run("review-noted")
     #expect(ran.wrong == [], "\(ran.text)")
     let writing = "refs/notes/onegate-review-writing/fake"
-    let atThePush = try String(contentsOfFile: "\(home)/refs", encoding: .utf8)
-    #expect(atThePush.contains("\(writing)\n"), "\(atThePush)")
+    let atTheSignal = try String(contentsOfFile: "\(home)/refs", encoding: .utf8)
+    #expect(atTheSignal.contains("\(writing)\n"), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder)
     #expect(!after.contains(writing), "\(after)")
   }

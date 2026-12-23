@@ -428,7 +428,7 @@ private func copied(
     let review = "\(folder)/review"
     try write(["found/1/deep/a.txt": "a\n"], in: review)
     try run(["chmod", "000", "\(review)/found/1"], output: .ofThisProcess, errors: .ofThisProcess)
-    try removeReviewsFolder(review)
+    try removeFolderWithRightsTaken(review)
     #expect(!FileManager.default.fileExists(atPath: review))
   }
 }

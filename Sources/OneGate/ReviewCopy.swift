@@ -39,11 +39,3 @@ func writeTreeForReview(of commit: String, in clone: String, into folder: String
       environment: .ofThisProcess(adding: environment))
   }
 }
-
-/// Deletes a review's folder, in which a reviewer may have taken a folder's rights away, so that it cannot be read or
-/// deleted before they are given back. A review a signal ended deletes its own, so the start is the cleanup's.
-func removeReviewsFolder(_ folder: String) throws {
-  guard FileManager.default.fileExists(atPath: folder) else { return }
-  _ = try answer(["chmod", "-R", "u+rwX", folder], afterASignal: .startsAsCleanup)
-  try FileManager.default.removeItem(atPath: folder)
-}

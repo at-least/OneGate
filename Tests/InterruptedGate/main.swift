@@ -129,24 +129,30 @@ if place == "whole-run-in-a-container" {
 }
 if place == "review" {
   // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds
-  let answered = exitOnError {
-    try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
-      try runReviewer(
-        reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 60,
-        home: NSHomeDirectory(), folder: folder, say: say)
-    }
-  }
-  print(answered.text)
-  exit(0)
+  exit(
+    saidWhenSignalled {
+      let answered = exitOnError {
+        try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
+          try runReviewer(
+            reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 60,
+            home: NSHomeDirectory(), folder: folder, say: say)
+        }
+      }
+      print(answered.text)
+      return 0
+    })
 }
 if place == "review-noted" {
   // on HEAD of the folder's checkout
-  exitOnError {
-    try appendNote(
-      "fake a-model plan 0", on: "HEAD", of: reviewer,
-      in: FileManager.default.currentDirectoryPath, again: "it")
-  }
-  exit(0)
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        try appendNote(
+          "fake a-model plan 0", on: "HEAD", of: reviewer,
+          in: FileManager.default.currentDirectoryPath, again: "it")
+      }
+      return 0
+    })
 }
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
   // under the home, and then goes on with its work

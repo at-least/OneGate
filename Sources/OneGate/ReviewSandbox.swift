@@ -203,9 +203,11 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   }
 }
 
-/// `removeReviewsFolder`, a failure said and not thrown: the review it was of has ended.
+/// A failure is said and not thrown: the review it was of has ended.
 private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
-  do { try removeReviewsFolder(folder) } catch {
+  // another program may have deleted that of an ended review meanwhile
+  guard FileManager.default.fileExists(atPath: folder) else { return }
+  do { try removeFolderWithRightsTaken(folder) } catch {
     say(.failed("onegate review: \(folder) is not deleted, delete it by hand: \(error)"))
   }
 }
