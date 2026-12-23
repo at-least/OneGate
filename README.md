@@ -701,12 +701,15 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   `failuresKeptDays` in Sources/OneGate/Failures.swift says, named in the refusal's first line, so a failure is read
   after a run that passed. A failed run on GitHub's machines keeps that folder as its artifact `failures-<system>`,
   beside `failed-<system>`, the end of what the run printed.
-- SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `onegate test | head`) are passed on to
-  every program the gate started, which is killed after `secondsToEnd` in the library ProcessRunner, the run in a
-  container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started in groups of their own is
-  asked and killed after them the same way, a server a step left running too. What the gate made (a folder, a simulator,
-  a container) is deleted, no part runs after it, and it ends with 128 and the signal's number, the status a shell gives
-  that signal's end. A second signal kills every program at once, the cleanup undone.
+- SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `onegate test | head`) end the gate. Every
+  program it started is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may ignore a
+  SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
+  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started
+  in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
+  (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
+  the status a shell gives that signal's end. A SIGINT or a SIGTERM after the first signal, whichever that was, kills
+  every program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal
+  that is closed may send two SIGHUP.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
@@ -899,8 +902,8 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   once when it is older than `silentAtMost` in Sources/OneGateBackground/Schedule.swift or could not be read for as
   long.
 
-A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that
-got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
+A unit that stops it sends SIGTERM to it alone (systemd's `KillMode=mixed`): it asks its gate to end by a SIGTERM of its
+own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
 Sources/OneGate/WholeRun.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
 
 ### A whole gate sent to a machine

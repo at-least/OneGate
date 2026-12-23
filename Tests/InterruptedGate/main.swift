@@ -24,15 +24,6 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
-if place == "no-path" {
-  do {
-    try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
-    exit(0)
-  } catch {
-    print(error)
-    exit(1)
-  }
-}
 if place == "holds-lock" {
   // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or a
   // minute later, so that none is left of a test that failed
@@ -191,6 +182,28 @@ if place == "private-names" {
     privateNamesMain(
       Array(CommandLine.arguments.dropFirst(2)), say: say,
       privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] }))
+}
+if place == "reader-gone" {
+  // a gate of a step whose program ignores SIGPIPE and writes the file given as it is asked to end, and which writes a
+  // line once that program runs, whose reader is gone; its own lines are kept from there, as the first would end it sooner
+  let cleaned = CommandLine.arguments.dropFirst(2).first ?? ""
+  let part = Part("held") { (steps) throws(PartStopped) in
+    try steps.step("waits") {
+      let script = """
+        trap '' PIPE
+        trap ': >"$1"; exit' TERM
+        : >"$1.ready"
+        while :; do sleep 0.05 & wait $!; done
+        """
+      let running = try Running(
+        ["sh", "-c", script, "sh", cleaned], output: .ofThisProcess, errors: .ofThisProcess)
+      while !FileManager.default.fileExists(atPath: "\(cleaned).ready") { usleep(10_000) }
+      say(.passed("a line"))
+      _ = try running.wait()
+    }
+  }
+  let repository = FileManager.default.currentDirectoryPath
+  exit(saidWhenSignalled { runGate([part], repository: repository, run: .all) { _ in } })
 }
 if place == "ended-by" {
   let by = CommandLine.arguments.dropFirst(2).first ?? ""

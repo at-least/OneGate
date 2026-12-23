@@ -474,7 +474,7 @@ private func refuseEachPush(to origin: String) throws {
   }
 }
 
-/// A signal to the run that nobody watches is passed on to its gate, and says nothing of the commit.
+/// At a signal to the run that nobody watches its gate is asked to end, and that says nothing of the commit.
 @Test func anUnattendedRunThatIsSignalledEndsWithTheSignalsStatusAndNotesNothing() throws {
   try withAGate("touch ../held; exec sleep 60") { sent in
     let (_, text) = try attempt(

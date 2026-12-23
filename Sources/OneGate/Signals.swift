@@ -35,13 +35,13 @@ private let toldByTheGate: Void = {
         unsafe line.addSender(info)
         line.add(placeAtTheSignal)
       },
-      passedOn: { signal, isFirst in
+      programsSignaled: { signal, isFirst in
         // no reader is left to tell of a SIGPIPE
         if signal == SIGPIPE { return }
         let line = isFirst ? firstLine : secondLine
         line.add(
           isFirst
-            ? ": it is passed on to the programs that run, and what the gate made is deleted; a second signal ends the gate at once\n"
+            ? ": the programs that run are asked to end, and what the gate made is deleted; a SIGINT or a SIGTERM after this ends the gate at once\n"
             : ": the programs are killed and the gate ends at once, its cleanup undone: what its steps made may be left\n"
         )
         line.write()

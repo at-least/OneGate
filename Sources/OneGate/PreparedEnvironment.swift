@@ -7,8 +7,9 @@ package let swiftlyBinInHome = ".local/share/swiftly/bin"
 /// The PATH a program is looked for on where none is set: the folders each system keeps its own programs in.
 let pathWhereNoneIsSet = "/usr/bin:/bin"
 
-/// Removes git hook variables from `environment`, and prepends `\(home)/\(swiftlyBinInHome)` to `PATH` only when no
-/// `swift` is found on the PATH as given.
+/// Removes git hook variables from `environment`, sets a `PATH` where there is none (`pathWhereNoneIsSet`), without which
+/// the library ProcessRunner starts no program named without its path, and prepends `\(home)/\(swiftlyBinInHome)` to it
+/// only when no `swift` is found on it.
 package func preparedEnvironment(
   _ environment: [String: String],
   home: String,
@@ -18,23 +19,21 @@ package func preparedEnvironment(
   for variable in gitVariablesOfAHook {
     cleaned[variable] = nil
   }
-  if let found = findExecutable("swift", on: cleaned["PATH"], in: currentDirectory) {
+  let path = environment["PATH"] ?? pathWhereNoneIsSet
+  cleaned["PATH"] = path
+  if let found = findExecutable("swift", on: path, in: currentDirectory) {
     return (cleaned, found)
   }
   let swiftly = "\(home)/\(swiftlyBinInHome)"
-  if let existing = cleaned["PATH"] {
-    cleaned["PATH"] = existing.isEmpty ? swiftly : "\(swiftly):\(existing)"
-  } else {
-    cleaned["PATH"] = "\(swiftly):\(pathWhereNoneIsSet)"
-  }
-  return (cleaned, findExecutable("swift", on: cleaned["PATH"], in: currentDirectory))
+  let withSwiftly = path.isEmpty ? swiftly : "\(swiftly):\(path)"
+  cleaned["PATH"] = withSwiftly
+  return (cleaned, findExecutable("swift", on: withSwiftly, in: currentDirectory))
 }
 
-/// Finds `name` on `path` (`pathWhereNoneIsSet` when `path` is nil, none when empty), returning the path of the first
-/// executable regular file.
-func findExecutable(_ name: String, on path: String?, in currentDirectory: String) -> String? {
+/// Finds `name` on `path`, none when that is empty, returning the path of the first executable regular file.
+func findExecutable(_ name: String, on path: String, in currentDirectory: String) -> String? {
   if path == "" { return nil }
-  let entries = (path ?? pathWhereNoneIsSet).split(separator: ":", omittingEmptySubsequences: false)
+  let entries = path.split(separator: ":", omittingEmptySubsequences: false)
   for entry in entries {
     let folder =
       entry.isEmpty

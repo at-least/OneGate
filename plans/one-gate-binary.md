@@ -282,7 +282,7 @@ it stops ending things once the program itself has ended, so a grandchild that i
 is one in a process group of its own, which is how `swift test` starts the process that holds the tests. OneGate's own
 code ends both, each held by a test (Tests/OneGateAcceptance/ProgramTests.swift). So that code becomes `ProcessRunner`,
 a public library in a repository of its own, github.com/at-least/process-runner, with no dependency, which OneGate uses
-too. It holds what starts a program, waits for it with a bound, ends it with all it started, and passes a signal on, and
+too. It holds what starts a program, waits for it with a bound and ends it with all it started, at a signal too, and
 nothing of a gate: the lines a signal's end says, the refusal of a Gradle with the project's own settings, the
 container's and the kept output's stay OneGate's, which hands the library what it adds to a signal. Of its functions
 only those a project's own program calls are public (`Running`, `run`, `answer`, `attempt`, `programOnPath`, the end and
