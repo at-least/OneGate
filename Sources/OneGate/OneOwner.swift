@@ -44,7 +44,7 @@ private let formOfAnException = "// \(markOfAnException) <kind>: <why>"
 
 private let waysToOneOwner =
   "(1) a value that a task returns (async let, a task group), in place of a box that several write to; (2) an "
-  + "AsyncStream that one task reads, and so owns the state, made with .bufferingOldest(100), as the default has no "
+  + "AsyncStream that one task reads, and so owns the state, made with bufferingPolicy: .bufferingOldest(100), as the default has no "
   + "bound: its continuation's yield waits for nobody, and answers .dropped with the caller's own message where the stream "
   + "is full and .terminated where it has ended, upon either of which the caller fails or says what was lost (.bufferingNewest throws away the oldest message, for "
   + "where the latest value alone counts), and yield is what a synchronous function calls too, not a "

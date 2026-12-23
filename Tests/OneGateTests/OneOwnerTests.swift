@@ -195,7 +195,8 @@ func aTestMayHoldALock(imported: String, file: String) throws {
   var rest = fix[...]
   for said in [
     "(async let, a task group)", "an AsyncStream that one task reads",
-    "made with .bufferingOldest(100), as the default has no bound", "yield waits for nobody",
+    "made with bufferingPolicy: .bufferingOldest(100), as the default has no bound",
+    "yield waits for nobody",
     "answers .dropped with the caller's own message",
     ".terminated where it has ended", "the caller fails or says what was lost",
     "where the latest value alone counts",
