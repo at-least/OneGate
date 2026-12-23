@@ -169,6 +169,9 @@ private let questionThatWaits =
 
 private let settled = "onegate-settled-iPhone 17 Pro 27.2"
 
+/// For a `<verb>-does`: the verb hangs, once.
+private func hangsOnce(_ verb: String) -> String { #"rm "$state/\#(verb)-does"; exec sleep 60"# }
+
 /// For a `<verb>-does`: as if the hours between had passed.
 private let agesHolds = #"touch -t 202001010000 "$state"/holds/*"#
 
@@ -626,7 +629,9 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   func said(of log: String) throws -> String {
     try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
       try write(
-        ["devices/stuck": "onegate-a-b-1\n", "hangs-delete": "", "macos-log": log], in: $0)
+        [
+          "devices/stuck": "onegate-a-b-1\n", "delete-does": hangsOnce("delete"), "macos-log": log,
+        ], in: $0)
     }.text
   }
   let waits = try said(
@@ -637,7 +642,8 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
         + "kTCCServiceSystemPolicyRemovableVolumes, and its log tells of no answer"), "\(waits)")
   #expect(waits.contains("launchctl kickstart -k "), "\(waits)")
   let unread = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
-    try write(["devices/stuck": "onegate-a-b-1\n", "hangs-delete": ""], in: $0)
+    try write(
+      ["devices/stuck": "onegate-a-b-1\n", "delete-does": hangsOnce("delete")], in: $0)
     try FileManager.default.removeItem(atPath: "\($0)/macos-log")
   }.text
   #expect(unread.contains("is not known, as its log was not read: "), "\(unread)")
@@ -648,13 +654,14 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
 }
 
-/// The same of one that hangs once a signal came, in the deletion that is the cleanup.
+/// The same of one that hangs once a signal came, in the deletion that is the cleanup. The try the signal ends takes
+/// longer than the test of the bound gives all of them, as on a busy machine: another is made all the same.
 @Test func aSimctlThatHangsAfterASignalNamesTheQuestionToo() throws {
   let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
     try write(
       [
-        "devices/stuck": "onegate-a-b-1\n", "list-signals": "", "hangs-delete": "",
-        "macos-log": questionThatWaits,
+        "devices/stuck": "onegate-a-b-1\n", "list-does": #"rm "$state/list-does"; sleep 2.5"#,
+        "list-signals": "", "delete-does": hangsOnce("delete"), "macos-log": questionThatWaits,
       ], in: $0)
   }
   #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
@@ -668,8 +675,8 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
     try write(
       [
-        "devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "hangs-delete": "",
-        "log-signals": "", "macos-log": questionThatWaits,
+        "devices/stuck": "onegate-a-b-1\n", "shutdown-does": hangsOnce("shutdown"),
+        "delete-does": hangsOnce("delete"), "log-signals": "", "macos-log": questionThatWaits,
       ], in: $0)
   }
   #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
@@ -683,8 +690,8 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's
 /// turn for tries that each wait anew.
 @Test func aDeletionThatIsNeverAnsweredIsGivenUpInSecondsAndSaid() throws {
-  let began = ContinuousClock.now
-  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+  // no further try is begun after 2 s, which its shutdown and its deletion take by the second each is given
+  let ran = try onTheStandIn(["onegate-a-b-1", "2"], place: "deletes-simulator") {
     try write(
       ["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "hangs-delete": ""], in: $0)
   }
@@ -697,7 +704,12 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(
     ran.text.contains("simulator: reads macOS's log for a question that waits"), "\(ran.text)")
   #expect(ran.left == ["onegate-a-b-1\n"])
-  #expect(ContinuousClock.now - began < .seconds(30))
+  // one was ended at its own bound, and not by itself, and none was asked for again: on a busy machine the second may be
+  // over before the stand-in has noted that it was asked
+  #expect(ran.text.contains("ended with \(End.stopped(after: 1))"), "\(ran.text)")
+  for act in ["shutdown", "delete"] {
+    #expect(ran.log.split(separator: "\n").count { $0 == "simctl \(act) stuck" } <= 1, "\(ran.log)")
+  }
 }
 
 @Test func aSimulatorWhoseShutdownIsNeverAnsweredIsDeletedAllTheSame() throws {

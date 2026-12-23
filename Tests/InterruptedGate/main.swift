@@ -99,9 +99,18 @@ if place == "steps-on-simulators" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "deletes-simulator" {
-  // deletes the simulator named after the folder, as a gate does, in a few seconds where nothing answers
-  let name = CommandLine.arguments.dropFirst(3).first ?? ""
-  let left = deleteAll(named: name, bounds: DeletionBounds(act: 1, whole: 2), say: say).left
+  // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second;
+  // the word after the name is the seconds after which no try is begun, for the test of that bound alone. With none it is
+  // as long as the test gives this program, which no machine is slow enough to reach
+  let words = CommandLine.arguments.dropFirst(3)
+  let whole = exitOnError {
+    guard let word = words.dropFirst().first else { return programBound }
+    guard let seconds = Int(word) else { throw Refused("\(word) is no number of seconds") }
+    return seconds
+  }
+  let left = deleteAll(
+    named: words.first ?? "", bounds: DeletionBounds(act: 1, whole: whole), say: say
+  ).left
   print(left ?? "none is left")
   exit(left == nil ? 0 : 1)
 }
