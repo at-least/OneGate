@@ -669,6 +669,17 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
   }
 }
 
+/// Git lists a submodule, or a clone that was added, as one name, which is a folder: its files are its own gate's.
+@Test func aRepositoryWithinTheFilesIsReadByNoCheck() throws {
+  try inRepository(["a.swift": "let a = 1\n"]) { folder in
+    try git(["init", "--quiet", "inner"], in: folder)
+    try write(["b.swift": "let  b=1\n"], in: "\(folder)/inner")
+    try commit("inner", in: "\(folder)/inner")
+    try commit("a repository within", in: folder)
+    try refuseWhatIsNotTheStandard(repository: folder)
+  }
+}
+
 /// One run shows what every language's check refuses, so mending takes one round and not one for each.
 @Test func oneRunNamesWhatEachCheckRefuses() throws {
   let refused = try inRepository([

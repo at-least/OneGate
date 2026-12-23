@@ -149,7 +149,7 @@ private let configurationsOfTheStandardByStart = [
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
 /// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
-/// (`.min.js`, `.min.css`), nor one of `frozen`, which no mend may change, nor a secret of git-crypt's, a line of which
+/// (`.min.js`, `.min.css`), a submodule or a clone within, which git lists as one name, nor one of `frozen`, which no mend may change, nor a secret of git-crypt's, a line of which
 /// a refusal would print where the checkout is unlocked.
 func filesWrittenByHand(
   endingIn suffixes: [String], repository: String, frozen: Set<String>,
@@ -162,7 +162,7 @@ func filesWrittenByHand(
   return
     listed.filter { path in
       // before anything opens the file
-      if secrets.contains(path) { return false }
+      if secrets.contains(path) || isFolder("\(repository)/\(path)") { return false }
       return !frozen.contains(path)
         && !isInAFolderLeftOut(path, hiddenFoldersRead: inHiddenFoldersToo)
         && !path.hasSuffix(".min.js") && !path.hasSuffix(".min.css")
@@ -386,12 +386,8 @@ private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<St
   let texts = try filesWrittenByHand(
     endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true)
   let found = try texts.flatMap { file -> [String] in
-    // what is no text holds no words: a picture, a database, the folder of a repository within this one
-    guard !isFolder("\(repository)/\(file)"),
-      let text = try textInUTF8(ofFile: "\(repository)/\(file)")
-    else {
-      return []
-    }
+    // what is no text holds no words: a picture, a database
+    guard let text = try textInUTF8(ofFile: "\(repository)/\(file)") else { return [] }
     return tag.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
       Range($0.range, in: text).map { place in
         "\(file):\(line(of: place.lowerBound, in: text)): "
