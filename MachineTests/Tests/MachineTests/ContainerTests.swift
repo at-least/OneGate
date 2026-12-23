@@ -163,14 +163,16 @@
         !FileManager.default.fileExists(
           atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
       let again = try all()
+      try requirePassed(again)
       #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
 
       // the run that found its pass ran no step, and has no times
-      let (_, times) = try onegate("times", in: folder)
-      #expect(times.contains("the last 2 runs of every step"), "\(times)")
-      #expect(times.contains(" s, none before: src/tool"), "\(times)")
-      #expect(times.contains(" s before: src/home"), "\(times)")
-      #expect(times.contains(": gate/image"), "\(times)")
+      let times = try onegate("times", in: folder)
+      try requirePassed(times)
+      #expect(times.text.contains("the last 2 runs of every step"), "\(times.text)")
+      #expect(times.text.contains(" s, none before: src/tool"), "\(times.text)")
+      #expect(times.text.contains(" s before: src/home"), "\(times.text)")
+      #expect(times.text.contains(": gate/image"), "\(times.text)")
 
       // given up as a run that gives way is: as its container starts, in a step, and in one of a container that systemd
       // boots, where no signal reaches the gate inside

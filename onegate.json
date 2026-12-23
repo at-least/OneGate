@@ -22,6 +22,12 @@
           "fix": "make it a program by makeExecutable(path), of Tests/Fixtures/Programs.swift"
         },
         {
+          "check": "machine-tests-throw-no-run-away",
+          "why": "a run that failed unseen fails the test later, at what it left undone, and what it printed is lost",
+          "refuse-lines": { "pattern": "_ = try onegate\\(", "among": ["MachineTests"] },
+          "fix": "give it to requirePassed(run), of MachineTests/Tests/MachineTests/Repositories.swift, or judge its end"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

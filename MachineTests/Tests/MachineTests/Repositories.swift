@@ -1,5 +1,6 @@
 import Foundation
 import ProcessRunner
+import Testing
 
 /// The program under test: the one `make test` built.
 func programUnderTest() throws -> String {
@@ -17,6 +18,14 @@ func onegate(
   _ words: String..., in folder: String, environment: ProgramEnvironment = .ofThisProcess()
 ) throws -> (end: End, text: String) {
   try attempt([try programUnderTest()] + words, in: folder, environment: environment)
+}
+
+/// A run that what the test judges after it rests on, as one that notes a reviewer's start: where it did not end with 0 the
+/// test ends there, with all that the run printed, and not at what is lacking later.
+func requirePassed(
+  _ run: (end: End, text: String), sourceLocation: SourceLocation = #_sourceLocation
+) throws {
+  try #require(run.end == .exited(0), "\(run.text)", sourceLocation: sourceLocation)
 }
 
 /// Its work is given a repository of its own, a folder deep, so a worktree can go beside it.

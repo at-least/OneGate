@@ -149,8 +149,9 @@
   @Test func aFailedRangeIsAFindingClosedOnceItsTipIsReviewed() throws {
     try withARepositoryToReview(secrets: true) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
       let spent = try onegate(
@@ -192,8 +193,9 @@
   @Test func findingsWithNoNoteAreNotedAndNotReviewedAgain() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let folder = (checkout as NSString).deletingLastPathComponent
       let seed = "\(folder)/findings-seed"
@@ -251,8 +253,9 @@
   /// back; and nothing of the review's folder stays.
   @Test func anAnswerThatCannotBeReadIsNotedAsAFailure() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
         """
@@ -280,8 +283,9 @@
   /// reviewed again at each of the timer's runs, before every other. git takes no file of the name `git~1`.
   @Test func pointsThatCannotBeWrittenAreTheRangesFailure() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
         """
@@ -303,8 +307,9 @@
   /// A reviewer whose program is not on the machine is refused before anything is noted.
   @Test func aReviewerWithNoProgramIsRefused() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try FileManager.default.removeItem(atPath: "\(home)/reviewer.sh")
       let (end, text) = try onegate(
@@ -318,8 +323,9 @@
   @Test func aQuotaSpentOnAPlanEndsTheRunsRange() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
       let (end, text) = try onegate(
@@ -343,8 +349,9 @@
       let origin = "\(folder)/\(name).git"
       try FileManager.default.moveItem(atPath: "\(folder)/kite.git", toPath: origin)
       try git(["remote", "set-url", "origin", origin], in: checkout)
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
         """
@@ -433,8 +440,9 @@
       let folder = (checkout as NSString).deletingLastPathComponent
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let (end, text) = try onegate(
@@ -461,8 +469,9 @@
       let folder = (checkout as NSString).deletingLastPathComponent
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("exit 3", in: home)
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let without = try onegate(
@@ -489,8 +498,9 @@
         "printf '# A point\\n\\n%s\\n' \"$OTHER_KEY\" > /review/found/1.md; echo 'Points raised: 1'",
         in: home)
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let found = try onegate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
@@ -518,8 +528,9 @@
   /// ended, it writes to none but its own unit's memory.pressure, which ends nothing.
   @Test func aSandboxHoldsNothingElseOfTheMachine() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let folder = (checkout as NSString).deletingLastPathComponent
       let port = try attempt(
@@ -576,8 +587,9 @@
   /// A reviewer a signal ended is a failure that says so, as the wrappers about it answer its status.
   @Test func aKilledReviewerIsAFailureWithItsStatus() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'Points raised: 0'; kill -9 $$\n", in: home)
       let (end, text) = try onegate(
@@ -595,8 +607,9 @@
   {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let environment = ["HOME": home]
-      _ = try onegate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+      try requirePassed(
+        onegate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       // the folder of no rights is in the review's, whose /tmp it is
       try reviewer(

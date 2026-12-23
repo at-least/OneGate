@@ -217,10 +217,12 @@
       #expect(
         changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
       #expect(changed.text.contains("onegate review plan \(added)"), "\(changed.text)")
-      _ = try onegate(
-        "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment))
+      try requirePassed(
+        onegate(
+          "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment)))
       let again = try onegate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
+      #expect(again.end == .exited(0), "\(again.text)")
       #expect(
         again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
     }
