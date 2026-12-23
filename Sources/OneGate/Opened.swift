@@ -522,7 +522,9 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
             // the traced gate's end is known and stands: the system ends what strace traced, looked for or not
             say(
               .passed(
-                "gate: strace is ended, and all it traced with it, by its --kill-on-exit, so nothing of this is left: \(refused)"
+                "gate: the processes could not be looked through as strace was ended. Nothing need be looked for, as strace's "
+                  + "--kill-on-exit ends all it traced: what follows says why they could not be, and its advice to look for "
+                  + "what may still run does not hold here: \(refused)"
               ))
           }
           return (.exited(ended.ends.isEmpty ? 0 : 1), ended)

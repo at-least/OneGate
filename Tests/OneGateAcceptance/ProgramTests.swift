@@ -174,6 +174,54 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   }
 #endif
 
+/// launchd starts a job that names no folder in `/`, and each program a gate asks prints into a folder of its call. On a
+/// Mac, whose Foundation may ask the system for the temporary folder and not read TMPDIR, the answer alone may tell.
+@Test func aCallFromTheRootFolderHasAFolderAndLeavesNothing() throws {
+  try inFolder { temporary in
+    let (end, text) = try oneGate(
+      "trailers", "HEAD", in: "/", environment: ["TMPDIR": temporary])
+    #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.hasPrefix(
+        "one-gate: no git repository holds /: run one-gate trailers in the commits' (git rev-parse ended with exit status "
+          + "128: fatal: "), "\(text)")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text)")
+  }
+}
+
+/// No program starts there, which is what is told, and not that its call has no folder.
+@Test func aCallFromAFolderThatIsGoneHasAFolderAndLeavesNothing() throws {
+  try inFolder { folder in
+    let (gone, temporary) = ("\(folder)/gone", "\(folder)/temporary")
+    for made in [gone, temporary] {
+      try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
+    }
+    let (end, text) = try attempt(
+      [
+        "sh", "-c", #"rmdir "$1" && exec "$2" trailers HEAD"#, "sh", gone,
+        try besideTheTests("one-gate"),
+      ], in: gone, environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.hasPrefix("one-gate: cannot start "), "\(text)")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text)")
+  }
+}
+
+/// Its name is what is wrong here, and the temporary folder is in order.
+@Test func aFolderThatCannotBeMadeIsRefusedWithItsWholePath() throws {
+  try inFolder { folder in
+    let name = String(repeating: "a", count: 250)
+    let long = "\(folder)/\(name)"
+    try FileManager.default.createDirectory(atPath: long, withIntermediateDirectories: true)
+    let (end, text) = try oneGate("trailers", "HEAD", in: long)
+    #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.contains(
+        /^one-gate: cannot make the folder \/.*\/gate-a{250}-\d+-XXXXXX, whose XXXXXX mkdtemp fills in: File name too long:/
+      ), "\(text)")
+  }
+}
+
 @Test func aFolderIsNamedForTheRepositoryAndTheProcess() throws {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   try inFolder { folder in

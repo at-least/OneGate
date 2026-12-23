@@ -809,6 +809,12 @@ private func folders(of part: String) -> [String] {
   }
 }
 
+/// A slash there would name a folder that nobody made. The folder of a call has the same beginning as a part's.
+@Test(arguments: [("/", "root"), ("", "gone"), ("/a/kite", "kite")])
+func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
+  #expect(beginningOfAFoldersName(in: path) == "gate-\(word)-\(getpid())")
+}
+
 @Test func aPartsFolderThatCannotBeMadeStopsThePartNamingIt() throws {
   try inRepository(["a/x": "1"]) { folder in
     let longerThanAFileNameMayBe = String(repeating: "p", count: 300)

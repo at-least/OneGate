@@ -405,13 +405,13 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 private func newFolderOfACall() throws -> String {
   let temporary = FileManager.default.temporaryDirectory
   try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-  var template = Array(
-    temporary.appending(path: "\(beginningOfAFoldersName())-XXXXXX").path.utf8CString)
+  let wanted = temporary.appending(path: "\(beginningOfAFoldersName())-XXXXXX").path
+  var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {
     let why = unsafe String(cString: strerror(errno))
     throw Refused(
-      "cannot make a folder in the temporary folder \(temporary.path): \(why): look at it with ls -ld, and at the room left "
-        + "there with df -h")
+      "cannot make the folder \(wanted), whose XXXXXX mkdtemp fills in: \(why): where that name is in order, look at the "
+        + "temporary folder \(temporary.path) with ls -ld, and at the room left there with df -h")
   }
   return unsafe String(cString: made)
 }
@@ -467,9 +467,14 @@ func newFolder(for part: String) -> URL {
   return FileManager.default.temporaryDirectory.appending(path: name.joined(separator: "-"))
 }
 
-/// The repository's folder and this process's number, by which one that is left is told.
-private func beginningOfAFoldersName() -> String {
-  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+/// The name of `path`, the folder this process is in, and this process's number, by which one that is left is told. It is
+/// one folder's name, with no slash: `/`, in which launchd starts a job that names no folder, is `root` there, and a folder
+/// that is gone, which has no path, is `gone`.
+func beginningOfAFoldersName(
+  in path: String = FileManager.default.currentDirectoryPath
+) -> String {
+  let last = URL(fileURLWithPath: path).lastPathComponent
+  let here = path.isEmpty ? "gone" : last == "/" ? "root" : last
   return "gate-\(here)-\(getpid())"
 }
 
