@@ -501,7 +501,11 @@ private struct ShownConfiguration {
 
   init(_ shown: String) throws {
     guard let read = try JSONSerialization.jsonObject(with: Data(shown.utf8)) as? [String: Any]
-    else { throw Refused("tsc --showConfig printed no configuration: \(shown.prefix(200))") }
+    else {
+      throw Refused(
+        "tsc --showConfig printed no configuration: "
+          + cutWithoutKeys(shown, to: .firstCharacters(200)).text)
+    }
     options = read["compilerOptions"] as? [String: Any] ?? [:]
     hasReferences = read["references"] != nil
   }

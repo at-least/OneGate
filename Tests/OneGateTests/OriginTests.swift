@@ -39,7 +39,7 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
     try git(["remote", "set-head", "origin", "main"], in: folder)
     try write(["notes.md": "as kite does\n"], in: folder)
     let names = #expect(throws: Refused.self) {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
     }
     #expect(names?.description.contains("kite") == true)

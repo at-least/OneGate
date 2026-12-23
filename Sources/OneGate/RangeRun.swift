@@ -36,10 +36,12 @@ func rangePrompt(
     --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
     keys and the services of this machine: a test that fails for want of those is no fault of the range.
 
-    Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line title>`, \
-    then the sections Where, What is wrong, How checked, Proof. A proof (a test, a script, a patch) goes in the folder \
-    /review/found/<n>/ as regular files. Nothing found is a normal answer. The last line of your answer is \
-    `Points raised: <n>`, the number of point files you wrote (0 for nothing found).
+    Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \
+    title>`, then the sections Where, What is wrong, How checked, Proof. A proof (a test, a script, a patch) goes \
+    in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
+    a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
+    is left out. Nothing found is a normal answer. The last line of your answer is `Points raised: <n>`, the \
+    number of point files you wrote (0 for nothing found).
     """
 }
 

@@ -340,3 +340,21 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     #expect(asked(all, in: folder).refused == nil)
   }
 }
+
+/// It is printed as `say` prints it. A push hook runs this after the look for keys refused the commit, so a key may stand in what it quotes: a subject, or a
+/// trailer.
+@Test func aKeyInAMessageRefusedForItsTrailersIsToldByItsKind() throws {
+  try withUnpushed([
+    "Take \(madeUpToken)", "Title\n\nGate: one-gate test --only \(madeUpToken)\nUntested: none",
+    "Of \(madeUpToken)\n\nGate: <\(madeUpToken)>\nUntested: none",
+  ]) { folder in
+    let said = Line.failed(try #require(refusal(folder))).asPrinted
+    let first = try gitAnswer(["rev-parse", "--short", "HEAD~2"], in: folder)
+    #expect(
+      said.hasPrefix(
+        "commit \(first) Take <a GitHub token>: git reads no Gate: and Untested: trailer in its message\n"
+      ),
+      "\(said)")
+    #expect(!showsAnyOfTheToken(said))
+  }
+}

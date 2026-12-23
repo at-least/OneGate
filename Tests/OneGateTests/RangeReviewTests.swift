@@ -467,3 +467,20 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
           + "`\(program) test --all` runs every one, "), "\(prompt)")
   }
 }
+
+/// A proof that holds a key is left out (`foundAnswer`), so the reviewer is told how to write one that needs a key.
+@Test func thePromptOfARangeSaysHowAProofHoldsAMadeUpKey() throws {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let prompt = try rangePrompt(
+      own: "Review.", repository: "app", in: folder,
+      range: ReviewRange(
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
+      form: .history)
+    #expect(
+      prompt.contains(
+        " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "
+          + "pieces as the proof runs, and a proof that holds a whole one is left out. "),
+      "\(prompt)")
+  }
+}

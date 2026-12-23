@@ -723,7 +723,9 @@ func swiftTargetsOffTheStandard(
     let targets = described["targets"] as? [[String: Any]]
   else {
     throw Refused(
-      "swift package dump-package in \(package) printed no targets: \(dump.prefix(200))")
+      "swift package dump-package in \(package) printed no targets: "
+        + cutWithoutKeys(dump, to: .firstCharacters(200)).text
+    )
   }
   var off: [String] = []
   if let modes = described["swiftLanguageVersions"] as? [String], modes != ["6"] {

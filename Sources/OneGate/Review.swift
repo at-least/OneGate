@@ -48,13 +48,14 @@ package struct Finding: Equatable, Sendable {
     (["---"] + header + ["---", "# \(title)"]).joined(separator: "\n") + "\n" + text + "\n"
   }
 
-  /// Closed, at `time`: its state, the outcome and the time in the header, and what was said of it at its end.
+  /// Closed, at `time`: its state, the outcome and the time in the header, and what was said of it at its end, a key in
+  /// it by its kind.
   func closed(_ closing: Closing, at time: String) -> Finding {
     var closed = self
     closed.header =
       header.map { $0.hasPrefix("state:") ? "state: closed" : $0 }
       + ["outcome: \(closing.outcome)", "closed: \(time)"]
-    closed.text = "\(text)\n\n## Closed\n\n\(closing.words)"
+    closed.text = "\(text)\n\n## Closed\n\n\(withoutKeys(closing.words))"
     return closed
   }
 }

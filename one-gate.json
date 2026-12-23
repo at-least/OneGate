@@ -28,6 +28,16 @@
           "fix": "give it to requirePassed(run), of MachineTests/Tests/MachineTests/Repositories.swift, or judge its end"
         },
         {
+          "check": "a-text-told-is-cut-in-one-place",
+          "why": "a cut may leave a part of a key, which nothing knows for one then. This names, on one line of Sources, a prefix or suffix of 20 or more or of a count with a name, the last line, where ??, ? or .map follows, of a text split at its line ends or of what is called lines, and the lines of a text joined where it is split; what is called bytes or indices and a sum's 64 are no text. It does not see: a count under 20 or one that holds a call; a prefix or suffix that .joined or .map follows, as a list's is; dropFirst, dropLast or a range; .first; .last where anything else follows it; a last line, or lines joined, under a variable's name but lines.last; a split by a closure; components(separatedBy:); another .map than String.init's between the split and the join; a cut written over more than one line",
+          "refuse-lines": {
+            "pattern": "(\\b(?!(bytes|indices)\\.)\\w+\\??\\.(prefix|suffix)\\((?!64\\)|while:|upTo:|through:|from:)(([2-9][0-9]|[0-9_]{3,})|[A-Za-z][^()]*)\\)|[\\])]\\??\\.(prefix|suffix)\\((?!64\\))(([2-9][0-9]|[0-9_]{3,})|[a-z]\\w*)\\)|(\\}\\??|^\\s*)\\.(prefix|suffix)\\((?!64\\))([2-9][0-9]|[0-9_]{3,})\\))(?!\\.(joined|map))|(\\blines|(\\.isNewline|separator: \"\\\\n\"[^()]*)\\)(\\.map\\(String\\.init\\))?)\\.last( \\?\\?|\\?|\\.map)|(\\.isNewline|separator: \"\\\\n\"[^()]*)\\)(\\.map\\(String\\.init\\))?\\.joined",
+            "among": ["Sources"],
+            "except": ["Sources/OneGate/KeysOfServices.swift"]
+          },
+          "fix": "cut a text by cutWithoutKeys(_:to:), and join its lines by onOneLineWithoutKeys(_:), both of Sources/OneGate/KeysOfServices.swift, which mask its keys first; cut a list in the expression that joins or maps it: list.prefix(20).joined(separator: \", \")"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

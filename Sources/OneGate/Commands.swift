@@ -131,7 +131,7 @@ private func gateAnswer(
         if !inAContainer { return try workflowLookedAt() }
         say(
           .passed(
-            "gate: private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
+            "gate: keys, private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
               + "reviews and the commits' trailers were looked at by the gate that started this container"
           ))
       }
@@ -160,9 +160,9 @@ private func gateAnswer(
         }
       }
       func commitsLookedAt() throws {
-        try looking(at: .privateNames) {
-          try during("the look for private repositories' names") {
-            try refuseNamesOfPrivateRepositories(
+        try looking(at: .keysAndPrivateNames) {
+          try during("the look for keys and private repositories' names") {
+            try refuseKeysAndPrivateNames(
               repository: repository, say: say, privateRepositories: privateRepositories)
           }
         }

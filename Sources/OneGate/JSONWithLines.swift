@@ -96,9 +96,16 @@ private struct JSONReader {
   private var found: String {
     guard let next else { return "the end of the file" }
     if next == UInt8(ascii: "\"") { return "a string" }
-    let rest = String(decoding: bytes[at...].prefix(64), as: UTF8.self)
-    let word = rest.prefix { $0.isLetter || $0.isNumber || "_-.+".contains($0) }
-    return word.isEmpty ? "\(rest.first ?? " ")" : String(word)
+    let run = bytes[at...].prefix { $0 >= 0x80 || Self.isOfAWord(Character(Unicode.Scalar($0))) }
+    let word = String(decoding: run, as: UTF8.self).prefix(while: Self.isOfAWord)
+    if word.isEmpty {
+      return String(decoding: bytes[at...].prefix(4), as: UTF8.self).first.map(String.init) ?? ""
+    }
+    return cutWithoutKeys(String(word), to: .firstCharacters(64)).text
+  }
+
+  private static func isOfAWord(_ character: Character) -> Bool {
+    character.isLetter || character.isNumber || "_-.+".contains(character)
   }
 
   private mutating func skipSpace() throws(JSONRefused) {

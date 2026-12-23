@@ -92,12 +92,14 @@ struct Known: Codable, Equatable {
     /// as the user was told of that failure and not of this one.
     init(_ text: String, of failure: String, replacing waiting: Undelivered?) {
       self.init(text: text, since: waiting?.since ?? Date())
+      let failure = withoutKeys(failure)
       self.failure = failure
       alerted = waiting?.failure == failure && waiting?.alerted == true
     }
 
+    /// A key in it is told by its kind, in the background's file too, where it waits.
     init(text: String, since: Date) {
-      (self.text, self.since) = (text, since)
+      (self.text, self.since) = (withoutKeys(text), since)
     }
   }
 
@@ -293,16 +295,16 @@ let charactersOfAnAlert = 3500
 /// The start of an alert's text, where a message names what failed and the files that hold the output, and that the
 /// rest is left out.
 func alertText(_ text: String) -> String {
-  text.utf16.count <= charactersOfAnAlert
-    ? text
-    : String(decoding: text.utf16.prefix(charactersOfAnAlert), as: UTF16.self) + "\n（後面太長，已省略）"
+  let (start, leavesOut) = cutWithoutKeys(text, to: .firstCharacters(charactersOfAnAlert))
+  return leavesOut ? "\(start)\n（後面太長，已省略）" : start
 }
 
 /// The last line the gate printed of its own, `gate: ` and why it ended, which holds no time where it is a refusal of
 /// a gate that ended by itself; where it printed none, as one that did not start, the last line printed.
 func lastLineOfTheGate(_ log: String) -> String {
-  let lines = log.split(whereSeparator: \.isNewline)
-  return String(
-    lines.last { $0.hasPrefix("gate: ") }
-      ?? lines.last.map { "no line of the gate's own, its last line: \($0)" } ?? "nothing printed")
+  if let own = log.split(whereSeparator: \.isNewline).last(where: { $0.hasPrefix("gate: ") }) {
+    return String(own)
+  }
+  let last = cutWithoutKeys(log, to: .lastLines(1)).text
+  return last.isEmpty ? "nothing printed" : "no line of the gate's own, its last line: \(last)"
 }

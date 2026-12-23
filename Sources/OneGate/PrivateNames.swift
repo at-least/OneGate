@@ -1,62 +1,85 @@
 import Foundation
 
-/// A public repository names none of its owner's private ones: not in a file, a path or a commit's message. GitHub
+/// What a push would publish holds no key that gives access to a service (`kindsOfKeys`), in any repository, as whoever may
+/// read a repository, now or on the day it is opened, reads its history; and a public repository names none of its owner's
+/// private ones: not in a file, a path or a commit's message. GitHub
 /// gives the names at each run (`privateRepositories`), so no list of them is written anywhere. The private repository itself
 /// says there which it had before (`PrivateRepository.formerNames`), each looked for as its name is, and whether they may
 /// be said, by the topic `topicOfANameThatMayBeSaid`;
 /// what a push would publish (each commit origin lacks, with its message, and what is not yet committed) is read for
-/// them, and a name that stands in origin's tree already, in a file or a path, is taken as a word of the repository's own (a common word
-/// that names a repository too). Where they cannot be had, as on GitHub's machines, the check says
-/// so and passes; a run in a container is looked at by the gate that starts it, on the machine. A commit's message is read by a run made after the commit and before its push, as a stack's on its
+/// both at once, and a key is refused before a name and wherever the names are not known, as it needs neither gh nor an
+/// origin on GitHub. A name that stands in origin's tree already, in a file or a path, is taken as a word of the repository's own (a common word
+/// that names a repository too). Where the names cannot be had, as on GitHub's machines, the check says
+/// so and passes, and where origin's branch is not fetched it looks for neither and says that; a run in a container is looked at by the gate that starts it, on the machine. A commit's message is read by a run made after the commit and before its push, as a stack's on its
 /// tip; one committed after the run and pushed at once is read by no run.
-package func refuseNamesOfPrivateRepositories(
+package func refuseKeysAndPrivateNames(
   repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
   let began = ContinuousClock.now
+  // asked for before the commits, so that each is read once for both; what they could not be had for is told once no
+  // key is found
+  let asked = Result {
+    try namesSought(repository: repository, privateRepositories: listed)
+  }
+  try refuseIfInterrupted()
+  let sought: Set<String> =
+    if case .success(.sought(_, let names)) = asked { names.all } else { [] }
+  guard let read = try keysAndPrivateNamesUnpublished(repository: repository, names: sought)
+  else {
+    return say(
+      .passed(
+        "gate: no key and no private repository's name was looked for, as origin's branch is not fetched, so what a "
+          + "push would publish is not known"))
+  }
+  guard read.keys.isEmpty else {
+    throw Refused(refusal(ofKeysAt: read.keys, mended: commitMended))
+  }
+  let holdsNoKey =
+    "gate: what a push would publish\(saidOfBinary(read.binaryFiles)) \(saidThatNoKeyIsHeld)"
   func skipped(_ why: String) {
-    say(.passed("gate: no private repository's name was looked for, as \(why)"))
+    say(.passed("\(holdsNoKey); no private repository's name was looked for, as \(why)"))
   }
   let (name, names): (String, NamesOfPrivateRepositories)
-  switch try namesSought(repository: repository, privateRepositories: listed) {
+  switch try asked.get() {
   case .notNeeded(let why), .notKnown(let why): return skipped(why)
   case .offGitHub: return skipped(originOffGitHub)
   case .sought(let own, let sought): (name, names) = (own, sought)
   }
-  guard
-    let (found, ordinary) = try privateNamesUnpublished(repository: repository, names: names.all)
-  else {
-    return skipped("origin's branch is not fetched, so what a push would publish is not known")
-  }
-  guard found.isEmpty else {
+  guard read.found.isEmpty else {
     throw Refused(
-      "\(found.joined(separator: "\n"))\n\(names.saidOfTheFormer(in: found))\(namedPrivately(name, mended: commitMended))"
-    )
+      "\(read.found.joined(separator: "\n"))\n\(names.saidOfTheFormer(in: read.found))"
+        + namedPrivately(name, mended: commitMended))
   }
   say(
     .passed(
-      "gate: what a push would publish names \(names.saidThatNoneIsNamed)"
-        + butFor(ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
+      "\(holdsNoKey) and names \(names.saidThatNoneIsNamed)"
+        + butFor(read.ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
         + " (\(seconds(since: began))s)"))
 }
 
 /// `one-gate private-names`, run inside the repository the words go to, which reads them as `one-gate test`
-/// reads a commit's message: `--commit <commit>` one commit as a push publishes it (its message, the paths it adds and
+/// reads a commit, for keys (`kindsOfKeys`) in every repository and for private repositories' names in a public one:
+/// `--commit <commit>` one commit as a push publishes it (its message, the paths it adds and
 /// the lines it adds), for a hook before each push;
 /// `--text <file>` the text of a file (`textToRead` says how), for a text about to be published where the repository's
-/// readers see it, as an issue; and with `--replaced-by <words>` after it that text is printed with each name written
-/// as the words, alone on standard output, and one line of JSON on standard error says how many places of each name
-/// were (`textWithPrivateNamesReplaced`), which ends with 0 whether or not one was. The repository is a checkout, a
+/// readers see it, as an issue; and with `--replaced-by <words>` after it that text is printed with each key and each name written
+/// as the words, alone on standard output, and one line of JSON on standard error says how many places of each name and
+/// how many keys of each kind were (`textWithKeysAndPrivateNamesReplaced`), which ends with 0 whether or not one was. The repository is a checkout, a
 /// mirror of origin (`git clone --mirror`, bare), whose HEAD stands for origin's branch, or a bare repository with
 /// origin's branch fetched into origin/… (`originsBranch`). It needs git and gh alone, so a repository with no
-/// `one-gate.json` is read too. It ends with 0 where no name is found or none need be looked for (origin is a private
-/// repository, or, for a message, no repository on GitHub), saying which; `privateNameFound` naming each name found at
-/// its line, as `<file>:<line>: <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where GitHub gives no
+/// `one-gate.json` is read too. It ends with 0 where no key is found and no name is or none need be looked for (origin is a private
+/// repository, or, for a commit, no repository on GitHub), saying which; `keyFound` where a key is found, before any name is
+/// looked for, telling each place and the kind of the key there and nothing of the key itself, as `<file>:<line>: an Anthropic key`;
+/// it says so of a commit origin holds already too, whose key is revoked with its maker, as no rewording takes it back;
+/// `privateNameFound` naming each name found at
+/// its line, as `<file>:<line>: <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where no key is found and GitHub gives no
 /// list or origin's branch is not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to
 /// run instead, and a mirror whose HEAD names no commit how to name origin's branch); 1 for any other refusal (other
 /// words, a private repository's description that `formerNames` refuses, no such commit, no regular file, a file of no text, no checkout or mirror, and a text whose repository's
 /// origin is no repository on GitHub, as a clone of a mirror's is: the mirror's folder); and 128 and the signal's
-/// number where a signal ended it, which its last line tells. Each ending is one line, with how long it took.
+/// number where a signal ended it, which its last line tells. Each ending is one line, with how long it took; a key in
+/// it, as in a path or a word it was given, is told by its kind by the `say` of Entry.swift.
 package func privateNamesMain(
   _ words: [String], in folder: String = ".", say: (Line) -> Void,
   print: (_ text: String) throws -> Void = {
@@ -76,10 +99,10 @@ package func privateNamesMain(
         )
       }
       let goesTo =
-        words[0] == "--commit" ? "the commit's repository" : "the repository the text goes to"
+        words[0] == "--commit" ? "the commit's repository" : textsRepository
       let repository = try repositoryRead(in: folder, goesTo: goesTo)
       if isToReplace {
-        let (text, said) = try textWithPrivateNamesReplaced(
+        let (text, said) = try textWithKeysAndPrivateNamesReplaced(
           of: words[1], by: words[3], in: folder, repository: repository,
           privateRepositories: listed)
         try print(text)
@@ -88,9 +111,9 @@ package func privateNamesMain(
       } else {
         let passed =
           words[0] == "--commit"
-          ? try refusePrivateNamesInTheCommit(
+          ? try refuseKeysAndPrivateNamesInTheCommit(
             of: words[1], repository: repository, privateRepositories: listed)
-          : try refusePrivateNamesInTheText(
+          : try refuseKeysAndPrivateNamesInTheText(
             of: words[1], in: folder, repository: repository, privateRepositories: listed)
         say(.passed("one-gate private-names: \(passed) (\(seconds(since: began))s)"))
       }
@@ -98,17 +121,23 @@ package func privateNamesMain(
     } catch {
       if let status = interruptedStatus { return status }
       say(.failed("one-gate private-names: \(error) (\(seconds(since: began))s)"))
-      return error is NotJudged ? notJudged : error is PrivateNameFound ? privateNameFound : 1
+      return switch error {
+      case is NotJudged: notJudged
+      case is KeyFound: keyFound
+      case is PrivateNameFound: privateNameFound
+      default: 1
+      }
     }
   }
 }
 
-/// The repository that holds `folder`: a checkout's top folder, a mirror's own (bare), whose branches are origin's, or a
-/// bare repository's own with origin's branch fetched into origin/… (`originsBranch`). A bare one with neither is
-/// refused: what origin holds is not known there.
+private func placeToRunIt(goesTo: String) -> String {
+  "run one-gate private-names inside the checkout of \(goesTo), or a mirror of it (git clone --mirror)"
+}
+
+/// The repository that holds `folder`: a checkout's top folder, or a bare one's own.
 private func repositoryRead(in folder: String, goesTo: String) throws -> String {
-  let place =
-    "run one-gate private-names inside the checkout of \(goesTo), or a mirror of it (git clone --mirror)"
+  let place = placeToRunIt(goesTo: goesTo)
   let (end, said) = try attempt(
     git(["rev-parse", "--is-bare-repository", "--absolute-git-dir"]), in: folder)
   let lines = end == .exited(0) ? said.split(separator: "\n") : []
@@ -125,20 +154,26 @@ private func repositoryRead(in folder: String, goesTo: String) throws -> String 
     }
     return top
   }
-  let repository = String(lines[1])
-  guard try isMirror(repository) || fetchedOriginBranch(in: repository) != nil else {
+  return String(lines[1])
+}
+
+/// A bare repository is a mirror, whose branches are origin's, or has origin's branch fetched into origin/…
+/// (`originsBranch`): one with neither is refused, as what origin holds is not known there.
+private func refuseABareRepositoryThatDoesNotSayWhatOriginHolds(
+  _ repository: String, goesTo: String
+) throws {
+  let isBare = try answer(git(["rev-parse", "--is-bare-repository"]), in: repository) == "true"
+  guard try !isBare || isMirror(repository) || fetchedOriginBranch(in: repository) != nil else {
     throw Refused(
       "\(repository) is a bare repository but no mirror of origin, and origin's branch is not fetched into it, so "
         + "what origin holds is not known: fetch it there (git config remote.origin.fetch "
-        + "'+refs/heads/*:refs/remotes/origin/*', then git fetch origin), or \(place)"
+        + "'+refs/heads/*:refs/remotes/origin/*', then git fetch origin), or \(placeToRunIt(goesTo: goesTo))"
     )
   }
-  return repository
 }
 
-/// One commit read for the names as a push publishes it, as `privateNamesMain` says: its message by line, then the
-/// paths and lines it adds (`placesAdded`).
-func refusePrivateNamesInTheCommit(
+/// One commit read as a push publishes it, as `privateNamesMain` says (`textsAdded`).
+func refuseKeysAndPrivateNamesInTheCommit(
   of commit: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws -> String {
@@ -150,56 +185,154 @@ func refusePrivateNamesInTheCommit(
   }
   let full = try answer(git(["rev-parse", "\(commit)^{commit}"]), in: repository)
   let short = try answer(git(["rev-parse", "--short", full]), in: repository)
-  let message = try answer(git(["log", "-1", "--format=%B", full]), in: repository)
+  let (texts, binary) = try textsAdded(by: full, short: short, repository: repository)
+  let keys = placesOfKeys(in: texts)
+  let isPublished = try !keys.isEmpty && originHolds(full, in: repository)
   // a commit read in a repository off GitHub is published nowhere a public repository on GitHub is
-  return try refusePrivateNames(
-    at: "commit \(short)", read: "", mended: commitMended, offGitHub: nil, repository: repository,
-    privateRepositories: listed
+  return try refuseKeysAndPrivateNames(
+    at: "commit \(short)", read: saidOfBinary(binary.count), goesTo: "the commit's repository",
+    mended: commitMended, offGitHub: nil, repository: repository, privateRepositories: listed,
+    placesOfKeys: keys, mendedOfAKey: isPublished ? nil : commitMended
   ) { sought in
-    privateNamesByLine(in: message, among: sought).map {
-      "commit \(short)'s message:\($0.line): \($0.name)"
-    } + (try placesAdded(by: full, short: short, among: sought, repository: repository))
+    texts.flatMap { read in
+      guard case .message = read.at else { return placesOfPrivateNames(in: [read], among: sought) }
+      return privateNamesByLine(in: read.text, among: sought).map {
+        "\(read.at.said):\($0.line): \($0.name)"
+      }
+    }
   }
 }
 
-/// Where each of `names` stands in what one commit adds, as `<place>: <name>`: the paths of the files it adds, then the
-/// lines it adds, a merge's to every parent.
-private func placesAdded(
-  by commit: String, short: String, among names: Set<String>, repository: String
-) throws -> [String] {
-  var places: [String] = []
+/// A text that is published, whole or a line of it, and where it stands.
+struct PublishedText {
+  enum Place: Equatable {
+    /// A commit's message, whole; the commit by its short id.
+    case message(of: String)
+    /// The path of a file that is added, by a commit or, where none is given, by what is not committed yet.
+    case path(String, commit: String?)
+    /// A line that is added to a file.
+    case line(Int, file: String, commit: String?)
+
+    /// As a refusal names it.
+    var said: String {
+      switch self {
+      case .message(let commit): "commit \(commit)'s message"
+      case .path(let path, let commit?): "commit \(commit), \(path), its path"
+      case .path(let path, nil): "\(path), not committed, its path"
+      case .line(let line, let file, let commit?): "commit \(commit), \(file):\(line)"
+      case .line(let line, let file, nil): "\(file):\(line), not committed"
+      }
+    }
+  }
+  let at: Place
+  let text: String
+}
+
+/// What is published, and the files among it that git takes for binary, whose lines are in none of the texts: each by the
+/// line git begins its patch with.
+private typealias TextsRead = (texts: [PublishedText], binary: Set<String>)
+
+/// What one commit publishes: its message, the paths of the files it adds, then the lines it adds, a merge's to every
+/// parent.
+private func textsAdded(by commit: String, short: String, repository: String) throws
+  -> TextsRead
+{
+  let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
   let paths = try answer(
     git(["show", "--format="] + addedPathsWords + mergeWords + [commit]), in: repository)
-  for path in paths.split(separator: "\0").map(String.init) {
-    places += privateNamesIn(path, among: names).map { "commit \(short), \(path), its path: \($0)" }
+  let (lines, binary) = try added(
+    in: answer(git(["show", "--format="] + patchWords + mergeWords + [commit]), in: repository))
+  return (
+    [PublishedText(at: .message(of: short), text: message)]
+      + texts(paths: paths, lines: lines, commit: short), binary
+  )
+}
+
+/// Whether origin holds a commit already, by what this repository has of origin: its branches as origin/… or
+/// `backgroundsMain` has them, or in a mirror the branches and tags alone, as a program that pushes from one keeps what it
+/// is about to push at a ref of its own.
+private func originHolds(_ commit: String, in repository: String) throws -> Bool {
+  let ofOrigin =
+    try isMirror(repository)
+    ? ["refs/heads", "refs/tags"] : ["refs/remotes/origin", backgroundsMain]
+  return try !answer(
+    git(["for-each-ref", "--count=1", "--contains", commit, "--format=%(refname)"] + ofOrigin),
+    in: repository
+  ).isEmpty
+}
+
+/// How many files were read by their path alone, said behind what was read, and nothing where none was.
+private func saidOfBinary(_ files: Int) -> String {
+  files == 0
+    ? ""
+    : " (but for the lines of \(files) file\(files == 1 ? "" : "s"), not read as git takes "
+      + "\(files == 1 ? "it" : "them") for binary)"
+}
+
+/// `paths` as git gives them, each ended by a zero.
+private func texts(
+  paths: String, lines: [(file: String, at: Int, text: String)], commit: String?
+) -> [PublishedText] {
+  paths.split(separator: "\0").map {
+    PublishedText(at: .path(String($0), commit: commit), text: String($0))
+  } + lines.map { PublishedText(at: .line($0.at, file: $0.file, commit: commit), text: $0.text) }
+}
+
+/// Each place of `names` in the texts, as `<place>: <name>`.
+private func placesOfPrivateNames(in texts: [PublishedText], among names: Set<String>) -> [String] {
+  // of none, as in a private repository, no text is walked
+  if names.isEmpty { return [] }
+  return texts.flatMap { read in
+    privateNamesIn(read.text, among: names).map { "\(read.at.said): \($0)" }
   }
-  let patch = try answer(
-    git(["show", "--format="] + patchWords + mergeWords + [commit]), in: repository)
-  places += try added(in: patch).flatMap { line in
-    privateNamesIn(line.text, among: names).map {
-      "commit \(short), \(line.file):\(line.at): \($0)"
+}
+
+/// Each place of a key in the texts, as `<place>: <kind>`, a message's with the line. The lines added to one file are
+/// read as one text, as the body of a private key stands on the line after its first.
+private func placesOfKeys(in texts: [PublishedText]) -> [String] {
+  var places: [String] = []
+  var rest = texts[...]
+  while let first = rest.first {
+    var together = rest.prefix(1)
+    if case .line(_, let file, let commit) = first.at {
+      together = rest.prefix {
+        guard case .line(_, let itsFile, let itsCommit) = $0.at else { return false }
+        return (itsFile, itsCommit) == (file, commit)
+      }
+    }
+    rest = rest[together.endIndex...]
+    for (line, kind) in keysOfLines(together.map(\.text)) {
+      let read = together[together.startIndex + line.text]
+      let at =
+        if case .message = read.at { "\(read.at.said):\(line.inIt)" } else { read.at.said }
+      places.append("\(at): \(kind)")
     }
   }
   return places
 }
+
+/// The repository a text is read for, as the words that name a place to run it in call it.
+let textsRepository = "the repository the text goes to"
 
 /// What to do where origin, of the repository a text is read for, is not on GitHub.
 let offGitHubFix =
   "run one-gate private-names --text inside the checkout of the repository the text goes to, or a mirror of it (git clone "
   + "--mirror), whose origin is its address on GitHub: a clone of a mirror has the mirror's folder for its origin"
 
-/// A file's text read for the names, as `privateNamesMain` says; `file` is absolute or from `folder`. Each line names
+/// A file's text read for keys and names, as `privateNamesMain` says; `file` is absolute or from `folder`. Each line names
 /// the file with the bytes read of it, so a file written in part is seen to be.
-private func refusePrivateNamesInTheText(
+private func refuseKeysAndPrivateNamesInTheText(
   of file: String, in folder: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository]
 ) throws -> String {
   let (text, bytes) = try textToRead(of: file, in: folder)
-  return try refusePrivateNames(
-    at: file, read: " (\(bytes.count) bytes)",
-    mended: "a text is reworded before it is published, and read again",
+  return try refuseKeysAndPrivateNames(
+    at: file, read: " (\(bytes.count) bytes)", goesTo: textsRepository,
+    mended: textMended,
     offGitHub: offGitHubFix,
-    repository: repository, privateRepositories: listed
+    repository: repository, privateRepositories: listed,
+    placesOfKeys: keysByLine(in: text).map { "\(file):\($0.line): \($0.kind)" },
+    mendedOfAKey: textMended
   ) { sought in
     privateNamesByLine(in: text, among: sought).map { "\(file):\($0.line): \($0.name)" }
   }
@@ -252,6 +385,9 @@ private let commitMended =
   "a file not yet committed is reworded before its commit, and a commit before the push, by git commit --amend for "
   + "HEAD and git rebase's edit or reword for an older one"
 
+/// The mending of a text, as its refusal tells it.
+private let textMended = "a text is reworded before it is published, and read again"
+
 /// What is looked for in the words of a public repository, or why nothing is.
 enum PrivateNamesLookedFor {
   case nothing(why: String)
@@ -263,9 +399,10 @@ enum PrivateNamesLookedFor {
 /// nothing looked for, else the fix of its refusal. Throws `NotJudged` where the names, or the words origin's tree holds,
 /// are not known.
 func privateNamesLookedFor(
-  in place: String, offGitHub: String?, repository: String,
+  in place: String, goesTo: String, offGitHub: String?, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository]
 ) throws -> PrivateNamesLookedFor {
+  try refuseABareRepositoryThatDoesNotSayWhatOriginHolds(repository, goesTo: goesTo)
   let (name, names): (String, NamesOfPrivateRepositories)
   switch try namesSought(repository: repository, privateRepositories: listed) {
   case .notNeeded(let why): return .nothing(why: why)
@@ -308,31 +445,71 @@ func privateNamesLookedFor(
   return .names(repository: name, names: names, ordinary: ordinary.sorted())
 }
 
-/// `text` read for the names, as `privateNamesMain` says: `place` names it, `read` says how much was read of it (the
-/// bytes of a file), a name found is told as `<place>:<line>: <name>`, as a compiler tells a place, and `mended` is how
-/// it is reworded. Given is what is said where none is found.
-private func refusePrivateNames(
-  at named: String, read: String, mended: String, offGitHub: String?,
+/// A commit or a text read for keys, then for the names, as `privateNamesMain` says: `named` names it, `read` says how much was read of it (the
+/// bytes of a file, the files of a commit whose lines were not), a name found is told as `<place>:<line>: <name>`, as a compiler tells a place, and `mended` is how
+/// it is reworded, `mendedOfAKey` too where it is read for a key, nil where origin holds it already. Given is what is said where none is found.
+private func refuseKeysAndPrivateNames(
+  at named: String, read: String, goesTo: String, mended: String, offGitHub: String?,
   repository: String, privateRepositories listed: () throws -> [PrivateRepository],
-  placesOf: (Set<String>) throws -> [String]
+  placesOfKeys keys: [String], mendedOfAKey: String?,
+  placesOfNames: (Set<String>) throws -> [String]
 ) throws -> String {
+  guard keys.isEmpty else {
+    throw KeyFound(description: refusal(ofKeysAt: keys, mended: mendedOfAKey))
+  }
   let place = named + read
-  switch try privateNamesLookedFor(
-    in: place, offGitHub: offGitHub, repository: repository, privateRepositories: listed)
-  {
+  let looked: PrivateNamesLookedFor
+  do {
+    looked = try privateNamesLookedFor(
+      in: place, goesTo: goesTo, offGitHub: offGitHub, repository: repository,
+      privateRepositories: listed)
+  } catch let notJudged as NotJudged {
+    throw NotJudged(description: "\(place) \(saidThatNoKeyIsHeld); \(notJudged)")
+  } catch let refused as Refused {
+    throw Refused("\(place) \(saidThatNoKeyIsHeld); \(refused)", end: refused.end)
+  }
+  switch looked {
   case .nothing(let why):
-    return "no private repository's name was looked for in \(place), as \(why)"
+    return
+      "\(place) \(saidThatNoKeyIsHeld); no private repository's name was looked for in it, as \(why)"
   case .names(let name, let names, let ordinary):
-    let found = try placesOf(names.without(ordinary).all)
+    let found = try placesOfNames(names.without(ordinary).all)
     guard found.isEmpty else {
       throw PrivateNameFound(
         description: found.joined(separator: "\n") + "\n" + names.saidOfTheFormer(in: found)
           + namedPrivately(name, mended: mended))
     }
     return
-      "\(place) names \(names.saidThatNoneIsNamed)" + butFor(ordinary)
+      "\(place) \(saidThatNoKeyIsHeld) and names \(names.saidThatNoneIsNamed)" + butFor(ordinary)
       + saidOfNamesThatMayBeSaid(names.mayBeSaid)
   }
+}
+
+/// What is said of each place of a key, and how it is mended, nil in a commit that origin holds already, which no
+/// rewording takes back: nothing here is a word of a key.
+private func refusal(ofKeysAt places: [String], mended: String?) -> String {
+  let notUndone = "is revoked with its maker"
+  return places.joined(separator: "\n")
+    + "\neach place above holds a key that gives access to a service, which whoever may "
+    + "read the repository or the text, now or later, may use: "
+    + (mended.map { "take it out before it is published: \($0)" }
+      ?? "origin holds the commit already, so the key \(notUndone), as taking it out of the files or the history does "
+      + "not undo that it was read")
+    + "; a program is given its key by its environment, or from a file that git ignores or encrypts; a test puts a "
+    + "made-up one together from two pieces as it runs, so that no whole one stands in its file; "
+    + (mended == nil
+      ? ""
+      : "a key that was pushed before, or shown anywhere else, \(notUndone) too, as taking it out of the history does "
+        + "not undo that it was read; ")
+    + "private repositories' names are looked for once no key is found"
+}
+
+/// `one-gate private-names`' exit status when what it reads holds a key, apart from `privateNameFound`, whose caller takes
+/// the words after a place for a name to replace, and from every other status of OneGate's.
+let keyFound: Int32 = 66
+
+struct KeyFound: Error, CustomStringConvertible {
+  let description: String
 }
 
 /// `one-gate private-names`' exit status when the words it reads name a private repository, apart from 1, any other
@@ -445,46 +622,54 @@ func privateRepository(listedAs line: Substring) -> PrivateRepository {
     nameMayBeSaid: fields.dropFirst(2).contains(topicOfANameThatMayBeSaid))
 }
 
-/// Where each of `names` stands in what a push to origin would publish, as `<place>: <name>`: each commit origin
-/// lacks, its message, the paths of the files it adds and the lines it adds, then what is not yet committed. Nil where origin has no branch
-/// of HEAD's history fetched. `ordinary` are those of `names` that origin's tree holds, which are not looked for.
-func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
-  found: [String], ordinary: [String]
-)? {
+/// What `keysAndPrivateNamesUnpublished` found.
+struct FoundUnpublished {
+  /// Each place of a key, as `<place>: <kind>`.
+  var keys: [String] = []
+  /// Each place of a name, as `<place>: <name>`.
+  var found: [String] = []
+  /// Those of the names that origin's tree holds, which are not looked for.
+  let ordinary: [String]
+  /// How many files were read by their path alone, as git takes them for binary; one that several commits change is one.
+  var binaryFiles = 0
+}
+
+/// The keys, and each of `names`, in what a push to origin would publish: in each commit origin lacks, its message, the
+/// paths of the files it adds and the lines it adds, then in what is not yet committed. Each is read from git once, and
+/// one commit is held at a time, as a first push publishes a whole history. Nil where origin has no branch of HEAD's
+/// history fetched.
+func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) throws
+  -> FoundUnpublished?
+{
   guard let published = try publishedBranch(of: repository),
     let commits = try unpublishedCommits(repository: repository)
   else { return nil }
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
   let sought = names.subtracting(ordinary)
-  func found(_ text: String, at place: String) -> [String] {
-    privateNamesIn(text, among: sought).map { "\(place): \($0)" }
+  var all = FoundUnpublished(ordinary: ordinary.sorted())
+  var binary: Set<String> = []
+  func look(in read: TextsRead) {
+    all.keys += placesOfKeys(in: read.texts)
+    all.found += placesOfPrivateNames(in: read.texts, among: sought)
+    binary.formUnion(read.binary)
   }
-  var places: [String] = []
   for commit in commits {
     let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
-    let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
-    places += found(message, at: "commit \(short)'s message")
-    places += try placesAdded(by: commit, short: short, among: sought, repository: repository)
+    look(in: try textsAdded(by: commit, short: short, repository: repository))
   }
   let head = try headOrNoFile(of: repository)
-  let uncommittedPaths = try answer(
-    git(["diff"] + addedPathsWords + [head]), in: repository)
-  for path in uncommittedPaths.split(separator: "\0").map(String.init) {
-    places += found(path, at: "\(path), not committed, its path")
-  }
-  let uncommitted = try answer(
-    git(["diff"] + patchWords + [head]), in: repository)
-  places += try added(in: uncommitted).flatMap { line in
-    found(line.text, at: "\(line.file):\(line.at), not committed")
-  }
+  let paths = try answer(git(["diff"] + addedPathsWords + [head]), in: repository)
+  let changed = try added(in: answer(git(["diff"] + patchWords + [head]), in: repository))
+  look(in: (texts(paths: paths, lines: changed.lines, commit: nil), changed.binary))
   let untracked = try untrackedPublished(in: repository)
-  for path in untracked.paths {
-    places += found(path, at: "\(path), not committed, its path")
-  }
-  places += untracked.lines.flatMap { line in
-    found(line.text, at: "\(line.file):\(line.at), not committed")
-  }
-  return (places, ordinary.sorted())
+  look(
+    in: (
+      texts(
+        paths: untracked.paths.joined(separator: "\0"), lines: untracked.added.lines, commit: nil),
+      untracked.added.binary
+    ))
+  all.binaryFiles = binary.count
+  return all
 }
 
 /// What a push would publish of the files git does not track yet: each one's path, and the lines a patch gives of
@@ -494,9 +679,7 @@ func privateNamesUnpublished(repository: String, names: Set<String>) throws -> (
 /// A folder git lists with a / at its end is a repository of its own, whose path alone is read: git adds none that
 /// has no commit. A file removed between git's listing and its adding (an editor's swap file) ends the check with
 /// git's error naming it, and the check is run again.
-private func untrackedPublished(in repository: String) throws -> (
-  paths: [String], lines: [(file: String, at: Int, text: String)]
-) {
+private func untrackedPublished(in repository: String) throws -> (paths: [String], added: Added) {
   try inFolder { scratch in
     let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
     let (words, errors) = (
@@ -512,7 +695,7 @@ private func untrackedPublished(in repository: String) throws -> (
     let paths = try Data(contentsOf: URL(fileURLWithPath: listed)).split(separator: 0)
     let named = paths.map { String(decoding: $0, as: UTF8.self) }
     let files = paths.filter { $0.last != UInt8(ascii: "/") }
-    guard !files.isEmpty else { return (named, []) }
+    guard !files.isEmpty else { return (named, ([], [])) }
     let pathspecs = "\(scratch)/pathspecs"
     try Data(files.joined(separator: [0])).write(to: URL(fileURLWithPath: pathspecs))
     // each path is the file's name, never a pattern (*.md, :x)
@@ -709,17 +892,23 @@ func isOfAWord(_ character: Character) -> Bool {
   character.isLetter || character.isNumber || character == "_" || character == "-"
 }
 
+/// What `added(in:)` reads in a patch: the lines, and each file git takes for binary, by the line its part of the patch begins
+/// with, but one that is deleted, which publishes nothing.
+typealias Added = (
+  lines: [(file: String, at: Int, text: String)], binary: Set<String>
+)
+
 /// The lines a patch adds, each with its file and line. The patch is read as bytes, split at each LF: a line of a CRLF
 /// file keeps its CR, which is of no word, and one that begins with a mark that joins the character before it still
 /// begins with `+`. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line,
 /// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
-/// quote, a tab) is read back as git has it. A binary file gives no line (`gitJudgesWhatIsText`).
+/// quote, a tab) is read back as git has it. A binary file gives no line (`gitJudgesWhatIsText`) and is named by itself.
 ///
 /// A merge's combined diff marks each line with a column a parent, after a hunk header of one `@` more than the
 /// parents (`@@@ -<old>,<count> -<old>,<count> +<new>,<count> @@@`): a line is added where every column is `+`, and is
 /// the result's (counted for the next line's number) where no column is `-`; a line with `+` in some columns alone is
 /// one of a parent's, read in that parent's own commit. A plain patch is the same with one column.
-func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
+func added(in patch: String) throws -> Added {
   let (plus, space) = (UInt8(ascii: "+"), UInt8(ascii: " "))
   var file = ""
   var inHunk = false
@@ -727,9 +916,17 @@ func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
   var columns = 1
   var line = 0
   var lines: [(file: String, at: Int, text: String)] = []
+  var binary: Set<String> = []
+  var (header, isDeleted) = ("", false)
   for bytes in patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
     if bytes.starts(with: "diff ".utf8) {
       (file, inHunk) = ("", false)
+      (header, isDeleted) = (String(decoding: bytes, as: UTF8.self), false)
+    } else if !inHunk, bytes.starts(with: "deleted file mode ".utf8) {
+      isDeleted = true
+    } else if !inHunk, !isDeleted, bytes.starts(with: "Binary files ".utf8) {
+      // "Binary files a/x and b/x differ", and of a merge "Binary files differ"
+      binary.insert(header)
     } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
       // git ends the line with a tab when the path holds a space
       var path = String(decoding: bytes.dropFirst("+++ ".utf8.count), as: UTF8.self)
@@ -745,9 +942,12 @@ func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
         let start = header.split(separator: " ").dropFirst().first(where: { $0.hasPrefix("+") })?
           .dropFirst().split(separator: ",").first.flatMap({ Int($0) })
       else {
+        // what git writes after the header's own end is a line of the file, cut, which may be a part of a key
+        let words = header.split(separator: " ", omittingEmptySubsequences: false)
+        let end = words.dropFirst().firstIndex { $0.hasPrefix("@@") } ?? 0
         throw Refused(
-          "the private-name check read a hunk header with no +<line>,<count> it could read in \(file): "
-            + "\(header); this is a fault of OneGate's, as git writes one in each "
+          "the look for keys and private names read a hunk header with no +<line>,<count> it could read in \(file): "
+            + "\(words[...end].joined(separator: " ")); this is a fault of OneGate's, as git writes one in each "
             + "header: report it to OneGate with this line")
       }
       (inHunk, columns, line) = (true, bytes.distance(from: bytes.startIndex, to: ats) - 1, start)
@@ -763,7 +963,7 @@ func added(in patch: String) throws -> [(file: String, at: Int, text: String)] {
       line += 1
     }
   }
-  return lines
+  return (lines, binary)
 }
 
 /// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.

@@ -457,6 +457,16 @@ import Testing
   }
 }
 
+/// Whatever the program prints goes through one place, which tells a key by its kind.
+@Test func aKeyInAWordTheProgramRefusesIsToldByItsKind() throws {
+  try inRepository(["a": "1"]) { folder in
+    let refused = try oneGate(madeUpToken, in: folder)
+    #expect(refused.end != .exited(0))
+    #expect(refused.text.contains("<a GitHub token>"), "\(refused.end)")
+    #expect(!showsAnyOfTheToken(refused.text))
+  }
+}
+
 /// An open of its files may not return, so what it began is said before the first: here that first one is refused.
 @Test func testMainSaysItBeginsBeforeItOpensAFile() throws {
   let program = try besideTheTests("one-gate")

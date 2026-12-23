@@ -370,9 +370,9 @@ func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) -> Void) {
 
 /// A script among a program's words, or an error, has lines of its own, and may fill pages.
 private func onOneLine(_ text: String) -> String {
-  let longest = 600
-  let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-  return line.count > longest ? "\(line.prefix(longest)) …" : line
+  let (line, leavesOut) = cutWithoutKeys(
+    onOneLineWithoutKeys(text), to: .firstCharacters(600))
+  return leavesOut ? "\(line) …" : line
 }
 
 /// A pass written down, noted before a signal too: it stands though a signal ends the run after it.

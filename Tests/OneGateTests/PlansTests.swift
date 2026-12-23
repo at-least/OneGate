@@ -93,15 +93,15 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
   try withOrigin { folder in
     try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
-    try commit("Plan and code", in: folder)
+    try commit("Plan and \(madeUpToken)", in: folder)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
     try git(["fetch", "--quiet", "origin"], in: folder)
     let added = try adding("plans/20261218-a.md", in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
-    let refusal = try #require(looked(folder).refusal)
+    let refusal = Line.failed(try #require(looked(folder).refusal)).asPrinted
     #expect(
       refusal.hasPrefix(
-        "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and code, has no finished plan review noted "
+        "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and <a GitHub token>, has no finished plan review noted "
           + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: one-gate review "
           + "reviews as a plan only a commit of documents alone, and one-gate review plan refuses any other, so where one of "
           + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "

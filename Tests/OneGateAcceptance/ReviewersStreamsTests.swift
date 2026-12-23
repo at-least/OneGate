@@ -177,6 +177,18 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// An answer may quote a key of the plan: it is told by its kind to the session.
+  @Test func aKeyInAnAnswerIsToldByItsKind() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let ran = try reviewed.run(
+        "echo '### Of \(madeUpToken)'; echo 'Points raised: 1'")
+      #expect(ran.end == .exited(0))
+      let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
+      #expect(told.hasSuffix("Its answer:\n\n### Of <a GitHub token>\nPoints raised: 1\n"))
+      #expect(!showsAnyOfTheToken(ran.text + told))
+    }
+  }
+
   /// A warning written last on standard error neither fails the review nor stands in what is kept and told.
   @Test(arguments: ["plan", "range"])
   func aWarningOfAReviewersIsNoPartOfWhatIsKeptAndTold(kind: String) throws {
@@ -206,6 +218,33 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       #expect(
         try reviewed.kept().hasSuffix(
           "which is no part of its answer:\na private word\nPoints raised: 0\n"), "\(ran.text)")
+    }
+  }
+
+  /// No byte of a proof that holds a key reaches the repository of findings; the points and the other proofs do.
+  @Test func aProofWithAKeyIsPushedNowhereAndThePointsAre() throws {
+    try withWhatWaits(for: "range") { reviewed in
+      let ran = try reviewed.run(
+        """
+        for word; do
+          case $word in BindPaths=*:/review/found) found=${word#BindPaths=} ;; esac
+        done
+        cd "${found%:*}" || exit 9
+        mkdir 1 2; echo '# A kite' >1.md; echo '# A string' >2.md
+        echo 'KEY=\(madeUpToken)' >1/run.sh; echo 'true' >2/run.sh; echo 'Points raised: 2'
+        """)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      let findings = ["--git-dir", "\(reviewed.folder)/findings.git"]
+      let patches = try gitAnswer(
+        findings + ["log", "--format=%B", "--patch", "main"], in: reviewed.folder)
+      #expect(!showsAnyOfTheToken(patches + ran.text))
+      #expect(patches.contains("\n+# A kite\n"), "\(patches)")
+      #expect(patches.contains("\n+# A string\n"), "\(patches)")
+      #expect(patches.contains("found/1/run.sh, which holds a GitHub token, "), "\(patches)")
+      let files = try gitAnswer(
+        findings + ["ls-tree", "-r", "--name-only", "main"], in: reviewed.folder)
+      #expect(files.split(separator: "\n").filter { $0.hasSuffix(".sh") }.count == 1, "\(files)")
+      #expect(files.contains("-fake-2/run.sh"), "\(files)")
     }
   }
 

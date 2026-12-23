@@ -726,7 +726,8 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     #expect(ran.text.contains("\(ofTheWorkflow)\(why)\n"), "\(ran.text)")
     #expect(
       ran.text.contains(
-        "gate: no private repository's name was looked for, as GitHub did not give them: \(why)\n"),
+        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\n"
+      ),
       "\(ran.text)")
     #expect(ran.text.contains("GH_TOKEN") == (status != 4), "\(ran.text)")
   }

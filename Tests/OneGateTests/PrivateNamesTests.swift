@@ -26,7 +26,7 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
     try git(["remote", "add", "origin", origin], in: folder)
     try git(["fetch", "--quiet", "origin"], in: folder)
     let names: Set = ["kite", "pond", "lens", "reed"]
-    let none = try #require(try privateNamesUnpublished(repository: folder, names: names))
+    let none = try #require(try keysAndPrivateNamesUnpublished(repository: folder, names: names))
     #expect(none.found == [])
     #expect(none.ordinary == ["lens"])
 
@@ -39,7 +39,7 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
     try write(["notes/new.md": "of no name\n"], in: folder)
     try write(["kite/x.txt": "x\n"], in: folder)
     #expect(
-      try privateNamesUnpublished(repository: folder, names: names)?.found == [
+      try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == [
         "commit \(tip)'s message: reed", "commit \(tip), reed/B.swift, its path: reed",
         "commit \(tip), Tests/A.swift:2: kite",
         "README.md:2, not committed: pond", "kite/x.txt, not committed, its path: kite",
@@ -47,14 +47,14 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
 
     try commit("Written", in: folder)
     try git(["push", "--quiet", "origin", "main"], in: folder)
-    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == [])
+    #expect(try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == [])
   }
 }
 
 /// A repository with no origin publishes nothing a push could read.
 @Test func aRepositoryWithNoOriginHasNothingUnpublishedToRead() throws {
   try inRepository(["README.md": "of kite\n"]) { folder in
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"])
     #expect(found == nil)
   }
 }
@@ -125,7 +125,7 @@ private func checked(
     try write(["notes.md": text], in: folder)
     var said: [Line] = []
     do {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: folder, say: { said.append($0) }, privateRepositories: listed)
       return (said, nil)
     } catch let refused as Refused {
@@ -155,8 +155,9 @@ private func checked(
   }
   #expect(
     line.hasPrefix(
-      "gate: what a push would publish names none of the 2 private repositories GitHub gave, but for reed, taken as "
-        + "words of the repository's own as origin's tree holds them"), "\(line)")
+      "gate: what a push would publish \(saidThatNoKeyIsHeld) and names none of the 2 private repositories GitHub gave, "
+        + "but for reed, taken as words of the repository's own as origin's tree holds them"),
+    "\(line)")
 }
 
 /// Its topic on GitHub lets the name of one private repository be said and opens nothing else of it: another owner's of
@@ -240,7 +241,7 @@ private func checked(
   #expect(
     own.said == [
       .passed(
-        "gate: no private repository's name was looked for, as owner/Kite is private itself, as the former name of "
+        "gate: what a push would publish \(saidThatNoKeyIsHeld); no private repository's name was looked for, as owner/Kite is private itself, as the former name of "
           + "owner/heron by that one's description on GitHub")
     ])
   // another owner's of that name is another repository
@@ -311,7 +312,7 @@ private func checked(
     try git(["add", "added.md"], in: new)
     try write(["notes.md": "of kite\n"], in: new)
     let refused = #expect(throws: Refused.self) {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: new, say: { _ in }, privateRepositories: { ["owner/kite", "other/reed"] })
     }
     #expect(
@@ -347,7 +348,7 @@ func loseTheObject(_ id: String, in folder: String) throws {
     try loseTheObject(try gitAnswer(["rev-parse", "HEAD"], in: folder), in: folder)
     #expect(try headOrNoFile(of: folder) == "HEAD")
     let lost = #expect(throws: Refused.self) {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
     }
     #expect(lost?.description.contains("bad object HEAD") == true, "\(lost?.description ?? "")")
@@ -372,7 +373,7 @@ func aBranchWhoseRefGitCannotReadIsNoRepositoryWithoutACommit(ref: String) throw
     let branch = try gitAnswer(["symbolic-ref", "HEAD"], in: folder)
     try write([".git/\(branch)": ref], in: folder)
     let refused = #expect(throws: Refused.self) {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
     }
     #expect(
@@ -385,7 +386,7 @@ func aBranchWhoseRefGitCannotReadIsNoRepositoryWithoutACommit(ref: String) throw
 }
 
 /// A clone with a commit that is not pushed and names a private repository, origin's branch fetched into it, once `changes`
-/// was made of its refs: what the look for private names refused, and what it said.
+/// was made of its refs: what the look for keys and private names refused, and what it said.
 private func checkedOnceItsRefsChanged(_ changes: (String) throws -> Void) throws -> (
   refused: String?, said: [Line]
 ) {
@@ -403,7 +404,7 @@ private func checkedOnceItsRefsChanged(_ changes: (String) throws -> Void) throw
     try changes(folder)
     var said: [Line] = []
     do {
-      try refuseNamesOfPrivateRepositories(
+      try refuseKeysAndPrivateNames(
         repository: folder, say: { said.append($0) }, privateRepositories: { ["owner/kite"] })
     } catch let refused as Refused { return ("\(refused)", said) }
     return (nil, said)
@@ -444,26 +445,36 @@ func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool)
     #expect(
       said == [
         .passed(
-          "gate: no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
-            + "publish is not known")
+          "gate: no key and no private repository's name was looked for, as origin's branch is not fetched, so what a "
+            + "push would publish is not known")
       ])
   }
 }
 
-/// Where the names cannot be had or need not be looked for, the check says why and passes.
+/// Where the names cannot be had or need not be looked for, the check says why and passes, and that it looked for keys
+/// where it did.
 @Test(
   arguments: [
-    ("/srv/tool.git", true, "origin is no repository on GitHub"),
-    ("git@github.com:owner/kite.git", true, "owner/kite is private itself"),
+    (
+      "/srv/tool.git", true,
+      "what a push would publish \(saidThatNoKeyIsHeld); no private repository's name was looked for, as origin is no "
+        + "repository on GitHub"
+    ),
+    (
+      "git@github.com:owner/kite.git", true,
+      "what a push would publish \(saidThatNoKeyIsHeld); no private repository's name was looked for, as owner/kite is "
+        + "private itself"
+    ),
     (
       "git@github.com:owner/tool.git", false,
-      "origin's branch is not fetched, so what a push would publish is not known"
+      "no key and no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
+        + "publish is not known"
     ),
   ] as [(String, Bool, String)])
-func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String) throws {
+func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, said: String) throws {
   let result = try checked(origin: origin, fetched: fetched, adding: "of kite\n")
   #expect(result.refused == nil)
-  #expect(result.said == [.passed("gate: no private repository's name was looked for, as \(why)")])
+  #expect(result.said == [.passed("gate: \(said)")])
 }
 
 /// GitHub's machines' token lists no private repository: the check says what gh said and passes.
@@ -475,8 +486,9 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
   #expect(
     result.said == [
       .passed(
-        "gate: no private repository's name was looked for, as GitHub did not give them: gh api ended with exit "
-          + "status 1: Resource not accessible by integration")
+        "gate: what a push would publish \(saidThatNoKeyIsHeld); no private repository's name was looked for, as "
+          + "GitHub did not give them: gh api ended with exit status 1: Resource not accessible by integration"
+      )
     ])
 }
 
@@ -492,7 +504,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     try commit("Moved", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     try git(["mv", "README.md", "lens.md"], in: folder)
-    let found = try privateNamesUnpublished(
+    let found = try keysAndPrivateNamesUnpublished(
       repository: folder, names: ["kite", "reed", "pond", "lens"])
     #expect(
       found?.found == [
@@ -510,7 +522,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     try write(
       ["Sources/Kite/A.swift": "let a = 2\n", "Sources/Kite/B.swift": "let b = 1\n"], in: folder)
     try commit("Changed", in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"])
     #expect(found?.found == [])
     #expect(found?.ordinary == ["kite"])
   }
@@ -536,7 +548,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
       atPath: "\(folder)/pond", withIntermediateDirectories: false)
     try git(["init", "--quiet"], in: "\(folder)/pond")
     try write(["pond/x.md": "of kite\n"], in: folder)
-    let found = try privateNamesUnpublished(
+    let found = try keysAndPrivateNamesUnpublished(
       repository: folder, names: ["kite", "pond", "reed", "lens"])
     #expect(
       found?.found == [
@@ -558,7 +570,8 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
   }
   #expect(
     line.hasPrefix(
-      "gate: what a push would publish names none of the 1 private repositories GitHub gave ("),
+      "gate: what a push would publish \(saidThatNoKeyIsHeld) and names none of the 1 private repositories GitHub gave ("
+    ),
     "\(line)")
 }
 
@@ -583,7 +596,7 @@ private func messageChecked(
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     var said: [Line] = []
     do {
-      let passed = try refusePrivateNamesInTheCommit(
+      let passed = try refuseKeysAndPrivateNamesInTheCommit(
         of: "HEAD", repository: folder, privateRepositories: listed)
       said.append(.passed("one-gate private-names: \(passed)"))
       return (said, nil, true, tip)
@@ -612,8 +625,8 @@ private func messageChecked(
   }
   #expect(
     line.contains(
-      "commit \(passed.commit) names none of the 2 private repositories GitHub gave, but for reed, taken as words of the "
-        + "repository's own as origin's tree holds them: one that names the private repository there is mended in "
+      "commit \(passed.commit) \(saidThatNoKeyIsHeld) and names none of the 2 private repositories GitHub gave, but for "
+        + "reed, taken as words of the repository's own as origin's tree holds them: one that names the private repository there is mended in "
         + "the tree"), "\(line)")
   let elsewhere = try messageChecked("As kite says", origin: "/srv/tool.git")
   #expect(elsewhere.refused == nil)
@@ -786,8 +799,9 @@ private func ended(
     #expect(clean.status == 0)
     #expect(
       clean.line.hasPrefix(
-        "one-gate private-names: ../../texts/clean.md (27 bytes) names none of the 2 private repositories GitHub gave, but "
-          + "for reed, taken as words of the repository's own as origin's tree holds them"),
+        "one-gate private-names: ../../texts/clean.md (27 bytes) \(saidThatNoKeyIsHeld) and names none of the 2 private "
+          + "repositories GitHub gave, but for reed, taken as words of the repository's own as origin's tree holds them"
+      ),
       "\(clean)")
 
     let privateItself = ended(["--text", "\(texts)/named.md"], in: folder) {
@@ -796,8 +810,8 @@ private func ended(
     #expect(privateItself.status == 0)
     #expect(
       privateItself.line.hasPrefix(
-        "one-gate private-names: no private repository's name was looked for in \(texts)/named.md (31 bytes), as "
-          + "owner/tool is private itself ("), "\(privateItself)")
+        "one-gate private-names: \(texts)/named.md (31 bytes) \(saidThatNoKeyIsHeld); no private repository's name "
+          + "was looked for in it, as owner/tool is private itself ("), "\(privateItself)")
     let noList = ended(["--text", "\(texts)/named.md"], in: folder) {
       throw Refused("gh: no network")
     }
@@ -994,7 +1008,7 @@ private func ended(
 @Test func aNameAnotherExtendsIsFoundInOriginsTree() throws {
   try inRepository(["README.md": "Reads kite.json at start.\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "kite.js"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "kite.js"])
     #expect(found?.ordinary == ["kite"])
   }
 }
@@ -1008,7 +1022,8 @@ private func ended(
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     try write(["README.md": "a tool\n++ reed\n"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    let found = try keysAndPrivateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "reed"])
     #expect(
       found?.found == [
         "commit \(tip), a.md:2: kite", "commit \(tip), a.md:3: pond",
@@ -1027,7 +1042,8 @@ private func ended(
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     try write(["reed.md": ""], in: folder)
     try git(["add", "reed.md"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    let found = try keysAndPrivateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "reed"])
     #expect(
       found?.found == [
         "commit \(tip), docs/pond.png, its path: pond", "commit \(tip), kite.md, its path: kite",
@@ -1047,7 +1063,8 @@ private func ended(
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     try write(["a.txt": "of reed\r\nof kite\r\n"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond", "reed"])
+    let found = try keysAndPrivateNamesUnpublished(
+      repository: folder, names: ["kite", "pond", "reed"])
     #expect(
       found?.found == [
         "commit \(tip), a.txt:2: kite", "commit \(tip), b.txt:2: pond",
@@ -1061,7 +1078,7 @@ private func ended(
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(["README.md": "a tool\n\u{301}kite\nof pond\n"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "pond"])
     #expect(
       found?.found == ["README.md:2, not committed: kite", "README.md:3, not committed: pond"])
   }
@@ -1086,13 +1103,15 @@ private func ended(
     let notCommitted = [
       "lens/n.bin, not committed, its path: lens", "forced.txt:1, not committed: reed",
     ]
-    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
+    #expect(
+      try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
     try git(["add", "--all"], in: folder)
-    #expect(try privateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
+    #expect(
+      try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == notCommitted)
     try commit("Written", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
     #expect(
-      try privateNamesUnpublished(repository: folder, names: names)?.found == [
+      try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == [
         "commit \(tip), lens/n.bin, its path: lens", "commit \(tip), forced.txt:1: reed",
       ])
   }
@@ -1111,7 +1130,7 @@ private func ended(
     try git(["add", "f.u16"], in: folder)
     try (utf16 + #require("of lens\n".data(using: .utf16LittleEndian))).write(
       to: URL(fileURLWithPath: "\(folder)/f.u16"))
-    let found = try privateNamesUnpublished(repository: folder, names: ["pond", "lens"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["pond", "lens"])
     #expect(
       found?.found == [
         "f.u16:1, not committed: pond", "f.u16:2, not committed: lens",
@@ -1129,7 +1148,7 @@ private func ended(
       try run(
         ["sh", "-c", "printf 'of kite\\n' > \"$(printf 'n\\377ame.md')\""], in: folder,
         output: .ofThisProcess, errors: .ofThisProcess)
-      let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
+      let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"])
       #expect(found?.found == ["n\u{FFFD}ame.md:1, not committed: kite"])
     }
   }
@@ -1150,7 +1169,7 @@ private func ended(
     try write(["a.md": "zero\none\ntwo\nof kite\n", "pond/e.md": ""], in: folder)
     try commit("Merged", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "pond"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "pond"])
     #expect(
       found?.found == ["commit \(tip), pond/e.md, its path: pond", "commit \(tip), a.md:4: kite"])
   }
@@ -1169,7 +1188,7 @@ private func ended(
     try write(["a.md": "zero\none\n"], in: folder)
     try commit("Main", in: folder)
     try git(["merge", "--quiet", "--no-ff", "--no-edit", "other"], in: folder)
-    let found = try privateNamesUnpublished(repository: folder, names: ["kite", "reed"])
+    let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "reed"])
     #expect(found?.found == [])
   }
 }
@@ -1193,7 +1212,7 @@ private func ended(
     try write(["a.md": "one kite\ntwo\nof lens\nthree\nof pond\n"], in: folder)
     try commit("Merged", in: folder)
     let tip = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    let found = try privateNamesUnpublished(
+    let found = try keysAndPrivateNamesUnpublished(
       repository: folder, names: ["kite", "pond", "lens"])
     #expect(
       Set(found?.found ?? []) == [
@@ -1207,9 +1226,10 @@ private func ended(
 /// A hunk header git would never write, with no `+<line>` to read, is refused, naming the header, rather than read with
 /// the line numbers of the hunk before it.
 @Test func aHunkHeaderWithNoLineToReadIsRefused() throws {
-  let patch = "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1 @@\n+of kite\n"
+  let patch = "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1 @@ of pond\n+of kite\n"
   let refusal = #expect(throws: Refused.self) { try added(in: patch) }
   #expect(refusal?.description.contains("in x.md: @@ -1 @@;") == true)
+  #expect(refusal?.description.contains("pond") == false, "it is a line of the file, cut")
 }
 
 /// The text a name is taken out of is published as it is given back, so nothing else of it changes and no name is left,

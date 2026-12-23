@@ -77,15 +77,16 @@ func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
 
 /// The failures first, so many classes do not crowd them out.
 func kotlinWhy(reports: [String]) -> String {
-  func lines(marked mark: String) -> [Substring] {
-    reports.flatMap { report in
+  func lines(marked mark: String) -> String {
+    let marked = reports.flatMap { report in
       report.split(separator: "\n").compactMap { line in
-        line.range(of: mark).map { line[$0.lowerBound...].prefix(240) }
+        line.range(of: mark).map {
+          cutWithoutKeys(String(line[$0.lowerBound...]), to: .firstCharacters(240)).text
+        }
       }
     }
+    return cutWithoutKeys(marked.joined(separator: "\n"), to: .firstLines(20)).text
   }
-  return
-    (lines(marked: "<failure message=\"").prefix(20)
-    + lines(marked: "<testsuite name=\"").prefix(20))
+  return ["<failure message=\"", "<testsuite name=\""].map(lines).filter { !$0.isEmpty }
     .joined(separator: "\n")
 }

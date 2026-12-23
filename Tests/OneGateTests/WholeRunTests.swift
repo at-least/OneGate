@@ -130,7 +130,7 @@ private func ran(
 @Test func aFailureIsTheCommitsWhereEachTryStoppedAtAPlaceTheCommitDecides() throws {
   let step = WhereAGateStopped.parts(["failed at p/a"])
   let ofTheCommit: [LookBeforeTheParts] = [
-    .description, .workflow, .standard, .privateNames, .planReviews, .trailers,
+    .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers,
   ]
   let looks = LookBeforeTheParts.allCases.map {
     (WhereAGateStopped.look($0), ofTheCommit.contains($0))

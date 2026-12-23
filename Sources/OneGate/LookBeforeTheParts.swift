@@ -4,7 +4,7 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   case description = "the description, one-gate.json"
   case workflow = "the look at GitHub's workflow"
   case standard = "the standard"
-  case privateNames = "the look for private repositories' names"
+  case keysAndPrivateNames = "the look for keys and private repositories' names"
   case planReviews = "the look for the plans' reviews"
   case trailers = "the look at the commits' trailers"
   /// Docker's answer, the build of the image and what the Dockerfile asks of the machine.
@@ -19,7 +19,7 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   var mayStopForTheMachine: Bool {
     switch self {
     case .image, .packages: true
-    case .description, .workflow, .standard, .privateNames, .planReviews, .trailers: false
+    case .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers: false
     }
   }
 }

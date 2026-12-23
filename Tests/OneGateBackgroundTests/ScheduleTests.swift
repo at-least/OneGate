@@ -1,5 +1,6 @@
 import Foundation
 import OneGate
+import OneGateFixtures
 import Testing
 
 @testable import OneGateBackground
@@ -189,4 +190,18 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   #expect(
     lastLineOfTheGate("p/s: out\nKilled\n") == "no line of the gate's own, its last line: Killed")
   #expect(lastLineOfTheGate("") == "nothing printed")
+  #expect(
+    lastLineOfTheGate("KEY=\(madeUpToken)\n")
+      == "no line of the gate's own, its last line: KEY=<a GitHub token>")
+}
+
+/// It waits in a file until somebody takes it.
+@Test func aKeyInAMessageThatWaitsIsToldByItsKind() {
+  let waits = Known.Undelivered(
+    "it printed \(madeUpToken)", of: "last line \(madeUpToken)", replacing: nil)
+  #expect(waits.text == "it printed <a GitHub token>")
+  #expect(waits.failure == "last line <a GitHub token>")
+  // why a repository could not be looked at
+  let fault = Known.Undelivered(text: "refused \(madeUpToken)", since: noon)
+  #expect(fault.text == "refused <a GitHub token>")
 }

@@ -335,11 +335,14 @@ package struct Background: Sendable {
       known.undeliveredReads = nil
       return
     }
+    let shown =
+      found.map { cutWithoutKeys(String($0), to: .firstCharacters(6000)) }
+      ?? cutWithoutKeys(said, to: .lastCharacters(3000))
     let told = """
       one-gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
         ? "A path missing from a step's reads lets one-gate test skip the step when that file changes: add it."
         : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in \(inWords(readsTriedAgainAfter)).")
-      \(String(found ?? said.suffix(3000)).prefix(6000))
+      \(shown.text)
       \(lineOfTheFiles([run.log]))
       """
     // the steps and the paths they miss, without the times a run prints
@@ -475,9 +478,11 @@ package struct Background: Sendable {
     return tried([alert, alertText(text)])
   }
 
+  /// Whether a program that tells a session or the user took its message, in which a key, as what a gate printed may hold
+  /// one, is told by its kind.
   private func tried(_ program: [String]) -> Bool {
     do {
-      let (end, text) = try attempt(program, stoppingAfter: 300)
+      let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: 300)
       if end == .exited(0) { return true }
       log("\(program[0]) ended with \(end): \(text)")
     } catch {

@@ -44,12 +44,17 @@ struct DescribedLines: Equatable, Sendable {
         unused.subtract(exceptions)
         continue
       }
+      // of the whole text, as a line alone does not say that it is of a private key's body
+      lazy var told = linesWithoutKeys(held)
       for (index, line) in held.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         .enumerated() where try expression.firstMatch(in: line) != nil
       {
         if exceptions.isEmpty {
           found.append(
-            "\(file):\(index + 1): \(line.trimmingCharacters(in: .whitespaces).prefix(240))")
+            "\(file):\(index + 1): "
+              + cutWithoutKeys(
+                told[index].trimmingCharacters(in: .whitespaces), to: .firstCharacters(240)
+              ).text)
         }
         unused.subtract(exceptions)
       }
