@@ -227,12 +227,104 @@ func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throw
 
 @Test(arguments: [
   ("none", "none"), ("make test", "macOS"), ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
-  ("one-gate standard", "MachineTests, to be written about nowhere"),
-  ("one-gate standard", "TODO comments in the editor"),
-  ("one-gate standard", "to be run on a Mac: the iOS tests"),
+  ("swift test (exit 0: 12 tests)", "MachineTests, to be written about nowhere"),
+  ("swift test (exit 0: 12 tests)", "TODO comments in the editor"),
+  ("swift test (exit 0: 12 tests)", "to be run on a Mac: the iOS tests"),
 ])
 func anAnswerOfAFewWordsIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
     #expect(refusal(folder) == nil)
+  }
+}
+
+/// The program before `onegate`, as the histories of its users name it. No text here names a subcommand of it in full, as
+/// a reader would run it (`noTextNamesASubcommandOfTheOldProgram`).
+private let old = "gate"
+
+/// `one-gate test on builder` says that a gate ran and not how it ended. The gate's own look and `one-gate trailers` both
+/// refuse it.
+@Test(arguments: [
+  "one-gate test", "one-gate test on builder", "one-gate test on Linux", "onegate test",
+  "\(old) test",
+  "onegate test on builder", "\(old) test on builder", "one-gate standard", "one-gate test-main",
+  "one-gate test --all", "one-gate test --all --note on Linux", "one-gate test --step fleet/unit",
+  "one-gate test fleet/unit on Linux", "`one-gate test`", "`one-gate test on builder`",
+  "one-gate test.",
+  "`one-gate test`.", "`one-gate test.`", "one-gate test on builder.", "one-gate test -v",
+  "onegate test --all on macOS", "`\(old) test`.", "one-gate\ttest",
+  // `passed` is a subcommand too
+  "\(old) passed on Linux",
+])
+func oneGatesCommandWithNothingTheRunPrintedIsNoTrailer(gate: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none\n\(attribution)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let refused = try #require(said)
+      #expect(
+        refused.hasPrefix(
+          "commit \(short) Title: Gate: says \(gate), which names the command and no line of what the run printed: "
+        ), "\(refused)")
+      #expect(!refused.contains("stands in place of an answer"), "\(refused)")
+    }
+  }
+}
+
+/// The refusal gives the line to write, made from the one it refuses where that command's run ends with the line quoted:
+/// `test` alone, by `one-gate` or by `onegate`, which prints the same. Of another subcommand, a flag, a step or the
+/// earliest program, whose last line is not known here, the example is said to be `one-gate test`'s (nil). Each line it
+/// gives passes.
+@Test(arguments: [
+  ("one-gate test on builder", "one-gate test on builder"), ("`one-gate test`.", "one-gate test"),
+  ("one-gate\ttest", "one-gate test"), ("onegate test on builder", "onegate test on builder"),
+  ("\(old) test", nil), ("\(old) test on builder", nil), ("one-gate test --all on builder", nil),
+  ("one-gate standard", nil), ("one-gate test fleet/unit on Linux", nil),
+])
+func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?) throws {
+  let answers = [
+    "\(command ?? "one-gate test"): \"gate: passed, every test step ran\"",
+    "none (documents only)", "none (one-gate test runs on the last commit of this series)",
+  ]
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
+    let line = try #require(refusal(folder)?.split(separator: "\n").first)
+    let wanted =
+      command == nil
+      ? "write after the command the line its own run ended with, as is done here for another command, one-gate test "
+        + "(Gate: \(answers[0]))"
+      : "write after the command the line that tells how its run ended (Gate: \(answers[0]))"
+    #expect(
+      line.hasSuffix(
+        "printed: \(wanted); where no gate ran on this commit, write none with the reason (Gate: \(answers[1]), or "
+          + "Gate: \(answers[2]))"), "\(line)")
+  }
+  try withUnpushed(answers.map { "Title\n\nGate: \($0)\nUntested: none" }) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// Whatever says more than the command passes: an outcome, why there is none or where the gate runs is said in too many
+/// ways for a list of words, and a bare word after the subcommand may be a part's name or prose.
+@Test func whatSaysMoreThanOneGatesCommandIsATrailer() throws {
+  let good = [
+    "none (documents only)", "documents alone",
+    "none of its own; the stack's run of one-gate test --all",
+    "one-gate test runs on the last commit of this series", "one-gate test runs on this commit",
+    "one-gate test on the next commit", "one-gate test on the merge that follows",
+    "\(old) test on the stack's tip", "one-gate test passed", "\(old) test, passed",
+    "one-gate test on Linux: passed", "one-gate test (plans alone)",
+    "one-gate test on Linux, the plan's text alone changed",
+    "one-gate test: \"gate: passed, every test step ran\"",
+    "onegate test: \"gate: passed, every test step ran\"", "onegate test on this commit's tip",
+    "one-gate test --step fleet/unit: \"fleet: passed build unit\"",
+    "one-gate test, macOS, on this tree: \"gate: passed, every test step ran\"",
+    "one-gate test app",
+    // a count is no step, and a dash alone no flag
+    "one-gate test 733/733", "one-gate test - 730/730", "one-gate test --all 12/12",
+    // a command of another program, one that runs OneGate's elsewhere too, or no subcommand of OneGate's
+    "go mod tidy", "swift build", "elsewhere one-gate test", "\(old) green",
+  ]
+  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: none\n\(attribution)" }) { folder in
+    #expect(refusal(folder) == nil)
+    let all = good.indices.map { "HEAD~\($0)" }
+    #expect(asked(all, in: folder).refused == nil)
   }
 }

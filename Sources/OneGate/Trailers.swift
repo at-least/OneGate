@@ -86,6 +86,44 @@ private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   )
 }
 
+/// The names of the program whose command a `Gate:` may give.
+private let programsOfAGate = ["one-gate", formerProgram, earliestProgram]
+/// The program before `formerProgram`, which users' histories write. What a run of it printed is not known here.
+private let earliestProgram = "gate"
+
+/// OneGate's own command, where a `Gate:` is that and nothing else, so that it tells no end: a program of
+/// `programsOfAGate`, a subcommand the program has (`subcommands`), its flags (a letter after one or two hyphens) and
+/// steps (a word that begins with a letter and holds a "/", as a count, `12/12`, is an outcome), and `on` with the one
+/// word of a machine or a system. It is given with one space between its words, without the backticks around it and one
+/// full stop at its end. `endsWithTheLineQuoted` is whether a run of it that ran its steps and passed ends with the line
+/// that `beginningOfTheLastLineOfAPassedRun` begins: `test` with neither flag nor step, by any but the earliest program.
+///
+/// Whatever else the line says passes, as an outcome, or why there is none, is said in too many ways for a list of
+/// words: two words after `on` are prose (`on the next commit`), and one bare word after the subcommand may be a part's
+/// name or prose. The word `passed` right after the program's name is read as the subcommand it is. A command of another
+/// program named alone passes too (`swift build`, or a program that runs OneGate's command elsewhere, with that command
+/// after its name), which is a known limit: which of its words are a command is not known here.
+private func oneGatesCommandAlone(_ value: String) -> (
+  command: String, endsWithTheLineQuoted: Bool
+)? {
+  let backticks = CharacterSet(charactersIn: "`")
+  var bare = value.trimmingCharacters(in: backticks)
+  if bare.hasSuffix(".") { bare = bare.dropLast().trimmingCharacters(in: backticks) }
+  let words = bare.split(whereSeparator: \.isWhitespace).map(String.init)
+  guard words.count >= 2, programsOfAGate.contains(words[0]),
+    subcommands.contains(where: { $0.name == words[1] })
+  else { return nil }
+  var given = words.dropFirst(2)
+  if given.dropLast().last == "on" { given.removeLast(2) }
+  guard given.allSatisfy({ $0.contains(/^--?\p{L}/) || $0.contains(/^\p{L}.*\//) }) else {
+    return nil
+  }
+  return (
+    words.joined(separator: " "),
+    words[1] == "test" && given.isEmpty && words[0] != earliestProgram
+  )
+}
+
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
   for commit in commits {
@@ -107,6 +145,18 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
             ? "write the commands that ran and the line of their output that tells how they ended (Gate: one-gate test "
               + "(exit 0: 12 tests)), or none"
             : "write what nothing ran, or none"))
+    }
+    for (key, value) in trailers where key == "Gate" {
+      guard let (command, endsWithTheLineQuoted) = oneGatesCommandAlone(value) else { continue }
+      let line = "\"\(beginningOfTheLastLineOfAPassedRun(skipping: []))\""
+      off.append(
+        "commit \(parts[0]): Gate: says \(value), which names the command and no line of what the run printed: write "
+          + "after the command the line "
+          + (endsWithTheLineQuoted
+            ? "that tells how its run ended (Gate: \(command): \(line))"
+            : "its own run ended with, as is done here for another command, one-gate test (Gate: one-gate test: \(line))")
+          + "; where no gate ran on this commit, write none with the reason (Gate: none (documents only), or Gate: none "
+          + "(one-gate test runs on the last commit of this series))")
     }
     if !missing.isEmpty {
       off.append(

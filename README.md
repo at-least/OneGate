@@ -57,7 +57,8 @@ system does not let it.
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
-  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none. What asks GitHub and origin with the machine's keys (the
+  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, and `oneGatesCommandAlone`
+  which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), and
   the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
   so.
@@ -121,6 +122,7 @@ system does not let it.
   below).
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
+  What it refuses of a message is what `one-gate test` does (above).
 - `one-gate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
   with each written as other words ("A commit's message, or a text to publish", below).
 - `one-gate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the

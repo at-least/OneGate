@@ -898,10 +898,6 @@ private func runChanged(
     sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1
   }
-  let skipped =
-    ran.skipped.isEmpty
-    ? "every test step ran"
-    : "skipped \(ran.skipped.joined(separator: " ")), each for the reason on its line"
   let last: String
   if let pass {
     let commit = pass.commit.prefix(12)
@@ -912,6 +908,18 @@ private func runChanged(
   } else {
     last = noPass
   }
-  say(.passed("gate: passed, \(skipped)\(leftToAnother(ran.elsewhere)); \(last)"))
+  say(
+    .passed(
+      "\(beginningOfTheLastLineOfAPassedRun(skipping: ran.skipped))\(leftToAnother(ran.elsewhere)); \(last)"
+    ))
   return 0
+}
+
+/// The last line of `one-gate test` where it ran its steps and passed begins so; the refusal of a `Gate:` that names the
+/// command alone (Trailers.swift) quotes it as the line to write.
+func beginningOfTheLastLineOfAPassedRun(skipping skipped: [String]) -> String {
+  "gate: passed, "
+    + (skipped.isEmpty
+      ? "every test step ran"
+      : "skipped \(skipped.joined(separator: " ")), each for the reason on its line")
 }
