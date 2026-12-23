@@ -54,7 +54,7 @@ package func refuseNamesOfPrivateRepositories(
 /// its line, as `<file>:<line>: <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where GitHub gives no
 /// list or origin's branch is not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to
 /// run instead, and a mirror whose HEAD names no commit how to name origin's branch); 1 for any other refusal (other
-/// words, a private repository's description whose former names do not read, no such commit, no regular file, a file of no text, no checkout or mirror, and a text whose repository's
+/// words, a private repository's description that `formerNames` refuses, no such commit, no regular file, a file of no text, no checkout or mirror, and a text whose repository's
 /// origin is no repository on GitHub, as a clone of a mirror's is: the mirror's folder); and 128 and the signal's
 /// number where a signal ended it, which its last line tells. Each ending is one line, with how long it took.
 package func privateNamesMain(
@@ -358,7 +358,7 @@ private enum NamesSought {
 }
 
 /// Throws where a signal ended what it asked: that is no answer that origin is elsewhere, which would pass. Throws too
-/// where a private repository's description says its former names in words that do not read, as each would pass.
+/// where a private repository's description is one that `formerNames` refuses, as a name meant there would pass.
 private func namesSought(
   repository: String, privateRepositories listed: () throws -> [PrivateRepository]
 )

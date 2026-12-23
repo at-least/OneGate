@@ -1041,11 +1041,14 @@ A private repository that is renamed says its former name at the end of its own 
 can see the repository alone are shown, where a topic's name is shown to everyone: `(formerly <name>)`, or `(formerly
 <name>, <name>)`. It is written before the rename, as GitHub gives the new name alone from then on: `gh repo edit
 <owner>/<name> --description "<what it is> (formerly <name>)"`. Each former name is then looked for as the name is, the
-topic lets both be said, and a clone whose origin still has the old address is taken for the private repository's. An
-end that begins so and does not read is refused with the command that mends it. A name under another owner, as before a
-transfer, is written without that owner: it is looked for, and a clone with that owner's address is given the one of now
-(`git remote set-url origin <address>`). A former name that a public repository of the same owner takes later is to go
-from the description, as that one's clones would be taken for the private one's.
+topic lets both be said, and a clone whose origin still has the old address is taken for the private repository's.
+`(formerly`, in any case and with any space after the parenthesis, stands in a private repository's description in that
+form alone, at its very end: `(formerly in PHP) of birds`, `(formerly <name>).` and the like are refused, with the command
+that mends the description where the names can be read, and else with what to put in the name's place, or to say it in
+other words where no former name is meant. A name holds a letter or a digit and does not end with a dot. A name under
+another owner, as before a transfer, is written without that owner: it is looked for, and a clone with that owner's
+address is given the one of now (`git remote set-url origin <address>`). A former name that a public repository of the
+same owner takes later is to go from the description, as that one's clones would be taken for the private one's.
 
 ### This repository's own gate
 

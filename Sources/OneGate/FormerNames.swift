@@ -17,48 +17,67 @@ package struct PrivateRepository: Sendable {
   }
 
   /// The names it had before it was renamed, with no owner, as its description ends with them: `(formerly <name>)`, or
-  /// `(formerly <name>, <name>)`. A description whose end was meant so and is written otherwise is refused, as the name
-  /// would else be looked for by nobody.
+  /// `(formerly <name>, <name>)`. `(formerly`, in any case and with any space after the parenthesis, stands in a
+  /// description in that form alone, at its very end: anywhere else, or written otherwise, it is refused, as a name that
+  /// was meant would be looked for by nobody.
   func formerNames() throws(Refused) -> [String] {
-    // in any case, several one after the other, with no parenthesis at the end, or a full stop after it
-    guard let meant = description.firstMatch(of: /(?i)(?:\(\s*formerly\b[^()]*\)?[\s.]*)+$/) else {
-      return []
-    }
-    if let exact = meant.output.wholeMatch(of: /\(formerly ([^()]*)\)/) {
+    guard let first = description.firstRange(of: /(?i)\(\s*formerly/) else { return [] }
+    if let exact = description[first.lowerBound...].wholeMatch(of: /\(formerly ([^()]*)\)/) {
       let names = exact.output.1.components(separatedBy: ", ")
       if names.allSatisfy(isARepositorysName) { return names }
     }
-    let names = meant.output.matches(of: /(?i)\(\s*formerly\b([^()]*)/)
-      .flatMap { $0.output.1.split(separator: ",") }.map { word in
-        let word = String(word).trimmingCharacters(in: .whitespaces.union([":", "."]))
-        // one given with its owner
-        return word.split(separator: "/").last.map(String.init) ?? word
+    let mend =
+      if let (names, others) = formerNamesMeant() {
+        "where the names are \(names.joined(separator: " and ")), run "
+          + editing(others + ["(formerly \(names.joined(separator: ", ")))"])
+      } else {
+        "which names are meant cannot be read there: run "
+          + editing(["<what it is>", "(formerly <name>)"])
+          + " with what the repository is and the name it had in their places"
       }
-    let before = description[..<meant.range.lowerBound]
-    let fix = { (names: String) in
-      typedInAShell([
-        "gh", "repo", "edit", name, "--description", "\(before)(formerly \(names))",
-      ])
-    }
-    let isWhole = !names.isEmpty && names.allSatisfy(isARepositorysName)
     throw Refused(
-      "the description of the private repository \(name) on GitHub ends with \(meant.output), which is to say the names "
-        + "it had as (formerly <name>) or (formerly <name>, <name>), each of letters, digits, ., _ and -, so that they "
-        + "are looked for as its name is: "
-        + (isWhole
-          ? "where they are \(names.joined(separator: " and ")), run \(fix(names.joined(separator: ", ")))"
-          : "which they are is not known here: run \(fix("<name>")) with the name in <name>'s place, or, where it had no "
-            + "other name, write that end of the description in other words"))
+      "the description of the private repository \(name) on GitHub is \"\(description)\", where (formerly may stand in one "
+        + "form alone, at the very end, for the names the repository had: (formerly <name>) or (formerly <name>, "
+        + "<name>), each of letters, digits, ., _ and -, with a letter or a digit among them and no . at its end, so that "
+        + "each is looked for as the name now is: \(mend); where no former name is meant, say it in other words than "
+        + "(formerly")
+  }
+
+  /// The names that a description with `(formerly` in another form or place says, and its other words, none where there
+  /// are none; nil where what is a name, or what the other words are, cannot be told.
+  private func formerNamesMeant() -> (names: [String], others: [String])? {
+    // each with the space before it, and with the punctuation after it where the description ends there: one that is
+    // joined to a word, or to a name by formerly itself, is not read
+    let said = /(?i)\s*\(\s*formerly(?![a-z0-9._-])([^()]*)(?:\)+(?:[\s.,;:]*$|(?=\s))|$)/
+    let owner = "\(name.prefix { $0 != "/" })/".lowercased()
+    let names = description.matches(of: said).flatMap { $0.output.1.split { ",;".contains($0) } }
+      .map { String($0).replacing(/^[\s:]+|[\s.]+$/, with: "") }.filter { !$0.isEmpty }
+      .map { $0.lowercased().hasPrefix(owner) ? String($0.dropFirst(owner.count)) : $0 }
+    let others = description.replacing(said, with: "").replacing(/^\s+/, with: "")
+    guard !names.isEmpty, names.allSatisfy(isARepositorysName),
+      others.firstRange(of: /(?i)\(\s*formerly/) == nil,
+      // a parenthesis around one leaves its other half
+      others.count(where: { $0 == "(" }) == others.count(where: { $0 == ")" })
+    else { return nil }
+    return (names, others.isEmpty ? [] : [others])
+  }
+
+  private func editing(_ parts: [String]) -> String {
+    typedInAShell(["gh", "repo", "edit", name, "--description", parts.joined(separator: " ")])
   }
 }
 
+/// One of a dot, `_` or `-` alone is none, and one that ends with a dot would not be found where a sentence names it; one
+/// may begin with a dot, as `.github`.
 private func isARepositorysName(_ word: some StringProtocol) -> Bool {
-  String(word).wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
+  let word = String(word)
+  return word.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil && word.contains(/[A-Za-z0-9]/)
+    && !word.hasSuffix(".")
 }
 
 /// The private repository that `name`, the `owner/name` of an origin, is of: by its name now, or by one it had, whose
-/// address a clone made before the rename still has. Throws where a description that says former names does not read,
-/// which is asked only where no name is `name`.
+/// address a clone made before the rename still has. Throws where a description has `(formerly` otherwise than as
+/// `formerNames` reads it, which is asked only where no name is `name`.
 func privateRepository(named name: String, among repositories: [PrivateRepository]) throws(Refused)
   -> PrivateRepository?
 {
