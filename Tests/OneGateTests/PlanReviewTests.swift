@@ -173,6 +173,23 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   }
 }
 
+/// git writes a name outside ASCII in quotes and by its bytes' numbers unless it is told otherwise, as which it is no
+/// plan's. The gate holds the work on such a plan back until a review of it is noted, so it is among those to review.
+@Test func aPlanWithANameOutsideASCIIIsReviewed() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try write(["plans/é.md": "# É\n"], in: folder)
+    try commit("Plan é", in: folder)
+    let added = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try fetchForReviews(folder)
+    #expect(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit) == [added])
+    #expect(try PlanToReview(added, in: folder, of: "app").plans == ["plans/é.md"])
+  }
+}
+
 /// A reviewer that is new to a repository is not given the plans another finished before its ranges begin, which may be
 /// built long since, whether its start is noted yet or not; it is given one that nobody finished, and each plan after
 /// its start, though another finished that one first.

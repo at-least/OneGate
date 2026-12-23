@@ -480,9 +480,9 @@ private func whyNoHistory(of range: ReviewRange, in clone: String) throws -> Str
   for commit in range.excluded + range.commits {
     let held = try answer(
       git(
-        ["diff", "--no-color", "--no-renames", "--name-only", empty, commit, "--"]
+        ["diff", "--no-color", "--no-renames", "--name-only", "-z", empty, commit, "--"]
           + leftOutPathspecs(excluding: false)), in: clone)
-    if let path = held.split(separator: "\n").first {
+    if let path = held.split(separator: "\0").first {
       return "the tree of \(commit.prefix(12)) holds \(path), a path left out of a review"
     }
   }

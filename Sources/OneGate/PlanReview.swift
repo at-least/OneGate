@@ -356,9 +356,11 @@ struct PlanToReview {
           + "own")
     }
     let files = try OneGate.answer(
-      git(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", commit]),
+      git([
+        "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", commit,
+      ]),
       in: root
-    ).split(separator: "\n").map(String.init)
+    ).split(separator: "\0").map(String.init)
     let plans = files.filter(isAPlan)
     let others = files.filter { !isADocument($0) }
     guard !plans.isEmpty, others.isEmpty else {
@@ -602,8 +604,8 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
   var looked: Set<String> = []
   for branch in branches {
     let standing = try answer(
-      git(["ls-tree", "-r", "--name-only", branch, "--", plansFolder]), in: clone
-    ).split(separator: "\n").map(String.init).filter(isAPlan)
+      git(["ls-tree", "-r", "-z", "--name-only", branch, "--", plansFolder]), in: clone
+    ).split(separator: "\0").map(String.init).filter(isAPlan)
     for plan in standing {
       let added = try commitThatAdded(plan, inHistoryOf: branch, repository: clone)
       guard !added.isEmpty, looked.insert(added).inserted else { continue }
@@ -611,9 +613,11 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
         try answer(git(["rev-list", "--parents", "-n", "1", added]), in: clone)
         .split(separator: " ").count - 1
       let files = try answer(
-        git(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", added]),
+        git([
+          "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
+        ]),
         in: clone
-      ).split(separator: "\n").map(String.init)
+      ).split(separator: "\0").map(String.init)
       // a merge, or a commit beside code, is refused by the gate with its own fix, and reviewed as no plan
       guard parents <= 1, !files.isEmpty, files.allSatisfy(isADocument) else { continue }
       let lines = try reviewLines(of: added, repository: clone).filter(isOfAPlan)
