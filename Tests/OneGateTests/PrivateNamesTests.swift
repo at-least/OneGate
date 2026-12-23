@@ -676,7 +676,7 @@ private func messageChecked(
 /// `onegate private-names --commit <commit>` ends as the hook reads it, run from any folder of a checkout: 0 where
 /// nothing is found or none need be looked for, 65 for a name found, 1 for other words or no commit, and 69 where
 /// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
-@Test func onegatePrivateNamesEndsWithAStatusForEachOutcome() throws {
+@Test func oneGatePrivateNamesEndsWithAStatusForEachOutcome() throws {
   try inRepository(["README.md": "a tool\n", "docs/a.md": "a\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
     try reachOrigin(by: "false", in: folder)

@@ -93,7 +93,7 @@
   @Test func aRangeIsReviewedItsPointsWrittenAsFindingsAndNoted() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      let first = try onegate(
+      let first = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(first.end == .exited(0), "\(first.text)")
       #expect(try noteOnOrigin(of: start, in: checkout) == "fake a-model start \(start)")
@@ -115,7 +115,7 @@
         git init --quiet /review/found/1
         echo 'Points raised: 1'
         """, in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 1")
@@ -135,7 +135,7 @@
         atPath: "\(home)/.cache/onegate/reviews")
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
-      let again = try onegate(
+      let again = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(again.end == .exited(0), "\(again.text)")
       #expect(
@@ -150,18 +150,18 @@
     try withARepositoryToReview(secrets: true) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
-      let spent = try onegate(
+      let spent = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(spent.end == .exited(0), "\(spent.text)")
       #expect(try noteOnOrigin(of: tip, in: checkout).hasSuffix(": fake's quota is spent"))
       #expect(
         try findingsFile("kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout) == nil)
       try reviewer("echo 'a private word'\nexit 3\n", in: home)
-      let failed = try onegate(
+      let failed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(failed.end == .exited(1), "\(failed.text)")
       #expect(
@@ -178,7 +178,7 @@
         ls /review/range/commits/0001-*.patch >/dev/null || { echo no patch; exit 1; }
         echo 'Points raised: 0'
         """, in: home)
-      let reviewed = try onegate(
+      let reviewed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(reviewed.end == .exited(0), "\(reviewed.text)")
       let closed = try #require(try findingsFile("\(id).md", beside: checkout))
@@ -194,7 +194,7 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let folder = (checkout as NSString).deletingLastPathComponent
@@ -207,7 +207,7 @@
       try commit("a finding", in: seed)
       try git(["push", "--quiet", "\(folder)/findings.git", "main"], in: seed)
       try reviewer("echo it ran\nexit 1\n", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(!text.contains("it ran"))
@@ -221,7 +221,7 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      let first = try onegate(
+      let first = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(first.end == .exited(0), "\(first.text)")
@@ -229,13 +229,13 @@
       // two days old, so its range is due
       let old = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      let due = try onegate(
+      let due = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(due.end == .exited(0), "\(due.text)")
       #expect(try noteOnOrigin(of: old, in: checkout) == "fake a-model range \(start)..\(old) 0")
       let fresh = try pushed(["string.txt": "a string\n"], "Add a string", in: checkout)
-      let notDue = try onegate(
+      let notDue = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(notDue.end == .exited(0), "\(notDue.text)")
@@ -254,7 +254,7 @@
   @Test func anAnswerThatCannotBeReadIsNotedAsAFailure() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
@@ -263,7 +263,7 @@
         mkdir -p /review/found/1/deep && chmod 000 /review/found/1
         echo 'Points raised: 1'
         """, in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
@@ -284,7 +284,7 @@
   @Test func pointsThatCannotBeWrittenAreTheRangesFailure() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
@@ -293,7 +293,7 @@
         printf '# A point\\n\\nWhere: kite.txt\\n' > /review/found/1.md
         echo 'Points raised: 1'
         """, in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
@@ -308,11 +308,11 @@
   @Test func aReviewerWithNoProgramIsRefused() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try FileManager.default.removeItem(atPath: "\(home)/reviewer.sh")
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("the program \(home)/reviewer.sh, which is no file"), "\(text)")
@@ -324,11 +324,11 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
@@ -350,7 +350,7 @@
       try FileManager.default.moveItem(atPath: "\(folder)/kite.git", toPath: origin)
       try git(["remote", "set-url", "origin", origin], in: checkout)
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
@@ -360,7 +360,7 @@
         printf '# A point\\n' > /review/found/1.md
         echo 'Points raised: 1'
         """, in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       let finding = try findingsFile(
@@ -377,7 +377,7 @@
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      let first = try onegate(
+      let first = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: environment))
       #expect(first.end == .exited(0), "\(first.text)")
@@ -385,7 +385,7 @@
       try reviewer(
         "[ -z \"$OTHER_KEY\" ] || { echo the key is given; exit 1; }\necho 'Points raised: 0'\n",
         in: home)
-      let spent = try onegate(
+      let spent = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(spent.end == .exited(0), "\(spent.text)")
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
@@ -398,7 +398,7 @@
       #expect(try noteOfOther().hasSuffix("other's quota is spent"))
       try withASecondReviewer(
         "[ \"$OTHER_KEY\" = a-key ] || { echo no key; exit 1; }\necho 'Points raised: 0'", in: home)
-      let given = try onegate(
+      let given = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try noteOfOther().hasSuffix("other a-model range \(start)..\(tip) 0"))
@@ -413,12 +413,12 @@
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("exit 3", in: home)
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      let first = try onegate(
+      let first = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(first.end == .exited(0), "\(first.text)")
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      let without = try onegate(
+      let without = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(without.end == .exited(1), "\(without.text)")
       #expect(
@@ -426,7 +426,7 @@
           "gives the reviewer other the variables KEY_OF_OTHER, which this command was not started"),
         "\(without.text)")
       #expect(!without.text.contains("reviews in the sandbox"), "\(without.text)")
-      let failed = try onegate(
+      let failed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(failed.end == .exited(1), "\(failed.text)")
       #expect(failed.text.contains("failed by other, each said above"), "\(failed.text)")
@@ -441,11 +441,11 @@
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       let tip = try pushed(["plans/a.md": "# A plan\n"], "A plan", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(0), "\(text)")
@@ -470,17 +470,17 @@
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("exit 3", in: home)
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      let without = try onegate(
+      let without = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(without.end == .exited(1), "\(without.text)")
       #expect(without.text.contains("the variables KEY_OF_OTHER"), "\(without.text)")
       #expect(!without.text.contains("reviews in the"), "\(without.text)")
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(1), "\(text)")
@@ -499,15 +499,15 @@
         in: home)
       try reviewer("echo 'Points raised: 0'\n", in: home)
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
-      let found = try onegate(
+      let found = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(found.end == .exited(1), "\(found.text)")
       _ = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
       try withASecondReviewer("echo \"$OTHER_KEY\"; echo 'Points raised: 0'", in: home)
-      let printed = try onegate(
+      let printed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(printed.end == .exited(1), "\(printed.text)")
       #expect(printed.text.contains("held the value of OTHER_KEY"), "\(printed.text)")
@@ -529,7 +529,7 @@
   @Test func aSandboxHoldsNothingElseOfTheMachine() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let folder = (checkout as NSString).deletingLastPathComponent
@@ -576,7 +576,7 @@
         ! bash -c ': 3<>/dev/tcp/127.0.0.1/\(port.text)' 2>/dev/null || no "a port of the machine's loopback is reached"
         echo 'Points raised: 0'
         """, in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout,
         environment: .ofThisProcess(adding: ["HOME": home, "SSH_AUTH_SOCK": "\(folder)/agent"]))
       let answers = try attempt(["sh", "-c", "cat '\(home)'/.cache/onegate/reviews/kite/*.txt"])
@@ -588,11 +588,11 @@
   @Test func aKilledReviewerIsAFailureWithItsStatus() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'Points raised: 0'; kill -9 $$\n", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
@@ -608,7 +608,7 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let environment = ["HOME": home]
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       // the folder of no rights is in the review's, whose /tmp it is
@@ -632,7 +632,7 @@
       #expect(last[1] == left, "\(ended.text)")
       #expect(last[2] == left, "\(ended.text)")
       try reviewer("echo 'Points raised: 0'\n", in: home)
-      let next = try onegate(
+      let next = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(next.end == .exited(0), "\(next.text)")
       let units = try answer([

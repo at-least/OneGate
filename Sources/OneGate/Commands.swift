@@ -329,7 +329,7 @@ private func gateAnswer(
       }
     }
     fatalError(
-      "onegate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
+      "oneGate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(saidOfAnEnd(by: error))"))

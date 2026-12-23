@@ -152,7 +152,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
 }
 
 /// The README gives the numbers and paths of onegate review as the code has them.
-@Test func theREADMEGivesWhatOnegateReviewGoesBy() throws {
+@Test func theREADMEGivesWhatOneGateReviewGoesBy() throws {
   let text = try readme().replacingOccurrences(of: "\n  ", with: " ")
   for said in [
     "`onegate review findings` lists every open finding", "`onegate review findings --newest <n>`",

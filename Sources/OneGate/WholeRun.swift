@@ -112,11 +112,11 @@ package struct WholeRun {
 /// gave way. `onegate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
 /// and has no note: the second may give way or not come to an end.
 package func wholeRun(
-  by onegate: String, givesWay: Bool = false, firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
+  by oneGate: String, givesWay: Bool = false, firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
   _ run: ([String]) throws -> GateRun
 ) throws -> WholeRun? {
   let gives = givesWay ? ["--give-way"] : []
-  let first = try run([onegate, "test", "--all", "--note"] + gives)
+  let first = try run([oneGate, "test", "--all", "--note"] + gives)
   if first.gaveWay { return nil }
   let isNotNoted = first.end == .exited(passedWithNoNote)
   firstEnded(isNotNoted)
@@ -137,7 +137,7 @@ package func wholeRun(
   // is not to take it as a pass
   let second = try run(
     failed.key.hasPrefix("failed at ")
-      ? [onegate, "test"] : [onegate, "test", "--all"] + gives)
+      ? [oneGate, "test"] : [oneGate, "test", "--all"] + gives)
   if second.gaveWay { return nil }
   let logs = [first.log, second.log]
   if second.end == .exited(0) {

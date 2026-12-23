@@ -21,4 +21,4 @@ if swift == nil, !asksForItsUsage(words),
   )
   exit(statusWhereNothingRan(words))
 }
-exit(onegate(words, in: folder, home: home) { testMain($0, home: home) })
+exit(oneGate(words, in: folder, home: home) { testMain($0, home: home) })

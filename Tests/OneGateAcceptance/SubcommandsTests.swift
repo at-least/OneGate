@@ -3,16 +3,16 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-@Test func onegateAloneNamesItsSubcommandsWhereverItIs() throws {
+@Test func oneGateAloneNamesItsSubcommandsWhereverItIs() throws {
   try inFolder { empty in
-    let alone = try onegate(in: empty)
+    let alone = try oneGate(in: empty)
     #expect(alone.end == .exited(1))
     #expect(
       alone.text.hasPrefix("onegate: its subcommands are onegate test [--all "), "\(alone.text)")
-    let version = try onegate("version", in: empty)
+    let version = try oneGate("version", in: empty)
     #expect(version.end == .exited(0), "\(version.text)")
     #expect(version.text.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
-    let word = try onegate("version", "x", in: empty)
+    let word = try oneGate("version", "x", in: empty)
     #expect(word.text == "onegate: onegate version takes no x: onegate version")
   }
 }
@@ -78,7 +78,7 @@ import Testing
 
 /// A program that waits for the machine's gates may ask from a sandbox, where macOS starts no setuid program. The gate that
 /// runs here is the one whose step asks.
-@Test func onegateRunningNamesTheGatesThatRunFromInsideASandboxToo() throws {
+@Test func oneGateRunningNamesTheGatesThatRunFromInsideASandboxToo() throws {
   let program = try besideTheTests("onegate")
   var words = "'\(program)' running"
   #if os(macOS)
@@ -87,7 +87,7 @@ import Testing
   let gate = describedGate(describedStep("asks", "\(words) >../said"))
   try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
     // the step by its name, as no other gate of the machine has it
-    let (end, text) = try onegate("test", "--step", "src/asks", in: folder)
+    let (end, text) = try oneGate("test", "--step", "src/asks", in: folder)
     #expect(end == .exited(0), "\(text)")
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     #expect(
@@ -138,7 +138,7 @@ import Testing
 @Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
   try inRepository(["a": "a"]) { folder in
     try write(["moved/.git": "gitdir: /nowhere/x\n"], in: folder)
-    let refused = try onegate("test", in: "\(folder)/moved")
+    let refused = try oneGate("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
       refused.text.hasPrefix("onegate: no git repository holds "), "\(refused.text)")
@@ -248,7 +248,7 @@ import Testing
     try git(["remote", "remove", "origin"], in: "\(clones)/unpublished")
     try write(["good/old.sh": "echo  'an agent is at work'\n"], in: clones)
     let seen = try gitAnswer(["status", "--porcelain"], in: "\(clones)/good")
-    let (end, text) = try onegate("standard", "--each", "clones", in: home)
+    let (end, text) = try oneGate("standard", "--each", "clones", in: home)
     #expect(end == .exited(1), "\(text)")
     #expect(
       text.contains(
@@ -266,24 +266,24 @@ import Testing
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
 
     try FileManager.default.removeItem(atPath: "\(clones)/bad")
-    let met = try onegate("standard", "--each", clones, in: home)
+    let met = try oneGate("standard", "--each", clones, in: home)
     #expect(met.end == .exited(0), "\(met.text)")
     // one that cannot be looked at is no clone that meets it
     try FileManager.default.removeItem(atPath: "\(home)/origins/good")
-    let unseen = try onegate("standard", "--each", clones, in: home)
+    let unseen = try oneGate("standard", "--each", clones, in: home)
     #expect(unseen.end == .exited(1), "\(unseen.text)")
     #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
     for left in ["good", "unpublished"] {
       try FileManager.default.removeItem(atPath: "\(clones)/\(left)")
     }
-    let noneHeld = try onegate("standard", "--each", clones, in: home)
+    let noneHeld = try oneGate("standard", "--each", clones, in: home)
     #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
     #expect(
       noneHeld.text.hasSuffix(
         "gate: none of both moved plain was held to the standard, as each was left out for what is said of it above"
       ),
       "\(noneHeld.text)")
-    let none = try onegate("standard", "--each", in: home)
+    let none = try oneGate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
     #expect(none.text.contains("is given no folder of clones"), "\(none.text)")
   }
@@ -403,7 +403,7 @@ import Testing
 
 @Test func privateNamesIsRunInARepositoryWithNoDescription() throws {
   try inRepository(["a": "1"]) { folder in
-    let refused = try onegate("private-names", in: folder)
+    let refused = try oneGate("private-names", in: folder)
     #expect(refused.end != .exited(0))
     #expect(
       refused.text.hasPrefix(
@@ -557,7 +557,7 @@ import Testing
       let folder = "\(made)-é 'q"
       try FileManager.default.moveItem(atPath: made, toPath: folder)
       defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
-      let (end, text) = try onegate("reads", in: folder)
+      let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(1), "\(text)")
       #expect(
         text.contains("p/misses reads files its reads do not name:\n  b, which it opened\n"),
@@ -583,7 +583,7 @@ import Testing
   /// part, here of a worktree's link that git would not ignore.
   @Test func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
-      let (end, text) = try onegate("reads", in: folder)
+      let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(69), "\(text)")
       return String(text.split(separator: "\n").last ?? "")
     }
@@ -625,7 +625,7 @@ import Testing
       let worktree = "\(folder)-worktree"
       try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
       defer { try? FileManager.default.removeItem(atPath: worktree) }
-      let (end, text) = try onegate("reads", in: worktree)
+      let (end, text) = try oneGate("reads", in: worktree)
       #expect(end == .exited(0), "\(text)")
       let here = try answer(["realpath", worktree])
       #expect(
@@ -639,7 +639,7 @@ import Testing
         try FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")
           == "\(main)/data")
       // and a run of the changed steps there, on the machine itself
-      let tested = try onegate("test", in: worktree)
+      let tested = try oneGate("test", in: worktree)
       #expect(tested.end == .exited(0), "\(tested.text)")
       #expect(tested.text.contains("p: data passed"), "\(tested.text)")
       #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
@@ -709,7 +709,7 @@ import Testing
     try withFakeDocker(
       "echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1"
     ) { folder, environment in
-      let (end, text) = try onegate("test", "--all", in: folder, environment: environment)
+      let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(end == .exited(1))
       #expect(text.contains("this user needs to be in the group docker"), "\(text)")
     }
@@ -724,7 +724,7 @@ import Testing
       [ "$1" != info ] || echo 'ERROR: the planted service is away' >&2
       """
     ) { folder, environment in
-      let (end, text) = try onegate("test", "--all", in: folder, environment: environment)
+      let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("ERROR: the planted service is away"), "\(text)")
       #expect(
@@ -765,7 +765,7 @@ import Testing
       esac
       """
     try withFakeDocker(script) { folder, environment in
-      let (_, text) = try onegate("test", "--all", in: folder, environment: environment)
+      let (_, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(text.contains(" reads Swift's libraries from this machine ("), "\(text)")
       #expect(text.contains("is not deleted: No such container"), "\(text)")
       #expect(text.contains("is not deleted: image is being used"), "\(text)")

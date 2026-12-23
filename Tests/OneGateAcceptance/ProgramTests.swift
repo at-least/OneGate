@@ -547,10 +547,10 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
 }
 
 /// The library starts no program named without its path where there is no PATH, so onegate sets one for all it starts.
-@Test func onegateStartedWithNoPathFindsTheSystemsPrograms() throws {
+@Test func oneGateStartedWithNoPathFindsTheSystemsPrograms() throws {
   try inRepository(["a": "a"]) { folder in
     let (end, text) = try attempt(
-      ["env", "-u", "PATH", "\(try folderOfOnegate())/onegate", "trailers", "HEAD"], in: folder)
+      ["env", "-u", "PATH", "\(try folderOfOneGate())/onegate", "trailers", "HEAD"], in: folder)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains("Gate:"), "\(text)")
     #expect(!text.contains("PATH"), "\(text)")

@@ -27,7 +27,7 @@ private func withApp(
       words: [
         "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert",
       ] + (watching.map { ["--watch", $0] } ?? []) + ci.flatMap { ["--ci", $0] },
-      folder: "\(folder)/background", onegate: "\(folder)/gate")
+      folder: "\(folder)/background", oneGate: "\(folder)/gate")
     try program("echo \"$*\" >> '\(folder)/asked'; date +%s", at: "\(folder)/ssh")
     background.ssh = "\(folder)/ssh"
     // as it is under a gate, whose run makes the machine busy: on an idle one a test run by hand would end otherwise
@@ -447,7 +447,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
     var background = try Background(
       words: ["/p", "--tell", "x", "--alert", "\(folder)/alert", "--watch", "far-host"],
       folder: folder,
-      onegate: "gate")
+      oneGate: "gate")
     background.ssh = "\(folder)/ssh"
     try FileManager.default.createDirectory(
       atPath: "\(folder)/known", withIntermediateDirectories: true)
@@ -1069,7 +1069,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     ["/p", "--tell", "a", "--alert", "b", "--word", "c=d"],
     ["/p", "--tell", "a", "--alert", "b", "--repository", "/is/no/clone"],
   ] {
-    #expect(throws: Refused.self) { try Background(words: words, folder: "/f", onegate: "gate") }
+    #expect(throws: Refused.self) { try Background(words: words, folder: "/f", oneGate: "gate") }
   }
 }
 
@@ -1089,7 +1089,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
         "--repository", "\(folder)/home-files",
       ]
       let background = try Background(
-        words: words, folder: "\(folder)/background", onegate: "\(folder)/gate")
+        words: words, folder: "\(folder)/background", oneGate: "\(folder)/gate")
       try background.run()
       #expect(
         text("\(folder)/told").hasPrefix(
@@ -1099,7 +1099,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try git(
         ["clone", "--quiet", "\(folder)/repository", "\(folder)/projects/home-files"], in: folder)
       #expect(throws: Refused.self) {
-        try Background(words: words, folder: "\(folder)/background", onegate: "gate")
+        try Background(words: words, folder: "\(folder)/background", oneGate: "gate")
       }
     }
   }

@@ -20,9 +20,9 @@
       "src/a": "1", ".gitignore": ".build/\n", "onegate.json": gate,
       "onegate.Dockerfile": image([]),
     ]) { folder in
-      let laidOut = try onegate("format", in: folder)
+      let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")
-      let refused = try onegate("test", "--all", in: folder)
+      let refused = try oneGate("test", "--all", in: folder)
       #expect(refused.end == .exited(1), "\(refused.text)")
       var packages: [String] = []
       for said in refused.text.matches(of: /add the Debian package ([^ ]+), which holds ([a-z]+),/)
@@ -31,7 +31,7 @@
       }
       try #require(packages.count == programs.count, "\(refused.text)")
       try write(["onegate.Dockerfile": image(packages)], in: folder)
-      let held = try onegate("test", "--all", in: folder)
+      let held = try oneGate("test", "--all", in: folder)
       #expect(held.end == .exited(0), "\(held.text)")
     }
   }

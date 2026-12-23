@@ -8,7 +8,7 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
   do {
     // refused words are told at once, before taking the lock or installing process-wide signal handlers
     background = try Background(
-      words: words, folder: "\(home)/\(backgroundFolderInHome)", onegate: try ownProgram())
+      words: words, folder: "\(home)/\(backgroundFolderInHome)", oneGate: try ownProgram())
     // before the first file is opened: on a Mac an open on another volume may not return while macOS asks on its screen
     // whether a program may, and the run then stands there with nothing more said
     say(

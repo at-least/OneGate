@@ -13,9 +13,9 @@ private struct Sent {
   let home: String
 
   /// As in the container, which the whole gate on Linux is run in, as no test here has docker.
-  func onegate(_ words: String...) throws -> (end: End, text: String) {
+  func oneGate(_ words: String...) throws -> (end: End, text: String) {
     try attempt(
-      ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+      ["\(try folderOfOneGate())/onegate"] + words, in: clone,
       // a gate that is killed leaves its folder, which goes with the test's
       environment: .ofThisProcess(adding: [
         "ONEGATE_CONTAINER": "a test", "HOME": home, "TMPDIR": home,
@@ -23,17 +23,17 @@ private struct Sent {
   }
 
   func unattended() throws -> (end: End, text: String, last: String) {
-    let ran = try onegate("test", "--all", "--note", "--unattended")
+    let ran = try oneGate("test", "--all", "--note", "--unattended")
     return (ran.end, ran.text, String(ran.text.split(separator: "\n").last ?? ""))
   }
 
   /// With `programs`, each a shell's lines by its name, first on the PATH, out of the folder `bin` of the home. `isInside`
   /// says that it is as in the container.
-  func onegate(
+  func oneGate(
     beside programs: [String: String], isInside: Bool = true, _ words: String...
   ) throws -> (end: End, text: String) {
     try running(
-      "\(try folderOfOnegate())/onegate", beside: programs, isInside: isInside, words)
+      "\(try folderOfOneGate())/onegate", beside: programs, isInside: isInside, words)
   }
 
   func running(
@@ -60,7 +60,7 @@ private struct Sent {
         + ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "XDG_CONFIG_HOME"].flatMap {
           ["-u", $0]
         }
-        + given + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+        + given + ["\(try folderOfOneGate())/onegate"] + words, in: clone,
       environment: .ofThisProcess(adding: [
         "ONEGATE_CONTAINER": "a test", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1",
       ]))
@@ -68,12 +68,12 @@ private struct Sent {
 
   #if os(Linux)
     /// As on a machine whose docker is the script `docker`, which has the whole gate begin outside its container.
-    func onegate(withDocker docker: String, _ words: String...) throws -> (end: End, text: String) {
+    func oneGate(withDocker docker: String, _ words: String...) throws -> (end: End, text: String) {
       try write(["bin/docker": "#!/bin/sh\n\(docker)\n"], in: home)
       try makeExecutable("\(home)/bin/docker")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       return try attempt(
-        ["env"] + onThisMachine() + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
+        ["env"] + onThisMachine() + ["\(try folderOfOneGate())/onegate"] + words, in: clone,
         environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]))
     }
 
@@ -108,7 +108,7 @@ private struct Sent {
             done
             shift 2
             cd "$checkout" || exit 1
-            CFFIXED_USER_HOME=$inner '\(try folderOfOnegate())/onegate' "$@"
+            CFFIXED_USER_HOME=$inner '\(try folderOfOneGate())/onegate' "$@"
             ended=$?
             \(afterwards)
             exit $ended ;;
@@ -184,7 +184,7 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
       fi
       exec /usr/bin/git "$@"
       """
-    let ran = try sent.onegate(beside: ["git": git], "test", "--all", "--note")
+    let ran = try sent.oneGate(beside: ["git": git], "test", "--all", "--note")
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
     #expect(ran.text.contains("\ngate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
     #expect(!ran.text.contains("was not started"), "\(ran.text)")
@@ -263,7 +263,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
   try withAGate("true", files: asked.gate) { sent in
     for words in asked.before {
       _ = try attempt(
-        ["\(try folderOfOnegate())/onegate"] + words, in: sent.clone,
+        ["\(try folderOfOneGate())/onegate"] + words, in: sent.clone,
         environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
     }
     try write(asked.written, in: sent.clone)
@@ -283,7 +283,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
         exec /usr/bin/git "$@"
         """
       let ran = try sent.running(
-        "\(try folderOfOnegate())/onegate", beside: ["git": git], isInside: asked.isInside,
+        "\(try folderOfOneGate())/onegate", beside: ["git": git], isInside: asked.isInside,
         asked.words)
       guard FileManager.default.fileExists(atPath: "\(sent.home)/bin/signalled-\(time)") else {
         break
@@ -319,7 +319,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       esac
       exec /usr/bin/git "$@"
       """
-    let ran = try sent.onegate(beside: ["git": git], "test", "--all")
+    let ran = try sent.oneGate(beside: ["git": git], "test", "--all")
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
     #expect(ran.text.contains("gate: kept out/one out/two "), "\(ran.text)")
     #expect(!ran.text.contains("is not deleted"), "\(ran.text)")
@@ -356,7 +356,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       if [ "$(grep -c clone/out/ "$beside/hashed")" = 3 ]; then kill -TERM $PPID; sleep 20; fi
       exec "/usr/bin/${0##*/}" "$@"
       """
-    let ran = try sent.onegate(beside: ["sha256sum": hash, "shasum": hash], "test", "--all")
+    let ran = try sent.oneGate(beside: ["sha256sum": hash, "shasum": hash], "test", "--all")
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
     #expect(ran.text.contains("uses passed"), "\(ran.text)")
     #expect(ran.text.contains("\ngate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
@@ -406,7 +406,7 @@ private func refuseEachPush(to origin: String) throws {
     #expect(message.contains(" the commit that breaks it\n"), "\(message)")
     #expect(sent.note("gate-failed")?.hasSuffix("\ngate: failed at src/unit") == true)
 
-    let asked = try sent.onegate("passed")
+    let asked = try sent.oneGate("passed")
     #expect(asked.end == .exited(1))
     #expect(asked.text.contains(" failed on \(system): failed at src/unit: "), "\(asked.text)")
     // the system no run was noted of is named beside it
@@ -494,7 +494,7 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     let undecided = "gate-undecided/\(system.lowercased())"
     let once = " failed at src/unit; then passed when it ran once more"
     #expect(sent.note(undecided)?.hasSuffix(once) == true)
-    let asked = try sent.onegate("passed")
+    let asked = try sent.oneGate("passed")
     #expect(
       asked.text.contains(
         " has no pass on \(system), and no failure that is surely its own: failed at src/unit; then passed"
@@ -557,7 +557,7 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
         "gate: stopped at the standard, before its first part, with exit status 1"
       ])
     #expect(sent.note("gate-undecided/\(system.lowercased())") == nil)
-    let asked = try sent.onegate("passed")
+    let asked = try sent.oneGate("passed")
     #expect(
       asked.text.contains(" failed on \(system): stopped at the standard, before its first part"),
       "\(asked.text)")
@@ -602,7 +602,7 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     PATH=${PATH#*:} exec git "$@"
     """
   try withAGate("touch ../ended") { sent in
-    let ran = try sent.onegate(beside: ["git": git], "test", "--all")
+    let ran = try sent.oneGate(beside: ["git": git], "test", "--all")
     #expect(ran.end == .exited(0), "\(ran.text)")
     #expect(ran.text.contains("gate: recorded for the tree "), "\(ran.text)")
     let times = try String(
@@ -627,7 +627,7 @@ func aRefusedStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
       [ ! -e "$beside/looked" ] || rm -f '\(sent.clone)/Package.resolved'
       PATH=${PATH#*:} exec swift "$@"
       """
-    let ran = try sent.onegate(beside: ["git": git, "swift": swift], command)
+    let ran = try sent.oneGate(beside: ["git": git, "swift": swift], command)
     #expect(ran.end == .exited(1), "\(ran.text)")
     let named =
       "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved\n"
@@ -660,7 +660,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
       let programs = answers.map { name, script in
         (name, "changes=\(changing && name == asked ? "1" : "")\n\(script)")
       }
-      return try sent.onegate(
+      return try sent.oneGate(
         beside: Dictionary(uniqueKeysWithValues: programs), isInside: false, command)
     }
     let before = try ran(changing: false, "standard")
@@ -684,7 +684,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
     """
   try withAGate("true") { sent in
     func ran() throws -> (end: End, text: String) {
-      try sent.onegate(beside: ["git": git], "standard")
+      try sent.oneGate(beside: ["git": git], "standard")
     }
     let killed = try ran()
     #expect(killed.end == .exited(0), "\(killed.text)")
@@ -709,7 +709,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
   try withAGate("true") { sent in
     // origin's HEAD links to its main, which is gone
     try OneGateFixtures.git(["update-ref", "-d", "refs/remotes/origin/main"], in: sent.clone)
-    let ran = try sent.onegate(beside: ["git": git], isInside: false, "test")
+    let ran = try sent.oneGate(beside: ["git": git], isInside: false, "test")
     #expect(ran.end == .exited(1), "\(ran.text)")
     #expect(
       ran.text.contains(
@@ -726,7 +726,7 @@ func aRunLooksAtTheFilesNoOftenerThanItNeeds(command: String, looks: Int) throws
     PATH=${PATH#*:} exec git "$@"
     """
   try withAGate("true") { sent in
-    let ran = try sent.onegate(beside: ["git": git], command)
+    let ran = try sent.oneGate(beside: ["git": git], command)
     #expect(ran.end == .exited(0), "\(ran.text)")
     let taken = try String(contentsOfFile: "\(sent.home)/bin/looks", encoding: .utf8)
     #expect(taken.split(separator: "\n").count == looks, "\(ran.text)")
@@ -816,7 +816,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     PATH=${PATH#*:} exec git "$@"
     """
   try withAGate("if [ -e ../killed ]; then rm ../killed; else : >../killed; fi") { sent in
-    let ran = try sent.onegate(
+    let ran = try sent.oneGate(
       beside: ["git": git], "test", "--all", "--note", "--unattended")
     #expect(ran.end == .exited(78), "\(ran.text)")
     #expect(
@@ -935,7 +935,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         "$0" test --all --note --unattended & run=$!
         until [ -e ../held ] || ! kill -0 $run; do sleep 0.05; done
         kill -TERM $run; wait $run; echo "status $?"
-        """, "\(try folderOfOnegate())/onegate",
+        """, "\(try folderOfOneGate())/onegate",
       ], in: sent.clone,
       environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
     #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
@@ -997,11 +997,11 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 /// None of these is the commit's failure, so none is noted: another machine may run it.
 @Test func aRunThatCannotBeginIsToldByAStatusOfItsOwnAndNotNoted() throws {
   try withAGate("true") { sent in
-    let without = try sent.onegate("test", "--all", "--unattended")
+    let without = try sent.oneGate("test", "--all", "--unattended")
     #expect(without.end == .exited(77), "\(without.text)")
     #expect(without.text.contains("onegate test --all --note --unattended"), "\(without.text)")
     let noSwift = try attempt(
-      ["\(try folderOfOnegate())/onegate", "test", "--all", "--note", "--unattended"],
+      ["\(try folderOfOneGate())/onegate", "test", "--all", "--note", "--unattended"],
       in: sent.clone,
       environment: .ofThisProcess(adding: ["HOME": sent.home, "PATH": "\(sent.home)/empty"]))
     #expect(noSwift.end == .exited(77), "\(noSwift.text)")
@@ -1009,14 +1009,14 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     #if os(Linux)
       // a docker that does not answer is the machine's, not the commit's, and so is one that ends with 0 all the same
       for docker in ["echo no daemon; exit 1", "echo no daemon >&2"] {
-        let noDocker = try sent.onegate(
+        let noDocker = try sent.oneGate(
           withDocker: docker, "test", "--all", "--note", "--unattended")
         #expect(noDocker.end == .exited(77), "\(noDocker.text)")
         #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
         #expect(sent.note("gate-failed") == nil, "\(noDocker.text)")
       }
       // the program beside the tests is built without Swift's libraries in it, so no container can run it
-      let notStatic = try sent.onegate(
+      let notStatic = try sent.oneGate(
         withDocker: "[ \"$1\" != info ] || echo systemd", "test", "--all", "--note", "--unattended")
       #expect(notStatic.end == .exited(77), "\(notStatic.text)")
       #expect(
@@ -1052,10 +1052,10 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try commit("other", in: sent.clone)
       try git(["checkout", "--quiet", "--detach"], in: sent.origin)
       try git(["push", "--quiet", "origin", "HEAD:main"], in: sent.clone)
-      let unasked = try sent.onegate("reads")
+      let unasked = try sent.oneGate("reads")
       #expect(unasked.end == .exited(1), "\(unasked.text)")
       #expect(sent.note("gate-reads") == nil)
-      let look = try sent.onegate("reads", "--note")
+      let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(1), "\(look.text)")
       #expect(look.text.contains("reads files its reads do not name"), "\(look.text)")
       #expect(sent.note("gate-reads")?.contains(#""judged":true"#) == true)
@@ -1066,19 +1066,19 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try makeExecutable("\(sent.home)/strace")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       let without = try attempt(
-        ["\(try folderOfOnegate())/onegate", "reads", "--note"], in: sent.clone,
+        ["\(try folderOfOneGate())/onegate", "reads", "--note"], in: sent.clone,
         environment: .ofThisProcess(adding: [
           "ONEGATE_CONTAINER": "a test", "HOME": sent.home, "PATH": "\(sent.home):\(path)",
         ]))
       #expect(without.end == .exited(69), "\(without.text)")
       #expect(sent.note("gate-reads") == nil)
       try refuseEachPush(to: sent.origin)
-      let look = try sent.onegate("reads", "--note")
+      let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(75), "\(look.text)")
       #expect(sent.note("gate-reads") == nil)
 
       try FileManager.default.removeItem(atPath: "\(sent.origin)/.git/hooks/update")
-      let taken = try sent.onegate("reads", "--note")
+      let taken = try sent.oneGate("reads", "--note")
       #expect(taken.end == .exited(0), "\(taken.text)")
       let commit = try gitAnswer(["rev-parse", "--short=12", "HEAD"], in: sent.clone)
       #expect(
@@ -1097,7 +1097,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try commit("main moves on", in: sent.origin)
       try git(["pull", "--quiet"], in: sent.clone)
       try git(["checkout", "--quiet", passed], in: sent.clone)
-      let look = try sent.onegate("reads", "--note")
+      let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(0), "\(look.text)")
       #expect(sent.note("gate-reads") == nil, "main's tip has none")
       let note = try gitAnswer(["notes", "--ref=gate-reads", "show", passed], in: sent.origin)
@@ -1108,7 +1108,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   /// A look that came to no step judged none, which is noted too: it is due again sooner than one that did.
   @Test func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
     try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
-      let look = try sent.onegate("reads", "--note")
+      let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(69), "\(look.text)")
       #expect(sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.text)")
     }
@@ -1119,7 +1119,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try withAGate("cat src/a") { sent in
       for words in [["reads"], ["reads", "--note"]] {
         let look = try attempt(
-          ["\(try folderOfOnegate())/onegate"] + words, in: sent.clone,
+          ["\(try folderOfOneGate())/onegate"] + words, in: sent.clone,
           environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
         #expect(look.end == .exited(1), "\(look.text)")
         #expect(look.text.contains("strace, which macOS has not: run it on Linux"), "\(look.text)")

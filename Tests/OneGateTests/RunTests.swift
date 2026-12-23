@@ -84,7 +84,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 }
 
 /// What a run looks at before its parts, in each way it is asked for.
-@Test func onegateTestLooksAtTheStandardTheCommitsAndThePlansBeforeItsParts() throws {
+@Test func oneGateTestLooksAtTheStandardTheCommitsAndThePlansBeforeItsParts() throws {
   try inRepository(["src": "1\n", ".gitignore": ".build/\n"]) { folder in
     let part = Part("p") { (steps) throws(PartStopped) in try steps.step("a", reads: ["src"]) {} }
     func gate(

@@ -12,7 +12,7 @@ package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == [
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
 /// `testMain` runs `test-main`, given its own words.
-package func onegate(
+package func oneGate(
   _ words: [String], in folder: String, home: String, testMain: ([String]) -> Int32
 ) -> Int32 {
   // what is asked of a program first: --version is the subcommand version
@@ -91,7 +91,7 @@ package func onegate(
           Array(rest.dropFirst()), from: folder, program: try ownProgram(), say: say)
       }
     }
-  default: return onegateOfTheCheckout(words, in: folder)
+  default: return oneGateOfTheCheckout(words, in: folder)
   }
 }
 
@@ -116,7 +116,7 @@ private func ending(_ work: () throws -> Int32) -> Int32 {
   }
 }
 
-private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32 {
+private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32 {
   ending {
     let root = try Repository(holding: folder).root
     guard FileManager.default.changeCurrentDirectoryPath(root) else {

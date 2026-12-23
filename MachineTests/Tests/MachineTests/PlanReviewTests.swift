@@ -78,7 +78,7 @@
       echo 'a warning of its own' >&2
       """
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
@@ -93,7 +93,7 @@
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(commit)-plan-fake.txt"], "\(kept)")
       // a review again appends its line to the note origin holds
-      let again = try onegate(
+      let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(again.end == .exited(0), "\(again.text)")
       let line = "fake a-model plan \(commit)^..\(commit) 1"
@@ -110,7 +110,7 @@
   @Test func aSpentQuotaIsNotedAsTheGateReadsIt() throws {
     let reviewer = "#!/bin/sh\necho 'QUOTA SPENT until Monday'\nexit 1\n"
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
@@ -126,7 +126,7 @@
     try withAPlanToReview(reviewer: "#!/bin/sh\nexit 3\n") { checkout, home, commit in
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(1), "\(text)")
       let itsNote = try #require(text.range(of: "commit-review/other: other a-model plan"))
@@ -135,7 +135,7 @@
       #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       #expect(text.contains("onegate: failed by fake, each said above"), "\(text)")
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
-      let again = try onegate(
+      let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(again.end == .exited(0), "\(again.text)")
       #expect(
@@ -153,7 +153,7 @@
       try FileManager.default.setAttributes(
         [.posixPermissions: 0], ofItemAtPath: "\(home)/sign/other")
       try withASecondReviewer("echo 'Points raised: 0'", copied: ["sign/other"], in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout,
         environment: .ofThisProcess(adding: ["HOME": home, "KEY_OF_OTHER": "a-key"]))
       #expect(end == .exited(1), "\(text)")
@@ -178,7 +178,7 @@
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o755], ofItemAtPath: "\(origin)/hooks/update")
       try withASecondReviewer("exit 3", in: home)
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout,
         environment: .ofThisProcess(adding: ["HOME": home, "KEY_OF_OTHER": "a-key"]))
       #expect(end == .exited(1), "\(text)")
@@ -195,7 +195,7 @@
     try withAPlanToReview(reviewer: "#!/bin/sh\necho 'Points raised: 0'\n") {
       checkout, home, commit in
       try FileManager.default.removeItem(atPath: "\(home)/sign/in")
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       #expect(
@@ -213,16 +213,16 @@
       try write(["plans/a.md": "# A plan\n\nBuild the red kite.\n"], in: checkout)
       try commit("The kite is red", in: checkout)
       try git(["push", "--quiet", "origin", "main"], in: checkout)
-      let changed = try onegate(
+      let changed = try oneGate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(changed.end == .exited(0), "\(changed.text)")
       #expect(
         changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
       #expect(changed.text.contains("onegate review plan \(added)"), "\(changed.text)")
       try requirePassed(
-        onegate(
+        oneGate(
           "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment)))
-      let again = try onegate(
+      let again = try oneGate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(again.end == .exited(0), "\(again.text)")
       #expect(
@@ -235,7 +235,7 @@
   @Test func aFailedReviewIsNotedAndRefused() throws {
     let reviewer = "#!/bin/sh\necho 'a private word'\nexit 3\n"
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
-      let (end, text) = try onegate(
+      let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       #expect(

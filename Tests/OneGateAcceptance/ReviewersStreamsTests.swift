@@ -112,8 +112,8 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     func run(_ reviewer: String) throws -> (end: End, text: String) {
       try write(["reviewer": reviewer + "\n"], in: home)
       return kind == "plan"
-        ? try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
-        : try onegate("review", "range", in: checkout, environment: environment)
+        ? try oneGate("review", "plan", "HEAD", in: checkout, environment: environment)
+        : try oneGate("review", "range", in: checkout, environment: environment)
     }
 
     /// The last line noted on the tip.
@@ -239,7 +239,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         ["reviewer": "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2\n"], in: reviewed.home)
       var environment = reviewed.environment
       environment["KEY_OF_THE_TEST"] = "a-value-of-its-own"
-      let ran = try onegate(
+      let ran = try oneGate(
         "review", "plan", "HEAD", in: reviewed.checkout, environment: environment)
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(ran.text.contains("its standard error held the value of A_KEY"), "\(ran.text)")

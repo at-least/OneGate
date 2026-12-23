@@ -26,7 +26,7 @@ package struct Background: Sendable {
   /// The repositories whose runs on GitHub's machines this machine tells of, by name, or `all` that it has.
   let ci: Set<String>
   /// The program that runs a gate: the file of this one, so that the version that looks is the one that runs.
-  let onegate: String
+  let oneGate: String
   var ssh = "ssh"
   var say: @Sendable (Line) -> Void = OneGate.say
   /// Whether the machine is busy, as a test says it, in which the machine's own gates, load and memory have no say; nil
@@ -36,7 +36,7 @@ package struct Background: Sendable {
   static var usage: String { OneGate.usage(of: "test-main") }
 
   /// Reads the program's words.
-  package init(words arguments: [String], folder: String, onegate: String) throws {
+  package init(words arguments: [String], folder: String, oneGate: String) throws {
     var left = arguments[...]
     var given: [String: [String]] = [:]
     guard let projects = left.popFirst(), projects.hasPrefix("/") else {
@@ -70,7 +70,7 @@ package struct Background: Sendable {
     }
     self.projects = projects
     self.folder = folder
-    self.onegate = onegate
+    self.oneGate = oneGate
     self.tell = tell[0]
     self.alert = alert[0]
     watched = given["--watch"]?.first
@@ -181,7 +181,7 @@ package struct Background: Sendable {
     if known.owedNote == tip {
       // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record
       let again = try test(
-        [onegate, "test", "--all", "--note"], of: name,
+        [oneGate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))
       if again.end == .exited(0) { known.owedNote = nil }
       log(
@@ -271,7 +271,7 @@ package struct Background: Sendable {
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
     let (asked, systems) = try attempt(
-      [onegate, "systems"], in: worktree.path,
+      [oneGate, "systems"], in: worktree.path,
       environment: .ofThisProcess(adding: worktree.variables))
     // before a gate is said to have begun
     try refuseIfInterrupted()
@@ -287,7 +287,7 @@ package struct Background: Sendable {
     }
     guard
       let run = try wholeRun(
-        by: onegate, givesWay: givesWay, firstEnded: { known.owedNote = $0 ? tip : nil },
+        by: oneGate, givesWay: givesWay, firstEnded: { known.owedNote = $0 ? tip : nil },
         { try test($0, of: name, in: worktree) })
     else { return }
     let end = run.end
@@ -311,7 +311,7 @@ package struct Background: Sendable {
   func judgeReads(_ name: String, tip: String, gate tree: String, _ known: inout Known) throws {
     log("\(name): the reads of its steps are held against the files they open")
     let run = try test(
-      [onegate, "reads", "--give-way"], of: name,
+      [oneGate, "reads", "--give-way"], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
     let said = text(ofLog: run.log)

@@ -14,7 +14,7 @@ func programUnderTest() throws -> String {
   return program
 }
 
-func onegate(
+func oneGate(
   _ words: String..., in folder: String, environment: ProgramEnvironment = .ofThisProcess()
 ) throws -> (end: End, text: String) {
   try attempt([try programUnderTest()] + words, in: folder, environment: environment)
