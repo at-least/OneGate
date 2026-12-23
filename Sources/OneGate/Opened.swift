@@ -421,7 +421,7 @@ func refuseReadsThatMissAFile(
           "-e", "trace=open,openat,openat2,execve,clone,clone3,fork,vfork", "-e", "signal=none",
           "-o", "|sh \(keep.joined(separator: " "))", program, "test", "--all",
           "\(Run.stepsTo)\(noted)",
-        ] + words, in: repository.root, noted: noted)
+        ] + words, in: repository.root, noted: noted, say: say)
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
@@ -503,7 +503,7 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
   /// The end of strace, or the traced gate's own once it is written: strace waits for every process, one a step left
   /// running for hours too (Gradle's daemon), and ends it when it is ended itself.
   private func endOfTheTraced(
-    _ words: [String], in folder: String, noted: String
+    _ words: [String], in folder: String, noted: String, say: (Line) -> Void
   ) throws -> (End, TracedEnd?) {
     var running = try Running(
       starting: words, in: folder, output: .ofThisProcess, errors: .ofThisProcess,
@@ -517,7 +517,14 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
       case .running(let still):
         if let ended {
           // which holds a signal back until every process it traces is gone, and takes them with it (--kill-on-exit)
-          still.killAlone()
+          do { try still.killAlone() } catch let refused as Refused {
+            try refuseIfInterrupted()
+            // the traced gate's end is known and stands: the system ends what strace traced, looked for or not
+            say(
+              .passed(
+                "gate: strace is ended, and all it traced with it, by its --kill-on-exit, so nothing of this is left: \(refused)"
+              ))
+          }
           return (.exited(ended.ends.isEmpty ? 0 : 1), ended)
         }
         if ContinuousClock.now > limit { return (.stopped(after: 3 * programBound), nil) }

@@ -45,10 +45,12 @@ package struct GateRun {
 }
 
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
-/// `began` is told that file once the gate has started, as where a signal comes there is no run to answer.
+/// `began` is told that file once the gate has started, as where a signal comes there is no run to answer. `bound` is
+/// `longestRun` but in a test, which gives a shorter one.
 package func runOfAGate(
   _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
-  logs: String, began isTold: (_ log: String) -> Void = { _ in }, say: (Line) -> Void
+  logs: String, stoppingAfter bound: Int = longestRun,
+  began isTold: (_ log: String) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> GateRun {
   let at = Date().formatted(.iso8601.timeSeparator(.omitted))
   let stem =
@@ -66,10 +68,13 @@ package func runOfAGate(
     words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
     errors: .file(path), endingWithin: graceOfAGate)
   isTold(path)
-  let end = try running.wait(stoppingAfter: longestRun)
+  // one that hangs is judged by its bound where the processes cannot be read too, or it would be run again as one that
+  // told nothing
+  let (end, mayStillRun) = try running.waitTellingWhatMayStillRun(stoppingAfter: bound)
   // at a signal to this program the gate was asked to end, so its end says nothing of the commit
   try refuseIfInterrupted()
   say(.passed("\(name): it ended with \(end) after \(seconds(since: began))s"))
+  if let mayStillRun { say(.failed("\(name): \(mayStillRun)")) }
   let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)
   if gaveWay {
     say(.passed("\(name): it gave way, and is begun again at a later look"))

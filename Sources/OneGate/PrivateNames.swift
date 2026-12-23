@@ -490,13 +490,15 @@ private func untrackedPublished(in repository: String) throws -> (
 ) {
   try inFolder { scratch in
     let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
+    let (words, errors) = (
+      git(["ls-files", "-z", "--others", "--exclude-standard"]), "\(scratch)/errors"
+    )
     let end = try Running(
-      git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository,
-      output: .file(listed), errors: .file("\(scratch)/errors")
+      words, in: repository, output: .file(listed), errors: .file(errors)
     ).wait()
     guard end == .exited(0) else {
-      throw Refused(
-        "\(try trimmedText(ofFile: "\(scratch)/errors"))\ngit ls-files --others ended with \(end)")
+      let said = try printed(by: words, to: errors, whichEndedWith: end)
+      throw Refused("\(said)\ngit ls-files --others ended with \(end)")
     }
     let paths = try Data(contentsOf: URL(fileURLWithPath: listed)).split(separator: 0)
     let named = paths.map { String(decoding: $0, as: UTF8.self) }

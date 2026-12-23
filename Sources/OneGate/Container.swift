@@ -160,9 +160,9 @@ func dockersCgroupDriver(stoppingAfter bound: Int = dockerAnswersWithin) throws 
     let errors = "\(scratch)/errors"
     let end = try Running(words, output: .file(output), errors: .file(errors))
       .wait(stoppingAfter: bound)
-    let driver = try trimmedText(ofFile: output)
+    let driver = try printed(by: words, to: output, whichEndedWith: end)
     guard end == .exited(0), !driver.isEmpty else {
-      let errorsText = try trimmedText(ofFile: errors)
+      let errorsText = try printed(by: words, to: errors, whichEndedWith: end)
       let said = errorsText.isEmpty ? driver : errorsText
       let how =
         switch end {

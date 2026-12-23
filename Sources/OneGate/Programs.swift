@@ -129,6 +129,18 @@ package struct Running: ~Copyable, Sendable {
     try program.wait(stoppingAfter: seconds)
   }
 
+  /// As `wait(stoppingAfter:)`, for a caller that decides by the end: a program past its bound was ended there also where
+  /// the processes cannot be read, and what the library refuses then, that what the program had started may still run, is
+  /// `mayStillRun`, for the caller to say.
+  consuming func waitTellingWhatMayStillRun(stoppingAfter seconds: Int) throws -> (
+    end: End, mayStillRun: Refused?
+  ) {
+    do { return (try wait(stoppingAfter: seconds), nil) } catch let refused as Refused {
+      guard let end = refused.end, case .stopped = end else { throw refused }
+      return (end, refused)
+    }
+  }
+
   package consuming func wait(upTo seconds: Double) throws -> Waited {
     switch try program.wait(upTo: seconds) {
     case .ended(let end): .ended(end)
@@ -136,13 +148,13 @@ package struct Running: ~Copyable, Sendable {
     }
   }
 
-  borrowing func processes() -> [Int32] { program.processes() }
+  borrowing func processes() throws -> [Int32] { try program.processes() }
 
   consuming func endAfterWhatItStarted(where isEndedFirst: (Int32) -> Bool) throws {
     try program.endAfterWhatItStarted(where: isEndedFirst)
   }
 
-  consuming func killAlone() { program.killAlone() }
+  consuming func killAlone() throws { try program.killAlone() }
 }
 
 /// What a program that is a gate itself, asked to end, is given before it is killed, its cleanup undone: it ends its own
@@ -229,7 +241,10 @@ func attemptWithErrorsApart(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
       atASignal: atASignal
     ).wait(stoppingAfter: seconds)
-    return (end, try trimmedText(ofFile: output), try trimmedText(ofFile: errors))
+    return (
+      end, try printed(by: words, to: output, whichEndedWith: end),
+      try printed(by: words, to: errors, whichEndedWith: end)
+    )
   }
 }
 
@@ -251,7 +266,7 @@ private func attempt(
       words, in: folder, environment: environment, output: .file(output), errors: .file(output),
       atASignal: atASignal
     ).wait(stoppingAfter: seconds)
-    let text = try trimmedText(ofFile: output)
+    let text = try printed(by: words, to: output, whichEndedWith: end)
     // an XCTest's alone has no reader of its own, as Swift Testing's counts have
     RunTimer.current?.tests(in: text)
     return (end, text)
@@ -336,27 +351,69 @@ package func why(_ output: String, marks: [String] = failureMarks) -> String {
   return ([left] + said).joined(separator: "\n")
 }
 
+/// What a program printed stands in its file, or did, and this process cannot read it: `inFolder` leaves the folder of
+/// that file then.
+private struct NotReadBack: Error {
+  /// With the file and why it is not read, and nothing of the folder.
+  let description: String
+}
+
+/// What the program `words` printed to `path`, a file of a folder `inFolder` gave, which leaves that folder where it cannot
+/// be read, and says how the program ended.
+func printed(by words: [String], to path: String, whichEndedWith end: End) throws -> String {
+  do { return try trimmedText(ofFile: path) } catch {
+    throw NotReadBack(
+      description:
+        "\(named(words)) ended with \(end), but what it printed cannot be read from \(path): \(error): where that says that too "
+        + "many files are open, \(howToAllowMoreOpenFiles)")
+  }
+}
+
+/// A folder of this call's own, which no other user can open, as what a program prints stands in it; deleted after, unless
+/// what was `printed` there cannot be read. A refusal that tells of a folder left holds no end, as some callers take one
+/// for the program's answer and say nothing of the refusal.
 package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Result {
-  let folder = newFolder(for: nil)
-  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let folder = try newFolderOfACall()
   let result: Result
   do {
-    result = try work(folder.path)
+    result = try work(folder)
+  } catch let notRead as NotReadBack {
+    // said here too, as a caller may drop the refusal
+    tellOfWhatIsLeft(
+      "the folder \(folder), which holds what a program printed and could not be read", say: say)
+    throw Refused(
+      "\(notRead.description). The folder \(folder) is not removed, so that it can be read there: rm -rf \(quotedForTheShell(folder)) removes "
+        + "it after that")
   } catch {
     do {
-      try removeTemporary(folder.path)
+      try removeTemporary(folder)
     } catch let removal {
-      tellOfTheEnd(left: "the folder \(folder.path), which cannot be removed: \(removal)")
-      throw Refused("\(error); and \(folder.path) cannot be removed: \(removal)")
+      tellOfTheEnd(left: "the folder \(folder), which cannot be removed: \(removal)")
+      throw Refused("\(error); and \(folder) cannot be removed: \(removal)")
     }
     throw error
   }
   do {
-    try removeTemporary(folder.path)
+    try removeTemporary(folder)
   } catch {
-    throw Refused("\(folder.path) cannot be removed: \(error)")
+    throw Refused("\(folder) cannot be removed: \(error)")
   }
   return result
+}
+
+/// Made by mkdtemp, whose names differ with no file left to open too, where each `UUID()` is the same one.
+private func newFolderOfACall() throws -> String {
+  let temporary = FileManager.default.temporaryDirectory
+  try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+  var template = Array(
+    temporary.appending(path: "\(beginningOfAFoldersName())-XXXXXX").path.utf8CString)
+  guard let made = unsafe mkdtemp(&template) else {
+    let why = unsafe String(cString: strerror(errno))
+    throw Refused(
+      "cannot make a folder in the temporary folder \(temporary.path): \(why): look at it with ls -ld, and at the room left "
+        + "there with df -h")
+  }
+  return unsafe String(cString: made)
 }
 
 /// Seconds that `chmod -R` of the folder of a run is given: a checkout and its builds are some hundred thousand files,
@@ -405,10 +462,15 @@ func removeTemporary(_ folder: String) throws {
   }
 }
 
-func newFolder(for part: String?) -> URL {
-  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
-  let name = ["gate", here, "\(getpid())", part, UUID().uuidString].compactMap { $0 }
+func newFolder(for part: String) -> URL {
+  let name = [beginningOfAFoldersName(), part, UUID().uuidString]
   return FileManager.default.temporaryDirectory.appending(path: name.joined(separator: "-"))
+}
+
+/// The repository's folder and this process's number, by which one that is left is told.
+private func beginningOfAFoldersName() -> String {
+  let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+  return "gate-\(here)-\(getpid())"
 }
 
 /// A program's output need be no UTF-8.

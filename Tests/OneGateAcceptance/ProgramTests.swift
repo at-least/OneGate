@@ -118,6 +118,62 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   try FileManager.default.removeItem(atPath: kept)
 }
 
+/// What a program prints may be a secret.
+@Test func aFolderOfACallIsOpenToItsUserAlone() throws {
+  try inFolder { folder in
+    let rights = try FileManager.default.attributesOfItem(atPath: folder)[.posixPermissions]
+    #expect(rights as? Int == 0o700)
+  }
+}
+
+#if os(Linux)
+  /// Two calls at once would write over each other's output in one folder.
+  @Test func eachCallHasAFolderOfItsOwnWithNoFileLeftToOpen() throws {
+    try inFolder { temporary in
+      let (_, text) = try attempt(
+        [try besideTheTests("interrupted-gate"), "folders-with-no-file-left"],
+        environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
+      let made = text.split(separator: "\n")
+      #expect(made.count == 2, "\(text)")
+      #expect(Set(made).count == 2, "\(text)")
+    }
+  }
+
+  /// The file is where alone it can still be found, so its folder stays, and how the program ended is told.
+  /// The refusal has no end, as a caller that asked for one alone would then say nothing of the folder.
+  @Test(arguments: [("exit 3", End.exited(3)), ("kill -KILL $$", .signaled(9))])
+  func whatAProgramPrintedAndCannotBeReadIsLeftAndSaid(_ last: String, end: End) throws {
+    let refused = try #require(
+      throws: Refused.self,
+      performing: {
+        try attempt(["sh", "-c", #"rm "$(readlink /proc/$$/fd/1)"; \#(last)"#])
+      })
+    #expect(refused.end == nil)
+    let said = "\(refused)"
+    #expect(
+      said.contains(" ended with \(end), but what it printed cannot be read from "), "\(said)")
+    let folder = try #require(
+      said.firstMatch(of: /The folder (\S+) is not removed, .*: rm -rf '(\S+)' removes it/),
+      "\(said)"
+    )
+    #expect(folder.output.1 == folder.output.2)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(folder.output.1)") == [])
+    try FileManager.default.removeItem(atPath: "\(folder.output.1)")
+  }
+
+  /// One that threw would be begun again at each look of the background, for its hours.
+  @Test func aGateThatHangsIsJudgedByItsBoundWhereTheProcessesCannotBeRead() throws {
+    try inFolder { folder in
+      let (end, text) = try attempt(
+        [try besideTheTests("interrupted-gate"), "ends-a-gate-at-its-bound", folder])
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("the gate ended with \(End.stopped(after: 1))"), "\(text)")
+      #expect(text.contains("kite: sleep 60 ended with "), "\(text)")
+      #expect(text.contains("in groups of its own may still run, "), "\(text)")
+    }
+  }
+#endif
+
 @Test func aFolderIsNamedForTheRepositoryAndTheProcess() throws {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
   try inFolder { folder in
@@ -148,7 +204,8 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   #expect {
     try run([], output: .ofThisProcess, errors: .ofThisProcess)
   } throws: {
-    "\($0)" == "no program to start: the words given are empty"
+    "\($0)"
+      == "no program to start: the words given are empty: give the program's name, or its path, as the first word"
   }
 }
 
@@ -193,7 +250,8 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       ["true"], in: "/no-such-folder-of-the-gate", output: .ofThisProcess, errors: .ofThisProcess)
   } throws: {
     "\($0)"
-      == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder"
+      == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder: "
+      + "make it before this start, or name another in in:"
   }
 }
 

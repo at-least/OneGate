@@ -113,12 +113,43 @@ if place == "steps-of-xcodebuild" {
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
+#if os(Linux)
+  /// Leaves this process `free` files that it can still open; what is open stays open.
+  @Sendable nonisolated func leaveNoFileToOpen(but free: Int32 = 0) {
+    let next = unsafe open("/dev/null", O_RDONLY)
+    close(next)
+    // not 0, as poll then refuses to look at one file
+    let most = rlim_t(max(1, free == 0 ? 1 : next + free))
+    var limit = rlimit(rlim_cur: most, rlim_max: most)
+    unsafe setrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &limit)
+  }
+  if place == "folders-with-no-file-left" {
+    // makes two, one after the other, and prints each
+    leaveNoFileToOpen()
+    for _ in 1...2 { try? inFolder { print($0) } }
+    exit(0)
+  }
+  if place == "ends-a-gate-at-its-bound" {
+    // as one-gate test-main does a gate that hangs, in the folder given, with no file left to open once it has started
+    let folder = CommandLine.arguments[2]
+    let ran = exitOnError {
+      try runOfAGate(
+        ["sleep", "60"], of: "kite", in: folder, logs: folder, stoppingAfter: 1,
+        began: { _ in leaveNoFileToOpen() }, say: say)
+    }
+    print("the gate ended with \(ran.end)")
+    exit(0)
+  }
+#endif
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second,
   // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of a
   // bound gives its own after the name: act=5 is the seconds of each shutdown and each delete, list=1 those of each list,
-  // whole=2 those after which no try is begun
-  let words = CommandLine.arguments.dropFirst(3)
+  // whole=2 those after which no try is begun. With no-file-left as the last this process has no file left to open from
+  // where it says that it waits for a simctl (on Linux)
+  var words = CommandLine.arguments.dropFirst(3)
+  let isLeftNoFile = words.last == "no-file-left"
+  if isLeftNoFile { words.removeLast() }
   var bounds = DeletionBounds(act: 1, whole: programBound)
   for word in words.dropFirst() {
     exitOnError {
@@ -134,7 +165,12 @@ if place == "deletes-simulator" {
       }
     }
   }
-  let left = deleteAll(named: words.first ?? "", bounds: bounds, say: say).left
+  let left = deleteAll(named: words.first ?? "", bounds: bounds) { line in
+    say(line)
+    #if os(Linux)
+      if isLeftNoFile, "\(line)".contains(" and is waited for, ") { leaveNoFileToOpen() }
+    #endif
+  }.left
   print(left ?? "none is left")
   exit(left == nil ? 0 : 1)
 }
@@ -149,7 +185,8 @@ if place == "asks-why-simctl-hangs" {
   if place == "ends-hung-tests" {
     // starts the program given, the file that its output goes to its one word, and ends it as a swift test that hangs once
     // it has made `<file>.ready`. When it was asked for its stacks, which it says by the file `<file>.asked`, this process
-    // has no file left to open from there; with "signalled" after the two it is then sent a signal too
+    // has no file left to open from there; with "signalled" after the two it is then sent a signal too. With "unnamed" it
+    // has from the start of that end one alone, for the output, so that the run's processes are never named
     let words = Array(CommandLine.arguments.dropFirst(2))
     let output = words[1]
     @Sendable nonisolated func wait(for file: String) {
@@ -160,11 +197,10 @@ if place == "asks-why-simctl-hangs" {
         let (text, seen) = exitOnError {
           let hung = try Running([words[0], output], output: .file(output), errors: .file(output))
           wait(for: "\(output).ready")
+          if words.last == "unnamed" { leaveNoFileToOpen(but: 1) }
           Thread.detachNewThread {
             wait(for: "\(output).asked")
-            // what is open stays open; not 0, as poll then refuses to look at one file
-            var none = rlimit(rlim_cur: 1, rlim_max: 1)
-            unsafe setrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &none)
+            leaveNoFileToOpen()
             if words.last == "signalled" { kill(getpid(), SIGTERM) }
           }
           return try endOfHungSwiftTests(hung, printingTo: output, root: "/")

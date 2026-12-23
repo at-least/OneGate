@@ -730,6 +730,23 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.left.isEmpty, "\(ran.text)")
 }
 
+#if os(Linux)
+  /// What the list started cannot be looked for then: that is said beside the bound it was given and why it hangs.
+  @Test func aListThatHangsWithNoFileLeftToOpenIsToldAsEndedAtItsBound() throws {
+    let ran = try onTheStandIn(
+      ["one-gate-a-b-1", "list=1", "whole=1", "no-file-left"], place: "deletes-simulator"
+    ) {
+      try write(["devices/stuck": "one-gate-a-b-1\n", "list-does": hangsOnce("list")], in: $0)
+    }
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        "simctl list devices -j ended with \(End.stopped(after: 1)): Apple's CoreSimulatorService"),
+      "\(ran.text)")
+    #expect(ran.text.contains("in groups of its own may still run, "), "\(ran.text)")
+  }
+#endif
+
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's
 /// turn for tries that each wait anew.
 @Test func aDeletionThatIsNeverAnsweredIsGivenUpInSecondsAndSaid() throws {

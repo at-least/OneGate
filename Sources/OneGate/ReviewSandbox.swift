@@ -259,7 +259,8 @@ struct ReviewersAnswer {
 /// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
 /// machine's `shown`, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
 /// their own, and a /tmp. What it wrote is kept nowhere where either stream holds the value of a variable it was given. The
-/// two are read from files outside `folder`, of which the reviewer writes what its mounts show.
+/// two are read from files outside `folder`, of which the reviewer writes what its mounts show; where they cannot be
+/// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names.
 func runReviewer(
   _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
   bound: Int, home: String, folder: String, say: (Line) -> Void

@@ -5,7 +5,8 @@
   import Testing
 
   /// Gives the work what `ends-hung-tests` of the test program printed of a program named as SwiftPM's of a package's tests,
-  /// with no file left to open from when that was asked for its stacks. It lets itself be ended.
+  /// with no file left to open from when that was asked for its stacks, or, "unnamed", from before its processes were
+  /// named. It lets itself be ended.
   private func endedWithNoFileLeft(
     _ more: String..., work: (_ end: End, _ text: String) throws -> Void
   )
@@ -44,6 +45,22 @@
       #expect(text.contains("seen: no stack was printed as it hung: "), "\(text)")
       #expect(text.contains("what it had started in groups of its own may still run, "), "\(text)")
       #expect(text.contains("look for it with ps "), "\(text)")
+      #expect(
+        text.contains("\nwhether they were still being printed is not known, as "), "\(text)")
+    }
+  }
+
+  /// Nobody knows then whether a process of its tests ran, so that is not said, and what the run started may still run.
+  @Test func aHungRunWhoseProcessesCannotBeNamedIsSaidToHaveHadNoStackReadAndItsOutputIsAnswered()
+    throws
+  {
+    try endedWithNoFileLeft("unnamed") { end, text in
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
+      #expect(text.contains("seen: no stack was read as it hung, as what the program "), "\(text)")
+      #expect(text.contains(" had started cannot be named, "), "\(text)")
+      #expect(text.contains("what it had started in groups of its own may still run, "), "\(text)")
+      #expect(!text.contains("no process of its tests was running"), "\(text)")
     }
   }
 

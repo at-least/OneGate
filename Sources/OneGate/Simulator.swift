@@ -403,6 +403,7 @@ private func deviceTool(
       starting: all, output: .file(output), errors: .file(errors), atASignal: atASignal)
     started()
     let end: End
+    var mayStillRun = ""
     switch try running.wait(upTo: Double(unsaid)) {
     case .ended(let ended): end = ended
     case .running(let still):
@@ -411,19 +412,26 @@ private func deviceTool(
           "simulator: \(all.joined(separator: " ")) has run for \(unsaid)s and is waited for, at most \(bound)s"
         ))
       // stopped at the bound said above, counted from the start, not from this second wait
-      let rest = try still.wait(stoppingAfter: bound - unsaid)
+      let (rest, refused) = try still.waitTellingWhatMayStillRun(stoppingAfter: bound - unsaid)
       end = if case .stopped = rest { .stopped(after: bound) } else { rest }
+      if let refused {
+        mayStillRun = "\nof its second wait, after the first of \(unsaid)s: \(refused)"
+      }
     }
     guard end == .exited(0) else {
       let hung =
         if case .stopped = end {
           ": \(whySimctlHangs(atASignal: atASignal, say: say))"
         } else { "" }
+      // how it ended is told also where no file is left to open its words with
+      let wrote: String
+      do { wrote = try trimmedText(ofFile: errors) } catch {
+        wrote = "what simctl wrote as its errors cannot be read: \(error)"
+      }
       throw Refused(
-        "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)",
-        end: end)
+        "\(wrote)\n\(all.joined(separator: " ")) ended with \(end)\(hung)\(mayStillRun)", end: end)
     }
-    return try trimmedText(ofFile: output)
+    return try printed(by: all, to: output, whichEndedWith: end)
   }
 }
 
