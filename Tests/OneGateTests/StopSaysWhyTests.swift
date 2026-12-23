@@ -462,11 +462,15 @@ private func place(_ place: String, _ message: String) -> String {
   let source = "precondition(a, \"x\")\n"
   try inRepository(["a.swift": source, "b.swift": "let b = (\n"]) { folder in
     var said: [Line] = []
-    #expect(throws: Refused.self) {
+    let refused = #expect(throws: Refused.self) {
       try rewriteToTheStandard(repository: folder) { said.append($0) }
     }
+    let left =
+      "\na.swift: left as before, not laid out and with no precondition or preconditionFailure written, "
+    #expect(refused?.description.contains("b.swift:") == true, "\(refused?.description ?? "")")
+    #expect(refused?.description.contains(left) == true, "\(refused?.description ?? "")")
     #expect(said == [])
-    let left = try String(contentsOfFile: "\(folder)/a.swift", encoding: .utf8)
-    #expect(left == source)
+    let after = try String(contentsOfFile: "\(folder)/a.swift", encoding: .utf8)
+    #expect(after == source)
   }
 }

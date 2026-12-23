@@ -617,14 +617,24 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       try Data(stops.marked.utf8).write(to: copy)
     }
     let copied = Set(written.map(\.file))
-    try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-      try layOut(
-        by: "swift-format",
-        [
-          "swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration,
-        ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
-        files: files.count, in: repository, copies: folder, fix: "mend what swift-format says above"
-      )
+    do {
+      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+        try layOut(
+          by: "swift-format",
+          [
+            "swift", "format", "format", "--in-place", "--parallel", "--configuration",
+            configuration,
+          ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
+          files: files.count, in: repository, copies: folder,
+          fix: "mend what swift-format says above"
+        )
+      }
+    } catch let refused as Refused where !written.isEmpty {
+      // the other files are laid out, so nothing else would tell that these are not
+      throw Refused(
+        "\(refused)\n\(written.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
+          + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
+          + "the above and run onegate format again", end: refused.end)
     }
     var isAStopNamed = false
     defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
