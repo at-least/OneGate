@@ -149,6 +149,24 @@ private let standInForPs = """
   for one in "$state"/devices/*; do echo "7 1 0:$looks.00 launchd_sim ${one##*/}"; done
   """
 
+/// A log that prints the file `macos-log`. A file `log-signals` has it signal the gate, once, and print nothing.
+private let standInForLog = """
+  #!/bin/sh
+  state=${0%/*}
+  echo "log $*" >>"$state/calls"
+  if [ -e "$state/log-signals" ]; then
+    rm "$state/log-signals"
+    kill -TERM $PPID
+    sleep 20
+  fi
+  cat "$state/macos-log"
+  """
+
+/// macOS's log of a question that nobody answered.
+private let questionThatWaits =
+  "2026-12-22 12:18:59.298 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.1, "
+  + "service=kTCCServiceCamera, subject=Sub:{com.example.runner}Resp:{TCCDProcess: pid=7}, \n"
+
 private let settled = "onegate-settled-iPhone 17 Pro 27.2"
 
 /// For a `<verb>-does`: as if the hours between had passed.
@@ -173,7 +191,7 @@ private func besideTheStandIn<Result>(
     try write(
       [
         "xcrun": standIn, "ps": standInForPs,
-        "log": "#!/bin/sh\necho \"log $*\" >>\"${0%/*}/calls\"\ncat \"${0%/*}/macos-log\"\n",
+        "log": standInForLog,
         "macos-log": "", "calls": "", "devices/.keep": "", "holds/.keep": "",
       ], in: state)
     try FileManager.default.removeItem(atPath: "\(state)/holds/.keep")
@@ -262,6 +280,21 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left == ["onegate-settled-b being made\n"], "\(ran.text)")
   #expect(!ran.text.contains("worked"), "\(ran.text)")
+}
+
+/// The signal comes as what a refused copy left is deleted, which is done to its end: simctl is then not started for the
+/// next copy, so it was asked for none that may come yet.
+@Test func aSimctlThatASignalKeptFromItsStartIsNotTakenForOneThatGaveNoAnswer() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) { state in
+    try plantASettled(in: state)
+    try write(["no-clone": "", "clone-does": #": >"$state/list-signals""#], in: state)
+  }
+  #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("simctl clone ") } == 1, "\(ran.log)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+  #expect(!ran.text.contains("may be left"), "\(ran.text)")
+  let last = try #require(ran.text.split(separator: "\n").last)
+  #expect(last.contains(" Left: nothing it knows of."), "\(last)")
 }
 
 /// A run's own, made by create where the settled one is not copied, and the settled one where none is kept.
@@ -603,14 +636,30 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     try write(
       [
         "devices/stuck": "onegate-a-b-1\n", "list-signals": "", "hangs-delete": "",
-        "macos-log":
-          "2026-12-22 12:18:59.298 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.1, "
-          + "service=kTCCServiceCamera, subject=Sub:{com.example.runner}Resp:{TCCDProcess: pid=7}, \n",
+        "macos-log": questionThatWaits,
       ], in: $0)
   }
   #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
   #expect(
     ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
+}
+
+/// The log is read as the shutdown hangs, and a signal ends that reading: the deletion that hangs next has it read again,
+/// as nothing was found.
+@Test func aReadingOfTheLogASignalCutOffIsDoneAgainForTheNextSimctlThatHangs() throws {
+  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+    try write(
+      [
+        "devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "hangs-delete": "",
+        "log-signals": "", "macos-log": questionThatWaits,
+      ], in: $0)
+  }
+  #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
+  #expect(
+    ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
+  #expect(!ran.text.contains("is not known, as its log was not read"), "\(ran.text)")
+  // what was found then is kept
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
 }
 
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's

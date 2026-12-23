@@ -54,7 +54,7 @@ private let causeFound = Mutex<(why: String, at: ContinuousClock.Instant)?>(nil)
 
 /// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound. The
 /// log is read once in ten minutes, and that is said, as it is one more wait. It is read after a signal where the simctl
-/// that hung was the cleanup's.
+/// that hung was the cleanup's; where a signal cut that reading off, the next simctl that hangs has it read again.
 func whySimctlHangs(afterASignal: AfterASignal, say: (Line) -> Void) -> String {
   causeFound.withLock { found in
     if let found, found.at.duration(to: .now) < .seconds(600) { return found.why }
@@ -62,31 +62,35 @@ func whySimctlHangs(afterASignal: AfterASignal, say: (Line) -> Void) -> String {
       .passed(
         "simulator: reads macOS's log for a question that waits on this Mac's screen, for at most \(logBound)s"
       ))
-    let why = causeOfTheHang(afterASignal: afterASignal)
-    found = (why, .now)
+    let (why, isCutOff) = causeOfTheHang(afterASignal: afterASignal)
+    if !isCutOff { found = (why, .now) }
     return why
   }
 }
 
-private func causeOfTheHang(afterASignal: AfterASignal) -> String {
+/// `isCutOff` says that a signal ended the reading of the log or kept it from its start, so that the log said nothing.
+private func causeOfTheHang(afterASignal: AfterASignal) -> (why: String, isCutOff: Bool) {
   let anew =
     "Apple's CoreSimulatorService may answer nobody any more: it starts anew once launchctl kickstart -k "
     + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
   let waiting: [PermissionQuestion]
   do { waiting = try permissionQuestionsWaiting(afterASignal: afterASignal) } catch {
-    return
+    let why =
       "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service may stand still, is not "
       + "known, as its log was not read: \(error)"
+    // one that ended by itself or at its bound has an end, and would end so again
+    return (why, isCutOff: isInterrupted && (error as? Refused)?.end == nil)
   }
   if waiting.isEmpty {
-    return "\(anew); macOS's log tells of no question that waits on this Mac's screen"
+    return ("\(anew); macOS's log tells of no question that waits on this Mac's screen", false)
   }
   let questions = waiting.map {
     "since \($0.since) whether \($0.program) may have \($0.permission)"
   }
-  return
+  let why =
     "macOS asks on this Mac's screen, \(questions.joined(separator: ", and ")), and its log tells of no answer: until "
     + "someone answers there, Apple's CoreSimulatorService may stand still behind it, where the simulators' folder is on "
     + "another volume. Where nothing is asked on the screen, or simctl hangs once it is answered, the cause is another: "
     + anew
+  return (why, false)
 }

@@ -120,10 +120,10 @@ private func withSimulatorInItsTurn<Result>(
     do {
       result = try work(Simulator(udid: udid, device: device, iOS: chosen.version))
     } catch {
-      sayWhetherItIsOff(udid, named: name, say: say)
+      try sayWhetherItIsOff(udid, named: name, say: say)
       throw error
     }
-    sayWhetherItIsOff(udid, named: name, say: say)
+    try sayWhetherItIsOff(udid, named: name, say: say)
   } catch {
     // said as it happens, as what a signal ended says no error
     if let left = delete(name, .held(hold), say: say) { throw Refused("\(error)\n\(left)") }
@@ -153,8 +153,9 @@ private func stateOf(_ udid: String, say: (Line) -> Void) throws -> String {
   try listedSimulators(say: say).first { $0.udid == udid }?.state ?? "not there"
 }
 
-/// One the work ended with off is said, as what failed in the work may be that it was off.
-private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -> Void) {
+/// One the work ended with off is said, as what failed in the work may be that it was off. It throws for a signal alone,
+/// after which it is not looked for.
+private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -> Void) throws {
   do {
     let state = try stateOf(udid, say: say)
     if state != simulatorOn {
@@ -163,8 +164,7 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
           "simulator: \(name) was \(state) when the work ended, so the work may have met it off"))
     }
   } catch {
-    // after a signal it is not looked for
-    if isInterrupted { return }
+    try refuseIfInterrupted()
     say(.failed("simulator: whether \(name) was on when the work ended is not known: \(error)"))
   }
 }
@@ -385,11 +385,11 @@ struct DeletionBounds {
 private let secondsUnsaid = 30
 
 /// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `onegate simulator` keeps its
-/// standard output for the program it runs.
+/// standard output for the program it runs. `started` is called once simctl was started, and not where it was not.
 @discardableResult
 private func deviceTool(
   _ words: [String], stoppingAfter given: Int? = nil, afterASignal: AfterASignal = .isRefused,
-  say: (Line) -> Void
+  started: () -> Void = {}, say: (Line) -> Void
 ) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -397,10 +397,11 @@ private func deviceTool(
     let all = ["xcrun", "simctl"] + words
     let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
     let unsaid = min(secondsUnsaid, bound)
+    let running = try Running(
+      starting: all, output: .file(output), errors: .file(errors), afterASignal: afterASignal)
+    started()
     let end: End
-    switch try Running(
-      starting: all, output: .file(output), errors: .file(errors), afterASignal: afterASignal
-    ).wait(upTo: Double(unsaid)) {
+    switch try running.wait(upTo: Double(unsaid)) {
     case .ended(let ended): end = ended
     case .running(let still):
       say(
@@ -429,17 +430,17 @@ private func deviceTool(
 private func made(
   _ name: String, by words: [String], under hold: SimulatorHold, say: (Line) -> Void
 ) throws -> String {
-  // before the hold counts simctl as asked, which it then was not, and as having given no answer
-  try refuseIfInterrupted()
-  return try hold.asking(for: name, say: say) { try deviceTool(words, say: say) }
+  try hold.asking(for: name, say: say) { asked in
+    try deviceTool(words, started: asked, say: say)
+  }
 }
 
 /// Whether simctl, once asked to have a simulator made, answered by the way it ended: an exit status is an answer. Of one
 /// that is not 0 it is believed that Apple's service makes no simulator after it, so that try is none of those with no
 /// answer; but it may have left one half made by then ("device remained in Creating state"), of the same name, so the
 /// try counts among those that asked: a simulator seen later may be that one, and not the one still to come. One ended by
-/// a signal or at its bound gave no answer, nor did one whose end is not known, as where a signal to the gate ended it or
-/// it did not start: Apple's service may go on with what it was asked.
+/// a signal or at its bound gave no answer, nor did one whose end is not known, as where a signal to the gate ended it:
+/// Apple's service may go on with what it was asked.
 func isAnAnswer(_ end: End?) -> Bool {
   switch end {
   case .exited: true
@@ -640,16 +641,19 @@ private final class SimulatorHold: ~Sendable {
   /// Those of them that had no answer: Apple's service may make the simulator of each yet.
   private(set) var unanswered = 0
 
-  /// Has its simulator made by `make`, which asks simctl for it. Its age counts from the ask, as what came before (the
-  /// making of the settled one) may have taken longer than one whose simulator is not seen is kept, and where simctl
-  /// ended with no answer from then, as simctl's own bound is as long.
-  func asking(for name: String, say: (Line) -> Void, _ make: () throws -> String) throws -> String {
-    asks += 1
+  /// Has its simulator made by `make`, which asks simctl for it and calls `asked` once simctl was started: a start that a
+  /// signal or a missing simctl refused asked for nothing. Its age counts from the ask, as what came before (the making
+  /// of the settled one) may have taken longer than one whose simulator is not seen is kept, and where simctl ended with
+  /// no answer from then, as simctl's own bound is as long.
+  func asking(
+    for name: String, say: (Line) -> Void, _ make: (_ asked: () -> Void) throws -> String
+  ) throws -> String {
     renew(for: name, say: say)
+    let asksBefore = asks
     do {
-      return try make()
+      return try make { asks += 1 }
     } catch {
-      if !isAnAnswer((error as? Refused)?.end) {
+      if asks > asksBefore, !isAnAnswer((error as? Refused)?.end) {
         unanswered += 1
         renew(for: name, say: say)
       }
