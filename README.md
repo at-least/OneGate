@@ -714,11 +714,15 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   untracked ones too, the tree their commit would have) already passed the same parts on this system: it then says so
   and runs nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's
   worktrees share, with the system, the Swift on the PATH and OneGate's version and build, so another of any runs the
-  parts again, but on Linux, where a pass of any Swift counts, as the container's is named by a file of the tree, and is
-  found before a container is begun: so a `FROM swift:` whose tag names no full version (`swift:6.4`) is refused, as it
-  moves to another Swift while the files stay (`refuseASwiftImageThatMoves` in Sources/OneGate/Container.swift). A
-  pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files (a repository inside them, a submodule or a clone, a file git is told to
-  take as unchanged, or one it cannot add) has no record read or written; on Linux `one-gate test --all` refuses it, as
+  parts again. On Linux the Swift is the container's. Where `one-gate.Dockerfile` fixes it, as the image is made from
+  Swift's own by a full version or a digest (`FROM swift:6.4.3-trixie`), a pass of any Swift counts and is found before
+  the image is built. Where it does not (`FROM swiftlang/swift:nightly-main-trixie`, or `FROM debian:13` with a `RUN`
+  that installs Swift; `whatFixesNoSwift` in Sources/OneGate/Container.swift tells), the image is built first and asked
+  for its Swift, and a pass of that one alone counts. A `FROM swift:` whose tag names no full version (`swift:6.4`) is
+  refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
+  (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
+  no record read or written; on Linux `one-gate test --all` refuses it, as
   its container is given the tree.
 - A program runs for `"stops-after"` seconds at most, `programBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what

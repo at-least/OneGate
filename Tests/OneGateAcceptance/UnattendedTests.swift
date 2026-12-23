@@ -245,6 +245,11 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
       untrue: "it runs in one-gate test --all alone"),
     QuestionAtASignal(
       testDescription: "of the note a pass has, asked by a run that notes none",
+      // by which a run on Linux finds the pass before it asks docker
+      gate: [
+        "one-gate.json": describedGate(describedStep("unit", "true")),
+        "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+      ],
       before: [["test", "--all", "--note"]], words: ["test", "--all"], isInside: false,
       question: "notes --ref=refs/notes/gate/* show *",
       untrue: "this clone knows no note of this pass"),

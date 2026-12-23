@@ -12,7 +12,7 @@ private let server = Part("server") { (steps) throws(PartStopped) in try steps.s
 private func withPassedClone(
   of parts: [Part], _ work: (_ clone: Repository, _ folder: String) throws -> Void
 ) throws {
-  try inRepository(["a": "1"]) { origin in
+  try inRepository(["a": "1", containerFile: "FROM swift:6.4.3-trixie\n"]) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
     let clone = try cloned(origin, as: "clone", in: folder)
     guard runGate(parts, repository: clone.root, run: .all, say: { _ in }) == 0 else {
@@ -129,8 +129,7 @@ private final class Ran: Sendable {
     try steps.step("unit") { ran.times.withLock { $0 += 1 } }
   }
   try withPassedClone(of: [counted]) { clone, _ in
-    /// As by hand on the machine, where a whole run begins a container on Linux: this clone names none, so a run that
-    /// asks for one is refused.
+    /// As by hand on the machine, where a whole run begins a container on Linux, but where the pass is found before.
     func test(_ words: String...) -> (status: Int32, said: [Line]) {
       var said: [Line] = []
       let status = gateRun(

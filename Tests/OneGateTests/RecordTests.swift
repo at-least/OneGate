@@ -18,6 +18,15 @@ import Testing
     ) == "6.4.4")
   #expect(swiftVersion(in: "swift-driver version: 1.168.6") == nil)
   #expect(swiftVersion(in: "Swift version ") == nil)
+  // the snapshots of two days
+  for commit in ["8e1c2b4d6f0a1b2", "0d9f3a7c5e2b468"] {
+    #expect(
+      swiftVersion(
+        in:
+          "Swift version 6.5-dev (LLVM 2a9d3f1c7b5e480, Swift \(commit))\nTarget: x86_64-unknown-linux-gnu\n"
+      )
+        == "6.5-dev-\(commit)")
+  }
 }
 
 @Test func whyATreeMayNotBeTheFilesIsSaidOfItsAddItsStagedAndItsTaggedFiles() {
