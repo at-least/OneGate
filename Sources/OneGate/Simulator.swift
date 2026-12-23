@@ -375,8 +375,9 @@ private let cloneBound = 180
 /// Seconds a deletion is given, as a service that is stuck over one simulator answers neither its shutdown nor its
 /// deletion, and the gates of every repository that takes turns on this Mac wait meanwhile.
 struct DeletionBounds {
-  /// For each list of the simulators, which takes a second or two.
-  var list = 60
+  /// For each list of the simulators, which takes a second or two on a Mac at rest: where each try's fails, the run is
+  /// refused though all its tests passed, so a busy one is given as long as for an act.
+  var list = 120
   /// For each shutdown and each delete, which take seconds.
   var act = 120
   /// After which none is begun.

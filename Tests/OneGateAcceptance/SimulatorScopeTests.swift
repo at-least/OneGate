@@ -207,8 +207,9 @@ private func besideTheStandIn<Result>(
   }
 }
 
+/// Its temporary folder is of the test, as one with no file left to open leaves what it made there.
 private func environment(of state: String) -> [String: String] {
-  ["PATH": "\(state):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"]
+  ["PATH": "\(state):\(ProcessInfo.processInfo.environment["PATH"] ?? "")", "TMPDIR": state]
 }
 
 /// Runs the words as `one-gate simulator` does, or as another `place` of the test program, on the stand-in, after what is

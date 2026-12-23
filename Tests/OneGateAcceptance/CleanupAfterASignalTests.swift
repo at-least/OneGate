@@ -54,6 +54,8 @@ private func besideStandIns(
   }
 }
 
+private let unitOfAnEndedReview = "one-gate-review-2147483000-aaaaaaaa.service"
+
 private func names(in folder: String) throws -> [String] {
   try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
 }
@@ -332,6 +334,27 @@ private func names(in folder: String) throws -> [String] {
           "\(ran.text)")
         #expect(ran.text.contains("\(folder) is not deleted, delete it by hand: "), "\(ran.text)")
       }
+    }
+  }
+
+  /// A unit of an ended review may end between the list of them and its stop, which systemctl then says by a status of its
+  /// own: nothing is left of it. Any other but 0 leaves it said as not stopped.
+  @Test(arguments: [
+    (0, "stopped \(unitOfAnEndedReview), whose program is gone"),
+    (5, "found \(unitOfAnEndedReview) ended before its stop, whose program is gone"),
+    (1, "\(unitOfAnEndedReview), whose program is gone, is not stopped: systemctl's words"),
+  ])
+  func aReviewsUnitThatEndedBeforeItsStopIsNotSaidAsLeft(status: Int, said: String) throws {
+    let systemctl = """
+      case $2 in
+      list-units) echo "\(unitOfAnEndedReview) loaded active running a review" ;;
+      stop) echo "systemctl's words"; exit \(status) ;;
+      esac
+      """
+    try besideStandIns(["systemctl": systemctl]) { _, _, run in
+      let ran = try run("stops-what-ended-reviews-left")
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.text == "one-gate review: \(said)")
     }
   }
 

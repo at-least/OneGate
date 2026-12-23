@@ -478,7 +478,13 @@ func trimmedText(ofFile path: String) throws -> String {
   trimmedText(of: try Data(contentsOf: URL(fileURLWithPath: path)))
 }
 
-func trimmedText(of output: Data) -> String {
+/// All the file holds, wherever it was read to before.
+func trimmedText(of file: FileHandle) throws -> String {
+  try file.seek(toOffset: 0)
+  return trimmedText(of: try file.readToEnd() ?? Data())
+}
+
+private func trimmedText(of output: Data) -> String {
   var text = Substring(decoding: output, as: UTF8.self)
   while text.last?.isNewline == true {
     text.removeLast()

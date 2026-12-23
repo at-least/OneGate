@@ -114,19 +114,35 @@ if place == "steps-of-xcodebuild" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 #if os(Linux)
-  /// Leaves this process `free` files that it can still open; what is open stays open.
-  @Sendable nonisolated func leaveNoFileToOpen(but free: Int32 = 0) {
-    let next = unsafe open("/dev/null", O_RDONLY)
-    close(next)
+  /// From here on this process can open no file; what is open stays open.
+  @Sendable nonisolated func leaveNoFileToOpen() {
     // not 0, as poll then refuses to look at one file
-    let most = rlim_t(max(1, free == 0 ? 1 : next + free))
-    var limit = rlimit(rlim_cur: most, rlim_max: most)
-    unsafe setrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &limit)
+    var none = rlimit(rlim_cur: 1, rlim_max: 1)
+    unsafe setrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &none)
   }
   if place == "folders-with-no-file-left" {
     // makes two, one after the other, and prints each
     leaveNoFileToOpen()
     for _ in 1...2 { try? inFolder { print($0) } }
+    exit(0)
+  }
+  if place == "ends-a-silent-run" {
+    // runs the script given for as long as it prints, with no file left to open from where it has made `<file>.opened`,
+    // the file being the word after, and it is told of that by the first byte of `<file>.none`
+    let words = Array(CommandLine.arguments.dropFirst(2))
+    Thread.detachNewThread {
+      while !FileManager.default.fileExists(atPath: "\(words[1]).opened") { usleep(10_000) }
+      let none = unsafe open("\(words[1]).none", O_WRONLY | O_CREAT, 0o644)
+      leaveNoFileToOpen()
+      _ = unsafe write(none, "1", 1)
+    }
+    let ran = exitOnError {
+      try attempt(
+        words, in: "/", environment: [:], stoppingAfter: programBound, orSilentFor: 5,
+        fix: "mend it"
+      ) { try endOfHungSwiftTests($0, printingTo: $1, root: "/") }
+    }
+    print("it ended with \(ran.end)")
     exit(0)
   }
   if place == "ends-a-gate-at-its-bound" {
@@ -186,7 +202,7 @@ if place == "asks-why-simctl-hangs" {
     // starts the program given, the file that its output goes to its one word, and ends it as a swift test that hangs once
     // it has made `<file>.ready`. When it was asked for its stacks, which it says by the file `<file>.asked`, this process
     // has no file left to open from there; with "signalled" after the two it is then sent a signal too. With "unnamed" it
-    // has from the start of that end one alone, for the output, so that the run's processes are never named
+    // has none from before that end, so that the run's processes are never named
     let words = Array(CommandLine.arguments.dropFirst(2))
     let output = words[1]
     @Sendable nonisolated func wait(for file: String) {
@@ -197,13 +213,14 @@ if place == "asks-why-simctl-hangs" {
         let (text, seen) = exitOnError {
           let hung = try Running([words[0], output], output: .file(output), errors: .file(output))
           wait(for: "\(output).ready")
-          if words.last == "unnamed" { leaveNoFileToOpen(but: 1) }
+          let printed = try FileHandle(forReadingFrom: URL(fileURLWithPath: output))
+          if words.last == "unnamed" { leaveNoFileToOpen() }
           Thread.detachNewThread {
             wait(for: "\(output).asked")
             leaveNoFileToOpen()
             if words.last == "signalled" { kill(getpid(), SIGTERM) }
           }
-          return try endOfHungSwiftTests(hung, printingTo: output, root: "/")
+          return try endOfHungSwiftTests(hung, printingTo: printed, root: "/")
         }
         print("printed: \(text)")
         print("seen: \(seen)")
@@ -282,6 +299,10 @@ if place == "commits-said" {
           since: commit, to: commit, in: FileManager.default.currentDirectoryPath, none: "none"))
       return 0
     })
+}
+if place == "stops-what-ended-reviews-left" {
+  exitOnError { try removeWhatEndedReviewsLeft(home: NSHomeDirectory(), say: say) }
+  exit(0)
 }
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
   // under the home, and then goes on with its work, which starts a program after what starts none

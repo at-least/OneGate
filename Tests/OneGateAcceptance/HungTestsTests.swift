@@ -64,6 +64,34 @@
     }
   }
 
+  /// Its last line is read at each look that finds nothing new, and none of those looks opens the output anew.
+  @Test func theOutputOfASilentRunIsToldWhereNoFileIsLeftToOpenBeforeItFellSilent() throws {
+    try inRepository(["a": "a"]) { folder in
+      // prints until the program that started it has its output open, and then until that can open no more
+      let silent = """
+        #!/bin/bash
+        printed=$(readlink /proc/$$/fd/1)
+        until ls -l "/proc/$PPID/fd" | grep -qF -- "-> $printed"; do echo waits; sleep 0.02; done
+        : >"$1.opened"
+        until [ -s "$1.none" ]; do echo waits; sleep 0.02; done
+        echo "the last line before it hung"
+        exec sleep 60
+        """
+      try write(["silent": silent], in: folder)
+      try makeExecutable("\(folder)/silent")
+      // whose own temporary folder is left, as it can open none to delete it
+      let (end, text) = try attempt(
+        [
+          try besideTheTests("interrupted-gate"), "ends-a-silent-run", "\(folder)/silent",
+          "\(folder)/file",
+        ], in: folder, environment: .ofThisProcess(adding: ["TMPDIR": folder]), stoppingAfter: 60)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("the last line before it hung\n"), "\(text)")
+      #expect(text.contains(" printed nothing for 5 s after these lines"), "\(text)")
+      #expect(text.contains("\nno stack was read as it hung, as "), "\(text)")
+    }
+  }
+
   /// What a signal ended has no reader of its output.
   @Test func aSignalAsAHungRunIsEndedIsNoRefusalToSayBesideItsOutput() throws {
     try endedWithNoFileLeft("signalled") { end, text in

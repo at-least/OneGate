@@ -374,13 +374,13 @@ private final class DescribedRun {
     // the Xcode a DEVELOPER_DIR names lists and reads what it ran
     let environment = running.entry.environment.mapValues(running.filled)
     let bundle = "\(folder)/\(name).xcresult"
-    func endWithStacksOfTheApps(_ program: consuming Running, _ output: String) throws -> (
+    func endWithStacksOfTheApps(_ program: consuming Running, _ output: FileHandle) throws -> (
       text: String, seen: String
     ) {
       let seen = stacksOfTheApps(
         builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder)
       _ = consume program
-      return (try trimmedText(ofFile: output), seen)
+      return (try trimmedText(of: output), seen)
     }
     let others = description.parts.flatMap { $0.checks + $0.steps }.compactMap { entry in
       if case .xcodebuildTest(let tests) = entry.kind { tests } else { nil }
@@ -650,9 +650,7 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
   }
 }
 
-private func lastLine(ofFile path: String) throws -> String {
-  let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
-  defer { try? file.close() }
+private func lastLine(of file: FileHandle) throws -> String {
   let end = try file.seekToEnd()
   try file.seek(toOffset: end - min(end, 4096))
   let text = String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
@@ -671,43 +669,49 @@ func attempt(
       words, in: folder, environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
   }
   return try inFolder { scratch in
-    let output = "\(scratch)/output"
-    func endAsItHangs(_ program: consuming Running) throws -> (text: String, seen: String) {
+    let file = "\(scratch)/output"
+    func endAsItHangs(
+      _ program: consuming Running, printingTo output: FileHandle
+    ) throws -> (text: String, seen: String) {
       if let asItHangs {
         let (text, seen) = try asItHangs(program, output)
         return (text, seen.isEmpty ? "" : "\n\(seen)")
       }
       _ = consume program
-      return (try trimmedText(ofFile: output), "")
+      return (try trimmedText(of: output), "")
     }
     var program = try Running(
-      words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(output),
-      errors: .file(output))
+      words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
+      errors: .file(file))
+    // once for every look and for the end, as this process may have no file left to open by then, and what a run that hangs
+    // printed is what tells why
+    let output = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+    defer { try? output.close() }
     var began = ContinuousClock.now
-    var (size, grew, looked) = (0, began, began)
+    var (size, grew, looked) = (UInt64(0), began, began)
     while true {
       switch try program.wait(upTo: silence.map { min(1, Double($0) / 4) } ?? 1) {
       case .ended(let end):
-        let text = try trimmedText(ofFile: output)
+        let text = try trimmedText(of: output)
         RunTimer.current?.tests(in: text)
         return (end, text)
       case .running(let still): program = still
       }
       let now = ContinuousClock.now
-      let printed = try FileManager.default.attributesOfItem(atPath: output)[.size] as? Int ?? 0
+      let printed = try output.seekToEnd()
       if printed != size {
         (size, grew) = (printed, now)
-      } else if try lastLine(ofFile: output).contains(waitsForTheScreen) {
+      } else if try lastLine(of: output).contains(waitsForTheScreen) {
         // neither bound counts the time another project's tests take
         (began, grew) = (began + (now - looked), now)
       }
       looked = now
       if now - began > .seconds(seconds) {
-        let (text, seen) = try endAsItHangs(program)
+        let (text, seen) = try endAsItHangs(program, printingTo: output)
         return (.stopped(after: seconds), text + seen)
       }
       guard let silence, now - grew > .seconds(silence) else { continue }
-      let (text, seen) = try endAsItHangs(program)
+      let (text, seen) = try endAsItHangs(program, printingTo: output)
       throw Refused(
         failure(
           text, why: why(text) + seen,

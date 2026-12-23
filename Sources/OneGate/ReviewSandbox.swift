@@ -191,9 +191,10 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
       isGone(process: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first)
     else { continue }
     let (end, said) = try attempt(["systemctl", "--user", "stop", String(unit)])
+    let gone = end == .exited(0) ? "stopped \(unit)" : "found \(unit) ended before its stop"
     say(
-      end == .exited(0)
-        ? .passed("one-gate review: stopped \(unit), whose program is gone")
+      endsOfAStopThatLeaveNoUnit.contains(end)
+        ? .passed("one-gate review: \(gone), whose program is gone")
         : .failed("one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
   }
   try removeFoldersOfEndedReviews(home: home, say: say)

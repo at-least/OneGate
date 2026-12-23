@@ -85,7 +85,7 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
       in: "/", environment: [:], stoppingAfter: 60, orSilentFor: 1, fix: "mend it",
       asItHangs: tellingBuildSettings { program, output in
         _ = consume program
-        return (try String(contentsOfFile: output, encoding: .utf8), "")
+        return (try trimmedText(of: output), "")
       })
   }
   #expect(

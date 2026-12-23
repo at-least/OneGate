@@ -8,8 +8,9 @@ let asItHung = "as it hung"
 private let secondsForTheStacks = 60
 
 /// Ends a program that hangs, having looked at it, as nothing is left to ask afterwards: `output` is the file it prints
-/// to, and answered are what it printed and what is said of how it stood, "" where nothing is.
-typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: String) throws -> (
+/// to, open for reading since its start, and answered are what it printed and what is said of how it stood, "" where
+/// nothing is.
+typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: FileHandle) throws -> (
   text: String, seen: String
 )
 
@@ -19,12 +20,9 @@ typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: String) t
 /// started to, `sample` reads them. A test that is suspended stands on no thread. Where the system's processes cannot be
 /// read, no stack is, and `seen` says why, and that what the run started may still run where it could not be looked for as
 /// the run was ended.
-func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String, root: String)
-  throws -> (text: String, seen: String)
-{
-  // opened before the run is ended, as this process may have no file left to open by then
-  let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: output))
-  defer { try? file.close() }
+func endOfHungSwiftTests(
+  _ program: consuming Running, printingTo output: FileHandle, root: String
+) throws -> (text: String, seen: String) {
   var tests: [Int32] = []
   var notNamed: Refused?
   do { tests = try program.processes().filter(isATestProcess) } catch let refused as Refused {
@@ -34,7 +32,7 @@ func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String
   guard !tests.isEmpty || notNamed != nil else {
     _ = consume program
     return (
-      trimmedText(of: try file.readToEnd() ?? Data()),
+      try trimmedText(of: output),
       "no process of its tests was running \(asItHung), so no stack was read: what ran then was swift test before them, "
         + "as where it waits for another run that holds the package's build folder, or the program it is run under"
     )
@@ -53,7 +51,7 @@ func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String
     // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
     mayStillRun = "\n\(refused)"
   }
-  let printed = trimmedText(of: try file.readToEnd() ?? Data())
+  let printed = try trimmedText(of: output)
   if let notNamed {
     return (printed, "no stack was read \(asItHung), as \(notNamed)" + mayStillRun)
   }
