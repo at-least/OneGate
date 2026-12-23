@@ -430,6 +430,12 @@ import Testing
     let lines = ran.text.split(separator: "\n")
     #expect(lines.count >= 2, "\(ran.text)")
     #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text)")
+    // each folder an open may hang in, as no line follows it then
+    #expect(
+      lines.first?.contains(
+        " opens its files in \(home)/.cache/one-gate next, then its lock in \(home)/.cache/onegate/locks, "
+      )
+        == true, "\(ran.text)")
     #expect(lines.last?.hasPrefix("one-gate: ") == true, "\(ran.text)")
   }
 }

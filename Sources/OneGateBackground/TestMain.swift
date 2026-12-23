@@ -14,8 +14,9 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
     say(
       .passed(
         "one-gate test-main: one-gate \(oneGateVersion) begins as process \(getpid()), for \(background.projects); it opens "
-          + "its files in \(home)/.cache/one-gate next, and where no line follows this one, that has not returned: on a "
-          + "Mac, look at its screen for a question that waits for an answer"))
+          + "its files in \(home)/.cache/one-gate next, then its lock in \(home)/\(locksFolderInHome), and where no line "
+          + "follows this one, one of the two has not returned: on a Mac, look at its screen for a question that waits "
+          + "for an answer"))
     // from before the wait for the lock, as another schedule's run may take hours and this one is at work all the while
     try background.giveSigns()
   } catch {
