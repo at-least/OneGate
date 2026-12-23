@@ -105,6 +105,10 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     }
     return try answer(git(["show", "\(tip):\(path)"]), in: clone)
   }
+  if let why = try whyLeftOutAsMoved(where: { try file($0) != nil }) {
+    look.said.append("left out, as \(why)")
+    return look
+  }
   let described = try file(descriptionFile)
   var notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
   func due(of commit: String = tip) -> Due {

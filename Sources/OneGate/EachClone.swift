@@ -120,8 +120,8 @@ func holdEachCloneToTheStandard(
   say(
     .passed(
       met.isEmpty
-        ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) has an \(descriptionFile) on main, so none "
-          + "was held to the standard"
+        ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) was held to the standard, as each was left out "
+          + "for what is said of it above"
         : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"))
   return 0
 }
@@ -151,6 +151,7 @@ private func endOfTheStandard(
   func has(_ path: String) throws -> Bool {
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
   }
+  if let why = try whyLeftOutAsMoved(where: has) { return .leftOut(why) }
   guard try has(descriptionFile) else {
     return .leftOut("its main has no \(descriptionFile)")
   }

@@ -157,8 +157,11 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
 /// What the description says under a key, as a refusal names it.
 func said(_ key: DescriptionKey) -> String { "\"\(key.rawValue)\" of \(descriptionFile)" }
 
-/// What `onegate.json` at `root` says.
+/// What `onegate.json` at `root` says; `words` are those this program was given.
 func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Description {
+  try refuseWhereItMoved(root, asked: words) {
+    FileManager.default.fileExists(atPath: "\(root)/\($0)")
+  }
   guard let text = FileManager.default.contents(atPath: "\(root)/\(descriptionFile)") else {
     throw Refused(
       "\(root) holds no \(descriptionFile), which says what its gate runs: write it at the root, as\n"

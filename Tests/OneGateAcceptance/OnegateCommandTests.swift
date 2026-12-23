@@ -153,6 +153,49 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// An agent told to write a description there would write a second one. Each subcommand that goes by the description says
+/// so, with its words as a shell takes them.
+@Test func aCheckoutThatMovedToTheSuccessorIsToldToRunThatProgram() throws {
+  try inRepository(["a": "1", "one-gate.json": "{}"]) { folder in
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
+    for name in subcommands.filter({ $0.place == .checkout }).map(\.name) {
+      let moved = try onegate(name, "iPhone 17 $x", "--", "{udid}", in: folder)
+      #expect(moved.end == .exited(1), "\(name)")
+      #expect(
+        moved.text
+          == "onegate: \(root) has moved to one-gate (one-gate.json): run one-gate \(name) 'iPhone 17 $x' -- '{udid}'"
+      )
+    }
+    let unattended = try onegate("test", "--all", "--note", "--unattended", in: folder)
+    // it ends as one that lacks what it needs, so nothing is noted on the commit
+    #expect(unattended.end == .exited(couldNotRun), "\(unattended.text)")
+
+    try write(["onegate.json": "{}"], in: folder)
+    #expect(
+      try onegate("test", "--all", in: folder).text
+        == "onegate: \(root) has moved to one-gate (one-gate.json) and has onegate.json still, which one-gate does not "
+        + "read: put what was added to onegate.json since into one-gate.json, delete onegate.json (git rm "
+        + "onegate.json), and run one-gate test --all")
+  }
+}
+
+/// What goes by no description is run there as in any repository.
+@Test func whatNeedsNoDescriptionRunsInACheckoutThatMovedToTheSuccessor() throws {
+  try inRepository(["a": "1", "one-gate.json": "{}"]) { folder in
+    try write(["a": "2", "text": "of nothing\n"], in: folder)
+    try git(["add", "a"], in: folder)
+    try git(
+      ["commit", "--quiet", "-m", "Two\n\nGate: make a (exit 0)\nUntested: none"], in: folder)
+    let trailers = try onegate("trailers", "HEAD", in: folder)
+    #expect(trailers.end == .exited(0), "\(trailers.text)")
+    let names = try onegate("private-names", "--commit", "HEAD", in: folder)
+    #expect(names.end == .exited(0), "\(names.text)")
+    let review = try onegate(
+      "review", "findings", in: folder, environment: ["HOME": "\(folder)/none"])
+    #expect(!review.text.contains("has moved to one-gate"), "\(review.text)")
+  }
+}
+
 @Test func aCheckoutWithoutADescriptionIsToldOneToWrite() throws {
   try inRepository(["server/a": "1"]) { folder in
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)

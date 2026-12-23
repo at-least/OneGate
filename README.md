@@ -785,6 +785,12 @@ holds every repository of the machine from the moment it is installed, so what i
 from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
 the version that gave it, so what the faulty one passed runs again.
 
+A repository with a `one-gate.json` has moved to `one-gate`, the program that takes the place of `onegate`, which stays
+installed beside it until each repository has moved. `onegate` runs nothing there that goes by the description, and
+names the command of `one-gate` to run instead; `onegate test-main`, `onegate due` and `onegate standard --each` leave
+such a clone out and say so. Where `onegate.json` stands there still it is the same, and what to do with it is said.
+What goes by no description (`onegate private-names`, `onegate trailers`, `onegate review`) runs there as anywhere.
+
 ### Where the full gate runs
 
 A public repository's `onegate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of
@@ -965,11 +971,10 @@ for each clone, with what is left out and why. Each object has the first three k
   oldest commit that waits was made: git knows no time of a push, so a commit made long before its push is named too
   early.
 - What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
-  fails there.
+  fails there. A repository whose main has a `one-gate.json` is left out whole.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
-  `onegate.json`) is a line on standard error, the others
-  are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and with 1 where its words are
-  refused and none was.
+  `onegate.json`) is a line on standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0
+  where each was looked at, and with 1 where its words are refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are

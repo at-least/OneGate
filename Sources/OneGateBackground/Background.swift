@@ -145,9 +145,16 @@ package struct Background: Sendable {
     }
     let tip = try fetchedMain(in: clone, to: .ofTestMain)
     known.see(tip, at: Date())
-    let isDescribed =
-      try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)
-      != nil
+    func has(_ path: String) throws -> Bool {
+      try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: clone) != nil
+    }
+    if let why = try whyLeftOutAsMoved(where: has) {
+      log("\(name): left out, as \(why)")
+      // what is not told yet names commands that no longer run there
+      (known.undelivered, known.undeliveredNoEnd, known.undeliveredReads) = (nil, nil, nil)
+      return false
+    }
+    let isDescribed = try has(descriptionFile)
     // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux
     // alone: on macOS the gate of a repository with a workflow is run here, as one with none
     if GateSystem.current == .linux,

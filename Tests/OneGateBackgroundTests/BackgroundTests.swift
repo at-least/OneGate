@@ -381,6 +381,37 @@ private final class Said: Sendable {
   }
 }
 
+/// Its gate is the other program's to run, whose schedule tells of GitHub's runs too; and so with a description it left
+/// behind.
+@Test(arguments: [[:], ["onegate.json": "{}"]])
+func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) throws {
+  let files = left.merging(["one-gate.json": "{}"]) { $1 }
+  try withApp(gate: "exit 0", files: files, ci: ["all"]) { folder, background in
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    #if os(Linux)
+      let tip = try commitTheWorkflow(in: folder)
+      try note("unit failed", "gate-failed", on: tip, in: folder)
+    #endif
+    // from before it moved, when no session took them
+    var known = try background.read("app")
+    let old = Known.Undelivered(text: "run onegate test", since: Date())
+    (known.undelivered, known.undeliveredNoEnd, known.undeliveredReads) = (old, old, old)
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try background.write(known, of: "app")
+    try runLate(background)
+    #expect(text("\(folder)/ran").isEmpty)
+    #expect(text("\(folder)/told").isEmpty)
+    let lines = said.lines.withLock { $0 }
+    #expect(
+      lines.contains {
+        $0.contains("app: left out, as it has moved to one-gate: its main has one-gate.json")
+          && $0.contains("and onegate.json still: ") == !left.isEmpty
+      }, "\(lines)")
+  }
+}
+
 @Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {
   let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   try withApp(gate: "exit 1", systems: other.rawValue) { folder, background in

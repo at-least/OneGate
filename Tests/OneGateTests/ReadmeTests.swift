@@ -211,6 +211,10 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
+@Test func theREADMENamesTheDescriptionOfARepositoryThatMovedToTheSuccessor() throws {
+  #expect(try readme().contains("A repository with a `\(successorDescriptionFile)` has moved to"))
+}
+
 @Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
   #expect(try readme().contains("--add-topic \(topicOfANameThatMayBeSaid)`"))
 }

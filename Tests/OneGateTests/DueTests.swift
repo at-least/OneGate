@@ -493,6 +493,26 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
+/// Its runs are the other program's to name, those that GitHub ended too, whose mend would be told in the words of a
+/// program the repository no longer goes by; and so with a description it left behind, whose runs would be refused.
+@Test func aRepositoryThatMovedToTheSuccessorIsLeftOutWholeAndSaid() throws {
+  let moved = "left out, as it has moved to one-gate: its main has one-gate.json"
+  let both =
+    "\(moved), and onegate.json still: put what was added to onegate.json since into one-gate.json, delete "
+    + "onegate.json (git rm onegate.json)"
+  for (left, why) in [([:], moved), (["onegate.json": linuxAlone], both)] {
+    try withApp([gateWorkflow: gateWorkflowToWrite, "one-gate.json": "{}"].merging(left) { $1 }) {
+      app in
+      try app.note("-- Linux\nno gate", in: "gate-failed")
+      let look = try app.due()
+      #expect(look.lines == [])
+      #expect(look.status == 0)
+      #expect(look.said.count == 1)
+      #expect(look.said.first?.hasSuffix("; \(why)") == true, "\(look.said)")
+    }
+  }
+}
+
 /// A machine that has no checkout of the repositories needs no more than this of each.
 @Test func aBareCloneIsLookedAtByItsNameWithoutGit() throws {
   try withApp(["onegate.json": linuxAlone]) { app in

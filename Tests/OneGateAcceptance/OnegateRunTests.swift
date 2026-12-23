@@ -232,7 +232,8 @@ import Testing
     for (name, files) in [
       ("good", ["src/a": "1", "onegate.json": good]),
       ("bad", ["src/a": "1", "onegate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
-      ("plain", ["a": "1"]),
+      ("plain", ["a": "1"]), ("moved", ["one-gate.json": good]),
+      ("both", ["one-gate.json": good, "onegate.json": good]),
     ] {
       try inRepository(files) { origin in
         try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/\(name)"], in: home)
@@ -253,6 +254,9 @@ import Testing
     #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
     #expect(text.contains("old.sh"), "\(text)")
     #expect(text.contains("gate: plain: left out, as its main has no onegate.json"), "\(text)")
+    let moved = "left out, as it has moved to one-gate: its main has one-gate.json"
+    #expect(text.contains("gate: moved: \(moved)\n"), "\(text)")
+    #expect(text.contains("gate: both: \(moved), and onegate.json still: put what was"), "\(text)")
     #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
     #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
@@ -265,6 +269,16 @@ import Testing
     let unseen = try onegate("standard", "--each", clones, in: home)
     #expect(unseen.end == .exited(1), "\(unseen.text)")
     #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
+    for left in ["good", "unpublished"] {
+      try FileManager.default.removeItem(atPath: "\(clones)/\(left)")
+    }
+    let noneHeld = try onegate("standard", "--each", clones, in: home)
+    #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
+    #expect(
+      noneHeld.text.hasSuffix(
+        "gate: none of both moved plain was held to the standard, as each was left out for what is said of it above"
+      ),
+      "\(noneHeld.text)")
     let none = try onegate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
     #expect(none.text.contains("is given no folder of clones"), "\(none.text)")
