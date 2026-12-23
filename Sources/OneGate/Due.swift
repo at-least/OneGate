@@ -109,9 +109,14 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     try answer(git(["ls-tree", "-r", "-z", "--name-only", commit]), in: clone)
       .split(separator: "\0").map(String.init)
   }
-  if let why = try whyLeftOutForTheFormerDescription(where: { try file($0) != nil }) {
-    look.said.append("left out, as \(why)")
+  switch try whyLeftOutForTheFormerDescription(where: { try file($0) != nil }) {
+  case .holdsBoth?:
+    // the former program leaves it out too, so with a status of 0 nobody would hear that no gate of it runs
+    throw Refused("\(LeftOutForTheFormerDescription.holdsBoth)")
+  case .hasNotMoved?:
+    look.said.append("left out, as \(LeftOutForTheFormerDescription.hasNotMoved)")
     return look
+  case nil: break
   }
   let described = try file(descriptionFile)
   var notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })

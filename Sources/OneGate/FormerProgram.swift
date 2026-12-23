@@ -37,14 +37,29 @@ private let mendOfBoth =
   "put what was added to \(formerDescriptionFile) since into \(descriptionFile), delete \(formerDescriptionFile) (git rm "
   + "\(formerDescriptionFile))"
 
+/// Why a clone whose main holds the former program's description is left out.
+package enum LeftOutForTheFormerDescription: CustomStringConvertible {
+  /// A state that passes: the former program runs what is due there.
+  case hasNotMoved
+  /// A mistake somebody has to mend, as neither program runs anything there. `one-gate test` refuses both files, so a
+  /// push of main past a gate alone brings it.
+  case holdsBoth
+
+  package var description: String {
+    switch self {
+    case .hasNotMoved: "it has not moved to one-gate yet: its main has \(formerDescriptionFile)"
+    case .holdsBoth:
+      "it has moved to one-gate: its main has \(descriptionFile), and \(formerDescriptionFile) still: \(mendOfBoth)"
+    }
+  }
+}
+
 /// Why a clone is left out whose main, of which `has` is asked, holds the former program's description; nil where it holds
 /// none. It is asked before what GitHub's runs came to is told, as the mend would be told in the words of a program that
 /// runs nothing there.
 package func whyLeftOutForTheFormerDescription(
   where has: (String) throws -> Bool
-) throws -> String? {
+) throws -> LeftOutForTheFormerDescription? {
   guard try has(formerDescriptionFile) else { return nil }
-  return try has(descriptionFile)
-    ? "it has moved to one-gate: its main has \(descriptionFile), and \(formerDescriptionFile) still: \(mendOfBoth)"
-    : "it has not moved to one-gate yet: its main has \(formerDescriptionFile)"
+  return try has(descriptionFile) ? .holdsBoth : .hasNotMoved
 }

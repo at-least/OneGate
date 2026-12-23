@@ -298,7 +298,7 @@ private func root(of folder: String) throws -> String {
       gate: one-gate stood in it already, so a line of it that named onegate alone was written too, and may have been about the program before: read its diff whole:
       AGENTS.md
       gate: laid out as the standard has them: app/a.swift one-gate.json
-      gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, and make one commit of it all
+      gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, then git add -A and one commit of it all
       """
     #expect(ran.text == whole)
     #expect(try tree(of: folder) == moved(before))
@@ -308,7 +308,7 @@ private func root(of folder: String) throws -> String {
         == "secrets/onegate.key: filter: git-crypt")
     #expect(
       try gitAnswer(["ls-files", "--others", "--exclude-standard"], in: folder) == "notes.md")
-    // renamed as git has it, so that the commit is the next thing
+    // the renames alone are staged, which is why the last line names git add
     #expect(
       try gitAnswer(["diff", "--cached", "--name-status", "--find-renames"], in: folder)
         == "R100\tonegate.Dockerfile\tone-gate.Dockerfile\nR100\tonegate.json\tone-gate.json")
@@ -320,7 +320,9 @@ private func root(of folder: String) throws -> String {
     let again = try oneGate("format", in: folder)
     #expect(again.end == .exited(0), "\(again.text)")
     #expect(
-      again.text == "gate: every file was laid out as the standard has it already, so none changed")
+      again.text
+        == "gate: the layout changed no file, as every one was laid out as the standard has it already"
+    )
     #expect(try tree(of: folder) == moved(before).merging(["later.md": "onegate\n"]) { $1 })
   }
 }
@@ -402,8 +404,8 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
     #expect(ran.text.contains(said), "\(ran.text)")
     #expect(
       ran.text.hasSuffix(
-        "\ngate: the repository has moved to one-gate, and is not laid out: \(next), then one-gate test, and make one "
-          + "commit of it all"), "\(ran.text)")
+        "\ngate: the repository has moved to one-gate, and is not laid out: \(next), then one-gate test, then git add "
+          + "-A and one commit of it all"), "\(ran.text)")
   }
 }
 
@@ -417,8 +419,8 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
         gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
         gate: src/a.md: one-gate written in 1 line
         gate: onegate.json renamed one-gate.json
-        gate: every file was laid out as the standard has it already, so none changed
-        gate: the repository has moved to one-gate, and nothing was left: run one-gate test, and make one commit of it all
+        gate: the layout changed no file, as every one was laid out as the standard has it already
+        gate: the repository has moved to one-gate, and nothing was left: run one-gate test, then git add -A and one commit of it all
         """)
   }
 }

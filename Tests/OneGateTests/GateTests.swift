@@ -479,8 +479,35 @@ private let twoStepsFiles = [
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, every test step ran; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, every test step ran; before this run no commit of HEAD's history in this clone had every step passed "
+            + "for it on this system"
         ))
+  }
+}
+
+/// The bound of the look reads as a count of commits, so a line names it only where HEAD's history has that many.
+@Test func aLookThatFindsNoPassNamesTheCommitsItWasAmong() throws {
+  try inRepository(["a/x": "1", "b/x": "1"]) { folder in
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a second"], in: folder)
+    let repository = try Repository(holding: folder)
+    for (bound, among) in [
+      (1, "the last 1"), (2, "the last 2"), (3, "HEAD's history in this clone"),
+    ] {
+      let look = try repository.lastPass(entry: "of no run", amongTheLast: bound)
+      #expect(look.pass == nil)
+      #expect(look.among == among, "of 2 commits, looked among the last \(bound)")
+    }
+    let said = gateIn([declared], in: folder, .changed).said
+    #expect(
+      said.first
+        == .passed(
+          "gate: no commit of HEAD's history in this clone has every step passed for it on this system, so each test step "
+            + "runs that has not passed for the files it reads, whatever changed"), "\(said)")
+    #expect(
+      said.last
+        == .passed(
+          "gate: passed, every test step ran; before this run no commit of HEAD's history in this clone had every step passed "
+            + "for it on this system"), "\(said)")
   }
 }
 

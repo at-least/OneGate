@@ -57,7 +57,8 @@ system does not let it.
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
-  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none. What asks GitHub and origin with the machine's keys (the
+  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, and `oneGatesCommandAlone`
+  which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), and
   the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
   so.
@@ -121,6 +122,7 @@ system does not let it.
   below).
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
+  What it refuses of a message is what `one-gate test` does (above).
 - `one-gate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
   with each written as other words ("A commit's message, or a text to publish", below).
 - `one-gate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the
@@ -828,12 +830,13 @@ installed beside it until each repository has moved. You move it in one commit:
    and write by hand what is to say `one-gate` there. An "an" before the word is written "a", but not one that ends the
    line before: look at those. Read the whole diff of each file it names as one where `one-gate` stood already, as a line
    of it that was about the program before alone was written too.
-3. Run `one-gate test`, and commit all of it.
+3. Run `one-gate test`, then `git add -A` and one commit of it all: `one-gate format` staged the renames alone.
 
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
 runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and
 `one-gate standard --each` leave such a clone out and say so, and what `one-gate test-main` has not told of it yet is
-kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one.
+kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one,
+and `one-gate due` ends with 75 for it.
 What goes by no description (`one-gate private-names`, `one-gate trailers`, `one-gate review`) runs there as anywhere.
 
 ### Where the full gate runs
@@ -1039,10 +1042,12 @@ for each clone, with what is left out and why. Each object has the first three k
   oldest commit that waits was made: git knows no time of a push, so a commit made long before its push is named too
   early.
 - What GitHub's runs came to is printed though main has no `one-gate.json`, or one that does not read, as such a commit
-  fails there. A repository whose main has an `onegate.json` is left out whole.
+  fails there. A repository whose main has an `onegate.json` and no `one-gate.json` has not moved to `one-gate` yet, and is
+  left out whole.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
-  `one-gate.json`) is a line on standard error, the others are looked at, and `one-gate due` ends with 75. It ends with
-  0 where each was looked at, and with 1 where its words are refused and none was.
+  `one-gate.json`), or whose main holds an `onegate.json` beside its `one-gate.json`, of which neither program runs a
+  gate until that is mended, is a line on standard error, the others are looked at, and `one-gate due` ends with 75. It
+  ends with 0 where each was looked at, and with 1 where its words are refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are

@@ -166,10 +166,11 @@ private let renamed = [
 ]
 
 /// What is said last once the repository has moved, whether it is laid out or not: the next `one-gate format` is one of a
-/// repository that has moved, and says nothing of it.
+/// repository that has moved, and says nothing of it. The commit's command is named, as `git mv` staged the renames alone
+/// and a plain `git commit` would leave out each line that was written.
 func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool) -> Line {
   let left = "what is left above where it is to say one-gate"
-  let last = "one-gate test, and make one commit of it all"
+  let last = "one-gate test, then git add -A and one commit of it all"
   if isLaidOut {
     return .passed(
       "gate: the repository has moved to one-gate"

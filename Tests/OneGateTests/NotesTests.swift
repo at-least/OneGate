@@ -334,14 +334,15 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     let own = try toolchain()
     let program = try #require(own.firstMatch(of: #/ \(([0-9a-f]{12})\)$/#)).output.0
     let another = own.replacing(program, with: " (000000000000)")
-    #expect(try there.lastPass(entry: entry(of: ["server"], on: another))?.after == 0)
+    #expect(try there.lastPass(entry: entry(of: ["server"], on: another)).pass?.after == 0)
     #expect(
       try there.lastPass(
-        entry: entry(of: ["server"], on: another.replacing("OneGate ", with: "OneGate 9"))) == nil)
+        entry: entry(of: ["server"], on: another.replacing("OneGate ", with: "OneGate 9"))
+      ).pass == nil)
 
     // origin gone, as with no network: what was fetched before still counts
     try git(["remote", "set-url", "origin", "\(folder)/gone"], in: there.root)
-    #expect(try there.lastPass(entry: entry(of: ["server"], on: try toolchain()))?.after == 0)
+    #expect(try there.lastPass(entry: entry(of: ["server"], on: try toolchain())).pass?.after == 0)
   }
 }
 

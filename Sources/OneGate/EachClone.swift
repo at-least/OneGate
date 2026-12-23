@@ -151,7 +151,7 @@ private func endOfTheStandard(
   func has(_ path: String) throws -> Bool {
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
   }
-  if let why = try whyLeftOutForTheFormerDescription(where: has) { return .leftOut(why) }
+  if let why = try whyLeftOutForTheFormerDescription(where: has) { return .leftOut("\(why)") }
   guard try has(descriptionFile) else {
     return .leftOut("its main has no \(descriptionFile)")
   }

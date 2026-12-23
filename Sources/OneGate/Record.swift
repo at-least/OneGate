@@ -89,6 +89,14 @@ struct Pass {
   let after: Int
 }
 
+/// What a look for the last commit every step passed for came to.
+struct LookForAPass {
+  let pass: Pass?
+  /// The commits it was looked for among, as a line that none was found says it: the last as many as the look's bound, or,
+  /// where HEAD's history is shorter, all of it this clone holds, as a shallow one holds a part.
+  let among: String
+}
+
 struct Repository {
   let root: String
 
@@ -167,32 +175,35 @@ struct Repository {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
   }
 
-  /// The newest of HEAD's last `commitsLookedBack` commits that `entry` passed for, by the record of its tree or by the note of it, as
-  /// GitHub's run leaves one, that this clone holds; and how many commits came after it. Nil when none has, or there is
-  /// no commit.
-  func lastPass(entry: String) throws -> Pass? {
-    guard try commit("HEAD") != nil else { return nil }
+  /// The newest of HEAD's last `bound` commits that `entry` passed for, by the record of its tree or by the note of it, as
+  /// GitHub's run leaves one, that this clone holds; and how many commits came after it. No pass when none has, or there
+  /// is no commit.
+  func lastPass(entry: String, amongTheLast bound: Int = commitsLookedBack) throws -> LookForAPass {
+    let history = "HEAD's history in this clone"
+    guard try commit("HEAD") != nil else { return LookForAPass(pass: nil, among: history) }
     let folder = try recordFolder()
     // a commit's note follows its ids, and a NUL each commit
     let commits = paths(
       try read(
         [
           "log", "-z", "--format=%H %T %N", "--notes=\(noteRef(of: .current))", "-n",
-          "\(commitsLookedBack)",
+          "\(bound)",
           "HEAD",
         ]))
+    let among = commits.count < bound ? history : "the last \(bound)"
+    func found(_ pass: Pass?) -> LookForAPass { LookForAPass(pass: pass, among: among) }
     for (after, line) in commits.enumerated() {
       let words = line.split(separator: " ", maxSplits: 2).map(String.init)
       guard words.count >= 2 else { continue }
       let note = words.count == 3 ? words[2].split(separator: "\n").map(String.init) : []
       if note.contains(where: { isPass(ofAnyBuild($0), of: ofAnyBuild(entry)) }) {
-        return Pass(commit: words[0], tree: words[1], after: after)
+        return found(Pass(commit: words[0], tree: words[1], after: after))
       }
       if try passRecorded(in: "\(folder)/\(words[1])", for: entry) != nil {
-        return Pass(commit: words[0], tree: words[1], after: after)
+        return found(Pass(commit: words[0], tree: words[1], after: after))
       }
     }
-    return nil
+    return found(nil)
   }
 
   /// Whether `pass` is older than the newest commit of origin's main that HEAD holds, of which origin may have a note.
@@ -513,7 +524,7 @@ private func runAll(
   {
     return 0
   }
-  let since = try repository.lastPass(entry: entry).map { pass in
+  let since = try repository.lastPass(entry: entry).pass.map { pass in
     (
       commit: String(pass.commit.prefix(12)),
       paths: try repository.changed(from: pass.tree, to: tree)
@@ -835,16 +846,13 @@ func createIfMissing(_ path: String) throws {
 /// two runs of all, and few enough that git log reads them in a moment.
 let commitsLookedBack = 1000
 
-private let noPass =
-  "no commit of the last \(commitsLookedBack) has every step passed for it on this system"
-
 /// Origin's notes are fetched where they may tell of a newer pass than this clone knows, some two seconds: a pass of
 /// GitHub's run is in no clone's record.
 private func lastPass(
   entry: String, in repository: Repository, say: (Line) -> Void
-) throws -> Pass? {
+) throws -> LookForAPass {
   let known = try repository.lastPass(entry: entry)
-  guard try repository.mayHaveANewerPass(than: known) else { return known }
+  guard try repository.mayHaveANewerPass(than: known.pass) else { return known }
   do {
     try repository.fetchNotes(stoppingAfter: 20)
   } catch {
@@ -865,7 +873,8 @@ private func runChanged(
   let (tree, untrusted) = try repository.writeTree()
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
-  let pass = try lastPass(entry: entry, in: repository, say: say)
+  let look = try lastPass(entry: entry, in: repository, say: say)
+  let pass = look.pass
   // from the last pass, so commits made after it with no run of their own (a merge, a stage committed on main) are
   // changed too
   let since = try pass.map {
@@ -887,7 +896,8 @@ private func runChanged(
   } else if pass == nil {
     say(
       .passed(
-        "gate: \(noPass), so each test step runs that has not passed for the files it reads, whatever changed"
+        "gate: no commit of \(look.among) has every step passed for it on this system, so each test step runs that has "
+          + "not passed for the files it reads, whatever changed"
       ))
   }
   let passes =
@@ -896,17 +906,13 @@ private func runChanged(
     parts,
     running: untrusted == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
-  let look = passes.flatMap { keep($0, say: say) }
+  let lookAtTheFiles = passes.flatMap { keep($0, say: say) }
   // before the last line, which names the steps that failed
-  began?.sayWhichChanged(asOf: look, say)
+  began?.sayWhichChanged(asOf: lookAtTheFiles, say)
   guard ran.ends.isEmpty else {
     sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1
   }
-  let skipped =
-    ran.skipped.isEmpty
-    ? "every test step ran"
-    : "skipped \(ran.skipped.joined(separator: " ")), each for the reason on its line"
   let last: String
   if let pass {
     let commit = pass.commit.prefix(12)
@@ -915,8 +921,22 @@ private func runChanged(
       ? "\(commit), HEAD, is the last commit every step passed for"
       : "\(pass.after) commits since \(commit), the last one every step passed for"
   } else {
-    last = noPass
+    // the steps that ran are why this line is read, so it says that it is of the time before them
+    last =
+      "before this run no commit of \(look.among) had every step passed for it on this system"
   }
-  say(.passed("gate: passed, \(skipped)\(leftToAnother(ran.elsewhere)); \(last)"))
+  say(
+    .passed(
+      "\(beginningOfTheLastLineOfAPassedRun(skipping: ran.skipped))\(leftToAnother(ran.elsewhere)); \(last)"
+    ))
   return 0
+}
+
+/// The last line of `one-gate test` where it ran its steps and passed begins so; the refusal of a `Gate:` that names the
+/// command alone (Trailers.swift) quotes it as the line to write.
+func beginningOfTheLastLineOfAPassedRun(skipping skipped: [String]) -> String {
+  "gate: passed, "
+    + (skipped.isEmpty
+      ? "every test step ran"
+      : "skipped \(skipped.joined(separator: " ")), each for the reason on its line")
 }
