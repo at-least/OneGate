@@ -256,7 +256,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
 }
 
 #if os(Linux)
-  @Test func oneGateReadsNamesTheLineOfTheStepWhoseReadsMissAFile() throws {
+  @Test(.startsAStrace) func oneGateReadsNamesTheLineOfTheStepWhoseReadsMissAFile() throws {
     try inRepository([
       "src/a": "1", "other": "1",
       "one-gate.json": describedGate(

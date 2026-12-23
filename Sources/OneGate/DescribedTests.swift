@@ -123,9 +123,24 @@ func listingRefused(_ refused: Refused, under: [String]) -> Refused {
 /// A test whose plan runs it again when it fails, as it does not hold each time.
 private let failedAndPassed = "failed a try and passed another"
 
-/// How each test of a result bundle ended, by its name as xcodebuild lists it, from `xcresulttool get test-results
-/// tests`.
-func xcodeTestsRan(_ json: Data) throws -> [String: String] {
+/// What a result bundle says of its tests, each by its name as xcodebuild lists it.
+struct XcodeTestsRan {
+  static let noReason = "OneGate read no reason in the run's record"
+
+  /// How each ended.
+  var ends: [String: String] = [:]
+  /// Why each that was skipped was, where the record says it.
+  var reasons: [String: String] = [:]
+
+  var skipped: [SkippedTest] {
+    ends.filter { $0.value == "Skipped" }.keys.sorted().map {
+      SkippedTest(name: $0, reason: reasons[$0])
+    }
+  }
+}
+
+/// `json` is what `xcresulttool get test-results tests` prints.
+func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
   struct Node: Decodable {
     let name: String
     let nodeType: String
@@ -139,18 +154,32 @@ func xcodeTestsRan(_ json: Data) throws -> [String: String] {
         ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
       }
     }
+
+    /// A message beneath a test that was skipped, beneath its run on a device where it ran on several: a node of its own
+    /// type since Xcode 27, a failure's before. XCTest's begins with "Test skipped - ", Swift Testing's with
+    /// "Test skipped: ".
+    var reasonOfTheSkip: String? {
+      if nodeType == "Skip Message" || (nodeType == "Failure Message" && result == "Skipped") {
+        let said = name.firstMatch(of: /Test skipped(?: - |: |$)/)
+        return said.map { String(name[$0.range.upperBound...]) } ?? name
+      }
+      return (children ?? []).lazy.compactMap(\.reasonOfTheSkip).first
+    }
   }
   struct Results: Decodable { let testNodes: [Node] }
-  var ran: [String: String] = [:]
+  var ran = XcodeTestsRan()
   func walk(_ node: Node, in bundle: String?) {
     let bundle = node.nodeType.hasSuffix("test bundle") ? node.name : bundle
     if node.nodeType == "Test Case", let bundle, let name = node.nodeIdentifier {
       // of one run on several devices, the worst
       let (one, other) = (
-        ran["\(bundle)/\(name)"],
+        ran.ends["\(bundle)/\(name)"],
         node.result == "Passed" && node.failedATry ? failedAndPassed : node.result ?? "unknown"
       )
-      ran["\(bundle)/\(name)"] = one == nil || one == "Passed" ? other : one
+      ran.ends["\(bundle)/\(name)"] = one == nil || one == "Passed" ? other : one
+      if other == "Skipped", let reason = node.reasonOfTheSkip {
+        ran.reasons["\(bundle)/\(name)"] = reason
+      }
       return
     }
     for child in node.children ?? [] { walk(child, in: bundle) }
@@ -186,15 +215,15 @@ extension DescribedXcodebuildTest {
 
   /// Why a run that xcodebuild passed is refused, nil where it is not: a test that was to run and did not, one that ran
   /// and was not listed, one that did not pass, and a run where none passed.
-  func refusal(listed: Set<String>, ran: [String: String]) -> String? {
+  func refusal(listed: Set<String>, ran: XcodeTestsRan) -> String? {
     var refusals: [String] = []
-    let missing = listed.filter { holds($0) && ran[$0] == nil }.sorted()
+    let missing = listed.filter { holds($0) && ran.ends[$0] == nil }.sorted()
     if !missing.isEmpty {
       refusals.append(
         "\(missing.joined(separator: " "))\nxcodebuild built the tests above and ran none of them: look at what its output "
           + "says of them")
     }
-    let notListed = ran.keys.filter { !listed.contains($0) }.sorted()
+    let notListed = ran.ends.keys.filter { !listed.contains($0) }.sorted()
     if !notListed.isEmpty {
       refusals.append(
         "\(notListed.joined(separator: " "))\nxcodebuild ran the tests above and lists none of them, so whether "
@@ -202,7 +231,7 @@ extension DescribedXcodebuildTest {
           + "mends; send these names to OneGate's own repository"
       )
     }
-    let failed = ran.filter {
+    let failed = ran.ends.filter {
       $0.value != "Passed" && $0.value != "Skipped" && $0.value != "Expected Failure"
     }
     if !failed.isEmpty {
@@ -210,8 +239,16 @@ extension DescribedXcodebuildTest {
         failed.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
           + "\nthe tests above did not pass: mend each")
     }
-    if failed.isEmpty, !ran.values.contains("Passed") {
-      refusals.append("no test passed, \(ran.count) were skipped: mend what they were skipped for")
+    // of a run that ran nothing, the tests missing say all there is to say
+    if failed.isEmpty, !ran.ends.isEmpty, !ran.ends.values.contains("Passed") {
+      let skipped = ran.skipped
+      refusals.append(
+        skipped.isEmpty
+          ? "no test passed, each of the \(ran.ends.count) failed as it says it does: add one that passes, or mend what they "
+            + "expect to fail"
+          : "no test passed, \(skipped.count) were skipped: "
+            + "\(namedWithReasons(skipped, noReason: XcodeTestsRan.noReason)): mend what they were skipped for"
+      )
     }
     return refusals.isEmpty ? nil : refusals.joined(separator: "\n")
   }
@@ -241,6 +278,9 @@ struct DescribedGradleTest: Equatable, Sendable {
   }
 }
 
+/// The oldest node whose summary of a run tells how many tests of each file ran.
+let nodeOfTheTests = 26
+
 /// What a `node-test` runs: the files of node's tests among some folders.
 struct DescribedNodeTest: Equatable, Sendable {
   static let endings = ["ts", "mts", "cts", "js", "mjs", "cjs"].map { ".test.\($0)" }
@@ -266,12 +306,14 @@ struct NodeTestsRan {
     /// Of the whole run.
     let passed: Int?
     let skipped: String?
+    /// Of the test skipped, where it gives one.
+    let reason: String?
     let failedTodo: String?
   }
 
   /// How many tests each file that ran to its end holds.
   private(set) var files: [String: Int] = [:]
-  private(set) var skipped: [String] = []
+  private(set) var skipped: [SkippedTest] = []
   /// The tests that failed and are marked "todo", which node lets pass.
   private(set) var todo: [String] = []
   /// Nil where the run did not come to its end.
@@ -284,7 +326,7 @@ struct NodeTestsRan {
       let event = try JSONDecoder().decode(Event.self, from: Data(line.utf8))
       if let file = event.file { files[Self.place(file), default: 0] += event.tests ?? 0 }
       if let passed = event.passed { self.passed = passed }
-      if let name = event.skipped { skipped.append(name) }
+      if let name = event.skipped { skipped.append(SkippedTest(name: name, reason: event.reason)) }
       if let name = event.failedTodo { todo.append(name) }
     }
   }
@@ -299,7 +341,7 @@ struct NodeTestsRan {
     if end != .exited(0) { return "node's tests ended with \(end): mend each that failed above" }
     guard let passed else {
       return
-        "node gave no summary of its run, which tells how many tests of each file ran: run it by a node of version 26 or "
+        "node gave no summary of its run, which tells how many tests of each file ran: run it by a node of version \(nodeOfTheTests) or "
         + "newer"
     }
     var refusals: [String] = []
@@ -323,7 +365,11 @@ struct NodeTestsRan {
     }
     if refusals.isEmpty, passed == 0 {
       refusals.append(
-        "node passed no test, of \(tests) with \(skipped.count) skipped: mend what they were skipped for"
+        skipped.isEmpty
+          ? "node passed no test, of \(tests), and skipped none: it counts one marked \"todo\" as no test passed, so take the "
+            + "mark off each that passes"
+          : "node passed no test, of \(tests) with \(skipped.count) skipped: "
+            + "\(namedWithReasons(skipped, noReason: noReasonGiven)): mend what they were skipped for"
       )
     }
     return refusals.isEmpty ? nil : refusals.joined(separator: "\n")
@@ -337,15 +383,20 @@ let nodeReporter = """
       let said;
       if (type === 'test:summary') {
         said = data.file ? { file: data.file, tests: data.counts.tests } : { passed: data.counts.passed };
-      } else if (type === 'test:pass' && data.skip !== undefined) said = { skipped: data.name };
-      else if (type === 'test:fail' && data.todo !== undefined) said = { failedTodo: data.name };
+      } else if (type === 'test:pass' && data.skip !== undefined) {
+        // a skip that gives no reason is the value true, and a reason is whatever the test gave: a number, an Error
+        said = { skipped: data.name, reason: data.skip === true ? undefined : String(data.skip) };
+      } else if (type === 'test:fail' && data.todo !== undefined) said = { failedTodo: data.name };
       if (said) yield JSON.stringify(said) + '\\n';
     }
   }
 
   """
 
-/// node reads each path it is given as a pattern, in which a folder named `[id]` is one letter of two.
+/// node reads each path it is given as a pattern, in which a folder named `[id]` is one letter of two. By scalars, as a `[`
+/// with a combining mark after it is one Character, which is no `[`.
 func asNodePattern(_ path: String) -> String {
-  path.reduce(into: "") { $0 += "[*?{(".contains($1) ? "[\($1)]" : String($1) }
+  path.unicodeScalars.reduce(into: "") {
+    $0 += "[*?{(".unicodeScalars.contains($1) ? "[\($1)]" : String($1)
+  }
 }

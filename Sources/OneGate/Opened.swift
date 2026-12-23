@@ -61,8 +61,8 @@ struct TracedEnd: Codable {
   }
 }
 
-/// The exit status of a command that could not judge and found nothing wrong: `one-gate reads` with no strace, or a run that
-/// ended before its last step; `one-gate private-names` when GitHub gave no list.
+/// The exit status of a command that could not judge and found nothing wrong: `one-gate reads` with no strace or in a
+/// process that is traced already, or a run that ended before its last step; `one-gate private-names` when GitHub gave no list.
 let notJudged: Int32 = 69
 
 struct NotJudged: Error, CustomStringConvertible {
@@ -230,8 +230,13 @@ private func quoted(in call: Substring) -> [String] {
   call.matches(of: /"((?:[^"\\]|\\.)*)"/).map { unescaped($0.output.1) }
 }
 
-/// strace writes what is not printable ASCII as `\345`, and a quote and a backslash after a backslash.
+/// strace writes what is not printable ASCII as `\345`, but five control characters as C does (`\t`), and a quote and a
+/// backslash after a backslash.
 func unescaped(_ text: Substring) -> String {
+  let controls: [UInt8: UInt8] = [
+    UInt8(ascii: "t"): 9, UInt8(ascii: "n"): 10, UInt8(ascii: "v"): 11, UInt8(ascii: "f"): 12,
+    UInt8(ascii: "r"): 13,
+  ]
   var bytes: [UInt8] = []
   var rest = text.utf8[...]
   while let byte = rest.popFirst() {
@@ -244,7 +249,7 @@ func unescaped(_ text: Substring) -> String {
       bytes.append(octal)
       rest = rest.dropFirst(digits.count)
     } else {
-      bytes.append(next)
+      bytes.append(controls[next] ?? next)
       rest = rest.dropFirst()
     }
   }
@@ -256,6 +261,15 @@ func asStraceWrites(_ path: String) -> String {
   path.utf8.map { byte in
     byte < 0x80 ? String(UnicodeScalar(byte)) : "\\" + String(byte, radix: 8)
   }.joined()
+}
+
+/// Whether `asStraceWrites` holds for a path: strace puts a backslash before a quote and a backslash and writes a control
+/// character as an escape, and `<` and `>` stand around a path in its log. By scalars, as one with a combining mark after
+/// it is no such Character.
+func isWrittenAsItIs(_ path: String) -> Bool {
+  !path.unicodeScalars.contains {
+    $0.value < 0x20 || $0.value == 0x7f || "\"\\<>".unicodeScalars.contains($0)
+  }
 }
 
 /// The files each step opened, or ran the tests built of, that its reads do not name: by step, each with the test
@@ -365,21 +379,30 @@ private let readsRunOnLinux = Refused(
   "one-gate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
     + "held by one-gate test --all")
 
-/// The checkout's root by its real path, where this machine has strace and its log can be read of that path.
+/// The checkout's root by its real path, where this process can start a strace whose log can be read of that path: none
+/// traces it already, and the machine has strace.
 func rootStraceCanTrace(in repository: Repository) throws -> String {
   #if os(macOS)
     throw readsRunOnLinux
   #else
+    // first, as a strace that is installed would not start either
+    if let tracer = try tracerOfThisProcess() {
+      throw NotJudged(
+        description:
+          "one-gate reads ran no step: this process is traced by \(tracer), and a process has one tracer only, so the "
+          + "strace it runs the steps under cannot start. Run one-gate reads outside of that, where nothing traces it: a "
+          + "step of a gate does not run it, as one-gate reads traces every step itself")
+    }
     guard (try? answer(["strace", "--version"])) != nil else {
       throw NotJudged(
         description: "one-gate reads needs strace on the PATH: sudo apt-get install strace")
     }
     let root = try answer(["realpath", repository.root])
-    if root.contains(where: { "\"\\<>".contains($0) || $0.isNewline || $0 == "\t" }) {
+    if !isWrittenAsItIs(root) {
       throw NotJudged(
         description:
-          "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a line's "
-          + "end: run one-gate reads in a clone at another path")
+          "strace's log writes the path \(root) in a way this does not read, as it holds one of \" \\ < > or a control "
+          + "character, as a line's end is: run one-gate reads in a clone at another path")
     }
     return root
   #endif

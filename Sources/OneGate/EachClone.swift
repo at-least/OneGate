@@ -14,6 +14,9 @@ func isBareClone(_ path: String) -> Bool {
     && isFolder("\(path)/refs")
 }
 
+/// Has `one-gate standard` look for what the rules that are coming find too.
+let andWhatIsComing = "--coming"
+
 /// The paths of the clones that `words`, what stands after `--each`, name: those of the folder given first, in the order
 /// of their names, then each given by itself. A folder there whose name begins with a dot is none: the .git of one that
 /// is itself a repository would be read as a bare clone. A path is read from `folder`; `command` is what is refused, and
@@ -68,11 +71,17 @@ func nameOfClone(_ path: String) -> String {
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
 /// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is
 /// written into; `program` is the file that holds them. 0 where every one that has a `one-gate.json` and no longer
-/// the former program's description (`whyLeftOutForTheFormerDescription`) meets it.
+/// the former program's description (`whyLeftOutForTheFormerDescription`) meets it. `coming`, where it is given, are the
+/// rules that are coming (`one-gate standard --coming --each`), to which each is held then as well.
 func holdEachCloneToTheStandard(
-  _ words: [String], from folder: String, program: String, say: (Line) -> Void
+  _ words: [String], from folder: String, program: String, coming: [SwiftRule]? = nil,
+  say: (Line) -> Void
 ) throws -> Int32 {
-  let clones = try clones(named: words, from: folder)
+  let clones = try clones(
+    named: words, from: folder,
+    command: "one-gate standard\(coming == nil ? "" : " \(andWhatIsComing)")")
+  let isHeldToMore = coming?.isEmpty == false
+  if let coming, coming.isEmpty { say(.passed("gate: \(noRuleIsComing)")) }
   // for all of them, and only where one on GitHub needs the answer
   let privateRepositories = askedOnce(privateRepositoriesGitHubGives)
   var met: [String] = []
@@ -93,16 +102,25 @@ func holdEachCloneToTheStandard(
     do {
       switch try inFolder({ copy in
         try endOfTheStandard(
-          ofTheTipOf: clone, copiedTo: copy, program: program, say: sayOfTheClone,
+          ofTheTipOf: clone, copiedTo: copy,
+          by: [program, "standard"] + (isHeldToMore ? [andWhatIsComing] : []), say: sayOfTheClone,
           privateRepositories: privateRepositories)
       }) {
       case .leftOut(let why): say(.passed("gate: \(name): left out, as \(why)"))
       case .met(let tip):
         met.append(name)
-        say(.passed("gate: \(name): main at \(tip) meets the standard (\(seconds(since: began))s)"))
+        say(
+          .passed(
+            "gate: \(name): main at \(tip) meets the standard"
+              + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? []))" : "")
+              + " (\(seconds(since: began))s)"))
       case .refused(let tip, let text):
         found.append(name)
-        say(.failed("gate: \(name): main at \(tip) does not meet the standard:\n\(text)"))
+        say(
+          .failed(
+            "gate: \(name): main at \(tip) does not meet the standard"
+              + (isHeldToMore ? ", or has a place that a later version refuses" : "") + ":\n\(text)"
+          ))
       }
     } catch {
       try refuseIfInterrupted()
@@ -113,7 +131,8 @@ func holdEachCloneToTheStandard(
   guard found.isEmpty else {
     say(
       .failed(
-        "gate: OneGate \(oneGateVersion) refuses \(found.joined(separator: " ")), for what each says above"
+        "gate: OneGate \(oneGateVersion) refuses \(isHeldToMore ? "now, or a later version does, " : "")"
+          + "\(found.joined(separator: " ")), for what each says above"
       ))
     return 1
   }
@@ -122,7 +141,8 @@ func holdEachCloneToTheStandard(
       met.isEmpty
         ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) was held to the standard, as each was left out "
           + "for what is said of it above"
-        : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"))
+        : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"
+          + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? []))" : "")))
   return 0
 }
 
@@ -133,7 +153,7 @@ private enum EndOfTheStandard {
 }
 
 private func endOfTheStandard(
-  ofTheTipOf clone: String, copiedTo copy: String, program: String, say: (Line) -> Void,
+  ofTheTipOf clone: String, copiedTo copy: String, by command: [String], say: (Line) -> Void,
   privateRepositories: () throws -> [PrivateRepository]
 ) throws -> EndOfTheStandard {
   guard let origin = try configuredOrigin(of: clone)
@@ -165,7 +185,7 @@ private func endOfTheStandard(
   }
   let noWorkflow = try refusalOfNoWorkflow(
     in: copy, say: say, privateRepositories: privateRepositories)
-  let (end, text) = try attempt([program, "standard"], in: copy)
+  let (end, text) = try attempt(command, in: copy)
   // a signal ended it too, which says nothing of the clone
   try refuseIfInterrupted()
   // both, so that one look shows all there is to mend

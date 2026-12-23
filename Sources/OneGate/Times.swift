@@ -100,7 +100,8 @@ final class RunTimer: Sendable {
   }
 }
 
-/// The name and the seconds of the test a line ends; nil of one that was skipped, which took none.
+/// The name and the seconds of the test a line ends; nil of one that was skipped, which took none,
+/// and of one that cancelled itself, whose time is of no whole test.
 func testTime(_ line: Substring) -> (name: String, seconds: Double)? {
   guard line.contains(" seconds"), case .ended(let name, let seconds) = testLine(line) else {
     return nil

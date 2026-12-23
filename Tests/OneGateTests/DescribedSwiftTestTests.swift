@@ -443,7 +443,10 @@ private func manifest(_ name: String, _ rest: String) -> String {
     let away = try run()
     #expect(away.status == 1)
     #expect(
-      away.said.contains { $0.contains("b passed no test, 2 were skipped: ") }, "\(away.said)")
+      away.said.contains {
+        $0.contains(
+          /b passed no test, 2 were skipped: \w+\(\), \w+\(\) \(the reason given: later\): mend/)
+      }, "\(away.said)")
 
     try write(
       [

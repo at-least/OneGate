@@ -3,9 +3,14 @@ import Foundation
 /// Where the runs of `one-gate test --all --note --unattended` keep what they printed, in the user's home folder.
 let unattendedLogsInHome = ".cache/one-gate/unattended"
 
+/// Whether `words`, all that `one-gate` is given, ask for a run nobody watches, which starts the gates it tells the end of.
+func asksForAnUnattendedRun(_ words: [String]) -> Bool {
+  words.first == "test" && words.contains(Run.unattended)
+}
+
 /// What the words end with where no gate began, as with no swift on the PATH.
 package func statusWhereNothingRan(_ words: [String]) -> Int32 {
-  words.first == "test" && words.contains(Run.unattended) ? couldNotRun : 1
+  asksForAnUnattendedRun(words) ? couldNotRun : 1
 }
 
 /// What stands before a run nobody watches: the commit it is of, and where its output goes.
@@ -114,11 +119,13 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .notForThisSystem:
     fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
   case .passed where run.isNotNoted:
+    let does = try whatNotingAgainDoes(
+      in: repository.root, elseSaying: "notes it, and runs no step where the pass is recorded")
     say(
       .failed(
         "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
-          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here notes it, and runs "
-          + "no step where the pass is recorded (exit status \(passedWithNoNote))"))
+          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here \(does) "
+          + "(exit status \(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
     say(
@@ -127,7 +134,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
       ))
     return 0
   case .passedAtTheSecondRun(let failed):
-    // after a check the second run was of every step, whose pass the next --note would tell of with no step run
+    // after a check the second run was of every step, whose pass the next --note would tell of as that of a first run
     try forgetPasses(in: ready.record, notIn: ready.recorded)
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
@@ -197,7 +204,8 @@ private func commitsSinceAPass(to commit: String, in repository: Repository) thr
 func notingTheLook(
   in repository: Repository, say: (Line) -> Void, _ look: () throws -> Int32
 ) throws -> Int32 {
-  // what this machine lacks says nothing of the commit, and noted it would keep the look from every other machine
+  // what this machine lacks, or that this process is traced already, says nothing of the commit, and noted it would keep
+  // the look from every other machine
   _ = try rootStraceCanTrace(in: repository)
   guard let commit = try repository.commitOfTheFiles(),
     let gate = try repository.blob(descriptionFile, of: commit)

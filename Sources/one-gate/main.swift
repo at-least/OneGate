@@ -12,6 +12,15 @@ let words = Array(CommandLine.arguments.dropFirst())
 let (environment, swift) = preparedEnvironment(given, home: home, currentDirectory: folder)
 for name in given.keys where environment[name] == nil { unsafe unsetenv(name) }
 for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
+// a gate that runs steps and is traced names itself to all it starts, by which one started inside it tells that it is
+// (tracerOfThisGate); where whether it is traced cannot be told, a gate is refused with why once it asks that before it
+// records
+if let name = tracedGateToName(
+  running: words, as: getpid(), tracedBy: try? tracerOfThisProcess(),
+  given: given[tracedGateVariable])
+{
+  unsafe setenv(tracedGateVariable, name, 1)
+}
 if swift == nil, !asksForItsUsage(words),
   subcommands.contains(where: { $0.name == words.first && $0.place == .checkout })
 {

@@ -53,9 +53,25 @@ enum Run: Sendable, Equatable {
   }
 }
 
-func swiftVersion(in printed: String) -> String? {
+/// The version of a release, `6.4.3`. Each snapshot of a branch says the same one, `6.5-dev`, so the commit of Swift it was
+/// built from, which it says too, stands after it: a pass of one is none of another's. One that does not say its commit is
+/// refused, as nothing would tell a pass of it from one of another snapshot, a machine's own Swift too where a whole run is
+/// of the container's, as the machine's other runs are of its own. `command` is what printed it.
+func swiftVersion(
+  in printed: String, by command: String = "swift --version"
+) throws(Refused) -> String? {
   guard let start = printed.range(of: "Swift version ") else { return nil }
-  return printed[start.upperBound...].split(separator: " ").first.map(String.init)
+  let said = printed[start.upperBound...].prefix { !$0.isNewline }
+  guard let version = said.split(separator: " ").first else { return nil }
+  guard version.hasSuffix("-dev") else { return String(version) }
+  guard let commit = said.firstMatch(of: /Swift ([0-9a-f]+)\)/) else {
+    throw Refused(
+      "\(command) names a snapshot, \(version), and no commit of Swift it was built from, so a pass of it could not be "
+        + "told from one of another snapshot: use a release, or a snapshot whose first line ends as swift.org's do, "
+        + "(LLVM <commit>, Swift <commit>), on the PATH, or in \(containerFile) where docker was asked. It printed: \(printed)"
+    )
+  }
+  return "\(version)-\(commit.output.1)"
 }
 
 func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> String {
@@ -65,7 +81,7 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   guard end == .exited(0) else {
     throw Refused("\(words.joined(separator: " ")) ended with \(end): \(printed)")
   }
-  guard let version = swiftVersion(in: printed) else {
+  guard let version = try swiftVersion(in: printed, by: words.joined(separator: " ")) else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
@@ -499,19 +515,37 @@ private func runTraced(
   return ran.ends.isEmpty ? 0 : 1
 }
 
+/// Why a run records no pass of the whole nor of a step, and goes by none recorded, so that every step runs; nil where it
+/// does both. Under a tracer a program may end otherwise, and a test that starts a tracer of its own skips, so a pass
+/// there would have the next run skip a step whose tests did not all run. The run that `one-gate reads` starts is
+/// `runTraced`, which has no record to keep from.
+///
+/// `fix` ends the line that says why, "" where `why` holds what mends it.
+private func whyNoPassIsRecorded(
+  _ untrusted: UntrustedTree?
+) throws -> (why: String, fix: String)? {
+  if let untrusted { return ("\(untrusted)", "") }
+  return try tracerOfThisGate().map {
+    (
+      "this process is traced by \($0), and tests may skip or end otherwise under a tracer",
+      "; run it where nothing traces it to have its passes recorded"
+    )
+  }
+}
+
 private func runAll(
   _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
   let (tree, untrusted) = try repository.writeTree()
-  if let untrusted {
-    say(.passed("gate: no record is read or written, as \(untrusted)"))
+  if let (why, fix) = try whyNoPassIsRecorded(untrusted) {
+    say(.passed("gate: no record is read or written, as \(why)\(fix)"))
     guard
       let (_, shipped) = try passed(
         parts, in: repository, named: names, since: nil, passes: nil, say: say)
     else { return 1 }
     if !shipped.isEmpty {
-      say(.passed("gate: \(notKept(shipped)), as the run is of no tree git can be trusted with"))
+      say(.passed("gate: \(notKept(shipped)), as no pass of this run is recorded"))
     }
     return 0
   }
@@ -617,19 +651,32 @@ func alreadyPassed(
 
 /// The toolchain of a whole run here that this clone recorded for the files as they are, where nothing is to run, which
 /// is said; nil where the steps are to run, and where they run again for what they ship, that is said. It is asked before
-/// a container is begun, as its image takes minutes to build, so a pass of any Swift counts: the file that names the
-/// container's is among the files, by a tag that does not move (`refuseASwiftImageThatMoves`).
+/// a container is begun, as its image takes minutes to build, so a pass of any Swift counts, where the container's file,
+/// which is among the files, fixes the Swift. Where it does not (`whatFixesNoSwift`), that is said, and `runInAContainer`
+/// looks for a pass of the image's own Swift once it is built.
 func passedInAnEarlierRun(
   _ names: [String], in repository: Repository, say: (Line) -> Void
 ) throws -> String? {
   let (tree, untrusted) = try repository.writeTree()
+  // with no such file the run is refused with the one to write
   guard untrusted == nil,
+    FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)"),
     let pass = try recordedPass(of: names, repository: repository.root)
   else { return nil }
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  // where the steps run again for what they ship, they do so whatever Swift the image has
+  if again == nil, let open = try whatFixesNoSwift(repository: repository.root) {
+    say(
+      .passed(
+        "gate: \(names.joined(separator: " ")) passed on \(pass.on) for the tree \(tree), and \(open) fixes no Swift, so "
+          + "the image is built and asked for its Swift, and nothing more runs where a pass of that one is recorded"
+      ))
+    return nil
+  }
   let passed = try alreadyPassed(
     names.joined(separator: " "), on: pass.on, tree: tree,
     record: try repository.recordFile(of: tree), entry: entry(of: names, on: pass.on),
-    again: try shippedFromAnotherCommit(in: repository, tree: tree), say: say)
+    again: again, say: say)
   return passed ? pass.on : nil
 }
 
@@ -793,7 +840,8 @@ package struct RecordedPass: Equatable, Sendable {
 
 /// The pass of the parts named that a run of all recorded on this system for the files as they are; nil when there is none. What it left to the other system
 /// did not pass here: a release of it asks there, or `one-gate passed`. On Linux a pass of any Swift counts
-/// (`ofAWholeRunHere`), and `on` says which it was.
+/// (`ofAWholeRunHere`), and `on` says which it was: where the container's file fixes none (`whatFixesNoSwift`), it is of
+/// the Swift of its day, as the image alone tells today's.
 package func recordedPass(
   of names: [String], repository: String
 ) throws -> RecordedPass? {
@@ -871,6 +919,7 @@ private func runChanged(
 ) throws -> Int32 {
   let files = try repository.files()
   let (tree, untrusted) = try repository.writeTree()
+  let unrecorded = try whyNoPassIsRecorded(untrusted)
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
   let look = try lastPass(entry: entry, in: repository, say: say)
@@ -880,7 +929,7 @@ private func runChanged(
   let since = try pass.map {
     (commit: String($0.commit.prefix(12)), paths: try repository.changed(from: $0.tree, to: tree))
   }
-  if untrusted == nil,
+  if unrecorded == nil,
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
       record: try repository.recordFile(of: tree), entry: entry,
@@ -890,9 +939,9 @@ private func runChanged(
     began?.sayWhichChanged(say)
     return 0
   }
-  // a file git does not read, or a repository inside the files, may have changed unseen
-  if let untrusted {
-    say(.passed("gate: \(untrusted), so every test step runs"))
+  // of files git cannot be trusted with, one may have changed unseen, and under a tracer a pass is asked for anew
+  if let (why, fix) = unrecorded {
+    say(.passed("gate: no pass is recorded, as \(why), so every test step runs\(fix)"))
   } else if pass == nil {
     say(
       .passed(
@@ -901,10 +950,10 @@ private func runChanged(
       ))
   }
   let passes =
-    untrusted == nil ? try StepPasses(of: tree, in: repository, on: on) : nil
+    unrecorded == nil ? try StepPasses(of: tree, in: repository, on: on) : nil
   let ran = try runParts(
     parts,
-    running: untrusted == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
+    running: unrecorded == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
   let lookAtTheFiles = passes.flatMap { keep($0, say: say) }
   // before the last line, which names the steps that failed

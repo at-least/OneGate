@@ -11,10 +11,10 @@ public func describedGate(
   let checks = checks.isEmpty ? "" : "\n      \"checks\": [\n\(list(checks))\n      ],"
   return """
     {
-      "systems": [\(systems.map(written).joined(separator: ", "))],
+      "systems": [\(systems.map(quotedInJSON).joined(separator: ", "))],
       "parts": [
         {
-          "part": \(written(part)),\(checks)
+          "part": \(quotedInJSON(part)),\(checks)
           "steps": [
     \(list(steps))
           ]
@@ -29,10 +29,10 @@ public func describedGate(
 public func describedStep(_ name: String, _ script: String, reads: String = "src") -> String {
   """
           {
-            "step": \(written(name)),
+            "step": \(quotedInJSON(name)),
             "run": \(shell(script)),
-            "reads": [\(written(reads))],
-            "fix": "mend \(name)"
+            "reads": [\(quotedInJSON(reads))],
+            "fix": \(quotedInJSON("mend \(name)"))
           }
   """
 }
@@ -41,9 +41,9 @@ public func describedStep(_ name: String, _ script: String, reads: String = "src
 public func describedCheck(_ name: String, _ script: String) -> String {
   """
           {
-            "check": \(written(name)),
+            "check": \(quotedInJSON(name)),
             "run": \(shell(script)),
-            "fix": "mend \(name)"
+            "fix": \(quotedInJSON("mend \(name)"))
           }
   """
 }
@@ -51,15 +51,10 @@ public func describedCheck(_ name: String, _ script: String) -> String {
 /// The words that run `script`, on one line where the layout has them there: ten spaces, the key and the comma with them
 /// in 120 characters.
 private func shell(_ script: String) -> String {
-  let words = ["sh", "-c", script].map(written)
+  let words = ["sh", "-c", script].map(quotedInJSON)
   let line = "[\(words.joined(separator: ", "))]"
   if 10 + "\"run\": ,".count + line.count <= 120 { return line }
   return "[\n\(words.map { "            \($0)" }.joined(separator: ",\n"))\n          ]"
-}
-
-private func written(_ text: String) -> String {
-  let escaped = text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
-  return "\"\(escaped.replacing("\n", with: "\\n"))\""
 }
 
 /// Runs the program `one-gate` these tests were built with, by its name, as it is called: it then has no path of its own

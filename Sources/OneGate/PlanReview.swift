@@ -356,9 +356,11 @@ struct PlanToReview {
           + "own")
     }
     let files = try OneGate.answer(
-      git(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", commit]),
+      git([
+        "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", commit,
+      ]),
       in: root
-    ).split(separator: "\n").map(String.init)
+    ).split(separator: "\0").map(String.init)
     let plans = files.filter(isAPlan)
     let others = files.filter { !isADocument($0) }
     guard !plans.isEmpty, others.isEmpty else {
@@ -566,7 +568,9 @@ func fetchForReviews(_ clone: String) throws {
 ///
 /// A reviewer added to the machine's file has reviewed nothing yet, and the plans that stand may be built long since: one
 /// from before its ranges begin that another reviewer finished is not reviewed by it, and is said in `said`, as the
-/// history of its ranges waits for someone to ask. One that nobody finished is.
+/// history of its ranges waits for someone to ask. It is one the start reaches, or one committed before the start was
+/// noted, as on a branch that is not merged: every plan that stands is, while no start is noted, and the look after says
+/// the same of it. One that nobody finished is reviewed, whenever it was made.
 func plansToReview(in clone: String, by reviewers: [String]) throws -> (
   plans: [(commit: String, by: [String])], said: [String]
 ) {
@@ -575,16 +579,24 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
   ).split(separator: "\n").map(String.init).filter { $0 != "refs/remotes/origin/HEAD" }
   let starts = try Dictionary(
     uniqueKeysWithValues: reviewers.map { ($0, try startOfItsRanges(by: $0, in: clone)) })
+  // by the start's line, read once from the notes' history for all the plans
+  var noted: [String: Date] = [:]
   func isBeforeTheStart(_ commit: String, of reviewer: String) throws -> Bool {
     switch starts[reviewer] {
-    case .atTheTip?: true
-    case .after(let tips)?:
-      try tips.contains {
-        try isReached(
-          commit, by: $0, called: "the start \($0.prefix(12)) of the ranges of \(reviewer)",
-          in: clone)
+    case .atTheTip?: return true
+    case .after(let ofTheReviewer)?:
+      return try ofTheReviewer.contains { start in
+        if try isReached(
+          commit, by: start.tip,
+          called: "the start \(start.tip.prefix(12)) of the ranges of \(reviewer)", in: clone)
+        {
+          return true
+        }
+        let time = try noted[start.line] ?? timeNoted(start.line, by: reviewer, in: clone)
+        noted[start.line] = time
+        return try timeCommitted(commit, in: clone) < time
       }
-    case nil: false
+    case nil: return false
     }
   }
   var plans: [(commit: String, by: [String])] = []
@@ -592,8 +604,8 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
   var looked: Set<String> = []
   for branch in branches {
     let standing = try answer(
-      git(["ls-tree", "-r", "--name-only", branch, "--", plansFolder]), in: clone
-    ).split(separator: "\n").map(String.init).filter(isAPlan)
+      git(["ls-tree", "-r", "-z", "--name-only", branch, "--", plansFolder]), in: clone
+    ).split(separator: "\0").map(String.init).filter(isAPlan)
     for plan in standing {
       let added = try commitThatAdded(plan, inHistoryOf: branch, repository: clone)
       guard !added.isEmpty, looked.insert(added).inserted else { continue }
@@ -601,9 +613,11 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
         try answer(git(["rev-list", "--parents", "-n", "1", added]), in: clone)
         .split(separator: " ").count - 1
       let files = try answer(
-        git(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", added]),
+        git([
+          "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", added,
+        ]),
         in: clone
-      ).split(separator: "\n").map(String.init)
+      ).split(separator: "\0").map(String.init)
       // a merge, or a commit beside code, is refused by the gate with its own fix, and reviewed as no plan
       guard parents <= 1, !files.isEmpty, files.allSatisfy(isADocument) else { continue }
       let lines = try reviewLines(of: added, repository: clone).filter(isOfAPlan)
@@ -631,9 +645,9 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
 private enum StartOfItsRanges {
   /// It has not begun (`hasBegunItsRanges`): they will begin at the tip.
   case atTheTip
-  /// After each of these commits of the clone, which its start lines name (`startsNoted`): none where its first range was
-  /// the repository's whole history.
-  case after([String])
+  /// After the commit of each of these start lines (`startsNoted`): none where its first range was the repository's whole
+  /// history.
+  case after([StartNoted])
 }
 
 private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {

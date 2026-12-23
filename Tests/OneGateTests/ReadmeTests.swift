@@ -87,7 +87,8 @@ func pointersAstray(in text: String, root: URL) -> [String] {
   }
   for path in [
     ".github/workflows/gate.yml", ".cache/one-gate/test-main", "refs/one-gate/background",
-    ".local/share/swiftly/bin",
+    ".local/share/swiftly/bin", toolsFolderInHome, jarsFolderInHome, failuresFolderInHome,
+    packagesFolderInHome,
   ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
     #expect(writing.count == 1, "\(path):\n\(writing.joined(separator: "\n"))")
@@ -163,6 +164,59 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
+/// The README gives each folder of a home's cache as the code has it, and what stands after it by a name in brackets.
+@Test func theREADMEGivesEachFolderOfTheCacheAsTheCodeHasIt() throws {
+  let folders = [
+    findingsCloneInHome, reviewsFolderInHome, locksFolderInHome, simulatorsFolderInHome,
+    toolsFolderInHome, jarsFolderInHome, failuresFolderInHome, packagesFolderInHome,
+  ]
+  // the install's own commands alone go by this one
+  let ofTheInstall = ".cache/one-gate/source-\(oneGateVersion)"
+  let given = Set(
+    try readme().matches(of: /~\/(\.cache\/one-?gate\/[A-Za-z0-9._-]+)/).map {
+      String($0.output.1)
+    })
+  #expect(given.sorted() == (folders + [ofTheInstall]).sorted())
+}
+
+/// The README gives the versions a machine needs, for who installs them, as the refusals do.
+@Test func theREADMEGivesTheVersionsAMachineNeedsAsTheCodeHasThem() throws {
+  let text = try readme()
+  #expect(text.contains("it needs Linux, systemd \(systemdOfASandbox) or later"))
+  #expect(text.contains("It needs node \(nodeOfTheTests), and"))
+  let workflow = try String(
+    contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
+  let machines = Set(workflow.matches(of: /runs-on: (\S+)/).map { String($0.output.1) })
+  #expect(machines.count == 1)
+  for machine in machines { #expect(text.contains("on GitHub's\n  `\(machine)`")) }
+}
+
+/// The table of the exit statuses is held row by row, by its first column. Each other sentence that gives one is held here
+/// with what it says of it, as a status that is another end's would send its reader astray; a new one is to be added.
+@Test func eachSentenceOfTheREADMEGivesTheExitStatusOfWhatItTells() throws {
+  let atTheSecond = passedAtTheSecondRunAlone
+  var text = try readme().replacing(/\s+/, with: " ")
+  for sentence in [
+    "and `one-gate due` ends with \(notEachLookedAt) for it.",
+    "the others are looked at, and `one-gate due` ends with \(notEachLookedAt).",
+    "so there a step that changes files ends with \(atTheSecond) (below)",
+    "A run that decides nothing of the commit is neither, and ends with \(atTheSecond) or \(notSurelyTheCommits) (below).",
+    "With \(atTheSecond) the first try failed as a commit's failure does, and the second passed.",
+    "With \(notSurelyTheCommits) the gate itself did not end by itself at a try",
+    "runs of it ended with \(notSurelyTheCommits) or \(atTheSecond);",
+    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where it found nothing and origin "
+      + "did not take its note.",
+    "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
+  ] {
+    #expect(text.contains(sentence), "README.md is to say: \(sentence)")
+    text = text.replacing(sentence, with: "")
+  }
+  let others = text.replacing(/\| (?:6[0-9]|7[0-9]) \|/, with: "").matches(
+    of: /[^.]*\b(?:6[0-9]|7[0-9])\b/
+  ).map { String($0.output) }
+  #expect(others == [], "hold each here by the constant it is of")
+}
+
 /// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
 @Test func theREADMENamesEachSubcommand() throws {
   let named = Set(try readme().matches(of: /`one-gate ([a-z-]+)/).map { String($0.output.1) })
@@ -201,10 +255,6 @@ private func blocks(of language: String, in text: String) throws -> [String] {
         0, passedWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
       ].map(String.init) + ["128 and a signal's number"])
   #expect(try readme().contains(", or `\(Due.noPass)` where no commit of main has one"))
-  #expect(try readme().contains("and `one-gate due` ends with \(notEachLookedAt)."))
-  let ofReads =
-    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where"
-  #expect(try readme().contains(ofReads))
   for command in [Due.wholeGate, Due.reads] {
     #expect(try readme().contains("`\(command)`"), "\(command)")
   }
@@ -304,6 +354,22 @@ private func blocks(of language: String, in text: String) throws -> [String] {
 @Test func theREADMENamesEachRuleOnSwiftsSyntax() throws {
   let said = try readme().matches(of: /\n  - `([a-z-]+)`(?:,|:)/).map { String($0.output.1) }
   #expect(said == SwiftRule.allCases.map(\.rawValue))
+}
+
+/// A rule that `one-gate test` refuses nothing by yet is said to be coming, and no other is.
+@Test func theREADMESaysWhichRulesAreComing() throws {
+  let said = try readme().matches(of: /\n  - `([a-z-]+)`, which is coming/).map {
+    String($0.output.1)
+  }
+  #expect(said == SwiftRule.of(.coming).map(\.rawValue))
+}
+
+@Test func theREADMEGivesEachKindOfExceptionToOneOwnerAndWhatItIsFor() throws {
+  let text = try readme().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  for kind in KindOfException.allCases {
+    let said = "- `\(kind.rawValue)`: \(kind.isFor)."
+    #expect(text.contains(said), "README.md is to say: \(said)")
+  }
 }
 
 /// GitHub's workflow tries the push of a note again on the status a pass whose note was not pushed ends with.

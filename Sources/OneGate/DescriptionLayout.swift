@@ -44,7 +44,7 @@ private func inOneLine(_ value: JSONWithLines) -> String {
   }
 }
 
-func quotedInJSON(_ text: String) -> String {
+package func quotedInJSON(_ text: String) -> String {
   var quoted = "\""
   for scalar in text.unicodeScalars {
     switch scalar {

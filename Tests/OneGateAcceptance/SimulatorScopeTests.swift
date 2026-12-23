@@ -980,12 +980,11 @@ private let inWorkThatHasOne = "this runs in work that has the simulator id-"
 private func stepOnASimulator(
   _ script: String, _ more: String = "", device: String = "iPhone 17 Pro"
 ) -> [String: String] {
-  let words = script.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
-  return [
+  [
     "a": "a", ".gitignore": "state/\n",
     "one-gate.json": """
     {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "screens", "simulator": "\(device)",
-      \(more)"run": ["sh", "-c", "\(words)", "sh", "{udid}"], "reads": ["a"], "fix": "mend it"}]}]}
+      \(more)"run": ["sh", "-c", \(quotedInJSON(script)), "sh", "{udid}"], "reads": ["a"], "fix": "mend it"}]}]}
     """,
   ]
 }

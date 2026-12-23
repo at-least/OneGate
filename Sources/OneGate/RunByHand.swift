@@ -159,10 +159,15 @@ func refuseUnlessPassedHere(
         + "one-gate test --all runs them")
   }
   let left = pass.leftToTheOtherSystem
+  let open = try whatLeavesTheSwiftOpenHere(repository: root)
   say(
     .passed(
       "gate: this machine recorded a pass of every step for the files as they are (\(pass.on))"
         + (left.isEmpty
-          ? "" : ", but for what it left to the other system: \(left.joined(separator: " "))")))
+          ? "" : ", but for what it left to the other system: \(left.joined(separator: " "))")
+        + (open.map {
+          "; \($0) fixes no Swift, so the image may have another by now: one-gate test --all builds it "
+            + "to ask its Swift, and runs every step where no pass of that one is recorded"
+        } ?? "")))
   return 0
 }

@@ -705,7 +705,7 @@ private func projectName() throws -> String {
     .lastPathComponent
 }
 
-/// `one-gate-<project>-<checkout folder>-<eight digits of its own>`: whose it is, for who reads a list of them.
+/// `one-gate-<project>-<checkout folder>-<digits of its own>`: whose it is, for who reads a list of them.
 func simulatorName(of checkout: String, project: String) -> String {
   "one-gate-\(project)-\((checkout as NSString).lastPathComponent)-\(UUID().uuidString.prefix(8))"
 }

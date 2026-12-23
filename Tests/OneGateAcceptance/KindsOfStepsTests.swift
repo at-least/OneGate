@@ -96,7 +96,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
   let other = "web/[id] (group)/b.test.ts"
   try inRepository([
     "web/a.test.ts": test
-      + "test('one', () => {});\ntest('away', { skip: 'no server' }, () => {});\n",
+      + "test('one', () => {});\ntest('away', { skip: 'no server' }, () => {});\ntest('bare', { skip: true }, () => {});\n"
+      // a reason may be of any type
+      + "test('five', (t) => t.skip(5));\ntest('error', (t) => t.skip(new Error('refused')));\n",
     other: test + "test('two', () => {});\n",
     "one-gate.json": described(
       #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["web"]}"#),
@@ -104,7 +106,10 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     let passed = try runs(in: folder)
     #expect(passed.end == .exited(0), "\(passed.text)")
     #expect(
-      passed.text.contains("web: 3 tests of 2 files ran, 1 of them skipped: away"), "\(passed.text)"
+      passed.text.contains(
+        "web: 6 tests of 2 files ran, 4 of them skipped: away (the reason given: no server); bare (no reason was given); "
+          + "five (the reason given: 5); error (the reason given: Error: refused)"
+      ), "\(passed.text)"
     )
     func refuses(_ text: String, _ why: String) throws {
       try write([other: text], in: folder)
@@ -287,7 +292,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #expect(all.end == .exited(0), "\(all.text)")
       #expect(
         all.text.contains(
-          "all: 4 tests ran, as xcodebuild lists them, 1 of them skipped: ProbeTests/Old/testAway(); of no test: ProbeTests/Base"
+          "all: 4 tests ran, as xcodebuild lists them, 1 of them skipped: ProbeTests/Old/testAway() (the reason given: no server); of no test: ProbeTests/Base"
         ), "\(all.text)")
 
       try write(

@@ -15,7 +15,7 @@ package struct Background: Sendable {
   /// Where the worktrees, the logs and what is known of each repository are kept.
   let folder: String
   /// Delivers a text to a repository's session of the system whose gate it is about, as sessions are held on machines of
-  /// both: `<tell> linux|macos --from OneGate <repository> <text>`.
+  /// both: `<tell> linux|macos --from one-gate <repository> <text>`.
   let tell: String
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
@@ -187,7 +187,8 @@ package struct Background: Sendable {
       return .ranNothing
     }
     if known.owedNote == tip {
-      // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record
+      // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record; where the
+      // container's file fixes no Swift, every step runs once the image has another than the one that passed
       let again = try test(
         [oneGate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))
@@ -452,7 +453,7 @@ package struct Background: Sendable {
     for kept in messagesToo ? Known.messages : [] {
       guard let message = known[keyPath: kept] else { continue }
       let system = GateSystem.current.rawValue.lowercased()
-      if tried([tell, system, "--from", "OneGate", name, message.text]) {
+      if tried([tell, system, "--from", "one-gate", name, message.text]) {
         log("\(name): what is to be mended was told to its session")
         known[keyPath: kept] = nil
       } else {

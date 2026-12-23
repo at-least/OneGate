@@ -256,7 +256,8 @@ private func forgetOlderShipped(
     } catch {
       say(
         .failed(
-          "gate: \(folder)/\(name) is not deleted: \(error): delete it, rm -r \(folder)/\(name)"))
+          "gate: \(folder)/\(name) is not deleted: \(error): delete it, "
+            + typedInAShell(["rm", "-r", "\(folder)/\(name)"])))
     }
   }
   let kept =
@@ -301,7 +302,8 @@ private func forgetOlderShipped(
     } catch {
       say(
         .failed(
-          "gate: \(folder)/\(name) is not deleted: \(error): delete it, rm -r \(folder)/\(name)"))
+          "gate: \(folder)/\(name) is not deleted: \(error): delete it, "
+            + typedInAShell(["rm", "-r", "\(folder)/\(name)"])))
     }
   }
 }

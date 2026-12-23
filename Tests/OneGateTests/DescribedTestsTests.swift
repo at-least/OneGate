@@ -41,13 +41,39 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
           {"name": "Outer", "nodeType": "Test Suite", "children": [{"name": "Inner", "nodeType": "Test Suite", "children": [
             {"name": "two()", "nodeIdentifier": "Outer/Inner/two()", "nodeType": "Test Case", "result": "Passed"}]}]}]}]}]}
       """#.utf8))
-  #expect(Set(ran.keys) == listed.on)
-  #expect(ran["AppTests/Old/testSkipped()"] == "Skipped")
+  #expect(Set(ran.ends.keys) == listed.on)
+  #expect(ran.ends["AppTests/Old/testSkipped()"] == "Skipped")
   #expect(listed.off == ["AppTests/Old/off()"])
   // a class others inherit from, which the list names though it holds no test
   #expect(listed.empty == ["AppTests/Base"])
   #expect(probe.refusalOfTheChoice(listed: listed.on, others: [probe]) == nil)
   #expect(probe.refusal(listed: listed.on, ran: ran) == nil)
+}
+
+/// The record has the reason beneath the test, in a node of a type of its own since Xcode 27 and in a failure's before;
+/// beneath the run on a device where there were several.
+@Test func theReasonsOfSkippedTestsAreReadFromXcodesRecord() throws {
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "T", "nodeType": "Unit test bundle", "children": [
+        {"name": "a()", "nodeIdentifier": "a()", "nodeType": "Test Case", "result": "Skipped", "children": [
+          {"name": "Test skipped - no \"server\"", "nodeType": "Skip Message"}]},
+        {"name": "b()", "nodeIdentifier": "b()", "nodeType": "Test Case", "result": "Skipped", "children": [
+          {"name": "T.swift:3: Test skipped: later", "nodeType": "Failure Message", "result": "Skipped"}]},
+        {"name": "c()", "nodeIdentifier": "c()", "nodeType": "Test Case", "result": "Skipped", "children": [
+          {"name": "A phone", "nodeType": "Device", "result": "Skipped", "children": [
+            {"name": "Test skipped: later", "nodeType": "Skip Message"}]}]},
+        {"name": "d()", "nodeIdentifier": "d()", "nodeType": "Test Case", "result": "Skipped"}]}]}
+      """#.utf8))
+  let names =
+    "T/a() (the reason given: no \"server\"); T/b(), T/c() (the reason given: later); "
+    + "T/d() (OneGate read no reason in the run's record)"
+  #expect(
+    saidSkipped(ran.skipped, noReason: XcodeTestsRan.noReason) == ", 4 of them skipped: \(names)")
+  #expect(
+    probe.refusal(listed: Set(ran.ends.keys), ran: ran)
+      == "no test passed, 4 were skipped: \(names): mend what they were skipped for")
 }
 
 /// What `under` adds to the words of the run reaches no build, as the app was built before: tests that then fail far from
@@ -140,6 +166,10 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
     "no test passed, 2 were skipped"
   ),
   (
+    chosen(only: ["T"]), ["T/a()": "Expected Failure", "T/b()": "Expected Failure"],
+    "no test passed, each of the 2 failed as it says it does: add one that passes"
+  ),
+  (
     chosen(only: ["T"]), ["T/a()": "Passed", "T/b()": "Passed", "T/new()": "Passed"],
     "T/new()\nxcodebuild ran the tests above and lists none of them"
   ),
@@ -147,8 +177,16 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
 func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   tests: DescribedXcodebuildTest, ran: [String: String], why: String
 ) {
-  let refusal = tests.refusal(listed: ["T/a()", "T/b()", "U/c()"], ran: ran)
+  let refusal = tests.refusal(listed: ["T/a()", "T/b()", "U/c()"], ran: XcodeTestsRan(ends: ran))
   #expect(refusal?.contains(why) == true, "\(refusal ?? "passed")")
+}
+
+@Test func aRunOfXcodebuildThatRanNothingIsToldOfTheTestsMissingAlone() {
+  let refusal = chosen(only: ["T"]).refusal(listed: ["T/a()", "U/c()"], ran: XcodeTestsRan())
+  #expect(
+    refusal
+      == "T/a()\nxcodebuild built the tests above and ran none of them: look at what its output says of them"
+  )
 }
 
 /// A name of no test is refused from the build's list, before any test runs.
@@ -177,7 +215,7 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
         {"name": "b()", "nodeIdentifier": "b()", "nodeType": "Test Case", "result": "Expected Failure", "children": [
           {"name": "a.swift:2: known", "nodeType": "Failure Message", "result": "Failed"}]}]}]}
       """#.utf8))
-  #expect(ran == ["T/a()": "failed a try and passed another", "T/b()": "Expected Failure"])
+  #expect(ran.ends == ["T/a()": "failed a try and passed another", "T/b()": "Expected Failure"])
   let refusal = probe.refusal(listed: ["T/a()", "T/b()"], ran: ran)
   #expect(
     refusal?.hasPrefix("T/a(): failed a try and passed another\nthe tests above did not pass")
@@ -231,12 +269,16 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
   let both = """
     {"file": "/r/a.test.ts", "tests": 2}
     {"file": "/r/b.test.ts", "tests": 1}
-    {"skipped": "away"}
+    {"skipped": "away", "reason": "no \\"server\\""}
+    {"skipped": "bare"}
 
     """
   let end = "{\"passed\": 2}\n"
   #expect(try nodesRefusal(both + end) == nil)
-  #expect(try NodeTestsRan(both).skipped == ["away"])
+  let names = "away (the reason given: no \"server\"); bare (no reason was given)"
+  #expect(
+    saidSkipped(try NodeTestsRan(both).skipped, noReason: noReasonGiven)
+      == ", 2 of them skipped: \(names)")
   #expect(
     try nodesRefusal(both + end, end: .exited(1))?.hasPrefix(
       "node's tests ended with exit status 1")
@@ -244,8 +286,13 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
   #expect(try nodesRefusal(both)?.hasPrefix("node gave no summary of its run") == true)
   #expect(
     try nodesRefusal(both + "{\"passed\": 0}\n")?.hasPrefix(
-      "node passed no test, of 3 with 1 skipped")
+      "node passed no test, of 3 with 2 skipped: \(names): mend what they were skipped for")
       == true)
+  // as of a file whose every test is marked "todo" and passes
+  let noneSkipped = both.split(separator: "\n").prefix(2).joined(separator: "\n")
+  #expect(
+    try nodesRefusal(noneSkipped + "\n{\"passed\": 0}\n")?.hasPrefix(
+      "node passed no test, of 3, and skipped none: it counts one marked \"todo\"") == true)
   #expect(
     try nodesRefusal("{\"file\": \"/r/a.test.ts\", \"tests\": 2}\n" + end)?.hasPrefix(
       "/r/b.test.ts\neach file above holds no test or ended before") == true)
@@ -495,4 +542,11 @@ func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
 func aJvmTargetIsNamedByTheTextThatChoosesIt(version: String, holds: String, isNamed: Bool) {
   let choice = DescribedChoice(file: "build.gradle", holds: holds, line: 1)
   #expect(DescribedJvmTarget(version: version, chosenBy: choice).isNamedByItsChoice == isNamed)
+}
+
+/// A `[` with a combining mark after it is one Character, and node reads it as the beginning of a class all the same.
+@Test func eachMarkOfAPatternInATestsPathStandsForItself() {
+  #expect(asNodePattern("a/[id]/b.test.ts") == "a/[[]id]/b.test.ts")
+  let marked = asNodePattern("a/[\u{301}id]/b.test.ts")
+  #expect(Array(marked.unicodeScalars) == Array("a/[[]\u{301}id]/b.test.ts".unicodeScalars))
 }

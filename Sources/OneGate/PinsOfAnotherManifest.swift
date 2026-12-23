@@ -113,8 +113,12 @@ func manifestSwiftPMReads(
 }
 
 private func versionOfTheSwiftThatRuns() throws -> SwiftVersionNumbers {
-  let printed = try answer(["swift", "--version"])
-  guard let version = swiftVersion(in: printed) else {
+  try versionOfTheSwift(printing: try answer(["swift", "--version"]))
+}
+
+/// A snapshot, `6.5-dev-<commit>` as `swiftVersion` answers it, is 6.5.0, which its SwiftPM goes by.
+func versionOfTheSwift(printing printed: String) throws -> SwiftVersionNumbers {
+  guard let version = try swiftVersion(in: printed) else {
     throw Refused("swift --version printed no Swift version: \(printed)")
   }
   return numbers(of: version[...])

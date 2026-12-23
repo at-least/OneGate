@@ -187,7 +187,7 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
   (isOfThisSwift: false, tools: "6.3", isRead: true),
 ])
 func theHashIsOfTheManifestSwiftPMReads(isOfThisSwift: Bool, tools: String, isRead: Bool) throws {
-  let printed = try #require(swiftVersion(in: try answer(["swift", "--version"])))
+  let printed = try #require(try swiftVersion(in: try answer(["swift", "--version"])))
   let this = printed.split(separator: ".").prefix(2).joined(separator: ".")
   let name = "Package@swift-\(isOfThisSwift ? this : "6.1").swift"
   try inAResolvedRepository(packageIn: ".", manifests: ["Package.swift": "6.2", name: tools]) {
@@ -228,4 +228,22 @@ func theHashIsOfTheManifestSwiftPMReads(isOfThisSwift: Bool, tools: String, isRe
   let below = ["Package@swift-6.1.swift": "6.1"]
   #expect(try read(below, regular: "6.4", by: (6, 3, 0)) == "Package@swift-6.1.swift")
   #expect(try read(below, regular: "6.4", by: (6, 5, 0)) == "Package.swift")
+}
+
+/// A snapshot's version stands with the commit it was built from, whose digits are no part of its number.
+@Test func aSnapshotOfSwiftReadsTheManifestOfItsVersion() throws {
+  let printed =
+    "Swift version 6.5-dev (LLVM 2a9d3f1c7b5e480, Swift 8e1c2b4d6f0a1b2)\nTarget: x86_64-unknown-linux-gnu\n"
+  let version = try versionOfTheSwift(printing: printed)
+  #expect("\(version)" == "(6, 5, 0)")
+  try inFolder { folder in
+    let tools = "// swift-tools-version:6.2\n"
+    try write(
+      [
+        "Package.swift": tools, "Package@swift-6.4.swift": tools, "Package@swift-6.5.swift": tools,
+        "Package@swift-6.6.swift": tools,
+      ], in: folder)
+    let read = try manifestSwiftPMReads(in: folder) { try versionOfTheSwift(printing: printed) }
+    #expect(read == "Package@swift-6.5.swift")
+  }
 }

@@ -221,13 +221,48 @@ func isReached(_ commit: String, by tip: String, called name: String, in clone: 
   }
 }
 
-/// The tip of each start line `reviewer` noted, whole, but of those the clone lacks, as of a branch rebased since.
-func startsNoted(by reviewer: String, lines: [String], in clone: String) throws -> [String] {
-  try lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer && $0.end == .start }
-    .compactMap {
-      try commitNamed(
-        $0.tip, whichTells: "whether \($0.tip.prefix(12)) of a start line is a commit", in: clone)
+/// A start line of a reviewer's notes and the commit it names, whole.
+struct StartNoted: Equatable {
+  let line: String
+  let tip: String
+}
+
+/// Each start line `reviewer` noted, but of those whose commit the clone lacks, as of a branch rebased since.
+func startsNoted(by reviewer: String, lines: [String], in clone: String) throws -> [StartNoted] {
+  try lines.compactMap { line in
+    guard let read = RangeLine(line), read.reviewer == reviewer, read.end == .start else {
+      return nil
     }
+    let asked = "whether \(read.tip.prefix(12)) of a start line is a commit"
+    return try commitNamed(read.tip, whichTells: asked, in: clone).map {
+      StartNoted(line: line, tip: $0)
+    }
+  }
+}
+
+/// When git committed `commit`.
+func timeCommitted(_ commit: String, in clone: String) throws -> Date {
+  let given = try answer(git(["show", "-s", "--format=%ct", commit]), in: clone)
+  guard let seconds = TimeInterval(given) else {
+    throw Refused("git show -s --format=%ct \(commit) gave \(given), which is no time in seconds")
+  }
+  return Date(timeIntervalSince1970: seconds)
+}
+
+/// When `line` was first among the notes of `reviewer`, by the commit of their ref that wrote it: the line itself holds no
+/// time, and the commit it is noted on may be days older.
+func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> Date {
+  let ref = "\(reviewNotesFetched)\(reviewer)"
+  // each commit that changed how often the line stands in a file: one that took it out and one that noted it again too
+  let commits = try answer(git(["log", "--format=%H", "-S\(line)", ref]), in: clone)
+    .split(separator: "\n").map(String.init)
+  let times = try commits.map { try timeCommitted($0, in: clone) }
+  guard let first = times.min() else {
+    throw Refused(
+      "no commit of \(ref) in \(clone) wrote the line \(line), so when it was noted is not known\n\(lookAtTheClone)"
+    )
+  }
+  return first
 }
 
 /// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
@@ -325,13 +360,6 @@ func rangeToReview(
         + "next range")
   }
   guard let first = commits.first else { return (.reviewed(tip: tip), said) }
-  func committed(_ commit: String) throws -> Date {
-    let given = try answer(git(["show", "-s", "--format=%ct", commit]), in: clone)
-    guard let seconds = TimeInterval(given) else {
-      throw Refused("git show -s --format=%ct \(commit) gave \(given), which is no time in seconds")
-    }
-    return Date(timeIntervalSince1970: seconds)
-  }
   // the newest failed line of R2 on this tip, as lines stand in their order of time; one finished would have ended
   // the range above
   var failedAt: Date?
@@ -340,7 +368,8 @@ func rangeToReview(
     if case .failed(let at?, _) = line.end { failedAt = rangeLineTime(at) }
   }
   let due = rangeDue(
-    firstCommitted: try committed(first), tipCommitted: try committed(tip), failedOnTipAt: failedAt)
+    firstCommitted: try timeCommitted(first, in: clone),
+    tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt)
   return (
     .range(ReviewRange(branch: branch, tip: tip, excluded: excluded, commits: commits, due: due)),
     said
@@ -451,9 +480,9 @@ private func whyNoHistory(of range: ReviewRange, in clone: String) throws -> Str
   for commit in range.excluded + range.commits {
     let held = try answer(
       git(
-        ["diff", "--no-color", "--no-renames", "--name-only", empty, commit, "--"]
+        ["diff", "--no-color", "--no-renames", "--name-only", "-z", empty, commit, "--"]
           + leftOutPathspecs(excluding: false)), in: clone)
-    if let path = held.split(separator: "\n").first {
+    if let path = held.split(separator: "\0").first {
       return "the tree of \(commit.prefix(12)) holds \(path), a path left out of a review"
     }
   }

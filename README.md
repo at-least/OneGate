@@ -72,10 +72,13 @@ system does not let it.
   tag asks it. Of a system whose gate failed on the commit it says that, and what failed, by the note of GitHub's run or
   of `--unattended`. It reads what `one-gate test --all --note` wrote on each system: a git note on the commit, the record's
   line, in a ref of that system's own (`refs/notes/gate/linux`), pushed to origin. `--note` takes files that are
-  committed, and a pass recorded before is noted by it with no step run again; a run without it whose pass has no note
-  ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks of the
-  commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
-  `one-gate passed --here`, which answers for the files as they are, by this machine's record.
+  committed, and a pass recorded before is noted by it with no step run again; on Linux, where `one-gate.Dockerfile`
+  fixes no Swift ("How a run ends, and what it records", below), it builds the image first to ask its Swift: where that is
+  the Swift that passed no step runs again, and where it is another every step does. A run without `--note` whose pass
+  has no note ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks
+  of the commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
+  `one-gate passed --here`, which answers for the files as they are, by this machine's record, and says where the
+  container's image may have another Swift by now than the one that passed.
 - `one-gate shipped <folder>` copies into the folder the files a passed `one-gate test --all` of the tree of HEAD's
   commit built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
@@ -106,14 +109,19 @@ system does not let it.
   wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is to
   print what was found broken: it judges none, and asks for each to be read. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
-  took over a second is said with its time. Each file that changed, was deleted or was added while it ran, or while
-  `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
+  took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
+  deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
   git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
   reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
   run of it that failed names none. `one-gate standard --each <folder of clones>` holds the tip of origin's main of each
   clone there, and of each that a `--repository <folder>` names, to the version that runs it, in a copy, a private
   repository to having no workflow and a public one to having one, so that what an upgrade refuses of the files is met
   before it is installed. A folder whose name begins with a dot is looked at where a `--repository` names it alone.
+  `one-gate standard --coming` holds the files to the standard and then to the rules that are coming, those a later
+  version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while either finds something.
+  It looks at the files for them each time, as the pass recorded for a tree is the standard's without them. Its last line
+  says how many places are left, or that none is; where no rule is coming it says that, and ends as `one-gate standard`
+  does. `one-gate standard --coming --each <folder of clones>` does so for the main of each clone.
 - `one-gate systems` prints the systems the gate runs on, `one-gate version` or `one-gate --version` the program's own version.
 - `one-gate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `onegate` ("Install `one-gate`", below) among them. A run of every step on Linux
@@ -264,7 +272,8 @@ is `true` is left out where it is not so.
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
-    functions of the repository that each thread of theirs stood in, by file and line. It takes no
+    functions of the repository that each thread of theirs stood in, by file and line. The tests skipped are named with
+    the reason each gave, or that it gave none, and a run that skipped every one is refused. It takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. To list them xcodebuild starts
@@ -277,15 +286,15 @@ is `true` is left out where it is not so.
     which macOS's crash report alone tells; the refusal names that report. How many tests ran is said before that is
     looked for: a report of which nothing tells whether it is of these tests is refused too, and where it is not known
     whether macOS was still writing one, the run says so and passes. A run whose result bundle cannot be read is refused,
-    as nothing else says what each test came to, and the bundle is kept. A test the build leaves out, as one under an
-    `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a crash of a process named
-    `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with "Critical process xctest
-    crashed" and none of their assertions failed. The report `xctest-<time>.ips` in `~/Library/Logs/DiagnosticReports`
-    names the test bundle that crashed: where it is another repository's, run yours again; where it is your own, mend that
-    crash.
+    as nothing else says what each test came to, and the bundle is kept. The tests skipped are named, with the reason
+    where the bundle has it. A test the build leaves out, as one under an `#if` it does not meet or in a file its project
+    excludes, is in no such list. On a Mac a crash of a process named `xctest`, of whatever repository's tests, fails the
+    UI tests that run at that time, with "Critical process xctest crashed" and none of their assertions failed. The report
+    `xctest-<time>.ips` in `~/Library/Logs/DiagnosticReports` names the test bundle that crashed: where it is another
+    repository's, run yours again; where it is your own, mend that crash.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
-    It needs node 26, and names the tests that were skipped.
+    It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.
   - `"detekt"` runs detekt's own program over sets of sources no Gradle build of the repository compiles, each by the
     `"jars"` it names with their SHA-256; `"gradle-detekt"` runs a task of a Gradle build. Each plants a println and a
     Java platform type, removes them after, and refuses a detekt that does not report both, as its type-resolving rules
@@ -371,10 +380,84 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so
-    imported. State that threads share is in a `Mutex` or an `Atomic`, which a final class holds in a `let` and is then
-    `Sendable`; what one thread uses at a time is no `Sendable` and is given over through a `Mutex<Value?>`. A system
-    class whose subclass must say `@unchecked Sendable` again (`JSONDecoder`, `Operation`) is held by a type of one's
-    own, and not subclassed. What a pointer points to is not checked.
+    imported. State that threads share is given one owner, by the first way that fits of those `one-owner` lists (next);
+    what one task uses at a time is no `Sendable` and is given over as a `sending` parameter. A system class whose
+    subclass must say `@unchecked Sendable` again (`JSONDecoder`, `Operation`) is held by a type of one's own, and not
+    subclassed. What a pointer points to is not checked.
+  - `one-owner`, which is coming: `one-gate standard --coming` alone tells of it, and `one-gate test` refuses nothing by
+    it yet. Outside a test (a file that imports Testing or XCTest, or lies in a folder whose name ends in `Tests`), each
+    declaration, parameter or call that names a lock or an atomic, those of `locks` in Sources/OneGate/OneOwner.swift, a
+    module before the name or not. One lock is one finding, at its declaration: the line of an `init` that makes it is
+    one only where the file declares nothing it could be given to, and what the body of a function that returns a lock
+    makes is no second one. A lock handed on as a parameter is one of its own, and no comment may stand above it (below):
+    where the lock stays, what is handed on is the type that holds it in its `private let`, with a method for what is done
+    under the lock, as for state that a render callback of the system's reads.
+    What a lock holds belongs to nobody: each function that reaches it has to be read to know what may change it. State
+    has one owner, a task or an actor, and the others are given values or send it a message. The first of these that
+    fits is taken, as it is the simplest:
+    1. A value that a task returns (`async let`, a task group), in place of a box that several write to.
+    2. An `AsyncStream` that one task reads, and which so owns the state. Its continuation's `yield` waits for nobody,
+       so a synchronous function, a callback too, sends by it. The stream is made with a `bufferingPolicy`, as the
+       default, `.unbounded`, keeps in memory all that was yielded and not read yet: `.bufferingOldest(100)`, by which
+       the `yield` of a full stream hands the caller its own message back (`.dropped(message)`); that of one that has
+       ended answers `.terminated`, and the message is lost as well. A lock lost no update, so the caller then fails or
+       says what was lost. `.bufferingNewest(100)` throws away the oldest message instead, which was another caller's,
+       and is for where the latest value alone counts. A synchronous function yields to the stream where an actor owns
+       the state too: the one task that reads the stream then calls the actor. It starts no `Task { await owner.add(x)
+       }` for each call, as two such tasks may arrive in either order.
+    3. An actor, for state that lives longer and that several ask for. A method that held a lock from its reading to its
+       writing let nobody in between; an actor lets other calls in at each `await`, and they change what was read. So a
+       method that is given `await` by rote, `if count < limit { await open(); count += 1 }`, adds a race that the lock
+       did not have. There are two ways out. What is awaited is awaited before the reading or after the writing, so that
+       no `await` stands between them. And where work must happen once for all who ask (a connection, a token), its
+       `Task` is kept in the state, written there before the first `await`, and the others await its `value`.
+
+    What no task can own stays in a lock, whose declaration says so:
+
+    ```swift
+    import Synchronization
+
+    /// The signal that came, 0 where none did.
+    // one-owner: signal-handler: the handler of SIGINT and SIGTERM writes it
+    private let interruption = Atomic<Int32>(0)
+    ```
+
+    The comment is one line, however long, right above the line of the `private let`: below the doc comment and each
+    attribute that has a line of its own, where `one-gate format` leaves it. It gives a kind, and why:
+    - `outside-the-process`: a resource outside the process that takes one user at a time, as a database's writer or a
+      child's pipe, held by the one type that owns it.
+    - `signal-handler`: what a C signal handler reads or writes, which can await nothing and may stop the program between
+      any two instructions, in an Atomic alone. A handler that waits for a lock may wait for ever, as the code it stopped
+      may hold it.
+    - `synchronous-caller`: a caller that is not yours and does not await, which the reason names: a callback that the
+      system makes and waits for, or a synchronous requirement of a protocol that is the system's or of a package not
+      your own; a synchronous function of your own is none, and is made async or yields to a stream.
+
+    It stands above a `private let` alone, stored in a type or at the top of a file, as one type or one file is to own
+    the state. `fileprivate` is refused: in a type it lets every other type of the file in, and at the top of a file
+    swift-format has `private` in its place. Above a parameter, a `var`, a `let` of a function or one that others reach
+    it is refused, and so it is above a lock whose value is written with a generic parameter of a type around it
+    (`Mutex<Value>`, `Mutex<[Value]>` or `Mutex<(value: Value?, count: Int)>` in `final class Box<Value>`), as one
+    reason would cover every use of the box. A type of its own that is named there and holds a `Value` itself is
+    accepted (`Mutex<State>` with `struct State { var value: Value }`), as a job of any value may be the one owner of a
+    real resource: the reason names that resource. A parameter that is a size (`final class Ring<let count: Int>`) makes
+    no box for any value. Where no type is written (`Mutex(Value())`), what the argument says of it is read, so that a
+    value of another type has it written (`Mutex<Int>(Value.bitWidth)`), and of a type in an `extension Box` the
+    parameters of `Box` are not known, as it may be declared in another file. One with no lock under it is refused in a
+    test too, as it would stay when the lock is gone. This comment is allowed where `swift-format-ignore`, `@Suppress`
+    and `eslint-disable` are refused, as exceptions that a file writes for itself: those silence what can be mended, and
+    this names what cannot, of a closed list, by a reason that stands where the lock does.
+
+    One shape needs no comment: a `let` in the body of a synchronous function that itself calls
+    `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
+    as such a function has no task that could return them. The `let` makes the lock itself (`= Mutex(0)`), and takes
+    none that a call or another name gives it. No closure but that call's names the lock, and no function or getter
+    within it or beside it; and each use of the name, there and in the function itself, calls one of the lock's methods
+    there and then. A capture list is read where its closure is made, so it may read a value (`[count = answers.withLock
+    { $0.count }]`) and may not take the lock (`[answers]`). No use gives the lock (`answers.self` too) or a method of
+    it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
+    outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
+    calls another that calls `concurrentPerform` is reported.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
@@ -524,9 +607,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   one is not imported by its own name, or an import is of no target, no product depended on and no module of the
   toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
-  in `~/.cache/one-gate/packages` for a week, by what the manifest gives and by the `Package.resolved`, so the next look
-  resolves and fetches nothing (`PackagesKept` in Sources/OneGate/PackageDependencies.swift); a full run on Linux, whose
-  container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
+  in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what
+  the manifest gives and by the `Package.resolved`, so the next look resolves and fetches nothing; a full run on Linux,
+  whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
 - A `Package.resolved` that was not made from the `Package.swift` beside it: its `originHash` is not the SHA-256 of that
@@ -630,7 +713,12 @@ is skipped when what it tests changed. So a gate has two runs:
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
   then. It does not see a file read by a container, over ssh or by a service that runs already, a folder listed and not
   opened, what another build than Swift's put into a program before the step, tests chosen by a filter that names no
-  target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails.
+  target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails. A process has one tracer
+  only, so in a process that is traced already it refuses before it runs a step, and names what traces it. A test that
+  starts a tracer of its own fails under it for the same cause, and is to be skipped where `TracerPid` in
+  `/proc/self/status` is not 0, with the reason, which the step's line then says. So `one-gate test` in a process that is
+  traced runs every step, records no pass of any, and says what traces it. `one-gate test --all` goes by the passes
+  recorded and records its own there too, as docker's daemon starts its container and nothing traces the tests in it.
 - `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
   (below), and by hand before a release and before a library's tag: every test step, and a pass recorded. A step it
   fails that reads none of the files changed since that last pass was skipped by every run since, and it says so: when
@@ -726,11 +814,17 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   untracked ones too, the tree their commit would have) already passed the same parts on this system: it then says so
   and runs nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's
   worktrees share, with the system, the Swift on the PATH and OneGate's version and build, so another of any runs the
-  parts again, but on Linux, where a pass of any Swift counts, as the container's is named by a file of the tree, and is
-  found before a container is begun: so a `FROM swift:` whose tag names no full version (`swift:6.4`) is refused, as it
-  moves to another Swift while the files stay (`refuseASwiftImageThatMoves` in Sources/OneGate/Container.swift). A
-  pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files (a repository inside them, a submodule or a clone, a file git is told to
-  take as unchanged, or one it cannot add) has no record read or written; on Linux `one-gate test --all` refuses it, as
+  parts again. On Linux the Swift is the container's. Where `one-gate.Dockerfile` fixes it, as the image is made from
+  Swift's own by a full version or a digest (`FROM swift:6.4.3-trixie`), a pass of any Swift counts and is found before
+  the image is built. Where it does not (`FROM swiftlang/swift:nightly-main-trixie`, or `FROM debian:13` with a `RUN`
+  that installs Swift; `whatFixesNoSwift` in Sources/OneGate/Container.swift tells), the image is built first and asked
+  for its Swift, and a pass of that one alone counts. Whether the file fixes the Swift is read from the `FROM` that
+  the last stage begins with alone, through the names of earlier stages: a `RUN` or a `COPY --from` that puts another
+  Swift over that of a `FROM swift:6.4.3-trixie` is not seen, and a pass of any Swift counts there too. A `FROM swift:`
+  whose tag names no full version (`swift:6.4`) is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
+  (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
+  no record read or written; on Linux `one-gate test --all` refuses it, as
   its container is given the tree.
 - A program runs for `"stops-after"` seconds at most, `programBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
@@ -791,8 +885,8 @@ done that work is not. The first run to need it makes it, which takes some minut
 booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. The work is
 given one once `simctl bootstatus -b` has answered and `simctl list` shows it booted: one it shows off is refused, and
 one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGate/Simulator.swift is
-said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<eight digits>`, and held
-by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
+said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<digits of its
+own>`, and held by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
 is. `onegate` and `one-gate` share that folder, the settled simulators and the turn below while both are on a machine
 (Sources/OneGate/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
@@ -834,9 +928,10 @@ the new version: `install`, Linux's and macOS's alike, puts a file in the link's
 it was.
 
 Before an upgrade, the new version's program is run from its folder, `one-gate standard --each ~/projects`: a rule of it
-holds every repository of the machine from the moment it is installed, so what it refuses is mended first. The way back
-from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
-the version that gave it, so what the faulty one passed runs again.
+holds every repository of the machine from the moment it is installed, so what it refuses is mended first. What a rule
+that is coming finds is mended before there is such a version, as `one-gate standard --coming --each ~/projects` lists
+it. The way back from a version that turns out faulty is the version before, installed by the same commands with its
+number: a pass names the version that gave it, so what the faulty one passed runs again.
 
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
 installed beside it until each repository has moved. You move it in one commit:
@@ -941,7 +1036,7 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - After a failure the failed steps run once more, by `one-gate test`, or every step when a check stopped the first run
   or it named no step. What failed (with the end of the output, where the gate ended by itself and named no step),
   whether it passed then, the commits since the last full pass and the files all was printed to go to the repository's
-  session by `<tell> linux|macos --from OneGate <repository> <text>`, the system whose gate it is about, once for the
+  session by `<tell> linux|macos --from one-gate <repository> <text>`, the system whose gate it is about, once for the
   same steps in `toldAgainAfter` in Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit
   status but 0) is sent again at each look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to
   the user by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as
@@ -949,8 +1044,10 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
-  and runs no step where the pass is recorded. One that passes only the second time has no note:
-  `one-gate test --all --note` by hand gives it one.
+  and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds
+  the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step
+  does. One that passes only the
+  second time has no note: `one-gate test --all --note` by hand gives it one.
 - After a pass on Linux, `one-gate reads` (above) runs when `one-gate.json` changed since it last did, or once
   `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
   the repository's session, and the pass stands.
@@ -1097,7 +1194,7 @@ the last such line is the one. The very last line says how it ended. Its exit st
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
 | 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
-| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded |
+| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step does |
 | 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
 | 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: the failed steps alone where it named steps, else every step. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
 | 78 | it failed, and the machine or the network may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |
@@ -1116,8 +1213,8 @@ none of these, that and its exit status alone.
 
 `one-gate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its
 words or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did
-not take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it; on
-macOS it ends with 1, notes nothing and says to run it on Linux.
+not take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it, and so
+does a process that is traced already; on macOS it ends with 1, notes nothing and says to run it on Linux.
 
 ### A commit, or a text to publish
 

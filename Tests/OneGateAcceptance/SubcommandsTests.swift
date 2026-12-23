@@ -295,6 +295,45 @@ import Testing
   }
 }
 
+/// The program itself: a lock is told of here and in each clone's main, and one under an exception is not. What one-gate
+/// test and the standard say of it, and the words of the last line, are held where the rules' stages are seen.
+@Test func standardComingTellsOfThePlacesHereAndInEachClonesMain() throws {
+  try inFolder { home in
+    let good = describedGate(describedStep("unit", "true"))
+    let mended = "// one-owner: signal-handler: SIGINT's writes it\nprivate let state = Atomic(0)\n"
+    let lock = "let state = Mutex(0)\n"
+    for (place, text) in [("clones/kite", lock), ("clones/lark", mended), ("wing", lock)] {
+      let origin = "\(home)/origins/\((place as NSString).lastPathComponent)"
+      try inRepository(["Sources/A.swift": text, "src/a": "1", "one-gate.json": good]) { made in
+        try git(["clone", "--quiet", "--bare", made, origin], in: home)
+      }
+      try git(["clone", "--quiet", origin, "\(home)/\(place)"], in: home)
+    }
+    let found = "Sources/A.swift:1: the declaration of state names Mutex"
+    let here = try oneGate("standard", "--coming", in: "\(home)/clones/kite")
+    #expect(here.end == .exited(1), "\(here.text)")
+    #expect(here.text.contains(found), "\(here.text)")
+    let none = try oneGate("standard", "--coming", in: "\(home)/clones/lark")
+    #expect(none.end == .exited(0), "\(none.text)")
+
+    let each = try oneGate(
+      "standard", "--coming", "--each", "clones", "--repository", "wing", in: home)
+    #expect(each.end == .exited(1), "\(each.text)")
+    for name in ["kite", "wing"] {
+      let refused = try Regex("gate: \(name): main at [0-9a-f]{12} does not meet the standard")
+      #expect(each.text.contains(refused), "\(each.text)")
+    }
+    #expect(each.text.contains(found), "\(each.text)")
+    #expect(
+      each.text.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/), "\(each.text)")
+    let noFolder = try oneGate("standard", "--coming", "--each", in: home)
+    #expect(noFolder.end == .exited(1))
+    #expect(
+      noFolder.text.contains("one-gate standard --coming --each is given no folder of clones"),
+      "\(noFolder.text)")
+  }
+}
+
 /// A clone in no such folder is held too, and a private repository to having no workflow and a public one to having one,
 /// as one-gate test holds them.
 @Test func standardEachHoldsACloneElsewhereAndWhetherOneIsToHaveAWorkflow() throws {
@@ -534,7 +573,7 @@ import Testing
   /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
   /// running that opens a file once the last step runs, and `made`, the last, waits for that and reads what it wrote
   /// itself.
-  @Test func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
+  @Test(.startsAStrace) func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
     // each ends by itself where the other never comes to it
     func waits(for file: String, upTo seconds: Int) -> String {
       "n=0; until [ -e \(file) ]; do n=$((n + 1)); [ $n -lt \(20 * seconds) ] || exit 3; sleep 0.05; done"
@@ -593,7 +632,7 @@ import Testing
   /// A traced run that ran no test step is told by its own end on the last line of one-gate reads, which
   /// `one-gate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
   /// part, here of a worktree's link that git would not ignore.
-  @Test func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
+  @Test(.startsAStrace) func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(69), "\(text)")
@@ -622,10 +661,80 @@ import Testing
     }
   }
 
+  @Test(.startsAStrace) func readsInAProcessThatIsTracedRunsNoStepAndSaysWhatTracesIt() throws {
+    try inRepository([
+      "a": "1",
+      "one-gate.json": describedGate(
+        describedStep("s", ": >../ran", reads: "a"), part: "p", systems: ["linux"]),
+    ]) { folder in
+      let (end, text) = try attempt(
+        ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine() + [
+          try besideTheTests("one-gate"), "reads",
+        ], in: folder)
+      #expect(end == .exited(69), "\(text)")
+      #expect(
+        text.wholeMatch(
+          of:
+            /gate: one-gate reads ran no step: this process is traced by process [0-9]+ \(strace\), and a process has one tracer only, so the strace it runs the steps under cannot start\. Run one-gate reads outside of that, .*/
+        ) != nil, "\(text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text)")
+    }
+  }
+
+  /// A test that starts a strace skips in a traced gate, so a pass there would have the next run skip its step. A gate that
+  /// a step of a traced one starts in another repository, as the tests of a gate do, records its own as ever.
+  @Test(.startsAStrace) func aGateThatIsTracedRecordsNoPassAndOneItsStepStartsElsewhereDoes() throws
+  {
+    let program = try besideTheTests("one-gate")
+    func gate(_ script: String) -> [String: String] {
+      [
+        "a": "1",
+        "one-gate.json": describedGate(
+          describedStep("s", script, reads: "a"), part: "p", systems: ["linux"]),
+      ]
+    }
+    try inRepository(gate("echo ran >>../inner-ran")) { inner in
+      try inRepository(
+        gate("echo ran >>../ran; cd '\(inner)' && env -u ONE_GATE_CONTAINER '\(program)' test")
+      ) { folder in
+        func ran(_ file: String) -> Int {
+          ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        // the changed steps, and as in the container the whole, which records a pass of the tree
+        for (count, words) in [(1, ["test"]), (2, ["test", "--all"])] {
+          let (end, text) = try attempt(
+            ["strace", "-f", "-o", "/dev/null", "env"]
+              + (words.count > 1 ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
+              + [program] + words, in: folder)
+          #expect(end == .exited(0), "\(text)")
+          let said = text.matches(
+            of:
+              /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests .* under a tracer.*; run it where nothing traces it to have its passes recorded\n/
+          )
+          #expect(said.count == 1, "\(text)")
+          #expect(ran("\(folder)/../ran") == count, "\(text)")
+        }
+        // a shell that a gate of another tracer left running holds that one's name
+        let (end, text) = try attempt(
+          ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine()
+            + ["ONE_GATE_TRACED_GATE=1 1", program, "test"], in: folder)
+        #expect(end == .exited(0), "\(text)")
+        #expect(text.contains(", as this process is traced by process "), "\(text)")
+        // the gate inside passed once for its files, in the first
+        #expect(ran("\(inner)/../inner-ran") == 1)
+        let untraced = try oneGate("test", in: folder)
+        #expect(untraced.end == .exited(0), "\(untraced.text)")
+        #expect(ran("\(folder)/../ran") == 4, "\(untraced.text)")
+        let again = try oneGate("test", in: folder)
+        #expect(ran("\(folder)/../ran") == 4, "\(again.text)")
+      }
+    }
+  }
+
   /// `one-gate test-main` runs one-gate reads in a worktree git added, which holds none of the main checkout's ignored
   /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
   /// after it.
-  @Test func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
+  @Test(.startsAStrace) func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([
       ".gitignore": "/data\n*.bin\n", "a": "1",
       "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data rom.bin\"\n",

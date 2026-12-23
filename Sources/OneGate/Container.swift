@@ -29,8 +29,9 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// git ignores that `LABEL one-gate.reads` names (`placesOfReads`), and nothing else of the machine: no other file of the
 /// home folder, no key, no service. Both stand at the paths they have on the machine,
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
-/// machine. A pass is recorded in this clone, as that of a run on the machine is. `program` is the file the container is
-/// given as this program.
+/// machine. A pass is recorded in this clone, as that of a run on the machine is. Where the files fix no Swift
+/// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
+/// `program` is the file the container is given as this program.
 func runInAContainer(
   repository: Repository, names: [String],
   program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
@@ -67,6 +68,18 @@ func runInAContainer(
   let on = try toolchain(printedBy: ["docker", "run", "--rm", image, "swift", "--version"])
   let wanted = entry(of: names, on: on)
   let record = try repository.recordFile(of: tree)
+  // where the files fix the Swift, their record was asked before the image was built, and where the steps run again for
+  // what they ship, that was said then
+  if try whatFixesNoSwift(repository: inside.checkout) != nil,
+    try shippedFromAnotherCommit(in: repository, tree: tree) == nil,
+    try alreadyPassed(
+      names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted, again: nil,
+      say: say)
+  {
+    // no more at the image, for what the run does after this
+    try WhereAGateStopped.nowhereItNames.writeForTheStarter()
+    return (0, on, nil)
+  }
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
@@ -183,9 +196,10 @@ func dockersCgroupDriver(stoppingAfter bound: Int = dockerAnswersWithin) throws 
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
-/// moves on.
+/// moves on. No tag of Swift's image is of a snapshot, 6.5-dev, so it asks for a release's.
 private func fullVersion(ofSwift on: String) -> String {
   let version = String(on.components(separatedBy: "Swift ").last?.prefix { $0 != "," } ?? "")
+  if version.contains("-dev") { return "<a release's full version>" }
   return version.contains(/^[0-9]+\.[0-9]+$/) ? "\(version).0" : version
 }
 
@@ -586,7 +600,7 @@ private func started(
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
-    "\(inside.tools):\(home)/.cache/one-gate/tools", "\(inside.jars):\(home)/.cache/one-gate/jars",
+    "\(inside.tools):\(home)/\(toolsFolderInHome)", "\(inside.jars):\(home)/\(jarsFolderInHome)",
     "\(inside.program):\(gateInTheContainer):ro", "\(inside.passwd):/etc/passwd:ro",
     "\(inside.group):/etc/group:ro",
   ]
@@ -765,8 +779,8 @@ private struct Inside {
     group = "\(folder)/group"
     // docker makes a folder to mount at that is not there, as root, which this user could not delete after
     var folders = [
-      "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/one-gate/failures",
-      "\(home)/.cache/one-gate/tools", "\(home)/.cache/one-gate/jars", downloads, tools, jars,
+      "\(home)/.cache/org.swift.swiftpm", "\(home)/\(failuresFolderInHome)",
+      "\(home)/\(toolsFolderInHome)", "\(home)/\(jarsFolderInHome)", downloads, tools, jars,
       failures,
     ]
     if repository.root.hasPrefix("\(real)/") {
@@ -995,26 +1009,93 @@ private func instructions(ofADockerfile text: String) -> [(line: Int, text: Stri
   return found
 }
 
+/// A `FROM` of a Dockerfile that names an image, and no earlier stage of the file.
+private struct ImageNamed {
+  let line: Int
+  let text: String
+  /// The tag of Swift's own image, empty where the `FROM` gives none; nil where the image is another.
+  let tagOfSwifts: String?
+  /// Whether the image is Swift's own by a full version or by a digest, which move to no other Swift. The one answer
+  /// `refuseASwiftImageThatMoves` and `whatFixesNoSwift` go by. A digest of another image is no such answer, as a `RUN` on
+  /// it may install the newest Swift, and neither is a digest or a version that an `ARG` gives.
+  let fixesItsSwift: Bool
+
+  init(line: Int, text: String, image: Substring) {
+    self.line = line
+    self.text = text
+    let named = image.wholeMatch(
+      of: /(?:(?:docker\.io\/)?library\/|docker\.io\/)?swift(?::([^@]*))?(@.+)?/)
+    tagOfSwifts = named.map { String($0.output.1 ?? "") }
+    fixesItsSwift =
+      named.map {
+        $0.output.2?.wholeMatch(of: /@[a-z0-9]+:[0-9a-f]+/) != nil
+          || $0.output.1?.contains(/^[0-9]+\.[0-9]+\.[0-9]+(-|$)/) == true
+      } ?? false
+  }
+}
+
+/// Each `FROM` of an image, and the one that the last stage, which docker makes the image of, comes from through the
+/// names of earlier stages; nil where the text has no `FROM`, which docker refuses.
+private func imagesNamed(inADockerfile text: String) -> (
+  all: [ImageNamed], ofTheLastStage: ImageNamed?
+) {
+  var all: [ImageNamed] = []
+  var last: ImageNamed?
+  // docker takes the name of a stage in any case
+  var stages: [String: ImageNamed] = [:]
+  for (line, instruction) in instructions(ofADockerfile: text) {
+    let words = instruction.split(whereSeparator: \.isWhitespace)
+    guard words.first?.uppercased() == "FROM" else { continue }
+    let given = words.dropFirst().drop { $0.hasPrefix("--") }
+    guard let image = given.first else { continue }
+    let from: ImageNamed
+    if let stage = stages[image.lowercased()] {
+      from = stage
+    } else {
+      from = ImageNamed(line: line, text: instruction, image: image)
+      all.append(from)
+    }
+    last = from
+    let named = given.dropFirst()
+    if named.first?.uppercased() == "AS", let name = named.dropFirst().first {
+      stages[name.lowercased()] = from
+    }
+  }
+  return (all, last)
+}
+
+/// The line of `containerFile` that leaves open which Swift its image has, as `one-gate.Dockerfile:1: FROM debian:13`: the
+/// `FROM` its last stage comes from, where that is not Swift's own image by a full version or a digest. nil where it is,
+/// so that a pass of these files is of the Swift that a run now would have.
+func whatFixesNoSwift(repository: String) throws -> String? {
+  let text = try String(contentsOfFile: "\(repository)/\(containerFile)", encoding: .utf8)
+  guard let image = imagesNamed(inADockerfile: text).ofTheLastStage else {
+    return "\(containerFile), which has no FROM,"
+  }
+  return image.fixesItsSwift ? nil : "\(containerFile):\(image.line): \(image.text)"
+}
+
+/// What `whatFixesNoSwift` answers, where it bears on a whole run of this machine: nil on a system whose run is in no
+/// container, and where the file is not there, without which no whole run here passes.
+func whatLeavesTheSwiftOpenHere(repository: String) throws -> String? {
+  guard GateSystem.current == .linux,
+    FileManager.default.fileExists(atPath: "\(repository)/\(containerFile)")
+  else { return nil }
+  return try whatFixesNoSwift(repository: repository)
+}
+
 /// Refuses a `FROM` of Swift's image whose tag names no full version: the image it names moves to another Swift, while
-/// a pass found for the files' tree is of the Swift of its day (`passedInAnEarlierRun`), so one no run has met since
-/// would stand for passed. A digest moves nowhere. `on` is the Swift of this machine, as `toolchain` answers it.
+/// the files that name it stay as they are, and what mends it is known. `on` is the Swift of this machine, as `toolchain`
+/// answers it.
 func refuseASwiftImageThatMoves(
   repository: String, swift on: () throws -> String = { try toolchain() }
 ) throws {
   guard let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)") else {
     return
   }
-  let moving = instructions(ofADockerfile: String(decoding: text, as: UTF8.self)).compactMap {
-    line, instruction -> (line: Int, text: String, tag: String)? in
-    let words = instruction.split(whereSeparator: \.isWhitespace)
-    guard words.first?.uppercased() == "FROM",
-      let image = words.dropFirst().first(where: { !$0.hasPrefix("--") }),
-      let named = image.wholeMatch(
-        of: /(?:(?:docker\.io\/)?library\/|docker\.io\/)?swift(?::([^@]*))?(@.+)?/),
-      named.output.2 == nil
-    else { return nil }
-    let tag = named.output.1 ?? ""
-    return tag.contains(/^[0-9]+\.[0-9]+\.[0-9]+(-|$)/) ? nil : (line, instruction, String(tag))
+  let moving = imagesNamed(inADockerfile: String(decoding: text, as: UTF8.self)).all.compactMap {
+    image in
+    image.fixesItsSwift ? nil : image.tagOfSwifts.map { (image.line, image.text, $0) }
   }
   if moving.isEmpty { return }
   let version = fullVersion(ofSwift: try on())
@@ -1026,9 +1107,9 @@ func refuseASwiftImageThatMoves(
   }
   throw Refused(
     fixes.joined(separator: "\n")
-      + "\na tag that names no full version (6.4, latest) moves to another Swift, and a pass recorded for these files would "
-      + "stand for a run in it that never was: \(version) is this machine's Swift, and another full version may be written "
-      + "in its place"
+      + "\na tag that names no full version (6.4, latest) moves to another Swift, of which a pass recorded for these files "
+      + "says nothing: the version to write is this machine's, where its Swift is a release, and another "
+      + "full version may be written in its place"
   )
 }
 

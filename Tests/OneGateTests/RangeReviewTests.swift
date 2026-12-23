@@ -302,6 +302,16 @@ private func copied(
   }
 }
 
+/// The path that keeps a range from being given as its history is said as the file is named, not as git quotes it.
+@Test func aSecretsPathOutsideASCIIIsSaidAsItIsNamed() throws {
+  try copied([["secrets/é": "SECRET\n"]]) { _, range, _, _, form in
+    #expect(
+      form
+        == .lastTree(
+          why: "the tree of \(range.tip.prefix(12)) holds secrets/é, a path left out of a review"))
+  }
+}
+
 /// A secret's path that A alone holds sends the range to its last tree too, as its history would give A's whole tree.
 @Test func aSecretsPathInAAloneIsNotGiven() throws {
   try copied([["secrets/key": ""]], ofA: ["secrets/key": "SECRET-OF-A\n"]) {

@@ -398,24 +398,32 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
 }
 
 /// On Linux the image of the container is built first, which takes minutes: a run by hand says before it why the tree
-/// that passed runs again. The repository names no container here, so that run is refused after it.
-@Test func whyWhatShipsIsBuiltAgainIsSaidBeforeAContainerIsBegun() throws {
-  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
-    let shipping = Part("p") { (steps) throws(PartStopped) in
-      try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
-        try write(["out/app": "1"], in: folder)
+/// that passed runs again, whether its Dockerfile fixes the Swift or not. The run is refused after it, by a docker that
+/// does not answer, in a process of its own, as that docker is put on the PATH of the whole process.
+@Test func whyWhatShipsIsBuiltAgainIsSaidBeforeAContainerIsBegun() async {
+  await #expect(processExitsWith: .success) {
+    for image in ["swift:6.4.3-trixie", "debian:13"] {
+      try inRepository([".gitignore": "/out/\n", "a": "1", containerFile: "FROM \(image)\n"]) {
+        folder in
+        try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
+        let shipping = Part("p") { (steps) throws(PartStopped) in
+          try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
+            try write(["out/app": "1"], in: folder)
+          }
+          try steps.step("uses") {}
+        }
+        try #require(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
+        try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
+        var said: [Line] = []
+        _ = gateRun(
+          ["test", "--all"], on: [.current], repository: folder, inAContainer: false,
+          say: { said.append($0) }, privateRepositories: { [] }
+        ) { [shipping] }
+        let why = text(said).filter { $0.hasSuffix(", so it runs again to build them from it") }
+        try #require(why.count == 1, "\(said)")
+        try #require(!"\(said)".contains("fixes no Swift"), "\(said)")
       }
-      try steps.step("uses") {}
     }
-    #expect(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
-    try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
-    var said: [Line] = []
-    _ = gateRun(
-      ["test", "--all"], on: [.current], repository: folder, inAContainer: false,
-      say: { said.append($0) }, privateRepositories: { [] }
-    ) { [shipping] }
-    let why = text(said).filter { $0.hasSuffix(", so it runs again to build them from it") }
-    #expect(why.count == 1, "\(said)")
   }
 }
 
@@ -427,6 +435,57 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     let said = refusal { try giveShipped(into: "/nowhere", repository: folder) { _ in } }
     #expect(said.contains("has a pass recorded here"), "\(said)")
     #expect(said.hasSuffix(", then run one-gate test --all"), "\(said)")
+  }
+}
+
+/// What is kept and cannot be deleted is said with the command that deletes it, which a shell reads as that one folder in a
+/// clone whose path has a space, and not as the folder named by the words before the space: one a killed gate left half
+/// made, and an older tree's.
+@Test func theCommandToDeleteWhatWasKeptNamesThatFolderAlone() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let files = FileManager.default
+    let beside = "\(folder)/../my"
+    try write(["file": "another's"], in: beside)
+    let clone = "\(folder)/../my work"
+    try git(["clone", "--quiet", folder, clone], in: folder)
+    let ended = Process()
+    ended.executableURL = URL(fileURLWithPath: "/bin/sh")
+    ended.arguments = ["-c", "exit 0"]
+    try ended.run()
+    ended.waitUntilExit()
+    let system = GateSystem.current.rawValue
+    let shipped = "\(clone)/.git/gate-shipped"
+    let halfMade = "0000-\(system).making-\(ended.processIdentifier)"
+    // with no manifest they are of one worktree, and as old as each other: whichever is the fourth cannot be deleted
+    let trees = ["t1", "t2", "t3", "t4"].map { "\($0)-\(system)" }
+    let locked = ([halfMade] + trees).map { "\(shipped)/\($0)/locked" }
+    for each in locked {
+      try write(["file": "x"], in: each)
+      try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: each)
+    }
+    func unlock() {
+      for each in locked {
+        try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: each)
+      }
+    }
+    defer { unlock() }
+    try write(["out/app": "x"], in: clone)
+    let file = ShippedFile(path: "out/app", sha256: try sha256(of: "\(clone)/out/app"))
+    var said: [Line] = []
+    try keepShipped(
+      [ShippedFiles(step: "build", files: [file])], of: Repository(holding: clone), tree: "t5",
+      entry: "e"
+    ) { said.append($0) }
+    unlock()
+    let commands = text(said).compactMap { line in
+      line.range(of: ": delete it, ").map { String(line[$0.upperBound...]) }
+    }
+    #expect(commands.count == 2, "\(said)")
+    for command in commands { _ = try answer(["/bin/sh", "-c", command], in: folder) }
+    let left = try files.contentsOfDirectory(atPath: shipped)
+    #expect(!left.contains(halfMade), "\(commands)")
+    #expect(trees.filter(left.contains).count == 3, "\(commands)")
+    #expect(files.fileExists(atPath: "\(beside)/file"), "\(commands)")
   }
 }
 

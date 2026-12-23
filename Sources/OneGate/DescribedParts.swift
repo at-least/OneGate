@@ -289,11 +289,11 @@ private final class DescribedRun {
     let skipped = swiftTestsSkipped(output)
     guard skipped.count < chosen.count else {
       throw Refused(
-        "\(entry.name) passed no test, \(skipped.count) were skipped: \(skipped.joined(separator: ", ")): mend what they were "
+        "\(entry.name) passed no test, \(skipped.count) were skipped: \(namedWithReasons(skipped, noReason: noReasonGiven)): mend what they were "
           + "skipped for")
     }
     steps.say(
-      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(saidSkipped(skipped))\(atOnce)"
+      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
     )
   }
 
@@ -362,7 +362,7 @@ private final class DescribedRun {
         end: end == .exited(0) ? nil : end)
     }
     steps.say(
-      "\(running.entry.name): \(ran.tests) tests of \(files.count) files ran\(saidSkipped(ran.skipped))"
+      "\(running.entry.name): \(ran.tests) tests of \(files.count) files ran\(saidSkipped(ran.skipped, noReason: noReasonGiven))"
     )
   }
 
@@ -449,7 +449,7 @@ private final class DescribedRun {
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
             + "mend what the test that ran before the line above does")
       }
-      let ran: [String: String]
+      let ran: XcodeTestsRan
       do {
         ran = try xcodeTestsRan(
           Data(
@@ -495,18 +495,17 @@ private final class DescribedRun {
   }
 
   private func sayWhatRan(
-    _ ran: [String: String], listed: XcodeTestsListed, of tests: DescribedXcodebuildTest,
+    _ ran: XcodeTestsRan, listed: XcodeTestsListed, of tests: DescribedXcodebuildTest,
     others: [DescribedXcodebuildTest], named name: String
   ) {
-    let skipped = ran.filter { $0.value == "Skipped" }.keys.sorted()
-    let known = ran.filter { $0.value == "Expected Failure" }.keys.sorted()
+    let known = ran.ends.filter { $0.value == "Expected Failure" }.keys.sorted()
     // one no entry holds would be named by none
     let off = Set(listed.off.filter(tests.holds)).union(
       tests.heldByNone(listed.off, others: others)
     ).sorted()
     steps.say(
-      "\(name): \(ran.count) tests ran, as xcodebuild lists them"
-        + saidSkipped(skipped)
+      "\(name): \(ran.ends.count) tests ran, as xcodebuild lists them"
+        + saidSkipped(ran.skipped, noReason: XcodeTestsRan.noReason)
         + (known.isEmpty ? "" : "; failed as they say they do: \(known.joined(separator: ", "))")
         + (off.isEmpty ? "" : "; switched off in the test plan: \(off.joined(separator: ", "))")
         + (listed.empty.isEmpty
@@ -590,10 +589,6 @@ private final class DescribedRun {
       failure(output, why: why(output), said: "\(named(words)) \(said): \(entry.fix)"),
       end: end == .exited(0) ? nil : end)
   }
-}
-
-private func saidSkipped(_ names: [String]) -> String {
-  names.isEmpty ? "" : ", \(names.count) of them skipped: \(names.joined(separator: ", "))"
 }
 
 /// What the file holds, or each file of the folder by its path; nothing where none is there, so that one made is a
