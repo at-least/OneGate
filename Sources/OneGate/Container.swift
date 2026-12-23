@@ -523,10 +523,10 @@ private let unitsOfAMachine = [
 /// documents do not say so.
 func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String], said: String) {
   let slice = "user-\(user).slice"
-  // cpu.weight 35, by runc since 1.3.2, which docker starts it with, and 10 by one before, beside the 100 of a session.
-  // No lower, as the bounds of a step (`stops-after`) go by the clock, and a sound commit would fail at them on a machine
-  // its user works on: on one of 16 processors at a load of 27 to 43, a step of 39 s on the idle machine took 52 s with
-  // these shares, and 91 s and 295 s with 50
+  // cpu.weight 35, by runc since 1.3.2, which docker starts it with, and 10 by one before, in the user's slice beside the
+  // 100 of a session. No lower, as the bounds of a step (`stops-after`) go by the clock, and a sound commit would fail at
+  // them on a machine its user works on: on one of 16 processors, a step of 39 s on the idle machine took, at a load of 27
+  // to 43, 52 s with these shares and 91 s with 50, and in another run with 50, whose load was not recorded, 295 s
   let weight = ["--cpu-shares", "256"]
   guard cgroupDriver == "systemd" else {
     return (

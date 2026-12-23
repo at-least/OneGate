@@ -466,7 +466,7 @@ private func plantASettled(in state: String) throws {
     try #require(holding >= 0)
     defer { close(holding) }
     try #require(flock(holding, LOCK_EX | LOCK_NB) == 0)
-    // the test holds the file throughout, so a run that waited for it would not end with this refusal
+    // the test holds the file throughout, so a run that waited for it without end would not end with this refusal
     let (end, text) = try runOfTrue(in: folder, state)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains("\(held) is held by another process, though this run has"), "\(text)")
