@@ -184,15 +184,22 @@ func planNoteLine(
     "\(reviewer.name) \(reviewer.model) plan \(isFirst ? "none" : "\(commit)^")..\(commit) \(given)"
 }
 
-/// How a review ended, from its answer: the count its last line gives where it exited 0, else a spent quota where its
-/// output says so, else a failure in OneGate's words. A finished answer may quote the words of a spent quota.
-func reviewEnd(_ ended: End, answer: String, quotaSpent: String) -> ReviewEnd {
+/// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
+/// else a spent quota where either stream says so, as which one an agent says it on is its own, else a failure in
+/// OneGate's words. A finished answer may quote the words of a spent quota.
+func reviewEnd(_ ended: End, answer: String, errors: String, quotaSpent: String) -> ReviewEnd {
   let last = answer.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
   if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
     return .points(Int(count.output.1) ?? 0)
   }
-  if answer.contains(quotaSpent) { return .quotaSpent }
+  if answer.contains(quotaSpent) || errors.contains(quotaSpent) { return .quotaSpent }
   guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended)") }
+  guard !last.isEmpty else {
+    return .failed(
+      "the reviewer ended with \(ended) and wrote nothing on standard output, where its answer is read"
+        + (errors.isEmpty
+          ? ", nor on standard error" : ": what it wrote is on standard error alone"))
+  }
   return .failed("its answer does not end with the line Points raised: <n>")
 }
 
@@ -464,7 +471,7 @@ private func reviewed(
       let file = plan.answer(of: reviewer, home: home)
       try FileManager.default.createDirectory(
         atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-      try Data(answer.text.utf8).write(to: URL(fileURLWithPath: file))
+      try Data(answer.kept.utf8).write(to: URL(fileURLWithPath: file))
       say(
         .passed(
           "onegate review: \(reviewer.name) ended, its answer \(file) (\(seconds(since: began))s)"))

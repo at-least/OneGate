@@ -212,15 +212,39 @@ private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
   }
 }
 
-/// What a reviewer gave: how it ended, and its whole output, which is kept as its answer.
+/// What a reviewer gave: how its review ended, and what is kept of what its program wrote.
 struct ReviewersAnswer {
   let end: ReviewEnd
-  let text: String
+  /// The answer, its standard output alone, where it gave its points, as that is what is told; else `keptOfAFailure`.
+  let kept: String
+  /// The answer and what the program wrote on standard error, which tells why a review failed, each said where it is
+  /// empty.
+  let keptOfAFailure: String
+
+  /// `output` and `errors` are what the program wrote on each stream.
+  init(_ ended: End, output: String, errors: String, quotaSpent: String) {
+    end = reviewEnd(ended, answer: output, errors: errors, quotaSpent: quotaSpent)
+    let answer =
+      output.isEmpty
+      ? "(the reviewer wrote nothing on standard output, where its answer is read)" : output
+    let beside =
+      errors.isEmpty
+      ? "(the reviewer wrote nothing on standard error)"
+      : "What the reviewer wrote on standard error, which is no part of its answer:\n\(errors)"
+    keptOfAFailure = "\(answer)\n\n\(beside)\n"
+    kept = if case .points = end { output } else { keptOfAFailure }
+  }
+
+  /// A failure of which `why` alone is kept, as what the program wrote may be read by nobody.
+  init(keepingNothingAs why: String) {
+    (end, kept, keptOfAFailure) = (.failed(why), "\(why)\n", "\(why)\n")
+  }
 }
 
 /// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
 /// machine's `shown`, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
-/// their own, and a /tmp. An output that holds the value of a variable the reviewer was given is kept nowhere.
+/// their own, and a /tmp. What it wrote is kept nowhere where either stream holds the value of a variable it was given. The
+/// two are read from files outside `folder`, of which the reviewer writes what its mounts show.
 func runReviewer(
   _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
   bound: Int, home: String, folder: String, say: (Line) -> Void
@@ -271,14 +295,16 @@ func runReviewer(
         later: ", as a later review on this machine does once this run is gone", say: say)
     }
   }
-  let (ended, text) = try attempt(
+  let (ended, output, errors) = try attemptWithErrorsApart(
     words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)
-  if let name = nameOfAValue(in: Data(text.utf8), of: values) {
-    let why = "its answer held the value of \(name), which it was given, so none of it is kept"
-    return ReviewersAnswer(end: .failed(why), text: "\(why)\n")
+  for (stream, text) in [("answer", output), ("standard error", errors)] {
+    guard let name = nameOfAValue(in: Data(text.utf8), of: values) else { continue }
+    let why =
+      "its \(stream) held the value of \(name), which it was given, so nothing it wrote is kept"
+    return ReviewersAnswer(keepingNothingAs: why)
   }
   return ReviewersAnswer(
-    end: reviewEnd(ended, answer: text, quotaSpent: reviewer.quotaSpent), text: text)
+    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent)
 }
 
 /// The first of `values`' names whose value stands in `data`.

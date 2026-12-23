@@ -129,7 +129,9 @@ if place == "review" {
             home: NSHomeDirectory(), folder: folder, say: say)
         }
       }
-      print(answered.text)
+      // at once, as what a signal's last line stands after
+      say(.passed("ended: \(answered.end)"))
+      say(.passed("kept: \(answered.kept)"))
       return 0
     })
 }

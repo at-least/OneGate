@@ -75,6 +75,7 @@
       ! touch plans/b.md 2>/dev/null || { echo the tree is written; exit 1; }
       case "$1" in *"commit"*"plans/a.md"*"Points raised: <n>"*) ;; *) echo "the prompt is $1"; exit 1;; esac
       printf '### 1. The kite has no string\\n\\nIt flies away.\\n\\nPoints raised: 1\\n'
+      echo 'a warning of its own' >&2
       """
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
       let (end, text) = try onegate(
@@ -85,6 +86,7 @@
       let told = try String(contentsOfFile: "\(home)/told", encoding: .utf8)
       #expect(told.hasPrefix("kite\nA review of the plan plans/a.md of kite"), "\(told)")
       #expect(told.contains("### 1. The kite has no string"))
+      #expect(!told.contains("a warning of its own"), "\(told)")
       // the answer alone is kept: the tree and the reviewer's home, its sign-in with it, are gone
       let kept = try FileManager.default.subpathsOfDirectory(
         atPath: "\(home)/.cache/onegate/reviews")

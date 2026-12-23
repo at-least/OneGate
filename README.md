@@ -140,10 +140,11 @@ system does not let it.
   that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
   reviewer, its points are told to the repository's session by the program the machine's file gives, and its answer
-  alone is kept, as `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. A spent quota is noted so and
-  holds no work back; any other failure is noted in OneGate's words and refused; either is noted once every reviewer has
-  answered, so that no work goes on before the last has read the plan. An answer that holds a value of `environment` is
-  a failure of which nothing is kept.
+  alone is kept, as `~/.cache/onegate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
+  reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
+  not finish. A spent quota, which either may say, is noted so and holds no work back; any other failure is noted in
+  OneGate's words and refused; either is noted once every reviewer has answered, so that no work goes on before the last
+  has read the plan. A value of `environment` on either is a failure of which nothing is kept.
 - `onegate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
   those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
   sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,

@@ -197,6 +197,23 @@ package func answer(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
 ) throws -> String {
+  let (end, output, errors) = try attemptWithErrorsApart(
+    words, in: folder, environment: environment, stoppingAfter: seconds, afterASignal: afterASignal)
+  guard end == .exited(0) else {
+    // a program that writes its errors to its output is read there
+    let lines = why(errors.isEmpty ? output : errors)
+    let said = "\(named(words)) ended with \(end)"
+    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
+  }
+  return output
+}
+
+/// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this
+/// call's own.
+func attemptWithErrorsApart(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
+) throws -> (end: End, output: String, errors: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
@@ -204,14 +221,7 @@ package func answer(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
       afterASignal: afterASignal
     ).wait(stoppingAfter: seconds)
-    guard end == .exited(0) else {
-      // a program that writes its errors to its output is read there
-      let errorsText = try trimmedText(ofFile: errors)
-      let lines = why(errorsText.isEmpty ? try trimmedText(ofFile: output) : errorsText)
-      let said = "\(named(words)) ended with \(end)"
-      throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
-    }
-    return try trimmedText(ofFile: output)
+    return (end, try trimmedText(ofFile: output), try trimmedText(ofFile: errors))
   }
 }
 

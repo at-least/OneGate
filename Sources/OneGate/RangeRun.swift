@@ -174,12 +174,18 @@ private struct RangeUnderReview {
       try refuseIfInterrupted()
       try FileManager.default.createDirectory(
         atPath: (answer as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-      try Data(given.text.utf8).write(to: URL(fileURLWithPath: answer))
+      try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))
       switch given.end {
       case .points(let count):
-        let read = try foundAnswer(in: found, raised: count)
-        try read.refuseAValue(of: reviewer.values(), under: found)
-        answered.given = read
+        do {
+          let read = try foundAnswer(in: found, raised: count)
+          try read.refuseAValue(of: reviewer.values(), under: found)
+          answered.given = read
+        } catch {
+          // the review failed after all, by the points it wrote
+          try Data(given.keptOfAFailure.utf8).write(to: URL(fileURLWithPath: answer))
+          throw error
+        }
         answered.end = .points(count)
       case .quotaSpent: answered.end = .quotaSpent(at: timestamp())
       case .failed(let why):

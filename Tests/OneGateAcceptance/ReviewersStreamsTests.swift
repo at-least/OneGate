@@ -1,0 +1,250 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+/// What is read of a reviewer's two streams, by stand-ins of systemd-run and systemctl: the sandbox they stand for is
+/// MachineTests' to run. A systemd-run whose last word is true is the look at whether a sandbox starts.
+private let systemdRun = """
+  #!/bin/sh
+  home=${0%/bin/*}
+  for last; do :; done
+  [ "$last" != true ] || exit 0
+  . "$home/reviewer"
+  """
+
+private func besideTheStandIns(
+  _ files: [String: String] = ["README.md": "kite\n"],
+  _ work: (_ checkout: String, _ home: String, _ environment: [String: String]) throws -> Void
+) throws {
+  try inRepository(files) { checkout in
+    let home = "\((checkout as NSString).deletingLastPathComponent)/home"
+    try write(["bin/systemd-run": systemdRun, "bin/systemctl": "#!/bin/sh\n"], in: home)
+    for program in ["systemd-run", "systemctl"] { try makeExecutable("\(home)/bin/\(program)") }
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    try work(
+      checkout, home,
+      // by which Foundation finds the home on macOS, and by no HOME
+      ["PATH": "\(home)/bin:\(path)", "HOME": home, "CFFIXED_USER_HOME": home])
+  }
+}
+
+/// A file of either stream's name in a folder the reviewer writes in is not what is read of it.
+@Test(arguments: [
+  // the last line of standard error is no part of the answer
+  (
+    "echo 'Points raised: 2'; echo 'Points raised: 7' >&2",
+    "ended: points(2)\nkept: Points raised: 2"
+  ),
+  (
+    "echo 'Points raised: 1' >&2",
+    """
+    ended: failed("the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: \
+    what it wrote is on standard error alone")
+    kept: (the reviewer wrote nothing on standard output, where its answer is read)
+
+    What the reviewer wrote on standard error, which is no part of its answer:
+    Points raised: 1
+    """
+  ),
+  (
+    "echo half; echo 'signed out' >&2; exit 4",
+    """
+    ended: failed("the reviewer ended with exit status 4")
+    kept: half
+
+    What the reviewer wrote on standard error, which is no part of its answer:
+    signed out
+    """
+  ),
+  (
+    "echo 'QUOTA SPENT until Monday' >&2; exit 3",
+    """
+    ended: quotaSpent
+    kept: (the reviewer wrote nothing on standard output, where its answer is read)
+
+    What the reviewer wrote on standard error, which is no part of its answer:
+    QUOTA SPENT until Monday
+    """
+  ),
+  (
+    "echo half; exit 4",
+    """
+    ended: failed("the reviewer ended with exit status 4")
+    kept: half
+
+    (the reviewer wrote nothing on standard error)
+    """
+  ),
+])
+func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) throws {
+  try besideTheStandIns { checkout, home, environment in
+    let writesInItsFolders = """
+      for word; do
+        case $word in
+          BindPaths=*:*)
+            place=${word#BindPaths=}
+            for name in output errors; do echo 'Points raised: 9' >"${place%:*}/$name"; done ;;
+        esac
+      done 2>/dev/null
+
+      """
+    try write(["reviewer": writesInItsFolders + script + "\n"], in: home)
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+      environment: .ofThisProcess(adding: environment), stoppingAfter: 60)
+    #expect(end == .exited(0), "\(text)")
+    let printed = try #require(text.range(of: "ended: "), "\(text)")
+    #expect(text[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
+  }
+}
+
+#if os(Linux)
+  /// A plan or a range, and what stands on origin of it, in the note of the reviewer.
+  private struct Reviewed {
+    let checkout: String
+    let home: String
+    let environment: [String: String]
+    let kind: String
+
+    var folder: String { (checkout as NSString).deletingLastPathComponent }
+
+    func run(_ reviewer: String) throws -> (end: End, text: String) {
+      try write(["reviewer": reviewer + "\n"], in: home)
+      return kind == "plan"
+        ? try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
+        : try onegate("review", "range", in: checkout, environment: environment)
+    }
+
+    /// The last line noted on the tip.
+    func noted() throws -> String {
+      let lines = try gitAnswer(
+        [
+          "--git-dir", "\(folder)/kite.git", "notes", "--ref", "refs/notes/commit-review/fake",
+          "show", try gitAnswer(["rev-parse", "HEAD"], in: checkout),
+        ], in: checkout)
+      return String(lines.split(separator: "\n").last ?? "")
+    }
+
+    func kept() throws -> String {
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      return try String(
+        contentsOfFile: "\(home)/.cache/onegate/reviews/kite/\(tip)-\(kind)-fake.txt",
+        encoding: .utf8)
+    }
+  }
+
+  /// `work` is given a commit that waits for its review, of a plan or of a range, on an origin beside the checkout.
+  private func withWhatWaits(for kind: String, _ work: (Reviewed) throws -> Void) throws {
+    try besideTheStandIns { checkout, home, environment in
+      let reviewed = Reviewed(
+        checkout: checkout, home: home, environment: environment, kind: kind)
+      let folder = reviewed.folder
+      for (name, seed) in [("kite.git", checkout), ("findings.git", "\(folder)/findings")] {
+        try git(
+          ["init", "--quiet", "--bare", "--initial-branch=main", "\(folder)/\(name)"], in: folder)
+        if seed != checkout {
+          try write(["README.md": "findings\n"], in: seed)
+          try git(["init", "--quiet", "--initial-branch=main"], in: seed)
+          try commit("first", in: seed)
+        }
+        try git(["remote", "add", "origin", "\(folder)/\(name)"], in: seed)
+        try git(["push", "--quiet", "origin", "main"], in: seed)
+      }
+      try git(["fetch", "--quiet", "origin"], in: checkout)
+      try git(["remote", "set-head", "origin", "main"], in: checkout)
+      try write(
+        [
+          "prompt.md": "Review it.\n", "tell": "#!/bin/sh\necho \"$2\" >\"${0%/*}/told\"\n",
+          ".config/onegate/review.json": """
+          {"findings": "\(folder)/findings.git", "shown": [],
+           "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
+             "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",
+             "range-prompt": "\(home)/prompt.md", "quota-spent": "QUOTA SPENT",
+             "tell": ["\(home)/tell", "{repository}", "{message}"]}]}
+          """,
+        ], in: home)
+      try makeExecutable("\(home)/tell")
+      if kind == "range" {
+        // the first look notes where the reviewer's ranges begin, and reviews nothing
+        let start = try reviewed.run("exit 9")
+        try #require(start.end == .exited(0), "\(start.text)")
+      }
+      try write([kind == "plan" ? "plans/a.md" : "kite.txt": "# A kite\n"], in: checkout)
+      try commit("A kite", in: checkout)
+      try git(["push", "--quiet", "origin", "main"], in: checkout)
+      try work(reviewed)
+    }
+  }
+
+  /// A warning written last on standard error neither fails the review nor stands in what is kept and told.
+  @Test(arguments: ["plan", "range"])
+  func aWarningOfAReviewersIsNoPartOfWhatIsKeptAndTold(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let points = kind == "plan" ? 1 : 0
+      let ran = try reviewed.run(
+        "echo '### The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2")
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text)")
+      #expect(try reviewed.kept() == "### The answer\nPoints raised: \(points)", "\(ran.text)")
+      guard kind == "plan" else { return }
+      let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
+      #expect(told.hasSuffix("Its answer:\n\n### The answer\nPoints raised: 1\n"), "\(told)")
+    }
+  }
+
+  /// What is noted, on an origin that may be public, holds no word of the reviewer's; what is kept holds both streams.
+  @Test(arguments: ["plan", "range"])
+  func aReviewerThatAnswersOnStandardErrorFailsAndIsNotedSo(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let ran = try reviewed.run("echo 'a private word' >&2; echo 'Points raised: 0' >&2")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        try reviewed.noted().hasSuffix(
+          ": the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: what "
+            + "it wrote is on standard error alone"), "\(ran.text)")
+      #expect(
+        try reviewed.kept().hasSuffix(
+          "which is no part of its answer:\na private word\nPoints raised: 0\n"), "\(ran.text)")
+    }
+  }
+
+  /// A range whose answer gives a count its point files do not hold has failed too.
+  @Test func aRangeThatFailsByItsPointFilesKeepsStandardErrorToo() throws {
+    try withWhatWaits(for: "range") { reviewed in
+      let ran = try reviewed.run("echo 'Points raised: 1'; echo 'found/ is full' >&2")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        try reviewed.kept() == """
+          Points raised: 1
+
+          What the reviewer wrote on standard error, which is no part of its answer:
+          found/ is full
+
+          """, "\(ran.text)")
+    }
+  }
+
+  /// A value the reviewer was given is looked for in what it wrote on standard error too.
+  @Test func aGivenValueOnStandardErrorIsKeptNowhere() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let file = "\(reviewed.home)/.config/onegate/review.json"
+      let machine = try String(contentsOfFile: file, encoding: .utf8)
+      try write(
+        [
+          ".config/onegate/review.json": machine.replacing(
+            #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
+        ], in: reviewed.home)
+      try write(
+        ["reviewer": "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2\n"], in: reviewed.home)
+      var environment = reviewed.environment
+      environment["KEY_OF_THE_TEST"] = "a-value-of-its-own"
+      let ran = try onegate(
+        "review", "plan", "HEAD", in: reviewed.checkout, environment: environment)
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("its standard error held the value of A_KEY"), "\(ran.text)")
+      #expect(!ran.text.contains("a-value-of-its-own"), "\(ran.text)")
+      #expect(!(try reviewed.kept().contains("a-value-of-its-own")))
+    }
+  }
+#endif

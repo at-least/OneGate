@@ -29,21 +29,37 @@ private let reviewer = Reviewer(
   #expect(!isAPlanReviewWithNoQuota(failed))
 }
 
-/// A review's end is its last line's count where it exited 0, else a spent quota where its output says so, and else a
-/// failure.
+/// A review's end is the count of the last line of its standard output where it exited 0, else a spent quota where either
+/// stream says so, and else a failure, by itself where the program wrote its answer nowhere it is read.
 @Test(
   arguments: [
-    (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", ReviewEnd.points(1)),
-    (.exited(0), "Nothing found.\nPoints raised: 0", .points(0)),
-    (.exited(1), "QUOTA SPENT, resets Monday", .quotaSpent),
+    (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", "", ReviewEnd.points(1)),
+    (.exited(0), "Nothing found.\nPoints raised: 0", "a warning", .points(0)),
+    (.exited(1), "QUOTA SPENT, resets Monday", "", .quotaSpent),
+    (.exited(3), "", "QUOTA SPENT, resets Monday", .quotaSpent),
     // a finished answer may quote the words, as of a plan about quotas
-    (.exited(0), "QUOTA SPENT is said\nPoints raised: 2", .points(2)),
-    (.exited(0), "QUOTA SPENT", .quotaSpent),
-    (.exited(3), "Points raised: 1", .failed("the reviewer ended with exit status 3")),
-    (.exited(0), "### 1. A\n", .failed("its answer does not end with the line Points raised: <n>")),
+    (.exited(0), "QUOTA SPENT is said\nPoints raised: 2", "", .points(2)),
+    (.exited(0), "QUOTA SPENT", "", .quotaSpent),
+    (.exited(3), "Points raised: 1", "", .failed("the reviewer ended with exit status 3")),
+    (
+      .exited(0), "### 1. A\n", "Points raised: 1",
+      .failed("its answer does not end with the line Points raised: <n>")
+    ),
+    (
+      .exited(0), " \n", "",
+      .failed(
+        "the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read, nor on "
+          + "standard error")
+    ),
+    (
+      .exited(0), "", "Points raised: 1",
+      .failed(
+        "the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: what it "
+          + "wrote is on standard error alone")
+    ),
   ])
-func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, end: ReviewEnd) {
-  #expect(reviewEnd(ended, answer: answer, quotaSpent: "QUOTA SPENT") == end)
+func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, end: ReviewEnd) {
+  #expect(reviewEnd(ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT") == end)
 }
 
 /// The machine's reviewer is refused with what to write where a key is missing or unknown, where a name
