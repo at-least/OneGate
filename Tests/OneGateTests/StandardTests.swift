@@ -1000,3 +1000,22 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     #expect(told(over: .seconds(3600)) == [])
   }
 }
+
+/// The gate gives no time itself, and README names `checkToldOver`: a swift that takes a little longer makes the look at the
+/// packages' settings long, in a process of its own on whose PATH it is put, and a look at no frozen file takes no time.
+/// A shorter time than README names is not held, as a quick check on a busy machine may take it.
+@Test func aCheckIsToldWithItsTimeOnceItTookLongerThanTheREADMENames() async {
+  await #expect(processExitsWith: .success) {
+    try inRepository(["Package.swift": "// swift-tools-version: 6.2\n"]) { folder in
+      let seconds = checkToldOver / .seconds(1) + 0.3
+      try putOnThePath("swift", "sleep \(seconds); exit 1", in: "\(folder)/../bin")
+      var said: [Line] = []
+      do {
+        try refuseWhatIsNotTheStandard(repository: folder) { said.append($0) }
+      } catch is Refused {}
+      let told = "\(said)"
+      try #require(told.contains(" settings took "), "\(told)")
+      try #require(!told.contains("the frozen files took "), "\(told)")
+    }
+  }
+}

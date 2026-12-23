@@ -245,6 +245,11 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
       untrue: "it runs in one-gate test --all alone"),
     QuestionAtASignal(
       testDescription: "of the note a pass has, asked by a run that notes none",
+      // by which a run on Linux finds the pass before it asks docker
+      gate: [
+        "one-gate.json": describedGate(describedStep("unit", "true")),
+        "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+      ],
       before: [["test", "--all", "--note"]], words: ["test", "--all"], isInside: false,
       question: "notes --ref=refs/notes/gate/* show *",
       untrue: "this clone knows no note of this pass"),
@@ -1071,6 +1076,19 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         ": once that is mended, \(try folderOfOneGate())/one-gate test --all --note here notes it, and runs no step "
       ),
       "\(ran.last)")
+  }
+  let image = "FROM swiftlang/swift:nightly-main-trixie"
+  try withAGate("true", files: ["one-gate.Dockerfile": "\(image)\n"]) { sent in
+    try refuseEachPush(to: sent.origin)
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(75), "\(ran.text)")
+    // a whole run on macOS is in no container
+    let does =
+      system == "Linux"
+      ? "builds the image to ask its Swift, as one-gate.Dockerfile:1: \(image) fixes none, and notes this pass with no step "
+        + "run again where that is the Swift that passed, and else runs every step"
+      : "notes it, and runs no step where the pass is recorded"
+    #expect(ran.last.contains(" test --all --note here \(does) (exit status 75)"), "\(ran.last)")
   }
   try withAGate("false") { sent in
     try refuseEachPush(to: sent.origin)

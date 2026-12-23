@@ -53,9 +53,25 @@ enum Run: Sendable, Equatable {
   }
 }
 
-func swiftVersion(in printed: String) -> String? {
+/// The version of a release, `6.4.3`. Each snapshot of a branch says the same one, `6.5-dev`, so the commit of Swift it was
+/// built from, which it says too, stands after it: a pass of one is none of another's. One that does not say its commit is
+/// refused, as nothing would tell a pass of it from one of another snapshot, a machine's own Swift too where a whole run is
+/// of the container's, as the machine's other runs are of its own. `command` is what printed it.
+func swiftVersion(
+  in printed: String, by command: String = "swift --version"
+) throws(Refused) -> String? {
   guard let start = printed.range(of: "Swift version ") else { return nil }
-  return printed[start.upperBound...].split(separator: " ").first.map(String.init)
+  let said = printed[start.upperBound...].prefix { !$0.isNewline }
+  guard let version = said.split(separator: " ").first else { return nil }
+  guard version.hasSuffix("-dev") else { return String(version) }
+  guard let commit = said.firstMatch(of: /Swift ([0-9a-f]+)\)/) else {
+    throw Refused(
+      "\(command) names a snapshot, \(version), and no commit of Swift it was built from, so a pass of it could not be "
+        + "told from one of another snapshot: use a release, or a snapshot whose first line ends as swift.org's do, "
+        + "(LLVM <commit>, Swift <commit>), on the PATH, or in \(containerFile) where docker was asked. It printed: \(printed)"
+    )
+  }
+  return "\(version)-\(commit.output.1)"
 }
 
 func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> String {
@@ -65,7 +81,7 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   guard end == .exited(0) else {
     throw Refused("\(words.joined(separator: " ")) ended with \(end): \(printed)")
   }
-  guard let version = swiftVersion(in: printed) else {
+  guard let version = try swiftVersion(in: printed, by: words.joined(separator: " ")) else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
@@ -635,19 +651,32 @@ func alreadyPassed(
 
 /// The toolchain of a whole run here that this clone recorded for the files as they are, where nothing is to run, which
 /// is said; nil where the steps are to run, and where they run again for what they ship, that is said. It is asked before
-/// a container is begun, as its image takes minutes to build, so a pass of any Swift counts: the file that names the
-/// container's is among the files, by a tag that does not move (`refuseASwiftImageThatMoves`).
+/// a container is begun, as its image takes minutes to build, so a pass of any Swift counts, where the container's file,
+/// which is among the files, fixes the Swift. Where it does not (`whatFixesNoSwift`), that is said, and `runInAContainer`
+/// looks for a pass of the image's own Swift once it is built.
 func passedInAnEarlierRun(
   _ names: [String], in repository: Repository, say: (Line) -> Void
 ) throws -> String? {
   let (tree, untrusted) = try repository.writeTree()
+  // with no such file the run is refused with the one to write
   guard untrusted == nil,
+    FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)"),
     let pass = try recordedPass(of: names, repository: repository.root)
   else { return nil }
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  // where the steps run again for what they ship, they do so whatever Swift the image has
+  if again == nil, let open = try whatFixesNoSwift(repository: repository.root) {
+    say(
+      .passed(
+        "gate: \(names.joined(separator: " ")) passed on \(pass.on) for the tree \(tree), and \(open) fixes no Swift, so "
+          + "the image is built and asked for its Swift, and nothing more runs where a pass of that one is recorded"
+      ))
+    return nil
+  }
   let passed = try alreadyPassed(
     names.joined(separator: " "), on: pass.on, tree: tree,
     record: try repository.recordFile(of: tree), entry: entry(of: names, on: pass.on),
-    again: try shippedFromAnotherCommit(in: repository, tree: tree), say: say)
+    again: again, say: say)
   return passed ? pass.on : nil
 }
 
@@ -811,7 +840,8 @@ package struct RecordedPass: Equatable, Sendable {
 
 /// The pass of the parts named that a run of all recorded on this system for the files as they are; nil when there is none. What it left to the other system
 /// did not pass here: a release of it asks there, or `one-gate passed`. On Linux a pass of any Swift counts
-/// (`ofAWholeRunHere`), and `on` says which it was.
+/// (`ofAWholeRunHere`), and `on` says which it was: where the container's file fixes none (`whatFixesNoSwift`), it is of
+/// the Swift of its day, as the image alone tells today's.
 package func recordedPass(
   of names: [String], repository: String
 ) throws -> RecordedPass? {

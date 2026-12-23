@@ -278,6 +278,9 @@ struct DescribedGradleTest: Equatable, Sendable {
   }
 }
 
+/// The oldest node whose summary of a run tells how many tests of each file ran.
+let nodeOfTheTests = 26
+
 /// What a `node-test` runs: the files of node's tests among some folders.
 struct DescribedNodeTest: Equatable, Sendable {
   static let endings = ["ts", "mts", "cts", "js", "mjs", "cjs"].map { ".test.\($0)" }
@@ -338,7 +341,7 @@ struct NodeTestsRan {
     if end != .exited(0) { return "node's tests ended with \(end): mend each that failed above" }
     guard let passed else {
       return
-        "node gave no summary of its run, which tells how many tests of each file ran: run it by a node of version 26 or "
+        "node gave no summary of its run, which tells how many tests of each file ran: run it by a node of version \(nodeOfTheTests) or "
         + "newer"
     }
     var refusals: [String] = []

@@ -398,24 +398,32 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
 }
 
 /// On Linux the image of the container is built first, which takes minutes: a run by hand says before it why the tree
-/// that passed runs again. The repository names no container here, so that run is refused after it.
-@Test func whyWhatShipsIsBuiltAgainIsSaidBeforeAContainerIsBegun() throws {
-  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
-    let shipping = Part("p") { (steps) throws(PartStopped) in
-      try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
-        try write(["out/app": "1"], in: folder)
+/// that passed runs again, whether its Dockerfile fixes the Swift or not. The run is refused after it, by a docker that
+/// does not answer, in a process of its own, as that docker is put on the PATH of the whole process.
+@Test func whyWhatShipsIsBuiltAgainIsSaidBeforeAContainerIsBegun() async {
+  await #expect(processExitsWith: .success) {
+    for image in ["swift:6.4.3-trixie", "debian:13"] {
+      try inRepository([".gitignore": "/out/\n", "a": "1", containerFile: "FROM \(image)\n"]) {
+        folder in
+        try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
+        let shipping = Part("p") { (steps) throws(PartStopped) in
+          try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
+            try write(["out/app": "1"], in: folder)
+          }
+          try steps.step("uses") {}
+        }
+        try #require(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
+        try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
+        var said: [Line] = []
+        _ = gateRun(
+          ["test", "--all"], on: [.current], repository: folder, inAContainer: false,
+          say: { said.append($0) }, privateRepositories: { [] }
+        ) { [shipping] }
+        let why = text(said).filter { $0.hasSuffix(", so it runs again to build them from it") }
+        try #require(why.count == 1, "\(said)")
+        try #require(!"\(said)".contains("fixes no Swift"), "\(said)")
       }
-      try steps.step("uses") {}
     }
-    #expect(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
-    try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
-    var said: [Line] = []
-    _ = gateRun(
-      ["test", "--all"], on: [.current], repository: folder, inAContainer: false,
-      say: { said.append($0) }, privateRepositories: { [] }
-    ) { [shipping] }
-    let why = text(said).filter { $0.hasSuffix(", so it runs again to build them from it") }
-    #expect(why.count == 1, "\(said)")
   }
 }
 

@@ -99,7 +99,8 @@ func aCopyIsFoundWhereverDockerReadsOne(instructions: String, line: Int) throws 
   ("FROM swift:6.4-trixie", "swift:6.4.3-trixie"), ("FROM swift:6.4", "swift:6.4.3-trixie"),
   ("FROM swift", "swift:6.4.3-trixie"), ("FROM swift:latest", "swift:6.4.3-trixie"),
   ("from --platform=linux/amd64 docker.io/library/swift:6.4-noble AS build", "swift:6.4.3-noble"),
-  ("ARG V=6.4.3\nFROM swift:$V", "swift:6.4.3-trixie"), ("FROM swift:6.4.3-trixie", nil),
+  ("ARG V=6.4.3\nFROM swift:$V", "swift:6.4.3-trixie"),
+  ("ARG D=sha256:00ff\nFROM swift@$D", "swift:6.4.3-trixie"), ("FROM swift:6.4.3-trixie", nil),
   ("FROM swift:6.4.3", nil), ("FROM swift:6.4@sha256:00", nil), ("FROM debian:13", nil),
   ("FROM example/swift:6.4", nil),
 ])
@@ -119,6 +120,19 @@ func aSwiftImageWhoseTagMovesIsRefusedWithTheFullVersionToWrite(from: String, wr
         == true,
       "\(refused?.description ?? "not refused")")
     #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+}
+
+/// A snapshot of Swift has no tag of Swift's image, so none is written that docker would not find.
+@Test func theImageToWriteOnAMachineWithASnapshotIsARelease() throws {
+  let on = "Linux, Swift 6.5-dev-8e1c, OneGate"
+  let wanted = "swift:<a release's full version>-trixie\n"
+  #expect(missingContainerFile(swift: on, python: false).contains("\nFROM \(wanted)"))
+  try inRepository([containerFile: "FROM swift:6.4\n"]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseASwiftImageThatMoves(repository: folder) { on }
+    }
+    #expect(refused?.description.contains(": write \(wanted)") == true)
   }
 }
 

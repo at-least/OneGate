@@ -445,25 +445,27 @@ private struct PackageTaken: Codable {
   var products: [ProductDescribed]
 }
 
-/// Where `PackagesKept` are, each in a file named by what it is of.
-let packagesKeptFolder = "\(NSHomeDirectory())/.cache/one-gate/packages"
+/// The folder under a user's home where `PackagesKept` are, each in a file named by what it is of.
+let packagesFolderInHome = ".cache/one-gate/packages"
+
+let packagesKeptFolder = "\(NSHomeDirectory())/\(packagesFolderInHome)"
 
 /// What SwiftPM resolved for a package, kept so that a look at the same package resolves nothing again: to describe the
 /// packages a server takes is seconds, and to fetch them for a clone that was never built many more.
 ///
 /// It is of all the package's manifest gives here, of its Package.resolved, by both of which SwiftPM resolves it, and of
-/// the Swift and the OneGate that read them. It holds for a week, as a package that has no pin, where git ignores the
+/// the Swift and the OneGate that read them. It holds for `secondsKept`, as a package that has no pin, where git ignores the
 /// Package.resolved or a trait that is off takes it, is resolved at its newest version. A package in a folder is described
 /// at each look, as its files change with no version, and one whose manifest changed has all resolved again, as it may
 /// take others.
-private struct PackagesKept: Codable {
-  let packages: [PackageTaken]
+struct PackagesKept: Codable {
+  fileprivate let packages: [PackageTaken]
 
-  private static let secondsKept: TimeInterval = 7 * 24 * 3600
+  static let secondsKept: TimeInterval = 7 * 24 * 3600
 
   /// The packages that the package in `folder`, whose manifest gives `manifest`, is resolved with. `why` is what they are
   /// resolved for.
-  static func packages(
+  fileprivate static func packages(
     takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String
   ) throws -> [PackageTaken] {
     let pins = "\(folder)/Package.resolved"

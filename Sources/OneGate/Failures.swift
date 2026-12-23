@@ -10,8 +10,11 @@ func failure(_ output: String, why lines: String, said: String) -> String {
 /// at once, and no other run's are seen.
 let failuresFolder = failuresKept(ofContainer: environmentOfTheGate[insideVariable])
 
+/// The folder under a user's home of what failed programs printed.
+let failuresFolderInHome = ".cache/one-gate/failures"
+
 func failuresKept(ofContainer name: String?) -> String {
-  "\(NSHomeDirectory())/.cache/one-gate/failures" + (name.map { "/\($0)" } ?? "")
+  "\(NSHomeDirectory())/\(failuresFolderInHome)" + (name.map { "/\($0)" } ?? "")
 }
 
 private let failuresKeptDays = 14.0

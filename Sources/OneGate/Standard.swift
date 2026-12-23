@@ -229,6 +229,9 @@ func firstLines(ofFile file: String) -> [Substring] {
   return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }
 
+/// How long a check of the standard may take before its time is said.
+package let checkToldOver: Duration = .seconds(1)
+
 /// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own, an
 /// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
 /// target built without the standard settings, a Swift target whose dependencies are not what its files import, an Xcode
@@ -241,7 +244,7 @@ func firstLines(ofFile file: String) -> [Substring] {
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
   frozen sums: [String: String] = [:], simulatorKeepers: [String] = [],
-  tellingOver limit: Duration = .seconds(1), say: @escaping (Line) -> Void = { _ in }
+  tellingOver limit: Duration = checkToldOver, say: @escaping (Line) -> Void = { _ in }
 ) throws {
   let frozen = Set(sums.keys)
   let times = CheckTimes(limit: limit, say: say)
@@ -699,8 +702,10 @@ func withConfiguration(_ text: String, named name: String, _ work: (String) thro
   }
 }
 
-/// The jars a gate fetches, kept in the home folder, as a cleaner of the temporary folder deletes old files.
-var jarFolder: String { "\(NSHomeDirectory())/.cache/one-gate/jars" }
+/// The folder under a user's home of the jars a gate fetches, as a cleaner of the temporary folder deletes old files.
+let jarsFolderInHome = ".cache/one-gate/jars"
+
+var jarFolder: String { "\(NSHomeDirectory())/\(jarsFolderInHome)" }
 
 private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
   ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options

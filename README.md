@@ -72,10 +72,13 @@ system does not let it.
   tag asks it. Of a system whose gate failed on the commit it says that, and what failed, by the note of GitHub's run or
   of `--unattended`. It reads what `one-gate test --all --note` wrote on each system: a git note on the commit, the record's
   line, in a ref of that system's own (`refs/notes/gate/linux`), pushed to origin. `--note` takes files that are
-  committed, and a pass recorded before is noted by it with no step run again; a run without it whose pass has no note
-  ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks of the
-  commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
-  `one-gate passed --here`, which answers for the files as they are, by this machine's record.
+  committed, and a pass recorded before is noted by it with no step run again; on Linux, where `one-gate.Dockerfile`
+  fixes no Swift ("How a run ends, and what it records", below), it builds the image first to ask its Swift: where that is
+  the Swift that passed no step runs again, and where it is another every step does. A run without `--note` whose pass
+  has no note ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks
+  of the commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
+  `one-gate passed --here`, which answers for the files as they are, by this machine's record, and says where the
+  container's image may have another Swift by now than the one that passed.
 - `one-gate shipped <folder>` copies into the folder the files a passed `one-gate test --all` of the tree of HEAD's
   commit built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
@@ -106,8 +109,8 @@ system does not let it.
   wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is to
   print what was found broken: it judges none, and asks for each to be read. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
-  took over a second is said with its time. Each file that changed, was deleted or was added while it ran, or while
-  `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
+  took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
+  deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
   git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
   reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
   run of it that failed names none. `one-gate standard --each <folder of clones>` holds the tip of origin's main of each
@@ -604,9 +607,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   one is not imported by its own name, or an import is of no target, no product depended on and no module of the
   toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
-  in `~/.cache/one-gate/packages` for a week, by what the manifest gives and by the `Package.resolved`, so the next look
-  resolves and fetches nothing (`PackagesKept` in Sources/OneGate/PackageDependencies.swift); a full run on Linux, whose
-  container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
+  in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what
+  the manifest gives and by the `Package.resolved`, so the next look resolves and fetches nothing; a full run on Linux,
+  whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
@@ -799,11 +802,17 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   untracked ones too, the tree their commit would have) already passed the same parts on this system: it then says so
   and runs nothing. A pass is recorded for the tree in git's own folder (`gate-records/<tree>`), which the clone's
   worktrees share, with the system, the Swift on the PATH and OneGate's version and build, so another of any runs the
-  parts again, but on Linux, where a pass of any Swift counts, as the container's is named by a file of the tree, and is
-  found before a container is begun: so a `FROM swift:` whose tag names no full version (`swift:6.4`) is refused, as it
-  moves to another Swift while the files stay (`refuseASwiftImageThatMoves` in Sources/OneGate/Container.swift). A
-  pass while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files (a repository inside them, a submodule or a clone, a file git is told to
-  take as unchanged, or one it cannot add) has no record read or written; on Linux `one-gate test --all` refuses it, as
+  parts again. On Linux the Swift is the container's. Where `one-gate.Dockerfile` fixes it, as the image is made from
+  Swift's own by a full version or a digest (`FROM swift:6.4.3-trixie`), a pass of any Swift counts and is found before
+  the image is built. Where it does not (`FROM swiftlang/swift:nightly-main-trixie`, or `FROM debian:13` with a `RUN`
+  that installs Swift; `whatFixesNoSwift` in Sources/OneGate/Container.swift tells), the image is built first and asked
+  for its Swift, and a pass of that one alone counts. Whether the file fixes the Swift is read from the `FROM` that
+  the last stage begins with alone, through the names of earlier stages: a `RUN` or a `COPY --from` that puts another
+  Swift over that of a `FROM swift:6.4.3-trixie` is not seen, and a pass of any Swift counts there too. A `FROM swift:`
+  whose tag names no full version (`swift:6.4`) is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
+  (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
+  no record read or written; on Linux `one-gate test --all` refuses it, as
   its container is given the tree.
 - A program runs for `"stops-after"` seconds at most, `programBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
@@ -864,8 +873,8 @@ done that work is not. The first run to need it makes it, which takes some minut
 booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. The work is
 given one once `simctl bootstatus -b` has answered and `simctl list` shows it booted: one it shows off is refused, and
 one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGate/Simulator.swift is
-said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<eight digits>`, and held
-by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
+said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<digits of its
+own>`, and held by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
 is. `onegate` and `one-gate` share that folder, the settled simulators and the turn below while both are on a machine
 (Sources/OneGate/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
@@ -1023,8 +1032,10 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
-  and runs no step where the pass is recorded. One that passes only the second time has no note:
-  `one-gate test --all --note` by hand gives it one.
+  and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds
+  the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step
+  does. One that passes only the
+  second time has no note: `one-gate test --all --note` by hand gives it one.
 - After a pass on Linux, `one-gate reads` (above) runs when `one-gate.json` changed since it last did, or once
   `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
   the repository's session, and the pass stands.
@@ -1171,7 +1182,7 @@ the last such line is the one. The very last line says how it ended. Its exit st
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
 | 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
-| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded |
+| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step does |
 | 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
 | 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: the failed steps alone where it named steps, else every step. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
 | 78 | it failed, and the machine or the network may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |
