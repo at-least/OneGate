@@ -114,6 +114,11 @@ system does not let it.
   clone there, and of each that a `--repository <folder>` names, to the version that runs it, in a copy, a private
   repository to having no workflow and a public one to having one, so that what an upgrade refuses of the files is met
   before it is installed. A folder whose name begins with a dot is looked at where a `--repository` names it alone.
+  `one-gate standard --coming` holds the files to the standard and then to the rules that are coming, those a later
+  version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while either finds something.
+  It looks at the files for them each time, as the pass recorded for a tree is the standard's without them. Its last line
+  says how many places are left, or that none is; where no rule is coming it says that, and ends as `one-gate standard`
+  does. `one-gate standard --coming --each <folder of clones>` does so for the main of each clone.
 - `one-gate systems` prints the systems the gate runs on, `one-gate version` or `one-gate --version` the program's own version.
 - `one-gate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `onegate` ("Install `one-gate`", below) among them. A run of every step on Linux
@@ -371,10 +376,67 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so
-    imported. State that threads share is in a `Mutex` or an `Atomic`, which a final class holds in a `let` and is then
-    `Sendable`; what one thread uses at a time is no `Sendable` and is given over through a `Mutex<Value?>`. A system
-    class whose subclass must say `@unchecked Sendable` again (`JSONDecoder`, `Operation`) is held by a type of one's
-    own, and not subclassed. What a pointer points to is not checked.
+    imported. State that threads share is given one owner, by the first way that fits of those `one-owner` lists (next);
+    what one task uses at a time is no `Sendable` and is given over as a `sending` parameter. A system class whose
+    subclass must say `@unchecked Sendable` again (`JSONDecoder`, `Operation`) is held by a type of one's own, and not
+    subclassed. What a pointer points to is not checked.
+  - `one-owner`, which is coming: `one-gate standard --coming` alone tells of it, and `one-gate test` refuses nothing by
+    it yet. Outside a test (a file that imports Testing or XCTest, or lies in a folder whose name ends in `Tests`), each
+    declaration, parameter or call that names a lock or an atomic, those of `locks` in Sources/OneGate/OneOwner.swift, a
+    module before the name or not. One lock is one finding, at its declaration: the line of an `init` that makes it is
+    one only where the file declares nothing it could be given to, and what the body of a function that returns a lock
+    makes is no second one. A lock handed on as a parameter is one of its own.
+    What a lock holds belongs to nobody: each function that reaches it has to be read to know what may change it. State
+    has one owner, a task or an actor, and the others are given values or send it a message. The first of these that
+    fits is taken, as it is the simplest:
+    1. A value that a task returns (`async let`, a task group), in place of a box that several write to.
+    2. An `AsyncStream` that one task reads, and which so owns the state. Its continuation's `yield` waits for nobody, so
+       a synchronous function, a callback too, sends by it.
+    3. An actor, for state that lives longer and that several ask for. A method that held a lock from its reading to its
+       writing let nobody in between; an actor lets other calls in at each `await`, and they change what was read. So a
+       method that is given `await` by rote, `if count < limit { await open(); count += 1 }`, adds a race that the lock
+       did not have. There are two ways out. What is awaited is awaited before the reading or after the writing, so that
+       no `await` stands between them. And where work must happen once for all who ask (a connection, a token), its
+       `Task` is kept in the state, written there before the first `await`, and the others await its `value`.
+
+    What no task can own stays in a lock, whose declaration says so:
+
+    ```swift
+    import Synchronization
+
+    /// The signal that came, 0 where none did.
+    // one-owner: signal-handler: the handler of SIGINT and SIGTERM writes it
+    private let interruption = Atomic<Int32>(0)
+    ```
+
+    The comment is one line, right above the line of the `private let`: below the doc comment and each attribute that has
+    a line of its own, where `one-gate format` leaves it. It gives a kind, and why:
+    - `outside-the-process`: a resource outside the process that takes one user at a time, as a database's writer or a
+      child's pipe, held by the one type that owns it.
+    - `signal-handler`: what a C signal handler reads or writes, which can await nothing and may stop the program between
+      any two instructions, in an Atomic alone. A handler that waits for a lock may wait for ever, as the code it stopped
+      may hold it.
+    - `synchronous-caller`: a caller that is not yours and does not await, which the reason names: a callback that the
+      system makes and waits for, or a synchronous requirement of a protocol that is the system's or of a package not
+      your own.
+
+    It stands above a `private let` alone, stored in a type or at the top of a file, as one type or one file is to own
+    the state. `fileprivate` is refused: in a type it lets every other type of the file in, and at the top of a file
+    swift-format has `private` in its place. Above a parameter, a `var`, a `let` of a function or one that others reach
+    it is refused, and so it is above a lock whose value is a generic parameter of the type that holds it
+    (`Mutex<Value>` or `Mutex<Value?>` in `final class Box<Value>`), as one reason would cover every use of the box. One
+    with no lock under it is refused in a test too, as it would stay when the lock is gone. This comment is allowed where
+    `swift-format-ignore`, `@Suppress` and `eslint-disable` are refused, as exceptions that a file writes for itself:
+    those silence what can be mended, and this names what cannot, of a closed list, by a reason that stands where the
+    lock does.
+
+    One shape needs no comment: a `let` in the body of a synchronous function that itself calls
+    `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
+    as such a function has no task that could return them. The call's closure alone names the lock, and no closure,
+    function or getter within it or beside it does; and the function only calls the lock's methods, and gives it neither
+    to a call nor another name: nothing in the syntax tells whether any of these outlives the call. One in a closure, in
+    an `async` function, which has a task group for it, or in a function that calls another that calls
+    `concurrentPerform` is reported.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
@@ -822,9 +884,10 @@ the new version: `install`, Linux's and macOS's alike, puts a file in the link's
 it was.
 
 Before an upgrade, the new version's program is run from its folder, `one-gate standard --each ~/projects`: a rule of it
-holds every repository of the machine from the moment it is installed, so what it refuses is mended first. The way back
-from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
-the version that gave it, so what the faulty one passed runs again.
+holds every repository of the machine from the moment it is installed, so what it refuses is mended first. What a rule
+that is coming finds is mended before there is such a version, as `one-gate standard --coming --each ~/projects` lists
+it. The way back from a version that turns out faulty is the version before, installed by the same commands with its
+number: a pass names the version that gave it, so what the faulty one passed runs again.
 
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
 installed beside it until each repository has moved. You move it in one commit:

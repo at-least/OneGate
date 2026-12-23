@@ -295,6 +295,45 @@ import Testing
   }
 }
 
+/// The program itself: a lock is told of here and in each clone's main, and one under an exception is not. What one-gate
+/// test and the standard say of it, and the words of the last line, are held where the rules' stages are seen.
+@Test func standardComingTellsOfThePlacesHereAndInEachClonesMain() throws {
+  try inFolder { home in
+    let good = describedGate(describedStep("unit", "true"))
+    let mended = "// one-owner: signal-handler: SIGINT's writes it\nprivate let state = Atomic(0)\n"
+    let lock = "let state = Mutex(0)\n"
+    for (place, text) in [("clones/kite", lock), ("clones/lark", mended), ("wing", lock)] {
+      let origin = "\(home)/origins/\((place as NSString).lastPathComponent)"
+      try inRepository(["Sources/A.swift": text, "src/a": "1", "one-gate.json": good]) { made in
+        try git(["clone", "--quiet", "--bare", made, origin], in: home)
+      }
+      try git(["clone", "--quiet", origin, "\(home)/\(place)"], in: home)
+    }
+    let found = "Sources/A.swift:1: the declaration of state names Mutex"
+    let here = try oneGate("standard", "--coming", in: "\(home)/clones/kite")
+    #expect(here.end == .exited(1), "\(here.text)")
+    #expect(here.text.contains(found), "\(here.text)")
+    let none = try oneGate("standard", "--coming", in: "\(home)/clones/lark")
+    #expect(none.end == .exited(0), "\(none.text)")
+
+    let each = try oneGate(
+      "standard", "--coming", "--each", "clones", "--repository", "wing", in: home)
+    #expect(each.end == .exited(1), "\(each.text)")
+    for name in ["kite", "wing"] {
+      let refused = try Regex("gate: \(name): main at [0-9a-f]{12} does not meet the standard")
+      #expect(each.text.contains(refused), "\(each.text)")
+    }
+    #expect(each.text.contains(found), "\(each.text)")
+    #expect(
+      each.text.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/), "\(each.text)")
+    let noFolder = try oneGate("standard", "--coming", "--each", in: home)
+    #expect(noFolder.end == .exited(1))
+    #expect(
+      noFolder.text.contains("one-gate standard --coming --each is given no folder of clones"),
+      "\(noFolder.text)")
+  }
+}
+
 /// A clone in no such folder is held too, and a private repository to having no workflow and a public one to having one,
 /// as one-gate test holds them.
 @Test func standardEachHoldsACloneElsewhereAndWhetherOneIsToHaveAWorkflow() throws {

@@ -8,12 +8,8 @@ import SwiftSyntax
 func refuseWhatTheSwiftRulesFind(
   _ files: [String], repository: String, builtOnMacOS: Bool
 ) throws {
-  let read = try fromEachText(files, in: repository) {
-    swiftFindings(in: $1, of: $0, builtOnMacOS: builtOnMacOS)
-  }
-  let notRead = zip(files, read).filter { $1 == nil }.map(\.0).sorted()
-  let findings = read.compactMap(\.self).flatMap(\.self)
-    .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  let (findings, notRead) = try whatTheSwiftRulesFind(
+    SwiftRule.of(.refused), in: files, repository: repository, builtOnMacOS: builtOnMacOS)
   try refuseTogether([
     {
       if !notRead.isEmpty {
@@ -30,11 +26,29 @@ func refuseWhatTheSwiftRulesFind(
   ])
 }
 
-/// The findings of one file, in its order.
-func swiftFindings(in text: String, of file: String, builtOnMacOS: Bool) -> [String] {
+/// What `rules` find in `files`, and which of them are no text in UTF-8.
+func whatTheSwiftRulesFind(
+  _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool
+) throws -> (findings: [String], notRead: [String]) {
+  let read = try fromEachText(files, in: repository) {
+    swiftFindings(in: $1, of: $0, builtOnMacOS: builtOnMacOS, by: rules)
+  }
+  return (
+    read.compactMap(\.self).flatMap(\.self)
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+    zip(files, read).filter { $1 == nil }.map(\.0).sorted()
+  )
+}
+
+/// The findings of one file, in its order, those of `one-owner` after the others'. All rules are asked where none are
+/// named, those that are coming too.
+func swiftFindings(
+  in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases
+) -> [String] {
   let tree = Parser.parse(source: text)
-  let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS)
+  let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules)
   reader.walk(tree)
+  reader.findLocks(in: tree)
   return reader.findings
 }
 
@@ -47,8 +61,26 @@ enum SwiftRule: String, CaseIterable {
   case stopSaysWhy = "stop-says-why"
   case environmentAtEntry = "environment-at-entry"
   case sharingIsChecked = "sharing-is-checked"
+  case oneOwner = "one-owner"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
+
+  enum Stage {
+    /// The standard holds every repository to it.
+    case refused
+    /// `one-gate standard --coming` alone tells what it finds, so that it is mended before a later version refuses it.
+    case coming
+  }
+
+  /// A rule is refused but where it is said here to be coming.
+  var stage: Stage {
+    switch self {
+    case .oneOwner: .coming
+    default: .refused
+    }
+  }
+
+  static func of(_ stage: Stage) -> [Self] { allCases.filter { $0.stage == stage } }
 }
 
 /// What stands in no other declaration, that of each clause of an `#if` too.
@@ -81,12 +113,15 @@ private final class SwiftRules: SyntaxVisitor {
   private let file: String
   private let converter: SourceLocationConverter
   private let tests: Bool
+  private let isInATestsFolder: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
   private let builtOnMacOS: Bool
+  private let rules: [SwiftRule]
 
-  init(file: String, tree: SourceFileSyntax, builtOnMacOS: Bool) {
+  init(file: String, tree: SourceFileSyntax, builtOnMacOS: Bool, rules: [SwiftRule]) {
     self.file = file
+    self.rules = rules
     self.builtOnMacOS = builtOnMacOS
     converter = SourceLocationConverter(fileName: file, tree: tree)
     let imported = modulesImported(tree)
@@ -94,9 +129,11 @@ private final class SwiftRules: SyntaxVisitor {
     tests = importsATestFramework(tree)
     let folders = file.split(separator: "/").map(String.init)
     let name = folders.last ?? file
+    isInATestsFolder = folders.dropLast().contains { $0.hasSuffix("Tests") }
     readsTheEnvironment =
-      tests || ["main.swift", "Environment.swift", "Package.swift"].contains(name)
-      || folders.dropLast().contains { $0.hasSuffix("Tests") } || Self.holdsAnEntry(tree)
+      tests || isInATestsFolder
+      || ["main.swift", "Environment.swift", "Package.swift"].contains(name)
+      || Self.holdsAnEntry(tree)
     super.init(viewMode: .sourceAccurate)
   }
 
@@ -116,8 +153,25 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   private func refuse(_ node: some SyntaxProtocol, _ what: String, rule: SwiftRule, fix: String) {
-    let line = converter.location(for: node.positionAfterSkippingLeadingTrivia).line
+    refuse(
+      line: converter.location(for: node.positionAfterSkippingLeadingTrivia).line, what, rule: rule,
+      fix: fix)
+  }
+
+  private func refuse(line: Int, _ what: String, rule: SwiftRule, fix: String) {
+    guard rules.contains(rule) else { return }
     findings.append("\(file):\(line): \(what) [\(rule.rawValue)]\n  fix: \(fix)")
+  }
+
+  // MARK: Locks
+
+  func findLocks(in tree: SourceFileSyntax) {
+    guard rules.contains(.oneOwner) else { return }
+    for (line, what, fix) in locksWithNoOneOwner(
+      in: tree, isATest: tests || isInATestsFolder, converter: converter)
+    {
+      refuse(line: line, what, rule: .oneOwner, fix: fix)
+    }
   }
 
   // MARK: XCTest
@@ -141,8 +195,8 @@ private final class SwiftRules: SyntaxVisitor {
         "@preconcurrency import has the compiler only warn of what threads share of the module's",
         rule: .sharingIsChecked,
         fix:
-          "delete the attribute, and hold what the compiler then names in a Mutex (import Synchronization), or use it on "
-          + "one actor alone")
+          "delete the attribute, and use what the compiler then names on one actor alone, or \(fixOfSharedState)"
+      )
     }
     return .skipChildren
   }
@@ -176,11 +230,10 @@ private final class SwiftRules: SyntaxVisitor {
         node, "@unchecked Sendable has the compiler check none of what threads share",
         rule: .sharingIsChecked,
         fix:
-          "a final class: Sendable whose state is one private let state = Mutex(State()) (import Synchronization), "
-          + "read and written in state.withLock { … }; a @safe final class: Sendable for a C pointer, held in a "
-          + "private nonisolated(unsafe) let db: OpaquePointer; no Sendable for what one thread uses, given to it "
-          + "through a Mutex<Value?>; and where the system's class itself makes a subclass say it (JSONDecoder, "
-          + "Operation), no subclass but a type that holds the system's object")
+          "delete it. A C pointer is held in a private nonisolated(unsafe) let db: OpaquePointer of a @safe final "
+          + "class: Sendable; what one task uses is no Sendable, and is given over as a sending parameter; where the "
+          + "system's class itself makes a subclass say it (JSONDecoder, Operation), write no subclass but a type that "
+          + "holds the system's object. For any other state, \(fixOfSharedState)")
     }
     return .visitChildren
   }
@@ -201,9 +254,9 @@ private final class SwiftRules: SyntaxVisitor {
         node, "nonisolated(unsafe) has the compiler check none of what threads share",
         rule: .sharingIsChecked,
         fix:
-          "let state = Mutex(…), or Atomic(0) of a number (import Synchronization), a class that is no Sendable in it "
-          + "too; a C pointer alone stays, as a let with its type written: nonisolated(unsafe) let db: OpaquePointer, "
-          + "or UnsafeMutablePointer<…>?, in a @safe final class where it is stored in one")
+          "a C pointer alone stays, as a let with its type written: nonisolated(unsafe) let db: OpaquePointer, "
+          + "or UnsafeMutablePointer<…>?, in a @safe final class where it is stored in one. For any other state, "
+          + fixOfSharedState)
     }
     return .visitChildren
   }

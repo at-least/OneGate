@@ -84,11 +84,13 @@ package func oneGate(
         return 0
       }
     }
-  case "standard" where rest.first == eachClone:
+  case "standard" where rest.first == eachClone || rest.starts(with: [andWhatIsComing, eachClone]):
     return saidWhenSignalled {
       ending {
-        try holdEachCloneToTheStandard(
-          Array(rest.dropFirst()), from: folder, program: try ownProgram(), say: say)
+        let isComing = rest.first == andWhatIsComing
+        return try holdEachCloneToTheStandard(
+          Array(rest.dropFirst(isComing ? 2 : 1)), from: folder, program: try ownProgram(),
+          coming: isComing ? SwiftRule.of(.coming) : nil, say: say)
       }
     }
   default: return oneGateOfTheCheckout(words, in: folder)

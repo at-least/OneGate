@@ -40,7 +40,8 @@ package let subcommands: [Subcommand] = [
     at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),
-  Subcommand("standard", "", wordsOfEachClone),
+  Subcommand(
+    "standard", "", wordsOfEachClone, andWhatIsComing, "\(andWhatIsComing) \(wordsOfEachClone)"),
   Subcommand("systems"),
   Subcommand(
     "test-main",
@@ -295,16 +296,38 @@ private func gateAnswer(
       return 0
     }
     if name == "standard" {
-      if let word = rest.first { throw Refused("one-gate standard takes no \(word): \(usage)") }
+      let isHeldToWhatIsComing = rest.first == andWhatIsComing
+      if let word = rest.dropFirst(isHeldToWhatIsComing ? 1 : 0).first {
+        throw Refused("one-gate standard takes no \(word): \(usage)")
+      }
       let on = try during("the check of the standard") { try toolchain() }
+      var left: String?
+      // said once the files that changed are, as it is the last line
+      defer { if let left { say(.passed("gate: \(left)")) } }
       let began = try FilesAsARunBegan(in: repository)
       // before the words of a refusal too, which the caller says
       var last: LookAtTheFiles?
       defer { began.sayWhichChanged(asOf: last, say) }
-      last = try during("the check of the standard") {
-        try refuseWhatIsNotTheStandardOnce(
-          repository: repository, systems: systems, frozen: frozen,
-          simulatorKeepers: simulatorKeepers, on: on, asOf: began.look, say: say)
+      var refusal: Refused?
+      do {
+        last = try during("the check of the standard") {
+          try refuseWhatIsNotTheStandardOnce(
+            repository: repository, systems: systems, frozen: frozen,
+            simulatorKeepers: simulatorKeepers, on: on, asOf: began.look, say: say)
+        }
+      } catch let refused as Refused where isHeldToWhatIsComing {
+        // one look shows all there is to mend, but after a signal, which says nothing of the files
+        try refuseIfInterrupted()
+        refusal = refused
+      }
+      if isHeldToWhatIsComing {
+        // the files are read once more, so what is said of them is of a later look
+        last = nil
+        left = try during("the look for what the rules that are coming find") {
+          try placesLeft(
+            by: SwiftRule.of(.coming), afterTheStandard: refusal, repository: repository,
+            systems: systems, frozen: Set(frozen.keys))
+        }
       }
       return 0
     }

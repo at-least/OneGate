@@ -306,6 +306,22 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(said == SwiftRule.allCases.map(\.rawValue))
 }
 
+/// A rule that `one-gate test` refuses nothing by yet is said to be coming, and no other is.
+@Test func theREADMESaysWhichRulesAreComing() throws {
+  let said = try readme().matches(of: /\n  - `([a-z-]+)`, which is coming/).map {
+    String($0.output.1)
+  }
+  #expect(said == SwiftRule.of(.coming).map(\.rawValue))
+}
+
+@Test func theREADMEGivesEachKindOfExceptionToOneOwnerAndWhatItIsFor() throws {
+  let text = try readme().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  for kind in KindOfException.allCases {
+    let said = "- `\(kind.rawValue)`: \(kind.isFor)."
+    #expect(text.contains(said), "README.md is to say: \(said)")
+  }
+}
+
 /// GitHub's workflow tries the push of a note again on the status a pass whose note was not pushed ends with.
 @Test func theWorkflowTriesAgainOnTheStatusOfANoteNotPushed() throws {
   let workflow = try String(

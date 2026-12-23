@@ -1,0 +1,593 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// What `one-owner` says of a file, each as `line: what is there`.
+private func owners(_ text: String, of file: String = "Sources/Kite/Kite.swift") throws -> [String]
+{
+  try findings(text, of: file).map(\.said)
+}
+
+private func findings(
+  _ text: String, of file: String = "Sources/Kite/Kite.swift"
+) throws -> [(said: String, fix: String)] {
+  try swiftFindings(in: text, of: file, builtOnMacOS: true, by: [.oneOwner]).map { finding in
+    let parts = finding.components(separatedBy: " [one-owner]\n  fix: ")
+    try #require(parts.count == 2, "\(finding)")
+    try #require(parts[0].hasPrefix("\(file):"), "\(finding)")
+    return (String(parts[0].dropFirst(file.count + 1)), parts[1])
+  }
+}
+
+private func named(_ line: Int, _ what: String, _ locks: String = "Mutex") -> String {
+  "\(line): \(what) names \(locks), by which threads share what then has no one owner"
+}
+
+// MARK: The places
+
+@Test(arguments: [
+  "Mutex", "Atomic", "AtomicLazyReference", "NSLock", "NSRecursiveLock", "NSCondition",
+  "NSConditionLock", "OSAllocatedUnfairLock", "os_unfair_lock", "DispatchSemaphore",
+  "pthread_mutex_t", "pthread_rwlock_t", "ManagedAtomic", "NIOLock", "NIOLockedValueBox",
+])
+func eachLockIsFoundByItsNameAModuleBeforeItOrNot(name: String) throws {
+  for written in [name, "Bags.\(name)", "`\(name)`"] {
+    let made = [named(1, "the declaration of state", name)]
+    #expect(try owners("private let state = \(written)()\n") == made)
+    #expect(try owners("private let state: \(written)\n") == made)
+    #expect(try owners("private let state = \(written)<Int>(0)\n") == made)
+    #expect(try owners("private let state: \(written)<Int>?\n") == made)
+  }
+}
+
+@Test(
+  arguments: [
+    ("let state = Mutex(0)", [named(1, "the declaration of state")]),
+    ("var state: [String: Mutex<Int>] = [:]", [named(1, "the declaration of state")]),
+    ("@safe\nprivate let state = Mutex(0)", [named(2, "the declaration of state")]),
+    ("@Atomic var count = 0", [named(1, "the declaration of count", "Atomic")]),
+    ("let state = Mutex(Atomic(0))", [named(1, "the declaration of state", "Mutex and Atomic")]),
+    (
+      "let a = NSLock(); let b = NSLock()",
+      [
+        named(1, "the declaration of a", "NSLock"), named(1, "the declaration of b", "NSLock"),
+      ]
+    ),
+    ("func fill(in slot: borrowing Mutex<Int?>) {}", [named(1, "the parameter slot")]),
+    (
+      "func fill(_ a: NSLock, b: NSLock = NSLock()) {}",
+      [named(1, "the parameter a", "NSLock"), named(1, "the parameter b", "NSLock")]
+    ),
+    ("let fill = { (slot: borrowing Mutex<Int?>) in }", [named(1, "the parameter slot")]),
+    ("func make() -> NSLock { made }", [named(1, "the declaration of make", "NSLock")]),
+    ("typealias Slot = Mutex<Int?>", [named(1, "the declaration of Slot")]),
+    ("final class Kite: NSLock {}", [named(1, "the declaration of Kite", "NSLock")]),
+    ("enum Kite { case held(NSLock) }", [named(1, "the declaration of held", "NSLock")]),
+    ("extension Mutex {}", [named(1, "the declaration of an extension of Mutex")]),
+    (
+      "func f() {\n  fly(NSLock(), Mutex<Atomic<Int>>(0))\n}",
+      [named(2, "a call", "NSLock"), named(2, "a call", "Mutex and Atomic")]
+    ),
+    ("let made = items.map { Mutex($0) }", [named(1, "a call")]),
+    ("#if os(macOS)\n  let state = Mutex(0)\n#endif", [named(2, "the declaration of state")]),
+  ] as [(String, [String])])
+func eachPlaceThatNamesALockIsOneFinding(text: String, found: [String]) throws {
+  #expect(try owners("\(text)\n") == found)
+}
+
+@Test(arguments: [
+  "import Synchronization", "import struct Synchronization.Mutex", "// a Mutex(0) in a comment",
+  "/// Holds a `Mutex`.\nlet a = 1", "/* NSLock() */", "let a = \"Mutex(0)\"",
+  "let kind = Kind.atomic", "let a: Mutexes = .init()", "let a = mutex(0)",
+  "let a = kite.wing().Atomic", "struct Mutex {}",
+])
+func whatOnlyLooksLikeALockIsNoFinding(text: String) throws {
+  #expect(try owners("\(text)\n") == [])
+}
+
+/// Each is one lock, however its declaration comes by it.
+@Test(
+  arguments: [
+    (
+      "let lock: UnsafeMutablePointer<os_unfair_lock>",
+      "init() {\n    lock = .allocate(capacity: 1)\n    lock.initialize(to: os_unfair_lock())\n  }"
+    ),
+    (
+      "let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)",
+      "init() { lock.initialize(to: os_unfair_lock()) }"
+    ),
+    (
+      "let lock: NSLock = {\n    let made = NSLock()\n    made.name = \"a\"\n    return made\n  }()",
+      ""
+    ),
+    ("let lock: NSLock", "init() { (lock, count) = (NSLock(), 1) }"),
+    ("let lock: NSLock", "init() { lock = if a { NSLock() } else { NSLock() } }"),
+    ("let lock = if a { NSLock() } else { NSLock() }", ""),
+    ("let lock: NSLock", "static func make() -> Kite { Kite(lock: NSLock()) }"),
+    ("let lock: NSLock", "init(a: Int) { self.init(lock: NSLock()) }"),
+  ] as [(String, String)])
+func aLockUnderAnExceptionIsNotFoundAgainWhereItIsMade(declared: String, made: String) throws {
+  let exception = "// one-owner: outside-the-process: the database's writer"
+  func type(_ exception: String) -> String {
+    "final class Kite {\n  \(exception)\n  private \(declared)\n  \(made)\n}\n"
+  }
+  #expect(try owners(type(exception)) == [])
+  #expect(try owners(type("")).count == 1)
+}
+
+@Test(arguments: [
+  "func make() -> NSLock { NSLock() }", "var lock: NSLock { NSLock() }",
+  "func make() -> NSLock {\n  let made = NSLock()\n  return made\n}",
+  "var locks: [String: NSLock] = [:]\nfunc of(name: String) { use(locks[name, default: NSLock()]) }",
+  "var locks: [NSLock] = []\nfunc more() {\n  locks.append(NSLock())\n  locks[0] = NSLock()\n}",
+  "extension Kite { init(_ state: consuming Mutex<Int>) {} }\nfunc f() { use(Kite(Mutex(0))) }",
+])
+func aLockMadeForItsDeclarationIsFoundOnce(text: String) throws {
+  #expect(try owners("\(text)\n").count == 1)
+}
+
+/// A name alone does not make it the same lock.
+@Test func aLockGivenToAnotherTypesNameIsFound() throws {
+  let text = """
+    struct Wing { private let state: Mutex<Int> }
+    func one() { Sender.send(state: Mutex(0)) }
+    extension Kite { init() { state = Mutex(0) } }
+    func two() -> Int { use(Mutex(0)) }
+    """
+  #expect(
+    try owners(text) == [
+      named(1, "the declaration of state"), named(2, "a call"), named(3, "a call"),
+      named(4, "a call"),
+    ])
+}
+
+/// The lock is one, however many inits make it; an init alone is all there is to see where the type is in another file.
+@Test func aLockThatAnInitMakesIsOneFindingAtItsDeclaration() throws {
+  let declared = """
+    final class Kite: Sendable {
+      private let state: Mutex<State>
+      init() { state = Mutex(State()) }
+      init(wind: Int) { self.state = Mutex(State(wind)) }
+    }
+    """
+  #expect(try owners(declared) == [named(2, "the declaration of state")])
+  let handed = """
+    struct Kite: ~Copyable { let state: Mutex<Int> }
+    func make() -> Kite { Kite(state: Mutex(0)) }
+    let kite = Kite(state: Mutex(1))
+    """
+  #expect(try owners(handed) == [named(1, "the declaration of state")])
+  let elsewhere = """
+    let wing = Mutex(0)
+    extension Kite {
+      init() {
+        state = Mutex(State())
+        wing = Mutex(1)
+      }
+    }
+    """
+  // a let that has its lock already is given no other
+  #expect(
+    try owners(elsewhere) == [
+      named(1, "the declaration of wing"), named(4, "a call"), named(5, "a call"),
+    ])
+}
+
+@Test(arguments: [
+  ("import Testing\n", "Sources/Kite/A.swift"), ("import XCTest\n", "Sources/Kite/A.swift"),
+  ("", "Tests/KiteTests/Support.swift"), ("", "KiteTests/Deep/Support.swift"),
+])
+func aTestMayHoldALock(imported: String, file: String) throws {
+  #expect(try owners("\(imported)let state = Mutex(0)\n", of: file) == [])
+  // the folder's name alone tells one, not the file's
+  #expect(try owners("let state = Mutex(0)\n", of: "Sources/Kite/KiteTests.swift").count == 1)
+}
+
+@Test func theFixGivesTheWaysTheSimplestFirstAndThenTheExceptionsForm() throws {
+  let fix = try #require(try findings("let state = Mutex(0)\n").first).fix
+  var rest = fix[...]
+  for said in [
+    "(async let, a task group)", "an AsyncStream that one task reads", "yield waits for nobody",
+    "an actor", "with no await between", "which a lock did not let them",
+    "// one-owner: <kind>: <why>", "outside-the-process", "signal-handler", "synchronous-caller",
+  ] {
+    let place = try #require(rest.range(of: said), "\(said) is not in its order in: \(fix)")
+    rest = rest[place.upperBound...]
+  }
+}
+
+/// One text for both rules, whatever turned the compiler's check of sharing off.
+@Test(arguments: [
+  "@preconcurrency import Bags", "final class A: @unchecked Sendable {}",
+  "nonisolated(unsafe) var a = 0",
+])
+func sharingIsCheckedGivesTheFixOfOneOwner(line: String) throws {
+  let found = swiftFindings(in: "\(line)\n", of: "A.swift", builtOnMacOS: true)
+  #expect(found.count == 1)
+  let fix = try #require(found.first?.components(separatedBy: "\n  fix: ").last)
+  #expect(fix.contains(fixOfSharedState), "\(fix)")
+  let own = fix.replacing(fixOfSharedState, with: "")
+  #expect(!own.contains("Mutex"), "\(own)")
+  #expect(!own.contains("Atomic"), "\(own)")
+}
+
+// MARK: The exceptions
+
+@Test(arguments: KindOfException.allCases)
+func anExceptionOfEachKindHolds(kind: KindOfException) throws {
+  let exception = "// one-owner: \(kind.rawValue): the reason: it is so"
+  for text in [
+    "\(exception)\nprivate let state = Atomic<Int32>(0)",
+    "/// The state.\n@safe\n\(exception)\nprivate let state = Atomic<Int32>(0)",
+    "\(exception)\n@safe private let state = Atomic<Int32>(0)",
+    "final class Kite {\n  let wing = 1\n  \(exception)\n  private static let state = Atomic(0)\n}",
+    "final class Kite {\n  \(exception)\n  private let state: Atomic<Int>\n  init() { state = Atomic(0) }\n}",
+    "#if os(macOS)\n  \(exception)\n  private let state = Atomic(0)\n#endif",
+    "final class Box<Value> {\n  \(exception)\n  private let count = Atomic<Int>(0)\n}",
+  ] {
+    #expect(try owners("\(text)\n") == [], "\(text)")
+  }
+}
+
+@Test(arguments: [
+  "Mutex(nil as Value?)", "Mutex(Value?.none)", "Mutex(Optional<Value>.none)", "Mutex(Value())",
+  "Mutex<Swift.Optional<Value>>(nil)", "OSAllocatedUnfairLock(initialState: Value?.none)",
+])
+func anExceptionAboveABoxWhoseValueIsInferredIsRefused(made: String) throws {
+  let found = try owners(
+    "final class Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state = \(made)\n}\n"
+  )
+  #expect(found.count == 1)
+  #expect(found.first?.contains("a lock of Value, a generic parameter") == true, "\(found)")
+}
+
+/// It answers for the one lock under it.
+@Test func aLockBesideOneUnderAnExceptionIsFound() throws {
+  let text = """
+    // one-owner: outside-the-process: the database's writer
+    private let writer = Mutex(0)
+    private let other = Mutex(0)
+    """
+  #expect(try owners(text) == [named(3, "the declaration of other")])
+}
+
+private let onALock = "private let state = Mutex(0)"
+
+@Test(
+  arguments: [
+    // the kind and the reason
+    (
+      "\n// one-owner: speed: it is fast\n\(onALock)", 2, "the exception's kind is speed, which",
+      "signal-handler, for what a C signal handler"
+    ),
+    (
+      "// one-owner:\n\(onALock)", 1, "the exception's kind is not given",
+      "outside-the-process, for"
+    ),
+    (
+      "// one-owner: outside-the-process\n\(onALock)", 1, "the exception gives no reason",
+      "// one-owner: <kind>: <why>"
+    ),
+    ("// one-owner: outside-the-process:  \n\(onALock)", 1, "gives no reason", "<why>"),
+    // the form
+    (
+      "//one-owner: outside-the-process: why\n\(onALock)", 1, "is not written as one is",
+      "write // one-owner: outside-the-process: why"
+    ),
+    (
+      "/// one-owner: outside-the-process: why\n\(onALock)", 1, "is not written as one is",
+      "write // one-owner: outside-the-process: why"
+    ),
+    (
+      "let a = 1  // one-owner: outside-the-process: why\n\(onALock)", 1, "stands behind code",
+      "a line of its own"
+    ),
+    // what it stands above
+    (
+      "func fill(\n  // one-owner: outside-the-process: why\n  slot: borrowing Mutex<Int>\n) {}", 2,
+      "stands above the parameter slot", "in a private let"
+    ),
+    (
+      "// one-owner: outside-the-process: why\nprivate var state = Mutex(0)", 1,
+      "stands above a var", "in a private let"
+    ),
+    (
+      "// one-owner: outside-the-process: why\nlet state = Mutex(0)", 1,
+      "stands above a let that is not private", "in a private let"
+    ),
+    (
+      "struct A {\n  // one-owner: outside-the-process: why\n  fileprivate let state = Mutex(0)\n}",
+      2,
+      "stands above a let that is not private", "in a private let"
+    ),
+    (
+      "func f() {\n  // one-owner: outside-the-process: why\n  let state = Mutex(0)\n}", 2,
+      "stands above a let inside a function", "in a private let"
+    ),
+    (
+      "// one-owner: outside-the-process: why\ntypealias Slot = Mutex<Int>", 1,
+      "stands above the declaration of Slot", "in a private let"
+    ),
+    (
+      "// one-owner: signal-handler: why\n\(onALock)", 1, "signal-handler stands above Mutex",
+      "in an Atomic"
+    ),
+    (
+      "final class Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state: Mutex<Value>\n}",
+      2, "a lock of Value, a generic parameter", "in the type that knows what the state is"
+    ),
+    (
+      "actor Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state = Mutex<Value?>(nil)\n}",
+      2, "a lock of Value, a generic parameter", "in the type that knows what the state is"
+    ),
+    (
+      "// one-owner: outside-the-process: why\nfileprivate let state = Mutex(0)", 1,
+      "stands above a let that is not private", "in a private let"
+    ),
+    // none under it
+    (
+      "// one-owner: outside-the-process: why\nprivate let state = 0", 1,
+      "no declaration of a lock on the line under it", "delete it where the lock is gone"
+    ),
+    (
+      "// one-owner: outside-the-process: why\n\n\(onALock)", 1,
+      "no declaration of a lock on the line under it", "on the line right above"
+    ),
+    (
+      "// one-owner: outside-the-process: why\n@safe\n\(onALock)", 1,
+      "no declaration of a lock on the line under it", "each attribute that has a line of its own"
+    ),
+  ] as [(String, Int, String, String)])
+func anExceptionThatDoesNotHoldIsRefusedAtItsLine(
+  text: String, line: Int, what: String, fix: String
+) throws {
+  let found = try findings("\(text)\n")
+  let refused = try #require(
+    found.first { $0.said.contains("exception") || $0.said.contains(what) })
+  #expect(refused.said.hasPrefix("\(line): "), "\(refused.said)")
+  #expect(refused.said.contains(what), "\(refused.said)")
+  #expect(refused.fix.contains(fix), "\(refused.fix)")
+  // the lock it stands above is told of by it alone, and any other as with no exception
+  #expect(found.count == (what.hasPrefix("no declaration") && text.contains("Mutex") ? 2 : 1))
+}
+
+@Test func eachFaultOfAnExceptionIsSaidAtOnce() throws {
+  let found = try owners("// one-owner: speed: why\nvar state = Mutex(0)\n")
+  #expect(found.count == 1)
+  #expect(found.first?.contains("kind is speed") == true, "\(found)")
+  #expect(found.first?.contains("stands above a var") == true, "\(found)")
+}
+
+@Test func anExceptionWithNoLockUnderItIsRefusedInATestToo() throws {
+  let gone = "import Testing\n\n// one-owner: signal-handler: why\nprivate let state = 0\n"
+  let found = try owners(gone, of: "Tests/KiteTests/A.swift")
+  #expect(found == ["3: the exception has no declaration of a lock on the line under it"])
+}
+
+/// What only speaks of the rule is no exception.
+@Test func aCommentThatNamesTheRuleIsNoException() throws {
+  #expect(try owners("// one-owner is a rule\nlet a = \"// one-owner: b\"\n") == [])
+}
+
+// MARK: The shape that needs no exception
+
+private func shape(
+  of function: String = "func fill(count: Int) -> [Int: Int]",
+  lock: String = "let answers = Mutex<[Int: Int]>([:])",
+  call: String =
+    "DispatchQueue.concurrentPerform(iterations: count) { at in\n    answers.withLock { $0[at] = at }\n  }",
+  end: String = "return answers.withLock { answers in answers.filter { answers[$0.key] != nil } }"
+) -> String {
+  "\(function) {\n  \(lock)\n  \(call)\n  \(end)\n}\n"
+}
+
+@Test func theLetInWhichConcurrentPerformsThreadsLeaveTheirAnswersIsNoFinding() throws {
+  for text in [
+    shape(), shape(of: "init(count: Int)"), shape(of: "var all: [Int: Int]"),
+    shape(lock: "let answers = OSAllocatedUnfairLock(initialState: [Int: Int]())"),
+    shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
+    shape(
+      call:
+        "if count > 1 {\n    DispatchQueue.concurrentPerform(iterations: 2, execute: { answers.withLock { $0[1] = $0 } })\n  }"
+    ),
+  ] {
+    #expect(try owners(text) == [], "\(text)")
+  }
+}
+
+@Test(arguments: [
+  // a closure that may outlive the call
+  shape(end: "Task { answers.withLock { print($0) } }"),
+  shape(
+    call:
+      "Task { DispatchQueue.concurrentPerform(iterations: 2) { at in answers.withLock { $0[at] = 1 } } }"
+  ),
+  shape(
+    call:
+      "DispatchQueue.concurrentPerform(iterations: 2) { at in Task { answers.withLock { $0[at] = 1 } } }"
+  ),
+  "let work = {\n\(shape(of: "do").replacing("return ", with: "_ = "))}\n",
+  // what it is handed to may outlive the call
+  shape(end: "hold(answers)"), shape(end: "let later = answers"),
+  shape(end: "var now: Int { answers.withLock { $0.count } }"),
+  // another function's call
+  shape(call: "eachAtOnce(count) { at in answers.withLock { $0[at] = at } }"),
+  shape(
+    call:
+      "func all() { DispatchQueue.concurrentPerform(iterations: 2) { at in answers.withLock { $0[at] = 1 } } }\n  all()"
+  ),
+  // a function that has a task group for it
+  shape(of: "func fill(count: Int) async -> [Int: Int]"),
+  // the call's threads leave nothing in it
+  shape(call: "DispatchQueue.concurrentPerform(iterations: count) { print($0) }"),
+  shape(lock: "var answers = Mutex<[Int: Int]>([:])"),
+])
+func whatOnlyLooksLikeTheShapeIsFound(text: String) throws {
+  let line = text.hasPrefix("let work") ? 3 : 2
+  #expect(try owners(text) == [named(line, "the declaration of answers")])
+}
+
+@Test func aLockThatHoldsNoValueTakesNoAnswers() throws {
+  let text = shape(
+    lock: "let answers = NSLock()",
+    call: "DispatchQueue.concurrentPerform(iterations: count) { _ in answers.lock() }")
+  #expect(try owners(text) == [named(2, "the declaration of answers", "NSLock")])
+}
+
+@Test func anExceptionOverTheShapeIsRefusedAsItNeedsNone() throws {
+  let text = shape(
+    lock:
+      "// one-owner: synchronous-caller: why\n  let answers = Mutex<[Int: Int]>([:])")
+  let found = try findings(text)
+  #expect(found.count == 1)
+  #expect(
+    found.first?.said.hasPrefix("2: the exception stands above a let that needs none") == true)
+  #expect(found.first?.fix == "delete the exception")
+}
+
+// MARK: one-gate standard --coming
+
+/// What a checkout with these sources and no other fault is told, and how it ends.
+private func gate(_ words: [String], in folder: String) -> (status: Int32, said: [String]) {
+  var said: [Line] = []
+  let status = gateRun(
+    words, on: [.current], repository: folder, inAContainer: true, say: { said.append($0) },
+    parts: { [] })
+  return (status, said.map(text))
+}
+
+private func text(of line: Line) -> String {
+  switch line {
+  case .passed(let text), .failed(let text): text
+  }
+}
+
+/// So the version that refuses a rule changes its `stage` alone in the code, and what README.md says of it.
+@Test func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone() throws {
+  let isComing = SwiftRule.oneOwner.stage == .coming
+  try inRepository(["Kite.swift": "let state = Mutex(0)\n"]) { folder in
+    for words in [["standard"], ["test"]] {
+      let (status, said) = gate(words, in: folder)
+      #expect(status == (isComing ? 0 : 1), "\(words): \(said)")
+      #expect(said.contains { $0.contains("one-owner") } == !isComing, "\(words): \(said)")
+      #expect(!said.contains { $0.contains("coming") }, "\(words): \(said)")
+    }
+    // the record of the standard's pass, made above, answers for none of it
+    for _ in 1...2 {
+      let (status, said) = gate(["standard", "--coming"], in: folder)
+      #expect(status == 1, "\(said)")
+      let last = try #require(said.last)
+      #expect(last.contains("Kite.swift:1: the declaration of state names Mutex"), "\(last)")
+    }
+    try write(["old.sh": "echo  'laid out otherwise'\n"], in: folder)
+    let both = gate(["standard", "--coming"], in: folder)
+    #expect(both.status == 1)
+    #expect(both.said.last?.contains("old.sh") == true, "\(both.said)")
+    #expect(both.said.last?.contains("Kite.swift:1: ") == true, "\(both.said)")
+    let word = gate(["standard", "--coming", "old.sh"], in: folder)
+    #expect(word.status == 1)
+    #expect(
+      word.said.first?.hasPrefix("gate: one-gate standard takes no old.sh: ") == true,
+      "\(word.said)")
+  }
+}
+
+/// What is left in a repository of these files, by rules that are coming.
+private func left(
+  in files: [String: String], rules: [SwiftRule] = [.oneOwner], refusal: Refused? = nil
+) throws -> String {
+  try inRepository(files) { folder in
+    try placesLeft(
+      by: rules, afterTheStandard: refusal, repository: folder, systems: [.linux], frozen: [])
+  }
+}
+
+private func refusal(
+  of files: [String: String], rules: [SwiftRule] = [.oneOwner], refusal: Refused? = nil
+) -> String? {
+  do {
+    _ = try left(in: files, rules: rules, refusal: refusal)
+    return nil
+  } catch { return "\(error)" }
+}
+
+private let place = ["Kite.swift": "let state = Mutex(0)\n"]
+private let noneLeft =
+  "no place is left that a later version refuses by a rule that is coming (one-owner)"
+
+@Test func theLastLineSaysHowManyPlacesAreLeft() throws {
+  let two = place.merging(["Wing.swift": "let a = NSLock()\n"]) { $1 }
+  for (files, left, them) in [(place, "1 place is", "it"), (two, "2 places are", "them")] {
+    let wanted =
+      "\(left) left that a later version refuses by a rule that is coming (one-owner), as said above: "
+      + "one-gate test does not refuse \(them) yet"
+    #expect(refusal(of: files)?.split(separator: "\n").last.map(String.init) == wanted)
+  }
+}
+
+@Test func withNoPlaceLeftTheLastLineSaysSo() throws {
+  let excepted = "// one-owner: signal-handler: SIGINT's writes it\nprivate let a = Atomic(0)\n"
+  #expect(try left(in: ["Kite.swift": "let state = 0\n"]) == noneLeft)
+  #expect(try left(in: ["Kite.swift": excepted]) == noneLeft)
+}
+
+@Test func whereTheStandardIsNotMetThePlacesAreToldOfToo() throws {
+  let refused = Refused("old.sh is laid out otherwise")
+  let both = try #require(refusal(of: place, refusal: refused))
+  #expect(both.hasPrefix("old.sh is laid out otherwise\n\nKite.swift:1: "), "\(both)")
+  #expect(both.contains("\n1 place is left "), "\(both)")
+  #expect(both.hasSuffix("; the standard is not met, for what is said first"), "\(both)")
+  let alone =
+    "old.sh is laid out otherwise\n\(noneLeft); the standard is not met, for what is said first"
+  #expect(refusal(of: ["Kite.swift": "let state = 0\n"], refusal: refused) == alone)
+}
+
+@Test func whereNoRuleIsComingThatIsSaidAndTheStandardAloneDecides() throws {
+  #expect(try left(in: place, rules: []) == noRuleIsComing)
+  let refused = refusal(of: place, rules: [], refusal: Refused("old.sh"))
+  #expect(refused == "old.sh\n\(noRuleIsComing); the standard is not met, for what is said first")
+}
+
+/// A file that changes while it is looked at is said before the last line, which stays the count.
+@Test func theCountIsTheLastLineWhereAFileChangedToo() throws {
+  try inRepository(["Kite.swift": "let state = 0\n"]) { folder in
+    var said: [String] = []
+    let status = gateRun(
+      ["standard", "--coming"], on: [.current], repository: folder, inAContainer: true,
+      say: { line in
+        said.append(text(of: line))
+        if text(of: line).hasPrefix("gate: the files meet the standard") {
+          try? Data("let state = 1\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/Kite.swift"))
+        }
+      }, parts: { [] })
+    #expect(status == 0, "\(said)")
+    #expect(said.dropLast().last?.contains("files changed while it ran") == true, "\(said)")
+    #expect(said.last?.contains(" is coming") == true, "\(said)")
+  }
+}
+
+/// The clones are looked at by the program given, here one that says which words it was given and refuses.
+@Test(arguments: [nil, [], [.oneOwner]] as [[SwiftRule]?])
+func eachCloneIsHeldToWhatIsComingWhereThatIsAsked(rules: [SwiftRule]?) throws {
+  try inFolder { home in
+    let program = "\(home)/program"
+    try write(["program": "#!/bin/sh\necho \"given $*.\"\nexit 1\n"], in: home)
+    try makeExecutable(program)
+    try inRepository(["a": "1", "one-gate.json": exampleOfADescription]) { origin in
+      try git(["clone", "--quiet", origin, "\(home)/clones/kite"], in: home)
+      var said: [String] = []
+      let status = try holdEachCloneToTheStandard(
+        ["clones"], from: home, program: program, coming: rules
+      ) { said.append(text(of: $0)) }
+      let all = said.joined(separator: "\n")
+      #expect(status == 1)
+      #expect(all.contains(rules == [.oneOwner] ? "given standard --coming." : "given standard."))
+      #expect(all.contains("gate: \(noRuleIsComing)") == (rules == []), "\(all)")
+      #expect(
+        all.contains(" refuses now, or a later version does, kite, for") == (rules == [.oneOwner]),
+        "\(all)")
+    }
+  }
+}
