@@ -67,7 +67,8 @@ func nameOfClone(_ path: String) -> String {
 /// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
 /// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is
-/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` meets it.
+/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` and has not moved
+/// (`whyLeftOutAsMoved`) meets it.
 func holdEachCloneToTheStandard(
   _ words: [String], from folder: String, program: String, say: (Line) -> Void
 ) throws -> Int32 {

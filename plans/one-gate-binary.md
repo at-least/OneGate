@@ -383,7 +383,7 @@ The program `gate` is uninstalled on every machine, and nothing here knows of it
 
 The reviews of pushed commits by models, until now a program outside OneGate (commit-review), become a subcommand,
 written anew and smaller, and take over that program's findings. commit-review runs nowhere since 2026-12-21, so no
-review of either is held beside the other's: it goes once the first of the stages below is installed on every machine.
+review of either is held beside the other's.
 
 #### Its stages
 
@@ -400,7 +400,7 @@ review of either is held beside the other's: it goes once the first of the stage
     machine, by a commit pushed to the findings' repository from a clone of OneGate's own.
   - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine that reviews,
     away from the rest of it, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
-    holds nothing back. The refusal of a plan with no review names `onegate review plan-again`. The second agent joined
+    holds nothing back. The refusal of a plan with no review names `onegate review plan <commit>`. The second agent joined
     in 0.39.0.
   Built in 0.37.0. Tried with the agent of plans in a container: it was signed in there by a copy, and answered that
   its quota was spent, which was noted so; a finished answer by it waits for its quota. What the machines are to give
@@ -535,9 +535,7 @@ after some days or missing what an agent's program needs, and a sandbox starts i
 - **On a machine that starts none** (macOS; a Linux with no user manager, or an older systemd) a review is refused with
   what is wanted, before any begins.
 
-commit-review goes from the machines, its data with it (all of it can be made again), once a version with R1 is
-installed on each, the hook of a session's start runs `onegate review findings`, and the last repository with a `Gate/`
-has moved, as the OneGate it pins names the old program's command in its refusal.
+commit-review is gone from the machines, as no repository is left whose pinned OneGate names its command in a refusal.
 
 #### What is decided
 
@@ -590,10 +588,8 @@ What its own plan has to answer, found by a review of this one:
   program writes the notes of all of them, from what it knows of each: a review that ended is noted at once, and the
   others once none is still to answer, each as it stands then, a quota spent or a failure. One that waits for its quota
   until it is given up is a quota spent. A commit that also holds code, or a merge, is no such commit. The notes' ref
-  stays `refs/notes/commit-review/`, as standing plans and the repositories that have not moved read it; the command a
-  refusal names changes with the program.
-- A repository that has not moved is told by its pinned OneGate to run `commit-review plan-again`, so the old program
-  stays on the machines until the last has moved.
+  stays `refs/notes/commit-review/`, as the notes of the standing plans are there; the command a refusal names is
+  `onegate review plan <commit>`.
 - All that a review may write is in one folder of its own on the machine: the copy of a range, the agent's home and
   session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One turn of a reviewer
   runs at a time, under a lock of that reviewer whose file stays.

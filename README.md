@@ -938,10 +938,12 @@ for each clone, with what is left out and why. Each object has the first three k
   (the standard's, a missing trailer's, the container's image that is not built), as GitHub's run notes it too. What the
   machine lacks is noted so as well where it is met only once the run began, as these are: an image that the network
   alone failed, a docker that went away, less free memory than a run begins with for all the time a try waits for it, no
-  key for the Swift packages read with one, or a `gh` signed in as an account that does not see a private repository,
-  which is then taken for a public one with no workflow. The commit is not due again until it has a pass, and the failure
-  is printed until then or until a later commit ended. `onegate test --all --note`, run by hand in a clone with that
-  commit checked out, on a machine that has what was lacking, gives the commit its pass.
+  key for the Swift packages read with one, a `gh` signed in as an account that does not see a private repository,
+  which is then taken for a public one with no workflow, or a private repository's description on GitHub whose
+  `(formerly` is refused ("A commit, or a text to publish", below), whatever commit is run, until it is mended there. The
+  commit is not due again until it has a pass, and the failure is printed until then or until a later commit ended.
+  `onegate test --all --note`, run by hand in a clone with that commit checked out, on a machine that has what was
+  lacking, gives the commit its pass.
 - An `onegate.json` that the machine's OneGate does not read is no failure of the commit: `onegate due` names no run of
   a commit whose file it does not read itself, so where a run it named meets one its machine's OneGate is older than a
   key of the file. Such a run ends as one that could not begin, and another machine may run it, or this one once it has

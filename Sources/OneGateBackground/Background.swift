@@ -7,8 +7,9 @@ package let backgroundFolderInHome = ".cache/onegate/test-main"
 /// The file of the folder that holds the sign of life.
 let signOfLife = "sign"
 
-/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json`, one at a time,
-/// in a worktree of its own, whose records the repository's other checkouts read.
+/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json` and
+/// has not moved (`whyLeftOutAsMoved`), one at a time, in a worktree of its own, whose records the repository's other
+/// checkouts read.
 package struct Background: Sendable {
   let projects: String
   /// Where the worktrees, the logs and what is known of each repository are kept.

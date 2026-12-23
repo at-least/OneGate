@@ -93,11 +93,15 @@ func privateRepository(named name: String, among repositories: [PrivateRepositor
 }
 
 extension PrivateRepository {
+  /// What `name`, by which `privateRepository(named:among:)` found it, is of this repository where it is not its name now.
+  func saidOfAFormerName(_ name: String) -> String? {
+    self.name.lowercased() == name.lowercased()
+      ? nil : "the former name of \(self.name) by that one's description on GitHub"
+  }
+
   /// Says that `name`, by which `privateRepository(named:among:)` found it, is private.
   func said(of name: String) -> String {
-    self.name.lowercased() == name.lowercased()
-      ? "\(name) is private itself"
-      : "\(name) is private itself, as the former name of \(self.name) by that one's description on GitHub"
+    "\(name) is private itself" + (saidOfAFormerName(name).map { ", as \($0)" } ?? "")
   }
 }
 

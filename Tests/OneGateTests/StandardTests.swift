@@ -401,9 +401,14 @@ private let renamedFromApp = PrivateRepository(
         repository: folder, say: { said.append("\($0)") }, privateRepositories: listed)
     }
     let refused = #expect(throws: Refused.self) { try check { ["owner/other", "Owner/App"] } }
-    #expect(refused?.description.contains("owner/app, a private repository") == true)
+    #expect(refused?.description.contains("owner/app, a private repository, whose full") == true)
     #expect(refused?.description.contains("git rm .github/workflows/gate.yml") == true)
-    #expect(throws: Refused.self) { try check { [renamedFromApp] } }
+    let renamed = #expect(throws: Refused.self) { try check { [renamedFromApp] } }
+    #expect(
+      renamed?.description.contains(
+        "is of owner/app, a private repository (the former name of owner/heron by that one's description on GitHub), "
+          + "whose full gate runs") == true,
+      "\(renamed?.description ?? "")")
     try check { ["owner/other"] }
     try check { throw Refused("no gh") }
     #expect(said.count == 2)

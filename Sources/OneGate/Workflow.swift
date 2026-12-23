@@ -176,8 +176,10 @@ package func refuseAWorkflowOfAPrivateRepository(
       ))
   }
   throw Refused(
-    "\(gateWorkflow) is of \(name), a private repository (\(itself.said(of: name))), whose full gate runs on the machines' onegate test-main "
-      + "alone, on Linux and on macOS, as GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
+    "\(gateWorkflow) is of \(name), a private repository"
+      + (itself.saidOfAFormerName(name).map { " (\($0))" } ?? "")
+      + ", whose full gate runs on the machines' onegate test-main alone, on Linux and on macOS, as GitHub's minutes for "
+      + "it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }
 
