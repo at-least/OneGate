@@ -59,7 +59,8 @@ private func refusal(of files: [String: String]) throws -> String? {
 
     """,
   ]) { $1 }
-  #expect(try refusal(of: files) == nil)
+  let said = try refusal(of: files)
+  #expect(said == nil)
 }
 
 /// Each plant is one fault in a file otherwise as the standard has it, with the rule that names it.
@@ -128,16 +129,17 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
 }
 
 @Test func whatTscReportsIsRefused() throws {
+  let said = try refusal(
+    of: project.merging([
+      "a.ts": "export function f(x: string[]): string {\n  return x[0];\n}\n"
+    ]) { $1 })
   #expect(
-    try refusal(
-      of: project.merging([
-        "a.ts": "export function f(x: string[]): string {\n  return x[0];\n}\n"
-      ]) { $1 })
-        == """
-        a.ts(2,3): error TS2322: Type 'string | undefined' is not assignable to type 'string'.
-          Type 'undefined' is not assignable to type 'string'.
-        tsc reports the above: mend the code
-        """)
+    said
+      == """
+      a.ts(2,3): error TS2322: Type 'string | undefined' is not assignable to type 'string'.
+        Type 'undefined' is not assignable to type 'string'.
+      tsc reports the above: mend the code
+      """)
 }
 
 /// tsc reads what tsconfig.json includes, whatever the standard leaves.
@@ -164,13 +166,14 @@ func aFaultOxlintNamesIsRefused(source: String, rule: String) throws {
 }
 
 @Test func typeScriptInNoTsconfigsProgramIsRefused() throws {
+  let said = try refusal(of: [
+    "e2e/tsconfig.json":
+      tsconfig(),
+    "e2e/a.ts": "export const a = 1;\n", "scripts/b.ts": "export const b = 1;\n",
+    "package.json": #"{ "type": "module" }"# + "\n",
+  ])
   #expect(
-    try refusal(of: [
-      "e2e/tsconfig.json":
-        tsconfig(),
-      "e2e/a.ts": "export const a = 1;\n", "scripts/b.ts": "export const b = 1;\n",
-      "package.json": #"{ "type": "module" }"# + "\n",
-    ])
+    said
       == "scripts/b.ts\nno tsconfig.json's program holds the TypeScript above, so nothing checks its types: include it "
       + "in one")
 }
@@ -278,8 +281,9 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
 }
 
 @Test func anExceptionWrittenInAFileIsRefused() throws {
+  let said = try refusal(of: ["site.css": "/* biome-ignore lint: x */\n.a {\n  color: red;\n}\n"])
   #expect(
-    try refusal(of: ["site.css": "/* biome-ignore lint: x */\n.a {\n  color: red;\n}\n"])
+    said
       == "site.css:1: biome-ignore\nthe standard takes no exception written in a file: delete each comment above and "
       + "mend what tsc, oxlint or Stylelint then reports; a rule that fights the design is OneGate's configuration to "
       + "change, and a test that tsc refuses a line is written in a file named *.refused.ts")
@@ -297,26 +301,34 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
     "a.ts": "export function double(x: number): number {\n  return 2 * x;\n}\n",
     "a.refused.ts": refused,
   ]) { $1 }
-  #expect(try refusal(of: files) == nil)
+  let said = try refusal(of: files)
+  #expect(said == nil)
 
   let compiles = files.merging([
     "a.refused.ts": refused.replacingOccurrences(of: "\"1\"", with: "1")
   ]) { $1 }
+  let saidOfOneThatCompiles = try refusal(of: compiles)
   #expect(
-    try refusal(of: compiles)?.hasPrefix(
-      "a.refused.ts(3,1): error TS2578: Unused '@ts-expect-error' directive.") == true)
+    saidOfOneThatCompiles?.hasPrefix(
+      "a.refused.ts(3,1): error TS2578: Unused '@ts-expect-error' directive.") == true,
+    "\(saidOfOneThatCompiles ?? "taken")")
 
   let ignored = files.merging([
     "a.refused.ts": refused + "// @ts-ignore\ndouble(\"2\");\n"
   ]) { $1 }
-  #expect(try refusal(of: ignored)?.hasPrefix("a.refused.ts:5: @ts-ignore\n") == true)
+  let saidOfAnIgnoredOne = try refusal(of: ignored)
+  #expect(
+    saidOfAnIgnoredOne?.hasPrefix("a.refused.ts:5: @ts-ignore\n") == true,
+    "\(saidOfAnIgnoredOne ?? "taken")")
 
   let none = files.merging(["a.refused.ts": "export const b = 1;\n"]) { $1 }
-  #expect(try refusal(of: none)?.contains("and this one holds none") == true)
+  let saidOfNone = try refusal(of: none)
+  #expect(saidOfNone?.contains("and this one holds none") == true, "\(saidOfNone ?? "taken")")
 
   let imported = files.merging(["b.ts": "import \"./a.refused.ts\";\n"]) { $1 }
+  let saidOfTheImport = try refusal(of: imported)
   #expect(
-    try refusal(of: imported)
+    saidOfTheImport
       == "b.ts:1: ./a.refused.ts\na .refused.ts file holds only what tsc is to refuse, which oxlint does not read, so "
       + "no other file names one: move what is used to another file")
 }
@@ -369,27 +381,32 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
   ]
   let unignored = try #require(try refusal(of: files))
   #expect(unignored.hasPrefix("web/node_modules is not in .gitignore"), "\(unignored)")
-  #expect(try refusal(of: files.merging([".gitignore": "node_modules/\n"]) { $1 }) == nil)
+  let said = try refusal(of: files.merging([".gitignore": "node_modules/\n"]) { $1 })
+  #expect(said == nil)
 }
 
 @Test func javaScriptIsHeldToTheRulesThatAskForNoType() throws {
   let untyped = "const page = JSON.parse(\"{}\");\ndocument.title = page.title;\n"
-  #expect(try refusal(of: ["page.js": untyped]) == nil)
+  let said = try refusal(of: ["page.js": untyped])
+  #expect(said == nil)
   let refused = try #require(try refusal(of: project.merging(["page.ts": untyped]) { $1 }))
   #expect(refused.contains("[no-unsafe-assignment]"), "\(refused)")
   #expect(refused.contains("[no-unsafe-member-access]"), "\(refused)")
-  #expect(try refusal(of: ["page.js": "globalThis.htmx.process(document.body);\n"]) == nil)
+  let saidOfAGlobal = try refusal(of: ["page.js": "globalThis.htmx.process(document.body);\n"])
+  #expect(saidOfAGlobal == nil)
   // tsc reads no JavaScript
+  let saidOfAMisspeltOne = try refusal(of: ["page.js": "documnt.title = \"a\";\n"])
   #expect(
-    try refusal(of: ["page.js": "documnt.title = \"a\";\n"])?.contains(
+    saidOfAMisspeltOne?.contains(
       "'documnt' is not defined. [no-undef]")
-      == true)
+      == true, "\(saidOfAMisspeltOne ?? "taken")")
 }
 
 @Test func aFileOxlintSkipsForItsNameIsRefused() throws {
   for name in ["a-min.js", "a_min.js", "vendor.min.mjs"] {
+    let said = try refusal(of: [name: "debugger;\n"])
     #expect(
-      try refusal(of: [name: "debugger;\n"])
+      said
         == "\(name): oxlint reads no file of such a name, as minified: name one published minified *.min.js, and one "
         + "written by hand another way")
   }
@@ -421,9 +438,10 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
     let around = "export const  = [1, 2];"
     return "export const \(String(repeating: "a", count: columns - around.count)) = [1, 2];\n"
   }
-  #expect(try refusal(of: project.merging(["a.ts": line(120)]) { $1 }) == nil)
-  #expect(
-    try refusal(of: project.merging(["a.ts": line(121)]) { $1 })?.contains("[format]") == true)
+  let said = try refusal(of: project.merging(["a.ts": line(120)]) { $1 })
+  #expect(said == nil)
+  let saidOfALongerLine = try refusal(of: project.merging(["a.ts": line(121)]) { $1 })
+  #expect(saidOfALongerLine?.contains("[format]") == true, "\(saidOfALongerLine ?? "taken")")
 }
 
 @Test func referencesOfATsconfigAreRefusedByName() throws {
@@ -442,11 +460,13 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
   let files = project.merging([
     "a.ts": "export const a = 1;\n", "b.d.ts": "export declare const b: Missing;\n",
   ]) { $1 }
-  #expect(try refusal(of: files)?.contains("b.d.ts(1,25): error TS2304") == true)
+  let said = try refusal(of: files)
+  #expect(said?.contains("b.d.ts(1,25): error TS2304") == true, "\(said ?? "taken")")
   let skipping = files.merging(["tsconfig.json": tsconfig(and: ", \"skipLibCheck\": true")]) { $1 }
+  let saidOfTheSkipped = try refusal(of: skipping)
   #expect(
-    try refusal(of: skipping)?.hasPrefix("b.d.ts\ntsc checks none of the declarations above")
-      == true)
+    saidOfTheSkipped?.hasPrefix("b.d.ts\ntsc checks none of the declarations above")
+      == true, "\(saidOfTheSkipped ?? "taken")")
 }
 
 @Test func aFaultInAPackagesOwnDeclarationsIsNotTheRepositorys() throws {
@@ -507,8 +527,8 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
 
 /// A configuration git ignores configures a tool that is run by hand all the same.
 @Test func aConfigurationGitIgnoresIsRefusedToo() throws {
-  #expect(
-    try refusal(of: [".gitignore": "biome.json\n"]) == nil)
+  let said = try refusal(of: [".gitignore": "biome.json\n"])
+  #expect(said == nil)
   try inRepository([".gitignore": "biome.json\n"]) { folder in
     try write(["biome.json": "{}\n"], in: folder)
     #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
@@ -618,18 +638,20 @@ func anImportIsSeenAsItIsWritten(text: String, imports: Bool) {
 @Test func theFixOfASortWithNoOrderKeepsTheOrderAndIsTaken() throws {
   let order = "(a, b) => Number(a > b) - Number(a < b)"
   #expect(oxlintFixes["require-array-sort-compare"]?.contains(order) == true)
-  #expect(
-    try refusal(of: ["a.js": "export const sorted = [\"b\", \"A\"].toSorted(\(order));\n"]) == nil)
+  let said = try refusal(of: ["a.js": "export const sorted = [\"b\", \"A\"].toSorted(\(order));\n"])
+  #expect(said == nil)
 }
 
 @Test func theEnvironmentIsReadInEnvironmentTsAlone() throws {
   let read = "const a = process.env[\"A\"];\nconsole.log(a);\n"
+  let said = try refusal(of: ["a.js": read])
   #expect(
-    try refusal(of: ["a.js": read])
+    said
       == "a.js:1: Disallowed usage of `process.env`. [no-process-env]\n"
       + "  fix: read it in a file named environment.ts, which exports each value by its name; a tool's *.config.ts may "
       + "read it too\noxlint reports the above")
-  #expect(try refusal(of: ["environment.js": read, "b.config.js": read]) == nil)
+  let saidOfThoseThatMay = try refusal(of: ["environment.js": read, "b.config.js": read])
+  #expect(saidOfThoseThatMay == nil)
 }
 
 /// What the standard says of a.ts in a repository whose @types/node declares node's assert.
