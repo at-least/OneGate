@@ -33,22 +33,26 @@ func ktfmtChanged(_ run: (end: End, text: String), files: [String]) throws -> St
 }
 
 /// Runs a formatter on `files` files, which its words name, and refuses a run that did not read each
-/// (`refuseARunThatDidNotRead`).
-func attemptLayout(by formatter: String, _ words: [String], files: Int, in repository: String)
-  throws
-  -> (end: End, text: String)
-{
-  let run = try attempt(words, in: repository)
+/// (`refuseARunThatDidNotRead`). `copies` is a folder in which some of those files stand as copies: it is
+/// taken off what the formatter says, so that its words name the file to mend.
+func attemptLayout(
+  by formatter: String, _ words: [String], files: Int, in repository: String,
+  copies: String? = nil
+) throws -> (end: End, text: String) {
+  var run = try attempt(words, in: repository)
+  if let copies { run.text = run.text.replacing("\(copies)/", with: "") }
   try refuseARunThatDidNotRead(formatter, run, files: files, openAtOnce: try openFilesAllowed())
   return run
 }
 
 /// Runs a formatter that writes the files its words name, `files` of them, as it lays them out; `fix` is for what it
-/// says it cannot.
+/// says it cannot, and `copies` as `attemptLayout` takes it.
 func layOut(
-  by formatter: String, _ words: [String], files: Int, in repository: String, fix: String
+  by formatter: String, _ words: [String], files: Int, in repository: String,
+  copies: String? = nil, fix: String
 ) throws {
-  let run = try attemptLayout(by: formatter, words, files: files, in: repository)
+  let run = try attemptLayout(
+    by: formatter, words, files: files, in: repository, copies: copies)
   guard run.end == .exited(0) else {
     throw Refused(
       failure(run.text, why: why(run.text), said: "\(formatter) ended with \(run.end): \(fix)"),

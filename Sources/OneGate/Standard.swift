@@ -564,8 +564,8 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
-/// Answers the files it changed, as their bytes before and after tell; `say` is told of those whose stops it wrote, as
-/// that changes the code and not its layout alone.
+/// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
+/// changes the code and not its layout alone, and once of what to do with them.
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
@@ -584,37 +584,7 @@ package func rewriteToTheStandard(
   // a file one tool cannot parse leaves the other languages laid out
   try refuseTogether([
     {
-      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-        if !swift.isEmpty {
-          var stopsWritten: [String] = []
-          for (file, text) in zip(
-            swift,
-            try fromEachText(swift, in: repository) { _, text in
-              let written = withStopsThatSayWhy(text)
-              return written == text ? nil : written
-            })
-          {
-            // not in place of the file, whose mode and links stay
-            if let text = text.flatMap(\.self) {
-              try Data(text.utf8).write(to: URL(fileURLWithPath: "\(repository)/\(file)"))
-              stopsWritten.append(file)
-            }
-          }
-          if !stopsWritten.isEmpty {
-            say(
-              .passed(
-                "gate: a precondition or preconditionFailure, whose message a release build does not print, is written as a "
-                  + "fatalError in \(stopsWritten.joined(separator: " "))"))
-          }
-          try layOut(
-            by: "swift-format",
-            [
-              "swift", "format", "format", "--in-place", "--parallel", "--configuration",
-              configuration,
-            ]
-              + swift, files: swift.count, in: repository, fix: "mend what swift-format says above")
-        }
-      }
+      if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
     },
     {
       if !kotlin.isEmpty {
@@ -632,6 +602,71 @@ package func rewriteToTheStandard(
   ])
   return all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
 }
+
+/// A file whose stops are written is laid out as a copy with a mark at each (`StopsWritten`), and replaced by that once
+/// swift-format has laid out every file. Where swift-format fails, whatever the cause, none is replaced, and once a signal
+/// has come no further one is: the next run finds the stops of those left.
+private func layOutSwift(_ files: [String], repository: String, say: (Line) -> Void) throws {
+  let written = zip(files, try fromEachText(files, in: repository) { withStopsThatSayWhy($1) })
+    .compactMap { file, stops in stops?.map { (file: file, stops: $0) } }
+  try inFolder { folder in
+    for (file, stops) in written {
+      let copy = URL(fileURLWithPath: "\(folder)/\(file)")
+      try FileManager.default.createDirectory(
+        at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(stops.marked.utf8).write(to: copy)
+    }
+    let copied = Set(written.map(\.file))
+    try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+      try layOut(
+        by: "swift-format",
+        [
+          "swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration,
+        ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
+        files: files.count, in: repository, copies: folder, fix: "mend what swift-format says above"
+      )
+    }
+    var isAStopNamed = false
+    defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
+    for (file, stops) in written {
+      try refuseIfInterrupted()
+      let path = "\(repository)/\(file)"
+      let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
+      let places = try stops.places(in: laidOut, of: file)
+      let now = FileManager.default.fileExists(atPath: path) ? try textInUTF8(ofFile: path) : nil
+      guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
+        throw Refused(
+          "\(file) was changed or taken away while swift-format ran, and is left so: run onegate format again, as each "
+            + "precondition and preconditionFailure in it, and in the files after it, is not written yet"
+        )
+      }
+      do {
+        // in one go, so that no end of this run leaves half a file
+        try Data(stops.withoutMarks(laidOut).utf8).write(
+          to: URL(fileURLWithPath: path), options: .atomic)
+      } catch {
+        throw Refused(
+          "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
+            + "has to be allowed to write in its folder) and run onegate format again, as each precondition and "
+            + "preconditionFailure in it, and in the files after it, is as it was")
+      }
+      // before the next file, as no later run finds a stop that is written
+      for (line, message) in places {
+        say(
+          .passed(
+            "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)"))
+      }
+      isAStopNamed = true
+    }
+  }
+}
+
+/// `onegate format` judges no message, as nothing in one tells whether it says what holds or what was broken.
+private let whatToDoWithTheStopsNamed =
+  "gate: each place above was a precondition or preconditionFailure, whose message a release build does not print. Many "
+  + "such messages say what holds, as they stood beside a condition. A crash now prints each, so each has to say what was "
+  + "found broken: read each, and reword one that says what holds, as \"a bitmap context makes its image\" becomes "
+  + "\"Core Graphics made no image of a bitmap context\""
 
 /// Kotlin is laid out on Linux alone, where Java and Android's builds run; on macOS it is none.
 private func kotlinWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
@@ -820,7 +855,7 @@ func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// versions the README shows to it.
-package let oneGateVersion = "0.41.0"
+package let oneGateVersion = "0.42.0"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

@@ -360,11 +360,158 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// No tool can tell a message that says what holds from one that says what was broken, so format names each stop it
+/// wrote, for its writer to read.
+@Test func formatNamesEachStopItWroteWhereItNowStandsWithItsMessage() throws {
+  let source = """
+    func f(a: Bool, b: Bool) -> Int {
+      let c   = [1,
+        2]
+      precondition(a, "a holds")
+      let d = b ? c[0] : preconditionFailure("left to its writer")
+      if d == 3 { preconditionFailure("three was found") }
+      return d
+    }
+
+    """
+  try inRepository([
+    "src/a.swift": source, "src/b.swift": "let  b = 1\n",
+    "onegate.json": describedGate(describedStep("unit", "true")),
+  ]) { folder in
+    let format = try onegate("format", in: folder)
+    #expect(format.end == .exited(0))
+    #expect(
+      format.text == """
+        gate: src/a.swift:6: written as a fatalError, its message carried over: "a holds"
+        gate: src/a.swift:8: written as a fatalError, its message carried over: "three was found"
+        gate: each place above was a precondition or preconditionFailure, whose message a release build does not print. \
+        Many such messages say what holds, as they stood beside a condition. A crash now prints each, so each has to say \
+        what was found broken: read each, and reword one that says what holds, as "a bitmap context makes its image" \
+        becomes "Core Graphics made no image of a bitmap context"
+        gate: laid out as the standard has them: src/a.swift src/b.swift
+        """)
+    let left = try String(contentsOfFile: "\(folder)/src/a.swift", encoding: .utf8)
+      .split(separator: "\n", omittingEmptySubsequences: false)
+    #expect(left[5] == "  guard a else { fatalError(\"a holds\") }")
+    #expect(left[7] == "  if d == 3 { fatalError(\"three was found\") }")
+
+    try write(["src/b.swift": "let  b = 2\n"], in: folder)
+    let again = try onegate("format", in: folder)
+    #expect(again.text == "gate: laid out as the standard has them: src/b.swift")
+  }
+}
+
+/// A repository of `src/a.swift` and `src/b.swift`, each with a stop in lines swift-format would lay out, and a PATH on
+/// which swift-format is `script`.
+private func withStopsToLayOut<Result>(
+  bySwiftFormat script: String,
+  _ work: (_ folder: String, _ environment: [String: String]) throws -> Result
+) throws -> Result {
+  try inRepository([
+    "src/a.swift": aStopToLayOut, "src/b.swift": aStopToLayOut,
+    "onegate.json": describedGate(describedStep("unit", "true")),
+  ]) { folder in
+    let programs = "\(folder)/../programs"
+    try write(["swift": "#!/bin/sh\n\(script)\n"], in: programs)
+    try makeExecutable("\(programs)/swift")
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    return try work(folder, ["PATH": "\(programs):\(path)"])
+  }
+}
+
+private let aStopToLayOut = "let a = [1,\n  2]\nprecondition(a.isEmpty, \"x\")\n"
+private let aStopNotLaidOut = "let a = [1,\n  2]\nguard a.isEmpty else { fatalError(\"x\") }\n"
+
+/// `src/a.swift` and `src/b.swift` as they stand.
+private func filesWithStops(in folder: String) throws -> [String] {
+  try ["a", "b"].map { try String(contentsOfFile: "\(folder)/src/\($0).swift", encoding: .utf8) }
+}
+
+/// The next run finds the stop, as nobody may read what a run says that a signal ends.
+@Test func aSignalInTheLayoutLeavesEachFileWithAStopAsItWas() throws {
+  try withStopsToLayOut(bySwiftFormat: "kill -TERM $PPID; exec sleep 60") { folder, path in
+    let ended = try onegate("format", in: folder, environment: path)
+    #expect(ended.end == .exited(128 + SIGTERM), "\(ended.text)")
+    #expect(!ended.text.contains("written as a fatalError"), "\(ended.text)")
+    #expect(try filesWithStops(in: folder) == [aStopToLayOut, aStopToLayOut])
+  }
+}
+
+/// The signal is the one of a reader that is gone, raised as the first file's stop is named: swift-format ends once the
+/// reader has closed the pipe. perl gives the signal its default back, as a service of systemd's starts with it ignored
+/// and a shell cannot take it back.
+@Test func aSignalBetweenTwoFilesWithAStopLeavesTheSecondAsItWas() throws {
+  let untilTheReaderIsGone = """
+    for _ in $(seq 6000); do [ -e .git/gone ] && exit 0; sleep 0.05; done
+    echo "the reader did not go" >&2; exit 1
+    """
+  try withStopsToLayOut(bySwiftFormat: untilTheReaderIsGone) { folder, environment in
+    let path = try #require(environment["PATH"])
+    let script = """
+      mkfifo .git/pipe
+      sh -c 'exec 3<.git/pipe; exec 3<&-; : >.git/gone' &
+      perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!"' "$0" format >.git/pipe; status=$?
+      wait; exit $status
+      """
+    let ended = try attempt(
+      ["env"] + onThisMachine() + ["PATH=\(path)", "sh", "-c", script]
+        + ["\(try folderOfOnegate())/onegate"], in: folder)
+    #expect(ended.end == .exited(128 + SIGPIPE), "\(ended.text)")
+    #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut])
+  }
+}
+
+/// An editor or another agent may save a file while the others are laid out.
+@Test func aFileWithAStopThatIsChangedDuringTheLayoutKeepsTheChange() throws {
+  let change = "let late = 1\n"
+  try withStopsToLayOut(bySwiftFormat: "echo 'let late = 1' >>src/b.swift") { folder, path in
+    let refused = try onegate("format", in: folder, environment: path)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
+    #expect(
+      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
+      "\(refused.text)")
+    #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut + change])
+  }
+}
+
+/// It is no file OneGate may not read, which would end the run before the other languages and onegate.json are laid out.
+@Test func aFileWithAStopThatIsTakenAwayDuringTheLayoutIsToldAsThat() throws {
+  try withStopsToLayOut(bySwiftFormat: "rm src/b.swift") { folder, path in
+    let description = "\(folder)/onegate.json"
+    let laidOut = try String(contentsOfFile: description, encoding: .utf8)
+    try write(["onegate.json": "\(laidOut)\n\n"], in: folder)
+    let refused = try onegate("format", in: folder, environment: path)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
+    #expect(
+      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
+      "\(refused.text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/src/b.swift"))
+    #expect(try String(contentsOfFile: description, encoding: .utf8) == laidOut)
+  }
+}
+
+/// What it had laid out by then is not known, and the next run finds each stop.
+@Test func aSwiftFormatThatIsKilledLeavesEachFileWithAStopAsItWas() throws {
+  try withStopsToLayOut(bySwiftFormat: "kill -KILL $$") { folder, path in
+    let killed = try onegate("format", in: folder, environment: path)
+    #expect(killed.end == .exited(1), "\(killed.text)")
+    #expect(killed.text.contains("swift-format crashed, and ended with"), "\(killed.text)")
+    #expect(!killed.text.contains("written as a fatalError"), "\(killed.text)")
+    #expect(try filesWithStops(in: folder) == [aStopToLayOut, aStopToLayOut])
+  }
+}
+
 /// A repository of more Swift files than a shell's soft limit lets one program open at once, as swift-format opens each
-/// in one call, with a step that says the limit it is given.
-private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) throws {
+/// in one call, with a step that says the limit it is given. Each file ends with `end`.
+private func inARepositoryOfManySwiftFiles(
+  endingWith end: String = "", _ work: (String) throws -> Void
+) throws {
   var files = Dictionary(
-    uniqueKeysWithValues: (1...200).map { ("src/Value\($0).swift", "let value\($0) = \($0)\n") })
+    uniqueKeysWithValues: (1...200).map {
+      ("src/Value\($0).swift", "let value\($0) = \($0)\n\(end)")
+    })
   files["onegate.json"] = describedGate(describedStep("unit", "ulimit -Sn > .git/limit"))
   try inRepository(files, work)
 }
@@ -379,6 +526,18 @@ private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) thro
     // what onegate starts inherits what it raised
     let limit = try String(contentsOfFile: "\(folder)/.git/limit", encoding: .utf8)
     #expect(try #require(Int(limit.trimmingCharacters(in: .newlines))) > 200)
+  }
+}
+
+/// A file with a stop is laid out as its copy, and is not open beside it.
+@Test func theStopsAreWrittenInAsManyFilesAsTheLayoutAloneCanOpen() throws {
+  var files = Dictionary(
+    uniqueKeysWithValues: (1...90).map { ("src/Value\($0).swift", "precondition(a, \"x\")\n") })
+  files["onegate.json"] = describedGate(describedStep("unit", "true"))
+  try inRepository(files) { folder in
+    let format = try onegate("format", in: folder, openFiles: "-n 128")
+    #expect(format.end == .exited(0), "\(format.text)")
+    #expect(format.text.components(separatedBy: ":1: written as a fatalError").count == 91)
   }
 }
 
@@ -397,5 +556,19 @@ private func inARepositoryOfManySwiftFiles(_ work: (String) throws -> Void) thro
       #expect(!refused.text.contains("onegate format rewrites"), "\(refused.text)")
       #expect(!refused.text.contains("mend what swift-format says above"), "\(refused.text)")
     }
+  }
+}
+
+/// swift-format is given the copy of a file with a stop, in a folder that is gone once format ends.
+@Test func whatSwiftFormatSaysOfAFileWithAStopNamesTheFileAndNoCopy() throws {
+  try inARepositoryOfManySwiftFiles(endingWith: "precondition(a, \"x\")\n") { folder in
+    let refused = try onegate("format", in: folder, openFiles: "-n 128")
+    #expect(refused.end == .exited(1))
+    #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
+    let kept = try #require(refused.text.firstMatch(of: /all it printed: (.+)/)?.1)
+    let printed = try String(contentsOfFile: String(kept), encoding: .utf8)
+    #expect(printed.contains("error: Unable to open src/Value"), "\(printed)")
+    #expect(!printed.contains("Unable to open /"), "\(printed)")
+    #expect(!refused.text.contains("written as a fatalError"), "\(refused.text)")
   }
 }

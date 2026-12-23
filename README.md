@@ -100,7 +100,9 @@ system does not let it.
   Python and the shell the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
   `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
-  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. `onegate standard` holds
+  kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. It names each stop it
+  wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is
+  to print what was found broken: it judges none, and asks for each to be read. `onegate standard` holds
   the files to the standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each
   check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
   of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
@@ -765,10 +767,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.41.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.41.0
-swift build --package-path ~/.cache/onegate/source-0.41.0 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.42.0 https://github.com/at-least/OneGate.git ~/.cache/onegate/source-0.42.0
+swift build --package-path ~/.cache/onegate/source-0.42.0 --configuration release --build-system native --static-swift-stdlib --product onegate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/onegate/source-0.41.0/.build/release/onegate ~/.local/bin/onegate
+install ~/.cache/onegate/source-0.42.0/.build/release/onegate ~/.local/bin/onegate
 ```
 
 Where `~/.local/bin/onegate` is a link to a program that a script of one's own installs, that script is what installs

@@ -283,7 +283,7 @@ private final class SwiftRules: SyntaxVisitor {
   /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both.
   private func refuseSilence(of stop: Stop, _ node: FunctionCallExprSyntax) {
     if stop.function == "fatalError", stop.saysWhy { return }
-    let written = stop.written
+    let written = stop.written(calling: "fatalError")
     let text =
       written.contains("\n")
       ? "\(stop.function == "precondition" ? "guard … else { fatalError(…) }" : "fatalError(…)") of the same arguments"
