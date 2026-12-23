@@ -847,8 +847,9 @@ private struct Inside {
 
   /// A package whose address is ssh's needs a key, and none goes into the container: it is fetched here, by each
   /// `Package.resolved` that names one. SwiftPM there takes the revision it names from what was fetched and asks no
-  /// address, but only where the file is of the manifest beside it, which is looked at before the container is begun
-  /// (`refusePinsOfAnotherManifest`): with one of another it asks the address first, and fails where that refuses it.
+  /// address, but only where the file is of the manifest beside it, which is looked at before the container is begun,
+  /// but for one frozen or in a `testdata` folder (`refusePinsOfAnotherManifest`): with one of another it asks the
+  /// address first, and fails where that refuses it.
   func fetchPackagesReadWithAKey(say: (Line) -> Void) throws {
     for pins in try files(under: ["."], endingIn: "Package.resolved", repository: checkout) {
       let text = try String(contentsOfFile: "\(checkout)/\(pins)", encoding: .utf8)

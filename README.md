@@ -622,7 +622,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   alone leaves the old hash where the versions stay; a range may have moved to a newer version by it, so read what
   changed in the file before it is committed. `one-gate test --all` on Linux looks at this before it begins the
   container too, as the packages read by ssh are fetched by these files. One with no `Package.swift` beside it, as an
-  Xcode workspace's, is passed over.
+  Xcode workspace's, is passed over; one in a hidden folder and one that is a link, or whose manifest is, are held to
+  this too, as SwiftPM reads them.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
@@ -752,7 +753,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
   copies them from it in `one-gate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
   key, which stays outside. SwiftPM in the container takes it from what was fetched, and asks its address nothing, only
-  where the `Package.resolved` that names it is of the `Package.swift` beside it, which the standard asks (above).
+  where the `Package.resolved` that names it is of the `Package.swift` beside it, which the standard asks (above)
+  of each but one in a `testdata` folder and a frozen one.
 - What stays on the machine after it: Swift packages, OneGate's pinned tools and its jars as fetched (in the clone's git
   folder, so no other repository's run reads them, and the next run of this one fetches none of them again), what failed
   programs printed (`~/.cache/one-gate/failures`), and the pass and the times, recorded in the

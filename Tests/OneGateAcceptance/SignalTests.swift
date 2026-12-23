@@ -47,6 +47,33 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(ran.records == [])
 }
 
+#if os(Linux)
+  /// Each file asks for a hash by a program of its own, so the look takes time, and a whole run looks before its container.
+  @Test func aSignalInTheLookAtThePinsBeforeTheContainerIsSaidWithIt() throws {
+    try inRepository([
+      "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
+      "Package.swift": "// swift-tools-version: 6.2\n",
+      "Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#,
+    ]) { folder in
+      let bin = "\(folder)/../bin"
+      try write(
+        [
+          "sha256sum": """
+          #!/bin/sh
+          case "$*" in *Package.swift) kill -TERM $PPID; sleep 20 ;; esac
+          exec /usr/bin/sha256sum "$@"
+
+          """
+        ], in: bin)
+      try makeExecutable("\(bin)/sha256sum")
+      let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+      let ran = try oneGate("test", "--all", in: folder, environment: ["PATH": path])
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+      #expect(ran.text.contains(" s into the look at the Package.resolved files"), "\(ran.text)")
+    }
+  }
+#endif
+
 @Test func aGateThatEndsItselfSaysThatItSentTheSignal() throws {
   let ran = try ended(by: "itself")
   #expect(ran.end == .exited(128 + SIGTERM))

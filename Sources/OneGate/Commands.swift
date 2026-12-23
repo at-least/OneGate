@@ -206,7 +206,9 @@ private func gateAnswer(
           // the container's gate holds it too, but only once the image is built and the packages read with a key are
           // fetched by these files: the fetch would fail as if the machine lacked the key, or write the file anew in the copy
           try looking(at: .standard) {
-            try refusePinsOfAnotherManifest(repository: repository, frozen: Set(frozen.keys))
+            try during("the look at the Package.resolved files") {
+              try refusePinsOfAnotherManifest(repository: repository, frozen: Set(frozen.keys))
+            }
           }
           (status, on, times) = try runInAContainer(repository: holding, names: names, say: say)
         }

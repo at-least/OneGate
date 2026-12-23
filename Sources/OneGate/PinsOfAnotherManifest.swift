@@ -8,14 +8,14 @@ typealias SwiftVersionNumbers = (Int, Int, Int)
 /// build folder does not hold the packages resolves anew and asks each one's address, which refuses a container with no
 /// key.
 ///
-/// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest.
+/// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest. Either
+/// file may be a link, as SwiftPM reads through it.
 func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
-  let refused = try filesWrittenByHand(
-    endingIn: ["Package.resolved"], repository: repository, frozen: frozen,
-    inHiddenFoldersToo: true
-  ).filter {
-    ($0 as NSString).lastPathComponent == "Package.resolved"
-  }.compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
+  let refused = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
+    .filter {
+      ($0 as NSString).lastPathComponent == "Package.resolved" && !frozen.contains($0)
+        && !isInAFolderLeftOut($0, hiddenFoldersRead: true)
+    }.compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
   if !refused.isEmpty {
     throw Refused(
       "\(refused.joined(separator: "\n"))\nSwiftPM writes the SHA-256 of the manifest a Package.resolved was made from "

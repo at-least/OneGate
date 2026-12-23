@@ -179,6 +179,42 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
   }
 }
 
+/// An agent's or a workflow's package stands in one, and SwiftPM goes by its pins as by any other's.
+@Test func pinsOfAnotherManifestInAHiddenFolderAreRefused() throws {
+  try inRepository([
+    ".github/tool/Package.swift": "// swift-tools-version: 6.2\n",
+    ".github/tool/Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#,
+  ]) { folder in
+    let refused = try refusal(in: folder)
+    #expect(
+      refused?.hasPrefix(".github/tool/Package.resolved: its originHash is 00…, ") == true,
+      "\(refused ?? "nothing is refused")")
+  }
+}
+
+/// SwiftPM reads through both, so the command that is printed ends the refusal only where its hash is of the same text.
+@Test func pinsAndAManifestThatAreLinksAreReadThroughThem() throws {
+  try inAResolvedRepository(packageIn: "app") { repository, words in
+    for name in ["Package.resolved", "Package.swift"] {
+      try FileManager.default.createDirectory(
+        atPath: "\(repository)/shared", withIntermediateDirectories: true)
+      try FileManager.default.moveItem(
+        atPath: "\(repository)/app/\(name)", toPath: "\(repository)/shared/\(name).held")
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(repository)/app/\(name)", withDestinationPath: "../shared/\(name).held")
+    }
+    let asResolved = try refusal(in: repository)
+    #expect(asResolved == nil)
+    try write(
+      ["shared/Package.swift.held": manifest(takingWordsIn: words, note: "why")], in: repository)
+    let stale = try #require(try refusal(in: repository))
+    #expect(stale.hasPrefix("app/Package.resolved: its originHash is "), "\(stale)")
+    try runTheMend(of: "app/Package.resolved", printedIn: stale, in: repository)
+    let mended = try refusal(in: repository)
+    #expect(mended == nil)
+  }
+}
+
 /// SwiftPM's own hash tells which manifest it read, for the Swift installed: one of its first two numbers is read
 /// whatever its tools version, one of an older Swift only where that is above `Package.swift`'s.
 @Test(arguments: [
