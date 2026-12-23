@@ -177,7 +177,6 @@ private struct RangeUnderReview {
       let given = try runReviewer(
         reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
         bound: rangeReviewBound, home: home, folder: folder, say: say)
-      try refuseIfInterrupted()
       try FileManager.default.createDirectory(
         atPath: (answer as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
       try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))

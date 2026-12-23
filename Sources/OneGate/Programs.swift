@@ -91,12 +91,12 @@ package struct Running: ~Copyable, Sendable {
   package init(
     _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
     input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
-    afterASignal: AfterASignal = .isRefused
+    atASignal: AtASignal = .endsAsWork
   ) throws {
     program = try started(words, environment: environment) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, input: input, output: output, errors: errors,
-        afterASignal: afterASignal)
+        atASignal: atASignal)
     }
   }
 
@@ -116,12 +116,12 @@ package struct Running: ~Copyable, Sendable {
   init(
     starting words: [String], in folder: String? = nil, output: OutputDestination,
     errors: OutputDestination, endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
-    afterASignal: AfterASignal = .isRefused
+    atASignal: AtASignal = .endsAsWork
   ) throws {
     program = try started(words, isOwn: true) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, output: output, errors: errors, endingWithin: grace,
-        afterASignal: afterASignal)
+        atASignal: atASignal)
     }
   }
 
@@ -180,11 +180,10 @@ func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: w
 package func run(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   output: OutputDestination, errors: OutputDestination,
-  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
+  stoppingAfter seconds: Int = programBound
 ) throws {
   let end = try Running(
-    words, in: folder, environment: environment, output: output, errors: errors,
-    afterASignal: afterASignal
+    words, in: folder, environment: environment, output: output, errors: errors
   ).wait(stoppingAfter: seconds)
   guard end == .exited(0) else {
     throw Refused("\(named(words)) ended with \(end)", end: end)
@@ -195,10 +194,19 @@ package func run(
 /// error); passed, they are dropped.
 package func answer(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
+  stoppingAfter seconds: Int = programBound
+) throws -> String {
+  try answer(
+    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
+}
+
+/// The same of a program that may be the cleanup's, which no first signal ends: so its bound is given with the mark.
+func answer(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int, atASignal: AtASignal
 ) throws -> String {
   let (end, output, errors) = try attemptWithErrorsApart(
-    words, in: folder, environment: environment, stoppingAfter: seconds, afterASignal: afterASignal)
+    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: atASignal)
   guard end == .exited(0) else {
     // a program that writes its errors to its output is read there
     let lines = why(errors.isEmpty ? output : errors)
@@ -212,14 +220,14 @@ package func answer(
 /// call's own.
 func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
+  stoppingAfter seconds: Int, atASignal: AtASignal = .endsAsWork
 ) throws -> (end: End, output: String, errors: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
     let end = try Running(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
-      afterASignal: afterASignal
+      atASignal: atASignal
     ).wait(stoppingAfter: seconds)
     return (end, try trimmedText(ofFile: output), try trimmedText(ofFile: errors))
   }
@@ -227,13 +235,21 @@ func attemptWithErrorsApart(
 
 package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
+  stoppingAfter seconds: Int = programBound
+) throws -> (end: End, text: String) {
+  try attempt(
+    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
+}
+
+private func attempt(
+  _ words: [String], in folder: String?, environment: ProgramEnvironment,
+  stoppingAfter seconds: Int, atASignal: AtASignal
 ) throws -> (end: End, text: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let end = try Running(
       words, in: folder, environment: environment, output: .file(output), errors: .file(output),
-      afterASignal: afterASignal
+      atASignal: atASignal
     ).wait(stoppingAfter: seconds)
     let text = try trimmedText(ofFile: output)
     // an XCTest's alone has no reader of its own, as Swift Testing's counts have
@@ -242,13 +258,15 @@ package func attempt(
   }
 }
 
-/// A cleanup's program, by `attempt`, asked once more where it gave no end: one that was begun before the signal is ended
-/// by it as the work's are, and one begun after it runs to its end. Nil where the second gave none either.
-func attemptOfACleanup(_ words: [String], in folder: String? = nil) -> (end: End, text: String)? {
-  func tried() -> (end: End, text: String)? {
-    try? attempt(words, in: folder, afterASignal: .startsAsCleanup)
-  }
-  return tried() ?? tried()
+/// A cleanup's program, by `attempt`: the first signal neither keeps it from its start nor ends it, so one that hangs runs
+/// until its bound, which each caller gives by what the program does. Nil where it gave no end, as one that did not start.
+/// It throws for no signal: work that goes on after it and starts no program calls `refuseIfInterrupted()` first.
+func attemptOfACleanup(
+  _ words: [String], in folder: String? = nil, stoppingAfter seconds: Int
+) -> (end: End, text: String)? {
+  try? attempt(
+    words, in: folder, environment: .ofThisProcess(), stoppingAfter: seconds,
+    atASignal: .runsAsCleanup)
 }
 
 @discardableResult
@@ -341,11 +359,16 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
   return result
 }
 
+/// Seconds that `chmod -R` of the folder of a run is given: a checkout and its builds are some hundred thousand files,
+/// which a busy disk takes minutes over.
+private let rightsGivenBackBound = 300
+
 /// Deletes the folder of a run or a review that has ended, in which a program may have taken its own right to a folder
 /// away, as Go's modules are and as a reviewer may: nothing is deleted out of such a one before the right is given back.
 /// It is deleted whatever came of that, as most hold none. One that is left is named in a signal's last line.
 func removeFolderWithRightsTaken(_ folder: String) throws {
-  _ = attemptOfACleanup(["chmod", "-R", "u+rwX", folder])
+  _ = attemptOfACleanup(
+    ["chmod", "-R", "u+rwX", folder], stoppingAfter: rightsGivenBackBound)
   do {
     try FileManager.default.removeItem(atPath: folder)
   } catch {
@@ -390,8 +413,11 @@ func newFolder(for part: String?) -> URL {
 
 /// A program's output need be no UTF-8.
 func trimmedText(ofFile path: String) throws -> String {
-  var text = Substring(
-    decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self)
+  trimmedText(of: try Data(contentsOf: URL(fileURLWithPath: path)))
+}
+
+func trimmedText(of output: Data) -> String {
+  var text = Substring(decoding: output, as: UTF8.self)
   while text.last?.isNewline == true {
     text.removeLast()
   }

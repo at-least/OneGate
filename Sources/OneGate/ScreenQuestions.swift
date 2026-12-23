@@ -36,14 +36,14 @@ func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
 }
 
 /// The same since this Mac was started, as its log tells: some 20 seconds on one up for 17 days, as the log keeps less.
-private func permissionQuestionsWaiting(afterASignal: AfterASignal) throws -> [PermissionQuestion] {
+private func permissionQuestionsWaiting(atASignal: AtASignal) throws -> [PermissionQuestion] {
   let asked =
     "subsystem == \"com.apple.TCC\" AND (eventMessage BEGINSWITH \"AUTHREQ_PROMPTING\" "
     + "OR eventMessage BEGINSWITH \"AUTHREQ_RESULT\")"
   return permissionQuestionsWaiting(
     inLog: try answer(
       ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
-      stoppingAfter: logBound, afterASignal: afterASignal)
+      stoppingAfter: logBound, atASignal: atASignal)
   ).filter { !isGone(process: $0.asker[...]) }
 }
 
@@ -53,28 +53,30 @@ private let logBound = 60
 private let causeFound = Mutex<(why: String, at: ContinuousClock.Instant)?>(nil)
 
 /// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound. The
-/// log is read once in ten minutes, and that is said, as it is one more wait. It is read after a signal where the simctl
-/// that hung was the cleanup's; where a signal cut that reading off, the next simctl that hangs has it read again.
-func whySimctlHangs(afterASignal: AfterASignal, say: (Line) -> Void) -> String {
+/// log is read once in ten minutes, and that is said, as it is one more wait. The reading is the cleanup's where the simctl
+/// that hung was, and the work's else: where a signal cut the work's off, the next simctl that hangs, the cleanup's, has
+/// the log read again.
+func whySimctlHangs(atASignal: AtASignal, say: (Line) -> Void) -> String {
   causeFound.withLock { found in
     if let found, found.at.duration(to: .now) < .seconds(600) { return found.why }
     say(
       .passed(
         "simulator: reads macOS's log for a question that waits on this Mac's screen, for at most \(logBound)s"
       ))
-    let (why, isCutOff) = causeOfTheHang(afterASignal: afterASignal)
+    let (why, isCutOff) = causeOfTheHang(atASignal: atASignal)
     if !isCutOff { found = (why, .now) }
     return why
   }
 }
 
-/// `isCutOff` says that a signal ended the reading of the log or kept it from its start, so that the log said nothing.
-private func causeOfTheHang(afterASignal: AfterASignal) -> (why: String, isCutOff: Bool) {
+/// `isCutOff` says that a signal ended the work's reading of the log or kept it from its start, so that the log said
+/// nothing.
+private func causeOfTheHang(atASignal: AtASignal) -> (why: String, isCutOff: Bool) {
   let anew =
     "Apple's CoreSimulatorService may answer nobody any more: it starts anew once launchctl kickstart -k "
     + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
   let waiting: [PermissionQuestion]
-  do { waiting = try permissionQuestionsWaiting(afterASignal: afterASignal) } catch {
+  do { waiting = try permissionQuestionsWaiting(atASignal: atASignal) } catch {
     let why =
       "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service may stand still, is not "
       + "known, as its log was not read: \(error)"

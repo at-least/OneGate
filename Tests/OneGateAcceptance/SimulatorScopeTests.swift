@@ -52,13 +52,14 @@ import Testing
 #endif
 
 /// An xcrun whose simulators are files of a folder, each named by its id and holding its name, and listed as booted while
-/// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once, and do no more: a create after
-/// the simulator is made. A file `<verb>-late`, of create or clone, has that verb end with no answer, once: the service it
-/// asked makes the simulator after the gate has listed the devices as many times more as the file says, and never where
-/// the file is empty, for the test to move the file `asked` into `devices` itself. A file `<verb>-does` has that verb run
-/// its lines first. A file `hangs-<verb>` has that verb never end. A file `boots-nothing` has the next bootstatus answer
-/// that it is up and boot nothing. One that is booted while another is on is told of in the file `two`, and one that is
-/// shut down or deleted while no run holds the turn in the file `turn-free`.
+/// a file `on-<id>` is there. A file `<verb>-signals` has that verb signal the gate, once: the work's is ended by that, a
+/// create after the simulator is made, and the cleanup's goes on a second later. A file `<verb>-late`, of create or
+/// clone, has that verb end with no answer, once: the service it asked makes the simulator after the gate has listed the
+/// devices as many times more as the file says, and never where the file is empty, for the test to move the file `asked`
+/// into `devices` itself. A file `<verb>-does` has that verb run its lines first. A file `hangs-<verb>` has that verb
+/// never end. A file `boots-nothing` has the next bootstatus answer that it is up and boot nothing. One that is booted
+/// while another is on is told of in the file `two`, and one that is shut down or deleted while no run holds the turn in
+/// the file `turn-free`.
 private let standIn = """
   #!/bin/sh
   state=${0%/*}
@@ -70,7 +71,7 @@ private let standIn = """
     [ -e "$state/$verb-signals" ] || return 0
     rm "$state/$verb-signals"
     kill -TERM $PPID
-    sleep 20
+    sleep 1
   }
   late() {
     [ -e "$state/$verb-late" ] || return 0
@@ -149,7 +150,8 @@ private let standInForPs = """
   for one in "$state"/devices/*; do echo "7 1 0:$looks.00 launchd_sim ${one##*/}"; done
   """
 
-/// A log that prints the file `macos-log`. A file `log-signals` has it signal the gate, once, and print nothing.
+/// A log that prints the file `macos-log`. A file `log-signals` has it signal the gate first, once: the work's is ended by
+/// that and prints nothing, and the cleanup's goes on a second later.
 private let standInForLog = """
   #!/bin/sh
   state=${0%/*}
@@ -157,7 +159,7 @@ private let standInForLog = """
   if [ -e "$state/log-signals" ]; then
     rm "$state/log-signals"
     kill -TERM $PPID
-    sleep 20
+    sleep 1
   fi
   cat "$state/macos-log"
   """
@@ -261,6 +263,12 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   // that line tells of the end alone
   #expect(!ran.text.contains("was not started"), "\(ran.text)")
   #expect(!ran.text.contains("is not known"), "\(ran.text)")
+  // the deletion that the signal came in went on to its end, and no other was begun
+  if at == "delete" {
+    #expect(
+      ran.log.split(separator: "\n").count { $0.hasPrefix("simctl delete ") } == 1, "\(ran.log)")
+    #expect(!ran.text.contains("simulator: try "), "\(ran.text)")
+  }
   // the one asked for was seen, so none can come
   if ["clone", "delete", "work"].contains(at) { #expect(ran.holds == [], "\(ran.text)") }
   if at == "work" {
@@ -283,6 +291,18 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left == ["onegate-settled-b being made\n"], "\(ran.text)")
   #expect(!ran.text.contains("worked"), "\(ran.text)")
+}
+
+/// The signal comes as the settled one's half made before is looked for, to be deleted, which goes on: none is made after it.
+@Test func noSettledSimulatorIsSaidToBeMadeAfterASignal() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) {
+    // the first looks are for what killed gates left half made and for the settled one
+    let third =
+      #"[ "$(grep -c '^simctl list devices' "$state/calls")" != 3 ] || { kill -TERM $PPID; sleep 1; }"#
+    try write(["list-does": third], in: $0)
+  }
+  #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+  #expect(!ran.text.contains("simulator: makes "), "\(ran.text)")
 }
 
 /// The signal comes as what a refused copy left is deleted, which is done to its end: simctl is then not started for the
@@ -653,14 +673,13 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
 }
 
-/// The same of one that hangs once a signal came, in the deletion that is the cleanup. The try the signal ends takes
-/// longer than the test of the bound gives all of them, as on a busy machine: another is made all the same.
+/// The same of one that hangs once a signal came, in the deletion that is the cleanup.
 @Test func aSimctlThatHangsAfterASignalNamesTheQuestionToo() throws {
   let ran = try onTheStandIn(["one-gate-a-b-1"], place: "deletes-simulator") {
     try write(
       [
-        "devices/stuck": "one-gate-a-b-1\n", "list-does": #"rm "$state/list-does"; sleep 2.5"#,
-        "list-signals": "", "delete-does": hangsOnce("delete"), "macos-log": questionThatWaits,
+        "devices/stuck": "one-gate-a-b-1\n", "list-signals": "",
+        "delete-does": hangsOnce("delete"), "macos-log": questionThatWaits,
       ], in: $0)
   }
   #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
@@ -668,9 +687,9 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
 }
 
-/// The log is read as the shutdown hangs, and a signal ends that reading: the deletion that hangs next has it read again,
-/// as nothing was found.
-@Test func aReadingOfTheLogASignalCutOffIsDoneAgainForTheNextSimctlThatHangs() throws {
+/// The log is read as the shutdown hangs, and a signal comes in that reading, which is the cleanup's and goes on: the
+/// deletion that hangs next is told what was found.
+@Test func aCleanupsReadingOfTheLogGoesOnAsASignalComesAndIsDoneOnce() throws {
   let ran = try onTheStandIn(["one-gate-a-b-1"], place: "deletes-simulator") {
     try write(
       [
@@ -682,8 +701,33 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(
     ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
   #expect(!ran.text.contains("is not known, as its log was not read"), "\(ran.text)")
-  // what was found then is kept
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 1, "\(ran.log)")
+}
+
+/// A signal ends the reading for a simctl of the work's that hung, so nothing was found: the cleanup's that hangs next has
+/// the log read again.
+@Test func aWorksReadingOfTheLogASignalCutOffIsDoneAgainForTheCleanup() throws {
+  let ran = try onTheStandIn([], place: "asks-why-simctl-hangs") {
+    try write(["log-signals": "", "macos-log": questionThatWaits], in: $0)
+  }
+  let lines = ran.text.split(separator: "\n")
+  let works = try #require(lines.first { $0.hasPrefix("the work's: ") }, "\(ran.text)")
+  #expect(works.contains("is not known, as its log was not read: "), "\(works)")
+  let cleanups = try #require(lines.first { $0.hasPrefix("the cleanup's: ") }, "\(ran.text)")
+  #expect(
+    cleanups.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(cleanups)")
   #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
+}
+
+/// No signal ends a list of the deletion's that hangs, so it has a bound of its own, and the try after it deletes.
+@Test func aListOfTheDeletionThatHangsIsEndedAtItsBound() throws {
+  let ran = try onTheStandIn(["one-gate-a-b-1", "list=5", "act=60"], place: "deletes-simulator") {
+    try write(["devices/stuck": "one-gate-a-b-1\n", "list-does": hangsOnce("list")], in: $0)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains("simctl list devices -j ended with \(End.stopped(after: 5))"), "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
 }
 
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's

@@ -16,7 +16,7 @@ let package = Package(
   name: "MachineTests",
   platforms: [.macOS(.v26)],
   dependencies: [
-    .package(url: "https://github.com/at-least/process-runner.git", exact: "0.7.0")
+    .package(url: "https://github.com/at-least/process-runner.git", exact: "0.8.1")
   ],
   targets: [
     .testTarget(

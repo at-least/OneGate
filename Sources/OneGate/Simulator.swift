@@ -375,6 +375,8 @@ private let cloneBound = 180
 /// Seconds a deletion is given, as a service that is stuck over one simulator answers neither its shutdown nor its
 /// deletion, and the gates of every repository that takes turns on this Mac wait meanwhile.
 struct DeletionBounds {
+  /// For each list of the simulators, which takes a second or two.
+  var list = 60
   /// For each shutdown and each delete, which take seconds.
   var act = 120
   /// After which none is begun.
@@ -388,7 +390,7 @@ private let secondsUnsaid = 30
 /// standard output for the program it runs. `started` is called once simctl was started, and not where it was not.
 @discardableResult
 private func deviceTool(
-  _ words: [String], stoppingAfter given: Int? = nil, afterASignal: AfterASignal = .isRefused,
+  _ words: [String], stoppingAfter given: Int? = nil, atASignal: AtASignal = .endsAsWork,
   started: () -> Void = {}, say: (Line) -> Void
 ) throws -> String {
   try inFolder { scratch in
@@ -398,7 +400,7 @@ private func deviceTool(
     let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
     let unsaid = min(secondsUnsaid, bound)
     let running = try Running(
-      starting: all, output: .file(output), errors: .file(errors), afterASignal: afterASignal)
+      starting: all, output: .file(output), errors: .file(errors), atASignal: atASignal)
     started()
     let end: End
     switch try running.wait(upTo: Double(unsaid)) {
@@ -415,7 +417,7 @@ private func deviceTool(
     guard end == .exited(0) else {
       let hung =
         if case .stopped = end {
-          ": \(whySimctlHangs(afterASignal: afterASignal, say: say))"
+          ": \(whySimctlHangs(atASignal: atASignal, say: say))"
         } else { "" }
       throw Refused(
         "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)",
@@ -463,7 +465,7 @@ private struct ListedSimulator {
 private let simulatorOff = "Shutdown"
 
 private func listedSimulators(
-  afterASignal: AfterASignal = .isRefused, say: (Line) -> Void
+  stoppingAfter bound: Int? = nil, atASignal: AtASignal = .endsAsWork, say: (Line) -> Void
 ) throws -> [ListedSimulator] {
   struct Listed: Decodable {
     struct Device: Decodable {
@@ -477,7 +479,8 @@ private func listedSimulators(
     }
     let devices: [String: [Device]]
   }
-  let listed = try deviceTool(["list", "devices", "-j"], afterASignal: afterASignal, say: say)
+  let listed = try deviceTool(
+    ["list", "devices", "-j"], stoppingAfter: bound, atASignal: atASignal, say: say)
   return try JSONDecoder().decode(Listed.self, from: Data(listed.utf8)).devices.flatMap {
     runtime, devices in
     devices.map {
@@ -491,9 +494,9 @@ private func listedSimulators(
 }
 
 /// Deletes the simulators of the name, as a signal may have ended what made one before it printed an id, and looks again
-/// until they are gone: a signal ends one try, a program started after the signal runs to its end, and one just made or
-/// ended is for some seconds in a state that refuses. Each try that failed is said. One that was begun before a signal is
-/// done to its end after it, whoever asked for it, so each start here is the cleanup's.
+/// until they are gone, as one just made or ended is for some seconds in a state that refuses. Each try that failed is
+/// said. A deletion begun before a signal is done to its end after it, whoever asked for it, so each start here is the
+/// cleanup's, and ended by its bound alone where it hangs.
 func deleteAll(
   named name: String, bounds: DeletionBounds = DeletionBounds(), say: (Line) -> Void
 ) -> (wereThere: Bool, left: String?) {
@@ -508,17 +511,19 @@ func deleteAll(
     }
     if attempt > 1 { sleep(1) }
     do {
-      let there = try listedSimulators(afterASignal: .startsAsCleanup, say: say)
-        .filter { $0.name == name }
+      let there = try listedSimulators(
+        stoppingAfter: bounds.list, atASignal: .runsAsCleanup, say: say
+      )
+      .filter { $0.name == name }
       if there.isEmpty { return (wereThere, nil) }
       wereThere = true
       for one in there {
         // refused of one that is off already, as one whose boot failed is
         _ = try? deviceTool(
-          ["shutdown", one.udid], stoppingAfter: bounds.act, afterASignal: .startsAsCleanup,
+          ["shutdown", one.udid], stoppingAfter: bounds.act, atASignal: .runsAsCleanup,
           say: say)
         try deviceTool(
-          ["delete", one.udid], stoppingAfter: bounds.act, afterASignal: .startsAsCleanup, say: say)
+          ["delete", one.udid], stoppingAfter: bounds.act, atASignal: .runsAsCleanup, say: say)
       }
     } catch {
       last = "\(error)"
@@ -529,9 +534,10 @@ func deleteAll(
 }
 
 private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
-  // before the deletion, which goes on after a signal once it is begun
+  // before the deletion, which goes on after a signal once it is begun, and after it, as it throws for none
   try refuseIfInterrupted()
   if let left = deleteAll(named: name, say: say).left { throw Refused(left) }
+  try refuseIfInterrupted()
 }
 
 /// How a later run finds the simulators of a name that `delete` is given, and whether one may come yet.

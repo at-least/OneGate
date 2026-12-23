@@ -115,26 +115,66 @@ if place == "steps-of-xcodebuild" {
 }
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second,
-  // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of
-  // either bound gives its own after the name: act=5 is the seconds of each shutdown and each delete, whole=2 those after
-  // which no try is begun
+  // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of a
+  // bound gives its own after the name: act=5 is the seconds of each shutdown and each delete, list=1 those of each list,
+  // whole=2 those after which no try is begun
   let words = CommandLine.arguments.dropFirst(3)
   var bounds = DeletionBounds(act: 1, whole: programBound)
   for word in words.dropFirst() {
-    let (name, seconds) = exitOnError {
+    exitOnError {
       let parts = word.split(separator: "=", maxSplits: 1)
-      guard parts.count == 2, let seconds = Int(parts[1]), ["act", "whole"].contains(parts[0])
-      else {
-        throw Refused("\(word) is no bound of a deletion: write act=<seconds> or whole=<seconds>")
+      switch (parts.first, parts.count == 2 ? Int(parts[1]) : nil) {
+      case ("act", let seconds?): bounds.act = seconds
+      case ("list", let seconds?): bounds.list = seconds
+      case ("whole", let seconds?): bounds.whole = seconds
+      default:
+        throw Refused(
+          "\(word) is no bound of a deletion: write act=<seconds>, list=<seconds> or whole=<seconds>"
+        )
       }
-      return (parts[0], seconds)
     }
-    if name == "act" { bounds.act = seconds } else { bounds.whole = seconds }
   }
   let left = deleteAll(named: words.first ?? "", bounds: bounds, say: say).left
   print(left ?? "none is left")
   exit(left == nil ? 0 : 1)
 }
+if place == "asks-why-simctl-hangs" {
+  // as of a simctl of the work's that hung, and then as of one of the cleanup's
+  reportSignalsByTheGate()
+  print("the work's: \(whySimctlHangs(atASignal: .endsAsWork, say: say))")
+  print("the cleanup's: \(whySimctlHangs(atASignal: .runsAsCleanup, say: say))")
+  exit(interruptedStatus ?? 0)
+}
+#if os(Linux)
+  if place == "ends-hung-tests" {
+    // starts the program given, the file that its output goes to its one word, and ends it as a swift test that hangs once
+    // it has made `<file>.ready`. When it was asked for its stacks, which it says by the file `<file>.asked`, this process
+    // has no file left to open from there; with "signalled" after the two it is then sent a signal too
+    let words = Array(CommandLine.arguments.dropFirst(2))
+    let output = words[1]
+    @Sendable nonisolated func wait(for file: String) {
+      while !FileManager.default.fileExists(atPath: file) { usleep(10_000) }
+    }
+    exit(
+      saidWhenSignalled {
+        let (text, seen) = exitOnError {
+          let hung = try Running([words[0], output], output: .file(output), errors: .file(output))
+          wait(for: "\(output).ready")
+          Thread.detachNewThread {
+            wait(for: "\(output).asked")
+            // what is open stays open; not 0, as poll then refuses to look at one file
+            var none = rlimit(rlim_cur: 1, rlim_max: 1)
+            unsafe setrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), &none)
+            if words.last == "signalled" { kill(getpid(), SIGTERM) }
+          }
+          return try endOfHungSwiftTests(hung, printingTo: output, root: "/")
+        }
+        print("printed: \(text)")
+        print("seen: \(seen)")
+        return 0
+      })
+  }
+#endif
 /// One that runs no program of its own, as the stand-ins of a test take its place.
 let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
@@ -171,9 +211,11 @@ if place == "review" {
     saidWhenSignalled {
       let answered = exitOnError {
         try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
-          try runReviewer(
+          let answer = try runReviewer(
             reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 60,
             home: NSHomeDirectory(), folder: folder, say: say)
+          say(.passed("the reviewer answered"))
+          return answer
         }
       }
       // at once, as what a signal's last line stands after
@@ -206,13 +248,14 @@ if place == "commits-said" {
     })
 }
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
-  // under the home, and then goes on with its work
+  // under the home, and then goes on with its work, which starts a program after what starts none
   exitOnError {
     if place == "deletes-what-ended-runs-left" {
       try removeWhatEndedRunsLeft(say: say)
     } else {
       try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: say)
     }
+    say(.passed("began the work"))
     try run(["echo", "went on"], output: .ofThisProcess, errors: .ofThisProcess)
   }
   exit(0)
@@ -295,9 +338,11 @@ func program(asks: Bool) -> [String] {
 }
 let part = Part("held") { (steps) throws(PartStopped) in
   defer {
-    try? run(
+    // to this process's own output, as a test holds what comes first there
+    _ = try? Running(
       ["echo", "cleaned up"], output: .ofThisProcess, errors: .ofThisProcess,
-      afterASignal: .startsAsCleanup)
+      atASignal: .runsAsCleanup
+    ).wait(stoppingAfter: 60)
   }
   if place == "step" {
     try steps.step("waits") {

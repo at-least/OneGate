@@ -162,7 +162,7 @@ private func withAGate(
 }
 
 /// A note is built in a ref of the clone's own, which no signal leaves: one that comes as git has written it of what
-/// origin's has, one in its push, or one in its deletion, whose git it then ends.
+/// origin's has, one in its push, whose git it then ends, or one in its deletion, whose git goes on to its end.
 @Test(arguments: ["writing", "push", "deletion"])
 func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
   try withAGate("true") { sent in
@@ -173,14 +173,14 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
       now=
       case " $* " in
         *" push "*) now=push ;;
-        *" update-ref -d refs/notes/gate-unpushed/"*) now=deletion ;;
+        *" update-ref -d refs/notes/gate-unpushed/"*) now=deletion; echo "$*" >>"$beside/deletions" ;;
         *" update-ref refs/notes/gate-unpushed/"*) now=writing ;;
       esac
       if [ "$now" = \(at) ] && [ ! -e "$beside/refs" ]; then
         [ $now != writing ] || /usr/bin/git "$@"
         /usr/bin/git for-each-ref "--format=%(refname)" >"$beside/refs"
         kill -TERM $PPID
-        sleep 20
+        sleep \(at == "deletion" ? 1 : 20)
       fi
       exec /usr/bin/git "$@"
       """
@@ -193,6 +193,11 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
     #expect(atTheSignal.contains(own), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: sent.clone)
     #expect(!after.contains(own), "\(after)")
+    let deletions = try String(contentsOfFile: "\(sent.home)/bin/deletions", encoding: .utf8)
+    // each note's ref is of its own, and git is asked once for the deletion of each
+    let asked = deletions.split(separator: "\n")
+    #expect(!asked.isEmpty, "\(ran.text)")
+    #expect(Set(asked).count == asked.count, "\(deletions)")
   }
 }
 

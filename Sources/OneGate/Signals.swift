@@ -41,7 +41,7 @@ private let toldByTheGate: Void = {
         let line = isFirst ? firstLine : secondLine
         line.add(
           isFirst
-            ? ": the programs that run are asked to end, and what the gate made is deleted; a SIGINT or a SIGTERM after this ends the gate at once\n"
+            ? ": the programs of its work that run are asked to end, and what the gate made is deleted; a SIGINT or a SIGTERM after this ends the gate at once\n"
             : ": the programs are killed and the gate ends at once, its cleanup undone: what its steps made may be left\n"
         )
         line.write()

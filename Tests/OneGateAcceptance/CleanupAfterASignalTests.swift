@@ -4,7 +4,8 @@ import OneGateFixtures
 import Testing
 
 /// What a run made is gone after a signal: each start of its cleanup says that it is one, as the library makes no other
-/// once a signal came. A simulator's are in SimulatorScopeTests, and the ref of a pass's note in UnattendedTests.
+/// once a signal came, and ends each other that runs as it comes. A simulator's are in SimulatorScopeTests, and the ref
+/// of a pass's note in UnattendedTests.
 
 /// How a program ended that a stand-in of a test sent the signal.
 private struct Ended {
@@ -116,6 +117,33 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// The signal comes as docker deletes the container, or the image, of a run that had ended: the docker that runs is not
+  /// ended by it, so that each is deleted by the one docker that was asked to.
+  @Test(arguments: ["rm --force", "rmi "])
+  func aDockerThatDeletesAsTheSignalComesGoesOnToItsEnd(deletion: String) throws {
+    let signals = docker.replacing("kill -TERM $PPID", with: "exit 0")
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          case "$*" in "\(deletion)"*) kill -TERM $PPID; sleep 1; echo "went on" >>"$home/calls" ;; esac
+          case "$1 $2" in
+          """)
+    try besideStandIns(["docker": signals], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
+      let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n")
+      #expect(calls.count { $0.hasPrefix(deletion) } == 1, "\(calls)")
+      #expect(calls.count { $0 == "went on" } == 1, "\(calls)")
+      let left = try names(in: home).filter { $0 == "image" || $0.hasPrefix("container-") }
+      #expect(left == [], "\(ran.text)")
+      #expect(try names(in: "\(home)/.cache/one-gate/containers") == [], "\(ran.text)")
+      #expect(!ran.text.contains("gate: left "), "\(ran.text)")
+    }
+  }
+
   /// What the run recorded is read of its copy of the checkout by git: where that gives no answer, here as the copy is no
   /// repository any more, a run that failed ends with its own status, and one that passed is told to have passed.
   @Test(arguments: [
@@ -193,35 +221,40 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
-  /// A signal in the stop of the unit, whose systemctl it then ends: the unit is stopped by another, and where none starts,
-  /// here as the program is gone by then, the last line names the unit with the command that stops it.
-  @Test(arguments: [true, false])
-  func aSignalInTheStopOfAReviewsUnitLeavesNoneUnsaid(isLeft: Bool) throws {
+  /// A signal in the stop of the unit, which the systemctl that runs goes on with to its end. One that has ended by then,
+  /// which systemctl says by a status of its own, is none left. Where that ends with no answer, or as the user's manager
+  /// gives it none, the last line names the unit with the command that stops it.
+  @Test(arguments: [
+    ("rm \"$home/unit-$3\"", false), ("rm \"$home/unit-$3\"; exit 5", false),
+    ("kill -KILL $$", true),
+    ("exit 1", true),
+  ])
+  func aSignalInTheStopOfAReviewsUnitLeavesNoneUnsaid(ends: String, isLeft: Bool) throws {
     let systemdRun = """
       while [ "$1" != --unit ]; do shift; done
       : >"$home/unit-$2.service"
       """
     let systemctl = """
       [ "$2" = stop ] || exit 0
-      if [ ! -e "$home/signalled" ]; then
-        : >"$home/signalled"
-        \(isLeft ? ##"echo '#!/gone' >"$0.gone"; chmod +x "$0.gone"; mv "$0.gone" "$0""## : ":")
-        kill -TERM $PPID
-        sleep 20
-      fi
-      rm "$home/unit-$3"
+      echo stop >>"$home/signalled"
+      kill -TERM $PPID
+      sleep 1
+      \(ends)
       """
     try besideStandIns(["systemd-run": systemdRun, "systemctl": systemctl]) { _, home, run in
       let ran = try run("review")
       let there = try names(in: home)
-      #expect(there.contains("signalled"), "\(ran.text)")
+      try #require(there.contains("signalled"), "\(ran.text)")
+      #expect(try String(contentsOfFile: "\(home)/signalled", encoding: .utf8) == "stop\n")
+      // the work ends there, though the stop goes on
+      #expect(!ran.text.contains("the reviewer answered"), "\(ran.text)")
       let left = there.filter { $0.hasPrefix("unit-") }
       if isLeft {
         #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
         let unit = try #require(left.first, "\(ran.text)").dropFirst("unit-".count)
         #expect(
           ran.last.contains(
-            " Left: the unit \(unit), where the reviewer still runs: systemctl --user stop \(unit) stops it. "
+            " Left: the unit \(unit), where the reviewer may still run: systemctl --user stop \(unit) stops it. "
           ),
           "\(ran.text)")
       } else {
@@ -248,9 +281,9 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
-  /// The chmod that gives a folder's rights back before the review's folder is deleted, begun before the signal, is ended by
-  /// it: it is begun again, so that the folder goes, a copy of a sign-in in it. It goes too where chmod refuses and no right
-  /// was taken; where one was and is not given back the folder is left, and the last line names it.
+  /// The chmod that gives a folder's rights back before the review's folder is deleted runs as the signal comes, and goes on
+  /// to its end, so that the folder goes, a copy of a sign-in in it. It goes too where chmod refuses and no right was taken;
+  /// where one was and is not given back the folder is left, and the last line names it.
   @Test(arguments: [
     (isLocked: true, chmod: #"exec /bin/chmod "$@""#, isLeft: false),
     (isLocked: false, chmod: "exit 1", isLeft: false),
@@ -270,7 +303,9 @@ private func names(in folder: String) throws -> [String] {
       done
       """
     let chmod = """
-      if [ ! -e "$home/signalled" ]; then : >"$home/signalled"; kill -TERM $PPID; sleep 20; fi
+      echo chmod >>"$home/signalled"
+      kill -TERM $PPID
+      sleep 1
       \(then)
       """
     try besideStandIns(["systemd-run": systemdRun, "systemctl": ":", "chmod": chmod]) {
@@ -279,7 +314,11 @@ private func names(in folder: String) throws -> [String] {
       // else the test's own folder could not be deleted
       defer { _ = try? attempt(["chmod", "-R", "u+rwX", home]) }
       let ran = try run("review")
-      #expect(try names(in: home).contains("signalled"), "\(ran.text)")
+      try #require(try names(in: home).contains("signalled"), "\(ran.text)")
+      #expect(try String(contentsOfFile: "\(home)/signalled", encoding: .utf8) == "chmod\n")
+      // the work ends there, though the deletion goes on
+      #expect(ran.text.contains("the reviewer answered"), "\(ran.text)")
+      #expect(!ran.text.contains("kept: "), "\(ran.text)")
       let left = try names(in: running)
       if !isLeft {
         #expect(ran.wrong == [], "\(ran.text)")
@@ -296,8 +335,8 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
-  /// What killed runs and reviews left is deleted before the work, and no deletion of it is begun after a signal: the
-  /// next run deletes the rest.
+  /// What killed runs and reviews left is deleted before the work. The deletion of a folder under way as a signal
+  /// comes is done to its end, and none is begun after it: the next run deletes the rest.
   @Test(arguments: [
     ("deletes-what-ended-runs-left", "containers", "gate-2147483000"),
     ("deletes-what-ended-reviews-left", "reviews/.running", "2147483000"),
@@ -307,41 +346,46 @@ private func names(in folder: String) throws -> [String] {
   {
     let chmod = """
       echo "$3" >>"$home/calls"
-      /bin/chmod "$@"
-      [ "$(wc -l <"$home/calls")" = 1 ] || exit 0
       kill -TERM $PPID
-      sleep 20
+      sleep 1
+      exec /bin/chmod "$@"
       """
     try besideStandIns(["chmod": chmod, "docker": ":"]) { _, home, run in
       let folder = "\(home)/.cache/one-gate/\(kept)"
       try write(["\(by)-a/file": "", "\(by)-b/file": ""], in: folder)
+      // which nothing is deleted out of before chmod gave the right back
+      for name in ["a", "b"] {
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/\(by)-\(name)")
+      }
+      // else the test's own folder could not be deleted
+      defer { _ = try? attempt(["/bin/chmod", "-R", "u+rwX", home]) }
       let ran = try run(place)
       #expect(ran.wrong == [], "\(ran.text)")
-      #expect(!ran.text.contains("went on"), "\(ran.text)")
-      // of the one begun before the signal twice
+      #expect(!ran.text.contains("began the work"), "\(ran.text)")
       let begun = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
         .split(separator: "\n")
       let notBegun = ["\(by)-a", "\(by)-b"].filter { !begun.contains("\(folder)/\($0)") }
-      #expect(notBegun.count == 1, "\(begun)")
-      #expect(try Set(names(in: folder)).isSuperset(of: notBegun), "\(ran.text)")
+      #expect(begun.count == 1, "\(begun)")
+      #expect(try names(in: folder) == notBegun, "\(ran.text)")
     }
   }
 #endif
 
 /// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed. A
-/// signal may come while the ref is pushed, and in its deletion, whose git it then ends.
+/// signal may come while the ref is pushed, whose git it then ends, and in its deletion, whose git goes on to its end.
 @Test(arguments: ["push", "deletion"])
 func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
   let git = """
     now=
     case " $* " in
       *" push "*) : >"$home/pushed"; now=push ;;
-      *" update-ref -d "*) [ ! -e "$home/pushed" ] || now=deletion ;;
+      *" update-ref -d "*) [ ! -e "$home/pushed" ] || { now=deletion; echo deletion >>"$home/deletions"; } ;;
     esac
     if [ "$now" = \(at) ] && [ ! -e "$home/refs" ]; then
       /usr/bin/git for-each-ref "--format=%(refname)" >"$home/refs"
       kill -TERM $PPID
-      sleep 20
+      sleep \(at == "push" ? 20 : 1)
     fi
     exec /usr/bin/git "$@"
     """
@@ -356,6 +400,7 @@ func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
     #expect(atTheSignal.contains("\(writing)\n"), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder)
     #expect(!after.contains(writing), "\(after)")
+    #expect(try String(contentsOfFile: "\(home)/deletions", encoding: .utf8) == "deletion\n")
   }
 }
 

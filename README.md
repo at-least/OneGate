@@ -724,14 +724,17 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   after a run that passed. A failed run on GitHub's machines keeps that folder as its artifact `failures-<system>`,
   beside `failed-<system>`, the end of what the run printed.
 - SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `one-gate test | head`) end the gate.
-  Every program it started is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may
+  Every program of its work is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may
   ignore a SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
   ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started
   in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
   (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
-  the status a shell gives that signal's end. A SIGINT or a SIGTERM after the first signal, whichever that was, kills
-  every program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal
-  that is closed may send two SIGHUP.
+  the status a shell gives that signal's end. A program that deletes what the gate made (`docker rm`, `simctl delete`) is
+  asked nothing at the first signal, also where it runs already, and ends by itself or at a bound of its own; a gate that
+  `one-gate test-main` or `--unattended` started is killed `graceOfAGate` in Sources/OneGate/WholeRun.swift after it was
+  asked to end, its cleanup over or not. A SIGINT or a SIGTERM after the first signal, whichever that was, kills every
+  program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal that
+  is closed may send two SIGHUP.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which

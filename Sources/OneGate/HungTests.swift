@@ -16,15 +16,19 @@ typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: String) t
 /// Ends `program`, a `swift test` that hangs, and tells the threads of its test processes by the frames that stand in
 /// files of `root`, with the file that keeps them whole. On Linux each process is sent SIGQUIT, by which Swift prints
 /// every thread's stack among the tests' own lines and goes on. On macOS, where Swift prints none unless its process was
-/// started to, `sample` reads them. A test that is suspended stands on no thread.
+/// started to, `sample` reads them. A test that is suspended stands on no thread. Where what the run started cannot be
+/// looked for as it is ended, `seen` says that it may still run.
 func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String, root: String)
   throws -> (text: String, seen: String)
 {
+  // opened before the run is ended, as this process may have no file left to open by then
+  let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: output))
+  defer { try? file.close() }
   let tests = program.processes().filter(isATestProcess)
   guard !tests.isEmpty else {
     _ = consume program
     return (
-      try trimmedText(ofFile: output),
+      trimmedText(of: try file.readToEnd() ?? Data()),
       "no process of its tests was running \(asItHung), so no stack was read: what ran then was swift test before them, "
         + "as where it waits for another run that holds the package's build folder, or the program it is run under"
     )
@@ -34,15 +38,22 @@ func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String
   #else
     let seen = stacksReadBySample(of: tests, root: root)
   #endif
-  // the tests' processes alone, as a program it is run under may have started swift test in a group of its own
-  try program.endAfterWhatItStarted(where: isATestProcess)
-  let printed = try trimmedText(ofFile: output)
+  var mayStillRun = ""
+  do {
+    // the tests' processes alone, as a program it is run under may have started swift test in a group of its own
+    try program.endAfterWhatItStarted(where: isATestProcess)
+  } catch let refused as Refused {
+    try refuseIfInterrupted()
+    // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
+    mayStillRun = "\n\(refused)"
+  }
+  let printed = trimmedText(of: try file.readToEnd() ?? Data())
   #if os(Linux)
     guard let start = printed.range(of: "*** Signal \(SIGQUIT): Backtracing from") else {
       return (
         printed,
         "no stack was printed \(asItHung): Swift prints those of a process sent SIGQUIT unless SWIFT_BACKTRACE turns "
-          + "it off"
+          + "it off" + mayStillRun
       )
     }
     let stacks = String(printed[start.lowerBound...])
@@ -52,10 +63,10 @@ func endOfHungSwiftTests(_ program: consuming Running, printingTo output: String
     return (
       text,
       said(of: stacks, threads: threads)
-        + (isWhole ? "" : "\nthe end of those stacks was not printed")
+        + (isWhole ? "" : "\nthe end of those stacks was not printed") + mayStillRun
     )
   #else
-    return (printed, seen)
+    return (printed, seen + mayStillRun)
   #endif
 }
 

@@ -142,11 +142,18 @@ func runInAContainer(
   return (0, on, times)
 }
 
+/// Seconds that docker's service is given to answer a question, which one that works answers at once.
+private let dockerAnswersWithin = 60
+
+/// Seconds that docker is given to delete a run's container or its image: it deletes the files of what the steps built
+/// there, some gigabytes, which a busy disk takes minutes over.
+private let dockerDeletesWithin = 300
+
 /// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
 /// command lines (26.1 and 28.0) end with 0 then all the same, the service's error on standard error and nothing answered.
 /// One that works answers at once and one that hangs never does, so it is given `bound` seconds.
 @discardableResult
-func dockersCgroupDriver(stoppingAfter bound: Int = 60) throws -> String {
+func dockersCgroupDriver(stoppingAfter bound: Int = dockerAnswersWithin) throws -> String {
   let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
   return try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -203,9 +210,8 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
 private func removeContainer(_ name: String, say: (Line) -> Void) {
   let limit = ContinuousClock.now + .seconds(5)
   while true {
-    let said = try? attempt(
-      ["docker", "rm", "--force", "--volumes", name], afterASignal: .startsAsCleanup
-    ).text
+    let said = attemptOfACleanup(
+      ["docker", "rm", "--force", "--volumes", name], stoppingAfter: dockerDeletesWithin)?.text
     // it prints the name of what it removed, and else an error
     if said?.split(separator: "\n").contains(name[...]) == true {
       tellOfTheEnd(deleted: "the container \(name)")
@@ -216,8 +222,8 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
     usleep(200_000)
   }
   // one that never came to be is none left
-  let seen = try? attempt(
-    ["docker", "container", "inspect", name], afterASignal: .startsAsCleanup)
+  let seen = attemptOfACleanup(
+    ["docker", "container", "inspect", name], stoppingAfter: dockerAnswersWithin)
   if seen?.text.contains("No such container") != true {
     left(
       "the container \(name), or docker does not answer: docker rm --force --volumes \(name)",
@@ -226,7 +232,7 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
 }
 
 private func removeImage(_ image: String, say: (Line) -> Void) {
-  let end = attemptOfACleanup(["docker", "rmi", image])
+  let end = attemptOfACleanup(["docker", "rmi", image], stoppingAfter: dockerDeletesWithin)
   if end?.end == .exited(0) || end?.text.contains("No such image") == true {
     tellOfTheEnd(deleted: "the image \(image)")
   } else {
@@ -1129,4 +1135,6 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
       say(.passed("gate: deleted \(containersFolder)/\(name), whose run is gone"))
     }
   }
+  // the deletion of a folder throws for no signal, and what follows makes the run's own before it starts a program
+  try refuseIfInterrupted()
 }

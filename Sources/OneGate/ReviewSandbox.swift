@@ -168,8 +168,14 @@ func withAReviewsFolder<Made>(
   let folder =
     "\(home)/\(reviewsFolderInHome)/\(runningReviews)/\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-  defer { removeReviewsFolder(folder, saying: say) }
-  return try work(folder)
+  let made: Made
+  do {
+    defer { removeReviewsFolder(folder, saying: say) }
+    made = try work(folder)
+  }
+  // the deletion throws for no signal, and what the caller does with the review next may start no program
+  try refuseIfInterrupted()
+  return made
 }
 
 private let runningReviews = ".running"
@@ -201,7 +207,16 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
     say(.passed("one-gate review: deleting \(running)/\(name), whose program is gone"))
     removeReviewsFolder("\(running)/\(name)", saying: say)
   }
+  // the deletion throws for no signal, and what follows makes a folder of its own before it starts a program
+  try refuseIfInterrupted()
 }
+
+/// The statuses `systemctl stop` ends with where the unit does not run any more: it stopped it, or systemd holds none of
+/// that name, as of one that has ended. With any other, as where the user's manager does not answer, it may run on.
+private let endsOfAStopThatLeaveNoUnit: [End] = [.exited(0), .exited(5)]
+
+/// Seconds that systemctl is given to stop a review's unit, which systemd kills once its `TimeoutStopSec` of 10 s is over.
+private let unitStopsWithin = 60
 
 /// A failure is said and not thrown: the review it was of has ended.
 private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
@@ -286,17 +301,23 @@ func runReviewer(
     .passed(
       "one-gate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
-  // one that a bound or a signal ended runs on, as only its systemd-run was; systemctl refuses one that has ended
-  defer {
-    let stop = ["systemctl", "--user", "stop", "\(sandbox.unit).service"]
-    if attemptOfACleanup(stop) == nil {
-      tellOfWhatIsLeft(
-        "the unit \(sandbox.unit).service, where the reviewer still runs: \(stop.joined(separator: " ")) stops it",
-        later: ", as a later review on this machine does once this run is gone", say: say)
+  let (ended, output, errors): (End, String, String)
+  do {
+    // one that a bound or a signal ended runs on, as only its systemd-run was
+    defer {
+      let stop = ["systemctl", "--user", "stop", "\(sandbox.unit).service"]
+      let end = attemptOfACleanup(stop, stoppingAfter: unitStopsWithin)?.end
+      if !endsOfAStopThatLeaveNoUnit.contains(where: { $0 == end }) {
+        tellOfWhatIsLeft(
+          "the unit \(sandbox.unit).service, where the reviewer may still run: \(stop.joined(separator: " ")) stops it",
+          later: ", as a later review on this machine does once this run is gone", say: say)
+      }
     }
+    (ended, output, errors) = try attemptWithErrorsApart(
+      words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)
   }
-  let (ended, output, errors) = try attemptWithErrorsApart(
-    words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)
+  // the stop throws for no signal, and what follows here and in the caller starts no program
+  try refuseIfInterrupted()
   for (stream, text) in [("answer", output), ("standard error", errors)] {
     guard let name = nameOfAValue(in: Data(text.utf8), of: values) else { continue }
     let why =
