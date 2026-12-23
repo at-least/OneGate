@@ -98,6 +98,20 @@ if place == "steps-on-simulators" {
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
+if place == "steps-of-xcodebuild" {
+  // every step of the folder's onegate.json, macOS's reports of crashes in the folder given, and each question after the
+  // tests given the seconds that follow
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let repository = FileManager.default.currentDirectoryPath
+  let seconds = Int(words.last ?? "") ?? 0
+  let parts = exitOnError {
+    try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts(
+      afterXcodesTests: QuestionsAfterXcodesTests(
+        reports: words[0], secondsForTheRecord: seconds, secondsForAnAnswer: seconds,
+        secondsForAReport: seconds))
+  }
+  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, in a few seconds where nothing answers
   let name = CommandLine.arguments.dropFirst(3).first ?? ""

@@ -94,9 +94,10 @@ func runInAContainer(
       asked: asked, repository: repository
     ).wait(stoppingAfter: containerBound)
   }
-  let copy = try Repository(holding: inside.checkout)
+  // git is asked for what the run recorded alone, so where it gives no answer a run that failed still ends as it did
+  let copyRead = Result { try Repository(holding: inside.checkout) }
   var times = RunTimes.read(
-    (try? String(contentsOfFile: try RunTimes.file(in: copy), encoding: .utf8)) ?? ""
+    (try? String(contentsOfFile: try RunTimes.file(in: copyRead.get()), encoding: .utf8)) ?? ""
   ).last
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
@@ -107,7 +108,18 @@ func runInAContainer(
     }
     throw Refused("the container \(name) ended with \(end)")
   }
-  guard let line = try passRecorded(in: try copy.recordFile(of: tree), for: wanted) else {
+  let copy: Repository
+  let recorded: String?
+  do {
+    copy = try copyRead.get()
+    recorded = try passRecorded(in: try copy.recordFile(of: tree), for: wanted)
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "every part passed in the container, and the record of that cannot be read there, so the pass is not recorded in "
+        + "this clone: \(error)")
+  }
+  guard let line = recorded else {
     throw Refused(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )

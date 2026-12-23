@@ -190,6 +190,66 @@ private func run(
   }
 }
 
+/// What is asked of git once every step has ended, for how long each took and for whether the pass has a note, is no part
+/// of how they ended: here no question has an answer any more, as the last step took the repository away.
+@Test func aGitThatGivesNoAnswerAfterTheStepsFailsNoRunThatPassed() throws {
+  try inRepository(["a": "1\n", ".gitignore": ".build/\n"]) { folder in
+    let origin = "\(folder)/../origin"
+    try git(["init", "--quiet", "--bare", origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["push", "--quiet", "origin", "main"], in: folder)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("last") {
+        try FileManager.default.moveItem(
+          atPath: "\(folder)/.git", toPath: "\(folder)/../git-that-was")
+      }
+    }
+    var lines: [Line] = []
+    let status = gateRun(
+      ["test", "--all", "--note"], on: [.current], repository: folder, inAContainer: true,
+      say: { lines.append($0) }
+    ) { [part] }
+    #expect(status == passedWithNoNote, "\(lines)")
+    for said in [
+      "gate: the pass is recorded for no tree, as recording it failed: ",
+      "gate: how long each step took is kept nowhere, which changes nothing of how the run ended: ",
+      "gate: every step passed, but the record of it cannot be read, so origin has no note of it",
+    ] { #expect("\(lines)".contains(said), "\(lines)") }
+  }
+}
+
+/// The files met the standard, whatever git answers when that is to be recorded.
+@Test func aStandardThatIsMetAndCannotBeRecordedIsMet() throws {
+  try inRepository(["a": "1\n"]) { folder in
+    var said: [Line] = []
+    let status = gateRun(
+      ["standard"], on: [.current], repository: folder,
+      say: {
+        said.append($0)
+        guard "\($0)".contains("gate: the files meet the standard") else { return }
+        try? FileManager.default.moveItem(
+          atPath: "\(folder)/.git", toPath: "\(folder)/../git-that-was")
+      }
+    ) { [] }
+    #expect(status == 0, "\(said)")
+    #expect(
+      "\(said)".contains(
+        "gate: that the files meet the standard is not recorded, so it is checked again: "),
+      "\(said)")
+  }
+}
+
+/// A pass that has no note is told, and where git does not answer for that it is no failure of the run.
+@Test func whetherAPassHasANoteThatGitDoesNotAnswerFailsNothing() throws {
+  var said: [Line] = []
+  let gone = try inRepository(["a": "1\n"]) { try Repository(holding: $0) }
+  try sayWhereThePassHasNoNote(["p"], on: "a", in: gone) { said.append($0) }
+  #expect(
+    "\(said)".contains(
+      "gate: whether this pass has a note, which onegate passed reads, is not known: "),
+    "\(said)")
+}
+
 @Test func aTestsLineWithPassedAfterInItsDisplayNameOrASuitesOrIssuesLineIsReadRight() {
   func read(_ line: String) -> String? {
     testTime(line[...]).map { "\($0.name) \($0.seconds)" }

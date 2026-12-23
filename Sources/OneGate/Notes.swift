@@ -31,10 +31,25 @@ func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
 ) throws {
-  guard let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD"),
-    let line = try passRecorded(
-      in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
-  else {
+  func recorded() throws -> (commit: String, line: String)? {
+    do {
+      // which throws where git cannot read HEAD, as the questions after it take that for a HEAD that is not there
+      guard try headOrNoFile(of: repository.root) == "HEAD",
+        let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD"),
+        let line = try passRecorded(
+          in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
+      else { return nil }
+      return (commit, line)
+    } catch {
+      try refuseIfInterrupted()
+      throw NotNoted(
+        description:
+          "every step passed, but the record of it cannot be read, so origin has no note of it and onegate passed does not "
+          + "know: once git answers, run onegate test --all --note again, which runs no step where the pass is recorded: "
+          + "\(error)")
+    }
+  }
+  guard let (commit, line) = try recorded() else {
     throw Refused(
       "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run onegate test "
         + "--all --note again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
@@ -73,15 +88,24 @@ func notePass(
 func sayWhereThePassHasNoNote(
   _ names: [String], on toolchain: String, in repository: Repository, say: (Line) -> Void
 ) throws {
-  let (tree, untrusted) = try repository.writeTree()
-  guard untrusted == nil,
-    try passRecorded(
-      in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)) != nil
-  else { return }
-  let isCommitted = try tree == repository.tree(of: "HEAD")
-  if isCommitted, let commit = try repository.commit("HEAD"),
-    try repository.note(of: commit, in: noteRef(of: .current)) != nil
-  {
+  let isCommitted: Bool
+  do {
+    let (tree, untrusted) = try repository.writeTree()
+    guard untrusted == nil,
+      try passRecorded(
+        in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)) != nil
+    else { return }
+    isCommitted = try tree == repository.tree(of: "HEAD")
+    if isCommitted, let commit = try repository.commit("HEAD"),
+      try repository.note(of: commit, in: noteRef(of: .current)) != nil
+    {
+      return
+    }
+  } catch {
+    try refuseIfInterrupted()
+    say(
+      .failed(
+        "gate: whether this pass has a note, which onegate passed reads, is not known: \(error)"))
     return
   }
   say(

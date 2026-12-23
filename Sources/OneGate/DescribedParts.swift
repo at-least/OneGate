@@ -3,12 +3,16 @@ import Foundation
 extension Description {
   /// The parts the gate runs, as `onegate.json` describes them. Where they are some of it alone, as a run by hand takes,
   /// `whole` is all of it, by which a test that no step runs is told.
-  func gateParts(of whole: Description? = nil, simulators: SimulatorPlaces = .ofThisMachine)
-    -> [Part]
-  {
+  func gateParts(
+    of whole: Description? = nil, simulators: SimulatorPlaces = .ofThisMachine,
+    afterXcodesTests questions: QuestionsAfterXcodesTests = .ofThisMachine
+  ) -> [Part] {
     parts.map { part in
       Part(part.name, on: part.onlyOn) { (steps) throws(PartStopped) in
-        try DescribedRun(of: part, in: whole ?? self, by: steps, simulators: simulators).run()
+        try DescribedRun(
+          of: part, in: whole ?? self, by: steps, simulators: simulators,
+          afterXcodesTests: questions
+        ).run()
       }
     }
   }
@@ -44,6 +48,7 @@ private final class DescribedRun {
   private let description: Description
   private let steps: Steps
   private let simulators: SimulatorPlaces
+  private let questions: QuestionsAfterXcodesTests
   private var ended: [String: Ended] = [:]
   /// The tests `swift test list` lists of each package tested so far, by the name of the check that listed them.
   private var listed: [String: [ListedSwiftTest]] = [:]
@@ -51,12 +56,13 @@ private final class DescribedRun {
 
   init(
     of part: DescribedPart, in description: Description, by steps: Steps,
-    simulators: SimulatorPlaces
+    simulators: SimulatorPlaces, afterXcodesTests questions: QuestionsAfterXcodesTests
   ) {
     self.part = part
     self.description = description
     self.steps = steps
     self.simulators = simulators
+    self.questions = questions
   }
 
   func run() throws(PartStopped) {
@@ -443,20 +449,41 @@ private final class DescribedRun {
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
             + "mend what the test that ran before the line above does")
       }
-      let ran = try xcodeTestsRan(
-        Data(
-          try answer(
-            [
-              "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
-              "--compact",
-            ], environment: .ofThisProcess(adding: environment)
-          ).utf8))
+      let ran: [String: String]
+      do {
+        ran = try xcodeTestsRan(
+          Data(
+            try answer(
+              [
+                "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
+                "--compact",
+              ], environment: .ofThisProcess(adding: environment),
+              stoppingAfter: questions.secondsForTheRecord
+            ).utf8))
+      } catch {
+        try refuseIfInterrupted()
+        // nothing else says what each test came to
+        throw refused(
+          why(output, marks: xcodeMarks),
+          "xcodebuild ended with exit status 0, and its record, which alone says what each test came to, could not be read "
+            + "by xcrun xcresulttool: \(error)\nthis tells of no test that failed: run it again")
+      }
       if let refusal = tests.refusal(listed: listed.on, ran: ran) {
         throw refused(why(output, marks: xcodeMarks), refusal)
       }
-      let crashes = try reportsOfCrashes(
-        inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: start,
-        say: { steps.say("\(running.entry.name): \($0)") })
+      // before what is asked of the machine, as no answer to that changes how the tests ended
+      sayWhatRan(ran, listed: listed, of: tests, others: others, named: running.entry.name)
+      let crashes: [String]
+      do {
+        crashes = try reportsOfCrashes(
+          inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: start, asking: questions,
+          say: { steps.say("\(running.entry.name): \($0)") })
+      } catch {
+        try refuseIfInterrupted()
+        throw refused(
+          why(output, marks: xcodeMarks),
+          "xcodebuild ended with exit status 0 and every test passed, but \(error)")
+      }
       guard crashes.isEmpty else {
         throw refused(
           why(output, marks: xcodeMarks),
@@ -464,20 +491,26 @@ private final class DescribedRun {
             + "mend what runs then (what atexit was given, a thread that still runs), which the stack in macOS's report "
             + "names: \(crashes.joined(separator: ", "))")
       }
-      let skipped = ran.filter { $0.value == "Skipped" }.keys.sorted()
-      let known = ran.filter { $0.value == "Expected Failure" }.keys.sorted()
-      // one no entry holds would be named by none
-      let off = Set(listed.off.filter(tests.holds)).union(
-        tests.heldByNone(listed.off, others: others)
-      ).sorted()
-      steps.say(
-        "\(running.entry.name): \(ran.count) tests ran, as xcodebuild lists them"
-          + saidSkipped(skipped)
-          + (known.isEmpty ? "" : "; failed as they say they do: \(known.joined(separator: ", "))")
-          + (off.isEmpty ? "" : "; switched off in the test plan: \(off.joined(separator: ", "))")
-          + (listed.empty.isEmpty
-            ? "" : "; of no test: \(listed.empty.sorted().joined(separator: ", "))"))
     }
+  }
+
+  private func sayWhatRan(
+    _ ran: [String: String], listed: XcodeTestsListed, of tests: DescribedXcodebuildTest,
+    others: [DescribedXcodebuildTest], named name: String
+  ) {
+    let skipped = ran.filter { $0.value == "Skipped" }.keys.sorted()
+    let known = ran.filter { $0.value == "Expected Failure" }.keys.sorted()
+    // one no entry holds would be named by none
+    let off = Set(listed.off.filter(tests.holds)).union(
+      tests.heldByNone(listed.off, others: others)
+    ).sorted()
+    steps.say(
+      "\(name): \(ran.count) tests ran, as xcodebuild lists them"
+        + saidSkipped(skipped)
+        + (known.isEmpty ? "" : "; failed as they say they do: \(known.joined(separator: ", "))")
+        + (off.isEmpty ? "" : "; switched off in the test plan: \(off.joined(separator: ", "))")
+        + (listed.empty.isEmpty
+          ? "" : "; of no test: \(listed.empty.sorted().joined(separator: ", "))"))
   }
 
   /// The tests xcodebuild built, for which it starts the app they run in: so it has the run's bounds, and the app's

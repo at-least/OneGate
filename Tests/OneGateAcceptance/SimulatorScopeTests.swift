@@ -810,13 +810,17 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
   }
 }
 
-/// The next would else boot its own beside one that is still on.
+/// The next would else boot its own beside one that is still on. How the work ended is told where the simulator is left, as
+/// the end of the command is then its own.
 @Test(
   arguments: [
-    ("exit 0", .exited(0)), ("exit 7", .exited(7)),
-    (#": >"${PATH%%:*}/stuck-$0""#, .exited(1)),
-  ] as [(String, End)])
-func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End) throws {
+    ("exit 0", .exited(0), nil), ("exit 7", .exited(7), nil),
+    (#": >"${PATH%%:*}/stuck-$0""#, .exited(1), 0),
+    (#": >"${PATH%%:*}/stuck-$0"; exit 7"#, .exited(1), 7),
+  ] as [(String, End, Int?)])
+func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End, itsOwn: Int?)
+  throws
+{
   try besideTheStandIn { folder, state in
     try plantASettled(in: state)
     let (ended, text) = try attempt(
@@ -825,6 +829,12 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End)
         "{udid}",
       ], in: folder, environment: .ofThisProcess(adding: environment(of: state)))
     #expect(ended == end, "\(text)")
+    if let itsOwn {
+      #expect(
+        text.contains(
+          " had ended with exit status \(itsOwn) before this: the work on the simulator had ended, and no error of it is "
+            + "this: the simulator onegate-repository-repository-"), "\(text)")
+    }
     #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text)")
     #expect(said(in: "\(state)/turn-free") == "")
   }

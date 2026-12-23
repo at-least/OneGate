@@ -266,7 +266,10 @@ is `true` is left out where it is not so.
     run goes to the tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which
     a test reads as `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
     the apps it started. A run whose tests all passed is refused where a process that held them crashed as it exited,
-    which macOS's crash report alone tells; the refusal names that report. A test the build leaves out, as one under an
+    which macOS's crash report alone tells; the refusal names that report. How many tests ran is said before that is
+    looked for: a report of which nothing tells whether it is of these tests is refused too, and where it is not known
+    whether macOS was still writing one, the run says so and passes. A run whose result bundle cannot be read is refused,
+    as nothing else says what each test came to, and the bundle is kept. A test the build leaves out, as one under an
     `#if` it does not meet or in a file its project excludes, is in no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.

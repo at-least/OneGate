@@ -114,6 +114,26 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// What the run recorded is read of its copy of the checkout by git: where that gives no answer, here as the copy is no
+  /// repository any more, a run that failed ends with its own status, and one that passed is told to have passed.
+  @Test(arguments: [
+    (3, nil),
+    (0, "every part passed in the container, and the record of that cannot be read there"),
+  ])
+  func aCopyGitCannotReadHidesNotHowTheRunInTheContainerEnded(status: Int32, says: String?) throws {
+    let ends = docker.replacing(
+      "kill -TERM $PPID",
+      with: """
+        for word; do case $word in *:"$PWD") rm -rf "${word%:*}/.git" ;; esac; done
+        exit \(status)
+        """)
+    try besideStandIns(["docker": ends], files: ["onegate.Dockerfile": "FROM a\n"]) { _, _, run in
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(says == nil ? status : 1), "\(ran.text)")
+      if let says { #expect(ran.text.contains(says), "\(ran.text)") }
+    }
+  }
+
   /// The unit runs on when its systemd-run ended, and its reviewer may take the rights of a folder away.
   @Test func aSignalLeavesNoUnitAndNoFolderOfAReview() throws {
     let systemdRun = """

@@ -2,36 +2,98 @@ import Foundation
 
 /// The program macOS starts to write the report of a crash, and only for as long as it writes it.
 private let reportWriter = "ReportCrashService"
-private let secondsForAReport = 60
+
+/// What a run of `xcodebuild-test` asks the machine once its tests have ended, and for how long: this machine's, or a
+/// test's own.
+struct QuestionsAfterXcodesTests: Sendable {
+  /// The folder macOS writes the reports of crashes in.
+  let reports: String
+  /// The seconds xcresulttool is given to print the run's record.
+  let secondsForTheRecord: Int
+  /// The seconds each program is given that is asked of a crash.
+  let secondsForAnAnswer: Int
+  /// The seconds a report being written is waited for.
+  let secondsForAReport: Int
+
+  static let ofThisMachine = QuestionsAfterXcodesTests(
+    reports: "\(NSHomeDirectory())/Library/Logs/DiagnosticReports",
+    secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
+}
 
 /// The newest reports of macOS, of a crash since `start` of a process that held one of the test bundles built in
 /// `derivedData`, by the file of each. A process that crashes as it exits, after its last test, is told by its report
 /// alone: xcodebuild ends with 0, and neither its lines nor its result bundle name the crash. `say` is told where the
-/// reports were not yet whole.
-func reportsOfCrashes(inTestsBuiltIn derivedData: String, since start: Date, say: (String) -> Void)
-  throws -> [String]
-{
-  let limit = ContinuousClock.now + .seconds(secondsForAReport)
-  while try answer(["ps", "-axo", "comm="], stoppingAfter: 60).contains(reportWriter) {
-    guard ContinuousClock.now < limit else {
-      say(
-        "macOS was still writing the report of a crash after \(secondsForAReport) s: whether a process of these tests "
-          + "crashed as it exited is not known")
-      break
-    }
-    usleep(100_000)
+/// reports may not be whole yet. It throws where there are reports and it is not known whose they are.
+func reportsOfCrashes(
+  inTestsBuiltIn derivedData: String, since start: Date,
+  asking questions: QuestionsAfterXcodesTests,
+  say: (String) -> Void
+) throws -> [String] {
+  try waitForTheReportBeingWritten(questions, say: say)
+  let reports: [String]
+  do { reports = try crashReports(in: questions.reports, since: start) } catch {
+    throw Refused(
+      "whether a process that held them crashed as it exited is not known, as macOS's reports of crashes in "
+        + "\(questions.reports) cannot be read: \(error)")
   }
-  let reports = try crashReports(
-    in: "\(NSHomeDirectory())/Library/Logs/DiagnosticReports", since: start)
   if reports.isEmpty { return [] }
   let bundles = testBundles(in: "\(derivedData)/Build/Products")
   if bundles.isEmpty { return [] }
-  let ids = buildIdentifiers(
-    printedByDwarfdump: try answer(["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: 60))
+  let printed: String
+  do {
+    printed = try answer(
+      ["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: questions.secondsForAnAnswer)
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and xcrun "
+        + "dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)\n"
+        + "read whether one of the reports is of these tests, and where none is, run it again: "
+        + reports.joined(separator: ", "))
+  }
+  let ids = buildIdentifiers(printedByDwarfdump: printed)
   return reports.filter { report in
     // one may be put away meanwhile
     let text = (try? String(contentsOfFile: report, encoding: .utf8))?.lowercased() ?? ""
     return ids.contains { text.contains($0) }
+  }
+}
+
+/// Waits while macOS writes the report of a crash, which says when its folder is whole and nothing of the tests: so where
+/// that is not known, as where the question has no answer on a busy Mac, it is said and the reports there are read.
+private func waitForTheReportBeingWritten(
+  _ questions: QuestionsAfterXcodesTests, say: (String) -> Void
+) throws {
+  let notKnown =
+    "whether a process of these tests crashed as it exited after the last report is not known"
+  // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
+  let words = ["pgrep", "-x", reportWriter]
+  func sayThatItIsNotKnown(as why: String) throws {
+    try refuseIfInterrupted()
+    let line = why.split(whereSeparator: \.isNewline).joined(separator: " ")
+    say(
+      "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer (\(line)): "
+        + "\(notKnown), and the reports that are there are read")
+  }
+  let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
+  while true {
+    let ended: End
+    let text: String
+    do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
+      return try sayThatItIsNotKnown(as: "\(error)")
+    }
+    // what pgrep ends with where it finds none
+    if ended == .exited(1) { return }
+    guard ended == .exited(0) else {
+      return try sayThatItIsNotKnown(
+        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+    }
+    guard ContinuousClock.now < limit else {
+      return say(
+        "macOS was still writing the report of a crash after \(questions.secondsForAReport) s: \(notKnown)"
+      )
+    }
+    usleep(100_000)
   }
 }
 

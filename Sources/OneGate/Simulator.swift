@@ -129,7 +129,9 @@ private func withSimulatorInItsTurn<Result>(
     if let left = delete(name, .held(hold), say: say) { throw Refused("\(error)\n\(left)") }
     throw error
   }
-  if let left = delete(name, .held(hold), say: say) { throw Refused(left) }
+  if let left = delete(name, .held(hold), say: say) {
+    throw Refused("the work on the simulator had ended, and no error of it is this: \(left)")
+  }
   try refuseIfInterrupted()
   return result
 }
@@ -769,15 +771,25 @@ func runOnASimulator(
   _ device: String, iOS: SimulatorIOS, _ program: [String], in places: SimulatorPlaces,
   say: (Line) -> Void
 ) throws -> Int32 {
-  let end = try withSimulator(device, iOS: iOS, in: places, say: say) {
-    simulator in
-    let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
-    return try during("the program \(named(words))") {
-      try Running(
-        words, environment: .ofThisProcess(adding: simulator.environment), output: .ofThisProcess,
-        errors: .ofThisProcess
-      ).wait()
+  // kept beside what is returned, as the deletion that follows may fail
+  var ended: End?
+  let end: End
+  do {
+    end = try withSimulator(device, iOS: iOS, in: places, say: say) { simulator in
+      let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
+      let end = try during("the program \(named(words))") {
+        try Running(
+          words, environment: .ofThisProcess(adding: simulator.environment),
+          output: .ofThisProcess, errors: .ofThisProcess
+        ).wait()
+      }
+      ended = end
+      return end
     }
+  } catch {
+    try refuseIfInterrupted()
+    guard let ended else { throw error }
+    throw Refused("\(named(program)) had ended with \(ended) before this: \(error)")
   }
   switch end {
   case .exited(let status): return status

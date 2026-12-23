@@ -193,13 +193,25 @@ private func gateAnswer(
       } else {
         let timer = RunTimer()
         let commit = try holding.commitOfTheFiles()
-        status = try RunTimer.$current.withValue(timer) { try checked() }
+        // before the steps, as it is a question to a program whose failure would else be taken for theirs
         on = try toolchain()
+        status = try RunTimer.$current.withValue(timer) { try checked() }
         // of no commit when a file changed meanwhile, as the pass then is of none
-        let held = isInterrupted ? nil : try holding.commitOfTheFiles()
-        times =
-          isInterrupted
-          ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+        let held: Result<String?, any Error> =
+          isInterrupted ? .success(nil) : Result { try holding.commitOfTheFiles() }
+        switch held {
+        case .success(let held):
+          times =
+            isInterrupted
+            ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+        case .failure(let error):
+          try refuseIfInterrupted()
+          times = nil
+          say(
+            .failed(
+              "gate: how long each step took is kept nowhere, which changes nothing of how the run ended: \(error)"
+            ))
+        }
       }
       if let interruptedStatus { return interruptedStatus }
       if let times { try times.keep(in: holding) }
@@ -336,8 +348,6 @@ private func refuseWhatIsNotTheStandardOnce(
   try refuseWhatIsNotTheStandard(
     repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
     say: say)
-  say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
-  RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
   #if !os(macOS)
     if !(try xcodeSpecs(repository: folder, frozen: Set(frozen.keys))).isEmpty {
       say(
@@ -345,9 +355,19 @@ private func refuseWhatIsNotTheStandardOnce(
           "gate: the Xcode projects' settings are left to a onegate test on macOS, where Xcode is"))
     }
   #endif
-  guard untrusted == nil, try repository.writeTree().id == tree else { return }
-  try add(entry, toRecord: try repository.recordFile(of: tree))
-  tellOfTheRecord("the standard", isOfTheGateItself: true)
+  say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
+  RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
+  if untrusted != nil { return }
+  do {
+    guard try repository.writeTree().id == tree else { return }
+    try add(entry, toRecord: try repository.recordFile(of: tree))
+    tellOfTheRecord("the standard", isOfTheGateItself: true)
+  } catch {
+    try refuseIfInterrupted()
+    say(
+      .passed(
+        "gate: that the files meet the standard is not recorded, so it is checked again: \(error)"))
+  }
 }
 
 /// `onegate gradle android testDebugUnitTest`: a Gradle task run by hand as `gradle-test` and `gradle-detekt` run it, OneGate's init
