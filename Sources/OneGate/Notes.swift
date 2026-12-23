@@ -5,8 +5,8 @@ let notesFolder = "refs/notes/gate/"
 /// Each system writes a ref of its own, so that neither's push meets the other's.
 func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
 
-/// `onegate test --all --note`'s exit status when every step passed and origin has no note of it: the push is what to try
-/// again, and no step failed.
+/// `onegate test --all --note`'s exit status when every step passed and origin has no note of it, as origin did not take it
+/// or git could not read HEAD or the record of the pass: once that is mended the same words note it, and no step failed.
 package let passedWithNoNote: Int32 = 75
 
 /// The exit status of `onegate test --all --note --unattended` where the first run failed as the commit's failure does

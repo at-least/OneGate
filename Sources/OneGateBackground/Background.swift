@@ -179,7 +179,7 @@ package struct Background: Sendable {
       return false
     }
     if known.owedNote == tip {
-      // the steps are recorded, so this runs none
+      // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record
       let again = try test(
         [onegate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))

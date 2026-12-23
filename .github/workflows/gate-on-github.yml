@@ -156,9 +156,10 @@ jobs:
           for attempt in 1 2 3; do
             status=0
             onegate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
-            # every step passed and the note alone was not pushed: again, which runs no step
+            # every step passed and origin has no note of it, as it did not take the push or git could not read HEAD or
+            # the record of the pass: again, which runs no step where the pass is recorded
             if ((status != 75)); then break; fi
-            echo "attempt $attempt passed and could not push its note"
+            echo "attempt $attempt passed every step, and origin has no note of it, for what is said above"
           done
           # for the next step: a run ended at the step's bound writes none
           echo "$status" >"$RUNNER_TEMP/status"
