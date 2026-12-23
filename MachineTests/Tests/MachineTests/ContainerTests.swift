@@ -158,7 +158,8 @@
       let given = try onegate("shipped", target, in: folder)
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
-      let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+      let home = try #require(passed.text.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/))
+        .output.1
       #expect(
         !FileManager.default.fileExists(
           atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
@@ -195,7 +196,9 @@
             under_way() {
               if [ -n "$1" ]; then grep -qs "$1" said; return; fi
               # a step's output is shown once it has ended, so its program is looked for in the container
-              docker top "$(grep -oE 'gate-[0-9]+-[0-9a-f]{8}' said | head -1)" 2>/dev/null | grep -q 'sleep 600$'
+              # its name is of its own line, as that of a dead run's container may be said before it
+              name=$(grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
+              docker top "$name" 2>/dev/null | grep -q 'sleep 600$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
             kill -TERM $pid
@@ -206,7 +209,8 @@
           ], in: folder)
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
         #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
-        let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+        let name = try #require(said.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/)).output
+          .1
         #expect(
           try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
         let left = try answer([
