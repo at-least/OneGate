@@ -185,15 +185,31 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
     .split(separator: "\n").map(String.init)
 }
 
-/// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`.
-private func defaultBranch(of clone: String) throws -> String {
-  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
-  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
-    throw Refused(
-      "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names none: set it with git remote "
+private let lookAtTheClone =
+  "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+
+/// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
+/// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
+private func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
+  func unknown(_ why: String) -> Refused {
+    Refused(
+      "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
         + "set-head origin --auto, then run the command again")
   }
-  return head.text
+  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
+  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
+    throw unknown("none")
+  }
+  let tip = try attempt(
+    git(["rev-parse", "--verify", "--quiet", "\(head.text)^{commit}"]), in: clone)
+  switch tip.end {
+  case .exited(0): return (head.text, tip.text)
+  case .exited(1): throw unknown("\(head.text), which is no commit there")
+  default:
+    throw Refused(
+      "the last commit of \(head.text) is not known in \(clone), as git rev-parse ended with \(tip.end): \(tip.text)\n"
+        + "\(lookAtTheClone)")
+  }
 }
 
 /// Those of `rangesBeganAfter` that count, whole: the commits of the clone that `tip` of `branch` reaches, as the old
@@ -213,13 +229,18 @@ private func beganAfter(
       continue
     }
     let reached = try attempt(git(["merge-base", "--is-ancestor", found.text, tip]), in: clone)
-    guard reached.end == .exited(0) else {
+    switch reached.end {
+    case .exited(0):
+      if !counted.contains(found.text) { counted.append(found.text) }
+    case .exited(1):
       said.append(
         "\(given.prefix(12)) of a finished line is no commit that \(branch) reaches, so it is passed over"
       )
-      continue
+    default:
+      throw Refused(
+        "whether \(branch) reaches \(given.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
+          + "\(reached.end): \(reached.text)\n\(lookAtTheClone)")
     }
-    if !counted.contains(found.text) { counted.append(found.text) }
   }
   return (counted, said)
 }
@@ -229,8 +250,8 @@ private func beganAfter(
 func hasBegunItsRanges(_ reviewer: String, lines: [String], in clone: String) throws -> Bool {
   // before the default branch is asked for, which only a line that may count needs
   guard !rangesBeganAfter(by: reviewer, lines: lines).isEmpty else { return false }
-  let branch = try defaultBranch(of: clone)
-  return try !beganAfter(by: reviewer, lines: lines, in: clone, branch: branch, tip: branch).counted
+  let (branch, tip) = try defaultBranch(of: clone)
+  return try !beganAfter(by: reviewer, lines: lines, in: clone, branch: branch, tip: tip).counted
     .isEmpty
 }
 
@@ -240,8 +261,8 @@ func hasBegunItsRanges(_ reviewer: String, lines: [String], in clone: String) th
 func rangeToReview(
   in clone: String, by reviewer: String, commitsAtMost bound: Int = rangeCommitsBound
 ) throws -> (found: RangeFound, said: [String]) {
-  let branch = try defaultBranch(of: clone)
-  var tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
+  let (branch, last) = try defaultBranch(of: clone)
+  var tip = last
   let lines = try linesNoted(by: reviewer, in: clone)
   var (counted, said) = try beganAfter(
     by: reviewer, lines: lines, in: clone, branch: branch, tip: tip)

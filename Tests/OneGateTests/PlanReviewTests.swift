@@ -275,6 +275,70 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
   }
 }
 
+/// Once the default branch was renamed and `git fetch --prune` took the old one away, refs/remotes/origin/HEAD names a ref
+/// that is gone: that is no answer that the reviewer has not begun, so its plans and its ranges are refused alike, with
+/// the command that sets it.
+@Test func aDefaultBranchThatIsGoneIsNoAnswerThatAReviewerHasNotBegun() throws {
+  try inRepository(["plans/a.md": "# A\n"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/new", tip], in: folder)
+    try git(
+      ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old"], in: folder)
+    try git(
+      [
+        "notes", "--ref", "\(reviewNotesFetched)one", "append", "-m", "one m start \(tip)", tip,
+      ], in: folder)
+    for look in [
+      { _ = try plansToReview(in: folder, by: ["one"]) },
+      { _ = try rangeToReview(in: folder, by: "one") },
+    ] {
+      let refused = #expect(throws: Refused.self) { try look() }
+      let text = refused?.description ?? ""
+      #expect(text.contains("refs/remotes/origin/old, which is no commit there"), "\(text)")
+      #expect(text.contains("git remote set-head origin --auto"), "\(text)")
+    }
+  }
+}
+
+/// `git merge-base --is-ancestor` ends with 0 or 1 where it answers: what it ends with where it cannot read the history
+/// is no answer that the default branch does not reach the commit.
+@Test func aHistoryGitCannotReadIsNoAnswerThatAReviewerHasNotBegun() throws {
+  try inRepository(["a": "1"]) { folder in
+    func next(_ text: String) throws -> String {
+      try write(["a": text], in: folder)
+      try commit(text, in: folder)
+      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    }
+    let first = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let lost = try next("2")
+    let tip = try next("3")
+    try git(["update-ref", "refs/remotes/origin/main", tip], in: folder)
+    try git(
+      ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: folder)
+    try FileManager.default.removeItem(
+      atPath: "\(folder)/.git/objects/\(lost.prefix(2))/\(lost.dropFirst(2))")
+    let refused = #expect(throws: Refused.self) {
+      try hasBegunItsRanges("one", lines: ["one m start \(first)"], in: folder)
+    }
+    let text = refused?.description ?? ""
+    #expect(
+      text.contains("whether refs/remotes/origin/main reaches \(first.prefix(12)) is not known"),
+      "\(text)")
+    #expect(text.contains("ended with exit status 128: "), "\(text)")
+    #expect(text.contains("\ngit fsck run there names what the clone lacks"), "\(text)")
+
+    // nor is it where the branch's last commit cannot be read, which no other default branch mends
+    let object = "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))"
+    try FileManager.default.removeItem(atPath: object)
+    try "no object".write(toFile: object, atomically: true, encoding: .utf8)
+    let unread = #expect(throws: Refused.self) { try rangeToReview(in: folder, by: "one") }
+    let said = unread?.description ?? ""
+    #expect(
+      said.contains("the last commit of refs/remotes/origin/main is not known in"), "\(said)")
+    #expect(said.contains("exit status 128: "), "\(said)")
+  }
+}
+
 /// A key written in the machine's file in place of a variable's name is not repeated by the refusal, on either side.
 @Test(arguments: [["A_KEY": "sk-the-key"], ["sk-the-key": "A_KEY"], ["A_KEY=sk-the-key": "A_KEY"]])
 func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) throws {
