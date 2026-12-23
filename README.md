@@ -111,8 +111,8 @@ system does not let it.
   names it alone.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
-  program that waits for them. A run of every step on Linux has a second one, of the gate in its container; one that is
-  `--unattended` is the run it starts.
+  program that waits for them, those of `one-gate` ("Install `onegate`", below) among them. A run of every step on Linux
+  has a second one, of the gate in its container; one that is `--unattended` is the run it starts.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
   below).
 - `onegate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook before

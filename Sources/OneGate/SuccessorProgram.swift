@@ -1,7 +1,7 @@
 /// The program that takes the place of `onegate`, and the description it reads in that of `onegate.json`. A repository
 /// moves by itself, so both programs stand on a machine until each has, and this one runs nothing that goes by the
 /// description of one that moved.
-private let successorProgram = "one-gate"
+let successorProgram = "one-gate"
 let successorDescriptionFile = "one-gate.json"
 
 /// Refuses `root`, a checkout that has moved, naming what to run there; `words` are those this program was given.

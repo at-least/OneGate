@@ -17,9 +17,13 @@ package func gatesRunning() throws -> [String] {
 }
 
 /// `processes` is a line for each, its number and its words. `onegate test-main` and what starts a gate (a shell, strace,
-/// `onegate test --all --note --unattended`) are none.
+/// `onegate test --all --note --unattended`) are none; the successor's gates, whose words are the same, are, as both
+/// programs run on a machine while its repositories move.
 func gatesRunning(among processes: String) -> [String] {
-  let gate = /^\d+ +(?:\S*\/)?onegate (?:test|reads)(?: |$)/
-  return processes.split(separator: "\n").map { String($0.drop(while: \.isWhitespace)) }
-    .filter { $0.contains(gate) && !$0.split(separator: " ").contains(Run.unattended[...]) }
+  processes.split(separator: "\n").map { String($0.drop(while: \.isWhitespace)) }.filter { line in
+    let words = line.split(separator: " ")
+    guard words.count > 2, let program = words[1].split(separator: "/").last else { return false }
+    return ["onegate", successorProgram].contains(String(program))
+      && ["test", "reads"].contains(words[2]) && !words.contains(Run.unattended[...])
+  }
 }
