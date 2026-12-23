@@ -291,6 +291,13 @@ package func message(
   let wanted: String
   switch run.end {
   case .passed, .notForThisSystem: return ""
+  case .passedAtTheSecondRun
+  where run.failures.first?.run.stopped == .afterItsLastPart(.filesChanged):
+    what = "\(failed), and every step passed when it ran once more"
+    wanted =
+      "A step writes files of the checkout, which what the first run printed, \(output), names, so no tree is known to have "
+      + "passed: it is to write them elsewhere, as in the folder {folder} of its command, or git is to ignore them. "
+      + "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
   case .passedAtTheSecondRun:
     what =
       "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"

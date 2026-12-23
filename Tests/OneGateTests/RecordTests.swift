@@ -22,21 +22,21 @@ import Testing
 
 @Test func whyATreeMayNotBeTheFilesIsSaidOfItsAddItsStagedAndItsTaggedFiles() {
   #expect(
-    untrustedBecause(added: (.exited(1), "a/x: fatal"), staged: [], tagged: [])
+    untrustedBecause(added: (.exited(1), "a/x: fatal"), staged: [], tagged: [])?.description
       == "git cannot add every file to the tree: a/x: fatal")
   #expect(
     untrustedBecause(
       added: (.exited(0), ""),
       staged: ["160000 0123456789abcdef0123456789abcdef01234567\tsub/clone"], tagged: []
-    )
+    )?.description
       == "sub/clone is a repository inside the files, whose files no tree holds (where a tool left it, remove it: "
       + "rm -rf sub/clone; where it is to stay, ignore it in .gitignore)")
   #expect(
-    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["h a/x"])
+    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["h a/x"])?.description
       == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
       + "--no-assume-unchanged --no-skip-worktree a/x)")
   #expect(
-    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["S a/x"])
+    untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["S a/x"])?.description
       == "git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
       + "--no-assume-unchanged --no-skip-worktree a/x)")
   #expect(
@@ -44,6 +44,25 @@ import Testing
       added: (.exited(0), ""), staged: ["100644 0123456789abcdef0123456789abcdef01234567\ta/x"],
       tagged: ["H a/x"]
     ) == nil)
+}
+
+/// What the kernel or a signal did to git's look is nothing a step did to the files, and the tree of such a look is not
+/// theirs.
+@Test func filesHaveChangedWhereGitLookedAtThemAndTheyAreOthers() {
+  let killed = untrustedBecause(added: (.signaled(SIGKILL), ""), staged: [], tagged: [])
+  let isBusy = untrustedBecause(added: (.exited(128), "index.lock"), staged: [], tagged: [])
+  let isUnreadable = untrustedBecause(added: (.exited(1), "a: denied"), staged: [], tagged: [])
+  let inner = untrustedBecause(added: (.exited(0), ""), staged: ["160000 1\ta"], tagged: [])
+  let unread = untrustedBecause(added: (.exited(0), ""), staged: [], tagged: ["h a"])
+  for (untrusted, now, haveChanged) in [
+    (nil, "t", false), (nil, "u", true), (killed, "t", false), (killed, "u", false),
+    (isBusy, "u", false), (isUnreadable, "t", true), (inner, "t", true), (unread, "t", false),
+    (unread, "u", true),
+  ] as [(UntrustedTree?, String, Bool)] {
+    #expect(
+      haveFilesChanged(since: "t", now: now, untrustedBecause: untrusted) == haveChanged,
+      "\(now) \(String(describing: untrusted))")
+  }
 }
 
 @Test func aGitCallThatFailsIsNamedByItsCommand() throws {

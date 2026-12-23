@@ -105,7 +105,7 @@ struct Repository {
   }
 
   /// Written through an index of its own, so that the repository's stays as it is.
-  func writeTree() throws -> (id: String, untrustedBecause: String?) {
+  func writeTree() throws -> (id: String, untrustedBecause: UntrustedTree?) {
     try inFolder { scratch in
       let index = "\(scratch)/index"
       let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
@@ -343,22 +343,54 @@ func deleteAWrittenRef(_ ref: String, in root: String, say: (Line) -> Void) {
   }
 }
 
+/// Why the tree git wrote may not be the files.
+enum UntrustedTree: Equatable, CustomStringConvertible {
+  /// `git add` ended otherwise than with 0, so the tree lacks what it had not come to.
+  case notAdded(by: End, said: String)
+  case repositoryAmongTheFiles(said: String)
+  case takenAsUnchanged(said: String)
+
+  var description: String {
+    switch self {
+    case .notAdded(_, let said), .repositoryAmongTheFiles(let said), .takenAsUnchanged(let said):
+      said
+    }
+  }
+}
+
+/// Whether a step changed files of a run that began with `tree`, as git looks at them once it has ended. A `git add` ends
+/// with 1 for a file it cannot read, which a step then made so; ended otherwise, as by the kernel for memory, it says
+/// nothing of the files, and nor does a tree written after it.
+func haveFilesChanged(since tree: String, now: String, untrustedBecause untrusted: UntrustedTree?)
+  -> Bool
+{
+  switch untrusted {
+  case .notAdded(let end, _): end == .exited(1)
+  case .repositoryAmongTheFiles: true
+  case .takenAsUnchanged, nil: now != tree
+  }
+}
+
 func untrustedBecause(
   added: (end: End, text: String), staged: [String], tagged: [String]
-) -> String? {
+) -> UntrustedTree? {
   guard added.end == .exited(0) else {
-    return "git cannot add every file to the tree: \(added.text)"
+    // one that a signal ended may have printed nothing
+    let said = added.text.isEmpty ? "git add ended with \(added.end)" : added.text
+    return .notAdded(by: added.end, said: "git cannot add every file to the tree: \(said)")
   }
   if let inner = staged.first(where: { $0.hasPrefix("160000 ") }) {
     let path = inner.split(separator: "\t").last ?? ""
-    return
-      "\(path) is a repository inside the files, whose files no tree holds (where a tool left it, remove it: rm -rf "
-      + "\(path); where it is to stay, ignore it in .gitignore)"
+    return .repositoryAmongTheFiles(
+      said:
+        "\(path) is a repository inside the files, whose files no tree holds (where a tool left it, remove it: rm -rf "
+        + "\(path); where it is to stay, ignore it in .gitignore)")
   }
   if let unread = tagged.first(where: { $0.first.map { $0.isLowercase || $0 == "S" } == true }) {
-    return
-      "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree; undone by git "
-      + "update-index --no-assume-unchanged --no-skip-worktree \(unread.dropFirst(2)))"
+    return .takenAsUnchanged(
+      said:
+        "git is told to take \(unread.dropFirst(2)) as unchanged (assume-unchanged or skip-worktree; undone by git "
+        + "update-index --no-assume-unchanged --no-skip-worktree \(unread.dropFirst(2)))")
   }
   return nil
 }
@@ -382,7 +414,7 @@ func git(_ words: [String], index: String? = nil) -> [String] {
 struct FilesAsARunBegan {
   private let repository: Repository
   private let tree: String
-  private let untrusted: String?
+  private let untrusted: UntrustedTree?
 
   init(in folder: String) throws {
     repository = try Repository(holding: folder)
@@ -484,7 +516,7 @@ private func runAll(
     let (now, untrustedNow) = try repository.writeTree()
     let keptNone = shipped.isEmpty ? "" : ", and \(notKept(shipped))"
     // the files were git's to hold as the run began, so what they are now is what a step made of them
-    if untrustedNow != nil || now != tree {
+    if haveFilesChanged(since: tree, now: now, untrustedBecause: untrustedNow) {
       sayToTheStarter(.afterItsLastPart(.filesChanged), say: say)
     }
     if let untrustedNow {

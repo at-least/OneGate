@@ -228,7 +228,9 @@ private func gateAnswer(
       guard asked.notes else {
         // a run in a container is told of by the gate that started it
         if status == 0, !inAContainer {
-          try sayWhereThePassHasNoNote(parts.map(\.name), on: on, in: holding, say: say)
+          try afterTheParts(endedWith: status) {
+            try sayWhereThePassHasNoNote(parts.map(\.name), on: on, in: holding, say: say)
+          }
         }
         return status
       }

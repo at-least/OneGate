@@ -637,6 +637,32 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
     #expect(note.contains("as files of the checkout changed while the steps ran"), "\(note)")
     #expect(!note.contains("src/made"), "\(note)")
+    #expect(
+      ran.text.contains(
+        "\nA step writes files of the checkout, which what the first run printed, above, names, so no tree is known to have "
+          + "passed: it is to write them elsewhere, "), "\(ran.text)")
+    #expect(!ran.text.contains("the same files passed"), "\(ran.text)")
+    #expect(!ran.text.contains("left to chance"), "\(ran.text)")
+  }
+}
+
+/// A git the kernel ended as it looked at the files says nothing of what a step did to them. Here each look of the first
+/// run's end is ended so, and none of the second's.
+@Test func aLookAtTheFilesThatWasKilledTellsOfNoChange() throws {
+  let git = """
+    [ ! -e ../killed ] || case " $* " in *" add --all "*) kill -KILL $$ ;; esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("if [ -e ../killed ]; then rm ../killed; else : >../killed; fi") { sent in
+    let ran = try sent.onegate(
+      beside: ["git": git], "test", "--all", "--note", "--unattended")
+    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(
+      ran.text.contains("git cannot add every file to the tree: git add ended with signal 9"),
+      "\(ran.text)")
+    let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
+    #expect(note.contains(" stopped at no step it names"), "\(note)")
+    #expect(!ran.text.contains("A step writes files of the checkout"), "\(ran.text)")
   }
 }
 

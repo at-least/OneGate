@@ -131,8 +131,8 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     (status, ended) = (notSurelyTheCommits, failed)
     inPlaceOfAMend =
       "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended the run: mend "
-      + "nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile), or that "
-      + "it is missing, ends so too."
+      + "nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
+      + "its image from being built or its container from starting, or that it is missing, ends so too."
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
