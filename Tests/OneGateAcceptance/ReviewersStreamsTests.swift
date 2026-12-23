@@ -92,7 +92,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     try write(["reviewer": writesInItsFolders + script + "\n"], in: home)
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
-      environment: .ofThisProcess(adding: environment), stoppingAfter: 60)
+      environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(0), "\(text)")
     let printed = try #require(text.range(of: "ended: "), "\(text)")
     #expect(text[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)

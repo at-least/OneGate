@@ -40,15 +40,17 @@ private func end(of waited: consuming Waited) -> End? {
   #expect(
     end(
       of: try Running(["sh", "-c", "exit 4"], output: .ofThisProcess, errors: .ofThisProcess).wait(
-        upTo: 10)) == .exited(4))
+        upTo: Double(secondsUntilATestGivesUp))) == .exited(4))
 }
 
-/// The gate waits for the program it signalled to end, so its file is written before the gate ends.
+/// The gate waits for the program it signalled to end, so its file is written before the gate ends. A program or a wait
+/// that the signal did not end goes on for 900 s, past the test's bound on the gate, whose end is then `.stopped`.
 private func interrupted(in place: String) throws -> (end: End, text: String, forwarded: Bool) {
   try inRepository(["a": "a"]) { folder in
     let forwarded = "\(folder)/forwarded"
     let (end, text) = try attempt(
-      [try besideTheTests("interrupted-gate"), place, forwarded], in: folder)
+      [try besideTheTests("interrupted-gate"), place, forwarded], in: folder,
+      stoppingAfter: secondsUntilATestGivesUp)
     return (end, text, FileManager.default.fileExists(atPath: forwarded))
   }
 }
@@ -79,14 +81,11 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 }
 
 @Test func aSignalEndsAWaitOfATimeAtOnce() throws {
-  let began = ContinuousClock.now
   let (end, text, forwarded) = try interrupted(in: "wait-up-to")
   #expect(end == .exited(128 + SIGINT))
   #expect(text.contains("cleaned up"))
   #expect(!text.contains("wait returned"))
   #expect(forwarded)
-  // the program ends on the signal, well before the wait's 10 seconds
-  #expect(ContinuousClock.now - began < .seconds(5))
 }
 
 @Test func anInterruptedGateWaitsForEveryProcessOfTheProgramsGroupBeforeItsCleanup() throws {
@@ -168,7 +167,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         [try besideTheTests("interrupted-gate"), "ends-a-gate-at-its-bound", folder])
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("the gate ended with \(End.stopped(after: 1))"), "\(text)")
-      #expect(text.contains("kite: sleep 60 ended with "), "\(text)")
+      #expect(text.contains("kite: sleep 900 ended with "), "\(text)")
       #expect(text.contains("in groups of its own may still run, "), "\(text)")
     }
   }
@@ -233,13 +232,13 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 @Test func aSecondSignalKillsThePartsProgramsAndEndsTheGateAtOnce() throws {
   try inRepository(["a": "a"]) { folder in
     let pid = "\(folder)/pid"
-    let began = ContinuousClock.now
+    // the program it waited for ignores SIGINT and sleeps 900 s, and has as many to end by itself: only the clock tells
+    // a gate that waits those out before it ends by the signal, so it is stopped before they are over
     let (end, text) = try attempt(
-      [try besideTheTests("interrupted-gate"), "twice", pid], in: folder)
+      [try besideTheTests("interrupted-gate"), "twice", pid], in: folder,
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .signaled(SIGINT))
     #expect(!text.contains("cleaned up"))
-    // the program it waited for ignores SIGINT and sleeps 10 seconds, and the gate's wait for its group is as long
-    #expect(ContinuousClock.now - began < .seconds(5))
     let program = try #require(
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
@@ -343,7 +342,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       )
     case .running(let waiting):
       try Data().write(to: URL(fileURLWithPath: asked))
-      #expect(end(of: try waiting.wait(upTo: 10)) == .exited(0))
+      #expect(end(of: try waiting.wait(upTo: Double(secondsUntilATestGivesUp))) == .exited(0))
     }
   }
 }
@@ -385,7 +384,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       // its output goes nowhere, so that one left running holds no pipe of the tests open
       let child =
         #"setpgrp(0, 0); open(F, ">$ARGV[0].part"); print F $$; close F; "#
-        + #"rename("$ARGV[0].part", $ARGV[0]); exec("sleep", "60")"#
+        + #"rename("$ARGV[0].part", $ARGV[0]); exec("sleep", "900")"#
       let running = try Running(
         ["sh", "-c", #"perl -e "$1" "$2" & wait"#, "sh", child, pidFile],
         output: .file("/dev/null"),
@@ -502,7 +501,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     // bounded: a program that read this process's input instead could wait on it
     let ended = end(
       of: try Running(["cat"], input: input, output: .file(output), errors: .ofThisProcess).wait(
-        upTo: 10))
+        upTo: Double(secondsUntilATestGivesUp)))
     #expect(ended == .exited(0))
     #expect(try String(contentsOfFile: output, encoding: .utf8) == "given\n")
   }
@@ -574,8 +573,13 @@ private func locksOf(_ folder: String) -> [String] {
 
 @Test func aProgramGivenUpIsEndedAtOnce() throws {
   let began = ContinuousClock.now
-  _ = try Running(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess).wait(upTo: 0.1)
-  #expect(ContinuousClock.now - began < .seconds(5))
+  _ = try Running(
+    ["sleep", "900"], in: "/", environment: .ofThisProcess(), output: .ofThisProcess,
+    errors: .ofThisProcess, endingWithin: 900
+  ).wait(upTo: 0.1)
+  // it is gone either way, so only the clock tells that neither its own end nor its seconds to end by itself, 900 s
+  // each, were waited for
+  #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
 }
 
 @Test func aProgramGivenUpThatIgnoresTheSignalIsKilledWithItsGroup() throws {
@@ -687,13 +691,12 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 }
 
 @Test func aWaitBegunAfterASignalEndsThoughTheProgramIgnoresIt() throws {
-  let began = ContinuousClock.now
   let (end, text, _) = try interrupted(in: "before-wait-ignored")
   #expect(end == .exited(128 + SIGINT))
   #expect(text.contains("cleaned up"))
   #expect(!text.contains("after ran"))
-  // the program sleeps 60 seconds with SIGINT ignored: killed after the group's 10 seconds, as a wait under way is
-  #expect(ContinuousClock.now - began < .seconds(30))
+  // the program sleeps 900 s with SIGINT ignored and says its own end: it was killed, as in a wait under way
+  #expect(!text.contains("ended by itself"), "\(text)")
 }
 
 @Test func aWaitOfNoTimeAnswersTheEndOfAProgramThatEnded() throws {
@@ -737,12 +740,10 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 @Test func aProgramPastItsBoundIsStoppedWithItsGroupAndWhatItPrintedIsKept() throws {
   try inFolder { folder in
     let pids = "\(folder)/pids"
-    let script = #"sleep 30 & echo "$$ $!" > "$1"; echo before; wait"#
-    let started = ContinuousClock.now
+    let script = #"sleep 900 & echo "$$ $!" > "$1"; echo before; wait; echo "ended by itself""#
     let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 1)
     #expect(end == .stopped(after: 1))
     #expect(text == "before")
-    #expect(ContinuousClock.now - started < .seconds(20))
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
       let signalled = kill(number, 0)
@@ -752,11 +753,11 @@ func recordsOfPasses(in folder: String) throws -> [String] {
     }
   }
   let refused = #expect(throws: Refused.self) {
-    try run(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess, stoppingAfter: 1)
+    try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess, stoppingAfter: 1)
   }
   #expect(
     refused?.description
-      == "sleep 30 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
+      == "sleep 900 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
       + "hangs, a lock another process holds), or give it longer")
 }
 
@@ -774,11 +775,11 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 @Test func eachWayOfRunningAProgramStopsItPastTheBoundGiven() throws {
   let stopped = End.stopped(after: 1)
   #expect(
-    try Running(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess).wait(
+    try Running(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess).wait(
       stoppingAfter: 1) == stopped)
-  #expect(throws: Refused.self) { _ = try answer(["sleep", "30"], stoppingAfter: 1) }
+  #expect(throws: Refused.self) { _ = try answer(["sleep", "900"], stoppingAfter: 1) }
   let refused = #expect(throws: Refused.self) {
-    try passing(["sleep", "30"], stoppingAfter: 1, fix: "mend it")
+    try passing(["sleep", "900"], stoppingAfter: 1, fix: "mend it")
   }
-  #expect(refused?.description == "sleep 30 ended with \(stopped): mend it")
+  #expect(refused?.description == "sleep 900 ended with \(stopped): mend it")
 }

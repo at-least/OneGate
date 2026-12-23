@@ -26,13 +26,13 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "holds-lock" {
-  // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or a
-  // minute later, so that none is left of a test that failed
+  // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or fifteen
+  // minutes later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
   exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
   if let other = words.dropFirst(2).first {
-    let limit = ContinuousClock.now + .seconds(60)
+    let limit = ContinuousClock.now + .seconds(900)
     while !FileManager.default.fileExists(atPath: other), ContinuousClock.now < limit {
       usleep(10_000)
     }
@@ -60,7 +60,7 @@ if place == "gives-way" {
   let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("waits") {
       try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? ""))
-      try run(["sleep", "60"], output: .ofThisProcess, errors: .ofThisProcess)
+      try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess)
     }
   }
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
@@ -161,7 +161,7 @@ if place == "steps-of-xcodebuild" {
     let folder = CommandLine.arguments[2]
     let ran = exitOnError {
       try runOfAGate(
-        ["sleep", "60"], of: "kite", in: folder, logs: folder, stoppingAfter: 1,
+        ["sleep", "900"], of: "kite", in: folder, logs: folder, stoppingAfter: 1,
         began: { _ in leaveNoFileToOpen() }, say: say)
     }
     print("the gate ended with \(ran.end)")
@@ -276,7 +276,7 @@ if place == "review" {
       let answered = exitOnError {
         try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
           let answer = try runReviewer(
-            reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 60,
+            reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 900,
             home: NSHomeDirectory(), folder: folder, say: say)
           say(.passed("the reviewer answered"))
           return answer
@@ -381,7 +381,7 @@ if place == "ended-by" {
         try run(["sh", "-c", script], output: .ofThisProcess, errors: .ofThisProcess)
       case "twice":
         try run(
-          ["sh", "-c", "trap '' INT; kill -INT $PPID; sleep 0.3; kill -TERM $PPID; sleep 60"],
+          ["sh", "-c", "trap '' INT; kill -INT $PPID; sleep 0.3; kill -TERM $PPID; sleep 900"],
           output: .ofThisProcess, errors: .ofThisProcess)
       default:
         // a shell may start a program in the moment it holds a signal back, which that program then never gets
@@ -400,7 +400,7 @@ func program(asks: Bool) -> [String] {
     trap 'echo forwarded > "$1"; exit 1' INT
     : > "$1.ready"
     \(asks ? "kill -INT $PPID" : "")
-    i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+    i=0; while [ $i -lt 18000 ]; do sleep 0.05; i=$((i + 1)); done
     """
   return ["sh", "-c", script, "sh", forwarded]
 }
@@ -410,7 +410,7 @@ let part = Part("held") { (steps) throws(PartStopped) in
     _ = try? Running(
       ["echo", "cleaned up"], output: .ofThisProcess, errors: .ofThisProcess,
       atASignal: .runsAsCleanup
-    ).wait(stoppingAfter: 60)
+    ).wait(stoppingAfter: 600)
   }
   if place == "step" {
     try steps.step("waits") {
@@ -421,7 +421,8 @@ let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("waits") {
       let running = try Running(
         [
-          "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 60"#, "sh", forwarded,
+          "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 900; echo "ended by itself""#, "sh",
+          forwarded,
         ], output: .ofThisProcess, errors: .ofThisProcess)
       while !FileManager.default.fileExists(atPath: forwarded + ".ready") { usleep(10_000) }
       raise(SIGINT)
@@ -458,12 +459,12 @@ let part = Part("held") { (steps) throws(PartStopped) in
         trap 'echo forwarded > "$1"; exit 1' INT
         while [ ! -e "$1.waiting" ]; do sleep 0.01; done
         kill -INT $PPID
-        i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+        i=0; while [ $i -lt 18000 ]; do sleep 0.05; i=$((i + 1)); done
         """
       let running = try Running(
         ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
       try Data().write(to: URL(fileURLWithPath: forwarded + ".waiting"))
-      _ = try running.wait(upTo: 10)
+      _ = try running.wait(upTo: 900)
       print("wait returned")
     }
     try steps.step("after") { print("after ran") }
@@ -478,11 +479,14 @@ let part = Part("held") { (steps) throws(PartStopped) in
       until [ -e "$1.passed" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05 & wait $!; done
       trap '' INT
       kill -INT $PPID
-      sleep 10
+      sleep 900
       """
     try steps.step("waits") {
-      try run(
-        ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
+      // its seconds to end by itself are as many, so a gate that waits them out is told from one that ends at once
+      _ = try Running(
+        starting: ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess,
+        errors: .ofThisProcess, endingWithin: 900
+      ).wait()
     }
   } else if place == "in-process" {
     try steps.step("raises") { raise(SIGINT) }

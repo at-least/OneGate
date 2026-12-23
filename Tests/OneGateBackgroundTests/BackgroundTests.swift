@@ -510,12 +510,13 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
 
 @Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
   try withApp(gate: "exit 0", watching: "far-host") { folder, background in
+    let began = Int(Date().timeIntervalSince1970)
     try background.giveSigns()
     try runLate(background)
     #expect(
       text("\(folder)/asked").contains("far-host cat \(backgroundFolderInHome)/\(signOfLife)"))
     let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
-    #expect(abs(Date().timeIntervalSince1970 - Double(sign)) < 120)
+    #expect((began...Int(Date().timeIntervalSince1970)).contains(sign))
   }
 }
 

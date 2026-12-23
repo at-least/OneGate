@@ -613,7 +613,7 @@
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       // the folder of no rights is in the review's, whose /tmp it is
       try reviewer(
-        "mkdir -p /tmp/locked/inside; chmod 0 /tmp/locked; echo x > /review/found/begun; sleep 100\n",
+        "mkdir -p /tmp/locked/inside; chmod 0 /tmp/locked; echo x > /review/found/begun; sleep 900\n",
         in: home)
       let running = "\(home)/.cache/one-gate/reviews/.running"
       let ended = try attempt(

@@ -180,7 +180,7 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
         [ $now != writing ] || /usr/bin/git "$@"
         /usr/bin/git for-each-ref "--format=%(refname)" >"$beside/refs"
         kill -TERM $PPID
-        sleep \(at == "deletion" ? 1 : 20)
+        sleep \(at == "deletion" ? 1 : 900)
       fi
       exec /usr/bin/git "$@"
       """
@@ -286,7 +286,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
           if [ "$(wc -l <"$beside/asked-\(time)")" -eq \(time) ]; then
             : >"$beside/signalled-\(time)"
             kill -TERM $PPID
-            sleep 20
+            sleep 900
           fi ;;
         esac
         \(asked.answers)
@@ -324,7 +324,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
         if [ -e "\(kept)/\(tree)-\(system)" ] && [ ! -e "$beside/signalled" ]; then
           : >"$beside/signalled"
           kill -TERM $PPID
-          sleep 20
+          sleep 900
         fi ;;
       esac
       exec /usr/bin/git "$@"
@@ -344,7 +344,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
   try withAGate("true") { sent in
     let commit = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
     let git =
-      "case \"$*\" in \"log \"*) kill -TERM $PPID; sleep 20 ;; esac; exec /usr/bin/git \"$@\""
+      "case \"$*\" in \"log \"*) kill -TERM $PPID; sleep 900 ;; esac; exec /usr/bin/git \"$@\""
     let ran = try sent.running(
       try besideTheTests("interrupted-gate"), beside: ["git": git], ["commits-said", commit])
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
@@ -363,7 +363,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
   try withAGate("true", files: gateThatShips) { sent in
     let hash = """
       echo "$*" >>"$beside/hashed"
-      if [ "$(grep -c clone/out/ "$beside/hashed")" = 3 ]; then kill -TERM $PPID; sleep 20; fi
+      if [ "$(grep -c clone/out/ "$beside/hashed")" = 3 ]; then kill -TERM $PPID; sleep 900; fi
       exec "/usr/bin/${0##*/}" "$@"
       """
     let ran = try sent.oneGate(beside: ["sha256sum": hash, "shasum": hash], "test", "--all")
@@ -1013,7 +1013,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 
 /// At a signal to the run that nobody watches its gate is asked to end, and that says nothing of the commit.
 @Test func anUnattendedRunThatIsSignalledEndsWithTheSignalsStatusAndNotesNothing() throws {
-  try withAGate("touch ../held; exec sleep 60") { sent in
+  try withAGate("touch ../held; exec sleep 900") { sent in
     let (_, text) = try attempt(
       [
         "sh", "-c",

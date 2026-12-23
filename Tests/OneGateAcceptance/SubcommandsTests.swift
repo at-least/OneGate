@@ -23,7 +23,7 @@ import Testing
     "src/a": "2",
     "one-gate.json": describedGate(
       describedStep("unit", "true"),
-      describedStep("held", "grep -q 1 src/a || { : >../held; sleep 60; }")),
+      describedStep("held", "grep -q 1 src/a || { : >../held; sleep 900; }")),
   ]) { folder in
     let sender = try attempt(
       [
@@ -148,7 +148,7 @@ import Testing
 
 @Test func aRunUnderWayIsNamedByRunningAndAnotherProgramIsNot() throws {
   try inRepository([
-    "src/a": "1", "one-gate.json": describedGate(describedStep("held", ": >../held; sleep 60")),
+    "src/a": "1", "one-gate.json": describedGate(describedStep("held", ": >../held; sleep 900")),
   ]) { folder in
     let program = try besideTheTests("one-gate")
     let (_, text) = try attempt(
@@ -521,7 +521,7 @@ import Testing
     try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
     let refusedWhileLocked = try attempt(
       [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
-      stoppingAfter: 10)
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(refusedWhileLocked.end == .exited(1))
     #expect(refusedWhileLocked.text.contains(usage))
     let signalled = try attempt(
@@ -529,7 +529,7 @@ import Testing
         "bash", "-c",
         """
         HOME="$1" "$0" test-main "$2" --tell /usr/bin/true --alert /usr/bin/true >"$1/said" 2>&1 & pid=$!
-        SECONDS=0; until grep -qs "waiting for the other run of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 15)) || exit 3; sleep 0.05; done
+        SECONDS=0; until grep -qs "waiting for the other run of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
         kill -TERM $pid
         status=0; wait $pid || status=$?
         echo "status:$status"
@@ -549,14 +549,15 @@ import Testing
     try write(
       [
         known: #"{"alerted": false, "unsentAlert": "an alert"}"#,
-        "alert": "#!/bin/sh\nkill -TERM $PPID\nsleep 20\n", "projects/.keep": "",
+        "alert": "#!/bin/sh\nkill -TERM $PPID\nsleep 900\n", "projects/.keep": "",
       ], in: home)
     try makeExecutable("\(home)/alert")
     let ran = try attempt(
       [
         try besideTheTests("one-gate"), "test-main", "\(home)/projects", "--tell", "/usr/bin/true",
         "--alert", "\(home)/alert", "--watch", "watched.invalid",
-      ], in: home, environment: .ofThisProcess(adding: ["HOME": home]), stoppingAfter: 60)
+      ], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
     let last = ran.text.split(separator: "\n").last ?? ""
     #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
@@ -584,7 +585,7 @@ import Testing
       ("whole", "cat a"), ("misses", "cat a b"),
       (
         "left",
-        "setsid sh -c '\(waits(for: ".build/last", upTo: pastEveryRun)); cat late; : >.build/read; sleep 100; "
+        "setsid sh -c '\(waits(for: ".build/last", upTo: pastEveryRun)); cat late; : >.build/read; sleep 900; "
           + "echo 1 >.build/outlived' >/dev/null 2>&1 &"
       ),
       ("native", "cd kit && swift test --build-system native"),
@@ -858,7 +859,7 @@ import Testing
 
   /// One that is there and hangs is stopped at the bound of the question, and the refusal says what mends that.
   @Test func aDockerThatHangsIsRefusedAtTheBoundOfTheQuestion() throws {
-    try withFakeDocker("exec sleep 60") { folder, environment in
+    try withFakeDocker("exec sleep 900") { folder, environment in
       let (end, text) = try attempt(
         [try besideTheTests("interrupted-gate"), "asks-docker", "1"], in: folder,
         environment: .ofThisProcess(adding: environment))

@@ -48,7 +48,7 @@ private func besideStandIns(
           // by which Foundation finds the home, and by no HOME
           "CFFIXED_USER_HOME": home,
         ]),
-        stoppingAfter: 60)
+        stoppingAfter: secondsUntilATestGivesUp)
       return Ended(end: end, text: text)
     }
   }
@@ -83,7 +83,7 @@ private func names(in folder: String) throws -> [String] {
         done
         [ -e "$home/makes-none" ] || : >"$home/container-$3"
         kill -TERM $PPID
-        sleep 20 ;;
+        sleep 900 ;;
       "rm --force")
         rm "$home/container-$4" 2>/dev/null || { echo "Error: No such container: $4" >&2; exit 1; }
         echo "$4" ;;
@@ -209,7 +209,7 @@ private func names(in folder: String) throws -> [String] {
       done
       : >"$home/began"
       kill -TERM $PPID
-      sleep 20
+      sleep 900
       """
     let systemctl = #"[ "$2" != stop ] || rm "$home/unit-$3""#
     try besideStandIns(["systemd-run": systemdRun, "systemctl": systemctl]) { _, home, run in
@@ -408,7 +408,7 @@ func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
     if [ "$now" = \(at) ] && [ ! -e "$home/refs" ]; then
       /usr/bin/git for-each-ref "--format=%(refname)" >"$home/refs"
       kill -TERM $PPID
-      sleep \(at == "push" ? 20 : 1)
+      sleep \(at == "push" ? 900 : 1)
     fi
     exec /usr/bin/git "$@"
     """
@@ -434,7 +434,7 @@ func aRefOfAReviewsNoteThatIsLeftIsSaid(isSignalled: Bool) throws {
   let git = """
     case " $* " in
       *" update-ref -d "*) echo "error: cannot lock ref" >&2; exit 1 ;;
-      *" push "*) \(isSignalled ? "kill -TERM $PPID; sleep 20" : ":") ;;
+      *" push "*) \(isSignalled ? "kill -TERM $PPID; sleep 900" : ":") ;;
     esac
     exec /usr/bin/git "$@"
     """

@@ -106,8 +106,10 @@ private func inTheKitesRepository<Result>(
   }
 }
 
-/// Runs the "xcodebuild-test" on the stand-ins, each question after its tests given `seconds`.
-private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
+/// Runs the "xcodebuild-test" on the stand-ins, each question after its tests given `seconds`: few where a
+/// stand-in never answers, and as many as no machine needs where each does.
+private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGivesUp) throws -> Ran
+{
   try inTheKitesRepository(
     programs: ["xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep],
     planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }
@@ -121,7 +123,7 @@ private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
         "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
-      ]), stoppingAfter: 50)
+      ]), stoppingAfter: secondsUntilATestGivesUp)
     let record = text.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
     return Ran(
       end: end, text: text, reports: "\(state)/reports",
@@ -132,11 +134,11 @@ private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
 
 /// Whether a report is being written says when their folder may be read, and nothing of the tests.
 @Test(arguments: [
-  ("exec sleep 60", "it ended with its stop past its bound of 3 s, "),
+  ("exec sleep 900", "it ended with its stop past its bound of 3 s, "),
   ("echo 'no such\nlist' >&2; exit 3", "it ended with exit status 3: no such list): "),
 ])
 func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(does: String, why: String) throws {
-  let ran = try run(["pgrep-does": does])
+  let ran = try run(["pgrep-does": does], seconds: 3)
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.asked == "-x ReportCrashService\n")
   #expect(
@@ -167,9 +169,9 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(does: String, w
 }
 
 /// A report is there, and nothing says whether it is of these tests: it may be.
-@Test(arguments: ["exec sleep 60", "echo 'no such file' >&2; exit 1"])
+@Test(arguments: ["exec sleep 900", "echo 'no such file' >&2; exit 1"])
 func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String) throws {
-  let ran = try run(["dwarfdump-does": does, "crashed": ""])
+  let ran = try run(["dwarfdump-does": does, "crashed": ""], seconds: 3)
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says(
@@ -211,9 +213,9 @@ func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: St
 }
 
 /// Nothing else says what each test came to, so the step fails, and its record is there for who reads it later.
-@Test(arguments: ["exec sleep 60", "echo 'it is locked' >&2; exit 64", "echo '{'; exit 0"])
+@Test(arguments: ["exec sleep 900", "echo 'it is locked' >&2; exit 64", "echo '{'; exit 0"])
 func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
-  let ran = try run(["xcresulttool-does": does])
+  let ran = try run(["xcresulttool-does": does], seconds: 3)
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.text.contains(

@@ -25,7 +25,7 @@
       // held in a run that a signal ends, in whose folder it leaves one of no rights
       try step(
         "held",
-        "grep -q 1 src/a || { mkdir -p ~/locked/inside && chmod 0 ~/locked && exec sleep 600; }"),
+        "grep -q 1 src/a || { mkdir -p ~/locked/inside && chmod 0 ~/locked && exec sleep 900; }"),
       // the label gives it, for an emulator
       try step("device", "exec 3<>/dev/kvm"),
     ]
@@ -201,13 +201,14 @@
               # a step's output is shown once it has ended, so its program is looked for in the container
               # its name is of its own line, as that of a dead run's container may be said before it
               name=$(grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
-              docker top "$name" 2>/dev/null | grep -q 'sleep 600$'
+              docker top "$name" 2>/dev/null | grep -q 'sleep 900$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
             kill -TERM $pid
             SECONDS=0; status=0; wait $pid || status=$?
             echo "ended with $status"
-            ((SECONDS < 30)) || echo "after $SECONDS s"
+            # only the clock tells a gate that waited for the step's own end, 900 s after its start
+            ((SECONDS < 600)) || echo "after $SECONDS s"
             """, try programUnderTest(), line,
           ], in: folder)
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
@@ -275,7 +276,7 @@
       ".gitignore": "/said\n", "src/a": "1",
       "one-gate.json": describedGate([
         try step(
-          "held", "until [ -e /tmp/was-read ]; do sleep 0.7; done", ", \"stops-after\": 120")
+          "held", "until [ -e /tmp/was-read ]; do sleep 0.7; done", ", \"stops-after\": 600")
       ]),
       "one-gate.Dockerfile": try isBooted
         ? image("curl systemd systemd-sysv dbus-user-session", "LABEL one-gate.boots=systemd\n")

@@ -485,18 +485,18 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
 @Test func aFetchThatHangsIsStoppedAtItsBound() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
     try git(["config", "protocol.ext.allow", "always"], in: folder)
-    try git(["remote", "set-url", "origin", "ext::sleep 30"], in: folder)
+    try git(["remote", "set-url", "origin", "ext::sleep 900"], in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
-    let began = ContinuousClock.now
     var refusal: String?
     do {
       try refuseWorkOnPlansNotReviewed(repository: folder, fetchBound: 1) { _ in }
     } catch {
       refusal = "\(error)"
     }
-    #expect(ContinuousClock.now - began < .seconds(20))
+    // by the bound's end, and not with the status of a git whose program ended by itself
     #expect(
-      refusal?.contains("; origin's notes were not fetched, git fetch ended with ") == true,
+      refusal?.contains(
+        "; origin's notes were not fetched, git fetch ended with \(End.stopped(after: 1))") == true,
       "\(refusal ?? "")")
   }
 }
