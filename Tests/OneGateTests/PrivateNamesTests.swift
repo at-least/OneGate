@@ -357,6 +357,27 @@ private func loseTheObject(_ id: String, in folder: String) throws {
   }
 }
 
+/// A ref git cannot read ends its question for HEAD as a branch with no commit yet does, and there are commits to search.
+@Test(arguments: ["", "\0\0\0\0", "no commit\n"])
+func aBranchWhoseRefGitCannotReadIsNoRepositoryWithoutACommit(ref: String) throws {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["notes.md": "of kite\n"], in: folder)
+    try commit("Tell of kite", in: folder)
+    let branch = try gitAnswer(["symbolic-ref", "HEAD"], in: folder)
+    try write([".git/\(branch)": ref], in: folder)
+    let refused = #expect(throws: Refused.self) {
+      try refuseNamesOfPrivateRepositories(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        "whether \(folder) has a commit yet is not known, as git cannot read its HEAD: ") == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
 /// Where the names cannot be had or need not be looked for, the check says why and passes.
 @Test(
   arguments: [

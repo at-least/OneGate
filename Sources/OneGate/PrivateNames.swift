@@ -539,18 +539,29 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 /// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
-/// made yet. The ref alone is asked for and no object, as git then ends with 1 for such a repository and nothing else: a
-/// commit it cannot read is HEAD all the same, and the command that is given it refuses it by git's own words.
+/// made yet. The ref alone is asked for and no object: a commit git cannot read is HEAD all the same, and the command that
+/// is given it refuses it by git's own words. git ends with 1 for a branch with no commit yet, and without a word also for
+/// one whose ref it cannot read (a file emptied by a full disk, or that it may not open), so whether the ref is there is
+/// asked by itself: `git show-ref --exists`, of git 2.43, ends with 2 for one that is not, and for that alone.
 func headOrNoFile(of repository: String) throws -> String {
+  func notKnown(as why: Refused) -> Refused {
+    Refused(
+      "whether \(repository) has a commit yet is not known, as git cannot read its HEAD: \(why)",
+      end: why.end)
+  }
   let head = try answerWhereItPasses(
     git(["rev-parse", "--verify", "--quiet", "HEAD"]), in: repository,
-    refused: { refused in
-      guard refused.end != .exited(1) else { return }
-      throw Refused(
-        "whether \(repository) has a commit yet is not known, as git cannot read its HEAD: \(refused)",
-        end: refused.end)
-    })
-  return head == nil ? emptyTree : "HEAD"
+    refused: { if $0.end != .exited(1) { throw notKnown(as: $0) } })
+  if head != nil { return "HEAD" }
+  let branch = try answerWhereItPasses(
+    git(["symbolic-ref", "HEAD"]), in: repository, refused: { throw notKnown(as: $0) })
+  let exists = git(["show-ref", "--exists", branch ?? "HEAD"])
+  let isThere = try answerWhereItPasses(
+    exists, in: repository, refused: { if $0.end != .exited(2) { throw notKnown(as: $0) } })
+  if isThere == nil { return emptyTree }
+  throw notKnown(
+    as: Refused(
+      "\(named(exists)) ends with 0, as the branch is there, and git gives no commit of it"))
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main. Where none is fetched origin is asked: one with no
