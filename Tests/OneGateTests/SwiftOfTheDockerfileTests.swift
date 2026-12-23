@@ -7,11 +7,11 @@ import Testing
 /// Which Swift a whole run on Linux is of, by its Dockerfile alone or by the image built from it, and which recorded
 /// passes count for it.
 
-/// Puts a docker of the shell's lines `script` first on the PATH of this whole process, a test's own (`processExitsWith`),
-/// so that no test asks the machine's.
-func putOnThePath(docker script: String, in folder: String) throws {
-  try write(["docker": "#!/bin/sh\n\(script)\n"], in: folder)
-  try makeExecutable("\(folder)/docker")
+/// Puts a program of the shell's lines `script` first on the PATH of this whole process, a test's own
+/// (`processExitsWith`), so that a test meets it in place of the machine's.
+func putOnThePath(_ program: String, _ script: String, in folder: String) throws {
+  try write([program: "#!/bin/sh\n\(script)\n"], in: folder)
+  try makeExecutable("\(folder)/\(program)")
   unsafe setenv("PATH", "\(folder):\(environmentOfTheGate["PATH"] ?? "")", 1)
 }
 
@@ -78,7 +78,7 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
         ("swift:6.4.3-trixie", true), ("swiftlang/swift:nightly-main-trixie", false),
       ] {
         try inRepository([containerFile: "FROM \(image)\n"]) { folder in
-          try putOnThePath(docker: "exit 1", in: "\(folder)/../bin")
+          try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
           let repository = try Repository(holding: folder)
           let tree = try repository.writeTree().id
           let older = try toolchain().replacing(#/Swift [^,]+/#, with: "Swift 6.0.1")
@@ -143,7 +143,7 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
         """
       try inRepository([containerFile: "FROM debian:13\n"]) { folder in
         let home = "\((folder as NSString).deletingLastPathComponent)/home"
-        try putOnThePath(docker: docker, in: "\(home)/bin")
+        try putOnThePath("docker", docker, in: "\(home)/bin")
         for name in ["HOME", "CFFIXED_USER_HOME"] { unsafe setenv(name, home, 1) }
         let repository = try Repository(holding: folder)
         let record = try repository.recordFile(of: try repository.writeTree().id)

@@ -405,7 +405,7 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     for image in ["swift:6.4.3-trixie", "debian:13"] {
       try inRepository([".gitignore": "/out/\n", "a": "1", containerFile: "FROM \(image)\n"]) {
         folder in
-        try putOnThePath(docker: "exit 1", in: "\(folder)/../bin")
+        try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
         let shipping = Part("p") { (steps) throws(PartStopped) in
           try steps.step("build", ships: Shipped(["out/app"], testedBy: ["uses"])) {
             try write(["out/app": "1"], in: folder)

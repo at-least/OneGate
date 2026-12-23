@@ -87,7 +87,8 @@ func pointersAstray(in text: String, root: URL) -> [String] {
   }
   for path in [
     ".github/workflows/gate.yml", ".cache/one-gate/test-main", "refs/one-gate/background",
-    ".local/share/swiftly/bin",
+    ".local/share/swiftly/bin", toolsFolderInHome, jarsFolderInHome, failuresFolderInHome,
+    packagesFolderInHome,
   ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
     #expect(writing.count == 1, "\(path):\n\(writing.joined(separator: "\n"))")
@@ -190,17 +191,30 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   for machine in machines { #expect(text.contains("on GitHub's\n  `\(machine)`")) }
 }
 
-/// The table of the exit statuses is held row by row; this holds each that the README's other sentences give.
-@Test func everyExitStatusTheREADMEGivesIsOneOfTheCodes() throws {
-  let given = Set(
-    try readme().matches(of: /\b(?:with|or|status) (6[0-9]|7[0-9])\b/).map { String($0.output.1) })
-  let codes = [
-    notJudged, passedWithNoNote, passedAtTheSecondRunAlone, couldNotRun, notSurelyTheCommits,
-    notEachLookedAt,
-  ]
-  #expect(!given.isEmpty)
-  #expect(given.subtracting(codes.map(String.init)) == [])
-  #expect(try readme().contains("and `one-gate due` ends with \(notEachLookedAt) for it."))
+/// The table of the exit statuses is held row by row, by its first column. Each other sentence that gives one is held here
+/// with what it says of it, as a status that is another end's would send its reader astray; a new one is to be added.
+@Test func eachSentenceOfTheREADMEGivesTheExitStatusOfWhatItTells() throws {
+  let atTheSecond = passedAtTheSecondRunAlone
+  var text = try readme().replacing(/\s+/, with: " ")
+  for sentence in [
+    "and `one-gate due` ends with \(notEachLookedAt) for it.",
+    "the others are looked at, and `one-gate due` ends with \(notEachLookedAt).",
+    "so there a step that changes files ends with \(atTheSecond) (below)",
+    "A run that decides nothing of the commit is neither, and ends with \(atTheSecond) or \(notSurelyTheCommits) (below).",
+    "With \(atTheSecond) the first try failed as a commit's failure does, and the second passed.",
+    "With \(notSurelyTheCommits) the gate itself did not end by itself at a try",
+    "runs of it ended with \(notSurelyTheCommits) or \(atTheSecond);",
+    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where it found nothing and origin "
+      + "did not take its note.",
+    "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
+  ] {
+    #expect(text.contains(sentence), "README.md is to say: \(sentence)")
+    text = text.replacing(sentence, with: "")
+  }
+  let others = text.replacing(/\| (?:6[0-9]|7[0-9]) \|/, with: "").matches(
+    of: /[^.]*\b(?:6[0-9]|7[0-9])\b/
+  ).map { String($0.output) }
+  #expect(others == [], "hold each here by the constant it is of")
 }
 
 /// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
@@ -241,10 +255,6 @@ private func blocks(of language: String, in text: String) throws -> [String] {
         0, passedWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
       ].map(String.init) + ["128 and a signal's number"])
   #expect(try readme().contains(", or `\(Due.noPass)` where no commit of main has one"))
-  #expect(try readme().contains("and `one-gate due` ends with \(notEachLookedAt)."))
-  let ofReads =
-    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where"
-  #expect(try readme().contains(ofReads))
   for command in [Due.wholeGate, Due.reads] {
     #expect(try readme().contains("`\(command)`"), "\(command)")
   }
