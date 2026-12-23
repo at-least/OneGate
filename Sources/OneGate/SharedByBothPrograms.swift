@@ -16,3 +16,9 @@ let settledSimulatorsFolderInHome = ".cache/onegate/simulators-settled"
 
 /// How the name of a settled simulator begins, before its device and its iOS.
 let settledSimulatorPrefix = "onegate-settled-"
+
+/// What a line that names one of them holds, whatever it writes for the home before it.
+let wordsOfWhatIsShared =
+  [locksFolderInHome, simulatorsFolderInHome, settledSimulatorsFolderInHome].map {
+    $0.replacing(".cache/", with: "")
+  } + [settledSimulatorPrefix]

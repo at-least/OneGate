@@ -96,8 +96,9 @@ system does not let it.
   repository's root, with no input, for `programBound` in the library ProcessRunner at most. Its output is the
   command's, OneGate's lines go to the errors, and the command ends with its status, or 128 and the number of the signal
   that ended it.
-- `one-gate format` lays out `one-gate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the
-  Python and the shell the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
+- `one-gate format`, in a repository that has not moved from `onegate`, moves it first ("Install `one-gate`", below). It
+  lays out `one-gate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell
+  the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
   `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
   kept; one with no message, or inside an expression, it leaves to `one-gate test`'s refusal. It names each stop it
@@ -813,8 +814,19 @@ from a version that turns out faulty is the version before, installed by the sam
 the version that gave it, so what the faulty one passed runs again.
 
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
-installed beside it until each repository has moved. `one-gate` runs nothing there that goes by a description, and says
-what moves the repository and what runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and
+installed beside it until each repository has moved. You move it in one commit:
+
+1. Run `one-gate format` in its checkout. In each text file git tracks or would add, those in hidden folders and in
+   `testdata` and generated ones too, it writes `one-gate` for the word `onegate` and `at-least/one-gate` for
+   `at-least/OneGate`, says how many lines of which file, renames `onegate.json` and `onegate.Dockerfile` by `git mv`, and
+   lays the files out. One that was stopped midway is finished by running it again.
+2. Read what it lists as left, each with its place and why (`WhyLeft` in Sources/OneGate/MoveFromTheFormerProgram.swift),
+   and write by hand what is to say `one-gate` there. Look at the articles too, as "an `onegate.json`" is now "an
+   `one-gate.json`".
+3. Run `one-gate test`, and commit all of it.
+
+Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
+runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and
 `one-gate standard --each` leave such a clone out and say so, and what `one-gate test-main` has not told of it yet is
 kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one.
 What goes by no description (`one-gate private-names`, `one-gate trailers`, `one-gate review`) runs there as anywhere.

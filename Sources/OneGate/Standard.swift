@@ -182,22 +182,29 @@ func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool) -> Bool {
   }
 }
 
-/// Asked of git for each path, as its pathspec of an attribute lists no file that is not added yet. The filter of a key
-/// with a name (`git-crypt init -k me`) is `git-crypt-me`.
+/// The filter of a key with a name (`git-crypt init -k me`) is `git-crypt-me`.
 func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
-  var secrets: Set<String> = []
+  try filesOf("filter", among: paths, repository: repository) {
+    $0 == "git-crypt" || $0.hasPrefix("git-crypt-")
+  }
+}
+
+/// Those of `paths` whose attribute `name` in .gitattributes has a value `isAsked` takes. Asked of git for each path, as
+/// its pathspec of an attribute lists no file that is not added yet.
+func filesOf(
+  _ name: String, among paths: [String], repository: String, where isAsked: (Substring) -> Bool
+) throws -> Set<String> {
+  var found: Set<String> = []
   // a command takes 2 MB of words on Linux, and 1 MB on macOS
   for start in stride(from: 0, to: paths.count, by: 2000) {
     let some = paths[start..<min(start + 2000, paths.count)]
     // path, attribute, value, each ended by a NUL
-    let said = try answer(git(["check-attr", "-z", "filter", "--"] + some), in: repository)
+    let said = try answer(git(["check-attr", "-z", name, "--"] + some), in: repository)
       .split(separator: "\0", omittingEmptySubsequences: false)
     for at in stride(from: 0, to: said.count - 2, by: 3)
-    where said[at + 2] == "git-crypt" || said[at + 2].hasPrefix("git-crypt-") {
-      secrets.insert(String(said[at]))
-    }
+    where isAsked(said[at + 2]) { found.insert(String(said[at])) }
   }
-  return secrets
+  return found
 }
 
 private func isGenerated(_ file: String) -> Bool {

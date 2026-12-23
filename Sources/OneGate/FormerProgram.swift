@@ -1,8 +1,9 @@
 /// The program that `one-gate` takes the place of, and the description it reads in that of `one-gate.json`. A repository
 /// moves by itself, so both programs stand on a machine until each has, and this one runs nothing that goes by a
-/// description where the former one's stands.
+/// description where the former one's stands, but for `one-gate format`, which moves it (`moveFromTheFormerProgram`).
 let formerProgram = "onegate"
 package let formerDescriptionFile = "onegate.json"
+let formerContainerFile = "onegate.Dockerfile"
 /// OneGate's address on GitHub, and the one it had, which GitHub sends on for a clone and for a page, and for no
 /// workflow.
 let addressOnGitHub = "at-least/one-gate"

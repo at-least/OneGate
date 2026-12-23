@@ -122,6 +122,18 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
       throw Refused("cannot enter \(root), the checkout's root")
     }
+    let moves =
+      words == ["format"]
+      && hasNotMoved { FileManager.default.fileExists(atPath: "\(root)/\($0)") }
+    if moves {
+      let status = saidWhenSignalled {
+        ending {
+          try moveFromTheFormerProgram(repository: root, say: say)
+          return 0
+        }
+      }
+      if status != 0 { return status }
+    }
     let described = try looking(at: .description) {
       try descriptionOfTheGate(in: root, asked: words)
     }
@@ -136,7 +148,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
         ending { try refuseUnlessPassedHere(described.parts.map(\.name), in: root) }
       }
     }
-    return gateRun(
+    let status = gateRun(
       words, on: described.systems, frozen: described.frozen,
       simulatorKeepers: described.simulatorKeepers, repository: root
     ) {
@@ -151,6 +163,8 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       }
       return described.gateParts()
     }
+    if moves, status == 0 { say(.passed(whatIsNextAfterTheMove)) }
+    return status
   }
 }
 
