@@ -1050,8 +1050,8 @@ topic lets both be said, and a clone whose origin still has the old address is t
 `(formerly`, in any case and with any space after the parenthesis, stands in a private repository's description in that
 form alone, at its very end: `(formerly in PHP) of birds`, `(formerly <name>).` and the like are refused, with the command
 that mends the description where the names can be read, and else with what to put in the name's place, or to say it in
-other words where no former name is meant. A name holds a letter or a digit and does not end with a dot. A name under
-another owner, as before a transfer, is written without that owner: it is looked for, and a clone with that owner's
+other words where no former name is meant. A name holds a letter or a digit and ends with neither a dot nor `.git`. A name
+under another owner, as before a transfer, is written without that owner: it is looked for, and a clone with that owner's
 address is given the one of now (`git remote set-url origin <address>`). A former name that a public repository of the
 same owner takes later is to go from the description, as that one's clones would be taken for the private one's.
 

@@ -38,8 +38,8 @@ package struct PrivateRepository: Sendable {
     throw Refused(
       "the description of the private repository \(name) on GitHub is \"\(description)\", where (formerly may stand in one "
         + "form alone, at the very end, for the names the repository had: (formerly <name>) or (formerly <name>, "
-        + "<name>), each of letters, digits, ., _ and -, with a letter or a digit among them and no . at its end, so that "
-        + "each is looked for as the name now is: \(mend); where no former name is meant, say it in other words than "
+        + "<name>), each of letters, digits, ., _ and -, with a letter or a digit among them and neither . nor .git at its "
+        + "end, so that each is looked for as the name now is: \(mend); where no former name is meant, say it in other words than "
         + "(formerly")
   }
 
@@ -50,8 +50,9 @@ package struct PrivateRepository: Sendable {
     // joined to a word, or to a name by formerly itself, is not read
     let said = /(?i)\s*\(\s*formerly(?![a-z0-9._-])([^()]*)(?:\)+(?:[\s.,;:]*$|(?=\s))|$)/
     let owner = "\(name.prefix { $0 != "/" })/".lowercased()
+    let aroundAName = /(?i)^[\s:]+|(?:\.git|[\s.])+$/
     let names = description.matches(of: said).flatMap { $0.output.1.split { ",;".contains($0) } }
-      .map { String($0).replacing(/^[\s:]+|[\s.]+$/, with: "") }.filter { !$0.isEmpty }
+      .map { String($0).replacing(aroundAName, with: "") }.filter { !$0.isEmpty }
       .map { $0.lowercased().hasPrefix(owner) ? String($0.dropFirst(owner.count)) : $0 }
     let others = description.replacing(said, with: "").replacing(/^\s+/, with: "")
     guard !names.isEmpty, names.allSatisfy(isARepositorysName),
@@ -67,12 +68,13 @@ package struct PrivateRepository: Sendable {
   }
 }
 
-/// One of a dot, `_` or `-` alone is none, and one that ends with a dot would not be found where a sentence names it; one
-/// may begin with a dot, as `.github`.
+/// One of a dot, `_` or `-` alone is none, and one that ends with a dot would not be found where a sentence names it. Nor
+/// would `kite` be found by `kite.git`: GitHub gives no repository a name that ends so, in any case. One may begin with a
+/// dot, as `.github`.
 private func isARepositorysName(_ word: some StringProtocol) -> Bool {
   let word = String(word)
   return word.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil && word.contains(/[A-Za-z0-9]/)
-    && !word.hasSuffix(".")
+    && !word.hasSuffix(".") && !word.lowercased().hasSuffix(".git")
 }
 
 /// The private repository that `name`, the `owner/name` of an origin, is of: by its name now, or by one it had, whose
@@ -105,7 +107,8 @@ extension PrivateRepository {
   }
 }
 
-/// The names looked for in a public repository, in small letters, and what is said of them.
+/// The names looked for in a public repository, in small letters and as a look reads them in a text (`asReadInAText`), and
+/// what is said of them.
 struct NamesOfPrivateRepositories: Equatable {
   /// Of each repository its name now, without its owner.
   var current: Set<String>
@@ -117,8 +120,8 @@ struct NamesOfPrivateRepositories: Equatable {
   init(of repositories: [PrivateRepository]) throws(Refused) {
     var (current, former, open): (Set<String>, [String: String], Set<String>) = ([], [:], [])
     for repository in repositories {
-      let now = String(repository.name.split(separator: "/").last ?? "").lowercased()
-      let before = try repository.formerNames().map { $0.lowercased() }
+      let now = asReadInAText(repository.name.split(separator: "/").last ?? "").lowercased()
+      let before = try repository.formerNames().map { asReadInAText($0).lowercased() }
       if repository.nameMayBeSaid {
         open.formUnion([now] + before)
       } else {

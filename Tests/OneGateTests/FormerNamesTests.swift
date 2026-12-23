@@ -40,6 +40,9 @@ func theFormerNamesAreThoseTheDescriptionEndsWith(description: String, names: [S
     ("An app (formerly kite.)", "An app (formerly kite)"),
     ("An app (formerly .github,)", "An app (formerly .github)"),
     ("An app (formerly owner/kite)", "An app (formerly kite)"),
+    ("An app (formerly kite.git)", "An app (formerly kite)"),
+    ("An app (formerly owner/kite.git)", "An app (formerly kite)"),
+    ("An app (formerly kite.GIT, reed)", "An app (formerly kite, reed)"),
     (#"A "$5" app (formerly kite,)"#, #"A "$5" app (formerly kite)"#),
     ("An app (formerly kite) (formerly reed)", "An app (formerly kite, reed)"),
     ("An app (formerly kite) of birds", "An app of birds (formerly kite)"),
@@ -91,6 +94,25 @@ func formerNamesThatDoNotReadAreRefusedWithTheTextToWrite(
   #expect(written.description == "name-may-be-said\tof\\new\nbirds (formerly kite)")
   #expect(!written.nameMayBeSaid)
   #expect(try written.formerNames() == ["kite"])
+}
+
+/// A text's words are read without the hyphens at their ends, so a name with one there, now or before, is looked for
+/// without it. An origin's address has the whole name.
+@Test func aNameWithAHyphenAtAnEndIsFound() throws {
+  let repositories: [PrivateRepository] = [
+    PrivateRepository(
+      "owner/heron-", description: "(formerly -Kite-.js, pond-)", nameMayBeSaid: false),
+    "owner/--",
+  ]
+  let names = try NamesOfPrivateRepositories(of: repositories)
+  #expect(names.current == ["heron", "--"])
+  #expect(names.former == ["kite.js": "owner/heron-", "pond": "owner/heron-"])
+  #expect(
+    privateNamesIn("of heron-, -kite-.js and pond-'s ... -- way", among: names.all)
+      == ["heron", "kite.js", "pond"])
+  #expect(try privateRepository(named: "owner/heron", among: repositories) == nil)
+  #expect(try privateRepository(named: "owner/pond", among: repositories) == nil)
+  #expect(try privateRepository(named: "owner/pond-", among: repositories)?.name == "owner/heron-")
 }
 
 /// The names now and before are counted apart, and one that another repository has now is that one's.

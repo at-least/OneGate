@@ -751,6 +751,22 @@ func privateNamesIn(_ text: String, among names: Set<String>) -> [String] {
   return found
 }
 
+/// What a word that stands between hyphens is read as, `kite` in `--kite`.
+private func withoutHyphensAtItsEnds(_ word: Substring) -> Substring {
+  let begun = word.drop(while: { $0 == "-" })
+  guard let last = begun.lastIndex(where: { $0 != "-" }) else { return begun }
+  return begun[...last]
+}
+
+/// `name` as `placesOfPrivateNames` reads it where a text holds it, each of its words between dots without the hyphens at
+/// its ends: looked for with them, `kite-` would be found nowhere. One of nothing but hyphens and dots stays as it is, and
+/// is found nowhere, as what is left of it stands wherever two dots do.
+func asReadInAText(_ name: some StringProtocol) -> String {
+  let read = String(name).split(separator: ".", omittingEmptySubsequences: false)
+    .map(withoutHyphensAtItsEnds).joined(separator: ".")
+  return read.allSatisfy { $0 == "." } ? String(name) : read
+}
+
 /// Each place where `privateNamesIn` finds one. Two may share a word, as those of `kite` and of `kite.js`.
 func placesOfPrivateNames(in text: String, among names: Set<String>) -> [(
   name: String, range: Range<String.Index>
@@ -758,11 +774,6 @@ func placesOfPrivateNames(in text: String, among names: Set<String>) -> [(
   var found: [(name: String, range: Range<String.Index>)] = []
   let mostWords = 1 + (names.map { $0.count(where: { $0 == "." }) }.max() ?? 0)
   func isOfARun(_ character: Character) -> Bool { isOfAWord(character) || character == "." }
-  func withoutHyphensAtItsEnds(_ word: Substring) -> Substring {
-    let begun = word.drop(while: { $0 == "-" })
-    guard let last = begun.lastIndex(where: { $0 != "-" }) else { return begun }
-    return begun[...last]
-  }
   // a run at a time, never a list of all the words: a text of 40 MB split into one held 370 MB
   var rest = text[...]
   while let start = rest.firstIndex(where: isOfARun) {
