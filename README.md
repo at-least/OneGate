@@ -827,7 +827,7 @@ installed beside it until each repository has moved. You move it in one commit:
    and write by hand what is to say `one-gate` there. An "an" before the word is written "a", but not one that ends the
    line before: look at those. Read the whole diff of each file it names as one where `one-gate` stood already, as a line
    of it that was about the program before alone was written too.
-3. Run `one-gate test`, and commit all of it.
+3. Run `one-gate test`, then `git add -A` and one commit of it all: `one-gate format` staged the renames alone.
 
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
 runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and

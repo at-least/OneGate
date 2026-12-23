@@ -906,7 +906,9 @@ private func runChanged(
       ? "\(commit), HEAD, is the last commit every step passed for"
       : "\(pass.after) commits since \(commit), the last one every step passed for"
   } else {
-    last = noPass
+    // the steps that ran are why this line is read, so it says that it is of the time before them
+    last =
+      "before this run no commit of the last \(commitsLookedBack) had every step passed for it on this system"
   }
   say(
     .passed(

@@ -479,7 +479,8 @@ private let twoStepsFiles = [
     #expect(
       changed.said.last
         == .passed(
-          "gate: passed, every test step ran; no commit of the last 1000 has every step passed for it on this system"
+          "gate: passed, every test step ran; before this run no commit of the last 1000 had every step passed for it on this "
+            + "system"
         ))
   }
 }

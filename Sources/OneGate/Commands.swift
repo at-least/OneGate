@@ -315,7 +315,7 @@ private func gateAnswer(
       say(
         .passed(
           changed.isEmpty
-            ? "gate: every file was laid out as the standard has it already, so none changed"
+            ? "gate: the layout changed no file, as every one was laid out as the standard has it already"
             : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
       return 0
     }

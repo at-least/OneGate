@@ -408,19 +408,28 @@ func saidOfNamesThatMayBeSaid(_ names: [String]) -> String {
 /// decide.
 let topicOfANameThatMayBeSaid = "name-may-be-said"
 
+/// gh's exit status where a command needs a login and there is none, and for nothing else (`gh help exit-codes`).
+private let ghIsNotSignedIn = End.exited(4)
+
 /// Each private repository the user gh is logged in as can see, of every owner; a network that stalls ends it in
-/// seconds, as each run asks it.
+/// seconds, as each run asks it. That gh is not signed in is said in words of our own: gh's are advice, of several lines
+/// for a workflow, which a run that goes on would seem to order. What else gh ends with is told by its words.
 package func privateRepositoriesGitHubGives() throws -> [PrivateRepository] {
   guard (try? programOnPath("gh")) != nil else {
     throw Refused("this machine has no gh, which asks GitHub for them")
   }
-  return try answer(
-    [
-      "gh", "api", "--paginate", "user/repos?visibility=private&per_page=100", "--jq",
-      ".[] | [.full_name, .description] + .topics | @tsv",
-    ],
-    stoppingAfter: 30
-  ).split(separator: "\n").map { privateRepository(listedAs: $0) }
+  let listed: String
+  do {
+    listed = try answer(
+      [
+        "gh", "api", "--paginate", "user/repos?visibility=private&per_page=100", "--jq",
+        ".[] | [.full_name, .description] + .topics | @tsv",
+      ],
+      stoppingAfter: 30)
+  } catch let refused as Refused where refused.end == ghIsNotSignedIn {
+    throw Refused("gh is not signed in here (gh auth status tells of it)", end: refused.end)
+  }
+  return listed.split(separator: "\n").map { privateRepository(listedAs: $0) }
 }
 
 /// A line of jq's `@tsv`: the name, the description, empty where it is null, then each topic.

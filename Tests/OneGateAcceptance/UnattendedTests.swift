@@ -672,6 +672,56 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
   }
 }
 
+/// gh ends with 4 where a command needs a login and there is none, and with that alone: a run that goes on says so in
+/// words of its own, as gh's are an order, cut off after its first line. Any other end is told by gh's words.
+@Test(arguments: [
+  (true, 4, "gh is not signed in here (gh auth status tells of it)"),
+  (false, 4, "gh is not signed in here (gh auth status tells of it)"),
+  (false, 1, "gh: set the GH_TOKEN environment variable. Example:"),
+])
+func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
+  hasAWorkflow: Bool, status: Int, why: String
+) throws {
+  let workflow = """
+    name: gate
+    on:
+      push:
+        branches: [main]
+    permissions:
+      contents: write
+    jobs:
+      gate:
+        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
+        with:
+          systems: '["Linux"]'
+
+    """
+  try withAGate("true", files: hasAWorkflow ? [".github/workflows/gate.yml": workflow] : [:]) {
+    sent in
+    try git(["remote", "set-url", "origin", "git@github.com:owner/app.git"], in: sent.clone)
+    let gh = """
+      cat >&2 <<'EOF'
+      gh: set the GH_TOKEN environment variable. Example:
+        env:
+          GH_TOKEN: ${{ github.token }}
+      EOF
+      exit \(status)
+      """
+    let ran = try sent.oneGate(beside: ["gh": gh], isInside: false, "test")
+    let ofTheWorkflow =
+      hasAWorkflow
+      ? "gate: whether owner/app, whose .github/workflows/gate.yml stands, is private is not known, as GitHub did not say: "
+      : "gate: no .github/workflows/gate.yml stands, and whether owner/app is public, so that it is to have one, is not "
+        + "known, as GitHub did not say: "
+    #expect(ran.text.contains("\(ofTheWorkflow)\(why)\n"), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        "gate: no private repository's name was looked for, as GitHub did not give them: \(why)\n"),
+      "\(ran.text)")
+    #expect(ran.text.contains("GH_TOKEN") == (status != 4), "\(ran.text)")
+  }
+}
+
 /// A git the kernel ended as it looked at the files for the last time tells of no tree that they are still its, so what was
 /// checked is recorded for none and the next run checks it again.
 @Test func aStandardWhoseLastLookWasKilledIsRecordedForNoTree() throws {
