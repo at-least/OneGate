@@ -246,3 +246,24 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     """
   #expect(opened(inLog: log) == [Opened(at: 13.0, what: .file("/r/c"))])
 }
+
+/// Such a path's lines are not found in strace's log, so its reads would pass unseen.
+@Test func aPathThatStraceWritesOtherwiseIsTold() {
+  for path in [
+    "/a\"b", "/a\"\u{301}b", "/a\\\u{301}b", "/a<b", "/a>\u{301}", "/a\tb", "/a\nb", "/a\u{7f}",
+  ] {
+    #expect(!isWrittenAsItIs(path), "\(path)")
+  }
+  for path in ["/a b", "/a'\u{301}b", "/é", "/a\u{2028}b"] {
+    #expect(isWrittenAsItIs(path), "\(path)")
+  }
+}
+
+/// Read as a letter, the name would be of no file of the repository, and the step's reads would pass.
+@Test func aNameWithAControlCharacterIsReadFromStracesLogAsItIs() {
+  let log = """
+    1 1.0 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/a\\tb\\nc\\vd\\fe\\rf\\1g\\"h\\\\i>
+    """
+  #expect(
+    opened(inLog: log) == [Opened(at: 1.0, what: .file("/r/a\tb\nc\u{b}d\u{c}e\rf\u{1}g\"h\\i"))])
+}

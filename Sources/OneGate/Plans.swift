@@ -195,7 +195,9 @@ func commitThatAdded(_ path: String, inHistoryOf tip: String, repository: String
 {
   let printed = try answer(
     git([
-      "log", "--format=%x00%H", "--name-only", "--diff-filter=A", "--no-renames",
+      // or a plan named a[b].md would be a pattern, which ab.md matches too
+      "--literal-pathspecs", "log", "--format=%x00%H", "--name-only", "--diff-filter=A",
+      "--no-renames",
       "--diff-merges=dense-combined", tip, "--", path,
     ]), in: repository)
   let added = printed.split(separator: "\0").lazy.map { $0.split(separator: "\n") }

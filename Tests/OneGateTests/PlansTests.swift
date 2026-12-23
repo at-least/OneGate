@@ -127,6 +127,18 @@ private func adding(_ path: String, in folder: String) throws -> String {
 
 /// A merge that joins two sides' edits of a plan differs from both and adds nothing: the plan's commit is the one that
 /// added it, though git log's filter for added files prints the merge too, with no file.
+/// git reads a path it is given as a pattern, where it is not told otherwise.
+@Test func aPlanNamedAsAPatternIsNotTheOneThatThePatternMatches() throws {
+  try withOrigin { folder in
+    try write(["plans/a[b].md": "one\n"], in: folder)
+    try commit("The plan", in: folder)
+    let added = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write(["plans/ab.md": "another\n"], in: folder)
+    try commit("Another", in: folder)
+    #expect(try commitThatAdded("plans/a[b].md", inHistoryOf: "HEAD", repository: folder) == added)
+  }
+}
+
 @Test func aPlanAMergeJoinedTheEditsOfIsFoundWhereItWasAdded() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "1\n2\n3\n4\n5\n6\n7\n"]) { folder in
     let added = try adding("plans/20261218-a.md", in: folder)

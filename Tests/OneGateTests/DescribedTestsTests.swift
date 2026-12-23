@@ -543,3 +543,10 @@ func aJvmTargetIsNamedByTheTextThatChoosesIt(version: String, holds: String, isN
   let choice = DescribedChoice(file: "build.gradle", holds: holds, line: 1)
   #expect(DescribedJvmTarget(version: version, chosenBy: choice).isNamedByItsChoice == isNamed)
 }
+
+/// A `[` with a combining mark after it is one Character, and node reads it as the beginning of a class all the same.
+@Test func eachMarkOfAPatternInATestsPathStandsForItself() {
+  #expect(asNodePattern("a/[id]/b.test.ts") == "a/[[]id]/b.test.ts")
+  let marked = asNodePattern("a/[\u{301}id]/b.test.ts")
+  #expect(Array(marked.unicodeScalars) == Array("a/[[]\u{301}id]/b.test.ts".unicodeScalars))
+}

@@ -390,7 +390,10 @@ let nodeReporter = """
 
   """
 
-/// node reads each path it is given as a pattern, in which a folder named `[id]` is one letter of two.
+/// node reads each path it is given as a pattern, in which a folder named `[id]` is one letter of two. By scalars, as a `[`
+/// with a combining mark after it is one Character, which is no `[`.
 func asNodePattern(_ path: String) -> String {
-  path.reduce(into: "") { $0 += "[*?{(".contains($1) ? "[\($1)]" : String($1) }
+  path.unicodeScalars.reduce(into: "") {
+    $0 += "[*?{(".unicodeScalars.contains($1) ? "[\($1)]" : String($1)
+  }
 }
