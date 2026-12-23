@@ -74,6 +74,17 @@ if place == "says-then-killed" {
   say(.passed("said before the kill"))
   raise(SIGKILL)
 }
+if place == "crashes-as-it-exits" {
+  // loads the program of a test bundle, as Xcode's xctest does, and crashes once its work is done
+  let bundle = CommandLine.arguments.dropFirst(2).first ?? ""
+  exitOnError {
+    guard unsafe dlopen(bundle, RTLD_NOW) != nil else {
+      throw Refused("dlopen loaded no \(bundle): \(unsafe String(cString: dlerror()))")
+    }
+  }
+  atexit { abort() }
+  exit(0)
+}
 if place == "simulator" {
   // a simulator held in the folder given, for the words after
   let words = Array(CommandLine.arguments.dropFirst(2))

@@ -22,8 +22,10 @@ struct QuestionsAfterXcodesTests: Sendable {
 
 /// The newest reports of macOS, of a crash since `start` of a process that held one of the test bundles built in
 /// `derivedData`, by the file of each. A process that crashes as it exits, after its last test, is told by its report
-/// alone: xcodebuild ends with 0, and neither its lines nor its result bundle name the crash. `say` is told where the
-/// reports may not be whole yet. It throws where there are reports and it is not known whose they are.
+/// alone: xcodebuild ends with 0, and neither its lines nor its result bundle name the crash, as was seen with Xcode 27.2
+/// on macOS 27.3.1 on 2026-12-24 and is held by no test, since the crash of a process named xctest fails whatever UI test
+/// runs on the Mac at that moment. `say` is told where the reports may not be whole yet. It throws where there are reports
+/// and it is not known whose they are.
 func reportsOfCrashes(
   inTestsBuiltIn derivedData: String, since start: Date,
   asking questions: QuestionsAfterXcodesTests,

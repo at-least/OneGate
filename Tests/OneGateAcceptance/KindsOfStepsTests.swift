@@ -380,31 +380,6 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     }
   }
 
-  /// Its last test has passed by then, so xcodebuild ends with 0 and names no crash.
-  @Test func aRunWhoseProcessCrashesAsItExitsIsRefused() throws {
-    try inRepository([
-      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n",
-      "one-gate.json": described(step("all")),
-      "Tests/Tests.swift":
-        "import Darwin\nimport Testing\n\n@Test func a() { atexit { abort() } }\n",
-    ]) { folder in
-      try run(
-        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
-        errors: .ofThisProcess)
-      let crashed = try runs(in: folder)
-      #expect(crashed.end == .exited(1))
-      #expect(
-        crashed.text.contains(
-          "every test passed, but a process that held them crashed as it exited: "),
-        "\(crashed.text)")
-      let line = try #require(
-        crashed.text.split(separator: "\n").first { $0.contains("/DiagnosticReports/") })
-      let path = try #require(line.firstMatch(of: /\/\S+\.ips/)?.output)
-      #expect(try String(contentsOfFile: String(path), encoding: .utf8).contains("ProbeTests"))
-      try FileManager.default.removeItem(atPath: String(path))
-    }
-  }
-
   /// The tests of the process that was started again may all pass, and the crash is then in this one line alone.
   @Test func aRunThatXcodebuildStartedAgainAfterACrashIsRefusedThoughItPassed() throws {
     try inRepository([
