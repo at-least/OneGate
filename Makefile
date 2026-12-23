@@ -8,15 +8,20 @@ export PATH := $(if $(shell command -v swift 2>/dev/null),$(PATH),$(HOME)/.local
 # the program the gate is run by is the one this checkout builds; on Linux a whole run copies it into a container, which
 # has none of Swift's libraries, and only the native build system links them all into it
 static := $(if $(filter Linux,$(shell uname -s)),--static-swift-stdlib)
-one-gate := $(CURDIR)/.build/debug/one-gate
+# it is built in a scratch folder of its own, as a pass is recorded for the program that gave it, by its bytes: the gate's
+# own check "build" is a swift build of the package by the default build system, which points .build/debug at the
+# program it builds there
+scratch := .build/program
+one-gate := $(CURDIR)/$(scratch)/debug/one-gate
 
 build:
-	swift build --quiet --build-system native $(static) --product one-gate
+	swift build --quiet --build-system native --scratch-path $(scratch) $(static) --product one-gate
 
 # what no run of the program itself can hold first, then the whole gate by it
 test: build
 	ONE_GATE="$(one-gate)" swift test --package-path MachineTests
 	"$(one-gate)" test --all
+	@echo 'make test: passed. Once these files are a commit and it is checked out, this notes its pass, and runs no step again: "$(one-gate)" test --all --note'
 
 format: build
 	"$(one-gate)" format

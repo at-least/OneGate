@@ -7,8 +7,9 @@ import Testing
 // This repository's Makefile run in a folder of the test's own, by make itself; `mac` is refused or printed (-n), so
 // nothing reaches a Mac.
 
-private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-  .appending(path: "../../Makefile")
+private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(
+  path: "../..")
+private let makefile = root.appending(path: "Makefile")
 
 /// make, run by make test, gives the make it starts its level and flags, which then says each folder it enters
 /// before the recipe's lines and shares its parent's jobs: a run of its own takes none.
@@ -78,6 +79,67 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     let copy =
       ".cache/one-gate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
     #expect(text.contains("rsync -a --delete --exclude .build ./ a-mac:\(copy)/\n"), "\(text)")
+  }
+}
+
+/// A pass is recorded for the program that gave it, by its bytes, and the gate's own check `build` writes the package's
+/// programs once more, by another build system, where `swift build` puts them. The last line of `make test` gives the
+/// command that notes the pass, as a shell takes it from any folder, and it runs the program the gate was run by.
+@Test func theLastLineOfMakeTestNotesThePassByTheProgramThatGaveIt() throws {
+  try withMakefile(in: "a checkout") { folder in
+    let program = """
+      #!/bin/sh
+      echo "the program make built: $*"
+      if [ "$*" = "test --all" ]; then
+        mkdir -p .build/debug
+        printf '#!/bin/sh\\necho another build\\n' >.build/debug/new
+        chmod +x .build/debug/new
+        mv .build/debug/new .build/debug/one-gate
+      fi
+
+      """
+    let swift = """
+      #!/bin/sh
+      [ "$1" = build ] || exit 0
+      scratch=.build
+      while [ $# -gt 0 ]; do
+        if [ "$1" = --scratch-path ]; then scratch=$2; fi
+        shift
+      done
+      mkdir -p "$scratch/debug"
+      cp program "$scratch/debug/one-gate"
+      chmod +x "$scratch/debug/one-gate"
+
+      """
+    try write(["program": program, "bin/swift": swift], in: folder)
+    try makeExecutable("\(folder)/bin/swift")
+    let ran = try answer(
+      ["/usr/bin/make", "test"], in: folder,
+      environment: .ofThisProcess(
+        adding: outsideAnyMake.merging(["PATH": "\(folder)/bin:/usr/bin:/bin"]) { $1 }))
+    #expect(ran.contains("\nthe program make built: test --all"), "\(ran)")
+    let last = try #require(ran.split(separator: "\n").last)
+    let command = try #require(
+      last.components(separatedBy: "runs no step again: ").dropFirst().last)
+    #expect(
+      try answer(["sh", "-c", command], in: "/")
+        == "the program make built: test --all --note", "\(ran)")
+  }
+}
+
+/// What an agent is told to run here is the program the Makefile builds.
+@Test func theInstructionsOfThisRepositoryNameTheProgramWhereMakePutsIt() throws {
+  try withMakefile(in: "checkout") { folder in
+    let lines = try answer(
+      ["/usr/bin/make", "-n", "format"], in: folder,
+      environment: .ofThisProcess(adding: outsideAnyMake)
+    ).split(separator: "\n")
+    let real = try answer(["pwd", "-P"], in: folder)
+    let program = try #require(
+      lines.last?.wholeMatch(of: /"(.+)" format/).map { String($0.output.1) }, "\(lines)")
+    try #require(program.hasPrefix("\(real)/"), "\(program)")
+    let instructions = try String(contentsOf: root.appending(path: "AGENTS.md"), encoding: .utf8)
+    #expect(instructions.contains("`\(program.dropFirst(real.count + 1)) test`"), "\(program)")
   }
 }
 
