@@ -715,6 +715,26 @@ import Testing
     }
   }
 
+  /// Some of docker's command lines end with 0 where its service refuses them, and answer nothing: no container of
+  /// a run is begun on that, and what docker wrote is told.
+  @Test func aDockerThatAnswersNothingAndEndsWithNoughtIsRefusedWithItsError() throws {
+    try withFakeDocker(
+      """
+      echo "$1" >>"${0%/*}/calls"
+      [ "$1" != info ] || echo 'ERROR: the planted service is away' >&2
+      """
+    ) { folder, environment in
+      let (end, text) = try onegate("test", "--all", in: folder, environment: environment)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("ERROR: the planted service is away"), "\(text)")
+      #expect(
+        text.contains("ended with exit status 0 and answered nothing: docker does not answer"),
+        "\(text)")
+      let calls = try String(contentsOfFile: "\(folder)/fakebin/calls", encoding: .utf8)
+      #expect(calls == "info\n")
+    }
+  }
+
   /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first. The run goes on
   /// all the same, to the copy of its own program for the container, where the one beside these tests is refused, as it
   /// has none of Swift's libraries in it.
@@ -722,6 +742,7 @@ import Testing
     let dead = try answer(["sh", "-c", "echo $$"])
     let script = """
       case "$1" in
+        info) echo systemd ;;
         ps) echo "gate-\(dead)-aaaaaaaa \(dead)" ;;
         rm) echo "No such container" >&2; exit 1 ;;
         images) echo "sha256:dead0000" ;;

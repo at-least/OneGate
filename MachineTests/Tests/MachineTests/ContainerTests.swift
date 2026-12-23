@@ -295,6 +295,7 @@
           cgroup=$(sed -n 's/^0:://p' /proc/$first/cgroup)
           cgroup=${cgroup%/init.scope} # into which systemd moves itself
           docker inspect --format '{{.Id}}' "$(name)"
+          docker inspect --format '{{.HostConfig.CpuShares}}' "$(name)"
           echo "$cgroup"
           cat "/sys/fs/cgroup$cgroup/cpu.weight" "/sys/fs/cgroup$cgroup/cgroup.controllers"
           docker exec "$(name)" touch /tmp/was-read
@@ -304,14 +305,15 @@
         ], in: folder)
       let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
       let lines = read.split(separator: "\n").map(String.init)
-      try #require(lines.count == 5, "\(read)\n\(said)")
+      try #require(lines.count == 6, "\(read)\n\(said)")
       let slice = "user-\(getuid()).slice"
-      #expect(lines[1] == "/user.slice/\(slice)/docker-\(lines[0]).scope")
-      // what runc makes of docker's shares, since its version 1.3.2 and before it
-      #expect(["10", "2"].contains(lines[2]), "cpu.weight is \(lines[2])")
-      let controllers = Set(lines[3].split(separator: " "))
+      #expect(lines[1] == "50")
+      #expect(lines[2] == "/user.slice/\(slice)/docker-\(lines[0]).scope")
+      // what runc makes of those shares, since its version 1.3.2 and before it
+      #expect(["10", "2"].contains(lines[3]), "cpu.weight is \(lines[3])")
+      let controllers = Set(lines[4].split(separator: " "))
       #expect(controllers.isSuperset(of: ["cpu", "memory", "pids"]), "\(controllers)")
-      #expect(lines[4] == "ended with 0", "\(said)")
+      #expect(lines[5] == "ended with 0", "\(said)")
       #expect(said.contains("src: held passed"), "\(said)")
       #expect(said.contains("gate: the container stands in \(slice)"), "\(said)")
     }
@@ -403,7 +405,16 @@
       try git(["fetch", "--quiet", "origin"], in: folder)
       let bin = "\(folder)/../bin"
       try write(
-        ["docker": "#!/bin/sh\n[ \"$1\" = build ] || exit 0\necho a-customers-name; exit 1\n"],
+        [
+          "docker": """
+          #!/bin/sh
+          case "$1" in
+            info) echo systemd ;;
+            build) echo a-customers-name; exit 1 ;;
+          esac
+
+          """
+        ],
         in: bin)
       try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
@@ -453,6 +464,7 @@
           "docker": """
           #!/bin/sh
           case "$1 $*" in
+            info*) echo systemd ;;
             build*) while [ $# -gt 1 ]; do [ "$1" = --iidfile ] && echo sha256:made >"$2"; shift; done ;;
             *" swift --version") echo 'Swift version 6.4.3 (swift-6.4.3-RELEASE)' ;;
           esac

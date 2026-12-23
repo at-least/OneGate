@@ -45,9 +45,7 @@ func runInAContainer(
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
-  try refuseUnlessDockerAnswers()
-  let standing = standingOfAContainer(
-    cgroupDriver: try answer(["docker", "info", "--format", "{{.CgroupDriver}}"]), user: getuid())
+  let standing = standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
   try WhereAGateStopped.nowhereItNames.writeForTheStarter()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
@@ -129,12 +127,29 @@ func runInAContainer(
   return (0, on, times)
 }
 
-func refuseUnlessDockerAnswers() throws {
-  try passing(
-    ["docker", "version", "--format", "{{.Server.Version}}"],
-    fix:
-      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
-      + "this user, this user needs to be in the group docker")
+/// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
+/// command lines (26.1 and 28.0) end with 0 then all the same, the service's error on standard error and nothing answered.
+@discardableResult
+func dockersCgroupDriver() throws -> String {
+  let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
+  return try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let errors = "\(scratch)/errors"
+    let end = try Running(words, output: .file(output), errors: .file(errors)).wait()
+    let driver = try trimmedText(ofFile: output)
+    guard end == .exited(0), !driver.isEmpty else {
+      let errorsText = try trimmedText(ofFile: errors)
+      let said = errorsText.isEmpty ? driver : errorsText
+      throw Refused(
+        failure(
+          said, why: why(said),
+          said:
+            "\(named(words)) ended with \(end)\(driver.isEmpty ? " and answered nothing" : ""): docker does not "
+            + "answer, so no container is made and no step ran: install and start it, and where it refuses this user, "
+            + "this user needs to be in the group docker"), end: end == .exited(0) ? nil : end)
+    }
+    return driver
+  }
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
@@ -504,15 +519,16 @@ func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String]
     return (
       ["--cpu-shares", "256"],
       "the container is not weighed against this user's other work, and may take the processors from it: docker's "
-        + "cgroup driver is \(cgroupDriver.isEmpty ? "one it does not name" : cgroupDriver), and only the driver systemd "
-        + "puts a container into \(slice), where that work stands"
+        + "cgroup driver is \(cgroupDriver), and only the driver systemd "
+        + "puts a container into \(slice), beside this user's login sessions and their systemd manager"
     )
   }
   // cpu.weight 10, by runc since 1.3.2, which docker starts it with, and 2 by one before: a tenth of a session. Not the
   // least, 1, as the bounds of a step go by the clock, and a machine kept busy would have it fail at them
   return (
     ["--cgroup-parent", slice, "--cpu-shares", "50"],
-    "the container stands in \(slice), where this user's other work goes before it when processors are short"
+    "the container stands in \(slice), where what this user does in their login sessions and under their systemd "
+      + "manager goes before it when processors are short"
   )
 }
 

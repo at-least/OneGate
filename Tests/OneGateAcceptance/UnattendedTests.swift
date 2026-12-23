@@ -562,7 +562,7 @@ private func refuseEachPush(to origin: String) throws {
       #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
       // the program beside the tests is built without Swift's libraries in it, so no container can run it
       let notStatic = try sent.onegate(
-        withDocker: "exit 0", "test", "--all", "--note", "--unattended")
+        withDocker: "[ \"$1\" != info ] || echo systemd", "test", "--all", "--note", "--unattended")
       #expect(notStatic.end == .exited(77), "\(notStatic.text)")
       #expect(
         notStatic.text.contains(" reads Swift's libraries from this machine ("),
