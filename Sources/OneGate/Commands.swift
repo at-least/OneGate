@@ -185,6 +185,8 @@ private func gateAnswer(
         return runGate(parts, repository: repository, run: asked.run, since: began, say: say)
       }
       let holding = try Repository(holding: repository)
+      // asked before the run, as a git that gives no answer once it has passed is to fail it no more
+      let timesFile = try RunTimes.file(in: holding)
       let status: Int32
       let on: String
       let times: RunTimes?
@@ -224,7 +226,7 @@ private func gateAnswer(
         }
       }
       if let interruptedStatus { return interruptedStatus }
-      if let times { try afterTheParts(endedWith: status) { try times.keep(in: holding) } }
+      if let times { try afterTheParts(endedWith: status) { try times.keep(in: timesFile) } }
       guard asked.notes else {
         // a run in a container is told of by the gate that started it
         if status == 0, !inAContainer {

@@ -47,8 +47,9 @@ struct RunTimes: Codable, Equatable {
     }
   }
 
-  func keep(in repository: Repository) throws {
-    try append(try line(), to: try Self.file(in: repository))
+  /// Adds it to `file`, a clone's (`file(in:)`).
+  func keep(in file: String) throws {
+    try append(try line(), to: file)
   }
 }
 

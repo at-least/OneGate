@@ -571,6 +571,22 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
+/// Once the steps have ended git answers for the files and no more for its own folder, where the times are kept.
+@Test func aRunThatPassedEndsSoThoughGitNamesItsFolderNoMore() throws {
+  let git = """
+    [ ! -e ../ended ] || case " $* " in *" --git-common-dir "*) echo planted >&2; exit 128 ;; esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("touch ../ended") { sent in
+    let ran = try sent.onegate(beside: ["git": git], "test", "--all")
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains("gate: recorded for the tree "), "\(ran.text)")
+    let times = try String(
+      contentsOfFile: "\(sent.clone)/.git/gate-records/times", encoding: .utf8)
+    #expect(times.contains("src/unit"), "\(times)")
+  }
+}
+
 /// The one line of a note that says that the gate stopped after its last part, by OneGate's own words for `why`: no path,
 /// which what the run printed names.
 private func atTheEnd(as why: String) -> [String] {
