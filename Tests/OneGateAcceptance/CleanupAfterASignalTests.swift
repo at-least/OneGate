@@ -60,10 +60,11 @@ private func names(in folder: String) throws -> [String] {
 #if os(Linux)
   /// A docker whose one image is the file `image` of the home and whose containers are files `container-<name>`. The run
   /// of the gate makes its container, but where there is a file `makes-none`, and a folder of no rights in the run's own,
-  /// and signals the gate.
+  /// and signals the gate. Its cgroup driver is what the file `cgroup-driver` says.
   private let docker = """
     echo "$*" >>"$home/calls"
     case "$1 $2" in
+      "info "*) cat "$home/cgroup-driver" ;;
       "build "*)
         while [ "$1" != --iidfile ]; do shift; done
         : >"$home/image"
@@ -95,6 +96,7 @@ private func names(in folder: String) throws -> [String] {
   func aSignalLeavesNoContainerNoImageAndNoFolderOfTheWholeRun(isContainerMade: Bool) throws {
     try besideStandIns(["docker": docker], files: ["onegate.Dockerfile": "FROM a\n"]) {
       folder, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
       if !isContainerMade { try write(["makes-none": ""], in: home) }
       let ran = try run("whole-run-in-a-container")
       #expect(ran.wrong == [], "\(ran.text)")
@@ -111,6 +113,33 @@ private func names(in folder: String) throws -> [String] {
         (isContainerMade ? "the container \(name); " : "")
         + "the image sha256:made; the folder \(home)/.cache/onegate/containers/\(name)"
       #expect(ran.last.contains(" Deleted: \(deleted). Left: "), "\(ran.text)")
+    }
+  }
+
+  /// The container is started where the cgroup driver docker answers lets it stand, and the run says where that is.
+  @Test(arguments: [
+    (
+      driver: "systemd", words: " --cgroup-parent user-\(getuid()).slice --cpu-shares 50 ",
+      said: "gate: the container stands in user-\(getuid()).slice, "
+    ),
+    (
+      driver: "cgroupfs", words: " --cpu-shares 256 ",
+      said: "gate: the container is not weighed against this user's other work, "
+    ),
+  ])
+  func theContainerStandsWhereDockersDriverLetsItAndTheRunSaysSo(
+    driver: String, words: String, said: String
+  ) throws {
+    try besideStandIns(["docker": docker], files: ["onegate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": driver], in: home)
+      let ran = try run("whole-run-in-a-container")
+      let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n")
+      let start = try #require(calls.first { $0.hasPrefix("run --name ") }, "\(ran.text)")
+      #expect(start.contains(words))
+      #expect(start.contains("--cgroup-parent") == (driver == "systemd"))
+      #expect(ran.text.contains(said), "\(ran.text)")
     }
   }
 

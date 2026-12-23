@@ -252,6 +252,67 @@
     }
   }
 
+  private func dockersCgroupDriver() throws -> String {
+    try answer(["docker", "info", "--format", "{{.CgroupDriver}}"])
+  }
+
+  /// The container's cgroup, read on the machine while a step of it runs, as a program in the container sees its own as
+  /// the root: beside the sessions of the user who runs the gate, of a tenth of one's weight, with what the units of a
+  /// container systemd boots are bounded by. The step ends once it was read.
+  @Test(
+    .enabled("docker's cgroup driver is not systemd's, which alone takes a slice") {
+      try dockersCgroupDriver() == "systemd"
+    }, arguments: [false, true])
+  func theContainerIsWeighedAgainstTheWorkOfTheUserWhoRunsTheGate(isBooted: Bool) throws {
+    try inRepository([
+      ".gitignore": "/said\n", "src/a": "1",
+      "onegate.json": describedGate([
+        try step(
+          "held", "until [ -e /tmp/was-read ]; do sleep 0.7; done", ", \"stops-after\": 120")
+      ]),
+      "onegate.Dockerfile": try isBooted
+        ? image("curl systemd systemd-sysv dbus-user-session", "LABEL onegate.boots=systemd\n")
+        : image("curl"),
+    ]) { folder in
+      let laidOut = try onegate("format", in: folder)
+      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      let (_, read) = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$0" test --all >said 2>&1 & pid=$!
+          # of its own line, as the name of a dead run's container may be said before it
+          name() { grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*'; }
+          until docker top "$(name)" 2>/dev/null | grep -q 'sleep 0.7$'; do
+            kill -0 $pid 2>/dev/null || { echo "no step of it was seen to run"; exit 1; }
+            sleep 0.05
+          done
+          first=$(docker inspect --format '{{.State.Pid}}' "$(name)")
+          cgroup=$(sed -n 's/^0:://p' /proc/$first/cgroup)
+          cgroup=${cgroup%/init.scope} # into which systemd moves itself
+          docker inspect --format '{{.Id}}' "$(name)"
+          echo "$cgroup"
+          cat "/sys/fs/cgroup$cgroup/cpu.weight" "/sys/fs/cgroup$cgroup/cgroup.controllers"
+          docker exec "$(name)" touch /tmp/was-read
+          wait $pid
+          echo "ended with $?"
+          """, try programUnderTest(),
+        ], in: folder)
+      let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+      let lines = read.split(separator: "\n").map(String.init)
+      try #require(lines.count == 5, "\(read)\n\(said)")
+      let slice = "user-\(getuid()).slice"
+      #expect(lines[1] == "/user.slice/\(slice)/docker-\(lines[0]).scope")
+      // what runc makes of docker's shares, since its version 1.3.2 and before it
+      #expect(["10", "2"].contains(lines[2]), "cpu.weight is \(lines[2])")
+      let controllers = Set(lines[3].split(separator: " "))
+      #expect(controllers.isSuperset(of: ["cpu", "memory", "pids"]), "\(controllers)")
+      #expect(lines[4] == "ended with 0", "\(said)")
+      #expect(said.contains("src: held passed"), "\(said)")
+      #expect(said.contains("gate: the container stands in \(slice)"), "\(said)")
+    }
+  }
+
   /// A process in the container's root cgroup while its systemd boots keeps systemd from giving the root its controllers,
   /// and the user's manager, made then, has none: no unit of it is held to a limit. So nothing is started in the container
   /// before they are given. Its systemd here starts 3 s late, as on a busy machine, and a docker beside the real one notes

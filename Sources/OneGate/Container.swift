@@ -46,6 +46,8 @@ func runInAContainer(
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
   try refuseUnlessDockerAnswers()
+  let standing = standingOfAContainer(
+    cgroupDriver: try answer(["docker", "info", "--format", "{{.CgroupDriver}}"]), user: getuid())
   try WhereAGateStopped.nowhereItNames.writeForTheStarter()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
@@ -88,10 +90,11 @@ func runInAContainer(
                 : "\($0.path) of the clone's main checkout \($0.from), as this worktree has none"
             }.joined(separator: "; "))
     ))
+  say(.passed("gate: \(standing.said)"))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     try started(
       [gateInTheContainer, "test", "--all"], in: name, of: image, inside: inside,
-      asked: asked, repository: repository
+      standing: standing.words, asked: asked, repository: repository
     ).wait(stoppingAfter: containerBound)
   }
   let copy = try Repository(holding: inside.checkout)
@@ -493,10 +496,36 @@ private let unitsOfAMachine = [
   "apt-daily.timer", "apt-daily-upgrade.timer",
 ]
 
-/// Starts `program` in a new container `name` of `image`, its output this process's.
+/// The words that have docker start a run's container so that the machine's user goes before it where processors are
+/// short, and what the run says of it. Linux shares processors out among the children of one cgroup alone, by the
+/// weight of each, and docker's systemd driver puts a container into system.slice, which weighs as much as user.slice
+/// with all of the users' work in it: a container's own weight says nothing against that work there. So it stands in
+/// the user's own slice, beside their sessions and their manager, of cpu.weight 100 each. systemd starts a slice that a
+/// unit names and that is not there (systemd.special(7), slices.target), as where the user has no session; docker's
+/// documents do not say so.
+func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String], said: String) {
+  let slice = "user-\(user).slice"
+  guard cgroupDriver == "systemd" else {
+    return (
+      ["--cpu-shares", "256"],
+      "the container is not weighed against this user's other work, and may take the processors from it: docker's "
+        + "cgroup driver is \(cgroupDriver.isEmpty ? "one it does not name" : cgroupDriver), and only the driver systemd "
+        + "puts a container into \(slice), where that work stands"
+    )
+  }
+  // cpu.weight 10, by runc since 1.3.2, which docker starts it with, and 2 by one before: a tenth of a session. Not the
+  // least, 1, as the bounds of a step go by the clock, and a machine kept busy would have it fail at them
+  return (
+    ["--cgroup-parent", slice, "--cpu-shares", "50"],
+    "the container stands in \(slice), where this user's other work goes before it when processors are short"
+  )
+}
+
+/// Starts `program` in a new container `name` of `image`, its output this process's. `standing` is what
+/// `standingOfAContainer` answers.
 private func started(
-  _ program: [String], in name: String, of image: String, inside: Inside, asked: ContainerLabels,
-  repository: Repository
+  _ program: [String], in name: String, of image: String, inside: Inside, standing: [String],
+  asked: ContainerLabels, repository: Repository
 ) throws -> Running {
   let home = NSHomeDirectory()
   let user = "\(getuid()):\(getgid())"
@@ -526,10 +555,11 @@ private func started(
       "docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())",
       // tests that open many databases at once need more than docker's own
       "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
-      // the work of a person or an agent on the machine goes before it, and memory is taken from it first; under the
-      // kernel's highest, 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
-      "--cpu-shares", "256", "--oom-score-adj", "500",
+      // memory is taken from it before the work of a person or an agent on the machine; under the kernel's highest,
+      // 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
+      "--oom-score-adj", "500",
     ]
+    + standing
     // docker starts it outside this session, whose limit would hold it no more
     + (memoryLimit().map { ["--memory", "\($0)", "--memory-swap", "\($0)"] } ?? [])
     + volumes.flatMap { ["--volume", $0] }
