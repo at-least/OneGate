@@ -322,6 +322,32 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
+/// A review's note whose object is gone says nothing of whether the plan is reviewed: one that is would be given out
+/// again, and its work held back as if nobody had read it.
+@Test func aNoteGitCannotReadIsNotNoReview() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    #expect(try reviewLines(of: added, repository: folder) == [])
+    try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
+    #expect(try fetchReviewNotes(repository: folder, bound: 60) == "")
+    // the commit before has none in a ref that is there
+    #expect(try reviewLines(of: "HEAD^", repository: folder) == [])
+    #expect(try reviewLines(of: added, repository: folder).count == 1)
+    let ref = "refs/notes/onegate-commit-review/agy"
+    let note = try gitAnswer(["notes", "--ref", ref, "list", added], in: folder)
+    try FileManager.default.removeItem(
+      atPath: "\(folder)/.git/objects/\(note.prefix(2))/\(note.dropFirst(2))")
+    let refused = #expect(throws: Refused.self) {
+      try reviewLines(of: added, repository: folder)
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        "the note on \(added) in \(ref) of \(folder) cannot be read, so whether it is reviewed is not known: fatal: "
+      )
+        == true, "\(refused?.description ?? "")")
+  }
+}
+
 /// A failed review, and a review of the commit as code or in a range, is no finished plan review; a failed one's why
 /// is said.
 @Test func aFailedOrNoPlanReviewHoldsTheWork() throws {

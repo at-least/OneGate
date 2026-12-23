@@ -321,6 +321,42 @@ private func checked(
   }
 }
 
+/// Takes the object `id` names out of the repository, as where a disk lost it.
+private func loseTheObject(_ id: String, in folder: String) throws {
+  try FileManager.default.removeItem(
+    atPath: "\(folder)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
+}
+
+/// A commit git cannot read is no first commit that is not made yet, for which nothing would be searched and nothing said:
+/// one taken away is refused by git's words of it, and a HEAD that is no ref by those of that.
+@Test func aHeadGitCannotReadIsNoRepositoryWithoutACommit() throws {
+  try inFolder { folder in
+    try git(["init", "--quiet"], in: folder)
+    #expect(try headOrNoFile(of: folder) == "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+  }
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["notes.md": "of kite\n"], in: folder)
+    try commit("Tell of kite", in: folder)
+    #expect(try headOrNoFile(of: folder) == "HEAD")
+    try loseTheObject(try gitAnswer(["rev-parse", "HEAD"], in: folder), in: folder)
+    #expect(try headOrNoFile(of: folder) == "HEAD")
+    let lost = #expect(throws: Refused.self) {
+      try refuseNamesOfPrivateRepositories(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
+    }
+    #expect(lost?.description.contains("bad object HEAD") == true, "\(lost?.description ?? "")")
+    try write([".git/HEAD": "no ref\n"], in: folder)
+    let noRef = #expect(throws: Refused.self) { try headOrNoFile(of: folder) }
+    #expect(
+      noRef?.description.hasPrefix(
+        "whether \(folder) has a commit yet is not known, as git cannot read its HEAD: fatal: ")
+        == true,
+      "\(noRef?.description ?? "")")
+  }
+}
+
 /// Where the names cannot be had or need not be looked for, the check says why and passes.
 @Test(
   arguments: [

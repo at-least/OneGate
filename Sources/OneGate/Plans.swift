@@ -264,7 +264,8 @@ func fetchReviewNotes(repository: String, bound: Int) throws -> String {
     ? "" : "origin's notes were not fetched, git fetch ended with \(end): \(said)"
 }
 
-/// Every line of the review notes on `commit`, of each ref of the checkout's own and each fetched from origin.
+/// Every line of the review notes on `commit`, of each ref of the checkout's own and each fetched from origin. A note git
+/// cannot read is refused, as without it a plan already reviewed would be taken for one that waits.
 func reviewLines(of commit: String, repository: String) throws -> [String] {
   let refs = try answer(
     git(["for-each-ref", "--format=%(refname)", reviewNotesOnOrigin, reviewNotesFetched]),
@@ -272,10 +273,16 @@ func reviewLines(of commit: String, repository: String) throws -> [String] {
   ).split(separator: "\n")
   var lines: [String] = []
   for ref in refs {
-    let (end, note) = try attempt(
-      git(["notes", "--ref", String(ref), "show", commit]), in: repository)
-    // git notes show ends with 1 where the commit has no note in the ref
-    if end == .exited(0) { lines += note.split(separator: "\n").map(String.init) }
+    let note = try answerWhereItPasses(
+      git(["notes", "--ref", String(ref), "show", commit]), in: repository,
+      refused: { refused in
+        // where the commit has no note in the ref
+        guard refused.end != .exited(1) else { return }
+        throw Refused(
+          "the note on \(commit) in \(ref) of \(repository) cannot be read, so whether it is reviewed is not known: "
+            + "\(refused)", end: refused.end)
+      })
+    lines += (note ?? "").split(separator: "\n").map(String.init)
   }
   return lines
 }

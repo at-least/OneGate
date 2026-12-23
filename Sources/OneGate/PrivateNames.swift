@@ -539,11 +539,18 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 /// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
-/// made yet.
+/// made yet. The ref alone is asked for and no object, as git then ends with 1 for such a repository and nothing else: a
+/// commit it cannot read is HEAD all the same, and the command that is given it refuses it by git's own words.
 func headOrNoFile(of repository: String) throws -> String {
-  let (end, _) = try attempt(
-    git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]), in: repository)
-  return end == .exited(0) ? "HEAD" : emptyTree
+  let head = try answerWhereItPasses(
+    git(["rev-parse", "--verify", "--quiet", "HEAD"]), in: repository,
+    refused: { refused in
+      guard refused.end != .exited(1) else { return }
+      throw Refused(
+        "whether \(repository) has a commit yet is not known, as git cannot read its HEAD: \(refused)",
+        end: refused.end)
+    })
+  return head == nil ? emptyTree : "HEAD"
 }
 
 /// origin's branch that the push goes to: its HEAD's, else main. Where none is fetched origin is asked: one with no
