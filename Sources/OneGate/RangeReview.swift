@@ -188,6 +188,48 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
 private let lookAtTheClone =
   "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
 
+/// The commit `name` names, whole, nil where it names none that `clone` holds. Whatever else git ends with, as where it
+/// cannot read the commit, is no such answer, and is refused with `what` as what is not known.
+private func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
+  -> String?
+{
+  let words = git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
+  let (end, text) = try attempt(words, in: clone)
+  switch end {
+  // asked again for the commit alone, as `text` has what git warns of too
+  case .exited(0): return try answer(words, in: clone)
+  case .exited(1): return nil
+  default:
+    throw Refused(
+      "\(what) is not known in \(clone), as git rev-parse ended with \(end): \(text)\n\(lookAtTheClone)"
+    )
+  }
+}
+
+/// Whether `tip`, which a refusal calls `name`, reaches `commit`, both of them commits that `clone` holds (`commitNamed`).
+func isReached(_ commit: String, by tip: String, called name: String, in clone: String) throws
+  -> Bool
+{
+  let (end, text) = try attempt(git(["merge-base", "--is-ancestor", commit, tip]), in: clone)
+  switch end {
+  case .exited(0): return true
+  case .exited(1): return false
+  default:
+    throw Refused(
+      "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
+        + "\(end): \(text)\n\(lookAtTheClone)")
+  }
+}
+
+/// The tip of each start line `reviewer` noted, whole, but of those the clone lacks, as of a branch rebased since.
+func startsNoted(by reviewer: String, lines: [String], in clone: String) throws -> [String] {
+  try lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer && $0.end == .start }
+    .compactMap {
+      try commitNamed(
+        $0.tip, whichTells: "whether \($0.tip.prefix(12)) of a start line is a commit", in: clone)
+    }
+}
+
 /// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
 /// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
 private func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
@@ -200,16 +242,15 @@ private func defaultBranch(of clone: String) throws -> (branch: String, tip: Str
   guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
     throw unknown("none")
   }
-  let tip = try attempt(
-    git(["rev-parse", "--verify", "--quiet", "\(head.text)^{commit}"]), in: clone)
-  switch tip.end {
-  case .exited(0): return (head.text, tip.text)
-  case .exited(1): throw unknown("\(head.text), which is no commit there")
-  default:
-    throw Refused(
-      "the last commit of \(head.text) is not known in \(clone), as git rev-parse ended with \(tip.end): \(tip.text)\n"
-        + "\(lookAtTheClone)")
-  }
+  let last = "the last commit of \(head.text)"
+  if let tip = try commitNamed(head.text, whichTells: last, in: clone) { return (head.text, tip) }
+  // git rev-parse ends the same for a ref that is gone and for one whose commit the clone lacks, which naming the branch
+  // again does not mend
+  let ref = try attempt(git(["show-ref", "--verify", "--quiet", head.text]), in: clone)
+  if ref.end == .exited(1) { throw unknown("\(head.text), which is gone there") }
+  throw Refused(
+    "\(last) is not known in \(clone), as the ref stands there and its commit does not"
+      + "\(ref.text.isEmpty ? "" : ": \(ref.text)")\n\(lookAtTheClone)")
 }
 
 /// Those of `rangesBeganAfter` that count, whole: the commits of the clone that `tip` of `branch` reaches, as the old
@@ -221,26 +262,19 @@ private func beganAfter(
   var said: [String] = []
   var counted: [String] = []
   for given in rangesBeganAfter(by: reviewer, lines: lines) {
-    let found = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(given)^{commit}"]), in: clone)
-    guard found.end == .exited(0) else {
+    let asked = "whether \(given.prefix(12)) of a finished line is a commit"
+    guard let commit = try commitNamed(given, whichTells: asked, in: clone) else {
       said.append(
         "\(given.prefix(12)) of a finished line is no commit of this clone, so it is passed over")
       continue
     }
-    let reached = try attempt(git(["merge-base", "--is-ancestor", found.text, tip]), in: clone)
-    switch reached.end {
-    case .exited(0):
-      if !counted.contains(found.text) { counted.append(found.text) }
-    case .exited(1):
+    guard try isReached(commit, by: tip, called: branch, in: clone) else {
       said.append(
         "\(given.prefix(12)) of a finished line is no commit that \(branch) reaches, so it is passed over"
       )
-    default:
-      throw Refused(
-        "whether \(branch) reaches \(given.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
-          + "\(reached.end): \(reached.text)\n\(lookAtTheClone)")
+      continue
     }
+    if !counted.contains(commit) { counted.append(commit) }
   }
   return (counted, said)
 }

@@ -571,7 +571,9 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
     case .atTheTip?: true
     case .after(let tips)?:
       try tips.contains {
-        try attempt(git(["merge-base", "--is-ancestor", commit, $0]), in: clone).end == .exited(0)
+        try isReached(
+          commit, by: $0, called: "the start \($0.prefix(12)) of the ranges of \(reviewer)",
+          in: clone)
       }
     case nil: false
     }
@@ -620,14 +622,13 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
 private enum StartOfItsRanges {
   /// It has not begun (`hasBegunItsRanges`): they will begin at the tip.
   case atTheTip
-  /// After each of these, which its start lines name: none where its first range was the repository's whole history.
+  /// After each of these commits of the clone, which its start lines name (`startsNoted`): none where its first range was
+  /// the repository's whole history.
   case after([String])
 }
 
 private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {
   let lines = try linesNoted(by: reviewer, in: clone)
   guard try hasBegunItsRanges(reviewer, lines: lines, in: clone) else { return .atTheTip }
-  return .after(
-    lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer && $0.end == .start }
-      .map(\.tip))
+  return .after(try startsNoted(by: reviewer, lines: lines, in: clone))
 }
