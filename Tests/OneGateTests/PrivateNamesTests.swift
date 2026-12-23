@@ -395,6 +395,8 @@ private func checkedOnceItsRefsChanged(_ changes: (String) throws -> Void) throw
     // git's own address in place of the one the look reads, so that origin answers
     try git(["config", "url.\(origin).insteadOf", "git@github.com:owner/tool.git"], in: folder)
     try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    // a fetch of git 2.48 or later makes origin's HEAD, an earlier one none
+    try git(["config", "remote.origin.followRemoteHEAD", "never"], in: folder)
     try git(["fetch", "--quiet", "origin"], in: folder)
     try write(["notes.md": "of kite\n"], in: folder)
     try commit("Tell of kite", in: folder)
