@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where the runs of `onegate test --all --note --unattended` keep what they printed, in the user's home folder.
-let unattendedLogsInHome = ".cache/onegate/unattended"
+/// Where the runs of `one-gate test --all --note --unattended` keep what they printed, in the user's home folder.
+let unattendedLogsInHome = ".cache/one-gate/unattended"
 
 /// What the words end with where no gate began, as with no swift on the PATH.
 package func statusWhereNothingRan(_ words: [String]) -> Int32 {
@@ -19,7 +19,7 @@ private struct Ready {
   let recorded: [String]
 }
 
-/// `onegate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
+/// `one-gate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
 /// status and the last lines printed, as another program sent it to this machine and nobody sees more. A pass is noted
 /// as `--note` does; after a failure the failed steps run once more, and what failed is noted in `failuresRef`, or,
 /// where it passed then or the cause may be the machine's (`isOfTheCommit`), in `undecidedRef`: a pass after what may be
@@ -90,7 +90,7 @@ private func ready(
 }
 
 private let notedAsUndecided =
-  "It is noted on the commit, \(undecidedRef(of: .current)), as neither its pass nor surely its failure: onegate due "
+  "It is noted on the commit, \(undecidedRef(of: .current)), as neither its pass nor surely its failure: one-gate due "
   + "names the commit, while it is main's tip, until \(undecidedAtMost) runs of it ended so, and from then on prints "
   + "undecidedOnOwnMachine for it, at which somebody is to read the output."
 
@@ -114,7 +114,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     say(
       .failed(
         "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
-          + "for what is said above: once that is mended, onegate test --all --note here notes it, and runs no step where "
+          + "for what is said above: once that is mended, one-gate test --all --note here notes it, and runs no step where "
           + "the pass is recorded (exit status \(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
@@ -144,16 +144,16 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
-      "The failure is noted on the commit, \(failuresRef): onegate due does not name the commit again, and onegate "
+      "The failure is noted on the commit, \(failuresRef): one-gate due does not name the commit again, and one-gate "
       + "passed says what failed."
     (status, ended) = (1, failed)
   }
   let teller = ToldBy(
-    run: "onegate test --all --note \(Run.unattended) of \(of)",
-    onceMended: "onegate due names its new tip", inPlaceOfAMend: inPlaceOfAMend,
-    whatGivesAPass: "a run that passes at once gives it one, as onegate test --all --note does.",
+    run: "one-gate test --all --note \(Run.unattended) of \(of)",
+    onceMended: "one-gate due names its new tip", inPlaceOfAMend: inPlaceOfAMend,
+    whatGivesAPass: "a run that passes at once gives it one, as one-gate test --all --note does.",
     also: refusal.map {
-      "How it ended is NOT noted on the commit, so onegate due names it again as if it had not run: \($0)"
+      "How it ended is NOT noted on the commit, so one-gate due names it again as if it had not run: \($0)"
     } ?? noted, readFrom: .itsEnd)
   let commits = try commitsSinceAPass(to: commit, in: repository)
   say(.failed(message(of: run, by: teller, commits: commits)))
@@ -188,7 +188,7 @@ private func commitsSinceAPass(to commit: String, in repository: Repository) thr
   }
 }
 
-/// `onegate reads --note`: a look, and that it was noted on the commit in `readsRef`, by which `onegate due` knows when
+/// `one-gate reads --note`: a look, and that it was noted on the commit in `readsRef`, by which `one-gate due` knows when
 /// the next is due. It is noted whatever the look found, but for one that a signal or an error of its own ended, and
 /// ends as the look does; one that found nothing and could not be noted ends with `passedWithNoNote`.
 func notingTheLook(
@@ -200,8 +200,8 @@ func notingTheLook(
     let gate = try repository.blob(descriptionFile, of: commit)
   else {
     throw Refused(
-      "onegate reads --note notes its look on HEAD, and the files are not all as HEAD has them: commit them, or run "
-        + "onegate reads, which notes nothing")
+      "one-gate reads --note notes its look on HEAD, and the files are not all as HEAD has them: commit them, or run "
+        + "one-gate reads, which notes nothing")
   }
   let ended = Result { try look() }
   let judged: Bool
@@ -222,7 +222,7 @@ func notingTheLook(
   }
   say(
     .failed(
-      "gate: origin has no note of this look at the reads, so onegate due names it again: \(refusal)"
+      "gate: origin has no note of this look at the reads, so one-gate due names it again: \(refusal)"
     ))
   let status = try ended.get()
   return status == 0 ? passedWithNoNote : status

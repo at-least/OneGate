@@ -1,0 +1,39 @@
+/// The program that `one-gate` takes the place of, and the description it reads in that of `one-gate.json`. A repository
+/// moves by itself, so both programs stand on a machine until each has, and this one runs nothing that goes by a
+/// description where the former one's stands.
+let formerProgram = "onegate"
+package let formerDescriptionFile = "onegate.json"
+
+/// Refuses `root`, a checkout that holds the former program's description, naming what to run there; `words` are those
+/// this program was given.
+func refuseTheFormerDescription(
+  in root: String, asked words: [String], has: (String) throws -> Bool
+) throws {
+  guard try has(formerDescriptionFile) else { return }
+  let former = "the description of \(formerProgram), the program before one-gate"
+  guard try has(descriptionFile) else {
+    throw Refused(
+      "\(root) has \(formerDescriptionFile), \(former): run one-gate format, which moves this repository, then "
+        + "one-gate test. A branch that is not to move yet is run by \(formerProgram): "
+        + typedInAShell([formerProgram] + words))
+  }
+  throw Refused(
+    "\(root) has \(descriptionFile), and \(formerDescriptionFile) still, \(former); one-gate does not read that one: "
+      + "\(mendOfBoth), and run \(typedInAShell(["one-gate"] + words))")
+}
+
+private let mendOfBoth =
+  "put what was added to \(formerDescriptionFile) since into \(descriptionFile), delete \(formerDescriptionFile) (git rm "
+  + "\(formerDescriptionFile))"
+
+/// Why a clone is left out whose main, of which `has` is asked, holds the former program's description; nil where it holds
+/// none. It is asked before what GitHub's runs came to is told, as the mend would be told in the words of a program that
+/// runs nothing there.
+package func whyLeftOutForTheFormerDescription(
+  where has: (String) throws -> Bool
+) throws -> String? {
+  guard try has(formerDescriptionFile) else { return nil }
+  return try has(descriptionFile)
+    ? "it has moved to one-gate: its main has \(descriptionFile), and \(formerDescriptionFile) still: \(mendOfBoth)"
+    : "it has not moved to one-gate yet: its main has \(formerDescriptionFile)"
+}

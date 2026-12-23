@@ -36,7 +36,7 @@
         [
           "reviewer.sh": "#!/bin/sh\nexit 9\n", "plan.md": "Review the plan.\n",
           "range.md": "Review the range.\n", "sign/in": "signed in\n", "tools/kite": "a tool\n",
-          ".config/onegate/review.json": """
+          ".config/one-gate/review.json": """
           {"findings": "\(findings)",
            "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
@@ -132,7 +132,7 @@
       #expect(try findingsFile("\(id)/proof.sh", beside: checkout) == "grep -q string string.txt")
       #expect(try findingsFile("\(id)/passwd", beside: checkout) == nil)
       let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/onegate/reviews")
+        atPath: "\(home)/.cache/one-gate/reviews")
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
       let again = try oneGate(
@@ -273,7 +273,7 @@
         "kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout)
       #expect(finding?.contains("state: open") == true)
       let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/onegate/reviews")
+        atPath: "\(home)/.cache/one-gate/reviews")
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
     }
@@ -563,7 +563,7 @@
         given="HOME|PATH|LANG|USER|LOGNAME|SHELL|PWD|INVOCATION_ID|MANAGERPID|SYSTEMD_EXEC_PID|MEMORY_PRESSURE_(WATCH|WRITE)"
         others=$(env | cut -d= -f1 | grep -v -x -E "$given")
         [ -z "$others" ] || no "it is given the variables $others"
-        groups=$(find /sys/fs/cgroup -writable 2>/dev/null | grep -v '/onegate-review-[^/]*/memory.pressure$')
+        groups=$(find /sys/fs/cgroup -writable 2>/dev/null | grep -v '/one-gate-review-[^/]*/memory.pressure$')
         [ -z "$groups" ] || no "it writes to $groups"
         [ "$(ls /dev/pts)" = ptmx ] || no "it is given the terminals $(ls /dev/pts)"
         python3 -I -c 'import pty; pty.openpty()' || no "it opens no terminal of its own"
@@ -579,7 +579,7 @@
       let (end, text) = try oneGate(
         "review", "range", in: checkout,
         environment: .ofThisProcess(adding: ["HOME": home, "SSH_AUTH_SOCK": "\(folder)/agent"]))
-      let answers = try attempt(["sh", "-c", "cat '\(home)'/.cache/onegate/reviews/kite/*.txt"])
+      let answers = try attempt(["sh", "-c", "cat '\(home)'/.cache/one-gate/reviews/kite/*.txt"])
       #expect(end == .exited(0), "\(text)\n\(answers.text)")
     }
   }
@@ -615,15 +615,15 @@
       try reviewer(
         "mkdir -p /tmp/locked/inside; chmod 0 /tmp/locked; echo x > /review/found/begun; sleep 100\n",
         in: home)
-      let running = "\(home)/.cache/onegate/reviews/.running"
+      let running = "\(home)/.cache/one-gate/reviews/.running"
       let ended = try attempt(
         [
           "bash", "-c",
           """
-          "$ONEGATE" review range & pid=$!
+          "$ONE_GATE" review range & pid=$!
           until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
           kill -\(signal) $pid; wait $pid
-          echo "$pid $(systemctl --user list-units --plain --no-legend "onegate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          echo "$pid $(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
       let last = try #require(ended.text.split(separator: "\n").last).split(separator: " ")
@@ -637,7 +637,7 @@
       #expect(next.end == .exited(0), "\(next.text)")
       let units = try answer([
         "systemctl", "--user", "list-units", "--plain", "--no-legend",
-        "onegate-review-\(last[0])-*",
+        "one-gate-review-\(last[0])-*",
       ])
       #expect(units == "", "\(units)")
       let folders = try FileManager.default.contentsOfDirectory(atPath: running)

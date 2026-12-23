@@ -85,7 +85,7 @@ if place == "simulator" {
     })
 }
 if place == "steps-on-simulators" {
-  // every step of the folder's onegate.json, their simulators held in the folder given; with a lock's name after it, as
+  // every step of the folder's one-gate.json, their simulators held in the folder given; with a lock's name after it, as
   // the background's run does, which gives way to another that waits for that lock
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
@@ -100,7 +100,7 @@ if place == "steps-on-simulators" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "steps-of-xcodebuild" {
-  // every step of the folder's onegate.json, macOS's reports of crashes in the folder given, and each question after the
+  // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and each question after the
   // tests given the seconds that follow
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
@@ -150,7 +150,7 @@ if place == "asks-docker" {
   exit(0)
 }
 if place == "unattended" {
-  // onegate test --all --note --unattended of the folder's checkout, each run of whose gate is this program's `test`
+  // one-gate test --all --note --unattended of the folder's checkout, each run of whose gate is this program's `test`
   exit(
     runUnattended(
       ["--all", "--note", Run.unattended], in: FileManager.default.currentDirectoryPath,
@@ -226,7 +226,7 @@ if place == "says" {
 }
 /// What a signal's lines are read of: a step that waits for a program, sent the signal by its name, or by the gate itself.
 if place == "private-names" {
-  // a commit's message read as onegate private-names reads it, GitHub's list given
+  // a commit's message read as one-gate private-names reads it, GitHub's list given
   exit(
     privateNamesMain(
       Array(CommandLine.arguments.dropFirst(2)), say: say,
@@ -266,7 +266,7 @@ if place == "ended-by" {
         try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
         kill(getpid(), SIGTERM)
       case "told":
-        let script = #"echo "a program is given ${ONEGATE_PLACE:-no place}"; kill -TERM $PPID"#
+        let script = #"echo "a program is given ${ONE_GATE_PLACE:-no place}"; kill -TERM $PPID"#
         try run(["sh", "-c", script], output: .ofThisProcess, errors: .ofThisProcess)
       case "twice":
         try run(

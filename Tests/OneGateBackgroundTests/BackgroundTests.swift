@@ -6,11 +6,11 @@ import Testing
 
 @testable import OneGateBackground
 
-/// A repository `app` in a folder of repositories, cloned from an origin, whose `onegate` is a script: it writes its words
+/// A repository `app` in a folder of repositories, cloned from an origin, whose `one-gate` is a script: it writes its words
 /// and its folder's `state` to `ran`, and exits as the script says; asked its systems, it runs `asked` first. `tell` and
 /// `alert` write what they are given.
 private func withApp(
-  gate script: String, files: [String: String] = ["onegate.json": "{}"],
+  gate script: String, files: [String: String] = ["one-gate.json": "{}"],
   systems: String = "Linux macOS",
   asked: String = "", watching: String? = nil, ci: [String] = [],
   _ work: (_ folder: String, _ background: inout Background) throws -> Void
@@ -124,7 +124,7 @@ private final class Said: Sendable {
     let told = text("\(folder)/told")
     #expect(
       told.hasPrefix(
-        "\(systemTold) --from OneGate app The background's onegate test --all on app's main at "))
+        "\(systemTold) --from OneGate app The background's one-gate test --all on app's main at "))
     #expect(told.contains("did not pass: failed at p/a; run once more, it ended so: failed at p/a"))
     #expect(told.contains("\(background.folder)/logs/app-"))
     try runLate(background)
@@ -136,7 +136,7 @@ private final class Said: Sendable {
 /// program's output comes before it: the message holds both, and takes neither line alone for the cause.
 @Test func aRefusalThatNamesNoStepIsToldWithTheWholeEndOfTheOutput() throws {
   for refusal in [
-    "gate: onegate.Dockerfile is not there: write it, as\nFROM swift\nRUN apt-get update",
+    "gate: one-gate.Dockerfile is not there: write it, as\nFROM swift\nRUN apt-get update",
     "gate: all it printed is kept in a file\nan error\nswift build ended with exit status 1: mend it",
   ] {
     try withApp(gate: "echo '\(refusal)'; exit 1") { folder, background in
@@ -146,8 +146,8 @@ private final class Said: Sendable {
         told.contains(
           "did not pass: no step it names; run once more, it ended so: no step it names.\n"),
         "\(told)")
-      // onegate test alone never asks for what onegate test --all refused
-      #expect(!told.contains("onegate test runs those steps"), "\(told)")
+      // one-gate test alone never asks for what one-gate test --all refused
+      #expect(!told.contains("one-gate test runs those steps"), "\(told)")
       #expect(told.contains("what it printed last, below, says what to mend"), "\(told)")
       #expect(told.hasSuffix("\nBoth runs printed last:\n\(refusal)\n"), "\(told)")
       // it is a message by itself, read from its top
@@ -387,11 +387,19 @@ private final class Said: Sendable {
   }
 }
 
-/// Its gate is the other program's to run, whose schedule tells of GitHub's runs too; and so with a description it left
-/// behind.
-@Test(arguments: [[:], ["onegate.json": "{}"]])
-func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) throws {
-  let files = left.merging(["one-gate.json": "{}"]) { $1 }
+/// Its gate is the former program's to run, whose schedule tells of GitHub's runs too; and so with a description of each.
+/// What its session has not taken yet is told once the repository has moved, as its commands run nothing there before.
+@Test(arguments: [
+  ([:], "app: left out, as it has not moved to one-gate yet: its main has onegate.json"),
+  (
+    ["one-gate.json": "{}"],
+    "app: left out, as it has moved to one-gate: its main has one-gate.json, and onegate.json still: "
+  ),
+])
+func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
+  more: [String: String], why: String
+) throws {
+  let files = more.merging(["onegate.json": "{}"]) { $1 }
   try withApp(gate: "exit 0", files: files, ci: ["all"]) { folder, background in
     let said = Said()
     background.say = { line in said.lines.withLock { $0.append("\(line)") } }
@@ -399,10 +407,10 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
       let tip = try commitTheWorkflow(in: folder)
       try note("unit failed", "gate-failed", on: tip, in: folder)
     #endif
-    // from before it moved, when no session took them
+    // from before, when no session took them
     var known = try background.read("app")
     func old(_ text: String) -> Known.Undelivered { .init(text: text, since: Date()) }
-    known.undelivered = old("The gate failed\nrun onegate test")
+    known.undelivered = old("The gate failed\nrun one-gate test")
     known.undeliveredNoEnd = old("GitHub ended no run\ngh run list")
     known.undeliveredReads = old("The reads miss a file\nadd it")
     try FileManager.default.createDirectory(
@@ -412,23 +420,35 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
     #expect(text("\(folder)/ran").isEmpty)
     #expect(text("\(folder)/told").isEmpty)
     let lines = said.lines.withLock { $0 }
+    #expect(lines.contains { $0.contains(why) }, "\(lines)")
+    let kept =
+      "app: what its session has not taken yet is kept until onegate.json is gone from its main: "
     #expect(
-      lines.contains {
-        $0.contains("app: left out, as it has moved to one-gate: its main has one-gate.json")
-          && $0.contains("and onegate.json still: ") == !left.isEmpty
-      }, "\(lines)")
-    func dropped() -> [String] {
-      said.lines.withLock { $0 }.filter { $0.contains("is dropped") }
-    }
-    let why = "app: what its session had not taken yet is dropped, as the repository has moved: "
-    #expect(
-      dropped()
+      lines.filter { $0.contains(" is kept until ") }
         == ["The gate failed", "GitHub ended no run", "The reads miss a file"].map {
-          "\(Line.passed(why + $0))"
+          "\(Line.passed(kept + $0))"
         })
-    // a later look has none left
+    let left = try background.read("app")
+    for message in Known.messages {
+      #expect(left[keyPath: message] == known[keyPath: message])
+    }
+
+    // once it has moved each is told
+    let repository = "\(folder)/repository"
+    try git(["rm", "--quiet", "onegate.json"], in: repository)
+    try write(["one-gate.json": "{}"], in: repository)
+    try commit("the move", in: repository)
     try background.run()
-    #expect(dropped().count == 3)
+    let told = text("\(folder)/told")
+    #if os(Linux)
+      // what GitHub ran of main since is the newer failure, which is told in place of the kept one
+      let failure = "unit failed"
+    #else
+      let failure = "The gate failed"
+    #endif
+    for message in [failure, "GitHub ended no run", "The reads miss a file"] {
+      #expect(told.contains(message), "\(told)")
+    }
   }
 }
 
@@ -571,7 +591,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
   }
 }
 
-/// A run of onegate reads that was not judged is told by the gate's last line, which says why: one for another reason
+/// A run of one-gate reads that was not judged is told by the gate's last line, which says why: one for another reason
 /// than the one alerted before is alerted, though its end is the same, and one for the same reason a day later is not.
 @Test func readsNotJudgedAreAlertedOnceForEachReason() throws {
   let script = """
@@ -590,7 +610,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
       try background.write(known, of: "app")
       try background.run()
     }
-    try judgedAndLate("onegate reads needs strace on the PATH")
+    try judgedAndLate("one-gate reads needs strace on the PATH")
     #expect(text("\(folder)/alerted").contains("needs strace"))
     try judgedAndLate("the traced run stopped at p/build")
     #expect(text("\(folder)/alerted").contains("stopped at p/build"))
@@ -601,7 +621,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
   }
 }
 
-/// A run of onegate reads that a signal or the machine ended prints a time or a size last, which differs each day: it is
+/// A run of one-gate reads that a signal or the machine ended prints a time or a size last, which differs each day: it is
 /// told by its end, and the same end a day later is not alerted again.
 @Test func readsNotJudgedAsTheyWereKilledAreAlertedOnce() throws {
   let script = """
@@ -620,7 +640,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
       try background.run()
     }
     #expect(
-      text("\(folder)/alerted").components(separatedBy: "onegate reads on app's main").count == 2)
+      text("\(folder)/alerted").components(separatedBy: "one-gate reads on app's main").count == 2)
   }
 }
 
@@ -636,7 +656,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
 }
 
 @Test func readsThatWereNotJudgedAreToldAsThat() throws {
-  let script = "[ \"$1\" = reads ] || exit 0; echo 'gate: onegate reads needs strace'; exit 69"
+  let script = "[ \"$1\" = reads ] || exit 0; echo 'gate: one-gate reads needs strace'; exit 69"
   try withApp(gate: script) { _, background in
     try runLate(background)
     var known = try background.read("app")
@@ -644,7 +664,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
     #expect(known.reads?.judged == false)
     let told = try #require(known.undeliveredReads?.text)
     #expect(told.contains("It did not hold every step's reads"))
-    #expect(told.contains("onegate reads needs strace"))
+    #expect(told.contains("one-gate reads needs strace"))
   }
 }
 
@@ -679,7 +699,7 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
 }
 
 private let workflow = """
-  jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v1, with: {systems: '["Linux", "macOS"]'}}}
+  jobs: {gate: {uses: at-least/one-gate/.github/workflows/gate-on-github.yml@v1, with: {systems: '["Linux", "macOS"]'}}}
   """
 
 private let macWorkflow = workflow.replacingOccurrences(of: "\"Linux\", ", with: "")
@@ -698,7 +718,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: "\(folder)/repository")
 }
 
-// GitHub's machines run Linux alone, and `onegate test-main` on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `one-gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A workflow that does not parse names no systems: the look at the repository fails, saying where its parser
   /// stopped, rather than reading it as a workflow of none.
@@ -709,7 +729,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       let fault = try background.read("app").fault?.text ?? ""
       #expect(
         fault.contains(".github/workflows/gate.yml does not parse as YAML (line 2"), "\(fault)")
-      #expect(text("\(folder)/ran").isEmpty, "no onegate test ran on this machine")
+      #expect(text("\(folder)/ran").isEmpty, "no one-gate test ran on this machine")
     }
   }
 
@@ -724,7 +744,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try note("Linux: p", "gate/linux", on: tip, in: folder)
       for _ in 1...2 { try background.run() }
       let told = text("\(folder)/told")
-      #expect(told.components(separatedBy: "GitHub's onegate test --all on app's main").count == 2)
+      #expect(told.components(separatedBy: "GitHub's one-gate test --all on app's main").count == 2)
       #expect(told.contains("at \(tip.prefix(12)) did not pass: failed at p/a\n"))
       #expect(told.contains(said))
 
@@ -733,7 +753,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try background.run()
       #expect(try background.read("app").lastPassed == tip)
       #expect(text("\(folder)/told") == told)
-      #expect(text("\(folder)/ran").isEmpty, "no onegate test ran on this machine")
+      #expect(text("\(folder)/ran").isEmpty, "no one-gate test ran on this machine")
     }
   }
 
@@ -744,7 +764,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try #require(linux != workflow)
       let tip = try commitTheWorkflow(linux, in: folder)
       let own =
-        "-- macOS\nonegate test --all --note --unattended, OneGate 0.42.0, ended now\ngate: failed at app/ui"
+        "-- macOS\none-gate test --all --note --unattended, OneGate 0.42.0, ended now\ngate: failed at app/ui"
       try note(own, "gate-failed", on: tip, in: folder)
       try runLate(background)
       #expect(text("\(folder)/told").isEmpty)
@@ -974,14 +994,14 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       let clone = "\(folder)/projects/app"
       // as the look fetches them, so that it fetches nothing of what is lost
       try git(
-        ["fetch", "--quiet", "origin", "+refs/notes/gate-failed:refs/notes/onegate-ci-failed"],
+        ["fetch", "--quiet", "origin", "+refs/notes/gate-failed:refs/notes/one-gate-ci-failed"],
         in: clone)
       func lose(_ object: String) throws {
         let id = try gitAnswer(["rev-parse", object], in: clone)
         try FileManager.default.removeItem(
           atPath: "\(clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
       }
-      try lose("refs/notes/onegate-ci-failed:\(tip)")
+      try lose("refs/notes/one-gate-ci-failed:\(tip)")
       try background.run()
       #expect(
         text("\(folder)/told").contains(
@@ -991,7 +1011,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       #expect(try background.read("app").endedOnCI == tip)
 
       try FileManager.default.removeItem(atPath: "\(background.folder)/known/app.json")
-      try lose("refs/notes/onegate-ci-failed^{tree}")
+      try lose("refs/notes/one-gate-ci-failed^{tree}")
       try background.run()
       let known = try background.read("app")
       #expect(known.fault == nil)
@@ -1010,13 +1030,13 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       let clone = "\(folder)/projects/app"
       try git(
         [
-          "fetch", "--quiet", "origin", "+refs/heads/main:refs/onegate/due",
-          "+refs/notes/gate-failed:refs/notes/onegate-due-failed",
+          "fetch", "--quiet", "origin", "+refs/heads/main:refs/one-gate/due",
+          "+refs/notes/gate-failed:refs/notes/one-gate-due-failed",
         ], in: clone)
-      let id = try gitAnswer(["rev-parse", "refs/notes/onegate-due-failed:\(older)"], in: clone)
+      let id = try gitAnswer(["rev-parse", "refs/notes/one-gate-due-failed:\(older)"], in: clone)
       try FileManager.default.removeItem(
         atPath: "\(clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
-      // onegate due's look, to which a note that cannot be read is an error
+      // one-gate due's look, to which a note that cannot be read is an error
       var notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
       let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
       let ends = try notes.onGitHub(running: [.linux], tip: tip)
@@ -1073,7 +1093,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
   }
 }
 
-// GitHub's machines run Linux alone, and `onegate test-main` on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `one-gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A repository of settings stands in the home folder: nobody was told that its run on GitHub's machines failed.
   @Test func aRepositoryOutsideTheFolderIsToldOfByItsOwnName() throws {
@@ -1093,7 +1113,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try background.run()
       #expect(
         text("\(folder)/told").hasPrefix(
-          "linux --from OneGate home-files GitHub's onegate test --all on home-files's main"))
+          "linux --from OneGate home-files GitHub's one-gate test --all on home-files's main"))
 
       // two of one name would share what is known of them
       try git(
@@ -1216,7 +1236,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
   }
 }
 
-// GitHub's machines run Linux alone, and `onegate test-main` on macOS reads none of their notes
+// GitHub's machines run Linux alone, and `one-gate test-main` on macOS reads none of their notes
 #if os(Linux)
   /// A private repository whose workflow is taken away is run here from its next commit on, though the looks at GitHub's
   /// runs noted a pass of the commit before it.
@@ -1269,7 +1289,7 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
     #expect(text("\(background.folder)/worktrees/app/named") == "ciphertext of a named key")
     #expect(
       text("\(folder)/status") == "ended 0\nshown 0\nended 0\nshown 0\n",
-      "onegate systems, then onegate test --all")
+      "one-gate systems, then one-gate test --all")
   }
 }
 

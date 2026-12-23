@@ -11,7 +11,7 @@ func failure(_ output: String, why lines: String, said: String) -> String {
 let failuresFolder = failuresKept(ofContainer: environmentOfTheGate[insideVariable])
 
 func failuresKept(ofContainer name: String?) -> String {
-  "\(NSHomeDirectory())/.cache/onegate/failures" + (name.map { "/\($0)" } ?? "")
+  "\(NSHomeDirectory())/.cache/one-gate/failures" + (name.map { "/\($0)" } ?? "")
 }
 
 private let failuresKeptDays = 14.0

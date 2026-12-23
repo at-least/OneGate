@@ -12,7 +12,7 @@ private func ran(
   try inFolder { folder in
     try write(["log": "\(printed)\n"], in: folder)
     var began = 0
-    let run = try wholeRun(by: "onegate") { _ in
+    let run = try wholeRun(by: "one-gate") { _ in
       began += 1
       return GateRun(
         end: ends[began - 1], log: "\(folder)/log", gaveWay: false,
@@ -37,7 +37,7 @@ private func ran(
   #expect(second.run.failures.map(\.told) == ["failed at p/a", ended])
 }
 
-/// A log that cannot be deleted is an error, which `onegate test-main` ends its look with, and no log kept unseen.
+/// A log that cannot be deleted is an error, which `one-gate test-main` ends its look with, and no log kept unseen.
 @Test func anOldLogThatCannotBeDeletedIsAnError() throws {
   try inFolder { folder in
     let logs = "\(folder)/logs"
@@ -88,19 +88,19 @@ private func ran(
   try inFolder { folder in
     try write(["log": "gate: failed at planted/word\n"], in: folder)
     for (stopped, key, again) in [
-      (.parts(["failed at p/a"]), "failed at p/a", ["onegate", "test"]),
+      (.parts(["failed at p/a"]), "failed at p/a", ["one-gate", "test"]),
       (
         .nowhereItNames, "no step it names, its last line: gate: failed at planted/word",
-        ["onegate", "test", "--all"]
+        ["one-gate", "test", "--all"]
       ),
       (
         .afterItsLastPart(.folderLeft),
         "stopped at the end, after its last part, as a step left a folder that cannot be removed",
-        ["onegate", "test", "--all"]
+        ["one-gate", "test", "--all"]
       ),
     ] as [(WhereAGateStopped, String, [String])] {
       var words: [[String]] = []
-      let run = try wholeRun(by: "onegate") {
+      let run = try wholeRun(by: "one-gate") {
         words.append($0)
         return GateRun(
           end: .exited(1), log: "\(folder)/log", gaveWay: false, stopped: stopped)

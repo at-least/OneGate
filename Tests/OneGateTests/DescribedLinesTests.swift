@@ -79,7 +79,7 @@ private func refusal(_ lines: DescribedLines) -> String? {
 @Test func anExceptionWhoseFilesHoldNoSuchLineIsRefused() {
   #expect(
     refusal(DescribedLines(pattern: "let b", among: ["Sources"], except: ["Sources/a.swift"]))
-      == "\"except\" names Sources/a.swift, and no line there holds what let b takes: delete it from onegate.json"
+      == "\"except\" names Sources/a.swift, and no line there holds what let b takes: delete it from one-gate.json"
   )
 }
 

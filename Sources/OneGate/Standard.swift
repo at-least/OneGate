@@ -222,13 +222,13 @@ func firstLines(ofFile file: String) -> [Substring] {
   return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }
 
-/// Refuses what is not the standard every gate holds a repository to, in `onegate test`: a configuration of its own, an
+/// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own, an
 /// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
 /// target built without the standard settings, a Swift target whose dependencies are not what its files import, an Xcode
 /// project held but as a project.yml, and on macOS an Xcode target that resolves to other settings. README's section on
 /// the standard lists them.
 ///
-/// `frozen` is `onegate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
+/// `frozen` is `one-gate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
 /// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look.
 package func refuseWhatIsNotTheStandard(
@@ -342,7 +342,7 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
   if !own.isEmpty {
     throw Refused(
       "\(Set(own).sorted().joined(separator: " ")): OneGate holds the one configuration of every repository, which "
-        + "onegate test, onegate format and onegate gradle give the tools: delete these, and a build file's line "
+        + "one-gate test, one-gate format and one-gate gradle give the tools: delete these, and a build file's line "
         + "that names one")
   }
 }
@@ -458,7 +458,7 @@ private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String)
           + swift, files: swift.count, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
-          "\(output)\nthe files above are not as swift-format's standard has them: onegate format rewrites the layout, "
+          "\(output)\nthe files above are not as swift-format's standard has them: one-gate format rewrites the layout, "
             + "and a finding it leaves, its rule in brackets, is mended by hand as the rule asks")
       }
     }
@@ -493,7 +493,7 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
     if let changed = try ktfmtChanged(
       attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
     {
-      throw Refused("\(changed)\nktfmt would change the files above: onegate format rewrites them")
+      throw Refused("\(changed)\nktfmt would change the files above: one-gate format rewrites them")
     }
   }
 }
@@ -561,7 +561,7 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
   }
 }
 
-/// `onegate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
+/// `one-gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
 /// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
@@ -634,7 +634,7 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       throw Refused(
         "\(refused)\n\(written.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
           + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
-          + "the above and run onegate format again", end: refused.end)
+          + "the above and run one-gate format again", end: refused.end)
     }
     var isAStopNamed = false
     defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
@@ -646,7 +646,7 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       let now = FileManager.default.fileExists(atPath: path) ? try textInUTF8(ofFile: path) : nil
       guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
         throw Refused(
-          "\(file) was changed or taken away while swift-format ran, and is left so: run onegate format again, as each "
+          "\(file) was changed or taken away while swift-format ran, and is left so: run one-gate format again, as each "
             + "precondition and preconditionFailure in it, and in the files after it, is not written yet"
         )
       }
@@ -657,7 +657,7 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       } catch {
         throw Refused(
           "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
-            + "has to be allowed to write in its folder) and run onegate format again, as each precondition and "
+            + "has to be allowed to write in its folder) and run one-gate format again, as each precondition and "
             + "preconditionFailure in it, and in the files after it, is as it was")
       }
       // before the next file, as no later run finds a stop that is written
@@ -671,7 +671,7 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
   }
 }
 
-/// `onegate format` judges no message, as nothing in one tells whether it says what holds or what was broken.
+/// `one-gate format` judges no message, as nothing in one tells whether it says what holds or what was broken.
 private let whatToDoWithTheStopsNamed =
   "gate: each place above was a precondition or preconditionFailure, whose message a release build does not print. Many "
   + "such messages say what holds, as they stood beside a condition. A crash now prints each, so each has to say what was "
@@ -697,7 +697,7 @@ func withConfiguration(_ text: String, named name: String, _ work: (String) thro
 }
 
 /// The jars a gate fetches, kept in the home folder, as a cleaner of the temporary folder deletes old files.
-var jarFolder: String { "\(NSHomeDirectory())/.cache/onegate/jars" }
+var jarFolder: String { "\(NSHomeDirectory())/.cache/one-gate/jars" }
 
 private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
   ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options

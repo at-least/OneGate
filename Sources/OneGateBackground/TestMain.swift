@@ -1,7 +1,7 @@
 import Foundation
 package import OneGate
 
-/// `onegate test-main`, given its own words: one look at every repository of the machine, for a schedule to start.
+/// `one-gate test-main`, given its own words: one look at every repository of the machine, for a schedule to start.
 /// `home` is the user's home folder.
 package func testMain(_ words: [String], home: String, say: (Line) -> Void = say) -> Int32 {
   let background: Background
@@ -13,13 +13,13 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
     // whether a program may, and the run then stands there with nothing more said
     say(
       .passed(
-        "onegate test-main: onegate \(oneGateVersion) begins as process \(getpid()), for \(background.projects); it opens "
-          + "its files in \(home)/.cache/onegate next, and where no line follows this one, that has not returned: on a "
+        "one-gate test-main: one-gate \(oneGateVersion) begins as process \(getpid()), for \(background.projects); it opens "
+          + "its files in \(home)/.cache/one-gate next, and where no line follows this one, that has not returned: on a "
           + "Mac, look at its screen for a question that waits for an answer"))
     // from before the wait for the lock, as another schedule's run may take hours and this one is at work all the while
     try background.giveSigns()
   } catch {
-    say(.failed("onegate: \(error)"))
+    say(.failed("one-gate: \(error)"))
     return 1
   }
   return saidWhenSignalled(say: say) {
@@ -31,7 +31,7 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
       return 0
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("onegate: \(error)"))
+      say(.failed("one-gate: \(error)"))
       return 1
     }
   }

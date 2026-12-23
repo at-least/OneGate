@@ -17,8 +17,8 @@
     }
     let gate = describedGate(try programs.map { try step($0, [$0, "--version"]) })
     try inRepository([
-      "src/a": "1", ".gitignore": ".build/\n", "onegate.json": gate,
-      "onegate.Dockerfile": image([]),
+      "src/a": "1", ".gitignore": ".build/\n", "one-gate.json": gate,
+      "one-gate.Dockerfile": image([]),
     ]) { folder in
       let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")
@@ -30,7 +30,7 @@
         packages.append(String(said.output.1))
       }
       try #require(packages.count == programs.count, "\(refused.text)")
-      try write(["onegate.Dockerfile": image(packages)], in: folder)
+      try write(["one-gate.Dockerfile": image(packages)], in: folder)
       let held = try oneGate("test", "--all", in: folder)
       #expect(held.end == .exited(0), "\(held.text)")
     }

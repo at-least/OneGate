@@ -24,10 +24,10 @@ import Testing
     #expect(answer != 0, "the file was not held for the work")
     #expect(
       said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
-        "onegate: waiting for the other process that holds the kite (\(path))",
-        "onegate: still waiting, for 0s now, for the other process that holds the kite",
-        "onegate: still waiting, for 0s now, for the other process that holds the kite",
-        "onegate: waited 0s for the kite, and holds it now", "worked",
+        "one-gate: waiting for the other process that holds the kite (\(path))",
+        "one-gate: still waiting, for 0s now, for the other process that holds the kite",
+        "one-gate: still waiting, for 0s now, for the other process that holds the kite",
+        "one-gate: waited 0s for the kite, and holds it now", "worked",
       ])
     // whether another could take it now is not asked, as a program that another test starts has the file held too until
     // it runs

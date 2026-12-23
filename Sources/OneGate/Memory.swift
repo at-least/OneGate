@@ -95,7 +95,7 @@ func waitForMemory(
       throw Refused(
         "\(gigabytes(now)) of the machine's memory is free, and it was under the \(gigabytes(memoryForARun)) a run begins "
           + "with for \(longest / 60) min, so nothing ran: end what holds it (ps aux, by its RSS) that is yours, or tell the "
-          + "user who holds it, and run onegate test again")
+          + "user who holds it, and run one-gate test again")
     }
     if !waited || told.duration(to: .now) >= .seconds(300) {
       say(

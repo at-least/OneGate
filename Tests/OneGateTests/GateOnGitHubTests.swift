@@ -26,7 +26,7 @@ private func script(ofStep name: String) throws -> String {
 @Test func theWorkflowBuildsTheTagOfItsOwnVersion() throws {
   let workflow = try String(contentsOf: workflowFile, encoding: .utf8)
   let checkout = try #require(
-    workflow.components(separatedBy: "repository: at-least/OneGate\n").dropFirst().first)
+    workflow.components(separatedBy: "repository: at-least/one-gate\n").dropFirst().first)
   #expect(checkout.hasPrefix("          ref: v\(oneGateVersion)\n"))
 }
 
@@ -54,7 +54,7 @@ private func failureNote(printed: String, status: String?) throws -> String {
       "p: passed a\ngate: every step passed and is recorded here, but origin has no note of it\n",
     status: "75")
   #expect(!passedWithNoNote.contains("came to no end of its own"), "\(passedWithNoNote)")
-  #expect(passedWithNoNote.contains("onegate test --all --note ended with exit status 75"))
+  #expect(passedWithNoNote.contains("one-gate test --all --note ended with exit status 75"))
   let left = try failureNote(
     printed: "gate: left /tmp/x, which cannot be removed: delete it\n", status: "1")
   #expect(!left.contains("came to no end of its own"), "\(left)")
@@ -163,12 +163,12 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
     try FileManager.default.createDirectory(
       atPath: "\(temp)/bin", withIntermediateDirectories: true)
     for (name, text) in [
-      ("onegate", "echo 'gate: failed at p/a'; exit 1"), ("swift", "echo 'Swift version 6'"),
+      ("one-gate", "echo 'gate: failed at p/a'; exit 1"), ("swift", "echo 'Swift version 6'"),
     ] {
       try Data("#!/bin/sh\n\(text)\n".utf8).write(to: URL(fileURLWithPath: "\(temp)/bin/\(name)"))
       try makeExecutable("\(temp)/bin/\(name)")
     }
-    let gateStep = try script(ofStep: "onegate test --all --note")
+    let gateStep = try script(ofStep: "one-gate test --all --note")
     let path = "\(temp)/bin:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
     let (end, _) = try attempt(
       ["bash", "-c", gateStep],
@@ -194,7 +194,7 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
   // ended before its job is, as a failure: GitHub calls a job past its own bound cancelled, and keeps nothing of it
   #expect(own.contains("    timeout-minutes: 150\n"))
   #expect(own.contains("timeout-minutes: 120\n        run: \(words)\n"))
-  #expect(own.contains(" onegate-build make build\n"))
+  #expect(own.contains(" one-gate-build make build\n"))
   // the program built in the container is not built again, and the Makefile's own lines run
   let lines = try answer(
     ["sh", "-c", "\(words) --dry-run"], in: root,

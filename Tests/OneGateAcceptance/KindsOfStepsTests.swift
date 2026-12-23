@@ -10,7 +10,7 @@ private func described(_ steps: String...) -> String {
 /// Runs the part by hand, as the standard is not what these tests are of.
 private func runs(_ words: String..., in folder: String) throws -> (end: End, text: String) {
   let words = words.isEmpty ? ["p"] : words
-  return try attempt([try besideTheTests("onegate"), "test"] + words, in: folder)
+  return try attempt([try besideTheTests("one-gate"), "test"] + words, in: folder)
 }
 
 /// By the native build system the tests of every target run in one process, and by the other each target's in one of its
@@ -52,7 +52,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     perl -e 'setpgrp(0, 0); exec(@ARGV)' "$@"
     echo ended >.build/between
     """,
-    "onegate.json": """
+    "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(words)], "fix": "f"}],
       "steps": [{"step": "unit", "stops-after": 5, "swift-test": {"package": "."\(system)},
@@ -98,7 +98,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     "web/a.test.ts": test
       + "test('one', () => {});\ntest('away', { skip: 'no server' }, () => {});\n",
     other: test + "test('two', () => {});\n",
-    "onegate.json": described(
+    "one-gate.json": described(
       #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["web"]}"#),
   ]) { folder in
     let passed = try runs(in: folder)
@@ -146,7 +146,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "sdk/gradlew": gradlew, "sdk/report": report(2), ".gitignore": "build/\n",
       "sdk/app/src/test/ATest.kt": "@Test fun a() {}\n",
       "sdk/app/src/test/BTest.java": "class BTest {\n  @Test\n  public void b() {}\n}\n",
-      "onegate.json": described(
+      "one-gate.json": described(
         #"{"step": "unit", "gradle-test": {"project": "sdk", "task": ":app:test", "sources": ["sdk/app/src/test"]}, "reads": ["sdk"]}"#
       ),
     ]) { folder in
@@ -200,7 +200,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       """
     try inRepository([
       "sdk/gradlew": gradlew, "sdk/a/A.kt": "", "sdk/b/B.kt": "",
-      "onegate.json": described(
+      "one-gate.json": described(
         #"{"step": "detekt", "gradle-detekt": {"project": "sdk", "task": "detekt", "plant": {"kotlin-package": "a", "folder": "sdk/a"}}, "reads": ["sdk"]}"#
       ),
     ]) { folder in
@@ -220,7 +220,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
 @Test func aStepByHandRunsWhatItNeedsFirst() throws {
   try inRepository([
     "src/a": "1", ".gitignore": "made\n",
-    "onegate.json": described(
+    "one-gate.json": described(
       #"{"step": "make", "run": ["sh", "-c", "echo 1 > made"], "reads": ["src"], "fix": "f"}"#,
       #"{"step": "other", "run": ["false"], "reads": ["src"], "fix": "f"}"#,
       #"{"step": "use", "run": ["cat", "made"], "needs": ["make"], "reads": ["src"], "fix": "f"}"#),
@@ -278,7 +278,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       """
     try inRepository([
       "project.yml": probe, "Tests/Tests.swift": tests, ".gitignore": "dd/\n*.xcodeproj/\n",
-      "onegate.json": described(step("all")),
+      "one-gate.json": described(step("all")),
     ]) { folder in
       try run(
         ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
@@ -291,13 +291,13 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         ), "\(all.text)")
 
       try write(
-        ["onegate.json": described(step("old", ", \"only-testing\": [\"ProbeTests/Old\"]"))],
+        ["one-gate.json": described(step("old", ", \"only-testing\": [\"ProbeTests/Old\"]"))],
         in: folder)
       let some = try runs(in: folder)
       #expect(some.end == .exited(1))
       #expect(
         some.text.contains(
-          "ProbeTests/Outer/one() ProbeTests/numbers(n:)\nno \"xcodebuild-test\" of onegate.json runs the tests above"
+          "ProbeTests/Outer/one() ProbeTests/numbers(n:)\nno \"xcodebuild-test\" of one-gate.json runs the tests above"
         ),
         "\(some.text)")
       #expect(
@@ -306,7 +306,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
 
       try write(
         [
-          "onegate.json": described(step("all")),
+          "one-gate.json": described(step("all")),
           "Tests/Tests.swift": tests + "@Test func bad() { #expect(1 == 2) }\n",
         ], in: folder)
       let failed = try runs(in: folder)
@@ -322,7 +322,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "\"step\": \"all\"", with: "\"step\": \"all\", \"under\": [\"scripts/under.sh\"]"
     ).replacing("[\"Tests\", ", with: "[\"Tests\", \"scripts\", ")
     try inRepository([
-      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "onegate.json": described(under),
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "one-gate.json": described(under),
       "scripts/under.sh": "#!/bin/sh\nTEST_RUNNER_ADDRESS=here exec \"$@\"\n",
       "Tests/Tests.swift": """
       import Foundation
@@ -356,7 +356,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     let silent = step("all").replacing(
       "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 20")
     try inRepository([
-      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "onegate.json": described(silent),
+      "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "one-gate.json": described(silent),
       "Tests/Tests.swift":
         "import Foundation\nimport Testing\n\n@Test func hangs() { Thread.sleep(forTimeInterval: 600) }\n",
     ]) { folder in
@@ -384,7 +384,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
   @Test func aRunWhoseProcessCrashesAsItExitsIsRefused() throws {
     try inRepository([
       "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n",
-      "onegate.json": described(step("all")),
+      "one-gate.json": described(step("all")),
       "Tests/Tests.swift":
         "import Darwin\nimport Testing\n\n@Test func a() { atexit { abort() } }\n",
     ]) { folder in
@@ -409,7 +409,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
   @Test func aRunThatXcodebuildStartedAgainAfterACrashIsRefusedThoughItPassed() throws {
     try inRepository([
       "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n/tools/\n",
-      "onegate.json": described(step("all")),
+      "one-gate.json": described(step("all")),
       "Tests/Tests.swift": "import Testing\n\n@Test func a() {}\n",
       "tools/xcodebuild": """
       #!/bin/sh
@@ -428,7 +428,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let again = try attempt(
-        [try besideTheTests("onegate"), "test", "p"], in: folder,
+        [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
       #expect(again.end == .exited(1))
       #expect(
@@ -444,7 +444,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 5")
     try inRepository([
       "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n/tools/\n",
-      "onegate.json": described(silent),
+      "one-gate.json": described(silent),
       "Tests/Tests.swift": "import Testing\n\n@Test func a() {}\n",
       "tools/xcodebuild": """
       #!/bin/sh
@@ -465,7 +465,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let hung = try attempt(
-        [try besideTheTests("onegate"), "test", "p"], in: folder,
+        [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
       #expect(hung.end == .exited(1))
       for said in [

@@ -10,7 +10,7 @@ struct DescribedPlant: Equatable, Sendable {
 struct DescribedChoice: Equatable, Sendable {
   let file: String
   let holds: String
-  /// Where `onegate.json` says so.
+  /// Where `one-gate.json` says so.
   let line: Int
 
   /// Refuses a build that has moved to another version than `what`, which detekt would resolve types by, naming where
@@ -174,7 +174,7 @@ struct DescribedGradleDetekt: Equatable, Sendable {
       package: plant.package, in: "\(root)/\(plant.folder)",
       linesByHand:
         "to see them, write detekt { debug = true } in the build file of \(task)'s project, type, at the repository's "
-        + "root:\n\(typedInAShell(["onegate", "gradle", project, task]))\nand take the debug = true out again"
+        + "root:\n\(typedInAShell(["one-gate", "gradle", project, task]))\nand take the debug = true out again"
     ) { _ in
       // the plant fails its own module's task, at which Gradle would start no other
       let (end, text) = try attempt(

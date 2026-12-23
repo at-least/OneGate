@@ -35,7 +35,7 @@ private func source(in folder: String) throws -> (url: String, sha256: String) {
     } throws: {
       "\($0)"
         == "\(url) is not the file its sha256 names, \(other), but \(sha256): "
-        + "a jar of onegate.json has the one its release page gives as its \"sha256\"; any other file is "
+        + "a jar of one-gate.json has the one its release page gives as its \"sha256\"; any other file is "
         + "one this version of OneGate names, so what was fetched is not it: run it again, and if it stays so, "
         + "tell OneGate's repository"
     }

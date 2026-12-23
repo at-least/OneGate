@@ -8,12 +8,12 @@ import Testing
     let alone = try oneGate(in: empty)
     #expect(alone.end == .exited(1))
     #expect(
-      alone.text.hasPrefix("onegate: its subcommands are onegate test [--all "), "\(alone.text)")
+      alone.text.hasPrefix("one-gate: its subcommands are one-gate test [--all "), "\(alone.text)")
     let version = try oneGate("version", in: empty)
     #expect(version.end == .exited(0), "\(version.text)")
     #expect(version.text.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
     let word = try oneGate("version", "x", in: empty)
-    #expect(word.text == "onegate: onegate version takes no x: onegate version")
+    #expect(word.text == "one-gate: one-gate version takes no x: one-gate version")
   }
 }
 
@@ -21,7 +21,7 @@ import Testing
 @Test func aSignalInAStepIsSaidWithItsSenderAndWhatPassed() throws {
   try inRepository([
     "src/a": "2",
-    "onegate.json": describedGate(
+    "one-gate.json": describedGate(
       describedStep("unit", "true"),
       describedStep("held", "grep -q 1 src/a || { : >../held; sleep 60; }")),
   ]) { folder in
@@ -36,7 +36,7 @@ import Testing
         kill -INT $gate
         status=0; wait $gate || status=$?
         echo "process $$: $status"
-        """, try besideTheTests("onegate"),
+        """, try besideTheTests("one-gate"),
       ], in: folder)
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     // its last line, as macOS's bash may say before it that its child's own setpgid was refused
@@ -56,13 +56,13 @@ import Testing
 @Test func aMachineWithNoSwiftIsToldToInstallItWhereSwiftIsNeeded() throws {
   try inFolder { home in
     let none = ["HOME": home, "PATH": "\(home)/empty"]
-    let program = try besideTheTests("onegate")
+    let program = try besideTheTests("one-gate")
     let (end, text) = try attempt(
       [program, "test"], in: home, environment: .ofThisProcess(adding: none))
     #expect(end == .exited(1))
     #expect(
       text
-        == "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
+        == "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
       "\(text)")
     for name in ["private-names", "running", "test-main", "version"] {
       let without = try attempt(
@@ -79,19 +79,19 @@ import Testing
 /// A program that waits for the machine's gates may ask from a sandbox, where macOS starts no setuid program. The gate that
 /// runs here is the one whose step asks.
 @Test func oneGateRunningNamesTheGatesThatRunFromInsideASandboxToo() throws {
-  let program = try besideTheTests("onegate")
+  let program = try besideTheTests("one-gate")
   var words = "'\(program)' running"
   #if os(macOS)
     words = "sandbox-exec -p '(version 1)(allow default)' \(words)"
   #endif
   let gate = describedGate(describedStep("asks", "\(words) >../said"))
-  try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
     // the step by its name, as no other gate of the machine has it
     let (end, text) = try oneGate("test", "--step", "src/asks", in: folder)
     #expect(end == .exited(0), "\(text)")
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     #expect(
-      said.split(separator: "\n").contains { $0.hasSuffix("onegate test --step src/asks") },
+      said.split(separator: "\n").contains { $0.hasSuffix("one-gate test --step src/asks") },
       "\(said)")
   }
 }
@@ -103,7 +103,7 @@ import Testing
     "{ command -v swift; for v in \(variables.joined(separator: " ")); do eval \"echo $v=\\${$v-UNSET}\"; done; } "
     + ">../said"
   try inRepository([
-    "src/a": "1", "sub/a": "1", "onegate.json": describedGate(describedStep("says", script)),
+    "src/a": "1", "sub/a": "1", "one-gate.json": describedGate(describedStep("says", script)),
   ]) { folder in
     try inFolder { home in
       let swiftly = "\(home)/.local/share/swiftly/bin"
@@ -124,7 +124,7 @@ import Testing
       var environment = ["HOME": home, "PATH": bin]
       for variable in variables { environment[variable] = "/bogus/\(variable)" }
       let (end, text) = try attempt(
-        [try besideTheTests("onegate"), "test", "src"], in: "\(folder)/sub",
+        [try besideTheTests("one-gate"), "test", "src"], in: "\(folder)/sub",
         environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(0), "\(text)")
       let expected = ["\(swiftly)/swift"] + variables.map { "\($0)=UNSET" }
@@ -141,16 +141,16 @@ import Testing
     let refused = try oneGate("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.hasPrefix("onegate: no git repository holds "), "\(refused.text)")
+      refused.text.hasPrefix("one-gate: no git repository holds "), "\(refused.text)")
     #expect(refused.text.contains("fatal: not a git repository"), "\(refused.text)")
   }
 }
 
 @Test func aRunUnderWayIsNamedByRunningAndAnotherProgramIsNot() throws {
   try inRepository([
-    "src/a": "1", "onegate.json": describedGate(describedStep("held", ": >../held; sleep 60")),
+    "src/a": "1", "one-gate.json": describedGate(describedStep("held", ": >../held; sleep 60")),
   ]) { folder in
-    let program = try besideTheTests("onegate")
+    let program = try besideTheTests("one-gate")
     let (_, text) = try attempt(
       [
         "bash", "-c",
@@ -172,12 +172,12 @@ import Testing
   }
 }
 
-/// Another program reads what `onegate due` prints: it is on standard output with nothing beside it, on a machine that has
+/// Another program reads what `one-gate due` prints: it is on standard output with nothing beside it, on a machine that has
 /// git and nothing of Swift. A look asks for each list of notes once, as it has one for each of a few refs.
 @Test func dueIsAnsweredWithGitAloneAndItsLinesApartFromWhatItSays() throws {
   try inFolder { home in
     let gate = describedGate(describedStep("unit", "true"), systems: ["linux"])
-    try inRepository(["src/a": "1", "onegate.json": gate]) { origin in
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { origin in
       try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/app"], in: home)
     }
     try git(["clone", "--quiet", "\(home)/origins/app", "\(home)/clones/app"], in: home)
@@ -192,7 +192,7 @@ import Testing
     func due(_ words: String...) throws -> (end: End, lines: String, said: String) {
       let (lines, said) = ("\(home)/lines", "\(home)/said")
       let end = try Running(
-        [try besideTheTests("onegate"), "due"] + words, in: home,
+        [try besideTheTests("one-gate"), "due"] + words, in: home,
         environment: .ofThisProcess(adding: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"]),
         output: .file(lines), errors: .file(said)
       ).wait()
@@ -203,12 +203,12 @@ import Testing
     }
     let tip = try gitAnswer(["rev-parse", "main"], in: "\(home)/origins/app")
     let line =
-      #"{"commit":"\#(tip)","lastPassed":"none","origin":"\#(home)/origins/app","repository":"app","run":"onegate test --all --note --unattended","system":"Linux"}"#
+      #"{"commit":"\#(tip)","lastPassed":"none","origin":"\#(home)/origins/app","repository":"app","run":"one-gate test --all --note --unattended","system":"Linux"}"#
     let look = try due("--each", "clones")
     #expect(look.end == .exited(0), "\(look.said)")
     #expect(look.lines == "\(line)\n")
     #expect(
-      look.said.hasPrefix("onegate due: app: main is at \(tip.prefix(12)); "), "\(look.said)")
+      look.said.hasPrefix("one-gate due: app: main is at \(tip.prefix(12)); "), "\(look.said)")
     let lists = try String(contentsOfFile: "\(home)/asked", encoding: .utf8).split(separator: "\n")
       .filter { $0.hasSuffix(" list") }
     #expect(!lists.isEmpty)
@@ -219,12 +219,12 @@ import Testing
     #expect(without.end == .exited(75), "\(without.said)")
     #expect(without.lines == "\(line)\n")
     #expect(
-      without.said.contains("onegate due: no-origin: could not be looked at: it has no origin"))
+      without.said.contains("one-gate due: no-origin: could not be looked at: it has no origin"))
 
     let refused = try due()
     #expect(refused.end == .exited(1))
     #expect(refused.lines == "")
-    #expect(refused.said.contains("onegate due takes --each and the folder"), "\(refused.said)")
+    #expect(refused.said.contains("one-gate due takes --each and the folder"), "\(refused.said)")
   }
 }
 
@@ -234,9 +234,9 @@ import Testing
     let clones = "\(home)/clones"
     let good = describedGate(describedStep("unit", "true"))
     for (name, files) in [
-      ("good", ["src/a": "1", "onegate.json": good]),
-      ("bad", ["src/a": "1", "onegate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
-      ("plain", ["a": "1"]), ("moved", ["one-gate.json": good]),
+      ("good", ["src/a": "1", "one-gate.json": good]),
+      ("bad", ["src/a": "1", "one-gate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
+      ("plain", ["a": "1"]), ("former", ["onegate.json": good]),
       ("both", ["one-gate.json": good, "onegate.json": good]),
     ] {
       try inRepository(files) { origin in
@@ -257,10 +257,16 @@ import Testing
     #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
     #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
     #expect(text.contains("old.sh"), "\(text)")
-    #expect(text.contains("gate: plain: left out, as its main has no onegate.json"), "\(text)")
-    let moved = "left out, as it has moved to one-gate: its main has one-gate.json"
-    #expect(text.contains("gate: moved: \(moved)\n"), "\(text)")
-    #expect(text.contains("gate: both: \(moved), and onegate.json still: put what was"), "\(text)")
+    #expect(text.contains("gate: plain: left out, as its main has no one-gate.json"), "\(text)")
+    #expect(
+      text.contains(
+        "gate: former: left out, as it has not moved to one-gate yet: its main has onegate.json\n"),
+      "\(text)")
+    #expect(
+      text.contains(
+        "gate: both: left out, as it has moved to one-gate: its main has one-gate.json, and onegate.json still: put"
+      ),
+      "\(text)")
     #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
     #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
@@ -280,7 +286,7 @@ import Testing
     #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
     #expect(
       noneHeld.text.hasSuffix(
-        "gate: none of both moved plain was held to the standard, as each was left out for what is said of it above"
+        "gate: none of both former plain was held to the standard, as each was left out for what is said of it above"
       ),
       "\(noneHeld.text)")
     let none = try oneGate("standard", "--each", in: home)
@@ -290,19 +296,19 @@ import Testing
 }
 
 /// A clone in no such folder is held too, and a private repository to having no workflow and a public one to having one,
-/// as onegate test holds them.
+/// as one-gate test holds them.
 @Test func standardEachHoldsACloneElsewhereAndWhetherOneIsToHaveAWorkflow() throws {
   try inFolder { home in
-    let program = try besideTheTests("onegate")
+    let program = try besideTheTests("one-gate")
     try FileManager.default.createDirectory(
       atPath: "\(home)/clones", withIntermediateDirectories: true)
     let files = [
-      "src/a": "1", "onegate.json": describedGate(describedStep("unit", "true")),
+      "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
       ".github/workflows/gate.yml": "a: 1\n",
     ]
     // a public one with no workflow, which the standard refuses too
     let open = [
-      "src/a": "1", "onegate.json": describedGate(describedStep("unit", "true")),
+      "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
       "old.sh": "echo  'laid out otherwise'\n",
     ]
     for place in ["clones/in", "clones/open", "elsewhere/out", "elsewhere/in"] {
@@ -368,7 +374,7 @@ import Testing
 /// those from before a rename from the description, and the text stands alone on standard output, as what reads it
 /// publishes it.
 @Test func aTextWithItsPrivateNamesReplacedStandsAloneOnStandardOutput() throws {
-  let program = try besideTheTests("onegate")
+  let program = try besideTheTests("one-gate")
   try inRepository(["README.md": "a tool\n"]) { folder in
     try git(["remote", "add", "origin", "git@github.com:o/tool.git"], in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
@@ -407,14 +413,14 @@ import Testing
     #expect(refused.end != .exited(0))
     #expect(
       refused.text.hasPrefix(
-        "onegate private-names: takes --commit <commit> or --text <file> [--replaced-by <words>]"),
+        "one-gate private-names: takes --commit <commit> or --text <file> [--replaced-by <words>]"),
       "\(refused.text)")
   }
 }
 
 /// An open of its files may not return, so what it began is said before the first: here that first one is refused.
 @Test func testMainSaysItBeginsBeforeItOpensAFile() throws {
-  let program = try besideTheTests("onegate")
+  let program = try besideTheTests("one-gate")
   try inFolder { home in
     try write([".cache": "a file, no folder"], in: home)
     let ran = try attempt(
@@ -424,16 +430,16 @@ import Testing
     let lines = ran.text.split(separator: "\n")
     #expect(lines.count >= 2, "\(ran.text)")
     #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text)")
-    #expect(lines.last?.hasPrefix("onegate: ") == true, "\(ran.text)")
+    #expect(lines.last?.hasPrefix("one-gate: ") == true, "\(ran.text)")
   }
 }
 
 @Test func testMainRunsOutsideAnyCheckoutAndHandlesLockAndSignals() throws {
-  let program = try besideTheTests("onegate")
+  let program = try besideTheTests("one-gate")
   try inFolder { home in
     let projects = "\(home)/projects"
     try FileManager.default.createDirectory(atPath: projects, withIntermediateDirectories: true)
-    let usage = "onegate test-main <folder of the repositories>"
+    let usage = "one-gate test-main <folder of the repositories>"
     let refused = try attempt(
       [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(refused.end == .exited(1))
@@ -446,14 +452,14 @@ import Testing
     // the first line says that where none follows, the open of its files has not returned
     #expect(
       ran.text.split(separator: "\n").dropFirst().first
-        == "onegate test-main: its files are open, and it looks at the clones now, in \(projects)",
+        == "one-gate test-main: its files are open, and it looks at the clones now, in \(projects)",
       "\(ran.text)")
-    #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/onegate/test-main/known"))
+    #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/one-gate/test-main/known"))
     let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
     #expect(FileManager.default.fileExists(atPath: lockPath))
 
     // inside a checkout, whose description it does not read
-    try inRepository(["onegate.json": "not valid"]) { broken in
+    try inRepository(["one-gate.json": "not valid"]) { broken in
       let fromThere = try attempt(
         words, in: broken, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(fromThere.end == .exited(0), "\(fromThere.text)")
@@ -494,7 +500,7 @@ import Testing
 /// alert a signal ended is kept for the next look, and the other machine is not asked.
 @Test func testMainThatASignalEndsInAnAlertSaysNoMoreThanThat() throws {
   try inFolder { home in
-    let known = ".cache/onegate/test-main/known/.watched.json"
+    let known = ".cache/one-gate/test-main/known/.watched.json"
     try write(
       [
         known: #"{"alerted": false, "unsentAlert": "an alert"}"#,
@@ -503,7 +509,7 @@ import Testing
     try makeExecutable("\(home)/alert")
     let ran = try attempt(
       [
-        try besideTheTests("onegate"), "test-main", "\(home)/projects", "--tell", "/usr/bin/true",
+        try besideTheTests("one-gate"), "test-main", "\(home)/projects", "--tell", "/usr/bin/true",
         "--alert", "\(home)/alert", "--watch", "watched.invalid",
       ], in: home, environment: .ofThisProcess(adding: ["HOME": home]), stoppingAfter: 60)
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
@@ -552,7 +558,7 @@ import Testing
 
       """,
       "kit/Tests/KitTests/KitTests.swift": "import Testing\n\n@Test func checks() {}\n",
-      "onegate.json": describedGate(steps.joined(separator: ",\n"), part: "p", systems: ["linux"]),
+      "one-gate.json": describedGate(steps.joined(separator: ",\n"), part: "p", systems: ["linux"]),
     ]) { made in
       let folder = "\(made)-é 'q"
       try FileManager.default.moveItem(atPath: made, toPath: folder)
@@ -578,8 +584,8 @@ import Testing
     }
   }
 
-  /// A traced run that ran no test step is told by its own end on the last line of onegate reads, which
-  /// `onegate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
+  /// A traced run that ran no test step is told by its own end on the last line of one-gate reads, which
+  /// `one-gate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
   /// part, here of a worktree's link that git would not ignore.
   @Test func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
@@ -589,8 +595,8 @@ import Testing
     }
     try inRepository([
       ".gitignore": "/data/\n", "a": "1",
-      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
-      "onegate.json": describedGate(
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data\"\n",
+      "one-gate.json": describedGate(
         describedStep("s", "true", reads: "a"), part: "p", systems: ["linux"],
         checks: [describedCheck("c", "echo the check fails; exit 1")]),
     ]) { folder in
@@ -610,14 +616,14 @@ import Testing
     }
   }
 
-  /// `onegate test-main` runs onegate reads in a worktree git added, which holds none of the main checkout's ignored
+  /// `one-gate test-main` runs one-gate reads in a worktree git added, which holds none of the main checkout's ignored
   /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
   /// after it.
   @Test func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([
       ".gitignore": "/data\n*.bin\n", "a": "1",
-      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
-      "onegate.json": describedGate(
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data rom.bin\"\n",
+      "one-gate.json": describedGate(
         describedStep("data", "ls data && cat data/x rom.bin", reads: "a"), part: "p",
         systems: ["linux"]),
     ]) { folder in
@@ -659,8 +665,8 @@ import Testing
       """
     try inRepository([
       ".gitignore": "/data\n", "a": "1",
-      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
-      "onegate.json": describedGate(
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data\"\n",
+      "one-gate.json": describedGate(
         describedStep("data", script, reads: "a"), part: "p", systems: ["linux"]),
     ]) { folder in
       let order = "\(folder)/../order"
@@ -679,7 +685,7 @@ import Testing
           status=0; wait $one || status=$?; echo "first ended with $status"
           : >"$ORDER/first-ended"
           status=0; wait $two || status=$?; echo "second ended with $status"
-          """, try besideTheTests("onegate"),
+          """, try besideTheTests("one-gate"),
         ], in: worktree, environment: .ofThisProcess(adding: ["ORDER": order]))
       let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
       let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
@@ -695,8 +701,8 @@ import Testing
   ) throws {
     try inRepository([
       ".gitignore": "/fakebin/\n", "src/a": "1",
-      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n",
-      "onegate.json": describedGate(describedStep("unit", "true"), systems: ["linux"]),
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+      "one-gate.json": describedGate(describedStep("unit", "true"), systems: ["linux"]),
       "fakebin/docker": "#!/bin/sh\n\(script)\n",
     ]) { folder in
       try makeExecutable("\(folder)/fakebin/docker")

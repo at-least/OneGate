@@ -117,7 +117,7 @@ struct Known: Codable, Equatable {
   var undelivered: Undelivered?
   /// That GitHub's run has no end: a failure of its own, which stands beside one of GitHub's runs that ended before.
   var undeliveredNoEnd: Undelivered?
-  /// What onegate reads found, of its own: a later pass ends a failure and mends no reads.
+  /// What one-gate reads found, of its own: a later pass ends a failure and mends no reads.
   var undeliveredReads: Undelivered?
   /// Each message that is kept for the repository's session until it takes it.
   static var messages: [WritableKeyPath<Known, Undelivered?>] {
@@ -274,7 +274,7 @@ private func minutes(_ seconds: TimeInterval) -> Int { Int(seconds / 60) }
 /// the memory a run begins with, which the gate would wait for itself.
 func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> String? {
   if gatesRunning > 0 {
-    return "a gate runs on this machine already, as onegate running lists: \(gatesRunning)"
+    return "a gate runs on this machine already, as one-gate running lists: \(gatesRunning)"
   }
   if load > Double(2 * cores) {
     return "the machine's load is \(Int(load)), over twice its \(cores) cores"

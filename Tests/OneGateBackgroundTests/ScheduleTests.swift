@@ -54,7 +54,7 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   #expect(whyBusy(gatesRunning: 0, load: 0, cores: 16, freeMemory: memoryForARun - 1) != nil)
   #expect(
     whyBusy(gatesRunning: 1, load: 0, cores: 16, freeMemory: memoryForARun)
-      == "a gate runs on this machine already, as onegate running lists: 1")
+      == "a gate runs on this machine already, as one-gate running lists: 1")
 }
 
 /// Else a repository with a commit every few minutes, or a machine never at rest, would never have one.

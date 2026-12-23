@@ -94,7 +94,7 @@ private func names(in folder: String) throws -> [String] {
   /// then that there is none, so none is said to be left.
   @Test(arguments: [true, false])
   func aSignalLeavesNoContainerNoImageAndNoFolderOfTheWholeRun(isContainerMade: Bool) throws {
-    try besideStandIns(["docker": docker], files: ["onegate.Dockerfile": "FROM a\n"]) {
+    try besideStandIns(["docker": docker], files: ["one-gate.Dockerfile": "FROM a\n"]) {
       folder, home, run in
       try write(["cgroup-driver": "systemd"], in: home)
       if !isContainerMade { try write(["makes-none": ""], in: home) }
@@ -108,10 +108,10 @@ private func names(in folder: String) throws -> [String] {
       #expect(calls.contains("\nrmi sha256:made\n"), "\(calls)")
       let left = try names(in: home).filter { $0 == "image" || $0.hasPrefix("container-") }
       #expect(left == [], "\(ran.text)")
-      #expect(try names(in: "\(home)/.cache/onegate/containers") == [], "\(ran.text)")
+      #expect(try names(in: "\(home)/.cache/one-gate/containers") == [], "\(ran.text)")
       let deleted =
         (isContainerMade ? "the container \(name); " : "")
-        + "the image sha256:made; the folder \(home)/.cache/onegate/containers/\(name)"
+        + "the image sha256:made; the folder \(home)/.cache/one-gate/containers/\(name)"
       #expect(ran.last.contains(" Deleted: \(deleted). Left: "), "\(ran.text)")
     }
   }
@@ -129,7 +129,7 @@ private func names(in folder: String) throws -> [String] {
         for word; do case $word in *:"$PWD") rm -rf "${word%:*}/.git" ;; esac; done
         exit \(status)
         """)
-    try besideStandIns(["docker": ends], files: ["onegate.Dockerfile": "FROM a\n"]) {
+    try besideStandIns(["docker": ends], files: ["one-gate.Dockerfile": "FROM a\n"]) {
       _, home, run in
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
@@ -152,7 +152,7 @@ private func names(in folder: String) throws -> [String] {
   func theContainerStandsWhereDockersDriverLetsItAndTheRunSaysSo(
     driver: String, words: String, said: String
   ) throws {
-    try besideStandIns(["docker": docker], files: ["onegate.Dockerfile": "FROM a\n"]) {
+    try besideStandIns(["docker": docker], files: ["one-gate.Dockerfile": "FROM a\n"]) {
       _, home, run in
       try write(["cgroup-driver": driver], in: home)
       let ran = try run("whole-run-in-a-container")
@@ -188,7 +188,7 @@ private func names(in folder: String) throws -> [String] {
       let there = try names(in: home)
       #expect(there.contains("began"), "\(ran.text)")
       #expect(there.filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
-      #expect(try names(in: "\(home)/.cache/onegate/reviews/.running") == [], "\(ran.text)")
+      #expect(try names(in: "\(home)/.cache/one-gate/reviews/.running") == [], "\(ran.text)")
       #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
     }
   }
@@ -238,7 +238,7 @@ private func names(in folder: String) throws -> [String] {
       case " $* " in *" remote get-url origin "*) kill -KILL $$ ;; esac
       exec /usr/bin/git "$@"
       """
-    try besideStandIns(["docker": docker, "git": git], files: ["onegate.Dockerfile": "FROM a\n"]) {
+    try besideStandIns(["docker": docker, "git": git], files: ["one-gate.Dockerfile": "FROM a\n"]) {
       _, home, run in
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
@@ -275,7 +275,7 @@ private func names(in folder: String) throws -> [String] {
       """
     try besideStandIns(["systemd-run": systemdRun, "systemctl": ":", "chmod": chmod]) {
       _, home, run in
-      let running = "\(home)/.cache/onegate/reviews/.running"
+      let running = "\(home)/.cache/one-gate/reviews/.running"
       // else the test's own folder could not be deleted
       defer { _ = try? attempt(["chmod", "-R", "u+rwX", home]) }
       let ran = try run("review")
@@ -313,7 +313,7 @@ private func names(in folder: String) throws -> [String] {
       sleep 20
       """
     try besideStandIns(["chmod": chmod, "docker": ":"]) { _, home, run in
-      let folder = "\(home)/.cache/onegate/\(kept)"
+      let folder = "\(home)/.cache/one-gate/\(kept)"
       try write(["\(by)-a/file": "", "\(by)-b/file": ""], in: folder)
       let ran = try run(place)
       #expect(ran.wrong == [], "\(ran.text)")
@@ -351,7 +351,7 @@ func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
     try OneGateFixtures.git(["remote", "add", "origin", origin], in: folder)
     let ran = try run("review-noted")
     #expect(ran.wrong == [], "\(ran.text)")
-    let writing = "refs/notes/onegate-review-writing/fake"
+    let writing = "refs/notes/one-gate-review-writing/fake"
     let atTheSignal = try String(contentsOfFile: "\(home)/refs", encoding: .utf8)
     #expect(atTheSignal.contains("\(writing)\n"), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder)
@@ -376,7 +376,7 @@ func aRefOfAReviewsNoteThatIsLeftIsSaid(isSignalled: Bool) throws {
     try OneGateFixtures.git(["remote", "add", "origin", origin], in: folder)
     let ran = try run("review-noted")
     #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.text)")
-    let ref = "refs/notes/onegate-review-writing/fake"
+    let ref = "refs/notes/one-gate-review-writing/fake"
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
     let left = "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it"
     #expect(try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder).contains(ref))

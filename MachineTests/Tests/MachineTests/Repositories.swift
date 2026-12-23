@@ -4,11 +4,11 @@ import Testing
 
 /// The program under test: the one `make test` built.
 func programUnderTest() throws -> String {
-  guard let program = ProcessInfo.processInfo.environment["ONEGATE"], program.hasPrefix("/"),
+  guard let program = ProcessInfo.processInfo.environment["ONE_GATE"], program.hasPrefix("/"),
     FileManager.default.isExecutableFile(atPath: program)
   else {
     throw Refused(
-      "ONEGATE names no program by its whole path: run make test, which builds onegate and gives it"
+      "ONE_GATE names no program by its whole path: run make test, which builds one-gate and gives it"
     )
   }
   return program
@@ -32,7 +32,7 @@ func requirePassed(
 func inRepository<Result>(
   _ files: [String: String], _ work: (String) throws -> Result
 ) throws -> Result {
-  let made = FileManager.default.temporaryDirectory.appending(path: "onegate-\(UUID().uuidString)")
+  let made = FileManager.default.temporaryDirectory.appending(path: "one-gate-\(UUID().uuidString)")
   let folder = made.appending(path: "repository")
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: made) }
@@ -64,7 +64,7 @@ func write(_ files: [String: String], in folder: String) throws {
   }
 }
 
-/// An `onegate.json` of one part, `src`, whose steps `step` writes; `onegate format` lays it out.
+/// A `one-gate.json` of one part, `src`, whose steps `step` writes; `one-gate format` lays it out.
 func describedGate(_ steps: [String], systems: String = "\"linux\"") -> String {
   "{\"systems\": [\(systems)], \"parts\": [{\"part\": \"src\", \"steps\": [\(steps.joined(separator: ", "))]}]}\n"
 }

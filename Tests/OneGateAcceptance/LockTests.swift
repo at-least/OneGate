@@ -26,7 +26,7 @@ import Testing
   }
 }
 
-/// So an agent's onegate test never waits for the background's run of every step.
+/// So an agent's one-gate test never waits for the background's run of every step.
 @Test func aRunThatGivesWayEndsOnceAnotherWaits() throws {
   let name = "test-\(UUID().uuidString)"
   let lock = "\(NSHomeDirectory())/.cache/onegate/locks/\(name)"

@@ -9,9 +9,9 @@ let strict: [SwiftSetting] = [
   .strictMemorySafety(),
 ]
 
-// The tests of the program onegate that no run of its own can hold: those that start containers and sandboxes, as the
+// The tests of the program one-gate that no run of its own can hold: those that start containers and sandboxes, as the
 // container of a whole run has no docker and no user manager, and that the program refuses what fails, which it would not say of itself if it did not.
-// `make test` runs them on the machine itself, by swift test, the program named by ONEGATE.
+// `make test` runs them on the machine itself, by swift test, the program named by ONE_GATE.
 let package = Package(
   name: "MachineTests",
   platforms: [.macOS(.v26)],

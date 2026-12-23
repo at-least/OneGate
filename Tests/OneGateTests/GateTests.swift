@@ -304,7 +304,7 @@ private func twoSteps(failing fails: Set<String> = [], whereBSays says: String =
 }
 
 private let twoStepsFiles = [
-  "a/x": "1", "b/x": "1", "onegate.json": "1",
+  "a/x": "1", "b/x": "1", "one-gate.json": "1",
 ]
 
 /// What the description says of another step says nothing of what this one passed for; with no pass of its own kept, as
@@ -312,14 +312,14 @@ private let twoStepsFiles = [
 @Test func aChangeOfTheDescriptionRunsTheStepsWhoseWordsChangedAlone() throws {
   try inRepository(twoStepsFiles) { folder in
     #expect(gateIn([twoSteps()], in: folder, .all).status == 0)
-    try write(["onegate.json": "2"], in: folder)
+    try write(["one-gate.json": "2"], in: folder)
     #expect(ran(gateIn([twoSteps()], in: folder, .changed).said).isEmpty)
     #expect(ran(gateIn([twoSteps(whereBSays: "run b twice")], in: folder, .changed).said) == ["b"])
   }
   try inRepository(twoStepsFiles) { folder in
     _ = try noteThePass(of: ["p"], in: folder)
     #expect(ran(gateIn([twoSteps()], in: folder, .changed).said).isEmpty)
-    try write(["onegate.json": "2"], in: folder)
+    try write(["one-gate.json": "2"], in: folder)
     #expect(ran(gateIn([twoSteps()], in: folder, .changed).said) == ["a", "b"])
   }
 }
@@ -393,7 +393,7 @@ private let twoStepsFiles = [
       return gateIn([part], in: folder, run).said
     }
     let skipped = slow(.changed)
-    #expect(skipped.contains(.passed("p: slow skipped: it runs in onegate test --all alone")))
+    #expect(skipped.contains(.passed("p: slow skipped: it runs in one-gate test --all alone")))
     #expect(ran(slow(.all)) == ["slow"])
     try write(["a/x": "2"], in: folder)
     try commit("the fault", in: folder)
@@ -419,7 +419,7 @@ private let twoStepsFiles = [
     #expect(
       gateIn([part], in: folder, .all).said.contains(
         .failed(
-          "p: the test step slow runs in onegate test --all alone and declares no reads, which its last end is kept "
+          "p: the test step slow runs in one-gate test --all alone and declares no reads, which its last end is kept "
             + "for: name the paths it reads")))
   }
 }
@@ -1001,7 +1001,7 @@ private func folders(of part: String) -> [String] {
 @Test func aStepWhoseWordsChangedIsNotSaidToHaveBeenSkippedInAll() throws {
   try inRepository(twoStepsFiles) { folder in
     #expect(gateIn([twoSteps()], in: folder, .all).status == 0)
-    try write(["onegate.json": "2"], in: folder)
+    try write(["one-gate.json": "2"], in: folder)
     try commit("b says more", in: folder)
     let (status, said) = gateIn(
       [twoSteps(failing: ["b"], whereBSays: "run b twice")], in: folder, .all)

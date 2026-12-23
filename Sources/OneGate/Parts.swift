@@ -33,8 +33,8 @@ package struct Part: Sendable {
 }
 
 /// What a test step builds that ships, as a deploy takes it, and the test steps of its part that run on it after it: in
-/// a run of `onegate test --all` that passes, each of them passed after it, and the files are kept for the tree
-/// (`onegate shipped`). It is written with one suite at least.
+/// a run of `one-gate test --all` that passes, each of them passed after it, and the files are kept for the tree
+/// (`one-gate shipped`). It is written with one suite at least.
 package struct Shipped: Sendable {
   /// Paths from the repository's root, as the step leaves them.
   let files: [String]
@@ -185,9 +185,9 @@ package final class Steps: ~Sendable {
     throw PartStopped(last.description, atEach: failed.flatMap(\.at) + last.at)
   }
 
-  /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `onegate test` skips it, but
+  /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `one-gate test` skips it, but
   /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
-  /// deploy takes, kept by a run of `onegate test --all` that passed. `says` is what the description says of the step and
+  /// deploy takes, kept by a run of `one-gate test --all` that passed. `says` is what the description says of the step and
   /// of those it rests on, which is read too, as a change of them is a change of what it does; nothing of a step written
   /// in Swift, as the tests' are.
   @discardableResult
@@ -217,7 +217,7 @@ package final class Steps: ~Sendable {
     }
     if onlyInAll, reads == nil {
       throw PartStopped(
-        "the test step \(name) runs in onegate test --all alone and declares no reads, which its last end is kept for: "
+        "the test step \(name) runs in one-gate test --all alone and declares no reads, which its last end is kept for: "
           + "name the paths it reads", at: name)
     }
     if let system, let partSystem = self.system, system != partSystem {
@@ -240,7 +240,7 @@ package final class Steps: ~Sendable {
         case false?: nil
         case nil where onlyInAll:
           try failedForTheLastCommit(name, reading: read, saying: says)
-            ? nil : "it runs in onegate test --all alone"
+            ? nil : "it runs in one-gate test --all alone"
         case nil:
           since.flatMap { since in
             since.paths.contains { readsHold(read + [descriptionFile], $0) }
@@ -265,7 +265,7 @@ package final class Steps: ~Sendable {
             StepRan(
               part: part, step: name, reads: read, began: beganAt,
               ended: Date().timeIntervalSince1970))
-        } catch { sayLine(.failed("\(part): \(name) is not noted for onegate reads: \(error)")) }
+        } catch { sayLine(.failed("\(part): \(name) is not noted for one-gate reads: \(error)")) }
       }
     }
     do {
@@ -448,7 +448,7 @@ typealias LastPass = (commit: String, paths: [String])?
 enum StepsRun: Sendable {
   case all(sinceLastPass: LastPass)
   case changed(sinceLastPass: LastPass)
-  /// Every step, its time noted for `onegate reads`.
+  /// Every step, its time noted for `one-gate reads`.
   case traced(StepsNoted)
   /// Every step, for work under way: nothing is recorded.
   case byHand

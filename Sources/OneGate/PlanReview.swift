@@ -16,7 +16,7 @@ struct Reviewer: Equatable {
   /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
   /// instructions, which the machine's own home holds as a link to another agent's.
   let copied: [String]
-  /// The variables the reviewer is given, each by the name of the variable of onegate's own environment its value is
+  /// The variables the reviewer is given, each by the name of the variable of one-gate's own environment its value is
   /// read from, so that a sign-in given as a key stands in no file of the machine's and in no word of a command. For an
   /// agent whose sign-in is renewed in use, a copy of which would end the machine's own.
   let environment: [String: String]
@@ -34,7 +34,7 @@ struct Reviewer: Equatable {
   static let wanted =
     "{\"name\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
     + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
-    + "\"environment\": {\"<variable>\": \"<the variable of onegate's environment that holds it>\", …}, "
+    + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
     + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
     + "\"{repository}\", \"{message}\"]}"
 
@@ -70,7 +70,7 @@ struct Reviewer: Equatable {
     ]
     if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
       throw Refused(
-        "\(which) has the key \(other), which onegate review does not read: \(wanted)")
+        "\(which) has the key \(other), which one-gate review does not read: \(wanted)")
     }
     func text(_ key: String) throws -> String {
       guard let given = object[key] as? String, !given.isEmpty else {
@@ -116,7 +116,7 @@ struct Reviewer: Equatable {
       // not repeated, as a key written there in place of a name would be printed by every command that reads the file
       throw Refused(
         "\(which) has in its environment a word that is no variable's name, of A-Z, 0-9 and _: each value is read from "
-          + "the environment onegate is started with, and stands in no file: \(wanted)")
+          + "the environment one-gate is started with, and stands in no file: \(wanted)")
     }
     self.init(
       name: name, model: model, program: try text("program"), words: words,
@@ -125,7 +125,7 @@ struct Reviewer: Equatable {
       quotaSpent: try text("quota-spent"), tell: tell)
   }
 
-  /// The variables it is given with their values, from the environment onegate was started with (`refuseWhatIsMissing`).
+  /// The variables it is given with their values, from the environment one-gate was started with (`refuseWhatIsMissing`).
   func values() -> [String: String] {
     environment.mapValues { environmentOfTheGate[$0] ?? "" }
   }
@@ -226,7 +226,7 @@ struct ReviewersThatDidNotFinish {
   var failed: [String] = []
 }
 
-/// `onegate review plan <commit>`, in a checkout of the repository: the plan the pushed commit adds or changes, in a
+/// `one-gate review plan <commit>`, in a checkout of the repository: the plan the pushed commit adds or changes, in a
 /// commit of documents alone, reviewed by each of the machine's reviewers in turn. A review that finished is noted at
 /// once on origin's `refs/notes/commit-review/<reviewer>` and its points told to the repository's session. One that
 /// failed, or whose quota is spent, is noted once every reviewer has answered, as the gate takes a spent quota for an
@@ -284,7 +284,7 @@ func reviewPlan(
     guard unnoted.isEmpty else {
       throw Refused(
         "its quota is spent, which is not noted, as the gate would let the work through by it while the review by "
-          + "\(unnoted.joined(separator: ", ")) has no note: once that is mended, run onegate review plan "
+          + "\(unnoted.joined(separator: ", ")) has no note: once that is mended, run one-gate review plan "
           + "\(plan.commit) again")
     }
     try note(.quotaSpent, on: plan, by: $0, home: home, say: say)
@@ -305,18 +305,18 @@ private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) th
     case .finished:
       say(
         .passed(
-          "onegate review: the gate lets the work on \(path) through, by a finished review noted on \(short), which "
+          "one-gate review: the gate lets the work on \(path) through, by a finished review noted on \(short), which "
             + "added it"))
     case .noQuota:
       say(
         .passed(
-          "onegate review: the gate lets the work on \(path) through, as each quota is spent by the notes on "
+          "one-gate review: the gate lets the work on \(path) through, as each quota is spent by the notes on "
             + "\(short), which added it"))
     case .unfinished:
       say(
         .failed(
-          "onegate review: the gate holds the work on \(path) back, as no finished review is noted on \(short), which "
-            + "added it: once what is said above is mended, onegate review plan \(added) has each reviewer review it"
+          "one-gate review: the gate holds the work on \(path) back, as no finished review is noted on \(short), which "
+            + "added it: once what is said above is mended, one-gate review plan \(added) has each reviewer review it"
         ))
     }
   }
@@ -391,7 +391,7 @@ func failing(
   for reviewer in reviewers {
     do { try work(reviewer) } catch {
       if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
-      say(.failed("onegate review: \(reviewer.name): \(error)"))
+      say(.failed("one-gate review: \(reviewer.name): \(error)"))
       failed.append(reviewer.name)
     }
   }
@@ -415,7 +415,7 @@ func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: Strin
   try refuseUnlessASandboxStarts(shown: shown)
 }
 
-/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, or whose variables onegate
+/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, or whose variables one-gate
 /// was not started with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
 private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
   let missing = reviewer.environment.values.sorted().filter {
@@ -453,7 +453,7 @@ private func reviewed(
     let began = ContinuousClock.now
     say(
       .passed(
-        "onegate review: the plan of \(plan.commit) in \(plan.root), by \(reviewer.name) (\(reviewer.model))"
+        "one-gate review: the plan of \(plan.commit) in \(plan.root), by \(reviewer.name) (\(reviewer.model))"
       ))
     try removeWhatEndedReviewsLeft(home: home, say: say)
     return try withAReviewsFolder(home: home, say: say) { folder in
@@ -474,7 +474,8 @@ private func reviewed(
       try Data(answer.kept.utf8).write(to: URL(fileURLWithPath: file))
       say(
         .passed(
-          "onegate review: \(reviewer.name) ended, its answer \(file) (\(seconds(since: began))s)"))
+          "one-gate review: \(reviewer.name) ended, its answer \(file) (\(seconds(since: began))s)")
+      )
       return answer.end
     }
   }
@@ -488,9 +489,9 @@ private func note(
   try inTurn(of: reviewer, home: home, say: say) {
     try appendNote(
       line, on: plan.commit, of: reviewer, in: plan.root,
-      again: "onegate review plan \(plan.commit)", say: say)
+      again: "one-gate review plan \(plan.commit)", say: say)
   }
-  say(.passed("onegate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
+  say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
 
 /// The points of a finished review told to the repository's session.
@@ -498,13 +499,13 @@ private func tell(
   _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, home: String, say: (Line) -> Void
 ) throws {
   guard points > 0 else {
-    return say(.passed("onegate review: \(reviewer.name) raised no point, so nobody is told"))
+    return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
   }
   let answer = plan.answer(of: reviewer, home: home)
   let said = try String(contentsOfFile: answer, encoding: .utf8)
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
-    + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from onegate review on "
+    + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
     + "\(ProcessInfo.processInfo.hostName). Weigh each point against the plan and the code, change the plan where one "
     + "holds, then build it. Its answer:\n\n" + said.trimmingCharacters(in: .whitespacesAndNewlines)
   let words = reviewer.tell.map {
@@ -516,7 +517,7 @@ private func tell(
       "the review is noted, and its points were not told: \(named(words)) ended with \(told.end): "
         + "\(why(told.text)); send \(answer) to the session of \(plan.repository)")
   }
-  say(.passed("onegate review: its \(points) points told by \(named(words))"))
+  say(.passed("one-gate review: its \(points) points told by \(named(words))"))
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
@@ -527,7 +528,7 @@ func appendNote(
   say: (Line) -> Void
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
-  let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
+  let writing = "refs/notes/one-gate-review-writing/\(reviewer.name)"
   defer { deleteAWrittenRef(writing, in: root, say: say) }
   _ = try attempt(git(["update-ref", "-d", writing]), in: root)
   let there = try answer(git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
@@ -538,7 +539,7 @@ func appendNote(
   }
   _ = try answer(
     git([
-      "-c", "user.name=onegate", "-c", "user.email=onegate@localhost", "notes", "--ref", writing,
+      "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref", writing,
       "append", "--message", line, commit,
     ]), in: root)
   let pushed = try attempt(

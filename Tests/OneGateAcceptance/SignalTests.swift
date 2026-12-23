@@ -63,7 +63,8 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
     let place = "\(folder)/../place"
     let (end, text) = try attempt(
       [
-        "env", "ONEGATE_PLACE=\(place)", try besideTheTests("interrupted-gate"), "ended-by", "told",
+        "env", "ONE_GATE_PLACE=\(place)", try besideTheTests("interrupted-gate"), "ended-by",
+        "told",
       ],
       in: folder)
     #expect(end == .exited(128 + SIGTERM))

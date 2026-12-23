@@ -3,7 +3,7 @@
 /// The package.json Stylelint is installed from.
 let stylelintPackage = """
   {
-    "name": "onegate-stylelint",
+    "name": "one-gate-stylelint",
     "private": true,
     "dependencies": {
       "stylelint": "18.2.0"
@@ -15,12 +15,12 @@ let stylelintPackage = """
 /// Its package-lock.json, which names every package by its version and integrity.
 let stylelintLock = """
   {
-    "name": "onegate-stylelint",
+    "name": "one-gate-stylelint",
     "lockfileVersion": 3,
     "requires": true,
     "packages": {
       "": {
-        "name": "onegate-stylelint",
+        "name": "one-gate-stylelint",
         "dependencies": {
           "stylelint": "18.2.0"
         }

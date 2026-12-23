@@ -5,20 +5,20 @@ let notesFolder = "refs/notes/gate/"
 /// Each system writes a ref of its own, so that neither's push meets the other's.
 func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
 
-/// `onegate test --all --note`'s exit status when every step passed and origin has no note of it, as origin did not take it
+/// `one-gate test --all --note`'s exit status when every step passed and origin has no note of it, as origin did not take it
 /// or git could not read HEAD or the record of the pass: once that is mended the same words note it, and no step failed.
 package let passedWithNoNote: Int32 = 75
 
-/// The exit status of `onegate test --all --note --unattended` where the first run failed as the commit's failure does
+/// The exit status of `one-gate test --all --note --unattended` where the first run failed as the commit's failure does
 /// (`isOfTheCommit`), and the second passed.
 let passedAtTheSecondRunAlone: Int32 = 76
 
-/// The exit status of `onegate test --all --note --unattended` where the run failed and the cause may be the machine's or
+/// The exit status of `one-gate test --all --note --unattended` where the run failed and the cause may be the machine's or
 /// the network's (`isOfTheCommit`), whether or not it passed when it ran once more, so that a program that starts it asks
 /// for no mend of the commit, as it does at 1.
 let notSurelyTheCommits: Int32 = 78
 
-/// The exit status of `onegate test --all --note --unattended` where no run came to an end, so nothing is known of the
+/// The exit status of `one-gate test --all --note --unattended` where no run came to an end, so nothing is known of the
 /// commit and nothing is noted of it.
 package let couldNotRun: Int32 = 77
 
@@ -27,7 +27,7 @@ struct NotNoted: Error, CustomStringConvertible {
 }
 
 /// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
-/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `onegate passed` reads it on any machine.
+/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `one-gate passed` reads it on any machine.
 func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
@@ -49,14 +49,14 @@ func notePass(
       try refuseIfInterrupted()
       throw NotNoted(
         description:
-          "every step passed, but the record of it cannot be read, so origin has no note of it and onegate passed does not "
-          + "know: once git answers, run onegate test --all --note again, which runs no step where the pass is recorded: "
+          "every step passed, but the record of it cannot be read, so origin has no note of it and one-gate passed does not "
+          + "know: once git answers, run one-gate test --all --note again, which runs no step where the pass is recorded: "
           + "\(error)")
     }
   }
   guard let (commit, line) = try recorded() else {
     throw Refused(
-      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run onegate test "
+      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run one-gate test "
         + "--all --note again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
     )
   }
@@ -76,7 +76,7 @@ func notePass(
   if let refusal {
     throw NotNoted(
       description:
-        "every step passed and is recorded here, but origin has no note of it, so onegate passed does not know: run onegate "
+        "every step passed and is recorded here, but origin has no note of it, so one-gate passed does not know: run one-gate "
         + "test --all --note again, which runs no step: \(refusal)")
   }
   say(
@@ -86,9 +86,9 @@ func notePass(
         : "gate: noted on \(short) and pushed, \(ref): \(line)"))
 }
 
-/// Says after a run that noted nothing that its pass, where it is recorded, has no note, and what notes it: `onegate
+/// Says after a run that noted nothing that its pass, where it is recorded, has no note, and what notes it: `one-gate
 /// passed` would refuse the commit, and nothing else says so before a release or a tag asks it. It is silent where this
-/// clone knows of a note, by another Swift or OneGate too, as `onegate passed` takes any; origin is not asked, whose newer
+/// clone knows of a note, by another Swift or OneGate too, as `one-gate passed` takes any; origin is not asked, whose newer
 /// one the command that is told fetches.
 func sayWhereThePassHasNoNote(
   _ names: [String], on toolchain: String, in repository: Repository, say: (Line) -> Void
@@ -110,16 +110,16 @@ func sayWhereThePassHasNoNote(
     try refuseIfInterrupted()
     say(
       .failed(
-        "gate: whether this pass has a note, which onegate passed reads, is not known: \(error)"))
+        "gate: whether this pass has a note, which one-gate passed reads, is not known: \(error)"))
     return
   }
   say(
     .passed(
-      "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "
+      "gate: this clone knows no note of this pass, and one-gate passed, which a release and a library's tag ask, reads notes "
         + "alone: "
         + (isCommitted
-          ? "onegate test --all --note notes it, and runs no step again"
-          : "a note is a commit's, and HEAD holds other files: commit these, then run onegate test --all --note")
+          ? "one-gate test --all --note notes it, and runs no step again"
+          : "a note is a commit's, and HEAD holds other files: commit these, then run one-gate test --all --note")
     ))
 }
 
@@ -210,13 +210,13 @@ func refuseUnlessPassed(
       failed.append(
         "\(commit.prefix(12)) failed on \(system.rawValue): \(what): \(failuresRef) has its note (git notes "
           + "--ref=gate-failed show \(commit.prefix(12))). Mend it and ask of the mend's commit; where no file of the "
-          + "repository is at fault, onegate test --all --note on this commit runs it again")
+          + "repository is at fault, one-gate test --all --note on this commit runs it again")
     } else if let what = undecidedEnds(
       in: try repository.note(of: commit, in: undecidedRef(of: system))
     ).last {
       failed.append(
         "\(commit.prefix(12)) has no pass on \(system.rawValue), and no failure that is surely its own: \(what): "
-          + "find why, and onegate test --all --note on this commit gives it a pass")
+          + "find why, and one-gate test --all --note on this commit gives it a pass")
     } else {
       missing.append(system)
     }
@@ -237,12 +237,12 @@ func refuseUnlessPassed(
     throw Refused(
       "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
         + "this machine, and the runs of GitHub and of the machines' backgrounds note theirs on that one's origin: ask "
-        + "there, onegate passed "
+        + "there, one-gate passed "
         + "\(commit.prefix(12)) in \(folder)")
   }
   throw Refused(
-    "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): onegate test-main on a machine of each system "
+    "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): one-gate test-main on a machine of each system "
       + "missing, or for Linux GitHub's run of \(gateWorkflow) where the repository has one, notes main's newest "
-      + "commit once it passed: wait for it, or run onegate test --all --note on this commit on a machine of each"
+      + "commit once it passed: wait for it, or run one-gate test --all --note on this commit on a machine of each"
   )
 }

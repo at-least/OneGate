@@ -30,7 +30,7 @@
           "reviewer.sh": reviewer, "prompt.md": "Review the plan.\n",
           "sign/in": "signed in\n",
           "tell.sh": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"\(home)/told\"\n",
-          ".config/onegate/review.json": """
+          ".config/one-gate/review.json": """
           {"reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "environment": {}, "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
             "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}],
@@ -89,7 +89,7 @@
       #expect(!told.contains("a warning of its own"), "\(told)")
       // the answer alone is kept: the tree and the reviewer's home, its sign-in with it, are gone
       let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/onegate/reviews")
+        atPath: "\(home)/.cache/one-gate/reviews")
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(commit)-plan-fake.txt"], "\(kept)")
       // a review again appends its line to the note origin holds
@@ -102,7 +102,7 @@
       let refs = try answer([
         "git", "-C", checkout, "for-each-ref", "--format=%(refname)", "refs/notes/",
       ])
-      #expect(refs == "refs/notes/onegate-commit-review/fake", "\(refs)")
+      #expect(refs == "refs/notes/one-gate-commit-review/fake", "\(refs)")
     }
   }
 
@@ -130,10 +130,10 @@
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(1), "\(text)")
       let itsNote = try #require(text.range(of: "commit-review/other: other a-model plan"))
-      let answered = try #require(text.range(of: "onegate review: fake ended"))
+      let answered = try #require(text.range(of: "one-gate review: fake ended"))
       #expect(answered.lowerBound < itsNote.lowerBound, "\(text)")
       #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
-      #expect(text.contains("onegate: failed by fake, each said above"), "\(text)")
+      #expect(text.contains("one-gate: failed by fake, each said above"), "\(text)")
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
       let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
@@ -218,7 +218,7 @@
       #expect(changed.end == .exited(0), "\(changed.text)")
       #expect(
         changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
-      #expect(changed.text.contains("onegate review plan \(added)"), "\(changed.text)")
+      #expect(changed.text.contains("one-gate review plan \(added)"), "\(changed.text)")
       try requirePassed(
         oneGate(
           "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment)))

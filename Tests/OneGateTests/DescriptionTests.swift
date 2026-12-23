@@ -4,7 +4,7 @@ import Testing
 @testable import OneGate
 
 private let files = [
-  "README.md", "onegate.json", "scripts/fuzz.sh", "scripts/with-db.sh", "server/Package.swift",
+  "README.md", "one-gate.json", "scripts/fuzz.sh", "scripts/with-db.sh", "server/Package.swift",
   "server/Sources/a.swift",
 ]
 
@@ -129,12 +129,12 @@ private func file(
       file(
         steps:
           #"{"step": "unit", "run": ["a"], "read": ["server"], "always-runs": true, "fix": "b"}"#))
-      == "onegate.json:2: the step server/unit has the key \"read\", which a step does not take in OneGate "
+      == "one-gate.json:2: the step server/unit has the key \"read\", which a step does not take in OneGate "
       + "\(oneGateVersion): write \"reads\"; a key of a later OneGate needs that version installed here"
   )
   #expect(
     refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
-      == "onegate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
+      == "one-gate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
       + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
       + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
       + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix, prints-its-fix")
@@ -142,7 +142,7 @@ private func file(
     refusal(
       #"{"systems": ["linux"], "owner": "x", "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#
     )
-      == "onegate.json:1: the file has the key \"owner\", which the file does not take in OneGate \(oneGateVersion): "
+      == "one-gate.json:1: the file has the key \"owner\", which the file does not take in OneGate \(oneGateVersion): "
       + "delete it, or write one that the file takes: systems, lock, frozen, simulator-keepers, parts"
       + "; a key of a later OneGate needs that version installed here"
   )
@@ -281,7 +281,7 @@ private let wrongTogether: [Wrong] = [
         + ",\n"
         + #"{"step": "unit", "run": ["a"], "tested-by": ["tests"], "always-runs": true, "fix": "b"}"#
     ),
-    "3: the step server/unit has \"tested-by\" \"tests\", which runs in onegate test --all alone, so a run of the changed steps would trust the program untested: give this one \"only-in-all\": true too, or take it from \"tests\""
+    "3: the step server/unit has \"tested-by\" \"tests\", which runs in one-gate test --all alone, so a run of the changed steps would trust the program untested: give this one \"only-in-all\": true too, or take it from \"tests\""
   ),
   Wrong(
     file(
@@ -315,7 +315,7 @@ private let wrongTogether: [Wrong] = [
 
 @Test(arguments: wrongTogether)
 private func whatDoesNotFitTogetherIsRefusedWithTheTextToWrite(_ wrong: Wrong) {
-  #expect(refusal(wrong.text) == "onegate.json:" + wrong.why)
+  #expect(refusal(wrong.text) == "one-gate.json:" + wrong.why)
 }
 
 /// Each with the whole refusal, as an agent mends the file from it alone.
@@ -514,7 +514,7 @@ private let wrong: [Wrong] = [
         #"{"step": "unit", "run": ["a"], "ships": {"files": [], "tested-by": []}, "always-runs": true, "fix": "b"}"#
     ),
     "2: \"files\" of \"ships\" of the step server/unit is a list, empty, and takes a list that is not empty: write it as "
-      + "\"files\": [\"server/.build/release/server\"]\nonegate.json:2: \"tested-by\" of \"ships\" of the step server/unit "
+      + "\"files\": [\"server/.build/release/server\"]\none-gate.json:2: \"tested-by\" of \"ships\" of the step server/unit "
       + "is a list, empty, and takes a list that is not empty: write it as \"tested-by\": [\"unit\"]"
   ),
   Wrong(
@@ -528,7 +528,7 @@ private let wrong: [Wrong] = [
 
 @Test(arguments: wrong)
 private func eachMistakeIsRefusedWithItsLineAndTheTextToWrite(_ given: Wrong) {
-  #expect(refusal(given.text) == "onegate.json:\(given.why)")
+  #expect(refusal(given.text) == "one-gate.json:\(given.why)")
 }
 
 /// An agent that met one mistake a run would pay a round for each.
@@ -540,7 +540,7 @@ private func eachMistakeIsRefusedWithItsLineAndTheTextToWrite(_ given: Wrong) {
     ))
   #expect(
     said?.split(separator: "\n").map { $0.prefix { $0 != " " } } == [
-      "onegate.json:2:", "onegate.json:3:",
+      "one-gate.json:2:", "one-gate.json:3:",
     ])
 }
 

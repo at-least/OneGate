@@ -92,7 +92,7 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
       for clone in clones {
         #expect(
           try passedOver(clone, findings)
-            == "\(clone) is the repository of findings that /home/me/review.json names, whose commits onegate writes "
+            == "\(clone) is the repository of findings that /home/me/review.json names, whose commits one-gate writes "
             + "itself, so nothing of it is reviewed", "\(findings)")
       }
       #expect(try (others + [away]).filter { try passedOver($0, findings) != nil } == [])

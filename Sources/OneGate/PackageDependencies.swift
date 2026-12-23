@@ -446,7 +446,7 @@ private struct PackageTaken: Codable {
 }
 
 /// Where `PackagesKept` are, each in a file named by what it is of.
-let packagesKeptFolder = "\(NSHomeDirectory())/.cache/onegate/packages"
+let packagesKeptFolder = "\(NSHomeDirectory())/.cache/one-gate/packages"
 
 /// What SwiftPM resolved for a package, kept so that a look at the same package resolves nothing again: to describe the
 /// packages a server takes is seconds, and to fetch them for a clone that was never built many more.

@@ -1,9 +1,9 @@
 import Foundation
 
-/// A subcommand of `onegate`: its name, the words it takes as its usage says them, and where it is run.
+/// A subcommand of `one-gate`: its name, the words it takes as its usage says them, and where it is run.
 package struct Subcommand: Sendable {
   package enum Place: Sendable {
-    /// The checkout whose `onegate.json` it goes by.
+    /// The checkout whose `one-gate.json` it goes by.
     case checkout
     /// Any folder, as it goes by no description.
     case anywhere
@@ -55,7 +55,9 @@ package let subcommands: [Subcommand] = [
 /// Each way one subcommand is called, or every one of them.
 package func usages(of name: String? = nil) -> [String] {
   subcommands.filter { name == nil || $0.name == name }.flatMap { command in
-    command.usages.map { $0.isEmpty ? "onegate \(command.name)" : "onegate \(command.name) \($0)" }
+    command.usages.map {
+      $0.isEmpty ? "one-gate \(command.name)" : "one-gate \(command.name) \($0)"
+    }
   }
 }
 
@@ -95,14 +97,14 @@ private func gateAnswer(
       name == "simulator"
       ? Array(rest.prefix { $0 != "--" }) : name == "gradle" ? Array(rest.prefix(1)) : rest
     if ownWords.contains("") {
-      throw Refused("onegate \(name) takes no empty word: \(usage)")
+      throw Refused("one-gate \(name) takes no empty word: \(usage)")
     }
     if name == "test" {
       let systemsSaid = systems.map(\.described).joined(separator: " and ")
       guard systems.contains(.current) else {
         throw Refused(
           "the gate runs on \(systemsSaid) alone, as \(said(.systems)) says, and this is "
-            + "\(GateSystem.current.rawValue): run onegate test there")
+            + "\(GateSystem.current.rawValue): run one-gate test there")
       }
       let asked = try Run.asked(by: rest)
       if asked.givesWay { giveWayToOtherRuns() }
@@ -247,7 +249,7 @@ private func gateAnswer(
     }
     if name == "passed" {
       guard rest.count <= 1 else {
-        throw Refused("onegate passed takes one commit, HEAD when none is given: \(usage)")
+        throw Refused("one-gate passed takes one commit, HEAD when none is given: \(usage)")
       }
       try refuseUnlessPassed(
         rest.first ?? "HEAD", on: systems, in: try Repository(holding: repository), say: say)
@@ -256,11 +258,11 @@ private func gateAnswer(
     if name == "reads" {
       guard systems.contains(.linux) else {
         throw Refused(
-          "onegate reads runs the steps under strace on Linux, and \(said(.systems)) names \(systems.map(\.described).joined(separator: " and ")) alone"
+          "one-gate reads runs the steps under strace on Linux, and \(said(.systems)) names \(systems.map(\.described).joined(separator: " and ")) alone"
         )
       }
       if let word = rest.first(where: { !["--give-way", "--note"].contains($0) }) {
-        throw Refused("onegate reads takes no \(word): \(usage)")
+        throw Refused("one-gate reads takes no \(word): \(usage)")
       }
       let look = {
         try refuseReadsThatMissAFile(
@@ -272,28 +274,28 @@ private func gateAnswer(
     }
     if name == "shipped" {
       guard rest.count == 1, let target = rest.first else {
-        throw Refused("onegate shipped takes the folder to copy the shipped files into: \(usage)")
+        throw Refused("one-gate shipped takes the folder to copy the shipped files into: \(usage)")
       }
       guard target.hasPrefix("/") else {
         throw Refused(
-          "onegate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
-            + "onegate shipped \"$PWD/\(target)\"")
+          "one-gate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
+            + "one-gate shipped \"$PWD/\(target)\"")
       }
       try giveShipped(into: target, repository: repository, say: say)
       return 0
     }
     if name == "times" {
-      if let word = rest.first { throw Refused("onegate times takes no \(word): \(usage)") }
+      if let word = rest.first { throw Refused("one-gate times takes no \(word): \(usage)") }
       try sayTimes(on: systems, in: try Repository(holding: repository), say: say)
       return 0
     }
     if name == "systems" {
-      if let word = rest.first { throw Refused("onegate systems takes no \(word): \(usage)") }
+      if let word = rest.first { throw Refused("one-gate systems takes no \(word): \(usage)") }
       say(.passed(systems.map(\.rawValue).joined(separator: " ")))
       return 0
     }
     if name == "standard" {
-      if let word = rest.first { throw Refused("onegate standard takes no \(word): \(usage)") }
+      if let word = rest.first { throw Refused("one-gate standard takes no \(word): \(usage)") }
       let on = try during("the check of the standard") { try toolchain() }
       let began = try FilesAsARunBegan(in: repository)
       // before the words of a refusal too, which the caller says
@@ -307,7 +309,7 @@ private func gateAnswer(
       return 0
     }
     if name == "format" {
-      if let word = rest.first { throw Refused("onegate format takes no \(word): \(usage)") }
+      if let word = rest.first { throw Refused("one-gate format takes no \(word): \(usage)") }
       let changed = try rewriteToTheStandard(
         repository: repository, frozen: Set(frozen.keys), say: say)
       say(
@@ -381,7 +383,8 @@ private func refuseWhatIsNotTheStandardOnce(
     if !(try xcodeSpecs(repository: folder, frozen: Set(frozen.keys))).isEmpty {
       say(
         .passed(
-          "gate: the Xcode projects' settings are left to a onegate test on macOS, where Xcode is"))
+          "gate: the Xcode projects' settings are left to a one-gate test on macOS, where Xcode is")
+      )
     }
   #endif
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
@@ -402,13 +405,13 @@ private func refuseWhatIsNotTheStandardOnce(
   }
 }
 
-/// `onegate gradle android testDebugUnitTest`: a Gradle task run by hand as `gradle-test` and `gradle-detekt` run it, OneGate's init
-/// script first, so it holds what onegate test holds; there is no other way to give a hand run that script. The words
+/// `one-gate gradle android testDebugUnitTest`: a Gradle task run by hand as `gradle-test` and `gradle-detekt` run it, OneGate's init
+/// script first, so it holds what one-gate test holds; there is no other way to give a hand run that script. The words
 /// after the folder are Gradle's. Its output is the command's, and it ends with Gradle's status, or 128 and the
 /// number of the signal that ended it.
 private func gradleByHand(_ words: [String], repository: String, usage: String) throws -> Int32 {
   let wanted =
-    "onegate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
+    "one-gate gradle takes the folder of a Gradle project, one that holds gradlew, and the words for it"
   guard let folder = words.first else { throw Refused("\(wanted), and was given none: \(usage)") }
   // a folder from the root, as the root's words name it, or a whole path
   let project = folder.hasPrefix("/") ? folder : "\(repository)/\(folder)"
@@ -426,7 +429,7 @@ private func gradleByHand(_ words: [String], repository: String, usage: String) 
   case .signaled(let signal): return 128 + signal
   case .stopped(let seconds):
     throw Refused(
-      "\(named(started)) ran for \(seconds) s and was ended, with all it started: onegate gradle gives a program no "
+      "\(named(started)) ran for \(seconds) s and was ended, with all it started: one-gate gradle gives a program no "
         + "longer, so run fewer tasks at once")
   }
 }

@@ -22,7 +22,7 @@ extension Simulator {
 }
 
 /// Holds the id of the simulator that the work a program is of was given.
-let simulatorVariable = "ONEGATE_SIMULATOR"
+let simulatorVariable = "ONE_GATE_SIMULATOR"
 
 /// Where simulators are told apart and take turns: this machine's, or a test's own.
 struct SimulatorPlaces: Sendable {
@@ -72,8 +72,8 @@ func withSimulator<Result>(
     throw Refused(
       "this runs in work that has the simulator \(given) already, as \(simulatorVariable) says, and one is at work at a "
         + "time on a Mac, so a second would wait for ever for the work that asks for it: use the one the work was given, "
-        + "whose id \(udidWord) stands for in the step's words and in those after -- of onegate simulator, and start "
-        + "no onegate simulator inside. Work that needs another simulator is a step of its own")
+        + "whose id \(udidWord) stands for in the step's words and in those after -- of one-gate simulator, and start "
+        + "no one-gate simulator inside. Work that needs another simulator is a step of its own")
   }
   guard try attempt(["xcrun", "--find", "simctl"]).end == .exited(0) else {
     try refuseIfInterrupted()
@@ -384,7 +384,7 @@ struct DeletionBounds {
 /// After which a wait for simctl is said, as a service that answers no more was waited for without a word.
 private let secondsUnsaid = 30
 
-/// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `onegate simulator` keeps its
+/// simctl given the words; a wait past `secondsUnsaid` is said by `say`, the caller's, as `one-gate simulator` keeps its
 /// standard output for the program it runs. `started` is called once simctl was started, and not where it was not.
 @discardableResult
 private func deviceTool(
@@ -690,9 +690,9 @@ private func projectName() throws -> String {
     .lastPathComponent
 }
 
-/// `onegate-<project>-<checkout folder>-<eight digits of its own>`: whose it is, for who reads a list of them.
+/// `one-gate-<project>-<checkout folder>-<eight digits of its own>`: whose it is, for who reads a list of them.
 func simulatorName(of checkout: String, project: String) -> String {
-  "onegate-\(project)-\((checkout as NSString).lastPathComponent)-\(UUID().uuidString.prefix(8))"
+  "one-gate-\(project)-\((checkout as NSString).lastPathComponent)-\(UUID().uuidString.prefix(8))"
 }
 
 /// The identifiers a simulator is made by: the newest runtime of those asked for that runs the device, as the newest of
@@ -761,7 +761,7 @@ let udidWord = "{udid}"
 let simulatorWords =
   "<device> <newest|version> -- <program> <words, one holding \(udidWord)>"
 
-/// `onegate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}`: a program (npm, make, a script, a
+/// `one-gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}`: a program (npm, make, a script, a
 /// run by hand) is given a simulator as a part's work is. Answers the program's status, or 128 and the number
 /// of the signal that ended it, as a shell does.
 func runOnASimulator(_ words: [String], say: (Line) -> Void) throws -> Int32 {
@@ -798,7 +798,7 @@ func runOnASimulator(
   case .signaled(let signal): return 128 + signal
   case .stopped(let seconds):
     throw Refused(
-      "\(program.joined(separator: " ")) ran for \(seconds) s and was ended, with all it started: onegate simulator gives "
+      "\(program.joined(separator: " ")) ran for \(seconds) s and was ended, with all it started: one-gate simulator gives "
         + "a program no longer, so split it, or end what it waited for")
   }
 }
@@ -823,7 +823,7 @@ func simulatorAsked(by words: [String]) throws -> (
     iOS = .version(words[1])
   } else {
     throw Refused(
-      "onegate simulator takes newest or a version (18, 27.2) after the device, not \(words[1]): want "
+      "one-gate simulator takes newest or a version (18, 27.2) after the device, not \(words[1]): want "
         + usage(of: "simulator"))
   }
   let program = Array(words.dropFirst(3))
@@ -898,7 +898,7 @@ private var simulatorFix: String {
   let own = "OneGate gives each run a simulator of its own, and deletes it after. "
   return own
     + "In \(descriptionFile): \(DescriptionKey.simulator.example) beside the entry's words, which hold its id as "
-    + "\(udidWord). Anywhere else: take the id as a word, and start the program by onegate simulator "
+    + "\(udidWord). Anywhere else: take the id as a word, and start the program by one-gate simulator "
     + "\"iPhone 17 Pro\" newest -- <program> … \(udidWord)"
 }
 

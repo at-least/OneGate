@@ -47,7 +47,7 @@ struct Stop {
       && Self.isFollowed(call.parent)
   }
 
-  /// Whether `onegate format` writes it: the rest are the refusal's to tell.
+  /// Whether `one-gate format` writes it: the rest are the refusal's to tell.
   var isWrittenByTheFormat: Bool {
     function != "fatalError" && isAStatement && saysWhy && !stopsWhatFollows
   }
@@ -213,7 +213,7 @@ struct StopsWritten {
         throw Refused(
           "\(file) is left as it was, as is each file after it with a stop to write: swift-format's layout lacks the stop "
             + "whose message is \(withoutMarks(message)): write that precondition or preconditionFailure as a fatalError by "
-            + "hand, and run onegate format again")
+            + "hand, and run one-gate format again")
       }
       return (place.lowerBound, withoutMarks(message))
     }

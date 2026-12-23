@@ -13,7 +13,7 @@ private let makefile = URL(fileURLWithPath: #filePath).deletingLastPathComponent
 /// make, run by make test, gives the make it starts its level and flags, which then says each folder it enters
 /// before the recipe's lines and shares its parent's jobs: a run of its own takes none.
 let outsideAnyMake = ["MAKELEVEL": "", "MAKEFLAGS": "", "MFLAGS": ""]
-private let withAMac = outsideAnyMake.merging(["ONEGATE_MAC": "a-mac"]) { $1 }
+private let withAMac = outsideAnyMake.merging(["ONE_GATE_MAC": "a-mac"]) { $1 }
 
 private func withMakefile(in name: String, _ work: (String) throws -> Void) throws {
   try inFolder { scratch in
@@ -57,11 +57,11 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
-      environment: .ofThisProcess(adding: outsideAnyMake.merging(["ONEGATE_MAC": ""]) { $1 }))
+      environment: .ofThisProcess(adding: outsideAnyMake.merging(["ONE_GATE_MAC": ""]) { $1 }))
     #expect(end == .exited(2))
     #expect(
       text.hasPrefix(
-        "make mac: ONEGATE_MAC is not set, which names the Mac as ssh takes it: run ONEGATE_MAC=<the Mac's ssh name> "
+        "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> "
           + "make mac\n"), "\(text)")
   }
 }
@@ -76,7 +76,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     let host = try answer(["hostname", "-s"])
     let real = try answer(["pwd", "-P"], in: folder)
     let copy =
-      ".cache/onegate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
+      ".cache/one-gate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
     #expect(text.contains("rsync -a --delete --exclude .build ./ a-mac:\(copy)/\n"), "\(text)")
   }
 }
@@ -103,11 +103,11 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   }
 }
 
-/// `onegate`, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
+/// `one-gate`, run by a gate's user, and this repository's Makefile look for swiftly's toolchain in one folder.
 @Test func oneGateAndTheMakefileNameOneFolderOfSwiftly() throws {
   let make = try String(contentsOf: makefile, encoding: .utf8)
   let ofMake = make.components(separatedBy: "$(HOME)/").dropFirst().compactMap {
     $0.components(separatedBy: ":$(PATH)").first.flatMap { $0.contains("swiftly") ? $0 : nil }
   }
-  #expect(ofMake == [swiftlyBinInHome], "onegate: \(swiftlyBinInHome), Makefile: \(ofMake)")
+  #expect(ofMake == [swiftlyBinInHome], "one-gate: \(swiftlyBinInHome), Makefile: \(ofMake)")
 }

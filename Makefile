@@ -8,27 +8,27 @@ export PATH := $(if $(shell command -v swift 2>/dev/null),$(PATH),$(HOME)/.local
 # the program the gate is run by is the one this checkout builds; on Linux a whole run copies it into a container, which
 # has none of Swift's libraries, and only the native build system links them all into it
 static := $(if $(filter Linux,$(shell uname -s)),--static-swift-stdlib)
-onegate := $(CURDIR)/.build/debug/onegate
+one-gate := $(CURDIR)/.build/debug/one-gate
 
 build:
-	swift build --quiet --build-system native $(static) --product onegate
+	swift build --quiet --build-system native $(static) --product one-gate
 
 # what no run of the program itself can hold first, then the whole gate by it
 test: build
-	ONEGATE="$(onegate)" swift test --package-path MachineTests
-	"$(onegate)" test --all
+	ONE_GATE="$(one-gate)" swift test --package-path MachineTests
+	"$(one-gate)" test --all
 
 format: build
-	"$(onegate)" format
+	"$(one-gate)" format
 
 # a copy kept with its build, so the next run builds what changed; a space in the folder's path is a hyphen there too, so
 # the path is one word in each command below
 empty :=
-copy = .cache/onegate-gate/$(shell hostname -s)$(subst $(empty) ,-,$(subst /,-,$(CURDIR)))
+copy = .cache/one-gate-gate/$(shell hostname -s)$(subst $(empty) ,-,$(subst /,-,$(CURDIR)))
 # this repository is public, so the Mac's name is the environment's to give
 mac:
-	@test -n "$(ONEGATE_MAC)" || { echo "make mac: ONEGATE_MAC is not set, which names the Mac as ssh takes it: run ONEGATE_MAC=<the Mac's ssh name> make mac" >&2; exit 1; }
+	@test -n "$(ONE_GATE_MAC)" || { echo "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> make mac" >&2; exit 1; }
 	@test -d .git || { echo "make mac: .git here is no folder, so the Mac's copy would be no repository (a worktree's .git is a file naming a folder of this machine): run make mac in a checkout whose .git is a folder, as git worktree list names the main one first" >&2; exit 1; }
-	ssh "$(ONEGATE_MAC)" "mkdir -p $(copy)"
-	rsync -a --delete --exclude .build ./ $(ONEGATE_MAC):$(copy)/
-	ssh "$(ONEGATE_MAC)" "cd $(copy) && make test"
+	ssh "$(ONE_GATE_MAC)" "mkdir -p $(copy)"
+	rsync -a --delete --exclude .build ./ $(ONE_GATE_MAC):$(copy)/
+	ssh "$(ONE_GATE_MAC)" "cd $(copy) && make test"

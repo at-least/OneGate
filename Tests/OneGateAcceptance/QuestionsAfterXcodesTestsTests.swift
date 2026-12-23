@@ -86,7 +86,7 @@ private struct Ran {
 private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
   try inRepository([
     "Tests/a.swift": "a", ".gitignore": "dd/\nstate/\n",
-    "onegate.json": """
+    "one-gate.json": """
     {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "tests", "reads": ["Tests"], "xcodebuild-test": {
       "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "platform=macOS", "derived-data": "dd"}}]}]}
     """,

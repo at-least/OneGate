@@ -67,7 +67,7 @@ private let shell = """
   ),
   ("import numpy as np\n\nprint(np)\n", "a.py:1: ", "uv add <package>"),
   ("import json\n\nprint(json.loads(\"1\")[\"a\"])\n", "a.py:3: ", "[reportAny]"),
-  ("x  = 1\n", "a.py", "onegate format rewrites it"),
+  ("x  = 1\n", "a.py", "one-gate format rewrites it"),
   ("x: int = \"a\"  # type: ignore\n", "a.py:1: x: int", "takes no exception"),
   ("import os  # noqa: F401\n", "a.py:1: import os", "[F401]"),
 ])
@@ -89,7 +89,7 @@ func pythonOffTheStandardIsRefused(text: String, place: String, says: String) th
   ("#!/bin/bash\nset -euo pipefail\necho a\n", "a.sh:1: ", "fix: #!/usr/bin/env bash"),
   (
     "#!/usr/bin/env bash\nset -euo pipefail\nif true; then\n\techo a\nfi\n", "a.sh",
-    "onegate format"
+    "one-gate format"
   ),
   (
     "#!/usr/bin/env bash\nset -euo pipefail\n# shellcheck disable=SC2086\nrm $1\n", "a.sh:3: ",

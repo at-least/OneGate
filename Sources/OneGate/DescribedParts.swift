@@ -1,7 +1,7 @@
 import Foundation
 
 extension Description {
-  /// The parts the gate runs, as `onegate.json` describes them. Where they are some of it alone, as a run by hand takes,
+  /// The parts the gate runs, as `one-gate.json` describes them. Where they are some of it alone, as a run by hand takes,
   /// `whole` is all of it, by which a test that no step runs is told.
   func gateParts(
     of whole: Description? = nil, simulators: SimulatorPlaces = .ofThisMachine,

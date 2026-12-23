@@ -124,7 +124,7 @@ private func cloneWithCommits(
   }
 }
 
-/// Notes `line` on `commit` in the reviewer's ref as `onegate test` fetches it from origin.
+/// Notes `line` on `commit` in the reviewer's ref as `one-gate test` fetches it from origin.
 private func noted(_ line: String, on commit: String, in clone: String) throws {
   try git(
     ["notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", line, commit], in: clone)

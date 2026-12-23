@@ -195,7 +195,7 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   #expect(one.refusalOfTheChoice(listed: listed, others: [one, other]) == nil)
   let refusal = one.refusalOfTheChoice(listed: listed.union(["T/Two/c()"]), others: [one, other])
   #expect(
-    refusal?.hasPrefix("T/Two/c()\nno \"xcodebuild-test\" of onegate.json runs the tests above")
+    refusal?.hasPrefix("T/Two/c()\nno \"xcodebuild-test\" of one-gate.json runs the tests above")
       == true)
   #expect(!one.holds("T/OneMore/a()"))
 }
@@ -453,7 +453,7 @@ func aKindThatCannotHoldIsRefusedWithWhatToWrite(entry: String, why: String) {
       try choice.refuseAnother(than: "a-1.jar", fix: "give the new one", in: folder)
     } throws: {
       "\($0)"
-        == "build.gradle holds no a:a:1, by which a-1.jar was chosen at onegate.json:7; build.gradle:1 has "
+        == "build.gradle holds no a:a:1, by which a-1.jar was chosen at one-gate.json:7; build.gradle:1 has "
         + "implementation 'a:a:2': give the new one"
     }
     let now = DescribedChoice(file: "build.gradle", holds: "a:a:2", line: 7)

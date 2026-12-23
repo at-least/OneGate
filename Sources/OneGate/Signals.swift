@@ -124,7 +124,7 @@ func during<Made, Failure: Error>(
 
 /// The variable that names the file a gate in a container says its place in, for the gate outside to read: a signal's
 /// lines of the one inside may never come out.
-let placeVariable = "ONEGATE_PLACE"
+let placeVariable = "ONE_GATE_PLACE"
 
 private func stand(at new: Place) {
   place.store(kept(new), ordering: .sequentiallyConsistent)
@@ -392,7 +392,7 @@ package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -
   reportSignalsByTheGate()
   handleSignals()
   let status = work()
-  // a reader that went once it had what it wanted (onegate times | head -1) ends no work that was done
+  // a reader that went once it had what it wanted (one-gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {
     return status
   }

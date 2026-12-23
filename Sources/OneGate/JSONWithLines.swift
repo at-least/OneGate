@@ -1,6 +1,6 @@
 import Foundation
 
-/// A JSON value and the line it starts on, which every refusal of `onegate.json` names. Foundation's decoder gives no
+/// A JSON value and the line it starts on, which every refusal of `one-gate.json` names. Foundation's decoder gives no
 /// line for a key it does not know and takes the last of a key given twice with nothing said.
 struct JSONWithLines: Equatable, Sendable {
   enum Value: Equatable, Sendable {

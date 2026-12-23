@@ -98,8 +98,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
         try refuseWhatIsNotTheStandard(repository: folder)
       } throws: {
         "\($0)"
-          == "\(name): OneGate holds the one configuration of every repository, which onegate test, onegate format "
-          + "and onegate gradle give the tools: delete these, and a build file's line that names one"
+          == "\(name): OneGate holds the one configuration of every repository, which one-gate test, one-gate format "
+          + "and one-gate gradle give the tools: delete these, and a build file's line that names one"
       }
     }
   }
@@ -139,7 +139,7 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
     } throws: {
       "\($0)".hasPrefix("Sources/A.swift:1:")
         && "\($0)".hasSuffix(
-          "onegate format rewrites the layout, and a finding it leaves, its rule in brackets, is mended by hand as the "
+          "one-gate format rewrites the layout, and a finding it leaves, its rule in brackets, is mended by hand as the "
             + "rule asks")
     }
     #expect(try rewriteToTheStandard(repository: folder) == ["Sources/A.swift"])
@@ -323,7 +323,7 @@ private func gateWorkflow(
     contents: write
   jobs:
     gate:
-      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@\(at)
+      uses: at-least/one-gate/.github/workflows/gate-on-github.yml@\(at)
       with:
         systems: '[\(systems)]'
         \(with)
@@ -472,15 +472,16 @@ private let renamedFromApp = PrivateRepository(
     #expect(
       said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")
 
-    try write(["onegate.Dockerfile": "FROM a\nLABEL onegate.reads=\"data/rom.bin\"\n"], in: folder)
+    try write(
+      ["one-gate.Dockerfile": "FROM a\nLABEL one-gate.reads=\"data/rom.bin\"\n"], in: folder)
     let before = asked
     try check()
-    #expect(said.last?.contains("LABEL onegate.reads") == true, "\(said)")
+    #expect(said.last?.contains("LABEL one-gate.reads") == true, "\(said)")
     #expect(asked == before)
 
     // one that has a workflow is the other checks' to hold
     try write(
-      ["onegate.Dockerfile": "FROM a\n", ".github/workflows/gate.yml": "a: 1\n"], in: folder)
+      ["one-gate.Dockerfile": "FROM a\n", ".github/workflows/gate.yml": "a: 1\n"], in: folder)
     let lines = said.count
     try check()
     #expect(said.count == lines)
@@ -572,7 +573,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
         with: # options
           systems: '["Linux"]'
           apt: curl
@@ -587,7 +588,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
         secrets: # deploy key
@@ -603,7 +604,7 @@ func aGateWorkflowIsReadAsGitHubReadsIt(workflow: String, refusal: String) throw
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
         secrets: inherit # all
@@ -624,7 +625,7 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
 /// The systems GitHub runs are those the gate's call gives: a comment that names one is none of them.
 @Test func theSystemsOfTheGateCallAreItsSystemsLine() throws {
   let workflow = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
-    of: "jobs:\n", with: "jobs:\n  # \"Linux\" runs on Linux, by onegate test-main\n")
+    of: "jobs:\n", with: "jobs:\n  # \"Linux\" runs on Linux, by one-gate test-main\n")
   #expect(workflow.contains("\"Linux\""))
   #expect(try systemsOfTheGateCall(workflow) == [.macOS])
   #expect(
@@ -637,7 +638,7 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
   #expect(try systemsOfTheGateCall(dispatched) == [.macOS])
   #expect(
     try systemsOfTheGateCall(
-      "jobs: {gate: {uses: at-least/OneGate/.github/workflows/gate-on-github.yml@v1, with: {systems: '[\"Linux\"]', "
+      "jobs: {gate: {uses: at-least/one-gate/.github/workflows/gate-on-github.yml@v1, with: {systems: '[\"Linux\"]', "
         + "brew: \"macOS\"}}}") == [.linux])
 }
 

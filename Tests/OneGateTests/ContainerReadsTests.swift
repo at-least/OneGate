@@ -52,7 +52,7 @@ private func refusal(_ work: () throws -> Void) -> String {
   }
 }
 
-/// `onegate test-main` runs in a worktree git added, which holds none of the main checkout's ignored files.
+/// `one-gate test-main` runs in a worktree git added, which holds none of the main checkout's ignored files.
 @Test func aFileAWorktreeLacksIsReadFromTheClonesMainCheckout() throws {
   try inRepository([".gitignore": "/kept\n/data/\n", "a": "1"]) { folder in
     let main = try real(folder)
@@ -128,14 +128,14 @@ private func refusal(_ work: () throws -> Void) -> String {
 
 @Test func theLabelIsReadFromItsOwnLineOfTheDockerfile() throws {
   try inRepository([
-    "onegate.Dockerfile":
-      "FROM swift:6.4.3-trixie\n  LABEL onegate.reads=\"data rom.bin\"\nLABEL onegate.boots=systemd\n"
+    "one-gate.Dockerfile":
+      "FROM swift:6.4.3-trixie\n  LABEL one-gate.reads=\"data rom.bin\"\nLABEL one-gate.boots=systemd\n"
   ]) { folder in
     #expect(try readsNamed(repository: folder) == ["data", "rom.bin"])
-    let text = try String(contentsOfFile: "\(folder)/onegate.Dockerfile", encoding: .utf8)
-    try write(["onegate.Dockerfile": text.replacing("\n", with: "\r\n")], in: folder)
+    let text = try String(contentsOfFile: "\(folder)/one-gate.Dockerfile", encoding: .utf8)
+    try write(["one-gate.Dockerfile": text.replacing("\n", with: "\r\n")], in: folder)
     #expect(try readsNamed(repository: folder) == ["data", "rom.bin"], "with Windows' line ends")
-    try FileManager.default.removeItem(atPath: "\(folder)/onegate.Dockerfile")
+    try FileManager.default.removeItem(atPath: "\(folder)/one-gate.Dockerfile")
     #expect(try readsNamed(repository: folder) == [])
   }
 }
@@ -144,7 +144,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 @Test func aRunOnTheMachineLinksWhatTheWorktreeLacksToTheMainCheckout() throws {
   try inRepository([
     ".gitignore": "/data\n/rom.bin\n", "a": "1",
-    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data rom.bin\"\n",
+    "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data rom.bin\"\n",
   ]) { folder in
     let main = try real(folder)
     try FileManager.default.createDirectory(
@@ -182,7 +182,7 @@ private func refusal(_ work: () throws -> Void) -> String {
 @Test func aLinkGitWouldNotIgnoreIsRefusedWithThePatternThatDoes() throws {
   try inRepository([
     ".gitignore": "/data/\n", "a": "1",
-    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+    "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data\"\n",
   ]) { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/data", withIntermediateDirectories: true)
@@ -205,17 +205,17 @@ private func refusal(_ work: () throws -> Void) -> String {
 ])
 func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) throws {
   try inRepository([
-    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data \(path)\"\n"
+    "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data \(path)\"\n"
   ]) { folder in
     #expect(
       refusal { _ = try readsNamed(repository: folder) }.contains(
-        "\(path) in LABEL onegate.reads, which is no path"))
+        "\(path) in LABEL one-gate.reads, which is no path"))
   }
 }
 
 @Test func aWorkflowThatRunsOnLinuxIsRefusedBesideTheLabel() throws {
   try inRepository([
-    "onegate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL onegate.reads=\"data\"\n",
+    "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data\"\n",
     ".github/workflows/gate.yml": """
     name: gate
     on:
@@ -225,7 +225,7 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
       contents: write
     jobs:
       gate:
-        uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
         with:
           systems: '["Linux"]'
 
@@ -235,10 +235,10 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
       try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
     }
     #expect(
-      said.contains("has LABEL onegate.reads, whose files a full run needs: drop the workflow"),
+      said.contains("has LABEL one-gate.reads, whose files a full run needs: drop the workflow"),
       "\(said)")
     try "FROM swift:6.4.3-trixie\n".write(
-      toFile: "\(folder)/onegate.Dockerfile", atomically: true, encoding: .utf8)
+      toFile: "\(folder)/one-gate.Dockerfile", atomically: true, encoding: .utf8)
     try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
   }
 }
@@ -253,26 +253,26 @@ func aPathThatIsNotGitsFromTheRootIsRefusedWhereverTheLabelIsRead(path: String) 
   #expect(try devicesGiven("") { machine[$0] }.isEmpty)
   #expect(
     refusal { _ = try devicesGiven("/dev/kvm") { _ in nil } }.hasPrefix(
-      "onegate.Dockerfile has LABEL onegate.devices with /dev/kvm, which this machine does not have, so no step ran: run "
+      "one-gate.Dockerfile has LABEL one-gate.devices with /dev/kvm, which this machine does not have, so no step ran: run "
         + "it on a machine that has it, KVM's: its processor's virtualization turned on in the firmware"
     ))
   for path in ["kvm", "/home/a", "/dev/../etc/shadow"] {
     #expect(
       refusal { _ = try devicesGiven(path) { machine[$0] } }.hasSuffix(
-        "which is no device: write a path under /dev, as LABEL onegate.devices=\"/dev/kvm\""))
+        "which is no device: write a path under /dev, as LABEL one-gate.devices=\"/dev/kvm\""))
   }
 }
 
 /// Started in the container, such a program ends with the system's line of a library not found, which says no fix.
 @Test func aProgramThatReadsSwiftsLibrariesFromThisMachineIsRefusedAFullRunOnLinux() throws {
-  let own = "55d0-55e0 r-xp 00000000 08:01 42                         /home/me/onegate\n"
+  let own = "55d0-55e0 r-xp 00000000 08:01 42                         /home/me/one-gate\n"
   let libc =
     "7f10-7f20 r-xp 00000000 08:01 43                         /usr/lib/x86_64-linux-gnu/libc.so.6\n"
-  #expect(refusalOfSwiftsLibraries(mapped: own + libc, by: "/home/me/onegate") == nil)
+  #expect(refusalOfSwiftsLibraries(mapped: own + libc, by: "/home/me/one-gate") == nil)
   let swift =
     "7f30-7f40 r-xp 00000000 08:01 44                         /opt/swift/usr/lib/swift/linux/libswiftCore.so\n"
   let refusal = try #require(
-    refusalOfSwiftsLibraries(mapped: own + libc + swift, by: "/home/me/onegate"))
+    refusalOfSwiftsLibraries(mapped: own + libc + swift, by: "/home/me/one-gate"))
   #expect(refusal.contains("/opt/swift/usr/lib/swift/linux/libswiftCore.so"))
   #expect(refusal.hasSuffix("--build-system native --static-swift-stdlib and run that one"))
 }

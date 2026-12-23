@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   gate:
-    uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+    uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
     with:
       systems: '["Linux"]'
 
@@ -51,8 +51,8 @@ jobs:
       - name: the program is built in Debian 13
         run: |
           set -euo pipefail
-          docker build --tag onegate-build - <onegate.Dockerfile
-          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "$PWD:$PWD" --workdir "$PWD" onegate-build make build
+          docker build --tag one-gate-build - <one-gate.Dockerfile
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "$PWD:$PWD" --workdir "$PWD" one-gate-build make build
       # with the program as it was built above
       - name: make test
         timeout-minutes: 120
@@ -62,7 +62,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: failures-make-test
-          path: ~/.cache/onegate/failures
+          path: ~/.cache/one-gate/failures
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

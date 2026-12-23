@@ -7,7 +7,7 @@ import Testing
 private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
 {
   ReviewSandbox(
-    unit: "onegate-review-1-a", home: "/home/kite",
+    unit: "one-gate-review-1-a", home: "/home/kite",
     mounts: [
       Mount(on: path, at: "/review/copy", readOnly: false),
       Mount(on: "/a/tool", at: "/a/tool", readOnly: true),

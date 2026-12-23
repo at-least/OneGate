@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Set by `onegate test --all --give-way`, before the gate's parts take their locks.
+/// Set by `one-gate test --all --give-way`, before the gate's parts take their locks.
 private let givesWay = Atomic(false)
 
 func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
@@ -9,7 +9,7 @@ func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsiste
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
 /// at once share the machine's cores, containers and daemons. The file is in the home folder, as a cleaner of the
 /// temporary folder deletes a file it takes for old though a run holds it; it is closed on exec, so no program the
-/// gate starts holds it after the gate. A run that gives way (`onegate test --all --give-way`) ends once another waits.
+/// gate starts holds it after the gate. A run that gives way (`one-gate test --all --give-way`) ends once another waits.
 package func holdTheGateLock(named name: String, say: (Line) -> Void = say) throws {
   try holdTheGateLock(named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", say: say)
 }
@@ -49,19 +49,19 @@ func whileHolding<Made>(
   defer { close(descriptor) }
   if try !takesAtOnce(descriptor, LOCK_EX, path, what: named) {
     let began = ContinuousClock.now
-    say(.passed("onegate: waiting for the other process that holds \(what) (\(path))"))
+    say(.passed("one-gate: waiting for the other process that holds \(what) (\(path))"))
     try during("the wait for \(what)") {
       var next = began + period
       try take(descriptor, LOCK_EX, path, what: named) {
         guard ContinuousClock.now >= next else { return }
         say(
           .passed(
-            "onegate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
+            "one-gate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
           ))
         next = .now + period
       }
     }
-    say(.passed("onegate: waited \(seconds(since: began))s for \(what), and holds it now"))
+    say(.passed("one-gate: waited \(seconds(since: began))s for \(what), and holds it now"))
   }
   return try work()
 }

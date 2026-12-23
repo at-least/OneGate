@@ -15,8 +15,8 @@
         mkdir -p ~/go/mod && touch ~/go/mod/a && chmod 555 ~/go/mod # as Go leaves its modules
         """),
       try step("tool", ["tree", "--version"]),
-      // a subcommand of the gate's own, as onegate gradle, which no package of the image holds
-      try step("own-program", ["onegate", "version"]),
+      // a subcommand of the gate's own, as one-gate gradle, which no package of the image holds
+      try step("own-program", ["one-gate", "version"]),
       // what ships, built in the container and kept on the machine: in a run that reads no file git ignores
       try step(
         "build", "mkdir -p out && echo app >out/app",
@@ -81,7 +81,7 @@
     try inRepository([".gitignore": "/kept/\n/out/\n/said\n", "src/a": "1"]) { folder in
       func describe(boots: Bool = false, keeps: Bool = false, in folder: String) throws {
         try write(
-          ["onegate.json": try described(mark: name, boots: boots, keeps: keeps)], in: folder)
+          ["one-gate.json": try described(mark: name, boots: boots, keeps: keeps)], in: folder)
         let laidOut = try oneGate("format", in: folder)
         #expect(laidOut.end == .exited(0), "\(laidOut.text)")
       }
@@ -89,16 +89,16 @@
       try describe(boots: true, keeps: true, in: folder)
       let none = try all()
       #expect(none.end == .exited(1))
-      #expect(none.text.contains("onegate.Dockerfile is not there"), "\(none.text)")
+      #expect(none.text.contains("one-gate.Dockerfile is not there"), "\(none.text)")
       #expect(none.text.contains("\nFROM swift:"), "\(none.text)")
 
-      let device = "LABEL onegate.devices=\"/dev/kvm\"\n"
-      let boots = "LABEL onegate.boots=systemd\nENV SET_BY=dockerfile\n"
-      let reads = "LABEL onegate.reads=\"kept/file\"\n"
+      let device = "LABEL one-gate.devices=\"/dev/kvm\"\n"
+      let boots = "LABEL one-gate.boots=systemd\nENV SET_BY=dockerfile\n"
+      let reads = "LABEL one-gate.reads=\"kept/file\"\n"
       try write(
         [
           "kept/file": "of no commit",
-          "onegate.Dockerfile": try image(
+          "one-gate.Dockerfile": try image(
             "curl systemd systemd-sysv dbus-user-session", boots + reads + device),
         ], in: folder)
       let booted = try all()
@@ -116,7 +116,7 @@
 
       try FileManager.default.removeItem(atPath: "\(folder)/kept")
       try describe(in: folder)
-      try write(["onegate.Dockerfile": try image("curl tree", device)], in: folder)
+      try write(["one-gate.Dockerfile": try image("curl tree", device)], in: folder)
       // what ships is a commit's, and a note is kept on its origin
       try commit("the Dockerfile", in: folder)
       let origin = "\(folder)/../origin"
@@ -138,7 +138,8 @@
       let passed = try oneGate("test", "--all", "--note", in: folder)
       #expect(passed.end == .exited(0), "\(passed.text)")
       #expect(
-        passed.text.contains("made from onegate.Dockerfile and gone once it ends"), "\(passed.text)"
+        passed.text.contains("made from one-gate.Dockerfile and gone once it ends"),
+        "\(passed.text)"
       )
       #expect(
         passed.text.contains("gate: out/app, shipped by the run in the container, are kept in "),
@@ -162,7 +163,7 @@
         .output.1
       #expect(
         !FileManager.default.fileExists(
-          atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
+          atPath: "\(NSHomeDirectory())/.cache/one-gate/containers/\(home)"))
       let again = try all()
       try requirePassed(again)
       #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
@@ -185,7 +186,7 @@
         if isBooted {
           try write(
             [
-              "onegate.Dockerfile": try image(
+              "one-gate.Dockerfile": try image(
                 "curl tree systemd systemd-sysv dbus-user-session", boots)
             ], in: folder)
         }
@@ -216,7 +217,7 @@
         #expect(
           try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
         let left = try answer([
-          "docker", "ps", "--all", "--filter", "label=onegate.gate", "--format", "{{.Mounts}}",
+          "docker", "ps", "--all", "--filter", "label=one-gate.gate", "--format", "{{.Mounts}}",
         ])
         #expect(!left.contains(folder))
         let last = try #require(said.split(separator: "\n").last)
@@ -231,7 +232,7 @@
           try !answer(["docker", "images", "--quiet", "--no-trunc"]).contains(image), "\(said)")
         #expect(
           !FileManager.default.fileExists(
-            atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(name)"), "\(said)")
+            atPath: "\(NSHomeDirectory())/.cache/one-gate/containers/\(name)"), "\(said)")
         // the gate in the container says its own, and the one outside where that was
         if !step.isEmpty {
           let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c grep ")
@@ -240,14 +241,14 @@
         }
       }
 
-      // `onegate test-main` runs in a worktree git added, which holds no file git ignores: there kept/file is the main
+      // `one-gate test-main` runs in a worktree git added, which holds no file git ignores: there kept/file is the main
       // checkout's. Its src/a is the commit's, so no step is held
       let worktree = "\(folder)-worktree"
       try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
       defer { try? FileManager.default.removeItem(atPath: worktree) }
       try write(["kept/file": "of no commit"], in: folder)
       try describe(keeps: true, in: worktree)
-      try write(["onegate.Dockerfile": try image("curl tree", reads + device)], in: worktree)
+      try write(["one-gate.Dockerfile": try image("curl tree", reads + device)], in: worktree)
       let added = try oneGate("test", "--all", in: worktree)
       #expect(added.end == .exited(0), "\(added.text)")
       #expect(added.text.contains("src: kept passed"), "\(added.text)")
@@ -272,12 +273,12 @@
   func theContainerIsWeighedAgainstTheWorkOfTheUserWhoRunsTheGate(isBooted: Bool) throws {
     try inRepository([
       ".gitignore": "/said\n", "src/a": "1",
-      "onegate.json": describedGate([
+      "one-gate.json": describedGate([
         try step(
           "held", "until [ -e /tmp/was-read ]; do sleep 0.7; done", ", \"stops-after\": 120")
       ]),
-      "onegate.Dockerfile": try isBooted
-        ? image("curl systemd systemd-sysv dbus-user-session", "LABEL onegate.boots=systemd\n")
+      "one-gate.Dockerfile": try isBooted
+        ? image("curl systemd systemd-sysv dbus-user-session", "LABEL one-gate.boots=systemd\n")
         : image("curl"),
     ]) { folder in
       let laidOut = try oneGate("format", in: folder)
@@ -329,12 +330,12 @@
     let docker = try programOnPath("docker")
     try inRepository([
       ".gitignore": "/fakebin/\n", "src/a": "1",
-      "onegate.json": describedGate([try step("unit", heldToItsLimits)]),
-      "onegate.Dockerfile": try image(
+      "one-gate.json": describedGate([try step("unit", heldToItsLimits)]),
+      "one-gate.Dockerfile": try image(
         "curl systemd systemd-sysv dbus-user-session",
         """
         RUN rm /sbin/init && printf '#!/bin/sh\\nsleep 3\\nexec /lib/systemd/systemd "$@"\\n' >/sbin/init && chmod +x /sbin/init
-        LABEL onegate.boots=systemd
+        LABEL one-gate.boots=systemd
 
         """),
     ]) { folder in
@@ -370,20 +371,20 @@
     }
   }
 
-  /// A line of onegate.Dockerfile that fails is told by what it printed, as a package gone and a mirror away for a moment
+  /// A line of one-gate.Dockerfile that fails is told by what it printed, as a package gone and a mirror away for a moment
   /// end apt-get with the same status. The build is said before it begins, as it prints nothing for minutes. The words
   /// looked for are made by printf, so docker's quote of the line, which its refusal always holds, has them not.
   @Test func anImageWhoseLineFailsIsRefusedWithWhatThatLinePrinted() throws {
     try inRepository([
       "src/a": "1",
-      "onegate.json": describedGate([try step("unit", "true")]),
-      "onegate.Dockerfile":
+      "one-gate.json": describedGate([try step("unit", "true")]),
+      "one-gate.Dockerfile":
         "FROM busybox:1.37\nRUN printf 'the planted line %s\\n' speaks >&2 && exit 3\n",
     ]) { folder in
       let (end, text) = try oneGate("test", "--all", in: folder)
       #expect(end == .exited(1), "\(text)")
       #expect(
-        text.contains("gate: building the container's image from onegate.Dockerfile"), "\(text)")
+        text.contains("gate: building the container's image from one-gate.Dockerfile"), "\(text)")
       #expect(text.contains("the planted line speaks"), "\(text)")
       #expect(text.contains("exit code: 3"), "\(text)")
       #expect(text.contains("the image of the gate's container is not built"), "\(text)")
@@ -396,7 +397,7 @@
   @Test func anUnattendedRunRefusedOutsideItsContainerIsNotedByTheLookThatRefused() throws {
     let gate = describedGate([try step("unit", "true")])
     try inRepository([
-      "src/a": "1", "onegate.json": gate, "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n",
+      "src/a": "1", "one-gate.json": gate, "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
     ]) { folder in
       let origin = "\(folder)/../origin"
       try git(["init", "--quiet", "--bare", origin], in: folder)
@@ -450,8 +451,8 @@
   @Test func aRefusalForThePackagesReadWithAKeyIsToldAsThatLook() throws {
     let pins = #"{"pins": [{"location": "git@example.com:o/kit.git"}], "version": 3}"#
     try inRepository([
-      "src/a": "1", "onegate.json": describedGate([try step("unit", "true")]),
-      "onegate.Dockerfile": "FROM swift:6.4.3-trixie\n", "Package.resolved": pins,
+      "src/a": "1", "one-gate.json": describedGate([try step("unit", "true")]),
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n", "Package.resolved": pins,
       "Package.swift": "a manifest that does not read\n",
     ]) { folder in
       let origin = "\(folder)/../origin"
@@ -496,11 +497,11 @@
   /// nobody watches, whose note names it and nothing of the refusal.
   @Test func anUnattendedRunRefusedInItsContainerIsNotedByTheLookThatRefused() throws {
     let gate = describedGate([try step("unit", "true")])
-    try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")
       try write(
-        ["src/a-customers-name.swift": "let  a=1\n", "onegate.Dockerfile": try image("curl")],
+        ["src/a-customers-name.swift": "let  a=1\n", "one-gate.Dockerfile": try image("curl")],
         in: folder)
       try commit("a file the standard refuses", in: folder)
       let origin = "\(folder)/../origin"
@@ -526,10 +527,10 @@
   /// whose note names it, and no line of the step's that reads like the gate's.
   @Test func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep() throws {
     let gate = describedGate([try step("unit", "echo 'gate: failed at planted/word'; exit 1")])
-    try inRepository(["src/a": "1", "onegate.json": gate]) { folder in
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")
-      try write(["onegate.Dockerfile": try image("curl")], in: folder)
+      try write(["one-gate.Dockerfile": try image("curl")], in: folder)
       try commit("a step that fails", in: folder)
       let origin = "\(folder)/../origin"
       try git(["init", "--quiet", "--bare", origin], in: folder)
@@ -553,16 +554,16 @@
   @Test func whatARunFetchedIsKeptForTheNextRunOfTheSameRepositoryAlone() throws {
     let script = """
       if [ "$(cat src/a)" = 1 ]; then
-        mkdir -p ~/.cache/onegate/tools ~/.cache/onegate/jars
-        touch ~/.cache/onegate/tools/fetched ~/.cache/onegate/jars/fetched
+        mkdir -p ~/.cache/one-gate/tools ~/.cache/one-gate/jars
+        touch ~/.cache/one-gate/tools/fetched ~/.cache/one-gate/jars/fetched
       else
-        [ -e ~/.cache/onegate/tools/fetched ] && [ -e ~/.cache/onegate/jars/fetched ] ||
+        [ -e ~/.cache/one-gate/tools/fetched ] && [ -e ~/.cache/one-gate/jars/fetched ] ||
           { echo the run before fetched nothing that this one has; exit 1; }
       fi
       """
     try inRepository([
-      "src/a": "1", "onegate.json": describedGate([try step("unit", script)]),
-      "onegate.Dockerfile": try image("curl"),
+      "src/a": "1", "one-gate.json": describedGate([try step("unit", script)]),
+      "one-gate.Dockerfile": try image("curl"),
     ]) { folder in
       #expect(try oneGate("format", in: folder).end == .exited(0))
       let first = try oneGate("test", "--all", in: folder)
@@ -577,7 +578,7 @@
         #expect(FileManager.default.fileExists(atPath: "\(records)/gate-records/\(kept)/fetched"))
         #expect(
           !FileManager.default.fileExists(
-            atPath: "\(NSHomeDirectory())/.cache/onegate/\(kept)/fetched"))
+            atPath: "\(NSHomeDirectory())/.cache/one-gate/\(kept)/fetched"))
       }
     }
   }

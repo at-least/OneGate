@@ -1,7 +1,7 @@
 import Foundation
 public import OneGate
 
-/// An `onegate.json` of one part, laid out as the standard has it, whose checks and steps are written by
+/// A `one-gate.json` of one part, laid out as the standard has it, whose checks and steps are written by
 /// `describedCheck` and `describedStep`.
 public func describedGate(
   _ steps: String..., part: String = "src", systems: [String] = ["linux", "macOS"],
@@ -62,7 +62,7 @@ private func written(_ text: String) -> String {
   return "\"\(escaped.replacing("\n", with: "\\n"))\""
 }
 
-/// Runs the program `onegate` these tests were built with, by its name, as it is called: it then has no path of its own
+/// Runs the program `one-gate` these tests were built with, by its name, as it is called: it then has no path of its own
 /// among its words. It takes itself to be on the machine, whatever runs the tests, unless `environment` says otherwise.
 /// `openFiles` are the words of the shell's `ulimit` it is started under, `-Sn 128`.
 public func oneGate(
@@ -73,16 +73,16 @@ public func oneGate(
   let limited = openFiles.map { ["sh", "-c", "ulimit \($0) && exec \"$@\"", "sh"] } ?? []
   return try attempt(
     limited + ["env"] + onThisMachine(environment) + [
-      "PATH=\(try folderOfOneGate()):\(path)", "onegate",
+      "PATH=\(try folderOfOneGate()):\(path)", "one-gate",
     ]
       + words, in: folder, environment: .ofThisProcess(adding: environment))
 }
 
 public func folderOfOneGate() throws -> String {
-  (try besideTheTests("onegate") as NSString).deletingLastPathComponent
+  (try besideTheTests("one-gate") as NSString).deletingLastPathComponent
 }
 
 /// `env`'s words that have a program take itself to be on the machine, where a whole gate in a container runs the tests.
 public func onThisMachine(_ environment: [String: String] = [:]) -> [String] {
-  environment["ONEGATE_CONTAINER"] == nil ? ["-u", "ONEGATE_CONTAINER"] : []
+  environment["ONE_GATE_CONTAINER"] == nil ? ["-u", "ONE_GATE_CONTAINER"] : []
 }

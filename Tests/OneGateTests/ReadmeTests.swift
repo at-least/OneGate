@@ -86,7 +86,7 @@ func pointersAstray(in text: String, root: URL) -> [String] {
       .split(separator: "\n").map { "\(file): \($0)" }
   }
   for path in [
-    ".github/workflows/gate.yml", ".cache/onegate/test-main", "refs/onegate/background",
+    ".github/workflows/gate.yml", ".cache/one-gate/test-main", "refs/one-gate/background",
     ".local/share/swiftly/bin",
   ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }
@@ -148,14 +148,15 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   let table = (["| in | written as |", "| --- | --- |"] + rows).joined(separator: "\n")
   #expect(
     try readme().contains("\n\n\(table)\n\n"),
-    "README.md's table of onegate.json's keys is to be:\n\(table)")
+    "README.md's table of one-gate.json's keys is to be:\n\(table)")
 }
 
-/// The README gives the numbers and paths of onegate review as the code has them.
+/// The README gives the numbers and paths of one-gate review as the code has them.
 @Test func theREADMEGivesWhatOneGateReviewGoesBy() throws {
   let text = try readme().replacingOccurrences(of: "\n  ", with: " ")
   for said in [
-    "`onegate review findings` lists every open finding", "`onegate review findings --newest <n>`",
+    "`one-gate review findings` lists every open finding",
+    "`one-gate review findings --newest <n>`",
     "`~/\(reviewFileInHome)`", "`~/\(findingsCloneInHome)`",
   ] {
     #expect(text.contains(said), "README.md is to say: \(said)")
@@ -164,7 +165,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
 
 /// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
 @Test func theREADMENamesEachSubcommand() throws {
-  let named = Set(try readme().matches(of: /`onegate ([a-z-]+)/).map { String($0.output.1) })
+  let named = Set(try readme().matches(of: /`one-gate ([a-z-]+)/).map { String($0.output.1) })
   #expect(named == Set(subcommands.map(\.name) + helpWords + [versionFlag]))
 }
 
@@ -176,7 +177,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "README.md's list of what an unattended run needs is to be:\n\(list)")
 }
 
-/// Another program reads what `onegate due` prints and how it and an unattended run end, by the README's tables.
+/// Another program reads what `one-gate due` prints and how it and an unattended run end, by the README's tables.
 @Test func theREADMESaysEachKeyOfWhatIsDueAndEachExitStatus() throws {
   func rows(under heading: String) throws -> [String] {
     let table = try #require(
@@ -200,7 +201,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
         0, passedWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
       ].map(String.init) + ["128 and a signal's number"])
   #expect(try readme().contains(", or `\(Due.noPass)` where no commit of main has one"))
-  #expect(try readme().contains("and `onegate due` ends with \(notEachLookedAt)."))
+  #expect(try readme().contains("and `one-gate due` ends with \(notEachLookedAt)."))
   let ofReads =
     "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where"
   #expect(try readme().contains(ofReads))
@@ -212,8 +213,9 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
-@Test func theREADMENamesTheDescriptionOfARepositoryThatMovedToTheSuccessor() throws {
-  #expect(try readme().contains("A repository with a `\(successorDescriptionFile)` has moved to"))
+@Test func theREADMENamesTheDescriptionOfARepositoryThatHasNotMoved() throws {
+  #expect(
+    try readme().contains("A repository with an `\(formerDescriptionFile)` has not moved to"))
 }
 
 @Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
@@ -240,13 +242,55 @@ private func blocks(of language: String, in text: String) throws -> [String] {
       return "\(file):\(line): \(text[word..<match.range.upperBound])"
     }
   }
-  #expect(found == [], "write onegate <subcommand>")
-  let gone = ["onegate-private-names", "onegate-standard", "gate-launcher", "gateMain"]
+  #expect(found == [], "write one-gate <subcommand>")
+  let gone = ["gate-launcher", "gateMain"]
   #expect(
     try files.filter { file in
       let text = try String(contentsOf: root.appending(path: file), encoding: .utf8)
       return gone.contains { text.contains($0) }
-    } == [], "no machine has it: write what onegate has in its place")
+    } == [], "no machine has it: write what one-gate has in its place")
+}
+
+/// The program that `one-gate` takes the place of is named by what concerns it alone: a line of a branch from before the
+/// new name brings the old one along.
+@Test func whatNamesTheFormerProgramStandsInFewFiles() throws {
+  let files = try Repository(holding: root.path).files().filter {
+    !$0.hasPrefix("Tests/") && !$0.hasPrefix("plans/")
+      && FileManager.default.fileExists(atPath: root.appending(path: $0).path)
+  }
+  let names = [formerProgram, formerProgram.uppercased()]
+  let naming = try files.filter { file in
+    let text = try String(contentsOf: root.appending(path: file), encoding: .utf8)
+    return names.contains { file.contains($0) || text.contains($0) }
+  }
+  #expect(
+    naming.sorted()
+      == [
+        "README.md", "Sources/OneGate/FormerProgram.swift",
+        "Sources/OneGate/SharedByBothPrograms.swift",
+      ],
+    "write one-gate, and ONE_GATE in a variable's name")
+}
+
+/// Other repositories link to a heading of the README, and so does what the program prints: a heading that is worded
+/// anew ends each such link. The first is linked to from outside alone, the others stand in the code named here.
+@Test func theREADMEHasTheHeadingsThatAreLinkedToFromOutsideIt() throws {
+  // as GitHub makes a link of a heading: in small letters, a hyphen for each space, its other marks left out
+  let headings = Set(
+    try readme().split(separator: "\n").filter { $0.hasPrefix("#") }.map { line in
+      line.drop { $0 == "#" }.dropFirst().lowercased().replacing(" ", with: "-")
+        .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    })
+  var linked = ["install-one-gate"]
+  for (file, count) in [("RunOfASubcommand", 1), ("Workflow", 1)] {
+    let code = try String(
+      contentsOf: root.appending(path: "Sources/OneGate/\(file).swift"), encoding: .utf8)
+    let found = code.matches(of: /https:\/\/github\.com\/at-least\/one-gate#([a-z-]+)/)
+    #expect(found.count == count, "\(file).swift links to \(found.count) headings of the README")
+    linked += found.map { String($0.output.1) }
+  }
+  #expect(linked == ["install-one-gate", "the-subcommands", "where-the-full-gate-runs"])
+  #expect(linked.filter { !headings.contains($0) } == [], "the README has no such heading")
 }
 
 /// The README shows the settings a project.yml writes, as the refusal prints them.

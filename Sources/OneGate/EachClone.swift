@@ -19,7 +19,7 @@ func isBareClone(_ path: String) -> Bool {
 /// is itself a repository would be read as a bare clone. A path is read from `folder`; `command` is what is refused, and
 /// `isClone` says which folder is a clone it can look at.
 func clones(
-  named words: [String], from folder: String, command: String = "onegate standard",
+  named words: [String], from folder: String, command: String = "one-gate standard",
   where isClone: (String) -> Bool = isClone
 ) throws -> [String] {
   func path(_ word: String) -> String {
@@ -64,11 +64,11 @@ func nameOfClone(_ path: String) -> String {
   return folder.hasSuffix(".git") && isBareClone(path) ? String(folder.dropLast(4)) : folder
 }
 
-/// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
+/// `one-gate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
 /// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is
-/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` and has not moved
-/// (`whyLeftOutAsMoved`) meets it.
+/// written into; `program` is the file that holds them. 0 where every one that has a `one-gate.json` and no longer
+/// the former program's description (`whyLeftOutForTheFormerDescription`) meets it.
 func holdEachCloneToTheStandard(
   _ words: [String], from folder: String, program: String, say: (Line) -> Void
 ) throws -> Int32 {
@@ -151,7 +151,7 @@ private func endOfTheStandard(
   func has(_ path: String) throws -> Bool {
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
   }
-  if let why = try whyLeftOutAsMoved(where: has) { return .leftOut(why) }
+  if let why = try whyLeftOutForTheFormerDescription(where: has) { return .leftOut(why) }
   guard try has(descriptionFile) else {
     return .leftOut("its main has no \(descriptionFile)")
   }
@@ -174,7 +174,7 @@ private func endOfTheStandard(
 }
 
 /// What `refuseAPublicRepositoryWithNoWorkflow` says of a repository, nil where it refuses nothing. One whose
-/// description does not read is refused for that by `onegate standard`.
+/// description does not read is refused for that by `one-gate standard`.
 private func refusalOfNoWorkflow(
   in copy: String, say: (Line) -> Void, privateRepositories: () throws -> [PrivateRepository]
 ) throws -> String? {

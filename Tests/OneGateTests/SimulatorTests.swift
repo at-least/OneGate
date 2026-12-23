@@ -179,7 +179,7 @@ func eachVerbOfOneGatesOwnIsFoundInAFile(verb: String) throws {
 
 @Test(
   arguments: [
-    (["iPhone 17 Pro", "newest"], "no -- among its words: want onegate simulator <device>"),
+    (["iPhone 17 Pro", "newest"], "no -- among its words: want one-gate simulator <device>"),
     (["iPhone 17 Pro", "newest", "--"], "no program after --: want"),
     (
       ["iPhone", "17", "Pro", "newest", "--", "make", "{udid}"],
@@ -187,7 +187,7 @@ func eachVerbOfOneGatesOwnIsFoundInAFile(verb: String) throws {
     ),
     (
       ["iPhone 17 Pro", "latest", "--", "echo", "{udid}"],
-      "onegate simulator takes newest or a version"
+      "one-gate simulator takes newest or a version"
     ),
     (["iPhone 17 Pro", "newest", "--", "make", "test"], "no word of make test holds {udid}"),
     (["iPhone 17 Pro", "newest", "--", "./gone.sh", "{udid}"], ""),

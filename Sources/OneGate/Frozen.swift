@@ -1,7 +1,7 @@
 import Foundation
 
 /// Refuses a frozen file that is gone or holds other bytes than those its SHA-256 names. `frozen` is each file's path
-/// from the repository's root and its SHA-256, as `onegate.json` gives them: what ran somewhere and is compared
+/// from the repository's root and its SHA-256, as `one-gate.json` gives them: what ran somewhere and is compared
 /// there byte for byte, as a database's migration. The standard asks nothing else of such a file, as the mend of any
 /// finding would change it.
 func refuseFrozenFilesChanged(_ frozen: [String: String], repository: String) throws {

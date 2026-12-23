@@ -5,7 +5,7 @@ import Testing
 @Test func aStepThatFailsAndAFileOffTheStandardAreRefusedAndWhatIsWellPasses() throws {
   let steps = [try step("unit", "grep -q 1 src/a"), try step("more", "true")]
   try inRepository([
-    "src/a": "1", "onegate.json": describedGate(steps, systems: "\"linux\", \"macOS\""),
+    "src/a": "1", "one-gate.json": describedGate(steps, systems: "\"linux\", \"macOS\""),
   ]) { folder in
     let laidOut = try oneGate("format", in: folder)
     #expect(laidOut.end == .exited(0), "\(laidOut.text)")

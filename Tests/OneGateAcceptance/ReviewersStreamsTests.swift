@@ -129,7 +129,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     func kept() throws -> String {
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
       return try String(
-        contentsOfFile: "\(home)/.cache/onegate/reviews/kite/\(tip)-\(kind)-fake.txt",
+        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-\(kind)-fake.txt",
         encoding: .utf8)
     }
   }
@@ -156,7 +156,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       try write(
         [
           "prompt.md": "Review it.\n", "tell": "#!/bin/sh\necho \"$2\" >\"${0%/*}/told\"\n",
-          ".config/onegate/review.json": """
+          ".config/one-gate/review.json": """
           {"findings": "\(folder)/findings.git", "shown": [],
            "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
              "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",
@@ -228,11 +228,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   /// A value the reviewer was given is looked for in what it wrote on standard error too.
   @Test func aGivenValueOnStandardErrorIsKeptNowhere() throws {
     try withWhatWaits(for: "plan") { reviewed in
-      let file = "\(reviewed.home)/.config/onegate/review.json"
+      let file = "\(reviewed.home)/.config/one-gate/review.json"
       let machine = try String(contentsOfFile: file, encoding: .utf8)
       try write(
         [
-          ".config/onegate/review.json": machine.replacing(
+          ".config/one-gate/review.json": machine.replacing(
             #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
         ], in: reviewed.home)
       try write(

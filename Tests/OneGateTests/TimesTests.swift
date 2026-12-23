@@ -246,7 +246,7 @@ private func run(
   try sayWhereThePassHasNoNote(["p"], on: "a", in: gone) { said.append($0) }
   #expect(
     "\(said)".contains(
-      "gate: whether this pass has a note, which onegate passed reads, is not known: "),
+      "gate: whether this pass has a note, which one-gate passed reads, is not known: "),
     "\(said)")
 }
 

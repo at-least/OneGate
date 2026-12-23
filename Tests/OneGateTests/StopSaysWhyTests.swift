@@ -12,18 +12,18 @@ private func fixes(_ line: String, of file: String = "Sources/A/A.swift") -> [St
 
 /// Swift 6.4.3 with -O prints a fatalError's message, and neither precondition's nor preconditionFailure's.
 @Test(arguments: [
-  ("preconditionFailure(\"x\")", "write fatalError(\"x\"), which onegate format writes too"),
+  ("preconditionFailure(\"x\")", "write fatalError(\"x\"), which one-gate format writes too"),
   (
     "precondition(a > 1, \"x\")",
-    "write guard a > 1 else { fatalError(\"x\") }, which onegate format writes too"
+    "write guard a > 1 else { fatalError(\"x\") }, which one-gate format writes too"
   ),
   (
     "Swift.precondition(a, \"x\")",
-    "write guard a else { Swift.fatalError(\"x\") }, which onegate format writes too"
+    "write guard a else { Swift.fatalError(\"x\") }, which one-gate format writes too"
   ),
   (
     "let b = a ?? { preconditionFailure(\"x\") }()",
-    "write fatalError(\"x\"), which onegate format writes too"
+    "write fatalError(\"x\"), which one-gate format writes too"
   ),
   ("let b = c ? 1 : preconditionFailure(\"x\")", "write fatalError(\"x\")"),
   (
@@ -279,11 +279,11 @@ func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
   #expect(
     swiftFindings(in: text, of: "Sources/a.swift", builtOnMacOS: true).contains {
       $0.contains("write fatalError(\"x\"), and delete the statements after it")
-        && !$0.contains("onegate format")
+        && !$0.contains("one-gate format")
     })
 }
 
-/// The lines `onegate format` says for the stops of `files`, and each file as it leaves it.
+/// The lines `one-gate format` says for the stops of `files`, and each file as it leaves it.
 private func saidOfStops(in files: [String: String]) throws -> (
   lines: [String], left: [String: String]
 ) {

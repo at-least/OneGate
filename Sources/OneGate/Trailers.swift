@@ -32,7 +32,7 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
     ))
 }
 
-/// `onegate trailers <commit>…`, for a hook before each push: the gate passes over a commit that any branch of origin
+/// `one-gate trailers <commit>…`, for a hook before each push: the gate passes over a commit that any branch of origin
 /// holds, as a forced push alone would mend it, so one pushed to a branch before its gate ran is refused here or nowhere.
 /// `folder` may be in a bare repository, which some push from.
 func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say: (Line) -> Void)
@@ -40,26 +40,26 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
 {
   let began = ContinuousClock.now
   guard !words.isEmpty else {
-    throw Refused("onegate trailers is given no commit: \(usage(of: "trailers"))")
+    throw Refused("one-gate trailers is given no commit: \(usage(of: "trailers"))")
   }
   let (held, repository) = try attempt(git(["rev-parse", "--absolute-git-dir"]), in: folder)
   guard held == .exited(0) else {
     throw Refused(
-      "no git repository holds \(folder): run onegate trailers in the commits' (git rev-parse ended with \(held): "
+      "no git repository holds \(folder): run one-gate trailers in the commits' (git rev-parse ended with \(held): "
         + "\(repository))")
   }
   let commits = try words.map { word in
     let (end, commit) = try attempt(
       git(["rev-parse", "--verify", "--quiet", "\(word)^{commit}"]), in: folder)
     guard end == .exited(0) else {
-      throw Refused("onegate trailers takes commits, and \(word) names none of \(repository)")
+      throw Refused("one-gate trailers takes commits, and \(word) names none of \(repository)")
     }
     return commit
   }
   try refuseWithoutTheirTrailers(commits, in: folder)
   say(
     .passed(
-      "onegate trailers: the "
+      "one-gate trailers: the "
         + (commits.count == 1 ? "message of" : "messages of the \(commits.count) commits")
         + " \(commits.map { String($0.prefix(12)) }.joined(separator: " "))"
         + (commits.count == 1 ? " ends" : " end")
@@ -104,7 +104,7 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
       off.append(
         "commit \(parts[0]): \(key): says \(value), which stands in place of an answer: "
           + (key == "Gate"
-            ? "write the commands that ran and the line of their output that tells how they ended (Gate: onegate test "
+            ? "write the commands that ran and the line of their output that tells how they ended (Gate: one-gate test "
               + "(exit 0: 12 tests)), or none"
             : "write what nothing ran, or none"))
     }

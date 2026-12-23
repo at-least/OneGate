@@ -43,20 +43,20 @@ private func withDetektInPlace(
   try inRepository([
     "sdk/main/A.kt": "val a = 1\n", "sdk/test/B.kt": "val b = 1\n",
     "sdk/build.gradle": "implementation 'a:a:1'\njvmTarget = JvmTarget.JVM_17\n",
-    "onegate.json":
+    "one-gate.json":
       "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \"steps\": [\(entry)]}]}",
   ]) { folder in
     let home = "\(folder)/../home"
     try write(
       [
-        "bin/java": java, ".cache/onegate/jars/detekt-cli-\(Jar.detektVersion)-all.jar": "",
-        ".cache/onegate/jars/00/a.jar": "",
+        "bin/java": java, ".cache/one-gate/jars/detekt-cli-\(Jar.detektVersion)-all.jar": "",
+        ".cache/one-gate/jars/00/a.jar": "",
       ], in: home)
     try makeExecutable("\(home)/bin/java")
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try body(folder) {
       try attempt(
-        [try besideTheTests("onegate"), "test", "p"], in: folder,
+        [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(adding: [
           "CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)",
         ]))
@@ -131,7 +131,7 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
     #expect(refused.end == .exited(1))
     #expect(
       refused.text.contains(
-        "sdk/build.gradle holds no JvmTarget.JVM_17, by which the JVM target 17 was chosen at onegate.json:2; "
+        "sdk/build.gradle holds no JvmTarget.JVM_17, by which the JVM target 17 was chosen at one-gate.json:2; "
           + "sdk/build.gradle:2 has jvmTarget = JvmTarget.JVM_21: give \"jvm-target\" the version"),
       "\(refused.text)")
   }

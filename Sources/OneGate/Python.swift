@@ -142,7 +142,7 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
     }.sorted()
     if !said.isEmpty {
       said.append(
-        "ruff reports the above; onegate format sorts the imports (I001), and each other rule is explained at "
+        "ruff reports the above; one-gate format sorts the imports (I001), and each other rule is explained at "
           + "https://docs.astral.sh/ruff/rules/<rule>")
     }
     do {
@@ -156,7 +156,7 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
       case .exited(0): break
       case .exited(1):
         said.append(
-          "\(withoutThePath(changed))\nruff would change the layout of the files above: onegate format rewrites it"
+          "\(withoutThePath(changed))\nruff would change the layout of the files above: one-gate format rewrites it"
         )
       default:
         said.append("\(withoutThePath(changed))\nruff cannot read a file above: mend it there")
@@ -423,7 +423,7 @@ func layOutPython(_ files: [String], repository: String) throws {
     let ruff = try PinnedTool.ruff.fetched()
     let words = ["--config", configuration, "--no-cache"] + files.map(asAPath)
     let clean = withoutVariables(startingWith: "RUFF_")
-    // a finding it cannot mend is onegate test's to say, and a file it cannot read is the layout's, next
+    // a finding it cannot mend is one-gate test's to say, and a file it cannot read is the layout's, next
     _ = try attempt(clean + [ruff, "check", "--select", "I", "--fix"] + words, in: repository)
     try layOut(
       by: "ruff", clean + [ruff, "format"] + words, files: files.count, in: repository,

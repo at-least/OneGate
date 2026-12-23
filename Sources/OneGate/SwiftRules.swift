@@ -300,7 +300,7 @@ private final class SwiftRules: SyntaxVisitor {
         + (stop.stopsWhatFollows
           ? ", and delete the statements after it, which never run and which the compiler then warns of"
           : "")
-        + (stop.isWrittenByTheFormat ? ", which onegate format writes too" : ""))
+        + (stop.isWrittenByTheFormat ? ", which one-gate format writes too" : ""))
   }
 
   /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it

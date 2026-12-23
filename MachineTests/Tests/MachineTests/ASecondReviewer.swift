@@ -6,7 +6,7 @@
   /// from the command's `KEY_OF_OTHER` and runs `script`; one that a call before gave is replaced.
   /// `copied`, where given, is what its home gets in place of what `fake`'s gets.
   func withASecondReviewer(_ script: String, copied: [String]? = nil, in home: String) throws {
-    let file = URL(fileURLWithPath: "\(home)/.config/onegate/review.json")
+    let file = URL(fileURLWithPath: "\(home)/.config/one-gate/review.json")
     let read = try JSONSerialization.jsonObject(with: try Data(contentsOf: file))
     var object = try #require(read as? [String: Any])
     let reviewers = try #require(object["reviewers"] as? [[String: Any]])

@@ -32,7 +32,7 @@ func openFilesAllowed() throws -> rlim_t { try limitOfOpenFiles().rlim_cur }
 
 /// What raises that number past the hard limit, for the refusal of a program it was too low for.
 let howToAllowMoreOpenFiles =
-  "raise the hard limit of open files where onegate is started, which ulimit -Hn says there, and the system's own bound, "
+  "raise the hard limit of open files where one-gate is started, which ulimit -Hn says there, and the system's own bound, "
   + "\(systemsBound), where that is the lower"
 
 /// The highest soft limit the system takes: the hard one, but on macOS, whose hard limit may be no limit, no more than it

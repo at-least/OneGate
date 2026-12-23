@@ -6,11 +6,11 @@ import Foundation
 enum NeedOfAnUnattendedRun: String, CaseIterable {
   case origin = "an origin whose address names the repository"
   case files = "the files as the commit has them, as how the run ends is noted on it"
-  case description = "an `onegate.json` that this OneGate reads, and that names this system"
+  case description = "a `one-gate.json` that this OneGate reads, and that names this system"
   case name = "a name and an address for git (`git config user.name`, `user.email`)"
   case docker = "on Linux, a docker that answers"
   case program =
-    "on Linux, an `onegate` a container can run: one built with Swift's libraries in it"
+    "on Linux, a `one-gate` a container can run: one built with Swift's libraries in it"
   case memory = "free memory, as much as `memoryForARun` in Sources/OneGate/Memory.swift"
   case logs = "a home folder it can keep its output in"
 
@@ -23,7 +23,7 @@ enum NeedOfAnUnattendedRun: String, CaseIterable {
     case .origin: _ = try reviewedName(of: repository.root)
     case .files: _ = try commitToNoteOn(in: repository)
     case .description:
-      // onegate due names only commits whose file it reads itself, so what is refused here is read by another OneGate
+      // one-gate due names only commits whose file it reads itself, so what is refused here is read by another OneGate
       // than this machine's, or the run was started by hand
       let systems = try descriptionOfTheGate(in: repository.root, asked: words).systems
       guard systems.contains(.current) else {

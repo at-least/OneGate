@@ -1,7 +1,7 @@
 /// A repository's description of its gate, at its root.
-package let descriptionFile = "onegate.json"
+package let descriptionFile = "one-gate.json"
 
-/// What holds keys in `onegate.json`.
+/// What holds keys in `one-gate.json`.
 enum DescribedPlace: String, CaseIterable, Sendable {
   case file = "the file"
   case part = "a part"
@@ -21,7 +21,7 @@ enum DescribedPlace: String, CaseIterable, Sendable {
   case plant = "\"plant\""
 }
 
-/// Each key `onegate.json` takes, the places it stands in and how it is written. The reader knows no key but by this
+/// Each key `one-gate.json` takes, the places it stands in and how it is written. The reader knows no key but by this
 /// table, so one that is not here is refused.
 enum DescriptionKey: String, CaseIterable, Sendable {
   case systems

@@ -72,7 +72,7 @@ private func started(
 private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused? {
   guard isInTheContainer, let missing = refused.notOnThePath else { return nil }
   return Refused(
-    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of onegate test --all runs in "
+    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of one-gate test --all runs in "
       + "a container, which has what \(containerFile) puts there: \(debianPackageToAdd(for: missing.program))"
   )
 }
@@ -151,11 +151,11 @@ package struct Running: ~Copyable, Sendable {
 let secondsAGateHasToEnd = 5 * ProcessRunner.Running.secondsToEnd
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
-/// (node for basedpyright, java for detekt, pgrep for `onegate running`) (MachineTests'
+/// (node for basedpyright, java for detekt, pgrep for `one-gate running`) (MachineTests'
 /// `anImageWithThePackagesTheRefusalsNameHoldsTheirPrograms` installs each and starts the program).
 let debianPackages = ["java": "default-jre-headless", "node": "nodejs", "pgrep": "procps"]
 
-/// What onegate.Dockerfile is told to add for a program its container lacks: the package by its own name where it is
+/// What one-gate.Dockerfile is told to add for a program its container lacks: the package by its own name where it is
 /// known, else how to find it, as a package of another name than its program's is not guessed.
 func debianPackageToAdd(for program: String) -> String {
   if let package = debianPackages[program] {

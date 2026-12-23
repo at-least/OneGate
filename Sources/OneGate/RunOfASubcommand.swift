@@ -1,14 +1,14 @@
 import Foundation
 
-/// What `onegate` takes in a subcommand's place, for each one's usage and for its own version.
+/// What `one-gate` takes in a subcommand's place, for each one's usage and for its own version.
 let helpWords = ["help", "--help"]
 let versionFlag = "--version"
 
 /// Whether the words are a subcommand and `--help` alone: after a subcommand's own first word it may be another
-/// program's, as Gradle's in `onegate gradle android --help`.
+/// program's, as Gradle's in `one-gate gradle android --help`.
 package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
 
-/// The program `onegate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
+/// The program `one-gate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
 /// `testMain` runs `test-main`, given its own words.
@@ -18,17 +18,17 @@ package func oneGate(
   // what is asked of a program first: --version is the subcommand version
   let words = words == [versionFlag] ? ["version"] : words
   guard let name = words.first else {
-    say(.failed("onegate: its subcommands are \(usage())"))
+    say(.failed("one-gate: its subcommands are \(usage())"))
     return 1
   }
   if helpWords.contains(name) {
-    // onegate help test, as onegate test --help
+    // one-gate help test, as one-gate test --help
     let one = words.dropFirst().first
     let isKnown = one == nil || subcommands.contains { $0.name == one }
     guard isKnown, words.count <= 2 else {
       say(
         .failed(
-          "onegate: onegate \(name) takes no \(isKnown ? words[2] : words[1]): it takes one subcommand, or none for all "
+          "one-gate: one-gate \(name) takes no \(isKnown ? words[2] : words[1]): it takes one subcommand, or none for all "
             + "of them: \(usage())"))
       return 1
     }
@@ -37,11 +37,11 @@ package func oneGate(
   if name == versionFlag {
     say(
       .failed(
-        "onegate: onegate \(name) takes no \(words[1]): onegate \(name) alone says the version"))
+        "one-gate: one-gate \(name) takes no \(words[1]): one-gate \(name) alone says the version"))
     return 1
   }
   guard subcommands.contains(where: { $0.name == name }) else {
-    say(.failed("onegate: OneGate \(oneGateVersion) has no subcommand \(name): \(usage())"))
+    say(.failed("one-gate: OneGate \(oneGateVersion) has no subcommand \(name): \(usage())"))
     return 1
   }
   let rest = Array(words.dropFirst())
@@ -52,7 +52,7 @@ package func oneGate(
     do {
       return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)
     } catch {
-      say(.failed("onegate: \(error)"))
+      say(.failed("one-gate: \(error)"))
       return couldNotRun
     }
   case "due":
@@ -74,7 +74,7 @@ package func oneGate(
     }
   case "version", "running":
     guard rest.isEmpty else {
-      say(.failed("onegate: onegate \(name) takes no \(rest[0]): \(usage(of: name))"))
+      say(.failed("one-gate: one-gate \(name) takes no \(rest[0]): \(usage(of: name))"))
       return 1
     }
     return saidWhenSignalled {
@@ -100,7 +100,7 @@ private func sayUsages(of name: String?) -> Int32 {
   for line in usages(of: name) { say(.passed(line)) }
   say(
     .passed(
-      "what \(name == nil ? "each" : "it") does: https://github.com/at-least/OneGate#the-subcommands"
+      "what \(name == nil ? "each" : "it") does: https://github.com/at-least/one-gate#the-subcommands"
     ))
   return 0
 }
@@ -111,7 +111,7 @@ private func ending(_ work: () throws -> Int32) -> Int32 {
     return try work()
   } catch {
     if let status = interruptedStatus { return status }
-    say(.failed("onegate: \(error)"))
+    say(.failed("one-gate: \(error)"))
     return 1
   }
 }
@@ -126,7 +126,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       try descriptionOfTheGate(in: root, asked: words)
     }
     if words.first == "test" {
-      say(.passed("gate: onegate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
+      say(.passed("gate: one-gate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
     }
     if let byHand = try RunByHand(asked: words, of: described) {
       return saidWhenSignalled { byHand.run(in: root, lock: described.lock) }
@@ -146,7 +146,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       let now = try looking(at: .description) { try descriptionOfTheGate(in: root, asked: words) }
       guard now == described else {
         throw Refused(
-          "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
+          "\(descriptionFile) was changed while this run waited for its turn: run it again, one-gate "
             + words.joined(separator: " "))
       }
       return described.gateParts()
@@ -157,9 +157,9 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
 /// What the description says under a key, as a refusal names it.
 func said(_ key: DescriptionKey) -> String { "\"\(key.rawValue)\" of \(descriptionFile)" }
 
-/// What `onegate.json` at `root` says; `words` are those this program was given.
+/// What `one-gate.json` at `root` says; `words` are those this program was given.
 func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Description {
-  try refuseWhereItMoved(root, asked: words) {
+  try refuseTheFormerDescription(in: root, asked: words) {
     FileManager.default.fileExists(atPath: "\(root)/\($0)")
   }
   guard let text = FileManager.default.contents(atPath: "\(root)/\(descriptionFile)") else {

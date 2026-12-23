@@ -371,7 +371,7 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   let why = try whyNoHistory(of: range, in: clone)
   try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
   let own = [
-    "-c", "user.name=onegate", "-c", "user.email=onegate@localhost", "-c", "commit.gpgSign=false",
+    "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "-c", "commit.gpgSign=false",
   ]
   let plain = noConfigOfTheUser
   _ = try answer(

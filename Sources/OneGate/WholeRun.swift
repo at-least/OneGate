@@ -1,7 +1,7 @@
 package import Foundation
 
-/// How a whole gate ended that a program ran and nobody watched, its failed steps run once more: `onegate test-main`'s
-/// and `onegate test --all --note --unattended`'s.
+/// How a whole gate ended that a program ran and nobody watched, its failed steps run once more: `one-gate test-main`'s
+/// and `one-gate test --all --note --unattended`'s.
 package enum RunEnd: Codable, Equatable {
   case passed
   /// The gate says that it runs on other systems alone.
@@ -109,7 +109,7 @@ package struct WholeRun {
 }
 
 /// Runs a whole gate by `run`, which is given the words, and after a failure the failed steps once more; nil where a run
-/// gave way. `onegate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
+/// gave way. `one-gate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
 /// and has no note: the second may give way or not come to an end.
 package func wholeRun(
   by oneGate: String, givesWay: Bool = false, firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
@@ -131,7 +131,7 @@ package func wholeRun(
       end: .failed(at: bound), isNotNoted: false, failures: [stopped], logs: [first.log])
   }
   let failed = failure(of: first)
-  // onegate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
+  // one-gate test runs the steps that failed, and no other that passed; after a check, no step has run. A run that named
   // no step is run again too: a file that is not there and a docker that does not answer end it with the same exit
   // status, and docker may answer by then. Never with --note: a pass at the second run is left to chance, and GitHub
   // is not to take it as a pass
@@ -252,7 +252,7 @@ package enum ReadFrom {
 
 /// What the message of a run that did not pass says otherwise for each program that runs one.
 package struct ToldBy {
-  /// `The background's onegate test --all on app's main at 0123456789ab`.
+  /// `The background's one-gate test --all on app's main at 0123456789ab`.
   let run: String
   /// What runs main again once the mend is on it, and that sees no other mend: `the background tries main again by
   /// itself`.
@@ -315,11 +315,11 @@ package func message(
     let mend =
       "Mend it before new work: "
       + (namesNoStep
-        ? "what it printed last, \(output), says what to mend, and onegate test may pass all the same, as onegate test --all "
+        ? "what it printed last, \(output), says what to mend, and one-gate test may pass all the same, as one-gate test --all "
           + "alone asks for some of it. "
-        : "onegate test runs those steps until they pass. ")
+        : "one-gate test runs those steps until they pass. ")
       + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
-      + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
+      + "git ignores or of the machine, is not seen by it: one-gate test --all --note shows whether main passes then."
     wanted = teller.inPlaceOfAMend ?? mend
   }
   let told = ["\(teller.run) did not pass: \(what).", wanted, teller.also]
@@ -361,7 +361,7 @@ package func commitsSaid(since passed: String?, to tip: String, in clone: String
     // clone
     list =
       isInterrupted
-      ? "a signal ended onegate before git had listed them: git log --oneline \(commits) in \(clone) lists them"
+      ? "a signal ended one-gate before git had listed them: git log --oneline \(commits) in \(clone) lists them"
       : "git cannot list them: \(error)"
   }
   return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"

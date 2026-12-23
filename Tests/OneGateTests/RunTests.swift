@@ -15,13 +15,13 @@ import Testing
     try Run.asked(by: ["--all", "--note", "--unattended"]) == Asked(run: .all, notes: true))
   for words in [["--all"], ["--note"], ["--all", "--note", "--give-way"]] {
     let refused = #expect(throws: Refused.self) { try Run.asked(by: words + ["--unattended"]) }
-    #expect(refused?.description.hasSuffix(": onegate test --all --note --unattended") == true)
+    #expect(refused?.description.hasSuffix(": one-gate test --all --note --unattended") == true)
   }
   let refused = #expect(throws: Refused.self) { try Run.asked(by: ["--al"]) }
   #expect(
     refused?.description
-      == "onegate test takes no --al: --all runs every step (onegate test --all), and with none the steps that read a "
-      + "change run (onegate test): \(usage(of: "test"))")
+      == "one-gate test takes no --al: --all runs every step (one-gate test --all), and with none the steps that read a "
+      + "change run (one-gate test): \(usage(of: "test"))")
 }
 
 private final class Said {
@@ -41,23 +41,23 @@ private func gate(
 /// with its own usage alone.
 @Test func aWordASubcommandDoesNotTakeIsRefusedWithItsUsage() {
   for command in subcommands {
-    #expect(usage().contains("onegate \(command.name)"), "\(command.name)")
-    #expect(usage(of: command.name).hasPrefix("onegate \(command.name)"))
+    #expect(usage().contains("one-gate \(command.name)"), "\(command.name)")
+    #expect(usage(of: command.name).hasPrefix("one-gate \(command.name)"))
   }
   #expect(Set(subcommands.map(\.name)).count == subcommands.count)
-  let shipped = "onegate shipped <folder>"
+  let shipped = "one-gate shipped <folder>"
   for (words, refusal) in [
-    (["format", "x"], "onegate format takes no x: onegate format"),
-    (["times", "x"], "onegate times takes no x: onegate times"),
-    (["systems", "x"], "onegate systems takes no x: onegate systems"),
-    (["reads", "x"], "onegate reads takes no x: onegate reads [--give-way] [--note]"),
-    (["shipped", ""], "onegate shipped takes no empty word: \(shipped)"),
-    (["shipped"], "onegate shipped takes the folder to copy the shipped files into: \(shipped)"),
+    (["format", "x"], "one-gate format takes no x: one-gate format"),
+    (["times", "x"], "one-gate times takes no x: one-gate times"),
+    (["systems", "x"], "one-gate systems takes no x: one-gate systems"),
+    (["reads", "x"], "one-gate reads takes no x: one-gate reads [--give-way] [--note]"),
+    (["shipped", ""], "one-gate shipped takes no empty word: \(shipped)"),
+    (["shipped"], "one-gate shipped takes the folder to copy the shipped files into: \(shipped)"),
     (
       // the gate runs from the repository's root, so a folder of the caller's is written whole
       ["shipped", "out"],
-      "onegate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
-        + "onegate shipped \"$PWD/out\""
+      "one-gate shipped takes the folder as an absolute path, as the gate runs from the repository's root: "
+        + "one-gate shipped \"$PWD/out\""
     ),
   ] {
     let said = Said()
@@ -108,7 +108,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
       again.contains(
         .passed("gate: the files met the standard as they are, so it was not checked again")))
 
-    // noted on origin, which onegate passed asks
+    // noted on origin, which one-gate passed asks
     let origin = "\(folder)/../origin"
     try git(["init", "--quiet", "--bare", origin], in: folder)
     try git(["remote", "add", "origin", origin], in: folder)
@@ -190,11 +190,11 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     let off = gate(["standard"], frozen: [:])
     #expect(off.status == 1)
     guard case .failed(let refusal)? = off.lines.last else {
-      Issue.record("onegate standard refused nothing: \(off.lines)")
+      Issue.record("one-gate standard refused nothing: \(off.lines)")
       return
     }
     #expect(refusal.contains("old.sh"), "\(refusal)")
-    // the file frozen, as onegate.json gives it, the standard holds it to nothing else
+    // the file frozen, as one-gate.json gives it, the standard holds it to nothing else
     let met = gate(["standard"], frozen: ["old.sh": kept])
     #expect(met.status == 0, "\(met.lines)")
     // a check that took long, as on a busy machine, is said with its time before the pass
@@ -202,7 +202,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
       if case .passed(let text) = line { !text.hasPrefix("gate: the standard: ") } else { true }
     }
     guard said.count == 1, case .passed(let passed)? = said.first else {
-      Issue.record("onegate standard said other than its pass: \(met.lines)")
+      Issue.record("one-gate standard said other than its pass: \(met.lines)")
       return
     }
     #expect(passed.hasPrefix("gate: the files meet the standard ("), "\(passed)")
@@ -210,12 +210,12 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     let word = gate(["standard", "old.sh"], frozen: [:])
     #expect(word.status == 1)
     guard case .failed(let usage)? = word.lines.first else {
-      Issue.record("onegate standard took a word: \(word.lines)")
+      Issue.record("one-gate standard took a word: \(word.lines)")
       return
     }
     #expect(
       usage.hasPrefix(
-        "gate: onegate standard takes no old.sh: onegate standard, onegate standard --each "),
+        "gate: one-gate standard takes no old.sh: one-gate standard, one-gate standard --each "),
       "\(usage)")
   }
 }

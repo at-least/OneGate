@@ -1,15 +1,15 @@
 import Foundation
 import OneGate
 
-/// The background's folder in a machine's home, where `onegate test-main` keeps what it knows and writes its sign of
+/// The background's folder in a machine's home, where `one-gate test-main` keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
-package let backgroundFolderInHome = ".cache/onegate/test-main"
+package let backgroundFolderInHome = ".cache/one-gate/test-main"
 /// The file of the folder that holds the sign of life.
 let signOfLife = "sign"
 
-/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json` and
-/// has not moved (`whyLeftOutAsMoved`), one at a time, in a worktree of its own, whose records the repository's other
-/// checkouts read.
+/// Runs `one-gate test --all` on the tip of origin's main of each repository of a folder that has a `one-gate.json` and
+/// no longer the former program's description (`whyLeftOutForTheFormerDescription`), one at a time, in a worktree of its
+/// own, whose records the repository's other checkouts read.
 package struct Background: Sendable {
   let projects: String
   /// Where the worktrees, the logs and what is known of each repository are kept.
@@ -84,7 +84,7 @@ package struct Background: Sendable {
   package func run() throws {
     // the line whose absence testMain's first one tells of, before a fetch or a folder's listing that may take long
     log(
-      "onegate test-main: its files are open, and it looks at the clones now, in "
+      "one-gate test-main: its files are open, and it looks at the clones now, in "
         + ([projects] + outside.values.sorted()).joined(separator: ", "))
     if GateSystem.current != .linux, !ci.isEmpty {
       log(
@@ -117,50 +117,56 @@ package struct Background: Sendable {
     for name in names.sorted() where !ran.contains(name) && isClone(clone(of: name)) {
       try refuseIfInterrupted()
       var known = Known()
-      let ranIt: Bool
+      let end: EndOfALook
       do {
         known = try read(name)
-        ranIt = try look(at: name, &known)
+        end = try look(at: name, &known)
         known.fault = nil
       } catch {
         // as it was, so that the run is begun again
         try refuseIfInterrupted()
         log("\(name): not looked at: \(error)")
         known.fault = known.fault ?? Known.Undelivered(text: "\(error)", since: Date())
-        ranIt = false
+        end = .ranNothing
       }
       // before what may take minutes, so that a run that ended is not run again
       try write(known, of: name)
-      deliver(&known, of: name)
+      deliver(&known, of: name, messagesToo: end != .leftToTheFormerProgram)
       try write(known, of: name)
-      if ranIt { return name }
+      if end == .ran { return name }
     }
     return nil
   }
 
-  private func look(at name: String, _ known: inout Known) throws -> Bool {
+  private enum EndOfALook {
+    case ran
+    case ranNothing
+    /// Its main holds the former program's description, so its session is told nothing.
+    case leftToTheFormerProgram
+  }
+
+  private func look(at name: String, _ known: inout Known) throws -> EndOfALook {
     let clone = self.clone(of: name)
     if try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: clone) == nil {
       log("\(name): left out, as it has no origin")
-      return false
+      return .ranNothing
     }
     let tip = try fetchedMain(in: clone, to: .ofTestMain)
     known.see(tip, at: Date())
     func has(_ path: String) throws -> Bool {
       try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: clone) != nil
     }
-    if let why = try whyLeftOutAsMoved(where: has) {
+    if let why = try whyLeftOutForTheFormerDescription(where: has) {
       log("\(name): left out, as \(why)")
-      // what is not told yet names commands that no longer run there
+      // its commands run nothing there before it has moved, and are told then
       for kept in Known.messages {
         guard let message = known[keyPath: kept] else { continue }
         let line = message.text.split(whereSeparator: \.isNewline).first ?? ""
         log(
-          "\(name): what its session had not taken yet is dropped, as the repository has moved: \(line)"
+          "\(name): what its session has not taken yet is kept until \(formerDescriptionFile) is gone from its main: \(line)"
         )
-        known[keyPath: kept] = nil
       }
-      return false
+      return .leftToTheFormerProgram
     }
     let isDescribed = try has(descriptionFile)
     // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux
@@ -169,14 +175,16 @@ package struct Background: Sendable {
       let workflow = try answerWhereItPasses(git(["show", "\(tip):\(gateWorkflow)"]), in: clone)
     {
       try lookAtCI(of: name, tip: tip, workflow: workflow, &known)
-      // a gate that names macOS alone has no onegate reads
-      guard isDescribed, try systemsOfTheGateCall(workflow).contains(.linux) else { return false }
+      // a gate that names macOS alone has no one-gate reads
+      guard isDescribed, try systemsOfTheGateCall(workflow).contains(.linux) else {
+        return .ranNothing
+      }
       return try judgeReadsWhenDue(name, tip: tip, busy: busy(), &known)
     }
     known.seeNoCI()
     guard isDescribed else {
       log("\(name): left out, as its main has no \(descriptionFile)")
-      return false
+      return .ranNothing
     }
     if known.owedNote == tip {
       // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record
@@ -200,7 +208,7 @@ package struct Background: Sendable {
     case .run(let why, let givesWay):
       log("\(name): \(why)")
       try run(name, tip: tip, givesWay: givesWay, &known)
-      return true
+      return .ran
     }
   }
 
@@ -229,8 +237,8 @@ package struct Background: Sendable {
       if told, known.isToTell(failureOnCI: at, at: Date()) {
         known.undelivered = Known.Undelivered(
           """
-          GitHub's onegate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
-          Mend it before new work: onegate test runs the steps that failed here, and what is no step's, as a package GitHub's \
+          GitHub's one-gate test --all on \(name)'s main at \(commit.prefix(12)) did not pass: \(at)
+          Mend it before new work: one-gate test runs the steps that failed here, and what is no step's, as a package GitHub's \
           machine lacks, is mended in \(containerFile). Once the mend is on main, GitHub runs main again.
           The same failure is told again only after \(inWords(toldAgainAfter)).
           \(commits(of: name, since: before, to: commit))
@@ -244,7 +252,7 @@ package struct Background: Sendable {
     if told, known.isToTellOfNoEnd(at: Date()) {
       known.undeliveredNoEnd = Known.Undelivered(
         """
-        GitHub ended no run of onegate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
+        GitHub ended no run of one-gate test --all on \(name)'s main since \(since.formatted(.iso8601)), its tip now \
         \(tip.prefix(12)), so nobody knows whether main passes.
         gh run list --workflow \((gateWorkflow as NSString).lastPathComponent) in the repository shows whether one began. The reason is in \(gateWorkflow), in the \
         organization's Actions settings, or in what it has left to spend, which the user alone can change.
@@ -255,15 +263,15 @@ package struct Background: Sendable {
 
   private func judgeReadsWhenDue(
     _ name: String, tip: String, busy: String?, _ known: inout Known
-  ) throws -> Bool {
+  ) throws -> EndOfALook {
     let description = try answer(
       git(["rev-parse", "\(tip):\(descriptionFile)"]), in: clone(of: name))
     // strace is Linux's
     guard GateSystem.current == .linux, busy == nil,
       readsAreDue(for: known, gate: description, at: Date())
-    else { return false }
+    else { return .ranNothing }
     try judgeReads(name, tip: tip, gate: description, &known)
-    return true
+    return .ran
   }
 
   func run(_ name: String, tip: String, givesWay: Bool, _ known: inout Known) throws {
@@ -295,9 +303,9 @@ package struct Background: Sendable {
     let text = message(
       of: run,
       by: ToldBy(
-        run: "The background's onegate test --all on \(name)'s main at \(tip.prefix(12))",
+        run: "The background's one-gate test --all on \(name)'s main at \(tip.prefix(12))",
         onceMended: "the background tries main again by itself", inPlaceOfAMend: nil,
-        whatGivesAPass: "onegate test --all --note gives it one.",
+        whatGivesAPass: "one-gate test --all --note gives it one.",
         also: "The same failure is told again only after \(inWords(toldAgainAfter)).",
         readFrom: .itsTop),
       commits: commits(of: name, since: known.lastPassed, to: tip))
@@ -327,8 +335,8 @@ package struct Background: Sendable {
       return
     }
     let told = """
-      onegate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
-        ? "A path missing from a step's reads lets onegate test skip the step when that file changes: add it."
+      one-gate reads on \(name)'s main at \(tip.prefix(12)) ended with \(run.end). The commit's pass stands. \(judged
+        ? "A path missing from a step's reads lets one-gate test skip the step when that file changes: add it."
         : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in \(inWords(readsTriedAgainAfter)).")
       \(String(found ?? said.suffix(3000)).prefix(6000))
       \(lineOfTheFiles([run.log]))
@@ -336,11 +344,11 @@ package struct Background: Sendable {
     // the steps and the paths they miss, without the times a run prints
     let failure =
       found.map { lines in
-        "onegate reads: "
+        "one-gate reads: "
           + lines.split(separator: "\n").filter {
             $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
           }.joined(separator: "\n")
-      } ?? "onegate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
+      } ?? "one-gate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
     known.undeliveredReads = Known.Undelivered(
       told, of: failure, replacing: known.undeliveredReads)
   }
@@ -439,9 +447,9 @@ package struct Background: Sendable {
   }
 
   /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
-  private func deliver(_ known: inout Known, of name: String) {
+  private func deliver(_ known: inout Known, of name: String, messagesToo: Bool) {
     sendTheUnsentAlert(&known.unsentAlert)
-    for kept in Known.messages {
+    for kept in messagesToo ? Known.messages : [] {
       guard let message = known[keyPath: kept] else { continue }
       let system = GateSystem.current.rawValue.lowercased()
       if tried([tell, system, "--from", "OneGate", name, message.text]) {

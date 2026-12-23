@@ -127,7 +127,7 @@ func noteTimes(_ times: RunTimes, in repository: Repository, say: (Line) -> Void
         "gate: its times are in this clone alone, which changes nothing of how it ended: \($0)")
     }
       ?? .passed(
-        "gate: its times are noted on \(commit.prefix(12)), \(ref): onegate times compares them"))
+        "gate: its times are noted on \(commit.prefix(12)), \(ref): one-gate times compares them"))
 }
 
 /// Says how long the last runs of every step took, by origin's notes and this clone's own runs: for each system and kind
@@ -148,7 +148,7 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
   for run in RunTimes.read((try? String(contentsOfFile: own, encoding: .utf8)) ?? "")
   where !runs.contains(run) { runs.append(run) }
   if runs.isEmpty {
-    say(.passed("gate: no run of every step has its times noted: onegate test --all keeps them"))
+    say(.passed("gate: no run of every step has its times noted: one-gate test --all keeps them"))
     return
   }
   let kinds = Dictionary(grouping: runs) { run in
@@ -159,7 +159,7 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
   }
 }
 
-/// How many runs of a kind of machine `onegate times` lists, and how many before the newest its steps are compared with.
+/// How many runs of a kind of machine `one-gate times` lists, and how many before the newest its steps are compared with.
 private let runsSaid = 10
 
 func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {

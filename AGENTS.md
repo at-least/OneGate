@@ -1,8 +1,8 @@
 # OneGate
 
 - Every repository's gate is run by this program, of one version on a machine: a change is weighed against each, a new
-  rule is held against every clone before a version is installed (`onegate standard --each`), and each is told of a new
-  version. What one gate alone needs stays a program of that repository, which its `onegate.json` runs.
+  rule is held against every clone before a version is installed (`one-gate standard --each`), and each is told of a new
+  version. What one gate alone needs stays a program of that repository, which its `one-gate.json` runs.
 - The targets share names by `package`, and nothing of OneGate's is public but what the tests' fixtures give, as no
   other package builds on it. ProcessRunner's names come with `import OneGate`, as Sources/OneGate/Programs.swift says.
 - This repository is public: no file, test or commit message names a private repository, a customer or their machines.
@@ -14,7 +14,7 @@
 ## On macOS
 
 What the Mac alone can do, each started from the Linux machine's main checkout by `make mac`, which copies the tree to
-the Mac that `ONEGATE_MAC` names, as ssh takes it, and runs `make test` there (the Makefile names the copy's folder):
+the Mac that `ONE_GATE_MAC` names, as ssh takes it, and runs `make test` there (the Makefile names the copy's folder):
 
 - the macOS branches of the code (`#if os(macOS)`, `#if canImport(Darwin)`) built and tested;
 - the tests of Xcode projects and of iOS simulators (`#if os(macOS)` in Tests/OneGateAcceptance), which Linux does not

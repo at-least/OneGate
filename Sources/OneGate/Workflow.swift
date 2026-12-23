@@ -1,9 +1,9 @@
 import Foundation
 import Yams
 
-/// The file by which GitHub's machines run a public repository's gate on Linux. `onegate test-main` on Linux runs no
+/// The file by which GitHub's machines run a public repository's gate on Linux. `one-gate test-main` on Linux runs no
 /// gate of a repository that has it, so one that calls another workflow would leave Linux with no full run at all;
-/// macOS's full run is the macOS machine's `onegate test-main`'s, whatever the repository has.
+/// macOS's full run is the macOS machine's `one-gate test-main`'s, whatever the repository has.
 package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
@@ -14,7 +14,7 @@ let inputsOfGateOnGitHub = ["systems", "minutes"]
 let secretsOfGateOnGitHub = ["package-key"]
 
 /// The address of OneGate's workflow, which the gate's call names with `@v<version>` after it.
-private let gateOnGitHub = "at-least/OneGate/.github/workflows/gate-on-github.yml"
+private let gateOnGitHub = "at-least/one-gate/.github/workflows/gate-on-github.yml"
 
 /// The job that calls gate-on-github.yml, as GitHub reads the workflow: nil where no job does. Another job's `with:` (an
 /// action's) is no input of OneGate's workflow.
@@ -62,7 +62,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   guard systems.contains(.linux) else {
     throw Refused(
       "\(gateWorkflow) is of a gate that names no Linux, and GitHub's machines run Linux alone, as the full gate of "
-        + "macOS runs on the macOS machine's onegate test-main: delete it (git rm \(gateWorkflow))"
+        + "macOS runs on the macOS machine's one-gate test-main: delete it (git rm \(gateWorkflow))"
     )
   }
   let workflow: Node?
@@ -140,14 +140,14 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   if !(try readsNamed(repository: repository)).isEmpty {
     refused.append(
       "\(gateWorkflow) runs the gate on Linux on GitHub's machines, which have no file git ignores, and \(containerFile) "
-        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so onegate test-main runs it on "
+        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so one-gate test-main runs it on "
         + "the Linux machine that holds them, or the label"
     )
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
 
-/// A private repository's full gate runs on the machines' `onegate test-main` alone, Linux's and macOS's, as GitHub's
+/// A private repository's full gate runs on the machines' `one-gate test-main` alone, Linux's and macOS's, as GitHub's
 /// minutes for it are paid for: its `gateWorkflow` is refused. Whether origin is private is GitHub's to say at each
 /// run, as `privateRepositories` lists it; where it cannot, as on GitHub's machines, the check says so and passes. A run
 /// in a container does not ask it: the gate that starts the container did.
@@ -178,7 +178,7 @@ package func refuseAWorkflowOfAPrivateRepository(
   throw Refused(
     "\(gateWorkflow) is of \(name), a private repository"
       + (itself.saidOfAFormerName(name).map { " (\($0))" } ?? "")
-      + ", whose full gate runs on the machines' onegate test-main alone, on Linux and on macOS, as GitHub's minutes for "
+      + ", whose full gate runs on the machines' one-gate test-main alone, on Linux and on macOS, as GitHub's minutes for "
       + "it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }
@@ -193,7 +193,7 @@ let gateWorkflowToWrite = """
     contents: write
   jobs:
     gate:
-      uses: at-least/OneGate/.github/workflows/gate-on-github.yml@released
+      uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
       with:
         systems: '["Linux"]'
 
@@ -201,7 +201,7 @@ let gateWorkflowToWrite = """
 
 /// A public repository's full gate on Linux runs on GitHub's machines, by a `gateWorkflow` of its own: one on GitHub that
 /// is not among the private ones GitHub lists, whose gate names Linux and that has none, is refused with the file to
-/// write. A gate whose full run needs files git ignores (`LABEL onegate.reads`) is left out, as GitHub's machines have
+/// write. A gate whose full run needs files git ignores (`LABEL one-gate.reads`) is left out, as GitHub's machines have
 /// none of them. GitHub is asked last, where its answer decides alone; each way the check passes over a repository is
 /// said.
 func refuseAPublicRepositoryWithNoWorkflow(
@@ -221,7 +221,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
   guard try readsNamed(repository: repository).isEmpty else {
     return passedOver(
       "\(containerFile) has LABEL \(labelOfReads), whose files a full run needs and GitHub's machines lack: \(name)'s "
-        + "full gate on Linux is the machine's onegate test-main's")
+        + "full gate on Linux is the machine's one-gate test-main's")
   }
   let privateRepositories: [PrivateRepository]
   do {
@@ -235,7 +235,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
   }
   if let itself = try privateRepository(named: name, among: privateRepositories) {
     return passedOver(
-      "\(itself.said(of: name)): its full gate on Linux is the machine's onegate test-main's")
+      "\(itself.said(of: name)): its full gate on Linux is the machine's one-gate test-main's")
   }
   throw Refused(
     "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, so it is taken for a "
@@ -245,7 +245,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
       + "Where it is public, write \(gateWorkflow), as\n\(gateWorkflowToWrite)"
       + "A gate whose packages come from a private repository gives package-key too, and one whose full run needs files git "
       + "ignores names them by LABEL \(labelOfReads) in \(containerFile) and has no such workflow: "
-      + "https://github.com/at-least/OneGate#where-the-full-gate-runs"
+      + "https://github.com/at-least/one-gate#where-the-full-gate-runs"
   )
 }
 

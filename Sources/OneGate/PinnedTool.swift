@@ -128,7 +128,8 @@ struct PinnedTool {
 
   /// The program's path in `folder`, fetched and unpacked there by the first run. What is kept there was checked when
   /// it was kept.
-  func fetched(into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools") throws -> String {
+  func fetched(into folder: String = "\(NSHomeDirectory())/.cache/one-gate/tools") throws -> String
+  {
     let home = "\(folder)/\(name)-\(version)"
     return try kept(program, in: home) { unpacking in
       // into this run's own folder, as another run beside it may be at the same
@@ -146,7 +147,7 @@ struct PinnedTool {
 
 /// Stylelint's program, which node runs: it is published as packages alone, installed here from OneGate's lock.
 func stylelintFetched(
-  into folder: String = "\(NSHomeDirectory())/.cache/onegate/tools"
+  into folder: String = "\(NSHomeDirectory())/.cache/one-gate/tools"
 ) throws -> String {
   try kept("node_modules/stylelint/bin/stylelint.mjs", in: try stylelintHome(in: folder)) {
     unpacking in

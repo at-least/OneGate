@@ -186,9 +186,9 @@ private let gradleInitScript = #"""
 
 /// Where the files `gradle(_:)` and `detekt(reading:classpath:jdkHome:jvmTarget:)` give the tools are kept, one
 /// folder for each version: a path that stays the same keeps Gradle's configuration cache.
-private var standardFolder: String { "\(NSHomeDirectory())/.cache/onegate/\(oneGateVersion)" }
+private var standardFolder: String { "\(NSHomeDirectory())/.cache/one-gate/\(oneGateVersion)" }
 private var detektFile: String { "\(standardFolder)/detekt.yml" }
-private var initScriptFile: String { "\(standardFolder)/onegate.gradle" }
+private var initScriptFile: String { "\(standardFolder)/one-gate.gradle" }
 
 /// Writes the files words name that are OneGate's, as a program is started with them: the words are made before,
 /// with nothing to fail.
@@ -237,11 +237,11 @@ private func initScriptGiven(_ word: String) -> Bool {
 }
 
 /// A Gradle started by its own words would take the project's settings, and detekt's program its own configuration:
-/// refused, naming how `onegate.json` runs each.
+/// refused, naming how `one-gate.json` runs each.
 func gradleRefusal(_ words: [String]) -> String? {
   let shown = words.joined(separator: " ")
   let byGradle =
-    "start it by \"run\": [\"onegate\", \"gradle\", \"android\", \":app:lintDebug\"], the folder that holds gradlew and then "
+    "start it by \"run\": [\"one-gate\", \"gradle\", \"android\", \":app:lintDebug\"], the folder that holds gradlew and then "
     + "Gradle's words, which gives every project OneGate's detekt configuration and compiler options, and its tests by "
     + "\"\(DescriptionKey.gradleTest.rawValue)\""
   let byDetekt =

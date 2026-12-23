@@ -1,6 +1,6 @@
 import Foundation
 
-/// The commits a whole gate failed on, by GitHub's run or by `onegate test --all --note --unattended`: one note of a
+/// The commits a whole gate failed on, by GitHub's run or by `one-gate test --all --note --unattended`: one note of a
 /// commit for all systems, in the form `FailureNote` reads.
 let failuresRef = "refs/notes/gate-failed"
 
@@ -46,7 +46,7 @@ package struct FailureNote: Equatable {
   }
 
   /// How a section begins that a machine of one's own wrote (`noteFailure`), which GitHub's run writes none of.
-  static let ofAMachine = "onegate test --all --note \(Run.unattended), OneGate "
+  static let ofAMachine = "one-gate test --all --note \(Run.unattended), OneGate "
 
   /// The note as GitHub's run left it, whole but for the sections a machine of one's own wrote; nil where no run of
   /// GitHub's noted a failure.
@@ -90,7 +90,7 @@ package func whatFailedOnCI(_ note: String) -> String {
 
 /// How a run ended that did not pass, as others read it. A note of a public repository is public, and what a gate prints
 /// on a machine of one's own may name its folders and private repositories: so the look that refused it or what its steps
-/// did, by OneGate's words for it, or the steps the gate names, which `onegate.json` names too, and how the run ended, and
+/// did, by OneGate's words for it, or the steps the gate names, which `one-gate.json` names too, and how the run ended, and
 /// nothing more of what it printed. Where it stopped is the gate's own word (`WhereAGateStopped`), as a line of what it
 /// printed may be a step's that reads like one of its last.
 private func published(_ failure: Failure) -> String {

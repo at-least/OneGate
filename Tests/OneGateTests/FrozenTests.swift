@@ -41,15 +41,16 @@ private func sum(_ file: String, in folder: String) throws -> String {
     #expect(said(["a.sql": "1234"])?.contains("no SHA-256: the file's is \(kept)") == true)
     #expect(
       said(["gone.sql": kept])?.contains(
-        "gone.sql is frozen by \"frozen\" of onegate.json and is not")
+        "gone.sql is frozen by \"frozen\" of one-gate.json and is not")
         == true)
     try write(["a.sql": "select 3;\n"], in: folder)
     #expect(
       said(["./a.sql": kept])?.contains(
-        "./a.sql is frozen by \"frozen\" of onegate.json and is not") == true
+        "./a.sql is frozen by \"frozen\" of one-gate.json and is not") == true
     )
     let both = said(["a.sql": kept, "b.sql": kept])
-    #expect(both?.contains("a.sql is frozen by \"frozen\" of onegate.json and was changed") == true)
+    #expect(
+      both?.contains("a.sql is frozen by \"frozen\" of one-gate.json and was changed") == true)
     #expect(both?.contains("wanted \(kept)") == true)
     // one run names every one
     #expect(both?.contains("b.sql is frozen") == true)

@@ -14,7 +14,7 @@ enum WhereAGateStopped: Codable, Equatable {
 
   /// The variable that names the file. A gate in a container is given one for the gate outside, and no program of a step
   /// has it.
-  static let variable = "ONEGATE_STOPPED"
+  static let variable = "ONE_GATE_STOPPED"
 
   /// Writes it for the program that started this gate, where that named a file, and else nothing.
   func writeForTheStarter() throws {

@@ -39,7 +39,7 @@ private struct Folders {
   let home: String
 }
 
-/// The words onegate review said, what it refused, and the text of `readBack` in origin's main after it, run with
+/// The words one-gate review said, what it refused, and the text of `readBack` in origin's main after it, run with
 /// `words` in a checkout of `kite` whose findings' origin holds `findings` (paths under it, and their text): `prepare`
 /// gets the folders before it runs, and `after` once it ran, before origin is read.
 private func reviewed(
@@ -56,7 +56,7 @@ private func reviewed(
     try write(findings.merging(["README.md": "findings\n"]) { a, _ in a }, in: seed)
     try commit("findings", in: seed)
     try git(["push", "--quiet", origin, "main"], in: seed)
-    try write([".config/onegate/review.json": "{\"findings\": \"\(origin)\"}\n"], in: home)
+    try write([".config/one-gate/review.json": "{\"findings\": \"\(origin)\"}\n"], in: home)
     let kite = "\(folder)/kite.git"
     try git(["init", "--quiet", "--bare", "--initial-branch=main", kite], in: folder)
     try git(["remote", "add", "origin", kite], in: checkout)
@@ -103,7 +103,7 @@ private func reviewed(
   #expect(refused == nil)
   let lines = said.joined(separator: "\n").split(separator: "\n").map(String.init)
   #expect(lines.first?.contains("3 open findings of kite, all shown here, in ") == true)
-  #expect(lines.first?.contains("onegate review close <id> mended <commit>") == true)
+  #expect(lines.first?.contains("one-gate review close <id> mended <commit>") == true)
   #expect(
     Array(lines.dropFirst()) == [
       "- kite/range-b-agy-1 (range, linux, raised 2026-12-21T10:00:00+0800): Newer",
@@ -138,11 +138,11 @@ private func findingsRaisedEachMinute(_ count: Int) -> [String: String] {
     ),
     (
       ["findings", "--newest", "3"], 25, "25 open findings of kite, the newest 3 shown here, in ",
-      [24, 23, 25], "Not shown: 22 more open findings. onegate review findings lists all 25."
+      [24, 23, 25], "Not shown: 22 more open findings. one-gate review findings lists all 25."
     ),
     (
       ["findings", "--newest", "2"], 3, "3 open findings of kite, the newest 2 shown here, in ",
-      [2, 3], "Not shown: 1 more open finding. onegate review findings lists all 3."
+      [2, 3], "Not shown: 1 more open finding. one-gate review findings lists all 3."
     ),
     (
       ["findings", "--newest", "3"], 3, "3 open findings of kite, all shown here, in ", [2, 1, 3],
@@ -156,7 +156,7 @@ func theListIsWholeUnlessTheNewestAreAskedForAndSaysWhatItLeavesOut(
   let (said, refused, _) = try reviewed(words, findings: findingsRaisedEachMinute(open))
   #expect(refused == nil)
   let lines = said.joined(separator: "\n").split(separator: "\n").map(String.init)
-  #expect(lines.first?.hasPrefix("onegate review: \(first)") == true, "\(lines.first ?? "")")
+  #expect(lines.first?.hasPrefix("one-gate review: \(first)") == true, "\(lines.first ?? "")")
   let listed = lines.filter { $0.hasPrefix("- ") }
   #expect(listed.map { $0.split(separator: " ").last.flatMap { Int($0) } } == minutes)
   #expect(Array(lines.dropFirst(1 + listed.count)) == (last.map { [$0] } ?? []))
@@ -167,7 +167,7 @@ func theListIsWholeUnlessTheNewestAreAskedForAndSaysWhatItLeavesOut(
 @Test(arguments: [
   (
     ["findings", "--all"],
-    "onegate review findings takes no --all, as it lists every open finding by itself: "
+    "one-gate review findings takes no --all, as it lists every open finding by itself: "
   ),
   (["findings", "--newest"], "--newest takes one number, 1 or more, and was given nothing: "),
   (["findings", "--newest", "0"], "--newest takes one number, 1 or more, and was given 0: "),
@@ -175,14 +175,14 @@ func theListIsWholeUnlessTheNewestAreAskedForAndSaysWhatItLeavesOut(
   (
     ["findings", "--newest", "3", "4"], "--newest takes one number, 1 or more, and was given 3 4: "
   ),
-  (["findings", "10"], "onegate review findings takes no 10: "),
+  (["findings", "10"], "one-gate review findings takes no 10: "),
 ])
 func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why: String) throws {
   let (said, refused, _) = try reviewed(words, findings: findingsRaisedEachMinute(2))
   #expect(said == [])
   #expect(
     refused
-      == "\(why)run onegate review findings for every open finding, or onegate review findings --newest <n> for the "
+      == "\(why)run one-gate review findings for every open finding, or one-gate review findings --newest <n> for the "
       + "newest n")
 }
 
@@ -223,7 +223,7 @@ func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why:
     try review(["findings"], in: folders.checkout, home: folders.home, say: { _ in })
     first = folders.origin
     try write(
-      [".config/onegate/review.json": "{\"findings\": \"\(folders.origin)-other\"}\n"],
+      [".config/one-gate/review.json": "{\"findings\": \"\(folders.origin)-other\"}\n"],
       in: folders.home)
   }
   #expect(
@@ -231,7 +231,7 @@ func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why:
       "is a clone of \(first), and the machine's file \(reviewFileInHome) names \(first)-other")
       == true,
     "\(refused ?? "no refusal")")
-  #expect(refused?.hasSuffix("which onegate makes again") == true)
+  #expect(refused?.hasSuffix("which one-gate makes again") == true)
 }
 
 /// A finding is closed by its id, or by the path of its file in OneGate's clone, as a session reads it there.
@@ -369,8 +369,8 @@ func aMistakenCloseIsRefusedAndNothingIsPushed(words: [String], refusal: String)
 @Test(arguments: [nil, "{\"findings\": \"x\", \"finding\": \"y\"}", "[]"] as [String?])
 func aMachineFileThatIsNotThereOrWrongIsRefusedWithWhatToWrite(file: String?) throws {
   let (_, refused, _) = try reviewed(["findings"], findings: [:]) { folders in
-    try FileManager.default.removeItem(atPath: "\(folders.home)/.config/onegate/review.json")
-    if let file { try write([".config/onegate/review.json": file], in: folders.home) }
+    try FileManager.default.removeItem(atPath: "\(folders.home)/.config/one-gate/review.json")
+    if let file { try write([".config/one-gate/review.json": file], in: folders.home) }
   }
   #expect(
     refused?.contains(

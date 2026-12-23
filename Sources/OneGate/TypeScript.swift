@@ -68,7 +68,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
       let laidOut = try biome(all, in: repository, words: ["check", "--max-diagnostics=none"])
       if !laidOut.isEmpty {
         throw Refused(
-          "\(laidOut.joined(separator: "\n"))\nonegate format rewrites the layout and sorts the imports"
+          "\(laidOut.joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
         )
       }
     },

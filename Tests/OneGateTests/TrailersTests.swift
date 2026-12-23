@@ -121,7 +121,7 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
     #expect(asked(["nowhere"], in: folder).refused?.contains("nowhere names none of") == true)
     #expect(
       asked([], in: folder).refused
-        == "onegate trailers is given no commit: onegate trailers <commit>…")
+        == "one-gate trailers is given no commit: one-gate trailers <commit>…")
   }
 }
 
@@ -147,7 +147,7 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   try inFolder { folder in
     #expect(
       asked(["HEAD"], in: folder).refused?.hasPrefix(
-        "no git repository holds \(folder): run onegate trailers in the commits'") == true)
+        "no git repository holds \(folder): run one-gate trailers in the commits'") == true)
   }
 }
 
@@ -185,7 +185,7 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
   }
 }
 
-/// What `onegate test-main` fetched of origin's main is origin's, though the clone's origin/main lags it: the
+/// What `one-gate test-main` fetched of origin's main is origin's, though the clone's origin/main lags it: the
 /// background's run of origin's tip publishes nothing.
 @Test func whatTheBackgroundFetchedOfOriginIsNotRead() throws {
   try withUnpushed([]) { folder in
@@ -227,9 +227,9 @@ func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throw
 
 @Test(arguments: [
   ("none", "none"), ("make test", "macOS"), ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
-  ("onegate standard", "MachineTests, to be written about nowhere"),
-  ("onegate standard", "TODO comments in the editor"),
-  ("onegate standard", "to be run on a Mac: the iOS tests"),
+  ("one-gate standard", "MachineTests, to be written about nowhere"),
+  ("one-gate standard", "TODO comments in the editor"),
+  ("one-gate standard", "to be run on a Mac: the iOS tests"),
 ])
 func anAnswerOfAFewWordsIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in

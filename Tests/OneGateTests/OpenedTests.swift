@@ -24,7 +24,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 /// 1 is the gate and 2 a thread of it; 3 is a program the first step started and left running, and 4 what 3 started.
 @Test func whatAProcessOpensIsChargedToTheStepThatStartedIt() {
   let log = """
-    1 1.0 execve("/h/.local/bin/onegate", ["onegate"], 0x7f) = 0
+    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
     1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
     1 3.0 vfork( <unfinished ...>
@@ -147,7 +147,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     #expect(ran.map(\.step) == ["one", "two"])
     #expect(ran.map(\.reads) == [["a"], nil])
     #expect(ran.allSatisfy { $0.began <= $0.ended })
-    // neither a pass nor a failure: onegate test asks nothing of it
+    // neither a pass nor a failure: one-gate test asks nothing of it
     let records = try gitAnswer(
       ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
     #expect(!FileManager.default.fileExists(atPath: records))
@@ -155,7 +155,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   }
 }
 
-/// Its refusal is its end, so onegate reads can name why it judged nothing, and takes it as a stop: no step after it ran.
+/// Its refusal is its end, so one-gate reads can name why it judged nothing, and takes it as a stop: no step after it ran.
 @Test func aTracedRunThatIsRefusedWritesTheRefusalAsItsEnd() throws {
   try inRepository(["a": "1"]) { folder in
     let noted = "\(folder)/../steps"
@@ -177,7 +177,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 
 @Test func aTestRunnerWhoseExecveWasInterruptedByAnotherProcessIsStillRead() {
   let log = """
-    1 1.0 execve("/h/.local/bin/onegate", ["onegate"], 0x7f) = 0
+    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 vfork() = 3
     3 2.1 execve("/r/server/.build/out/Debug/AppTests-test-runner", ["/r/server/.build/out/Debug/AppTests-test-runner"], 0x7f /* 9 vars */ <unfinished ...>
     1 2.2 openat(AT_FDCWD</r>, "a", O_RDONLY) = 4</r/a>
@@ -190,7 +190,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 
 @Test func anUnfinishedWriteOutsideTheRepositoryDoesNotDropALaterResumedRead() {
   let log = """
-    1 1.0 execve("/h/.local/bin/onegate", ["onegate"], 0x7f) = 0
+    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 openat(AT_FDCWD</tmp>, "out", O_WRONLY|O_CREAT <unfinished ...>
     1 3.0 openat(AT_FDCWD</r>, "a", O_RDONLY <unfinished ...>
     1 3.1 <... openat resumed>) = 5</r/a>
@@ -225,7 +225,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 /// A thread the gate failed to start leaves no mark on the next process it starts, which is a step's.
 @Test func aThreadThatFailedToStartLeavesTheNextProcessAStepsOwn() {
   let log = """
-    1 1.0 execve("/h/.local/bin/onegate", ["onegate"], 0x7f) = 0
+    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = -1 EAGAIN (Resource temporarily unavailable)
     1 3.0 vfork( <unfinished ...>
     1 3.2 <... vfork resumed>) = 3
@@ -238,7 +238,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 /// starter's: what it opens is charged to when it opens it.
 @Test func aThreadOfAGateThreadIsTheGatesWhicheverLineComesFirst() {
   let log = """
-    1 1.0 execve("/h/.local/bin/onegate", ["onegate"], 0x7f) = 0
+    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
     2 2.05 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 5
     1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2

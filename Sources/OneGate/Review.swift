@@ -1,11 +1,11 @@
 import Foundation
 
-/// The machine's file that `onegate review` goes by, under the home folder (`ReviewMachineFile`): a JSON object whose
+/// The machine's file that `one-gate review` goes by, under the home folder (`ReviewMachineFile`): a JSON object whose
 /// key `findings` is the git address of the private repository of findings, which this public repository does not name.
-package let reviewFileInHome = ".config/onegate/review.json"
+package let reviewFileInHome = ".config/one-gate/review.json"
 /// OneGate's own clone of the findings, under the home folder, which nobody works in: each command makes it origin's
 /// main again before it reads or writes, so what a killed run left is gone.
-package let findingsCloneInHome = ".cache/onegate/findings"
+package let findingsCloneInHome = ".cache/one-gate/findings"
 
 /// A file of the repository of findings: `<repository>/<name>.md`, its id `<repository>/<name>`, its proofs in the
 /// folder `<id>/` beside it. The file is a line `---`, a line `<field>: <value>` for each field, a line `---`, the title
@@ -89,8 +89,8 @@ package enum Closing: Equatable, Sendable {
 
 /// How a finding is closed, as a session is told it.
 func closingCommands(_ id: String) -> String {
-  "`onegate review close \(id) mended <commit>`, the commit of this checkout that mends it, pushed, or "
-    + "`onegate review close \(id) no-fault \"<why>\"`"
+  "`one-gate review close \(id) mended <commit>`, the commit of this checkout that mends it, pushed, or "
+    + "`one-gate review close \(id) no-fault \"<why>\"`"
 }
 
 /// The open findings in the order a session is shown them: the points, the newest first, then the reviews that failed,
@@ -107,15 +107,15 @@ private func isNewer(_ a: Finding, _ b: Finding) -> Bool {
   return s != t ? s > t : a.id.compare(b.id, options: .numeric) == .orderedAscending
 }
 
-/// How many of the open findings `onegate review findings`, given the words after it, is asked for: the newest so many,
+/// How many of the open findings `one-gate review findings`, given the words after it, is asked for: the newest so many,
 /// or nil for every one.
 private func newestAskedFor(by words: [String]) throws -> Int? {
   let ways =
-    "run onegate review findings for every open finding, or onegate review findings --newest <n> for the newest n"
+    "run one-gate review findings for every open finding, or one-gate review findings --newest <n> for the newest n"
   guard let first = words.first else { return nil }
   guard first == "--newest" else {
     throw Refused(
-      "onegate review findings takes no \(first)"
+      "one-gate review findings takes no \(first)"
         + (first == "--all" ? ", as it lists every open finding by itself" : "") + ": \(ways)")
   }
   let given = words.dropFirst()
@@ -134,7 +134,7 @@ private func refuse(failed: [String]) throws {
   }
 }
 
-/// `onegate review findings [--newest <n>]` and `onegate review close <id> mended <commit>|no-fault <why>`, run in
+/// `one-gate review findings [--newest <n>]` and `one-gate review close <id> mended <commit>|no-fault <why>`, run in
 /// `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
@@ -154,7 +154,7 @@ package func review(
     guard !open.isEmpty else {
       say(
         .passed(
-          "onegate review: no open finding of \(checkout.name) in \(from) (\(seconds(since: began))s)"
+          "one-gate review: no open finding of \(checkout.name) in \(from) (\(seconds(since: began))s)"
         ))
       return
     }
@@ -174,12 +174,12 @@ package func review(
     let notShown =
       left > 0
       ? [
-        "Not shown: \(counted(left, "more open")). onegate review findings lists all \(open.count)."
+        "Not shown: \(counted(left, "more open")). one-gate review findings lists all \(open.count)."
       ] : []
     say(
       .passed(
         (([
-          "onegate review: \(counted(open.count, "open")) of \(checkout.name), "
+          "one-gate review: \(counted(open.count, "open")) of \(checkout.name), "
             + "\(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) "
             + "(\(seconds(since: began))s): handle them before new work. Each is the file "
             + "\(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
@@ -193,7 +193,7 @@ package func review(
       guard let finding = try findings.finding(id) else {
         throw Refused(
           "nothing closed: there is no \(findings.clone)/\(id).md in \(findings.origin) at \(findings.tip): an id is "
-            + "the path of its file there, without .md, as onegate review findings lists it")
+            + "the path of its file there, without .md, as one-gate review findings lists it")
       }
       guard finding.isOpen else {
         throw Refused(
@@ -204,7 +204,7 @@ package func review(
         [finding.closed(closing, at: timestamp())], message: "\(id): \(closing.outcome)")
       say(
         .passed(
-          "onegate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
+          "one-gate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
             + "(\(seconds(since: began))s)"))
     }
   case "plan" where words.count == 2:
@@ -222,7 +222,7 @@ package func review(
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
     throw Refused(
-      "onegate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
+      "one-gate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
     )
   }
 }
@@ -250,7 +250,7 @@ private func findingId(_ given: String, of repository: String) throws -> String 
   let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
   guard parts.count == 2, parts.allSatisfy(isAName) else {
     throw Refused(
-      "nothing closed: \(given) is no finding's id, which is <repository>/<name>, as onegate review findings lists it"
+      "nothing closed: \(given) is no finding's id, which is <repository>/<name>, as one-gate review findings lists it"
     )
   }
   guard parts[0] == repository else {
@@ -348,7 +348,7 @@ struct FindingsClone {
     guard configured == origin else {
       throw Refused(
         "\(clone) is a clone of \(configured), and the machine's file \(reviewFileInHome) names \(origin): delete "
-          + "\(clone), which onegate makes again")
+          + "\(clone), which one-gate makes again")
     }
     _ = try answer(
       git(["-C", clone, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]),
@@ -409,8 +409,8 @@ struct FindingsClone {
     // private, so no message of it is read for private names
     let own = [
       "-C", clone, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c",
-      "user.name=onegate",
-      "-c", "user.email=onegate@localhost",
+      "user.name=one-gate",
+      "-c", "user.email=one-gate@localhost",
     ]
     // by force, as a proof may be a .gitignore that another of them matches
     _ = try answer(
@@ -471,7 +471,7 @@ struct ReviewMachineFile {
     if let other = object.keys.sorted().first(where: {
       !["findings", "reviewers", "shown"].contains($0)
     }) {
-      throw Refused("\(path) has the key \(other), which onegate review does not read: \(wanted)")
+      throw Refused("\(path) has the key \(other), which one-gate review does not read: \(wanted)")
     }
     if let given = object["findings"] {
       guard let origin = given as? String, !origin.isEmpty else {

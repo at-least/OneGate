@@ -2,14 +2,14 @@ import Foundation
 import ProcessRunner
 
 /// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
-package let containerFile = "onegate.Dockerfile"
+package let containerFile = "one-gate.Dockerfile"
 
 /// Set inside the container to what it runs for, so that the gate there runs the steps itself.
-let insideVariable = "ONEGATE_CONTAINER"
+let insideVariable = "ONE_GATE_CONTAINER"
 
 var isInTheContainer: Bool { environmentOfTheGate[insideVariable] != nil }
 
-let ownerLabel = "onegate.gate"
+let ownerLabel = "one-gate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
@@ -17,16 +17,16 @@ private let containerBound = 6 * 3600
 /// default.
 private let openFilesOfARun = 65536
 
-private var containersFolder: String { "\(NSHomeDirectory())/.cache/onegate/containers" }
+private var containersFolder: String { "\(NSHomeDirectory())/.cache/one-gate/containers" }
 /// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
-private let gateInTheContainer = "/usr/local/bin/onegate"
+private let gateInTheContainer = "/usr/local/bin/one-gate"
 
-/// Runs `onegate test --all` in a container made for this run alone from the repository's `containerFile`, and
+/// Runs `one-gate test --all` in a container made for this run alone from the repository's `containerFile`, and
 /// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
 /// whatever the machine has.
 ///
 /// It holds a copy of the checkout's files as they are, with the history of its clone and origin's branches, the files
-/// git ignores that `LABEL onegate.reads` names (`placesOfReads`), and nothing else of the machine: no other file of the
+/// git ignores that `LABEL one-gate.reads` names (`placesOfReads`), and nothing else of the machine: no other file of the
 /// home folder, no key, no service. Both stand at the paths they have on the machine,
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is. `program` is the file the container is
@@ -134,7 +134,7 @@ func runInAContainer(
   } catch {
     throw Refused(
       "every part passed in the container, and what its steps shipped is not kept in this clone, so the pass is not "
-        + "recorded and onegate shipped gives none: \(error)")
+        + "recorded and one-gate shipped gives none: \(error)")
   }
   try add(line, toRecord: record)
   tellOfTheRecord("every part, for the tree \(tree)")
@@ -189,7 +189,7 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
   let packages = (python ? ["curl", "nodejs", "python3"] : ["curl", "python3"]).joined(
     separator: " ")
   return """
-    \(containerFile) is not there, and onegate test --all runs every step on Linux in a container made from it: write it, \
+    \(containerFile) is not there, and one-gate test --all runs every step on Linux in a container made from it: write it, \
     with each Debian package a step needs beside Swift\(python ? ", and nodejs, as the standard checks the Python files with basedpyright, which runs on node" : ""), as
     FROM swift:\(version)-trixie
     RUN apt-get update -q && apt-get install -qy --no-install-recommends \(packages) && rm -rf /var/lib/apt/lists/*
@@ -237,7 +237,8 @@ private func removeImage(_ image: String, say: (Line) -> Void) {
 /// What a run could not delete a later run with a container deletes, as its owner is gone then (`removeWhatEndedRunsLeft`).
 private func left(_ what: String, say: (Line) -> Void) {
   tellOfWhatIsLeft(
-    what, later: ", which a later run of onegate test --all deletes once this run is gone", say: say
+    what, later: ", which a later run of one-gate test --all deletes once this run is gone",
+    say: say
   )
 }
 
@@ -253,12 +254,12 @@ private func imageMade(in folder: String) -> String? {
 private struct ContainerLabels {
   /// The container is booted by its own systemd, as a step that starts units of systemd needs. It then has the rights
   /// systemd needs, which are near the machine's own: for the repository's own code alone.
-  static let bootsLabel = "onegate.boots"
+  static let bootsLabel = "one-gate.boots"
   /// Files and folders that git ignores, as the repository may not hold them, for the steps to read: the checkout's, or
   /// the clone's main checkout's where a worktree git added lacks them.
   static let readsLabel = labelOfReads
   /// Devices of the machine the steps open, as `/dev/kvm` for an emulator, each given with its group.
-  static let devicesLabel = "onegate.devices"
+  static let devicesLabel = "one-gate.devices"
 
   let boots: Bool
   let reads: [ReadPlace]
@@ -278,7 +279,7 @@ private struct ContainerLabels {
     }
     boots = said == "systemd"
     let named = try label(Self.readsLabel).split(separator: " ").map(String.init)
-    // the file is read without docker too, by onegate reads and the standard
+    // the file is read without docker too, by one-gate reads and the standard
     let written = try readsNamed(repository: repository.root)
     guard named == written else {
       throw Refused(
@@ -301,7 +302,7 @@ struct GivenDevice: Equatable {
   let group: UInt32
 }
 
-/// The devices `LABEL onegate.devices="/dev/kvm"` names, each with its group as `group(of:)` answers it, nil for one this
+/// The devices `LABEL one-gate.devices="/dev/kvm"` names, each with its group as `group(of:)` answers it, nil for one this
 /// machine does not have.
 func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenDevice] {
   let place = "\(containerFile) has LABEL \(ContainerLabels.devicesLabel)"
@@ -323,9 +324,9 @@ func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenD
 }
 
 /// The label of `containerFile` that names the files git ignores for the steps to read.
-let labelOfReads = "onegate.reads"
+let labelOfReads = "one-gate.reads"
 
-/// The paths `containerFile` names by `LABEL onegate.reads="…"` on a line of its own, the one way it is read without
+/// The paths `containerFile` names by `LABEL one-gate.reads="…"` on a line of its own, the one way it is read without
 /// docker; a full run refuses a file whose image says otherwise. A path is one from the repository's root.
 func readsNamed(repository root: String) throws -> [String] {
   let file = "\(root)/\(containerFile)"
@@ -353,9 +354,9 @@ func readsNamed(repository root: String) throws -> [String] {
   return paths
 }
 
-/// A path `LABEL onegate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
+/// A path `LABEL one-gate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
 /// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
-/// the main checkout's ignored files (`onegate test-main` runs in one).
+/// the main checkout's ignored files (`one-gate test-main` runs in one).
 struct ReadPlace: Equatable {
   let path: String
   let from: String
@@ -390,7 +391,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
           + (main.map { ", nor in the clone's main checkout \($0)" } ?? "")
           + (onGitHub
             ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
-              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by onegate test-main, and no "
+              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by one-gate test-main, and no "
               + gateWorkflow
             : ": put it there"))
     }
@@ -447,8 +448,8 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
   }
 }
 
-/// A run on the machine (onegate test, onegate test --all on macOS, onegate reads) runs the steps in the checkout, where a
-/// worktree git added holds none of the main checkout's ignored files: each path of `LABEL onegate.reads` it lacks is
+/// A run on the machine (one-gate test, one-gate test --all on macOS, one-gate reads) runs the steps in the checkout, where a
+/// worktree git added holds none of the main checkout's ignored files: each path of `LABEL one-gate.reads` it lacks is
 /// linked to the main checkout's. The links stay after the run, as another run in the worktree may read through them,
 /// and are read as the main checkout's by every later one. A link git does not ignore would go into the tree the run
 /// records, so it is refused, with the pattern that ignores it. A link that is there already is left as it is.
@@ -579,7 +580,7 @@ private func started(
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
-    "\(inside.tools):\(home)/.cache/onegate/tools", "\(inside.jars):\(home)/.cache/onegate/jars",
+    "\(inside.tools):\(home)/.cache/one-gate/tools", "\(inside.jars):\(home)/.cache/one-gate/jars",
     "\(inside.program):\(gateInTheContainer):ro", "\(inside.passwd):/etc/passwd:ro",
     "\(inside.group):/etc/group:ro",
   ]
@@ -734,10 +735,10 @@ private struct Inside {
   let jars: String
   let failures: String
   /// Where the gate in the container says what it is doing.
-  static let placeInHome = ".cache/onegate/place"
+  static let placeInHome = ".cache/one-gate/place"
   var place: String { "\(home)/\(Self.placeInHome)" }
   /// Where it says where it stopped.
-  static let stoppedInHome = ".cache/onegate/stopped"
+  static let stoppedInHome = ".cache/one-gate/stopped"
   var stopped: String { "\(home)/\(Self.stoppedInHome)" }
   let passwd: String
   let group: String
@@ -749,7 +750,7 @@ private struct Inside {
     let real = NSHomeDirectory()
     home = "\(folder)/home"
     checkout = "\(folder)/checkout"
-    program = "\(folder)/onegate"
+    program = "\(folder)/one-gate"
     downloads = try repository.recordFile(of: "packages")
     tools = try repository.recordFile(of: "tools")
     jars = try repository.recordFile(of: "jars")
@@ -758,8 +759,8 @@ private struct Inside {
     group = "\(folder)/group"
     // docker makes a folder to mount at that is not there, as root, which this user could not delete after
     var folders = [
-      "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/onegate/failures",
-      "\(home)/.cache/onegate/tools", "\(home)/.cache/onegate/jars", downloads, tools, jars,
+      "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/one-gate/failures",
+      "\(home)/.cache/one-gate/tools", "\(home)/.cache/one-gate/jars", downloads, tools, jars,
       failures,
     ]
     if repository.root.hasPrefix("\(real)/") {
@@ -814,7 +815,7 @@ private struct Inside {
           $0.split(separator: ":", omittingEmptySubsequences: false)
         }
         .first { $0.count == 4 && $0[2] == "\(number)" }
-        guard let theirs else { return "onegate-device-\(number):*:\(number):gate" }
+        guard let theirs else { return "one-gate-device-\(number):*:\(number):gate" }
         return "\(theirs[0]):\(theirs[1]):\(number):"
           + (theirs[3].isEmpty ? "gate" : "\(theirs[3]),gate")
       }
@@ -892,7 +893,7 @@ func refusalOfSwiftsLibraries(mapped: String, by program: String) -> String? {
   else { return nil }
   return
     "\(program) reads Swift's libraries from this machine (\(library)), and the full run on Linux copies it into a "
-    + "container that has none there: build OneGate's onegate product with --build-system native "
+    + "container that has none there: build OneGate's one-gate product with --build-system native "
     + "--static-swift-stdlib and run that one"
 }
 

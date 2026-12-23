@@ -12,7 +12,7 @@ let strict: [SwiftSetting] = [
 let package = Package(
   name: "OneGate",
   platforms: [.macOS(.v26)],
-  products: [.executable(name: "onegate", targets: ["onegate-command"])],
+  products: [.executable(name: "one-gate", targets: ["one-gate"])],
   dependencies: [
     // starts each program a gate runs, and ends it with every process it started; a library of the owner's, which
     // knows nothing of a gate
@@ -32,13 +32,11 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
       ], swiftSettings: strict),
-    // what runs onegate test --all for every repository of a machine, by `onegate test-main`
+    // what runs one-gate test --all for every repository of a machine, by `one-gate test-main`
     .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
-    // the program onegate, which runs a repository's onegate.json; the target is not named onegate, as beside the
-    // library's OneGate that differs by case alone, and macOS's default build system then does not find the library
+    // the program one-gate, which runs a repository's one-gate.json
     .executableTarget(
-      name: "onegate-command", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict
-    ),
+      name: "one-gate", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
@@ -48,7 +46,7 @@ let package = Package(
       swiftSettings: strict),
     .testTarget(
       name: "OneGateAcceptance",
-      dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate", "onegate-command"],
+      dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate", "one-gate"],
       swiftSettings: strict),
     .testTarget(
       name: "OneGateBackgroundTests",
@@ -56,7 +54,7 @@ let package = Package(
     .testTarget(
       name: "OneGateTests",
       dependencies: [
-        "OneGate", "OneGateFixtures", "onegate-command",
+        "OneGate", "OneGateFixtures", "one-gate",
         .product(name: "ProcessRunner", package: "process-runner"),
         .product(name: "Yams", package: "Yams"),
       ],

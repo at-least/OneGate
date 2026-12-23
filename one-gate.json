@@ -2,7 +2,7 @@
   "systems": ["linux", "macOS"],
   "parts": [
     {
-      "part": "onegate",
+      "part": "one-gate",
       "checks": [
         {
           "check": "build",
@@ -50,8 +50,8 @@
             "README.md",
             "Sources",
             "Tests",
-            "onegate.Dockerfile",
-            "onegate.json"
+            "one-gate.Dockerfile",
+            "one-gate.json"
           ],
           "reads-its-sources": true
         },
@@ -63,7 +63,7 @@
         },
         {
           "step": "acceptance",
-          "why": "its tests run the program onegate and the gate a test interrupts, which are no target's sources",
+          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
           "reads": ["Package.resolved", "Sources", "Tests/InterruptedGate"],
           "reads-its-sources": true

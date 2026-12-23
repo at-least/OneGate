@@ -121,7 +121,7 @@ private final class Ran: Sendable {
   let times = Mutex(0)
 }
 
-/// A release asks onegate passed, which knows nothing of a pass no note tells, and to run every step again for the note
+/// A release asks one-gate passed, which knows nothing of a pass no note tells, and to run every step again for the note
 /// may take an hour.
 @Test func aPassWithNoNoteIsToldWithTheCommandThatNotesItAndRunsNoStep() throws {
   let ran = Ran()
@@ -140,11 +140,11 @@ private final class Ran: Sendable {
       return (status, said)
     }
     let toNote =
-      "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "
+      "gate: this clone knows no note of this pass, and one-gate passed, which a release and a library's tag ask, reads notes "
       + "alone: "
     let notNoted = test("--all")
     #expect(notNoted.status == 0, "\(notNoted.said)")
-    let told = Line.passed("\(toNote)onegate test --all --note notes it, and runs no step again")
+    let told = Line.passed("\(toNote)one-gate test --all --note notes it, and runs no step again")
     #expect(notNoted.said.last == told)
 
     let noted = test("--all", "--note")
@@ -153,7 +153,7 @@ private final class Ran: Sendable {
     #expect(ran.times.withLock { $0 } == 1)
     let after = test("--all")
     #expect(!after.said.contains(told), "\(after.said)")
-    // onegate passed takes the note of another machine's Swift or OneGate too
+    // one-gate passed takes the note of another machine's Swift or OneGate too
     let head = try #require(try clone.commit("HEAD"))
     let refusal = try pushed(head, to: noteRef(of: .current), in: clone, say: { _ in }) { noted in
       noted == "another: server" ? nil : "another: server"
@@ -168,7 +168,7 @@ private final class Ran: Sendable {
     #expect(
       notCommitted.said.last
         == .passed(
-          "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run onegate test --all --note"
+          "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run one-gate test --all --note"
         ))
   }
 }
@@ -277,7 +277,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     let why = refusal {
       try notePass(of: ["site"], on: try toolchain(), for: [.current], in: clone) { _ in }
     }
-    #expect(why?.contains("add \"\(other.described)\" to \"systems\" of onegate.json") == true)
+    #expect(why?.contains("add \"\(other.described)\" to \"systems\" of one-gate.json") == true)
   }
 }
 

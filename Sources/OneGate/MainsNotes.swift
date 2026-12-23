@@ -8,8 +8,10 @@ package struct RefsOfALook: Sendable {
   /// In place of `refs/notes/gate`, with which origin's notes begin.
   let notes: String
 
-  package static let ofTestMain = RefsOfALook(main: backgroundsMain, notes: "refs/notes/onegate-ci")
-  package static let ofDue = RefsOfALook(main: "refs/onegate/due", notes: "refs/notes/onegate-due")
+  package static let ofTestMain = RefsOfALook(
+    main: backgroundsMain, notes: "refs/notes/one-gate-ci")
+  package static let ofDue = RefsOfALook(
+    main: "refs/one-gate/due", notes: "refs/notes/one-gate-due")
 }
 
 /// How many of main's commits a look reads the notes of GitHub's runs on, the newest first: back to the last that passed,
@@ -181,7 +183,7 @@ package struct MainsNotes {
       noteOfTheEnd: noteOfTheEnd)
   }
 
-  /// The last look of `onegate reads --note` at main's commits, nil where none is noted. However many came after it, as
+  /// The last look of `one-gate reads --note` at main's commits, nil where none is noted. However many came after it, as
   /// the newest commit that passed, which it was at, may lie as far back.
   mutating func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
     let looked = try noted(in: readsRef)
@@ -257,10 +259,10 @@ package func newestEnd(
   return nil
 }
 
-/// The last run of onegate reads that came to its end, as `onegate test-main` keeps it and `onegate reads --note` notes
+/// The last run of one-gate reads that came to its end, as `one-gate test-main` keeps it and `one-gate reads --note` notes
 /// it.
 package struct ReadsLook: Codable, Equatable {
-  /// Git's id of `onegate.json`, where the steps declare them.
+  /// Git's id of `one-gate.json`, where the steps declare them.
   package var gate: String
   package var at: Date
   /// False where the run ended before it held every step.
@@ -289,7 +291,7 @@ package struct ReadsLook: Codable, Equatable {
   }
 }
 
-/// Where `onegate reads --note` notes its look on the commit it was at: a line for each, as `ReadsLook` has it.
+/// Where `one-gate reads --note` notes its look on the commit it was at: a line for each, as `ReadsLook` has it.
 let readsRef = "refs/notes/gate-reads"
 
 /// Whether the steps' reads of a commit that passed are to be held against what they open: where the gate changed since

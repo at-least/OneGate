@@ -4,7 +4,7 @@ import Foundation
 /// the place of, as `.github` of `kite.github`.
 private let mostReplacings = 10
 
-/// What `onegate private-names --text <file> --replaced-by <words>` says of itself, on standard error, as one line of
+/// What `one-gate private-names --text <file> --replaced-by <words>` says of itself, on standard error, as one line of
 /// JSON for the program that ran it.
 struct NamesReplaced: Encodable {
   /// in how many places a name was replaced, of all of `names`

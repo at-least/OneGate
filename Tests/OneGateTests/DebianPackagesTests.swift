@@ -15,7 +15,7 @@ import Testing
 }
 
 /// A repository with Python files is told to install nodejs, as the standard checks them with basedpyright on node.
-/// The record's words name OneGate's version too where `onegate.json` says what runs.
+/// The record's words name OneGate's version too where `one-gate.json` says what runs.
 @Test(
   arguments: [(true, "curl nodejs python3"), (false, "curl python3")], ["", ", OneGate 0.36.0"])
 func theDockerfileToWriteHasNodejsWhereTheRepositoryHasPython(

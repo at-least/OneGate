@@ -109,7 +109,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   try inRepository(["README.md": "a\n"]) { home in
     try write(
       [
-        ".config/onegate/review.json":
+        ".config/one-gate/review.json":
           "{\"findings\": \"x\", \"plans\": {\"reviewer\": \"fake\"}}\n"
       ],
       in: home)
@@ -482,7 +482,7 @@ func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) th
 /// The machine's file as `reviewers` gives it, or the refusal.
 private func reviewersOf(_ file: String) throws -> Result<[String], Refused> {
   try inFolder { home in
-    try write([".config/onegate/review.json": file], in: home)
+    try write([".config/one-gate/review.json": file], in: home)
     do {
       return .success(try ReviewMachineFile(home: home).givenReviewers().map(\.name))
     } catch let refused as Refused {

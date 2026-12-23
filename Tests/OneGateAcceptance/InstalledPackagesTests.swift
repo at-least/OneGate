@@ -8,7 +8,7 @@ private func with(
   _ program: String, saying script: String, in files: [String: String],
   _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
 ) throws {
-  let gate = ["src/a": "1", "onegate.json": describedGate(describedStep("unit", "true"))]
+  let gate = ["src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true"))]
   try inRepository(files.merging(gate) { $1 }) { folder in
     let programs = "\(folder)/../programs"
     try write([program: "#!/bin/sh\n\(script)\n"], in: programs)

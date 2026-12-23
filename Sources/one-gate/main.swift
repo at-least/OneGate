@@ -3,7 +3,7 @@ import OneGate
 import OneGateBackground
 
 // first, so that whatever it starts inherits it
-do { try raiseOpenFiles() } catch { say(.failed("onegate: \(error)")) }
+do { try raiseOpenFiles() } catch { say(.failed("one-gate: \(error)")) }
 let folder = FileManager.default.currentDirectoryPath
 let given = ProcessInfo.processInfo.environment
 let home = given["HOME"] ?? NSHomeDirectory()
@@ -17,7 +17,8 @@ if swift == nil, !asksForItsUsage(words),
 {
   say(
     .failed(
-      "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)")
+      "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)"
+    )
   )
   exit(statusWhereNothingRan(words))
 }

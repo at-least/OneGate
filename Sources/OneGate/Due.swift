@@ -1,14 +1,14 @@
 import Foundation
 
-/// How many runs of a commit may end undecided (`undecidedRef`) before `onegate due` leaves it: each is told by its exit
+/// How many runs of a commit may end undecided (`undecidedRef`) before `one-gate due` leaves it: each is told by its exit
 /// status, one run more may give the commit its pass where the cause was the machine's or the network's, and a commit is
 /// not run each night for ever.
 let undecidedAtMost = 2
 
-/// The exit status of `onegate due` where a clone could not be looked at: what it printed holds of the others.
+/// The exit status of `one-gate due` where a clone could not be looked at: what it printed holds of the others.
 let notEachLookedAt: Int32 = 75
 
-/// One thing that is due, as `onegate due` prints it: a run, by `system` and `run`, or what is to be told of runs that
+/// One thing that is due, as `one-gate due` prints it: a run, by `system` and `run`, or what is to be told of runs that
 /// ended: a failure, on GitHub's machines or on one's own, a commit whose runs on one's own decided nothing, or that
 /// GitHub ended none. A run of the whole gate says the last pass beside it. The README's table says each key.
 struct Due: Encodable, Equatable {
@@ -26,8 +26,8 @@ struct Due: Encodable, Equatable {
 
   /// `lastPassed` where no commit of main has a pass: it is said, as a key left out could mean something else.
   static let noPass = "none"
-  static let wholeGate = "onegate test --all --note \(Run.unattended)"
-  static let reads = "onegate reads --note"
+  static let wholeGate = "one-gate test --all --note \(Run.unattended)"
+  static let reads = "one-gate reads --note"
 
   func line() throws -> String {
     let encoder = JSONEncoder()
@@ -36,7 +36,7 @@ struct Due: Encodable, Equatable {
   }
 }
 
-/// `onegate due --each <folder> [--repository <folder>]…`: what is due of each clone, a line of JSON for each thing, and
+/// `one-gate due --each <folder> [--repository <folder>]…`: what is due of each clone, a line of JSON for each thing, and
 /// to the errors one line for each clone that says what is due and what is left out and why. It runs nothing and keeps
 /// nothing: what it knows is origin's main and origin's notes, so any machine answers the same.
 func sayWhatIsDue(
@@ -44,10 +44,11 @@ func sayWhatIsDue(
 ) throws -> Int32 {
   guard words.first == eachClone else {
     throw Refused(
-      "onegate due takes \(eachClone) and the folder of the clones to look at: \(usage(of: "due"))")
+      "one-gate due takes \(eachClone) and the folder of the clones to look at: \(usage(of: "due"))"
+    )
   }
   let clones = try clones(
-    named: Array(words.dropFirst()), from: folder, command: "onegate due",
+    named: Array(words.dropFirst()), from: folder, command: "one-gate due",
     where: { isClone($0) || isBareClone($0) })
   let names = clones.map(nameOfClone)
   if let twice = names.first(where: { name in names.count { $0 == name } > 1 }) {
@@ -62,18 +63,18 @@ func sayWhatIsDue(
       // written before the next clone is looked at, as a look may end at any
       for due in look.due { say(.passed(try due.line())) }
       if let refused = look.refused { throw refused }
-      say(.failed("onegate due: \(name): \(look.said.joined(separator: "; "))"))
+      say(.failed("one-gate due: \(name): \(look.said.joined(separator: "; "))"))
     } catch {
       try refuseIfInterrupted()
       notLookedAt.append(name)
       let why = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
-      say(.failed("onegate due: \(name): could not be looked at: \(why)"))
+      say(.failed("one-gate due: \(name): could not be looked at: \(why)"))
     }
   }
   guard notLookedAt.isEmpty else {
     say(
       .failed(
-        "onegate due: \(notLookedAt.joined(separator: " ")) could not be looked at, as said above, so what is due of it "
+        "one-gate due: \(notLookedAt.joined(separator: " ")) could not be looked at, as said above, so what is due of it "
           + "beside the lines printed is not known (exit status \(notEachLookedAt))"))
     return notEachLookedAt
   }
@@ -108,7 +109,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     try answer(git(["ls-tree", "-r", "-z", "--name-only", commit]), in: clone)
       .split(separator: "\0").map(String.init)
   }
-  if let why = try whyLeftOutAsMoved(where: { try file($0) != nil }) {
+  if let why = try whyLeftOutForTheFormerDescription(where: { try file($0) != nil }) {
     look.said.append("left out, as \(why)")
     return look
   }
@@ -205,7 +206,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     look.said.append("\(gate) is due")
   }
 
-  /// Why the reads of a commit before the tip are not to be looked at, nil where they are: `onegate reads` is run there.
+  /// Why the reads of a commit before the tip are not to be looked at, nil where they are: `one-gate reads` is run there.
   func whyNoLookAtTheReads(of commit: String) throws -> String? {
     if commit == tip { return nil }
     guard let described = try file(descriptionFile, of: commit) else {
@@ -228,7 +229,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
         passed == tip
         ? "" : " of \(passed.prefix(12)), the newest commit of main that passed on Linux,"
       if let why = try whyNoLookAtTheReads(of: passed) {
-        look.said.append("onegate reads\(ofIt) is left out, as \(why)")
+        look.said.append("one-gate reads\(ofIt) is left out, as \(why)")
       } else if readsAreDue(
         after: try notes.lastLookAtTheReads(before: tip),
         gate: try answer(git(["rev-parse", "\(passed):\(descriptionFile)"]), in: clone), at: now)
@@ -236,15 +237,15 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
         var reads = due(of: passed)
         (reads.system, reads.run) = (GateSystem.linux.rawValue, Due.reads)
         look.due.append(reads)
-        look.said.append("onegate reads\(ofIt) is due")
+        look.said.append("one-gate reads\(ofIt) is due")
       } else {
-        look.said.append("onegate reads\(ofIt) is left out, as its last look still holds")
+        look.said.append("one-gate reads\(ofIt) is left out, as its last look still holds")
       }
     } else {
-      look.said.append("onegate reads is left out, as no commit of main passed on Linux")
+      look.said.append("one-gate reads is left out, as no commit of main passed on Linux")
     }
   } else {
-    look.said.append("onegate reads is left out, as main's \(descriptionFile) does not name Linux")
+    look.said.append("one-gate reads is left out, as main's \(descriptionFile) does not name Linux")
   }
   return look
 }

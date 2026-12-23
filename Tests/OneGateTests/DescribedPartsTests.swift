@@ -239,7 +239,7 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
     let said = try entriesSaid(in: folder)
     #expect(
       said.first
-        == "p: red failed: false ended with exit status 1: mend it\nonegate.json says why the part p is there: it holds "
+        == "p: red failed: false ended with exit status 1: mend it\none-gate.json says why the part p is there: it holds "
         + "the release")
   }
 }
@@ -333,7 +333,7 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
     #expect(
       said == [
         "p: news: news: 2 of 3", "p: news passed",
-        "p: red failed: false ended with exit status 1: mend it\nonegate.json says why red is there: it holds the release",
+        "p: red failed: false ended with exit status 1: mend it\none-gate.json says why red is there: it holds the release",
       ])
   }
 }

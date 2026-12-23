@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `onegate.json` says.
+/// What `one-gate.json` says.
 struct Description: Equatable, Sendable {
   var systems: [GateSystem] = []
   var lock: String?
@@ -53,7 +53,7 @@ struct DescribedShipping: Equatable, Sendable {
 }
 
 extension GateSystem {
-  /// As `onegate.json` writes it.
+  /// As `one-gate.json` writes it.
   var described: String {
     switch self {
     case .linux: "linux"
@@ -62,7 +62,7 @@ extension GateSystem {
   }
 }
 
-/// Reads `onegate.json`. `files` is every file of the repository, as git lists them. Each mistake is refused with its line,
+/// Reads `one-gate.json`. `files` is every file of the repository, as git lists them. Each mistake is refused with its line,
 /// what stands there and what to write, all of them at once, but for a text that is no JSON, which is read no further.
 func description(reading text: Data, files: [String]) throws(Refused) -> Description {
   let whole: JSONWithLines
@@ -333,7 +333,7 @@ struct DescriptionReader {
         } else if other.onlyInAll, !entry.onlyInAll {
           refuse(
             fields.line(of: key),
-            "\(what) has \"\(key.rawValue)\" \"\(name)\", which runs in onegate test --all alone, so a run of the changed steps "
+            "\(what) has \"\(key.rawValue)\" \"\(name)\", which runs in one-gate test --all alone, so a run of the changed steps "
               + "would trust the program untested: give this one \(DescriptionKey.onlyInAll.example) too, or take it from "
               + "\"\(name)\"")
         }

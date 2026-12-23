@@ -2,7 +2,7 @@ import Foundation
 
 private let failedMark = "failed: "
 
-/// How each test step ended, and for what: the ids git gives the paths it reads, and what `onegate.json` says of it, on
+/// How each test step ended, and for what: the ids git gives the paths it reads, and what `one-gate.json` says of it, on
 /// this system with this Swift. So a step that passed runs once for the same files, on whatever branch or worktree of the
 /// clone, after another step's failure too, and one that failed runs until it passed. In git's folder, as the trees'
 /// passes are, a file for each step in a folder for each part, a line for each end, the newest last.
@@ -85,7 +85,7 @@ final class StepPasses: ~Sendable {
     return look
   }
 
-  /// Nil when one of the paths is not in the tree. `says` is what `onegate.json` says of the step, in one line.
+  /// Nil when one of the paths is not in the tree. `says` is what `one-gate.json` says of the step, in one line.
   private func entry(for paths: [String], saying says: String, in ids: [String: String]) -> String?
   {
     var read: [String] = []

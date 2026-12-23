@@ -5,7 +5,7 @@ import Testing
 @testable import OneGate
 
 private let files = [
-  "README.md", "onegate.json", "server/Package.swift", "server/Sources/Server/a.swift",
+  "README.md", "one-gate.json", "server/Package.swift", "server/Sources/Server/a.swift",
   "server/Tests/ServerTests/a.swift", "server/testdata/under.sh",
 ]
 
@@ -239,7 +239,7 @@ private func twoSteps() throws -> Description {
   #expect(lines.count == 3)
   #expect(
     lines[0].hasPrefix(
-      "CTests that stand in no suite: 1 tests of the package . that no \"swift-test\" of onegate.json runs: put each in a "
+      "CTests that stand in no suite: 1 tests of the package . that no \"swift-test\" of one-gate.json runs: put each in a "
         + "suite"), "\(lines)")
   #expect(
     lines[1].hasPrefix("the suite New of CTests: 2 tests of the package . that no"), "\(lines)")

@@ -1,7 +1,7 @@
 /// What a whole gate looks at before its first part begins, by the words a note of a gate refused there says it with:
 /// OneGate's own, as the refusal's may name what the readers of a public repository are not to be told.
 enum LookBeforeTheParts: String, CaseIterable, Codable {
-  case description = "the description, onegate.json"
+  case description = "the description, one-gate.json"
   case workflow = "the look at GitHub's workflow"
   case standard = "the standard"
   case privateNames = "the look for private repositories' names"

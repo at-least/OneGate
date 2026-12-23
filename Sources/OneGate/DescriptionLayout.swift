@@ -2,7 +2,7 @@ import Foundation
 
 private let widestLine = 120
 
-/// `onegate.json` as `onegate format` writes it: each part, check and step, and each of their keys, on a line of its own,
+/// `one-gate.json` as `one-gate format` writes it: each part, check and step, and each of their keys, on a line of its own,
 /// and what a key takes on that line where it fits in 120 characters. The keys stay in the order written.
 func laidOut(_ whole: JSONWithLines) -> String { laidOut(whole, indent: 0, after: 0) + "\n" }
 
@@ -62,7 +62,7 @@ func quotedInJSON(_ text: String) -> String {
   return quoted + "\""
 }
 
-/// Writes the repository's `onegate.json` as it is laid out, where it stands another way, and answers whether it did; a
+/// Writes the repository's `one-gate.json` as it is laid out, where it stands another way, and answers whether it did; a
 /// repository that has none is left as it is.
 func layOutTheDescription(repository: String) throws -> Bool {
   guard let (text, wanted) = try descriptionsLayout(repository: repository), text != wanted else {
@@ -84,7 +84,7 @@ func refuseADescriptionNotLaidOut(repository: String) throws {
     ?? min(lines.count, others.count)
   throw Refused(
     "\(descriptionFile):\(first + 1): the file is not laid out as the standard has it, from this line on: run "
-      + "onegate format")
+      + "one-gate format")
 }
 
 private func descriptionsLayout(repository: String) throws -> (text: Data, wanted: Data)? {

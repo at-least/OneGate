@@ -108,7 +108,7 @@ func unitOfAReview() -> String {
   "\(unitsOfReviews)\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
 }
 
-private let unitsOfReviews = "onegate-review-"
+private let unitsOfReviews = "one-gate-review-"
 
 /// The file of the machine's name servers. The one of /etc names systemd-resolved's own address where that runs, which
 /// is on the machine's loopback, so its list of the real ones is given in place.
@@ -158,7 +158,7 @@ func refuseUnlessASandboxStarts(shown: [String]) throws {
 
 /// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt`, and where one
 /// that runs has a folder of its own (`withAReviewsFolder`).
-package let reviewsFolderInHome = ".cache/onegate/reviews"
+package let reviewsFolderInHome = ".cache/one-gate/reviews"
 
 /// `work` given a folder of its own for one review, deleted after it with all that it holds, a copy of a sign-in among
 /// it. Its name begins with this program's number, as no repository's folder beside it begins with a dot.
@@ -187,8 +187,8 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
     let (end, said) = try attempt(["systemctl", "--user", "stop", String(unit)])
     say(
       end == .exited(0)
-        ? .passed("onegate review: stopped \(unit), whose program is gone")
-        : .failed("onegate review: \(unit), whose program is gone, is not stopped: \(said)"))
+        ? .passed("one-gate review: stopped \(unit), whose program is gone")
+        : .failed("one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
   }
   try removeFoldersOfEndedReviews(home: home, say: say)
 }
@@ -198,7 +198,7 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   guard isFolder(running) else { return }
   for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
   where !isInterrupted && isGone(process: name.split(separator: "-").first) {
-    say(.passed("onegate review: deleting \(running)/\(name), whose program is gone"))
+    say(.passed("one-gate review: deleting \(running)/\(name), whose program is gone"))
     removeReviewsFolder("\(running)/\(name)", saying: say)
   }
 }
@@ -208,7 +208,7 @@ private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
   // another program may have deleted that of an ended review meanwhile
   guard FileManager.default.fileExists(atPath: folder) else { return }
   do { try removeFolderWithRightsTaken(folder) } catch {
-    say(.failed("onegate review: \(folder) is not deleted, delete it by hand: \(error)"))
+    say(.failed("one-gate review: \(folder) is not deleted, delete it by hand: \(error)"))
   }
 }
 
@@ -284,7 +284,7 @@ func runReviewer(
   let values = reviewer.values()
   say(
     .passed(
-      "onegate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
+      "one-gate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
   // one that a bound or a signal ended runs on, as only its systemd-run was; systemctl refuses one that has ended
   defer {

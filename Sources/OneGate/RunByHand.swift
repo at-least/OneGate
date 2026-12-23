@@ -1,7 +1,7 @@
 import Foundation
 
-/// A run of some of the gate, for work under way: `onegate test <part>...` of the parts named, and
-/// `onegate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` the tests alone whose names hold
+/// A run of some of the gate, for work under way: `one-gate test <part>...` of the parts named, and
+/// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` the tests alone whose names hold
 /// the text. Each step runs whatever passed, on this machine and in no container, and no pass is recorded.
 struct RunByHand {
   static let step = "--step"
@@ -57,7 +57,7 @@ struct RunByHand {
       rest.count == 2 || rest[2] == Self.filter, !rest[rest.count - 1].isEmpty
     else {
       throw Refused(
-        "onegate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(Self.filter) <text>, or --all "
+        "one-gate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(Self.filter) <text>, or --all "
           + "and its own, and was given \(rest.joined(separator: " "))")
     }
     let names = rest[1].split(separator: "/", maxSplits: 1).map(String.init)
@@ -113,7 +113,7 @@ struct RunByHand {
       if let lock { try holdTheGateLock(named: lock) }
       guard try descriptionOfTheGate(in: root, asked: words) == whole else {
         throw Refused(
-          "\(descriptionFile) was changed while this run waited for its turn: run it again, onegate "
+          "\(descriptionFile) was changed while this run waited for its turn: run it again, one-gate "
             + words.joined(separator: " "))
       }
       try linkReadsTheWorktreeLacks(repository: root, say: say)
@@ -149,14 +149,14 @@ struct RunByHand {
   }
 }
 
-/// `onegate passed --here`: 0 where this machine recorded a pass of every part for the files as they are.
+/// `one-gate passed --here`: 0 where this machine recorded a pass of every part for the files as they are.
 func refuseUnlessPassedHere(
   _ parts: [String], in root: String, say: (Line) -> Void = say
 ) throws -> Int32 {
   guard let pass = try recordedPass(of: parts, repository: root) else {
     throw Refused(
       "this machine recorded no pass of every step for the files as they are (\(ofAWholeRunHere(try toolchain()))): "
-        + "onegate test --all runs them")
+        + "one-gate test --all runs them")
   }
   let left = pass.leftToTheOtherSystem
   say(

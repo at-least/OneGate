@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `onegate test` was asked by its words that start with `--`.
+/// What `one-gate test` was asked by its words that start with `--`.
 struct Asked: Equatable {
   var run: Run
   var givesWay = false
@@ -13,13 +13,13 @@ enum Run: Sendable, Equatable {
   /// Every step under strace, when each ran noted in the file.
   case traced(to: String)
 
-  /// The flag by which `onegate reads` starts its own traced run, before the file.
+  /// The flag by which `one-gate reads` starts its own traced run, before the file.
   static let stepsTo = "--steps-to="
 
   /// The word that has a whole gate's failure noted as its pass is, for a run nobody watches.
   static let unattended = "--unattended"
 
-  /// What `onegate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it. Any other word
+  /// What `one-gate test`'s words ask for, `--all` for every step and `--give-way` and `--note` beside it. Any other word
   /// is refused, as a mistyped one would run the changed steps unseen.
   static func asked(by arguments: [String]) throws -> Asked {
     let noted = arguments.first { $0.hasPrefix(stepsTo) }.map {
@@ -32,14 +32,14 @@ enum Run: Sendable, Equatable {
     }
     if arguments.contains(unattended), Set(arguments) != ["--all", "--note", unattended] {
       throw Refused(
-        "onegate test takes \(unattended) with --all and --note alone, as it notes how the commit's whole gate ended, a "
-          + "failure too, and gives way to nobody: onegate test --all --note \(unattended)")
+        "one-gate test takes \(unattended) with --all and --note alone, as it notes how the commit's whole gate ended, a "
+          + "failure too, and gives way to nobody: one-gate test --all --note \(unattended)")
     }
     let all = arguments.contains("--all")
     if !all, let alone = arguments.first {
       throw Refused(
-        "onegate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
-          + "--note tells of its pass: onegate test --all \(alone), or onegate test alone")
+        "one-gate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
+          + "--note tells of its pass: one-gate test --all \(alone), or one-gate test alone")
     }
     return Asked(
       run: noted.map { .traced(to: $0) } ?? (all ? .all : .changed),
@@ -48,8 +48,8 @@ enum Run: Sendable, Equatable {
 
   private static func noSuchWord(_ word: String) -> Refused {
     Refused(
-      "onegate test takes no \(word): --all runs every step (onegate test --all), and with none the steps that read a "
-        + "change run (onegate test): \(usage(of: "test"))")
+      "one-gate test takes no \(word): --all runs every step (one-gate test --all), and with none the steps that read a "
+        + "change run (one-gate test): \(usage(of: "test"))")
   }
 }
 
@@ -552,7 +552,7 @@ private func runAll(
         say(
           .failed(
             "gate: every part passed, and the pass is not recorded, as "
-              + "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) cannot be kept for onegate shipped: \(error)"
+              + "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) cannot be kept for one-gate shipped: \(error)"
           ))
         return 1
       }
@@ -567,7 +567,8 @@ private func runAll(
         "gate: the pass is recorded for no tree, as recording it failed: \(error)"
           + (shipped.isEmpty
             ? ""
-            : "; onegate shipped gives none of what its steps shipped, as it is no recorded run's"))
+            : "; one-gate shipped gives none of what its steps shipped, as it is no recorded run's")
+      )
     )
     return 0
   }
@@ -575,9 +576,9 @@ private func runAll(
   return 0
 }
 
-/// The line that says the files shipped are not kept, so that `onegate shipped` gives none.
+/// The line that says the files shipped are not kept, so that `one-gate shipped` gives none.
 func notKept(_ shipped: [ShippedFiles]) -> String {
-  "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so onegate shipped gives none of them"
+  "\(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) not kept, so one-gate shipped gives none of them"
 }
 
 /// Whether nothing is to run, as `record` holds `entry`, a pass of every step for the files as they are, and no other
@@ -775,7 +776,7 @@ package struct RecordedPass: Equatable, Sendable {
 }
 
 /// The pass of the parts named that a run of all recorded on this system for the files as they are; nil when there is none. What it left to the other system
-/// did not pass here: a release of it asks there, or `onegate passed`. On Linux a pass of any Swift counts
+/// did not pass here: a release of it asks there, or `one-gate passed`. On Linux a pass of any Swift counts
 /// (`ofAWholeRunHere`), and `on` says which it was.
 package func recordedPass(
   of names: [String], repository: String
@@ -869,7 +870,7 @@ private func runChanged(
     try alreadyPassed(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
       record: try repository.recordFile(of: tree), entry: entry,
-      // onegate test keeps no shipped files
+      // one-gate test keeps no shipped files
       again: nil, say: say)
   {
     began?.sayWhichChanged(say)

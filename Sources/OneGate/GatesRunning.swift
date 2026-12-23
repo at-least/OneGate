@@ -1,4 +1,4 @@
-/// `onegate running`: a line for each run of a gate on this machine, its process's number and its words, and nothing
+/// `one-gate running`: a line for each run of a gate on this machine, its process's number and its words, and nothing
 /// where none runs, so that a program that waits for them looks for no process by a name of its own. A run of every step
 /// on Linux has a second line, of the program in its container. One that is `--unattended` is the run it starts, whose lines
 /// stand for both.
@@ -16,14 +16,14 @@ package func gatesRunning() throws -> [String] {
   return gatesRunning(among: text)
 }
 
-/// `processes` is a line for each, its number and its words. `onegate test-main` and what starts a gate (a shell, strace,
-/// `onegate test --all --note --unattended`) are none; the successor's gates, whose words are the same, are, as both
+/// `processes` is a line for each, its number and its words. `one-gate test-main` and what starts a gate (a shell, strace,
+/// `one-gate test --all --note --unattended`) are none; the former program's gates, whose words are the same, are, as both
 /// programs run on a machine while its repositories move.
 func gatesRunning(among processes: String) -> [String] {
   processes.split(separator: "\n").map { String($0.drop(while: \.isWhitespace)) }.filter { line in
     let words = line.split(separator: " ")
     guard words.count > 2, let program = words[1].split(separator: "/").last else { return false }
-    return ["onegate", successorProgram].contains(String(program))
+    return ["one-gate", formerProgram].contains(String(program))
       && ["test", "reads"].contains(words[2]) && !words.contains(Run.unattended[...])
   }
 }

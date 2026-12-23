@@ -1,6 +1,6 @@
-# Plan: one program, `onegate`, with subcommands, and a description of each repository's gate in place of a program
+# Plan: one program, `one-gate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: stages 1 to 5 have landed; `onegate review` is built but for R3. For the agent that builds it: read AGENTS.md and
+Status: stages 1 to 5 have landed; `one-gate review` is built but for R3. For the agent that builds it: read AGENTS.md and
 README.md first; this plan says what changes and why, and the code and its tests say the rest once it is built. When a
 stage lands, this file says so; when the last one lands, this file goes.
 
@@ -20,62 +20,65 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
 
 ## The design
 
-### One program, `onegate`
+### One program, `one-gate`
 
-`onegate` is OneGate's one product, installed on a machine, and every feature is a subcommand of it: `test`, `format`,
+`one-gate` is OneGate's one product, installed on a machine, and every feature is a subcommand of it: `test`, `format`,
 `standard`, `passed`, `reads`, `shipped`, `times`, `systems`, `simulator`, `gradle`, `test-main`, `private-names`,
 `running` and `version` (`subcommands` in Sources/OneGate/Commands.swift has them all).
 
-- It is not named `gate`, a common word: of 2,199 lines that hold it in 13 repositories, 308 are the command. `onegate`
-  is found by search and is taken for nothing else. The gate stays the word for what a repository has to pass, so the
-  `Gate:` trailer and the notes under `refs/notes/gate` keep their names, and a pass noted before a repository moves
-  still counts after it.
+- It is not named `gate`, a common word: of 2,199 lines that hold it in 13 repositories, 308 are the command. It is
+  named as OneGate is, its two words joined by a hyphen, which is found by search and is taken for nothing else. Until
+  0.42 it had the library's name in small letters, which differs from `OneGate` by case alone: one name for two things
+  to a search that heeds no case, and to a Mac's file system. The gate stays the word for what a repository has to pass,
+  so the `Gate:` trailer and the notes under `refs/notes/gate` keep their names, and a pass noted before a repository
+  moves still counts after it.
 - The library product `OneGate` goes, with `gateMain`, `TestCommand`, `Command` and every `public` made for a gate's
   code, and so does `gate-launcher`.
-- The executable's target is named `onegate-command` and its product `onegate`. A target `onegate` beside the library's,
-  `OneGate`, differs by case alone, and on a Mac the default build system then does not find the library; with the
-  target named apart, both of SwiftPM's build systems build it there (tried on the Mac with Swift 6.4.2).
-- `onegate-private-names` becomes `onegate private-names`, with the same words, output and exit statuses. It was a
-  program of its own so that no pin held it back, and there is no pin any more.
-- `onegate-standard` goes: this repository gets a description too, and `make test` becomes `onegate test --all` run by
-  the program just built from the checkout, so that a fault in OneGate is met by its own gate.
+- The executable's target has the product's name, `one-gate`. A target whose name differs from the library's, `OneGate`,
+  by case alone is not to be: on a Mac the default build system then does not find the library. With the hyphen both of
+  SwiftPM's build systems build it there (tried on a Mac with Swift 6.4.2).
+- The program that looked for private names becomes `one-gate private-names`, with the same words, output and exit
+  statuses. It was a program of its own so that no pin held it back, and there is no pin any more.
+- The program that held this repository alone to the standard goes: it gets a description too, and `make test` becomes
+  `one-gate test --all` run by the program just built from the checkout, so that a fault in OneGate is met by its own
+  gate.
 - A repository adds no subcommand. What four of them have today (generate an API, serve test data, build a release) is a
   script or a program of that project, run by its own name. Two things they each wrote become OneGate's:
-  - `onegate test <part>...` runs the parts named, and `onegate test --step <part>/<step> [--filter <text>]` one step,
+  - `one-gate test <part>...` runs the parts named, and `one-gate test --step <part>/<step> [--filter <text>]` one step,
     for work under way. Neither is recorded as a pass, and a filter that matches no test is refused.
-  - `onegate passed --here` asks whether this machine recorded a pass of the whole gate for the files as they are.
+  - `one-gate passed --here` asks whether this machine recorded a pass of the whole gate for the files as they are.
 
 ### One version on a machine
 
-- No repository names a version of OneGate. The installed `onegate` is the one that counts, `onegate version` prints it,
-  and each run's first line says it.
+- No repository names a version of OneGate. The installed `one-gate` is the one that counts, `one-gate version` prints
+  it, and each run's first line says it.
 - An upgrade therefore holds every repository to the new rules at once. So that this is met before and not after,
-  `onegate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
+  `one-gate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
   findings by repository. It is run on each system, as some rules are asked on one alone (Kotlin's layout on Linux, an
   Xcode project's settings on macOS), and for each folder that holds clones.
-- A clone in no such folder is named by `--repository`, as `onegate test-main` takes one. `standard --each` runs no step
-  and reads no commit, so it does not meet a rule held there (detekt's configuration, the compiler's flags of a Gradle
-  build, the list of a package's tests, the labels of an image): a version that changes one is tried by the candidate's
-  `onegate test --all` in a clone of each repository it is of, where the files that its image's label `onegate.reads`
-  names are put first. Main has no commit that waits for a push, so a rule on commits (a name, a trailer, a plan's
-  review) is tried on a commit of code made in that clone.
+- A clone in no such folder is named by `--repository`, as `one-gate test-main` takes one. `standard --each` runs no
+  step and reads no commit, so it does not meet a rule held there (detekt's configuration, the compiler's flags of a
+  Gradle build, the list of a package's tests, the labels of an image): a version that changes one is tried by the
+  candidate's `one-gate test --all` in a clone of each repository it is of, where the files that its image's label
+  `one-gate.reads` names are put first. Main has no commit that waits for a push, so a rule on commits (a name, a
+  trailer, a plan's review) is tried on a commit of code made in that clone.
 - The order of a version whose findings the installed one takes mended too, as most are: the candidate's `standard
-  --each`, its findings mended on each main, the tag, the machines' `onegate`, and then `released`.
+  --each`, its findings mended on each main, the tag, the machines' `one-gate`, and then `released`.
 - What the installed version refuses cannot be on a main before: a Swift setting that becomes required, a key of
-  `onegate.json` that is new or renamed, another layout of a formatter. Such a rule comes in two versions where the
+  `one-gate.json` that is new or renamed, another layout of a formatter. Such a rule comes in two versions where the
   program can take both ways: the first takes the old and the new and is installed, each main moves, and the second
   refuses the old. Where it can take only one, as of a formatter's layout, each repository's mend is made ready on a
-  branch, and the tag, the machines' `onegate`, `released` and the mends are one sitting, with the schedules stopped
+  branch, and the tag, the machines' `one-gate`, `released` and the mends are one sitting, with the schedules stopped
   meanwhile. Which of the two a version needs is said by its mended clones, held to the installed version.
 - A key that the installed version does not know is refused with that version's number, as a newer one may know it.
 - On GitHub, `gate-on-github.yml` is called at the branch `released`, which moves to a version's tag last, and builds
-  `onegate` from the tag of its own version, which is written in it. A repository's workflow then names no version, and
+  `one-gate` from the tag of its own version, which is written in it. A repository's workflow then names no version, and
   OneGate's rule on that workflow, which asks for the version the gate pins, asks for `released`.
 
-### What a repository keeps: `onegate.json`
+### What a repository keeps: `one-gate.json`
 
-`onegate.json` at the repository's root, named as the command that reads it. The container of the full run is made from
-`onegate.Dockerfile` beside it, where there is one: today's `Gate/Dockerfile` moved, its lines unchanged. `Gate/` goes,
+`one-gate.json` at the repository's root, named as the command that reads it. The container of the full run is made from
+`one-gate.Dockerfile` beside it, where there is one: today's `Gate/Dockerfile` moved, its lines unchanged. `Gate/` goes,
 as no Swift is left in it. The image is built with an empty folder as its context, as none of the six there are copies a
 file in, and a `COPY` or `ADD` from the context is refused: the run's files reach the container as they do today.
 
@@ -124,7 +127,7 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
 
 - JSON, as agents write it and read it: it has one way to write a value, its types are seen, no indentation carries
   meaning, and what an agent knows of it holds here with no exception. YAML would need rules of OneGate's own on what it
-  may not hold (anchors, tags, `016` as 14), each to be learnt by being refused. `onegate format` lays the file out.
+  may not hold (anchors, tags, `016` as 14), each to be learnt by being refused. `one-gate format` lays the file out.
 - A reason stands in a `why`, which a part, a check and a step may have, as JSON holds no comment. It is better than
   one: it belongs to one entry, and the gate prints it with that entry's failure.
 - The reader is strict JSON that keeps each value's line, as Foundation's decoder names no line for a key it does not
@@ -132,7 +135,7 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
 - Parts, checks and steps are lists, as they run in the order written, and JSON gives an object's keys no order.
 - A key that is not known is refused with the known ones nearest to it. So are a step with two kinds or none, a name
   used twice, a `reads` that names no file, and a `needs` that names no earlier step. Each refusal gives the file, the
-  line, what stands there, what was wanted and the text to write. `onegate standard` reads the file first, so a mistake
+  line, what stands there, what was wanted and the text to write. `one-gate standard` reads the file first, so a mistake
   costs seconds.
 - A step has `reads` or `"always-runs": true`, and one with neither or both is refused. Leaving `reads` out says the
   second today, in silence.
@@ -146,17 +149,17 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   after an upgrade runs every step once, and so does one by another build of the same version, as in stage 2, where
   kinds are mended with nothing tagged. A note on origin is taken by the version alone: it is made by an installed
   program or by GitHub's run, each built from the version's tag, and the builds of two machines differ in their bytes.
-- `onegate passed --here`, and `onegate shipped` where it says why it gives nothing, take the pass of a whole run on
+- `one-gate passed --here`, and `one-gate shipped` where it says why it gives nothing, take the pass of a whole run on
   Linux whatever its Swift, and the first says which, as that run is in a container, whose image may have another Swift
-  than the machine. On a Mac the Swift counts, as the run is the machine's own. `onegate test` takes a whole run's pass
+  than the machine. On a Mac the Swift counts, as the run is the machine's own. `one-gate test` takes a whole run's pass
   of the machine's own Swift alone on both systems: its steps run by that Swift, and one that passed by another says
-  nothing of it. So where an image has another Swift than the machine, `onegate test` finds no whole run to go by: it
+  nothing of it. So where an image has another Swift than the machine, `one-gate test` finds no whole run to go by: it
   asks origin for one each time, some two seconds, and goes by each step's own pass. An image is kept at the machine's
   Swift for that.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the
-  simulator made for the step, as `onegate simulator` has it. They are read in the words and in `environment`. There is
+  simulator made for the step, as `one-gate simulator` has it. They are read in the words and in `environment`. There is
   no other substitution, no condition and no loop: what needs one calls a program of the project.
 - No entry hands a value to another. A program that needs what an earlier one found asks for it again, as `swift build
   --show-bin-path` answers at once.
@@ -177,7 +180,7 @@ Keys of a check and a step, beside its kind:
 | `in`, `environment`, `stops-after` | the folder, variables added, the bound in seconds |
 | `only-on`, `only-in-all`, `reads`, `ships` | as `on:`, `onlyInAll:`, `reads:` and `ships:` say today; `reads`, `only-in-all` and `ships` are a step's alone |
 | `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone. A step runs whenever one it needs does, so its `reads` hold theirs, or it is refused |
-| `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, whose package is then among the step's `reads`, and a program under `.build` is refused with the `swift run` to write. A step that runs in `onegate test --all` alone tests only another such step's |
+| `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, whose package is then among the step's `reads`, and a program under `.build` is refused with the `swift run` to write. A step that runs in `one-gate test --all` alone tests only another such step's |
 | `stops-when-silent` | the seconds without a line of output after which the program is ended as hung |
 | `simulator` | the device, made for the step and deleted after it: on a Mac alone, and with its `{udid}` in the words or a variable |
 | `under` | a program of the project that is given the words, adds what it has to (a variable, a setting, a server or database beside them) and runs them |
@@ -241,7 +244,7 @@ stand.
 | reads a release build for what only tests may hold, reads Playwright's report, judges a manifest | a program of the project, `swift run` with `tested-by` |
 | refuses lines that hold a word, but for some files | `refuse-lines` |
 | holds a migration's bytes | `frozen` |
-| runs some parts, or a few tests by a filter, or asks for this machine's pass | `onegate test <part>`, `--step`, `--filter`, `passed --here` |
+| runs some parts, or a few tests by a filter, or asks for this machine's pass | `one-gate test <part>`, `--step`, `--filter`, `passed --here` |
 
 ### Names
 
@@ -255,8 +258,8 @@ after depends on what it is:
   (`node-test`, `playwright-test`).
 - A kind that is OneGate's own says what it does, a verb first: `run`, `refuse-lines`. `refuse-` says that what it finds
   fails the gate.
-- A subcommand that runs one tool has the tool's name too (`onegate gradle`). The others keep the names they have, which
-  the repositories' documents and the machines' schedules hold.
+- A subcommand that runs one tool has the tool's name too (`one-gate gradle`). The others keep the names they have,
+  which the repositories' documents and the machines' schedules hold.
 - A part is named for what it holds of the project (`server`), and a check or a step for what it shows (`unit`,
   `generated`), never for the tool, which its kind says already.
 
@@ -292,18 +295,18 @@ the refusal), as a public name is not taken back.
 
 Each is committed once `make test` passes, and the Mac's part by `make mac`.
 
-### Stage 1, landed: `onegate` runs `onegate.json`
+### Stage 1, landed: `one-gate` runs `one-gate.json`
 
 - The reader of the file, each refusal above held by a test that gives the text and compares the whole message.
-- The program `onegate`, which runs the `onegate.json` of the checkout it is called in.
+- The program `one-gate`, which runs the `one-gate.json` of the checkout it is called in.
 - The kind `run`, every key of the two tables of keys, and records and passes kept for a step by its entry, the entries
   it rests on, its `reads` and OneGate's version.
-- The full run's container from `onegate.Dockerfile`, with the running `onegate` copied in, as the launcher is today.
-- `onegate reads` names `onegate.json` and the line of the step whose `reads` miss a path.
+- The full run's container from `one-gate.Dockerfile`, with the running `one-gate` copied in, as the launcher is today.
+- `one-gate reads` names `one-gate.json` and the line of the step whose `reads` miss a path.
 
 ### Stage 2, landed: the other kinds, tried on four repositories before anything is tagged
 
-- The kinds of the second table, and `onegate test <part>`, `--step`, `--filter` and `onegate passed --here`.
+- The kinds of the second table, and `one-gate test <part>`, `--step`, `--filter` and `one-gate passed --here`.
   `xcodebuild-test` samples on a Mac what an app that hangs was doing, before it ends it, as its process is none that
   `run` started.
 - `xcodebuild-test` lists by `xcodebuild test-without-building -enumerate-tests -test-enumeration-style flat
@@ -315,22 +318,22 @@ Each is committed once `make test` passes, and the Mac's part by `make mac`.
 - `ProcessRunner`, in this order: a target of OneGate that imports nothing of OneGate's, with OneGate on it and the
   tests of signals unchanged, passed on both systems; then its repository, a copy of that target with its tests; then
   OneGate on its tag. The tag comes before any version of OneGate, as SwiftPM refuses a package required by version that
-  depends on one by branch. Its gate is an `onegate.json`, run by the `onegate` built from OneGate's main on each
+  depends on one by branch. Its gate is a `one-gate.json`, run by the `one-gate` built from OneGate's main on each
   machine: a `Gate/` would be a 16th to move. It has no run on GitHub before stage 3.
 - Four repositories are written as descriptions, each on a branch, chosen by the keys they use: TypedHTML, for steps by
   target; vigil, for programs of its own, planted faults, detekt by its jar and a simulator; one whose `reads` are
   computed and which reads files git ignores; and one that ships files and runs UI tests against a server of its own.
   `frozen` and `simulator-keepers` are held by OneGate's own tests.
-- The workflow of a trial's branch names `gate-on-github.yml@released`, as `onegate standard` asks by the words alone.
+- The workflow of a trial's branch names `gate-on-github.yml@released`, as `one-gate standard` asks by the words alone.
   That branch of OneGate is made in stage 3, so nothing of a trial runs on GitHub, and no trial is merged before.
 - For each, on one tree, the old gate and the new one are compared: the same parts and steps, the same number of tests
   in each, and one fault planted per check and per step, which both refuse. A difference is mended in OneGate, or stated
   here with its reason.
 
-What the four trials came to: each passes by `onegate` on every system its gate runs on, a whole run in a container
+What the four trials came to: each passes by `one-gate` on every system its gate runs on, a whole run in a container
 among them, and no planted fault that the old gate refuses passes the new one. What differs, and stays:
 
-- A test target that no step names is refused by `onegate` at the check that lists the package's tests (`test-list`),
+- A test target that no step names is refused by `one-gate` at the check that lists the package's tests (`test-list`),
   before any step runs; an old gate refused it by a rule of its own, or ran all its steps and did not see it.
 - A fault in what tests the project's own rules is refused at the step that runs those tests, which stands before the
   rules it tests; in an old gate they were the gate's own tests, or one step with the rules.
@@ -344,23 +347,23 @@ name.
 ### Stage 3, landed: the versions from 0.36.0
 
 - The products and names that go, as above, and with them `TheGate`, which says which of the two programs runs, and each
-  `gate <subcommand>` in a refusal, which becomes `onegate <subcommand>`; and `onegate private-names`, `onegate standard
-  --each` and `onegate version`.
-- `onegate test-main` looks at the clones whose main has an `onegate.json`. `onegate running` prints the gates that run
-  on the machine, so that another program which waits for them looks for no process by its name. Without `--ci`, as on
-  the machine that is not to tell, `onegate test-main` still reads what GitHub ran, tells nobody, and takes a pass there
-  for the run that `onegate reads` waits for. It gives the program that tells a session the system whose gate it is
-  about, `linux` or `macos`, first.
-- OneGate's own gate is an `onegate.json` too, which `make test` runs by the program it has just built. What a run of
+  `gate <subcommand>` in a refusal, which becomes `one-gate <subcommand>`; and `one-gate private-names`, `one-gate
+  standard --each` and `one-gate version`.
+- `one-gate test-main` looks at the clones whose main has a `one-gate.json`. `one-gate running` prints the gates that
+  run on the machine, so that another program which waits for them looks for no process by its name. Without `--ci`, as
+  on the machine that is not to tell, `one-gate test-main` still reads what GitHub ran, tells nobody, and takes a pass
+  there for the run that `one-gate reads` waits for. It gives the program that tells a session the system whose gate it
+  is about, `linux` or `macos`, first.
+- OneGate's own gate is a `one-gate.json` too, which `make test` runs by the program it has just built. What a run of
   the program cannot hold of itself is a package of its own, `MachineTests/`, run by `swift test` on the machine: the
   tests that start containers, as the container of a whole run has no docker, and that a failing step is refused at all.
-  A run of OneGate's gate by itself, as `onegate test-main` starts it, says that it ran none of them. It is also by the
-  `onegate` installed, so OneGate's own `onegate.json` uses a new key only once the version that reads it is installed,
-  and a commit that changes the standard and follows it is refused there until its version is. So such a commit is
-  pushed to main with its version, tagged and installed the same day, as 0.36.0 was pushed; one that has to stand there
-  longer is refused by the schedule, and its session is told what it knows. A pass noted so is of `onegate.json` alone:
-  what OneGate is tagged on is `make test` on both systems.
-- A step's pass is kept by what `onegate.json` says of it and by nothing of a file its code stands in, as no step has
+  A run of OneGate's gate by itself, as `one-gate test-main` starts it, says that it ran none of them. It is also by the
+  `one-gate` installed, so OneGate's own `one-gate.json` uses a new key only once the version that reads it is
+  installed, and a commit that changes the standard and follows it is refused there until its version is. So such a
+  commit is pushed to main with its version, tagged and installed the same day, as 0.36.0 was pushed; one that has to
+  stand there longer is refused by the schedule, and its session is told what it knows. A pass noted so is of
+  `one-gate.json` alone: what OneGate is tagged on is `make test` on both systems.
+- A step's pass is kept by what `one-gate.json` says of it and by nothing of a file its code stands in, as no step has
   code in the gate any more.
 - `gate-on-github.yml` builds the tag of its own version, which is written in it and held to it by a test. So it and the
   program are of one version wherever `released` stands by the time a run starts. Its first run on GitHub is the first
@@ -373,13 +376,13 @@ name.
 
 ### Stage 4, landed: the repositories moved
 
-Each repository's gate is an `onegate.json`, and no branch of any has a `Gate/` package since 2026-12-23.
+Each repository's gate is a description, and no branch of any has a `Gate/` package since 2026-12-23.
 
 ### Stage 5, landed: what was left went
 
 The program `gate` is uninstalled on every machine, and nothing here knows of it or of a `Gate/` package.
 
-### After stage 3: `onegate review`
+### After stage 3: `one-gate review`
 
 The reviews of pushed commits by models, until now a program outside OneGate (commit-review), become a subcommand,
 written anew and smaller, and take over that program's findings. commit-review runs nowhere since 2026-12-21, so no
@@ -394,17 +397,17 @@ review of either is held beside the other's.
     point with its proofs beside it, and the same front matter. One field is added, the system the review was of
     (`linux` or `macos`), written into every file there by one commit of a program that takes it from the file's machine,
     so there is one format and no reader of two. The repository's address is the machine's to give, as this one is public.
-  - `onegate review findings`, which a session's start runs, shows the open findings of the repository it runs in and
+  - `one-gate review findings`, which a session's start runs, shows the open findings of the repository it runs in and
     how each is closed: every one, or with `--newest <n>` the newest n, their number and the command that shows them all.
-    `onegate review close <id> mended <commit>` and `onegate review close <id> no-fault "<why>"` close one, from any
+    `one-gate review close <id> mended <commit>` and `one-gate review close <id> no-fault "<why>"` close one, from any
     machine, by a commit pushed to the findings' repository from a clone of OneGate's own.
   - A plan's review: a commit of documents alone that adds one is reviewed on the Linux machine that reviews,
     away from the rest of it, as below, and noted as the old program noted it, so every gate reads it; a spent quota writes the note that
-    holds nothing back. The refusal of a plan with no review names `onegate review plan <commit>`. The second agent joined
+    holds nothing back. The refusal of a plan with no review names `one-gate review plan <commit>`. The second agent joined
     in 0.39.0.
   Built in 0.37.0. Tried with the agent of plans in a container: it was signed in there by a copy, and answered that
   its quota was spent, which was noted so; a finished answer by it waits for its quota. What the machines are to give
-  it (the file `~/.config/onegate/review.json`, its prompt, a timer of `onegate review waiting --each` on the Linux machine that
+  it (the file `~/.config/one-gate/review.json`, its prompt, a timer of `one-gate review waiting --each` on the Linux machine that
   reviews, and the hook of a session's start) is dotfiles'.
 - **R2:** the reviews of pushed ranges, the Linux part, their points written as findings in the same repository, and
   their notes. A range begins after the newest commit that a finished review of a range by the same reviewer noted, so
@@ -418,7 +421,7 @@ review of either is held beside the other's.
 What R2 is made of, in the order it is built; the points under "What is decided" and "What its own plan has to answer"
 hold where this says nothing.
 
-- **Which commits.** Those of origin's default branch alone, of each clone `onegate review waiting --each` is
+- **Which commits.** Those of origin's default branch alone, of each clone `one-gate review waiting --each` is
   given: a branch is reviewed once it is merged, and a branch's plan is still reviewed alone by R1.
 - **Where a range begins.** After every commit that a finished line of the same reviewer covers: the old program wrote
   `<reviewer> <model> range <A>[,<A>…]..<B> <points>`, the same for each part `range-part-<i>-of-<k>` of one range, on
@@ -432,10 +435,10 @@ hold where this says nothing.
   holds that.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
   first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
-  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `onegate review waiting
+  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
   plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan
-  waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `onegate review range`, in a
+  waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
   checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
   wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
   its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,
@@ -523,8 +526,8 @@ after some days or missing what an agent's program needs, and a sandbox starts i
   has no wall of its own for that: `IPAddressDeny` has no effect without root, as tried.
 - **A range's reviewer builds and runs tests** there, so that a point is proved by a run and not by reading alone. The
   range's copy is writable, as a build writes beside its sources; OneGate runs no git in it afterwards and reads
-  `found/` alone, as the reviewer may have written a config or a hook there. A repository of an `onegate.json` has one
-  way to run a test, `onegate test --step <part>/<step> --filter <text>`, which runs in both forms of copy with no
+  `found/` alone, as the reviewer may have written a config or a hook there. A repository of a `one-gate.json` has one
+  way to run a test, `one-gate test --step <part>/<step> --filter <text>`, which runs in both forms of copy with no
   origin and no gh. A public package is fetched in the sandbox. A test that needs docker, a key or a service of the
   machine fails there, and the prompt says that this is no fault of the range. A plan's tree stays read-only, as nothing
   of a plan is built.
@@ -552,9 +555,9 @@ commit-review is gone from the machines, as no repository is left whose pinned O
   keys, and the program that tells a session are read from a file of the machine. This repository names none.
 - **Linux reviews the Linux part of a repository, and macOS the macOS part**, as a reviewer builds and runs the tests
   that check its points, and Linux cannot build what macOS alone builds: the apps of repositories whose servers run on
-  Linux are reviewed today by reading alone. Whose a file is, `onegate.json` says: macOS's where steps of macOS alone
+  Linux are reviewed today by reading alone. Whose a file is, `one-gate.json` says: macOS's where steps of macOS alone
   read it, and Linux's in every other case, which are a step of Linux that reads it, steps of both, and none. So a
-  repository with no `onegate.json` is Linux's whole, and a plan, which no step reads, is too. A range, or a whole
+  repository with no `one-gate.json` is Linux's whole, and a plan, which no step reads, is too. A range, or a whole
   repository that someone asked for, with files of both is two reviews, one on each system: each is given the whole
   tree and the whole difference to read, is told which files are its own to judge, and is a session and a kept line of
   its own.
@@ -589,7 +592,7 @@ What its own plan has to answer, found by a review of this one:
   others once none is still to answer, each as it stands then, a quota spent or a failure. One that waits for its quota
   until it is given up is a quota spent. A commit that also holds code, or a merge, is no such commit. The notes' ref
   stays `refs/notes/commit-review/`, as the notes of the standing plans are there; the command a refusal names is
-  `onegate review plan <commit>`.
+  `one-gate review plan <commit>`.
 - All that a review may write is in one folder of its own on the machine: the copy of a range, the agent's home and
   session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One turn of a reviewer
   runs at a time, under a lock of that reviewer whose file stays.
@@ -601,23 +604,23 @@ What its own plan has to answer, found by a review of this one:
   the copy is a repository of one commit, of the last tree without those files, and beside it stand the whole difference
   and a file for each commit, numbered in their order, with its id, its parents, its message and its difference from its
   first parent. The agent is told of every path left out. A file is a secret's by its path, but for one whose every blob
-  in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `onegate test-main` does.
-- Which steps read a file is the question `onegate test` asks of a change, and is answered by the same code, by the
+  in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `one-gate test-main` does.
+- Which steps read a file is the question `one-gate test` asks of a change, and is answered by the same code, by the
   folders a step's `reads` name, but for three things. A step of `"reads-its-sources"` counts for the folder of its
   package, and where that is the repository's root for its `Package.swift`, `Sources` and `Tests` alone, as `"."` would
   hold every file: the folders of its targets are known only on a system that runs the step, and by running the commit's
-  `Package.swift`. So Linux divides the files alone, from `onegate.json`, and asks the Mac nothing. What that misses
+  `Package.swift`. So Linux divides the files alone, from `one-gate.json`, and asks the Mac nothing. What that misses
   goes to Linux, to be read and not built, and the review says so: the targets of macOS alone in a package that Linux
   tests too, and a package beside it that only a macOS package depends on. A file the range deleted is looked for in the
-  `onegate.json` the range began from, read with the files of that commit, as a commit that deletes the last file of a
-  `reads` takes its entry out too; every other file in that of the range's last commit. And `onegate.json` itself, which
-  each step reads, is Linux's in a repository of both systems.
-- An `onegate.json` of the range's last commit that the installed version refuses divides nothing: the range is Linux's
+  `one-gate.json` the range began from, read with the files of that commit, as a commit that deletes the last file of a
+  `reads` takes its entry out too; every other file in that of the range's last commit. And `one-gate.json` itself,
+  which each step reads, is Linux's in a repository of both systems.
+- A `one-gate.json` of the range's last commit that the installed version refuses divides nothing: the range is Linux's
   whole, and what it found says so and why. Where the range began from none that can be read (a repository that moved in
   it, one of an older version, a branch with no commit before it), or a merge brought the deletion, a deleted file is
   looked for in the last commit's, and the rest of the range is divided as ever.
 - A range is divided once, when it is made, and its line for each system keeps the files that are its own. So a part
-  that waits for the Mac is judged by the division its other part had, however `onegate.json` changed since, and the
+  that waits for the Mac is judged by the division its other part had, however `one-gate.json` changed since, and the
   ranges after it wait behind it on the Mac alone. One given up after the set time is said to be, with its files.
 - A range of a repository of macOS alone is never divided, and is macOS's whole, documents and plans with the rest: a
   file no step reads (its documents, a file only a check or a step of `"always-runs"` holds) would go to Linux by the
@@ -639,9 +642,9 @@ What its own plan has to answer, found by a review of this one:
   and what it costs to start one for each turn. The review's one folder stands on the Mac and is mounted, as a resumed
   turn needs it after its machine is deleted, so the Mac measures it and ends a review past the set size, as Linux does;
   the machine's own disk holds nothing that is kept. What a repository's tests need beside Xcode (xcodegen, node,
-  packages read with a key) is named by no file of the repository for macOS, as `onegate.Dockerfile` does for Linux. And
-  one that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `onegate running`
-  tells of gates alone.
+  packages read with a key) is named by no file of the repository for macOS, as `one-gate.Dockerfile` does for Linux.
+  And one that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `one-gate
+  running` tells of gates alone.
 - What a full run's image asks for by its labels (`boots`, `devices`, `reads`), a review's sandbox has not, and the
   review says which tests it could not run.
 
@@ -654,9 +657,9 @@ An agent that cannot resume in a sandbox begins its review again.
   on, as the user the reviewer runs as, with the reviewer's sign-in in the same sandbox and the network open. A package
   gone bad could send that sign-in away: it cannot be kept from what the reviewer starts, which runs as the same user.
 - Nothing but the disk limits what a review writes in its folder, for as long as its turn is bound.
-- A mistake in `onegate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
+- A mistake in `one-gate.json` is refused by OneGate's reader and not by the Swift compiler, so each refusal must be as
   exact as a compiler's. That is why stage 1 compares whole messages.
 - A new rule holds every repository from the day of an upgrade, so its findings are mended in all of them before the
   tag.
 - A repository's old commit is gated by today's rules, so an old tree that passed may be refused when run again. A pass
-  recorded on origin stands, as `onegate passed` reads the note and runs nothing.
+  recorded on origin stands, as `one-gate passed` reads the note and runs nothing.
