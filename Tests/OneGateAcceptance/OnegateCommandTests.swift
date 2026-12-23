@@ -230,11 +230,16 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
 
     let right = wrong.replacing("\"read\"", with: "\"reads\"")
     try write(["onegate.json": right.replacing("  \"parts\"", with: "\"parts\"")], in: folder)
-    let another = try onegate("standard", in: folder)
-    #expect(another.end == .exited(1))
+    // what refuses is on the errors, and how long a slow check took on the output
+    let errors = "\(folder)/../errors"
+    let another = try Running(
+      ["env"] + onThisMachine() + [try besideTheTests("onegate"), "standard"], in: folder,
+      output: .file("/dev/null"), errors: .file(errors)
+    ).wait()
+    #expect(another == .exited(1))
     #expect(
-      another.text
-        == "gate: onegate.json:3: the file is not laid out as the standard has it, from this line on: run onegate format"
+      try String(contentsOfFile: errors, encoding: .utf8)
+        == "gate: onegate.json:3: the file is not laid out as the standard has it, from this line on: run onegate format\n"
     )
     #expect(
       try onegate("format", in: folder).text

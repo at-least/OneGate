@@ -22,14 +22,15 @@ private func run(_ folder: String, _ run: Run = .changed) throws -> (
   return (status, said)
 }
 
-/// The lines of the part's own entries, without the seconds they took and the file each failure's output is kept in.
+/// The lines of the part's own entries as `withoutTheMachine` gives them, without the seconds and the file each
+/// failure's output is kept in.
 private func entries(_ said: [Line]) -> [String] {
   said.map { line in
     switch line {
     case .passed(let text), .failed(let text): text
     }
   }.filter { $0.hasPrefix("p: ") }.map {
-    $0.replacing(#/ \([0-9]+s\)| after [0-9]+s/#, with: "")
+    withoutTheMachine($0).replacing(#/ \(0s\)| after 0s/#, with: "")
       .replacing(#/all it printed: \S+\n/#, with: "")
   }
 }

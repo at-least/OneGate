@@ -103,9 +103,10 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     }
     let again = gate(["test", "--all"]).lines
     #expect(again.last.map { "\($0)".contains("so nothing ran") } == true)
+    // after a word on memory where the machine had too little of it
     #expect(
-      again.dropFirst().first
-        == .passed("gate: the files met the standard as they are, so it was not checked again"))
+      again.contains(
+        .passed("gate: the files met the standard as they are, so it was not checked again")))
 
     // noted on origin, which onegate passed asks
     let origin = "\(folder)/../origin"

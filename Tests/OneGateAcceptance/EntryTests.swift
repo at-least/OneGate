@@ -22,7 +22,7 @@ private func gate(in place: String) throws -> (end: End, output: String, errors:
   #expect(end == .exited(1))
   #expect(output.contains("said: passes passed"))
   #expect(!output.contains("failed"))
-  #expect(errors.contains("said: fails failed after 0s: planted\n"))
+  #expect(withoutTheMachine(errors).contains("said: fails failed after 0s: planted\n"))
   #expect(errors.contains("gate: failed at said/fails\n"))
   #expect(!errors.contains("passes passed"))
 }

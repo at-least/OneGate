@@ -502,7 +502,7 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
 
 @Test func whatTheGatePrintedComesBeforeWhatItsProgramsPrint() throws {
   let (_, text, _) = try interrupted(in: "check")
-  let lines = text.split(separator: "\n").filter {
+  let lines = withoutTheMachine(text).split(separator: "\n").filter {
     $0.contains("first passed") || $0.contains("cleaned up")
   }
   #expect(lines == [#"passed("held: first passed (0s)")"#, "cleaned up"])

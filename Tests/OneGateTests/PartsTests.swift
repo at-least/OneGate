@@ -23,9 +23,12 @@ private let clean = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
 }
 
+/// How a run ended and its lines, each as `withoutTheMachine` gives it.
 private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   var said: [Line] = []
-  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) { said.append($0) }
+  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) {
+    said.append(withoutTheMachine($0))
+  }
   return (ran.ends, said)
 }
 

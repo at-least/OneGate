@@ -11,10 +11,11 @@ private let unit = Part("clean") { (steps) throws(PartStopped) in
 
 private let unitRan = Line.passed("clean: unit passed (0s)")
 
+/// The status and the lines of a run, each as `withoutTheMachine` gives it.
 private func gateIn(_ parts: [Part], in folder: String, _ run: Run) -> (status: Int32, said: [Line])
 {
   var said: [Line] = []
-  let status = runGate(parts, repository: folder, run: run) { said.append($0) }
+  let status = runGate(parts, repository: folder, run: run) { said.append(withoutTheMachine($0)) }
   return (status, said)
 }
 

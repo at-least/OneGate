@@ -51,7 +51,8 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   let ran = try ended(by: "itself")
   #expect(ran.end == .exited(128 + SIGTERM))
   #expect(
-    ran.text.contains("gate: SIGTERM, which this gate sent itself, 0 s into the step held/waits: "),
+    ran.text.contains(
+      #/gate: SIGTERM, which this gate sent itself, \d+ s into the step held/waits: /#),
     "\(ran.text)")
   #expect(ran.text.contains(" Ended: no program, as none ran. "), "\(ran.text)")
 }
