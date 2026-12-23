@@ -73,7 +73,7 @@ private func ready(
   try deleteOldLogs(in: logs, say: say)
   // asked again, as a file may have changed in the wait for memory
   let commit = try commitToNoteOn(in: repository)
-  guard let tree = repository.tree(of: commit) else {
+  guard let tree = try repository.tree(of: commit) else {
     throw Refused("git gives no tree of the commit \(commit)")
   }
   let record = try repository.recordFile(of: tree)
@@ -178,7 +178,7 @@ func notingTheLook(
   // what this machine lacks says nothing of the commit, and noted it would keep the look from every other machine
   _ = try rootStraceCanTrace(in: repository)
   guard let commit = try repository.commitOfTheFiles(),
-    let gate = repository.blob(descriptionFile, of: commit)
+    let gate = try repository.blob(descriptionFile, of: commit)
   else {
     throw Refused(
       "onegate reads --note notes its look on HEAD, and the files are not all as HEAD has them: commit them, or run "

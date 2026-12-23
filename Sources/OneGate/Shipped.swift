@@ -16,12 +16,25 @@ private let filesName = "files"
 /// with a `\` before it where the path holds a `\` or a line's end; the path comes after `--`, so one that begins with
 /// `-` is no option.
 func sha256(of path: String) throws -> String {
+  let words = hashing(path)
+  return try hash(in: try answer(words), printedBy: words)
+}
+
+/// The same of a file that may be gone or no longer be read: nil then.
+func sha256(ofWhatIsLeftOf path: String, in root: String) throws -> String? {
+  let words = hashing("\(root)/\(path)")
+  return try answerWhereItPasses(words, in: root).map { try hash(in: $0, printedBy: words) }
+}
+
+private func hashing(_ path: String) -> [String] {
   #if os(macOS)
-    let words = ["shasum", "-a", "256", "--", path]
+    ["shasum", "-a", "256", "--", path]
   #else
-    let words = ["sha256sum", "--", path]
+    ["sha256sum", "--", path]
   #endif
-  let line = try answer(words)
+}
+
+private func hash(in line: String, printedBy words: [String]) throws -> String {
   let first = line.split(separator: " ").first ?? ""
   let hash = first.hasPrefix("\\") ? first.dropFirst() : first
   guard hash.count == 64 else {
@@ -310,12 +323,12 @@ package func giveShipped(
       "the checkout's files are no tree git can be trusted with, as \(untrusted), and what ships is a commit's tree"
     )
   }
-  guard let commit = repository.commit("HEAD") else {
+  guard let commit = try repository.commit("HEAD") else {
     throw Refused(
       "the clone has no commit at HEAD, and what ships is a commit's: commit the files, then run onegate test --all"
     )
   }
-  guard tree == repository.tree(of: commit) else {
+  guard try tree == repository.tree(of: commit) else {
     throw Refused(
       "the checkout's files are not HEAD's commit's (git status --porcelain lists them), and what ships is a "
         + "commit's: commit them or put them away, then run onegate test --all")

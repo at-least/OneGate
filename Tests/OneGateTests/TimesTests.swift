@@ -44,7 +44,7 @@ private func run(
     let times = try #require(
       timer.times(
         commit: try repository.commitOfTheFiles(), on: "Linux, Swift 1", passed: status == 0))
-    #expect(times.commit == repository.commit("HEAD"))
+    #expect(try times.commit == repository.commit("HEAD"))
     #expect(!times.passed)
     #expect(times.steps.map(\.name) == ["server/unit", "server/broken"])
     #expect(times.steps.map(\.passed) == [true, false])
@@ -69,7 +69,7 @@ private func run(
       return try Repository(holding: "\(folder)/\(name)")
     }
     let here = try cloned("here")
-    let commit = try #require(here.commit("HEAD"))
+    let commit = try #require(try here.commit("HEAD"))
     var said: [Line] = []
     try noteTimes(run(60, at: 100, passed: false, commit: commit), in: here) { said.append($0) }
     let slow = RunTimes.Test(name: "slow()", seconds: 30)
@@ -184,9 +184,9 @@ private func run(
     #expect(status == 1)
     #expect(FileManager.default.fileExists(atPath: "\(folder)/dirty"), "the step did not run")
     let repository = try Repository(holding: folder)
-    let head = try #require(repository.commit("HEAD"))
+    let head = try #require(try repository.commit("HEAD"))
     try repository.fetchNotes([timesFolder])
-    #expect(repository.note(of: head, in: timesRef(of: .current)) == nil)
+    #expect(try repository.note(of: head, in: timesRef(of: .current)) == nil)
   }
 }
 

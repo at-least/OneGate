@@ -710,7 +710,7 @@ private struct Inside {
       "fetch", "--quiet", "--prune", "origin", "+refs/remotes/origin/*:refs/remotes/origin/*",
       "+refs/notes/*:refs/notes/*",
     ])
-    if let commit = repository.commit("HEAD") {
+    if let commit = try repository.commit("HEAD") {
       try inCopy(["update-ref", "--no-deref", "HEAD", commit])
     }
     try inCopy(["read-tree", "--reset", "-u", tree])

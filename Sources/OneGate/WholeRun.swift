@@ -317,9 +317,17 @@ package func commitsSaid(since passed: String?, to tip: String, in clone: String
   -> String
 {
   guard let passed else { return none }
-  // a commit main left behind may be gone from the clone
-  let list =
-    (try? answer(git(["log", "--format=%h %s", "-n", "30", "\(passed)..\(tip)"]), in: clone))
-    ?? "git cannot list them"
+  let commits = "\(passed)..\(tip)"
+  let list: String
+  do {
+    list = try answer(git(["log", "--format=%h %s", "-n", "30", commits]), in: clone)
+  } catch {
+    // nothing is thrown, as the failure that is told would be lost with it. A commit main left behind may be gone from the
+    // clone
+    list =
+      isInterrupted
+      ? "a signal ended onegate before git had listed them: git log --oneline \(commits) in \(clone) lists them"
+      : "git cannot list them: \(error)"
+  }
   return "Commits since the last full pass, \(passed.prefix(12)), the newest first:\n\(list)"
 }

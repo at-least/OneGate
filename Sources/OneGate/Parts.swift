@@ -239,7 +239,7 @@ package final class Steps: ~Sendable {
         // whatever changed since the last pass of all: that run may have been the one it failed
         case false?: nil
         case nil where onlyInAll:
-          passes?.failedForTheLastCommit(name, of: part, reading: read, saying: says) == true
+          try failedForTheLastCommit(name, reading: read, saying: says)
             ? nil : "it runs in onegate test --all alone"
         case nil:
           since.flatMap { since in
@@ -301,6 +301,19 @@ package final class Steps: ~Sendable {
       failed.append("\(part)/\(name)")
       if let read { passes?.note(name, of: part, reading: read, saying: says, passed: false) }
       return nil
+    }
+  }
+
+  private func failedForTheLastCommit(
+    _ name: String, reading paths: [String], saying says: String
+  ) throws(PartStopped) -> Bool {
+    do {
+      return try passes?.failedForTheLastCommit(name, of: part, reading: paths, saying: says)
+        == true
+    } catch {
+      throw PartStopped(
+        "whether the test step \(name) failed for the last commit is not known: \(error)",
+        at: isInterrupted ? nil : name)
     }
   }
 
@@ -449,7 +462,7 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
-) throws(Refused) -> (
+) throws -> (
   ends: [String], named: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
   shipped: [ShippedFiles]
@@ -512,7 +525,7 @@ func runParts(
 private func shippedUntested(
   by steps: Steps, of part: String, root: String, into shipped: inout [ShippedFiles],
   say: (Line) -> Void
-) throws(Refused) -> [String] {
+) throws -> [String] {
   var untested: [String] = []
   for (step, suites) in steps.shipsDeclared {
     let named = suites.filter { !steps.steps.contains($0) }
@@ -527,11 +540,9 @@ private func shippedUntested(
   for (made, suites, after) in steps.shipping where !untested.contains("\(part)/\(made.step)") {
     let paths = made.files.map(\.path).joined(separator: " ")
     let notAfter = suites.filter { !steps.passed.dropFirst(after).contains($0) }
-    let changed = made.files.filter { file in
-      (try? sha256(of: "\(root)/\(file.path)")) != file.sha256
+    let changed = try made.files.filter { file in
+      try sha256(ofWhatIsLeftOf: file.path, in: root) != file.sha256
     }
-    // a hash that a signal ended or kept from its start says nothing of the file
-    try refuseIfInterrupted()
     let twice = made.files.filter { file in
       shipped.contains { $0.files.contains { $0.path == file.path } }
     }

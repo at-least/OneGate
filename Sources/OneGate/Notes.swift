@@ -27,7 +27,7 @@ func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
 ) throws {
-  guard let commit = repository.commit("HEAD"), let tree = repository.tree(of: "HEAD"),
+  guard let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD"),
     let line = try passRecorded(
       in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
   else {
@@ -74,14 +74,12 @@ func sayWhereThePassHasNoNote(
     try passRecorded(
       in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)) != nil
   else { return }
-  let isCommitted = tree == repository.tree(of: "HEAD")
-  if isCommitted, let commit = repository.commit("HEAD"),
-    repository.note(of: commit, in: noteRef(of: .current)) != nil
+  let isCommitted = try tree == repository.tree(of: "HEAD")
+  if isCommitted, let commit = try repository.commit("HEAD"),
+    try repository.note(of: commit, in: noteRef(of: .current)) != nil
   {
     return
   }
-  // what a signal kept from its start answered nothing
-  try refuseIfInterrupted()
   say(
     .passed(
       "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "
@@ -104,7 +102,7 @@ func pushed(
       try repository.fetchNotes([ref])
       guard let wanted = try repository.pushNote(of: commit, to: ref, text) else { return nil }
       try repository.fetchNotes([ref])
-      if repository.note(of: commit, in: ref) == wanted { return nil }
+      if try repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
     } catch {
       try refuseIfInterrupted()
@@ -160,16 +158,16 @@ private func ranNowhere(_ notes: [String]) -> [String] {
 func refuseUnlessPassed(
   _ name: String, on systems: [GateSystem], in repository: Repository, say: (Line) -> Void
 ) throws {
-  guard let commit = repository.commit(name) else {
+  guard let commit = try repository.commit(name) else {
     throw Refused("\(name) names no commit of \(repository.root): give a commit's name or hash")
   }
   try repository.fetchNotes([notesFolder, failuresRef, undecidedFolder])
-  let failure = FailureNote(repository.note(of: commit, in: failuresRef) ?? "")
+  let failure = FailureNote(try repository.note(of: commit, in: failuresRef) ?? "")
   var missing: [GateSystem] = []
   var failed: [String] = []
   var notes: [String] = []
   for system in systems {
-    if let note = repository.note(of: commit, in: noteRef(of: system)) {
+    if let note = try repository.note(of: commit, in: noteRef(of: system)) {
       say(.passed("gate: \(commit.prefix(12)) passed: \(note)"))
       notes.append(note)
     } else if let what = failure.whatFailed(on: system) {
@@ -178,7 +176,7 @@ func refuseUnlessPassed(
           + "--ref=gate-failed show \(commit.prefix(12))). Mend it and ask of the mend's commit; where no file of the "
           + "repository is at fault, onegate test --all --note on this commit runs it again")
     } else if let what = undecidedEnds(
-      in: repository.note(of: commit, in: undecidedRef(of: system))
+      in: try repository.note(of: commit, in: undecidedRef(of: system))
     ).last {
       failed.append(
         "\(commit.prefix(12)) has no pass on \(system.rawValue), and no failure that is surely its own: \(what): "
@@ -199,7 +197,7 @@ func refuseUnlessPassed(
   let names = missing.map(\.rawValue).joined(separator: " and ")
   let failures = failed.map { "\($0)\n" }.joined()
   // a clone of a checkout asks that checkout, which has the notes its own last fetch brought
-  if let folder = repository.originThatIsAFolder() {
+  if let folder = try repository.originThatIsAFolder() {
     throw Refused(
       "\(failures)\(commit.prefix(12)) has no pass of every step on \(names): this clone's origin is \(folder), a checkout on "
         + "this machine, and the runs of GitHub and of the machines' backgrounds note theirs on that one's origin: ask "

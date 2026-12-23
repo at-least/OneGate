@@ -129,18 +129,19 @@ struct Repository {
 
   /// The tree of `path` inside `tree`, nil when `tree` holds no file under it.
   func subtree(of tree: String, at path: String) throws -> String? {
-    try? read(["rev-parse", "--verify", "--quiet", "\(tree):\(path)"])
+    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(tree):\(path)"])
   }
 
   /// The tree of `commit`, nil when it names no commit.
-  func tree(of commit: String) -> String? {
-    try? read(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
+  func tree(of commit: String) throws -> String? {
+    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
   }
 
   /// HEAD, nil when the files are not all as it has them.
   func commitOfTheFiles() throws -> String? {
     let (tree, untrusted) = try writeTree()
-    return untrusted == nil && tree == self.tree(of: "HEAD") ? commit("HEAD") : nil
+    guard untrusted == nil, try tree == self.tree(of: "HEAD") else { return nil }
+    return try commit("HEAD")
   }
 
   /// The id of each file and folder of the tree, by its path; before one that can be run or is a link its mode, as a
@@ -175,7 +176,7 @@ struct Repository {
   /// GitHub's run leaves one, that this clone holds; and how many commits came after it. Nil when none has, or there is
   /// no commit.
   func lastPass(entry: String) throws -> Pass? {
-    guard commit("HEAD") != nil else { return nil }
+    guard try commit("HEAD") != nil else { return nil }
     let folder = try recordFolder()
     // a commit's note follows its ids, and a NUL each commit
     let commits = paths(
@@ -200,13 +201,12 @@ struct Repository {
   }
 
   /// Whether `pass` is older than the newest commit of origin's main that HEAD holds, of which origin may have a note.
-  func mayHaveANewerPass(than pass: Pass?) -> Bool {
-    guard let shared = try? read(["merge-base", "refs/remotes/origin/main", "HEAD"]) else {
-      return false
-    }
+  func mayHaveANewerPass(than pass: Pass?) throws -> Bool {
+    guard let shared = try readWhereItPasses(["merge-base", "refs/remotes/origin/main", "HEAD"])
+    else { return false }
     guard let pass else { return true }
-    return shared != pass.commit
-      && (try? read(["merge-base", "--is-ancestor", pass.commit, shared])) != nil
+    return try shared != pass.commit
+      && readWhereItPasses(["merge-base", "--is-ancestor", pass.commit, shared]) != nil
   }
 
   func changed(from tree: String, to other: String) throws -> [String] {
@@ -214,8 +214,8 @@ struct Repository {
   }
 
   /// The commit's whole id, nil when `name` names none.
-  func commit(_ name: String) -> String? {
-    try? read(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
+  func commit(_ name: String) throws -> String? {
+    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
   }
 
   /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone: those whose name
@@ -230,8 +230,8 @@ struct Repository {
   }
 
   /// Origin's folder, where it is one of this machine and no address.
-  func originThatIsAFolder() -> String? {
-    guard let origin = try? read(["remote", "get-url", "origin"]) else { return nil }
+  func originThatIsAFolder() throws -> String? {
+    guard let origin = try readWhereItPasses(["remote", "get-url", "origin"]) else { return nil }
     let path = origin.hasPrefix("file://") ? String(origin.dropFirst("file://".count)) : origin
     var isFolder: ObjCBool = false
     let whole = path.hasPrefix("/") ? path : "\(root)/\(path)"
@@ -239,13 +239,13 @@ struct Repository {
       && isFolder.boolValue ? path : nil
   }
 
-  func note(of commit: String, in ref: String) -> String? {
-    try? read(["notes", "--ref=\(ref)", "show", commit])
+  func note(of commit: String, in ref: String) throws -> String? {
+    try readWhereItPasses(["notes", "--ref=\(ref)", "show", commit])
   }
 
   /// Git's id of a file as the commit has it, nil where it has none.
-  func blob(_ path: String, of commit: String) -> String? {
-    try? read(["rev-parse", "--verify", "--quiet", "\(commit):\(path)"])
+  func blob(_ path: String, of commit: String) throws -> String? {
+    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(commit):\(path)"])
   }
 
   /// The newest of the `commitsLookedBack` commits before `commit` that has a note in `ref`, nil when none has.
@@ -261,7 +261,7 @@ struct Repository {
 
   /// The notes in `ref` of HEAD's last `commitsLookedBack` commits that have one, the newest commit's first.
   func notes(in ref: String) throws -> [String] {
-    if commit("HEAD") == nil { return [] }
+    if try commit("HEAD") == nil { return [] }
     return paths(
       try read(["log", "-z", "--format=%N", "--notes=\(ref)", "-n", "\(commitsLookedBack)", "HEAD"])
     )
@@ -279,10 +279,10 @@ struct Repository {
     let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
     // before anything writes it: the wait for a git that wrote it throws where a signal came
     defer { deleteAWrittenRef(own, in: root) }
-    if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
+    if let fetched = try readWhereItPasses(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
-    guard let wanted = text(note(of: commit, in: own)) else { return nil }
+    guard let wanted = text(try note(of: commit, in: own)) else { return nil }
     try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
     return wanted
@@ -304,8 +304,23 @@ struct Repository {
     do {
       return try answer(git(words, index: index), in: root, stoppingAfter: seconds)
     } catch {
-      throw Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
+      throw failure(of: words, error)
     }
+  }
+
+  /// What git answers a question, nil where it refuses it, as of a commit or a note there is none of. It throws where git
+  /// gave no answer, as `answerWhereItPasses` has it: once a signal came no git is started, and that is no "there is none".
+  private func readWhereItPasses(_ words: [String]) throws -> String? {
+    do {
+      return try answerWhereItPasses(git(words), in: root)
+    } catch {
+      try refuseIfInterrupted()
+      throw failure(of: words, error)
+    }
+  }
+
+  private func failure(of words: [String], _ error: any Error) -> Refused {
+    Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
   }
 
   private func paths(_ output: String) -> [String] {
@@ -712,7 +727,7 @@ private func lastPass(
   entry: String, in repository: Repository, say: (Line) -> Void
 ) throws -> Pass? {
   let known = try repository.lastPass(entry: entry)
-  guard repository.mayHaveANewerPass(than: known) else { return known }
+  guard try repository.mayHaveANewerPass(than: known) else { return known }
   do {
     try repository.fetchNotes(stoppingAfter: 20)
   } catch {

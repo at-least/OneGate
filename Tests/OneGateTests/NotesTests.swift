@@ -138,7 +138,7 @@ private final class Ran: Sendable {
     let after = test("--all")
     #expect(!after.said.contains(told), "\(after.said)")
     // onegate passed takes the note of another machine's Swift or OneGate too
-    let head = try #require(clone.commit("HEAD"))
+    let head = try #require(try clone.commit("HEAD"))
     let refusal = try pushed(head, to: noteRef(of: .current), in: clone) { noted in
       noted == "another: server" ? nil : "another: server"
     }
@@ -182,7 +182,7 @@ private final class Ran: Sendable {
 @Test func aNoteFetchedWhileAnotherIsMadeOfTheOlderOneIsNotLost() throws {
   try withPassedClone(of: [server]) { clone, folder in
     let there = try cloned("\(folder)/repository", as: "there", in: folder)
-    let head = try #require(clone.commit("HEAD"))
+    let head = try #require(try clone.commit("HEAD"))
     var tries = 0
     let refusal = try pushed(head, to: readsRef, in: clone) { noted in
       tries += 1

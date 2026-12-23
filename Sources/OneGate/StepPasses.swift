@@ -11,8 +11,8 @@ final class StepPasses: ~Sendable {
   private let folder: String
   private let toolchain: String
   private let ids: [String: String]
-  /// Nil when there is no commit yet.
-  private lazy var idsOfHEAD = repository.tree(of: "HEAD").flatMap { try? repository.ids(in: $0) }
+  /// What `idsOfHEAD` answered, nil while no step has asked.
+  private var idsOfHEADRead: [String: String]??
   private var ended: [(step: String, paths: [String], says: String, entry: String, passed: Bool)] =
     []
 
@@ -35,11 +35,19 @@ final class StepPasses: ~Sendable {
   /// may be its mend. Its newest end may be of another branch's files.
   func failedForTheLastCommit(
     _ step: String, of part: String, reading paths: [String], saying says: String
-  ) -> Bool {
-    guard let idsOfHEAD, let entry = entry(for: paths, saying: says, in: idsOfHEAD) else {
+  ) throws -> Bool {
+    guard let ids = try idsOfHEAD(), let entry = entry(for: paths, saying: says, in: ids) else {
       return false
     }
     return lastEnd("\(part)/\(step)", for: entry) == false
+  }
+
+  /// Read once; nil when there is no commit yet.
+  private func idsOfHEAD() throws -> [String: String]? {
+    if let idsOfHEADRead { return idsOfHEADRead }
+    let ids = try repository.tree(of: "HEAD").map(repository.ids(in:))
+    idsOfHEADRead = .some(ids)
+    return ids
   }
 
   func note(

@@ -154,6 +154,17 @@ if place == "review-noted" {
       return 0
     })
 }
+if place == "commits-said" {
+  // from the commit given to itself, in the folder's checkout
+  let commit = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      print(
+        commitsSaid(
+          since: commit, to: commit, in: FileManager.default.currentDirectoryPath, none: "none"))
+      return 0
+    })
+}
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
   // under the home, and then goes on with its work
   exitOnError {
