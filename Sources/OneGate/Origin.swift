@@ -11,10 +11,30 @@ func configuredOrigin(of repository: String) throws -> String? {
 /// The `owner/name` of origin where it is on GitHub, nil where it is not or there is none: by its address as configured,
 /// or by the one git connects to, as a config may also shorten GitHub's address to a word of its own (gh:owner/name).
 func originOnGitHub(of repository: String) throws -> String? {
-  guard let configured = try configuredOrigin(of: repository) else { return nil }
-  if let name = gitHubName(ofOrigin: configured) { return name }
-  return try answerWhereItPasses(git(["remote", "get-url", "origin"]), in: repository)
+  try configuredOrigin(of: repository).flatMap { try gitHubName(ofAddress: $0, in: repository) }
+}
+
+/// The `owner/name` of an address on GitHub, nil for one elsewhere: by the address as it stands, or by the one git makes
+/// of it in `repository`, whose config or the user's may shorten it.
+private func gitHubName(ofAddress address: String, in repository: String) throws -> String? {
+  if let name = gitHubName(ofOrigin: address) { return name }
+  // it connects to nothing
+  return try answerWhereItPasses(git(["ls-remote", "--get-url", address]), in: repository)
     .flatMap(gitHubName(ofOrigin:))
+}
+
+/// Whether a clone's origin is the repository at `address`: on GitHub by its owner and name, whose letters' case GitHub
+/// does not tell apart, in whichever form each address is written; elsewhere by the address as it stands.
+func isClone(_ clone: String, ofRepositoryAt address: String) throws -> Bool {
+  guard let origin = try configuredOrigin(of: clone) else { return false }
+  let names = (
+    try gitHubName(ofAddress: origin, in: clone), try gitHubName(ofAddress: address, in: clone)
+  )
+  switch names {
+  case (let one?, let other?): return one.lowercased() == other.lowercased()
+  case (nil, nil): return origin == address
+  case (_?, nil), (nil, _?): return false
+  }
 }
 
 /// The name a repository's reviews and findings are filed by: the last part of its origin's address, with no .git, so

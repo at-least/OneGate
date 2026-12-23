@@ -60,6 +60,54 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
   }
 }
 
+/// Each review of the repository of findings would write findings there, which wait for a review in their turn. The timer
+/// that reviews every clone passes over that one, whichever address its origin has, and no other.
+@Test func theCloneOfTheFindingsIsPassedOverByAnyAddressOfItAndTheOthersAreReviewed() throws {
+  try inFolder { folder in
+    func clone(_ name: String, from origin: String?) throws -> String {
+      let clone = "\(folder)/\(name)"
+      try git(["init", "--quiet", clone], in: folder)
+      if let origin { try git(["remote", "add", "origin", origin], in: clone) }
+      try git(["config", "url.https://github.com/.insteadOf", "gh:"], in: clone)
+      return clone
+    }
+    func passedOver(_ clone: String, _ findings: String?) throws -> String? {
+      try whyNothingIsReviewed(of: clone, findings: findings, machineFile: "/home/me/review.json")
+    }
+    let onGitHub = [
+      "git@github.com:o/found.git", "https://github.com/o/found",
+      "ssh://git@github.com/o/found.git",
+      "gh:o/found", "https://github.com/O/Found.git",
+    ]
+    let elsewhere = "ssh://git@example.com/o/found.git"
+    let clones = try onGitHub.enumerated().map { try clone("found\($0.offset)", from: $0.element) }
+    let away = try clone("away", from: elsewhere)
+    let others = [
+      try clone("app", from: "git@github.com:o/app.git"),
+      try clone("of-another", from: "https://github.com/p/found.git"),
+      try clone("of-another-by-a-short-address", from: "gh:p/found"),
+      try clone("in-a-folder", from: "o/found"),
+    ]
+    for findings in onGitHub {
+      for clone in clones {
+        #expect(
+          try passedOver(clone, findings)
+            == "\(clone) is the repository of findings that /home/me/review.json names, whose commits onegate writes "
+            + "itself, so nothing of it is reviewed", "\(findings)")
+      }
+      #expect(try (others + [away]).filter { try passedOver($0, findings) != nil } == [])
+    }
+    #expect(try passedOver(away, elsewhere) != nil)
+    #expect(try (others + clones).filter { try passedOver($0, elsewhere) != nil } == [])
+    // a machine's file that names no findings
+    #expect(try (others + clones + [away]).filter { try passedOver($0, nil) != nil } == [])
+    let without = try clone("without", from: nil)
+    #expect(
+      try passedOver(without, elsewhere)
+        == "\(without) has no origin, so nothing of it is reviewed")
+  }
+}
+
 /// A program a test wrote starts though the file it wrote is still open for writing, as it is for a moment in a child
 /// that another test forks.
 @Test func aProgramATestWroteStartsWhileItsFileIsOpenForWriting() throws {

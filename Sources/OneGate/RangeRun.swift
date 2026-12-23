@@ -282,12 +282,28 @@ func rangeDueLongest(_ waiting: [(clone: String, range: ReviewRange)], at now: D
   waiting.filter { $0.range.due <= now }.min { $0.range.due < $1.range.due }
 }
 
+/// Why `onegate review waiting` passes over a clone whole, nil where it looks at it: one with no origin, which has nowhere
+/// to note a review, and one of the repository of findings, each of whose reviews would write what it found there as new
+/// commits, that wait for a review in their turn.
+func whyNothingIsReviewed(of clone: String, findings: String?, machineFile: String) throws
+  -> String?
+{
+  guard try configuredOrigin(of: clone) != nil else {
+    return "\(clone) has no origin, so nothing of it is reviewed"
+  }
+  guard let findings, try isClone(clone, ofRepositoryAt: findings) else { return nil }
+  return
+    "\(clone) is the repository of findings that \(machineFile) names, whose commits onegate writes itself, so "
+    + "nothing of it is reviewed"
+}
+
 /// `onegate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
 /// reviews: in each clone, after the fetch of origin and its notes, each plan `plansToReview` finds reviewed, as a plan
 /// holds work back, by each reviewer that has not, and a start noted where a reviewer has none; then by each reviewer one range
 /// alone, of all the clones' that are due, the one due longest, so that a plan waits for one range's turn of each at
 /// most. A spent quota ends that reviewer's reviews of the run, as each turn of it would be spent too, and no other's.
-/// A clone that cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did.
+/// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
+/// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did.
 func reviewWaiting(
   _ words: [String], from folder: String, home: String, say: (Line) -> Void
 ) throws {
@@ -308,8 +324,10 @@ func reviewWaiting(
   var waiting: [String: [(clone: String, range: ReviewRange)]] = [:]
   for clone in clones {
     do {
-      guard try configuredOrigin(of: clone) != nil else {
-        say(.passed("onegate review: \(clone) has no origin, so nothing of it is reviewed"))
+      if let why = try whyNothingIsReviewed(
+        of: clone, findings: machine.findings, machineFile: machine.path)
+      {
+        say(.passed("onegate review: \(why)"))
         continue
       }
       // refused here, so that a clone whose name no review can be filed by is never the range chosen

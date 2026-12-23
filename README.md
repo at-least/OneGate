@@ -155,6 +155,9 @@ system does not let it.
   [--repository <folder>]…`, for a timer, reviews in each clone each plan, by each reviewer with no review of it noted
   (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a reviewer that is new there), then by
   each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
+  of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
+  has it.
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
 
 ### `onegate.json`
