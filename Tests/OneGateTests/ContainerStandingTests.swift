@@ -5,7 +5,7 @@ import Testing
 /// The words docker is given, by the cgroup driver it answers.
 @Test func aContainerStandsInItsUsersSliceWhereDockersDriverTakesOne() {
   let standing = standingOfAContainer(cgroupDriver: "systemd", user: 1234)
-  #expect(standing.words == ["--cgroup-parent", "user-1234.slice", "--cpu-shares", "50"])
+  #expect(standing.words == ["--cgroup-parent", "user-1234.slice", "--cpu-shares", "256"])
   #expect(standing.said.contains("the container stands in user-1234.slice"), "\(standing.said)")
 }
 

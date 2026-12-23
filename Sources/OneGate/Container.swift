@@ -515,18 +515,21 @@ private let unitsOfAMachine = [
 /// documents do not say so.
 func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String], said: String) {
   let slice = "user-\(user).slice"
+  // cpu.weight 35, by runc since 1.3.2, which docker starts it with, and 10 by one before, beside the 100 of a session.
+  // No lower, as the bounds of a step (`stops-after`) go by the clock, and a sound commit would fail at them on a machine
+  // its user works on: on one of 16 processors at a load of 27 to 43, a step of 39 s on the idle machine took 52 s with
+  // these shares, and 91 s and 295 s with 50
+  let weight = ["--cpu-shares", "256"]
   guard cgroupDriver == "systemd" else {
     return (
-      ["--cpu-shares", "256"],
+      weight,
       "the container is not weighed against this user's other work, and may take the processors from it: docker's "
         + "cgroup driver is \(cgroupDriver), and only the driver systemd "
         + "puts a container into \(slice), beside this user's login sessions and their systemd manager"
     )
   }
-  // cpu.weight 10, by runc since 1.3.2, which docker starts it with, and 2 by one before: a tenth of a session. Not the
-  // least, 1, as the bounds of a step go by the clock, and a machine kept busy would have it fail at them
   return (
-    ["--cgroup-parent", slice, "--cpu-shares", "50"],
+    ["--cgroup-parent", slice] + weight,
     "the container stands in \(slice), where what this user does in their login sessions and under their systemd "
       + "manager goes before it when processors are short"
   )

@@ -261,7 +261,7 @@
   }
 
   /// The container's cgroup, read on the machine while a step of it runs, as a program in the container sees its own as
-  /// the root: beside the sessions of the user who runs the gate, of a tenth of one's weight, with what the units of a
+  /// the root: beside the sessions of the user who runs the gate, of less than one's weight, with what the units of a
   /// container systemd boots are bounded by. The step ends once it was read.
   @Test(
     .enabled("docker's cgroup driver is not systemd's, which alone takes a slice") {
@@ -307,10 +307,10 @@
       let lines = read.split(separator: "\n").map(String.init)
       try #require(lines.count == 6, "\(read)\n\(said)")
       let slice = "user-\(getuid()).slice"
-      #expect(lines[1] == "50")
+      #expect(lines[1] == "256")
       #expect(lines[2] == "/user.slice/\(slice)/docker-\(lines[0]).scope")
       // what runc makes of those shares, since its version 1.3.2 and before it
-      #expect(["10", "2"].contains(lines[3]), "cpu.weight is \(lines[3])")
+      #expect(["35", "10"].contains(lines[3]), "cpu.weight is \(lines[3])")
       let controllers = Set(lines[4].split(separator: " "))
       #expect(controllers.isSuperset(of: ["cpu", "memory", "pids"]), "\(controllers)")
       #expect(lines[5] == "ended with 0", "\(said)")

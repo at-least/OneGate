@@ -119,7 +119,7 @@ private func names(in folder: String) throws -> [String] {
   /// The container is started where the cgroup driver docker answers lets it stand, and the run says where that is.
   @Test(arguments: [
     (
-      driver: "systemd", words: " --cgroup-parent user-\(getuid()).slice --cpu-shares 50 ",
+      driver: "systemd", words: " --cgroup-parent user-\(getuid()).slice --cpu-shares 256 ",
       said: "gate: the container stands in user-\(getuid()).slice, "
     ),
     (
