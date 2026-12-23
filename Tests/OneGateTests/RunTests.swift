@@ -268,29 +268,26 @@ func aRunOfTheChangedStepsSaysWhichFilesChangedWhileItRan(passes: Bool) throws {
   }
 }
 
-/// The file changes as the standard says that it is met, or as it is refused for another.
-@Test(arguments: [("test", true), ("test", false), ("standard", true)])
-func theStandardSaysWhichFilesChangedWhileItRan(command: String, meets: Bool) throws {
-  try inRepository([
-    "a": "1\n", "Package.resolved": "{}\n",
-    "b.sh": "#!/bin/sh\nset -eu\necho \(meets ? "" : " ")1\n",
-  ]) { folder in
+/// The file changes as the standard says that it is met.
+@Test(arguments: ["test", "standard"])
+func theStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
+  try inRepository(["a": "1\n", "Package.resolved": "{}\n"]) { folder in
     var said: [Line] = []
     let status = gateRun(
       [command], on: [.current], repository: folder, inAContainer: true,
       say: {
         said.append($0)
-        try? FileManager.default.removeItem(atPath: "\(folder)/Package.resolved")
+        if "\($0)".contains("gate: the files meet the standard") {
+          try? FileManager.default.removeItem(atPath: "\(folder)/Package.resolved")
+        }
       }
     ) { [] }
-    #expect(status == (meets ? 0 : 1), "\(said)")
+    #expect(status == 0, "\(said)")
     #expect(
       said.contains(
         .passed(
           "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved"
         )), "\(said)")
-    let last = "\(try #require(said.last))"
-    #expect(last.contains("b.sh") == !meets, "\(said)")
   }
 }
 

@@ -587,9 +587,10 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
-/// The standard asks swift for its version between its two looks at the files: here that deletes one, and another is off
-/// the standard, whose refusal is the last to be said.
-@Test func aRefusedStandardSaysWhichFilesChangedWhileItRan() throws {
+/// The check of the standard has swift read a file that is off the standard, whose refusal is the last to be said: here
+/// that swift deletes another, after the first look at the files.
+@Test(arguments: ["standard", "test"])
+func aRefusedStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
   let git = """
     PATH=${PATH#*:}
     git "$@"; ended=$?
@@ -602,13 +603,72 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
       [ ! -e "$beside/looked" ] || rm -f '\(sent.clone)/Package.resolved'
       PATH=${PATH#*:} exec swift "$@"
       """
-    let ran = try sent.onegate(beside: ["git": git, "swift": swift], "standard")
+    let ran = try sent.onegate(beside: ["git": git, "swift": swift], command)
     #expect(ran.end == .exited(1), "\(ran.text)")
     let named =
       "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved\n"
     let last = try #require(ran.text.components(separatedBy: named).last)
     #expect(last != ran.text, "\(ran.text)")
     #expect(last.contains("src/off.swift"), "\(ran.text)")
+  }
+}
+
+/// GitHub and swift are asked before the look at the files that the check of the standard goes by: a file that changes while
+/// one of them answers is checked, though the files as they were had met the standard. Both take a while to answer.
+@Test(arguments: [("gh", "test"), ("swift", "test"), ("swift", "standard")])
+func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, command: String) throws {
+  try withAGate("true") { sent in
+    // GitHub is asked for a repository of its own alone
+    try git(["remote", "set-url", "origin", "git@github.com:owner/app.git"], in: sent.clone)
+    let off = "\(sent.clone)/src/off.swift"
+    let answers = [
+      // the repository is a private one, so that no name is looked for in it and no workflow asked of it
+      "gh": """
+      [ -z "$changes" ] || printf 'let  a=1\\n' >'\(off)'
+      printf 'owner/app\\t\\n'
+      """,
+      "swift": """
+      [ -z "$changes" ] || [ "$1" != --version ] || printf 'let  a=1\\n' >'\(off)'
+      PATH=${PATH#*:} exec swift "$@"
+      """,
+    ]
+    func ran(changing: Bool, _ command: String) throws -> (end: End, text: String) {
+      let programs = answers.map { name, script in
+        (name, "changes=\(changing && name == asked ? "1" : "")\n\(script)")
+      }
+      return try sent.onegate(
+        beside: Dictionary(uniqueKeysWithValues: programs), isInside: false, command)
+    }
+    let before = try ran(changing: false, "standard")
+    #expect(before.end == .exited(0), "\(before.text)")
+    let after = try ran(changing: true, command)
+    #expect(after.end == .exited(1), "\(after.text)")
+    #expect(after.text.contains("src/off.swift"), "\(after.text)")
+    #expect(!after.text.contains("the files met the standard as they are"), "\(after.text)")
+  }
+}
+
+/// A git the kernel ended as it looked at the files for the last time tells of no tree that they are still its, so what was
+/// checked is recorded for none and the next run checks it again.
+@Test func aStandardWhoseLastLookWasKilledIsRecordedForNoTree() throws {
+  let git = """
+    case " $* " in *" add --all "*)
+      echo look >>"$beside/looks"
+      [ "$(wc -l <"$beside/looks")" -ne 2 ] || kill -KILL $$ ;;
+    esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("true") { sent in
+    func ran() throws -> (end: End, text: String) {
+      try sent.onegate(beside: ["git": git], "standard")
+    }
+    let killed = try ran()
+    #expect(killed.end == .exited(0), "\(killed.text)")
+    #expect(killed.text.contains("git add ended with signal 9 since it began"), "\(killed.text)")
+    let next = try ran()
+    #expect(next.text.contains("gate: the files meet the standard ("), "\(next.text)")
+    let third = try ran()
+    #expect(third.text.contains("the files met the standard as they are"), "\(third.text)")
   }
 }
 

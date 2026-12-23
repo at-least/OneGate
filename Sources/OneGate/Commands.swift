@@ -123,22 +123,21 @@ private func gateAnswer(
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      func looked(from began: FilesAsARunBegan? = nil) throws {
-        if inAContainer {
-          say(
-            .passed(
-              "gate: private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
-                + "reviews and the commits' trailers were looked at by the gate that started this container"
-            ))
-        } else {
-          // before the standard, which would have the workflow mended first
-          try workflowLookedAt()
-        }
+      // before the standard, which would have the workflow mended first
+      func workflowLookedAtOutsideAContainer() throws {
+        if !inAContainer { return try workflowLookedAt() }
+        say(
+          .passed(
+            "gate: private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
+              + "reviews and the commits' trailers were looked at by the gate that started this container"
+          ))
+      }
+      func filesAndCommitsLookedAt(on toolchain: String, asOf look: LookAtTheFiles? = nil) throws {
         try looking(at: .standard) {
           try during("the check of the standard") {
             _ = try refuseWhatIsNotTheStandardOnce(
               repository: repository, systems: systems, frozen: frozen,
-              simulatorKeepers: simulatorKeepers, asOf: began?.look, say: say)
+              simulatorKeepers: simulatorKeepers, on: toolchain, asOf: look, say: say)
           }
         }
         if !inAContainer { try commitsLookedAt() }
@@ -177,8 +176,12 @@ private func gateAnswer(
       }
       // a run of all says it of the tree its pass is recorded for
       guard asked.run == .all else {
+        // the look at the files comes after what may take seconds, as a file that changed in them would be held to nothing
+        // where the files had met the standard before
+        try workflowLookedAtOutsideAContainer()
+        let on = try during("the check of the standard") { try toolchain() }
         let began = try FilesAsARunBegan(in: repository)
-        do { try looked(from: began) } catch {
+        do { try filesAndCommitsLookedAt(on: on, asOf: began.look) } catch {
           began.sayWhichChanged(say)
           throw error
         }
@@ -205,7 +208,8 @@ private func gateAnswer(
         // before the steps, as it is a question to a program whose failure would else be taken for theirs
         on = try toolchain()
         status = try RunTimer.$current.withValue(timer) {
-          try looked()
+          try workflowLookedAtOutsideAContainer()
+          try filesAndCommitsLookedAt(on: on)
           return runGate(parts, repository: repository, run: asked.run, say: say)
         }
         // of no commit when a file changed meanwhile, as the pass then is of none
@@ -290,6 +294,7 @@ private func gateAnswer(
     }
     if name == "standard" {
       if let word = rest.first { throw Refused("onegate standard takes no \(word): \(usage)") }
+      let on = try during("the check of the standard") { try toolchain() }
       let began = try FilesAsARunBegan(in: repository)
       // before the words of a refusal too, which the caller says
       var last: LookAtTheFiles?
@@ -297,7 +302,7 @@ private func gateAnswer(
       last = try during("the check of the standard") {
         try refuseWhatIsNotTheStandardOnce(
           repository: repository, systems: systems, frozen: frozen,
-          simulatorKeepers: simulatorKeepers, asOf: began.look, say: say)
+          simulatorKeepers: simulatorKeepers, on: on, asOf: began.look, say: say)
       }
       return 0
     }
@@ -352,15 +357,17 @@ private func noted(
 }
 
 /// The standard is met by the whole tree, so its pass is recorded for the tree, and a run on a tree that met it checks
-/// nothing again. `look` is the one at the files that the caller has just taken, if any. It answers the look it ended with,
-/// nil where it took none then.
+/// nothing again. `look` is the one at the files that the caller has just taken, if any, with nothing between that takes
+/// time: a file that changes after it is not seen where the files had met the standard, which is why swift is asked for its
+/// version (`toolchain`) before it. It answers the look it ended with, nil where it took none then.
 private func refuseWhatIsNotTheStandardOnce(
   repository folder: String, systems: [GateSystem], frozen: [String: String],
-  simulatorKeepers: [String], asOf look: LookAtTheFiles?, say: @escaping (Line) -> Void
+  simulatorKeepers: [String], on toolchain: String, asOf look: LookAtTheFiles?,
+  say: @escaping (Line) -> Void
 ) throws -> LookAtTheFiles? {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
-  let entry = standardEntry(on: try toolchain())
+  let entry = standardEntry(on: toolchain)
   let (tree, untrusted) = try look ?? repository.writeTree()
   if untrusted == nil, try recordHolds(try repository.recordFile(of: tree), entry: entry) {
     say(.passed("gate: the files met the standard as they are, so it was not checked again"))
