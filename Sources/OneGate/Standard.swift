@@ -229,11 +229,11 @@ func firstLines(ofFile file: String) -> [Substring] {
   return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }
 
-/// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own, an
-/// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
-/// target built without the standard settings, a Swift target whose dependencies are not what its files import, an Xcode
-/// project held but as a project.yml, and on macOS an Xcode target that resolves to other settings. README's section on
-/// the standard lists them.
+/// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own,
+/// an exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a
+/// Swift target built without the standard settings, a Swift target whose dependencies are not what its files import, a
+/// Package.resolved made from another manifest than the one beside it, an Xcode project held but as a project.yml, and
+/// on macOS an Xcode target that resolves to other settings. README's section on the standard lists them.
 ///
 /// `frozen` is `one-gate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
@@ -278,6 +278,9 @@ package func refuseWhatIsNotTheStandard(
     nil: {
       try refusePackagesOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
+    },
+    "the Package.resolved files": {
+      try refusePinsOfAnotherManifest(repository: repository, frozen: frozen)
     },
     "Xcode projects": {
       try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen)

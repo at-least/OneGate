@@ -529,6 +529,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
+- A `Package.resolved` that was not made from the `Package.swift` beside it: its `originHash` is not the SHA-256 of that
+  manifest, or it has none, as in SwiftPM's older forms. SwiftPM says nothing of such a file, and each build whose build
+  folder does not hold the packages yet, as in a clone or a container, resolves anew and asks every package's address
+  for updates: it fails with no network or key, and where the manifest no longer allows a version in the file it takes
+  another. A comment changed in the manifest is enough. Of a package with a `Package@swift-….swift` the hash is of the
+  manifest that the machine's Swift reads, as `manifestSwiftPMReads` in Sources/OneGate/PinsOfAnotherManifest.swift
+  chooses it. The refusal gives the command that makes the file anew, which deletes it first, as `swift package resolve`
+  alone leaves the old hash where the versions stay; a range may have moved to a newer version by it, so read what
+  changed in the file before it is committed. `one-gate test --all` on Linux looks at this before it begins the
+  container too, as the packages read by ssh are fetched by these files. One with no `Package.swift` beside it, as an
+  Xcode workspace's, is passed over.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
@@ -652,7 +663,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the machine, and the files git ignores that `LABEL one-gate.reads` names (below). Of the machine it sees nothing else:
   no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
   copies them from it in `one-gate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
-  key, which stays outside.
+  key, which stays outside. SwiftPM in the container takes it from what was fetched, and asks its address nothing, only
+  where the `Package.resolved` that names it is of the `Package.swift` beside it, which the standard asks (above).
 - What stays on the machine after it: Swift packages, OneGate's pinned tools and its jars as fetched (in the clone's git
   folder, so no other repository's run reads them, and the next run of this one fetches none of them again), what failed
   programs printed (`~/.cache/one-gate/failures`), and the pass and the times, recorded in the

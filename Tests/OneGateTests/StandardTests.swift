@@ -726,6 +726,8 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
     "f.js": "// biome-ignore lint: x\nlet  f = 1;\ndebugger;\n",
     "c.css": ".a {\n  colr: red;\n}\n",
     "d.js": "debugger;\n",
+    "server/Package.swift": "// swift-tools-version: 6.2\n",
+    "server/Package.resolved": "{\"originHash\": \"00\", \"pins\": [], \"version\": 3}\n",
   ]) { folder in
     #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
@@ -733,7 +735,7 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
   for part in [
     "biome.json: OneGate holds", "a.swift:1:6: error: [Spacing]", "b.swift:1: XCTest is imported",
     "c.css:2:3:", "d.js:1:", "e.swift:1\n", "e.swift:2: @unchecked Sendable",
-    "f.js:1: biome-ignore", "f.js:3:",
+    "f.js:1: biome-ignore", "f.js:3:", "server/Package.resolved: its originHash is 00…",
   ] {
     #expect(said.contains(part), "\(part) is not in: \(said)")
   }
