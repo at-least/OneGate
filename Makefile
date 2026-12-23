@@ -39,4 +39,4 @@ mac:
 	ssh "$(ONE_GATE_MAC)" "mkdir -p $(copy)"
 	rsync -a --delete --exclude .build $(kept) ./ $(ONE_GATE_MAC):$(copy)/
 	ssh "$(ONE_GATE_MAC)" "cd $(copy) && make test"
-	@echo 'make mac: passed. The paths and commands above are those of $(ONE_GATE_MAC), in its folder ~/$(copy): one is run from here as ssh "$(ONE_GATE_MAC)" "cd $(copy) && …"'
+	@echo 'make mac: passed. The paths and commands above are those of $(ONE_GATE_MAC), in its folder ~/$(copy): one is run from here as ssh "$(ONE_GATE_MAC)" "cd $(copy) && …"; a commit made here since is in it only after the next make mac'

@@ -175,7 +175,8 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
     #expect(
       ran.hasSuffix(
         " test --all --note\nmake mac: passed. The paths and commands above are those of a-mac, in its folder ~/\(copy): "
-          + "one is run from here as ssh \"a-mac\" \"cd \(copy) && …\""), "\(ran)")
+          + "one is run from here as ssh \"a-mac\" \"cd \(copy) && …\"; a commit made here since is in it only after "
+          + "the next make mac"), "\(ran)")
   }
 }
 
