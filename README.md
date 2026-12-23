@@ -72,9 +72,11 @@ system does not let it.
   tag asks it. Of a system whose gate failed on the commit it says that, and what failed, by the note of GitHub's run or
   of `--unattended`. It reads what `one-gate test --all --note` wrote on each system: a git note on the commit, the record's
   line, in a ref of that system's own (`refs/notes/gate/linux`), pushed to origin. `--note` takes files that are
-  committed, and a pass recorded before is noted by it with no step run again; a run without it whose pass has no note
-  ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks of the
-  commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
+  committed, and a pass recorded before is noted by it with no step run again; on Linux, where `one-gate.Dockerfile`
+  fixes no Swift ("How a run ends, and what it records", below), it builds the image first to ask its Swift: where that is
+  the Swift that passed no step runs again, and where it is another every step does. A run without `--note` whose pass
+  has no note ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks
+  of the commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
   `one-gate passed --here`, which answers for the files as they are, by this machine's record.
 - `one-gate shipped <folder>` copies into the folder the files a passed `one-gate test --all` of the tree of HEAD's
   commit built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
@@ -941,8 +943,10 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
-  and runs no step where the pass is recorded. One that passes only the second time has no note:
-  `one-gate test --all --note` by hand gives it one.
+  and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds
+  the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step
+  does. One that passes only the
+  second time has no note: `one-gate test --all --note` by hand gives it one.
 - After a pass on Linux, `one-gate reads` (above) runs when `one-gate.json` changed since it last did, or once
   `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
   the repository's session, and the pass stands.
@@ -1089,7 +1093,7 @@ the last such line is the one. The very last line says how it ended. Its exit st
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
 | 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
-| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded |
+| 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step does |
 | 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
 | 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: the failed steps alone where it named steps, else every step. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
 | 78 | it failed, and the machine or the network may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |

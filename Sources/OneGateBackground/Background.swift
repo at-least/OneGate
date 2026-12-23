@@ -187,7 +187,8 @@ package struct Background: Sendable {
       return .ranNothing
     }
     if known.owedNote == tip {
-      // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record
+      // no step runs where the pass is recorded, as it is but where git could not read HEAD or the record; where the
+      // container's file fixes no Swift, every step runs once the image has another than the one that passed
       let again = try test(
         [oneGate, "test", "--all", "--note"], of: name,
         in: try worktree(of: name, at: tip))

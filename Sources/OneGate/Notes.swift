@@ -6,7 +6,8 @@ let notesFolder = "refs/notes/gate/"
 func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
 
 /// `one-gate test --all --note`'s exit status when every step passed and origin has no note of it, as origin did not take it
-/// or git could not read HEAD or the record of the pass: once that is mended the same words note it, and no step failed.
+/// or git could not read HEAD or the record of the pass: once that is mended the same words note it, but as
+/// `whatNotingAgainDoes` says where the image may have another Swift by then, and no step failed.
 package let passedWithNoNote: Int32 = 75
 
 /// The exit status of `one-gate test --all --note --unattended` where the first run failed as the commit's failure does
@@ -22,6 +23,16 @@ let notSurelyTheCommits: Int32 = 78
 /// commit and nothing is noted of it.
 package let couldNotRun: Int32 = 77
 
+/// What the command that notes a recorded pass (`typedToNoteThePass`) does, said after it as its subject: `noStep`, which
+/// says that no step runs, but where the container's file leaves the Swift open, as the pass is then of the Swift of its
+/// day and the image may have another.
+func whatNotingAgainDoes(in root: String, elseSaying noStep: String) throws -> String {
+  guard let open = try whatLeavesTheSwiftOpenHere(repository: root) else { return noStep }
+  return
+    "builds the image to ask its Swift, as \(open) fixes none, and notes this pass with no step run again where that is "
+    + "the Swift that passed, and else runs every step"
+}
+
 struct NotNoted: Error, CustomStringConvertible {
   let description: String
 }
@@ -33,6 +44,8 @@ func notePass(
   say: (Line) -> Void
 ) throws {
   let toNote = typedToNoteThePass(by: try ownProgram())
+  let does = try whatNotingAgainDoes(
+    in: repository.root, elseSaying: "runs no step where the pass is recorded")
   func recorded() throws -> (commit: String, line: String)? {
     do {
       // which throws where git cannot read HEAD, as the questions after it take that for a HEAD that is not there
@@ -51,7 +64,7 @@ func notePass(
       throw NotNoted(
         description:
           "every step passed, but the record of it cannot be read, so origin has no note of it and one-gate passed does not "
-          + "know: once git answers, run \(toNote) again, which runs no step where the pass is recorded: \(error)"
+          + "know: once git answers, run \(toNote) again, which \(does): \(error)"
       )
     }
   }
@@ -78,7 +91,7 @@ func notePass(
     throw NotNoted(
       description:
         "every step passed and is recorded here, but origin has no note of it, so one-gate passed does not know: run "
-        + "\(toNote) again, which runs no step: \(refusal)")
+        + "\(toNote) again, which \(does): \(refusal)")
   }
   say(
     .passed(
@@ -115,12 +128,14 @@ func sayWhereThePassHasNoNote(
     return
   }
   let toNote = typedToNoteThePass(by: try ownProgram())
+  let does = try whatNotingAgainDoes(
+    in: repository.root, elseSaying: "notes it, and runs no step again")
   say(
     .passed(
       "gate: this clone knows no note of this pass, and one-gate passed, which a release and a library's tag ask, reads notes "
         + "alone: "
         + (isCommitted
-          ? "\(toNote) notes it, and runs no step again"
+          ? "\(toNote) \(does)"
           : "a note is a commit's, and HEAD holds other files: commit these, then run \(toNote)")
     ))
 }

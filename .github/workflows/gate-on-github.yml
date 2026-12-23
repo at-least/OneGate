@@ -157,7 +157,8 @@ jobs:
             status=0
             one-gate test --all --note 2>&1 | tee -a "$RUNNER_TEMP/gate.txt" || status=$?
             # every step passed and origin has no note of it, as it did not take the push or git could not read HEAD or
-            # the record of the pass: again, which runs no step where the pass is recorded
+            # the record of the pass: again, which runs no step where the pass is recorded, and where
+            # one-gate.Dockerfile fixes no Swift builds the image first and runs none where its Swift is the one that passed
             if ((status != 75)); then break; fi
             echo "attempt $attempt passed every step, and origin has no note of it, for what is said above"
           done

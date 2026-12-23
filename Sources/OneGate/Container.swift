@@ -1073,6 +1073,15 @@ func whatFixesNoSwift(repository: String) throws -> String? {
   return image.fixesItsSwift ? nil : "\(containerFile):\(image.line): \(image.text)"
 }
 
+/// What `whatFixesNoSwift` answers, where it bears on a whole run of this machine: nil on a system whose run is in no
+/// container, and where the file is not there, without which no whole run here passes.
+func whatLeavesTheSwiftOpenHere(repository: String) throws -> String? {
+  guard GateSystem.current == .linux,
+    FileManager.default.fileExists(atPath: "\(repository)/\(containerFile)")
+  else { return nil }
+  return try whatFixesNoSwift(repository: repository)
+}
+
 /// Refuses a `FROM` of Swift's image whose tag names no full version: the image it names moves to another Swift, while
 /// the files that name it stay as they are, and what mends it is known. `on` is the Swift of this machine, as `toolchain`
 /// answers it.

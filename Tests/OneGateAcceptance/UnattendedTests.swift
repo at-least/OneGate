@@ -1051,6 +1051,19 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       ),
       "\(ran.last)")
   }
+  let image = "FROM swiftlang/swift:nightly-main-trixie"
+  try withAGate("true", files: ["one-gate.Dockerfile": "\(image)\n"]) { sent in
+    try refuseEachPush(to: sent.origin)
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(75), "\(ran.text)")
+    // a whole run on macOS is in no container
+    let does =
+      system == "Linux"
+      ? "builds the image to ask its Swift, as one-gate.Dockerfile:1: \(image) fixes none, and notes this pass with no step "
+        + "run again where that is the Swift that passed, and else runs every step"
+      : "notes it, and runs no step where the pass is recorded"
+    #expect(ran.last.contains(" test --all --note here \(does) (exit status 75)"), "\(ran.last)")
+  }
   try withAGate("false") { sent in
     try refuseEachPush(to: sent.origin)
     let ran = try sent.unattended()

@@ -10,9 +10,10 @@ private let server = Part("server") { (steps) throws(PartStopped) in try steps.s
 
 /// A clone, as one machine has it, of an origin whose one commit every part passed for there.
 private func withPassedClone(
-  of parts: [Part], _ work: (_ clone: Repository, _ folder: String) throws -> Void
+  of parts: [Part], image: String = "swift:6.4.3-trixie",
+  _ work: (_ clone: Repository, _ folder: String) throws -> Void
 ) throws {
-  try inRepository(["a": "1", containerFile: "FROM swift:6.4.3-trixie\n"]) { origin in
+  try inRepository(["a": "1", containerFile: "FROM \(image)\n"]) { origin in
     let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
     let clone = try cloned(origin, as: "clone", in: folder)
     guard runGate(parts, repository: clone.root, run: .all, say: { _ in }) == 0 else {
@@ -171,6 +172,42 @@ private final class Ran: Sendable {
         == .passed(
           "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run \(again)"
         ))
+  }
+}
+
+/// Whoever is told to run the gate again for the note alone waits for a build and maybe for every step, where the image may
+/// have another Swift than the one that passed.
+@Test(arguments: ["swift:6.4.3-trixie", "swiftlang/swift:nightly-main-trixie"])
+func theCommandThatNotesAPassSaysWhatItRunsWhereTheSwiftIsOpen(image: String) throws {
+  try withPassedClone(of: [server], image: image) { clone, _ in
+    let isOpen = image.contains("nightly") && GateSystem.current == .linux
+    let does =
+      "builds the image to ask its Swift, as \(containerFile):1: FROM \(image) fixes none, and notes this pass with no "
+      + "step run again where that is the Swift that passed, and else runs every step"
+    let command = typedInAShell([try ownProgram(), "test", "--all", "--note"])
+    let toolchain = try toolchain()
+    var said: [Line] = []
+    try sayWhereThePassHasNoNote(["server"], on: toolchain, in: clone) { said.append($0) }
+    let told = "\(said)"
+    #expect(
+      told.contains("\(command) \(isOpen ? does : "notes it, and runs no step again")"), "\(told)")
+
+    func refused() -> String {
+      refusal { try notePass(of: ["server"], on: toolchain, for: [.current], in: clone) { _ in } }
+        ?? ""
+    }
+    try git(["remote", "set-url", "origin", "/nowhere"], in: clone.root)
+    let notTaken = refused()
+    #expect(
+      notTaken.contains(
+        "\(command) again, which \(isOpen ? does : "runs no step where the pass is recorded"): "),
+      "\(notTaken)")
+    try loseTheObject(try gitAnswer(["rev-parse", "HEAD"], in: clone.root), in: clone.root)
+    let notRead = refused()
+    #expect(
+      notRead.contains(
+        "\(command) again, which \(isOpen ? does : "runs no step where the pass is recorded"): "),
+      "\(notRead)")
   }
 }
 

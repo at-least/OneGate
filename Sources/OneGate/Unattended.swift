@@ -114,11 +114,13 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .notForThisSystem:
     fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
   case .passed where run.isNotNoted:
+    let does = try whatNotingAgainDoes(
+      in: repository.root, elseSaying: "notes it, and runs no step where the pass is recorded")
     say(
       .failed(
         "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
-          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here notes it, and runs "
-          + "no step where the pass is recorded (exit status \(passedWithNoNote))"))
+          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here \(does) "
+          + "(exit status \(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
     say(
@@ -127,7 +129,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
       ))
     return 0
   case .passedAtTheSecondRun(let failed):
-    // after a check the second run was of every step, whose pass the next --note would tell of with no step run
+    // after a check the second run was of every step, whose pass the next --note would tell of as that of a first run
     try forgetPasses(in: ready.record, notIn: ready.recorded)
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
