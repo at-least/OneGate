@@ -202,6 +202,14 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
   }
 }
 
+/// The reasons that each refusal of a `Gate:` gives as an example, which pass.
+private let reasonsForNoGate = [
+  "none (documents only)", "none (one-gate test runs on the last commit of this series)",
+]
+private let whereNoGateRan =
+  "where no gate ran on this commit, write none with the reason (Gate: \(reasonsForNoGate[0]), or Gate: "
+  + "\(reasonsForNoGate[1]))"
+
 /// A message is often written before its gate ran, and reworded after it: what stands there meanwhile is no answer.
 @Test(arguments: [
   ("GATE1", "none", "Gate: says GATE1"), ("to be written", "none", "Gate: says to be written"),
@@ -222,6 +230,8 @@ func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throw
     let refused = try #require(refusal(folder))
     #expect(refused.hasPrefix("commit \(short) Title: \(said), "), "\(refused)")
     #expect(!refused.contains("git reads no"), "\(refused)")
+    let line = try #require(refused.split(separator: "\n").first)
+    #expect(line.hasSuffix(whereNoGateRan) == said.hasPrefix("Gate:"), "\(line)")
   }
 }
 
@@ -252,6 +262,7 @@ private let old = "gate"
   "one-gate test.",
   "`one-gate test`.", "`one-gate test.`", "one-gate test on builder.", "one-gate test -v",
   "onegate test --all on macOS", "`\(old) test`.", "one-gate\ttest",
+  "`one-gate test` on builder", "`one-gate test` on `builder`.",
   // `passed` is a subcommand too
   "\(old) passed on Linux",
 ])
@@ -275,26 +286,25 @@ func oneGatesCommandWithNothingTheRunPrintedIsNoTrailer(gate: String) throws {
 /// gives passes.
 @Test(arguments: [
   ("one-gate test on builder", "one-gate test on builder"), ("`one-gate test`.", "one-gate test"),
-  ("one-gate\ttest", "one-gate test"), ("onegate test on builder", "onegate test on builder"),
+  ("one-gate\ttest", "one-gate test"), ("`one-gate test` on builder", "one-gate test on builder"),
+  ("onegate test on builder", "onegate test on builder"),
   ("\(old) test", nil), ("\(old) test on builder", nil), ("one-gate test --all on builder", nil),
   ("one-gate standard", nil), ("one-gate test fleet/unit on Linux", nil),
 ])
 func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?) throws {
-  let answers = [
-    "\(command ?? "one-gate test"): \"gate: passed, every test step ran\"",
-    "none (documents only)", "none (one-gate test runs on the last commit of this series)",
-  ]
+  let answers =
+    [
+      "\(command ?? "one-gate test"): \"gate: passed, every test step ran\""
+    ] + reasonsForNoGate
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
     let line = try #require(refusal(folder)?.split(separator: "\n").first)
     let wanted =
       command == nil
       ? "write after the command the line its own run ended with, as is done here for another command, one-gate test "
         + "(Gate: \(answers[0]))"
-      : "write after the command the line that tells how its run ended (Gate: \(answers[0]))"
-    #expect(
-      line.hasSuffix(
-        "printed: \(wanted); where no gate ran on this commit, write none with the reason (Gate: \(answers[1]), or "
-          + "Gate: \(answers[2]))"), "\(line)")
+      : "write after the command the line that tells how its run ended, as it was printed (where every step ran and "
+        + "passed: Gate: \(answers[0]))"
+    #expect(line.hasSuffix("printed: \(wanted); \(whereNoGateRan)"), "\(line)")
   }
   try withUnpushed(answers.map { "Title\n\nGate: \($0)\nUntested: none" }) { folder in
     #expect(refusal(folder) == nil)
@@ -319,6 +329,8 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     "one-gate test app",
     // a count is no step, and a dash alone no flag
     "one-gate test 733/733", "one-gate test - 730/730", "one-gate test --all 12/12",
+    // nor is an address of a run
+    "one-gate test https://github.com/owner/app/actions/runs/123",
     // a command of another program, one that runs OneGate's elsewhere too, or no subcommand of OneGate's
     "go mod tidy", "swift build", "elsewhere one-gate test", "\(old) green",
   ]
