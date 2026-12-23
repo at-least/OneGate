@@ -4,6 +4,12 @@
 let formerProgram = "onegate"
 package let formerDescriptionFile = "onegate.json"
 
+/// Whether a tree, of which `has` is asked, is one the former program runs still: it holds that one's description, and
+/// none of this one's.
+func hasNotMoved(where has: (String) throws -> Bool) rethrows -> Bool {
+  try has(formerDescriptionFile) && !has(descriptionFile)
+}
+
 /// Refuses `root`, a checkout that holds the former program's description, naming what to run there; `words` are those
 /// this program was given.
 func refuseTheFormerDescription(

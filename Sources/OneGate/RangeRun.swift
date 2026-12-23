@@ -4,9 +4,15 @@ import Foundation
 let rangeReviewBound = 90 * 60
 
 /// The prompt of a range: the machine's words, then what is given, what is reviewed, and how to answer, which OneGate
-/// reads.
-func rangePrompt(own: String, repository: String, range: ReviewRange, form: RangeCopyForm) -> String
-{
+/// reads. The tests are run by the program whose description the tip has in `clone`, as a repository that has not moved
+/// from the former one is reviewed too.
+func rangePrompt(
+  own: String, repository: String, in clone: String, range: ReviewRange, form: RangeCopyForm
+) throws -> String {
+  let holding = try Repository(holding: clone)
+  let isOfTheFormer = try hasNotMoved { try holding.blob($0, of: range.tip) != nil }
+  let (program, file) =
+    isOfTheFormer ? (formerProgram, formerDescriptionFile) : ("one-gate", descriptionFile)
   let leftOut = leftOutOfAReview.joined(separator: " ")
   let reviewed = "\(range.excluded.joined(separator: ","))..\(range.tip)"
   let count = "\(range.commits.count) commit\(range.commits.count == 1 ? "" : "s")"
@@ -26,8 +32,8 @@ func rangePrompt(own: String, repository: String, range: ReviewRange, form: Rang
 
     The folder is yours to build and write in, and the tools of this machine are on the PATH. Prove a point by running \
     it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
-    with a one-gate.json runs its tests by `one-gate test --step <part>/<step> --filter <text>`, and `one-gate test --all` \
-    runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
+    with a \(file) runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and `\(program) test \
+    --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
     keys and the services of this machine: a test that fails for want of those is no fault of the range.
 
     Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line title>`, \
@@ -165,9 +171,9 @@ private struct RangeUnderReview {
         say(.passed("one-gate review: the range is given as the tip's tree alone, as \(why)"))
         mounts.append(Mount(on: beside, at: "/review/range", readOnly: true))
       }
-      let prompt = rangePrompt(
+      let prompt = try rangePrompt(
         own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
-        repository: repository, range: range, form: answered.form)
+        repository: repository, in: clone, range: range, form: answered.form)
       let given = try runReviewer(
         reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
         bound: rangeReviewBound, home: home, folder: folder, say: say)

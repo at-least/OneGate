@@ -432,3 +432,28 @@ private func copied(
     #expect(!FileManager.default.fileExists(atPath: review))
   }
 }
+
+/// A reviewer who is told of a program that refuses the repository runs no test of it. One with both descriptions is
+/// `one-gate`'s, whose refusal says what to do with the old one.
+@Test(arguments: [
+  ([:], "one-gate"), (["one-gate.json": "{}"], "one-gate"), (["onegate.json": "{}"], "onegate"),
+  (["one-gate.json": "{}", "onegate.json": "{}"], "one-gate"),
+])
+func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
+  descriptions: [String: String], program: String
+) throws {
+  try inRepository(["a": "1"].merging(descriptions) { $1 }) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    // what the checkout holds is not what is reviewed
+    try write(["one-gate.json": "{}"], in: folder)
+    let prompt = try rangePrompt(
+      own: "Review.", repository: "app", in: folder,
+      range: ReviewRange(
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
+      form: .history)
+    #expect(
+      prompt.contains(
+        " A repository with a \(program).json runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and "
+          + "`\(program) test --all` runs every one, "), "\(prompt)")
+  }
+}
