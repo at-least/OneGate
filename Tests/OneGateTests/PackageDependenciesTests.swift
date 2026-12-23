@@ -774,10 +774,20 @@ private func inARepositoryThatFetches(
   }
 }
 
+/// Longer than a look takes on a busy machine, and short beside the time that what was resolved is kept.
+private let aWhile: TimeInterval = 600
+
+/// The file as one written so long ago that `seconds` are left of its time.
+private func setKept(_ file: String, secondsFromItsEnd seconds: TimeInterval) throws {
+  try FileManager.default.setAttributes(
+    [.modificationDate: Date(timeIntervalSinceNow: seconds - PackagesKept.secondsKept)],
+    ofItemAtPath: file)
+}
+
 /// Many a library has git ignore its Package.resolved, and SwiftPM adds the package of a trait that is off to one that
 /// lacks it: each would be resolved at every look.
 @Test(arguments: [[:], ["Package.resolved": "{\"pins\": [], \"version\": 2}\n"]])
-func whatSwiftPMAddedNoPinForIsKeptAWeek(_ pins: [String: String]) throws {
+func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String]) throws {
   try inARepositoryThatFetches(pins) { folder, words in
     let kept = "\(folder)/.git/kept"
     let first = try off(folder, keptIn: kept)
@@ -786,26 +796,24 @@ func whatSwiftPMAddedNoPinForIsKeptAWeek(_ pins: [String: String]) throws {
     try FileManager.default.removeItem(atPath: "\(words)/.git")
     try git(["init", "--quiet"], in: words)
     try commit("another", in: words)
+    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
+    try setKept("\(kept)/\(file)", secondsFromItsEnd: aWhile)
     let again = try off(folder, keptIn: kept)
     #expect(again == [])
 
-    // a version published since is met within a week
-    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)],
-      ofItemAtPath: "\(kept)/\(file)")
+    // a version published since is met then
+    try setKept("\(kept)/\(file)", secondsFromItsEnd: -aWhile)
     #expect(throws: Refused.self) { try off(folder, keptIn: kept) }
   }
 }
 
 /// Each manifest and each set of pins leaves a file of its own, which nothing else would delete.
-@Test func whatWasKeptOverAWeekAgoIsDeletedAsAnotherIsKept() throws {
+@Test func whatWasKeptForItsTimeIsDeletedAsAnotherIsKept() throws {
   try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
     let kept = "\(folder)/.git/kept"
     try write(["old.json": "", "new.json": ""], in: kept)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)],
-      ofItemAtPath: "\(kept)/old.json")
+    try setKept("\(kept)/old.json", secondsFromItsEnd: -aWhile)
+    try setKept("\(kept)/new.json", secondsFromItsEnd: aWhile)
     _ = try off(folder, package: "app/Package.swift", keptIn: kept)
     let left = try FileManager.default.contentsOfDirectory(atPath: kept)
     #expect(!left.contains("old.json"), "\(left)")

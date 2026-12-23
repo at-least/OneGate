@@ -129,10 +129,13 @@ private func shownMounts(_ shown: [String]) throws -> [Mount] {
     + shown.map(Mount.shown)
 }
 
+/// The oldest systemd that starts a review's sandbox.
+let systemdOfASandbox = 257
+
 /// Refuses a machine on which no review's sandbox starts, before any review is begun, as that is no review's failure.
 func refuseUnlessASandboxStarts(shown: [String]) throws {
   let wanted =
-    "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd 257 or later, a user manager "
+    "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd \(systemdOfASandbox) or later, a user manager "
     + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
   #if os(Linux)
     let (end, text) = try inFolder { temporary in

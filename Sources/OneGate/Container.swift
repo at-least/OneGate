@@ -600,7 +600,7 @@ private func started(
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
     "\(inside.downloads):\(home)/.cache/org.swift.swiftpm",
-    "\(inside.tools):\(home)/.cache/one-gate/tools", "\(inside.jars):\(home)/.cache/one-gate/jars",
+    "\(inside.tools):\(home)/\(toolsFolderInHome)", "\(inside.jars):\(home)/\(jarsFolderInHome)",
     "\(inside.program):\(gateInTheContainer):ro", "\(inside.passwd):/etc/passwd:ro",
     "\(inside.group):/etc/group:ro",
   ]
@@ -779,8 +779,8 @@ private struct Inside {
     group = "\(folder)/group"
     // docker makes a folder to mount at that is not there, as root, which this user could not delete after
     var folders = [
-      "\(home)/.cache/org.swift.swiftpm", "\(home)/.cache/one-gate/failures",
-      "\(home)/.cache/one-gate/tools", "\(home)/.cache/one-gate/jars", downloads, tools, jars,
+      "\(home)/.cache/org.swift.swiftpm", "\(home)/\(failuresFolderInHome)",
+      "\(home)/\(toolsFolderInHome)", "\(home)/\(jarsFolderInHome)", downloads, tools, jars,
       failures,
     ]
     if repository.root.hasPrefix("\(real)/") {

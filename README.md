@@ -106,8 +106,8 @@ system does not let it.
   wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is to
   print what was found broken: it judges none, and asks for each to be read. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
-  took over a second is said with its time. Each file that changed, was deleted or was added while it ran, or while
-  `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
+  took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
+  deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
   git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
   reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
   run of it that failed names none. `one-gate standard --each <folder of clones>` holds the tip of origin's main of each
@@ -524,9 +524,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   one is not imported by its own name, or an import is of no target, no product depended on and no module of the
   toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
-  in `~/.cache/one-gate/packages` for a week, by what the manifest gives and by the `Package.resolved`, so the next look
-  resolves and fetches nothing (`PackagesKept` in Sources/OneGate/PackageDependencies.swift); a full run on Linux, whose
-  container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
+  in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what
+  the manifest gives and by the `Package.resolved`, so the next look resolves and fetches nothing; a full run on Linux,
+  whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
@@ -783,8 +783,8 @@ done that work is not. The first run to need it makes it, which takes some minut
 booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. The work is
 given one once `simctl bootstatus -b` has answered and `simctl list` shows it booted: one it shows off is refused, and
 one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGate/Simulator.swift is
-said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<eight digits>`, and held
-by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
+said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<digits of its
+own>`, and held by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
 is. `onegate` and `one-gate` share that folder, the settled simulators and the turn below while both are on a machine
 (Sources/OneGate/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:

@@ -163,6 +163,46 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
+/// The README gives each folder of a home's cache as the code has it, and what stands after it by a name in brackets.
+@Test func theREADMEGivesEachFolderOfTheCacheAsTheCodeHasIt() throws {
+  let folders = [
+    findingsCloneInHome, reviewsFolderInHome, locksFolderInHome, simulatorsFolderInHome,
+    toolsFolderInHome, jarsFolderInHome, failuresFolderInHome, packagesFolderInHome,
+  ]
+  // the install's own commands alone go by this one
+  let ofTheInstall = ".cache/one-gate/source-\(oneGateVersion)"
+  let given = Set(
+    try readme().matches(of: /~\/(\.cache\/one-?gate\/[A-Za-z0-9._-]+)/).map {
+      String($0.output.1)
+    })
+  #expect(given.sorted() == (folders + [ofTheInstall]).sorted())
+}
+
+/// The README gives the versions a machine needs, for who installs them, as the refusals do.
+@Test func theREADMEGivesTheVersionsAMachineNeedsAsTheCodeHasThem() throws {
+  let text = try readme()
+  #expect(text.contains("it needs Linux, systemd \(systemdOfASandbox) or later"))
+  #expect(text.contains("It needs node \(nodeOfTheTests), and"))
+  let workflow = try String(
+    contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
+  let machines = Set(workflow.matches(of: /runs-on: (\S+)/).map { String($0.output.1) })
+  #expect(machines.count == 1)
+  for machine in machines { #expect(text.contains("on GitHub's\n  `\(machine)`")) }
+}
+
+/// The table of the exit statuses is held row by row; this holds each that the README's other sentences give.
+@Test func everyExitStatusTheREADMEGivesIsOneOfTheCodes() throws {
+  let given = Set(
+    try readme().matches(of: /\b(?:with|or|status) (6[0-9]|7[0-9])\b/).map { String($0.output.1) })
+  let codes = [
+    notJudged, passedWithNoNote, passedAtTheSecondRunAlone, couldNotRun, notSurelyTheCommits,
+    notEachLookedAt,
+  ]
+  #expect(!given.isEmpty)
+  #expect(given.subtracting(codes.map(String.init)) == [])
+  #expect(try readme().contains("and `one-gate due` ends with \(notEachLookedAt) for it."))
+}
+
 /// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
 @Test func theREADMENamesEachSubcommand() throws {
   let named = Set(try readme().matches(of: /`one-gate ([a-z-]+)/).map { String($0.output.1) })
