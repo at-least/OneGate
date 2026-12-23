@@ -1,7 +1,7 @@
 # What OneGate's own whole gate runs in: Debian 13 with Swift, and what its tests start.
 FROM swift:6.4.3-trixie
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \
-    ca-certificates curl jq make openjdk-21-jdk-headless openssh-client procps python3 strace unzip xz-utils \
+    ca-certificates curl jq make openjdk-21-jdk-headless openssh-client procps python3 rsync strace unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
 # not Debian's: its node takes no type out of TypeScript, and it has no package of uv
 RUN set -eu; \

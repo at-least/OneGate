@@ -10,6 +10,8 @@ package func statusWhereNothingRan(_ words: [String]) -> Int32 {
 
 /// What stands before a run nobody watches: the commit it is of, and where its output goes.
 private struct Ready {
+  /// The file of the program that runs the gate.
+  let program: String
   let repository: Repository
   let name: String
   let commit: String
@@ -33,7 +35,7 @@ func runUnattended(
   saidWhenSignalled(say: say) {
     var logs: [String] = []
     do {
-      let ready = try ready(words, in: folder, home: home, say: say)
+      let ready = try ready(words, in: folder, home: home, program: program, say: say)
       let name = ready.name
       let run = try inFolder { scratch in
         let stopped = "\(scratch)/stopped"
@@ -68,7 +70,7 @@ func runUnattended(
 }
 
 private func ready(
-  _ words: [String], in folder: String, home: String, say: (Line) -> Void
+  _ words: [String], in folder: String, home: String, program: String, say: (Line) -> Void
 ) throws -> Ready {
   _ = try Run.asked(by: words)
   let repository = try Repository(holding: folder)
@@ -84,7 +86,8 @@ private func ready(
   }
   let record = try repository.recordFile(of: tree)
   return Ready(
-    repository: repository, name: try reviewedName(of: repository.root), commit: commit, logs: logs,
+    program: program, repository: repository, name: try reviewedName(of: repository.root),
+    commit: commit, logs: logs,
     record: record,
     recorded: try linesRecorded(in: record))
 }
@@ -109,13 +112,13 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended "
   switch run.end {
   case .notForThisSystem:
-    fatalError("ready(_:in:home:say:) refuses a gate that does not run on this system")
+    fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
   case .passed where run.isNotNoted:
     say(
       .failed(
         "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
-          + "for what is said above: once that is mended, one-gate test --all --note here notes it, and runs no step where "
-          + "the pass is recorded (exit status \(passedWithNoNote))"))
+          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here notes it, and runs "
+          + "no step where the pass is recorded (exit status \(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
     say(

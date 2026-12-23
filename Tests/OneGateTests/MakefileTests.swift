@@ -78,52 +78,104 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     let real = try answer(["pwd", "-P"], in: folder)
     let copy =
       ".cache/one-gate-gate/\(host)" + real.replacing("/", with: "-").replacing(" ", with: "-")
-    #expect(text.contains("rsync -a --delete --exclude .build ./ a-mac:\(copy)/\n"), "\(text)")
+    #expect(text.contains(" ./ a-mac:\(copy)/\n"), "\(text)")
   }
 }
 
+/// Stand-ins of swift and of the program it builds, for the Makefile in `folder`: `swift build` writes the program where
+/// it is told to, and the program, as `one-gate` does, ends a run of all by the command that notes the pass, by its own
+/// file. That run writes another build where the package's own `swift build` puts one, as the gate's check `build` does.
+private func writeStandInsOfTheBuild(in folder: String) throws {
+  let program = """
+    #!/bin/sh
+    echo "the program make built: $*"
+    if [ "$*" = "test --all" ]; then
+      mkdir -p .build/debug
+      printf '#!/bin/sh\\necho another build\\n' >.build/debug/new
+      chmod +x .build/debug/new
+      mv .build/debug/new .build/debug/one-gate
+      echo "'$0' test --all --note"
+    fi
+
+    """
+  let swift = """
+    #!/bin/sh
+    [ "$1" = build ] || exit 0
+    scratch=.build
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --scratch-path ]; then scratch=$2; fi
+      shift
+    done
+    mkdir -p "$scratch/debug"
+    cp program "$scratch/debug/one-gate"
+    chmod +x "$scratch/debug/one-gate"
+
+    """
+  try write(["program": program, "bin/swift": swift], in: folder)
+  try makeExecutable("\(folder)/bin/swift")
+}
+
 /// A pass is recorded for the program that gave it, by its bytes, and the gate's own check `build` writes the package's
-/// programs once more, by another build system, where `swift build` puts them. The last line of `make test` gives the
-/// command that notes the pass, as a shell takes it from any folder, and it runs the program the gate was run by.
+/// programs once more, by another build system, where `swift build` puts them. The last line of `make test` is the
+/// program's own, the command that notes the pass, and it runs the program the gate was run by.
 @Test func theLastLineOfMakeTestNotesThePassByTheProgramThatGaveIt() throws {
   try withMakefile(in: "a checkout") { folder in
-    let program = """
-      #!/bin/sh
-      echo "the program make built: $*"
-      if [ "$*" = "test --all" ]; then
-        mkdir -p .build/debug
-        printf '#!/bin/sh\\necho another build\\n' >.build/debug/new
-        chmod +x .build/debug/new
-        mv .build/debug/new .build/debug/one-gate
-      fi
-
-      """
-    let swift = """
-      #!/bin/sh
-      [ "$1" = build ] || exit 0
-      scratch=.build
-      while [ $# -gt 0 ]; do
-        if [ "$1" = --scratch-path ]; then scratch=$2; fi
-        shift
-      done
-      mkdir -p "$scratch/debug"
-      cp program "$scratch/debug/one-gate"
-      chmod +x "$scratch/debug/one-gate"
-
-      """
-    try write(["program": program, "bin/swift": swift], in: folder)
-    try makeExecutable("\(folder)/bin/swift")
+    try writeStandInsOfTheBuild(in: folder)
     let ran = try answer(
       ["/usr/bin/make", "test"], in: folder,
       environment: .ofThisProcess(
         adding: outsideAnyMake.merging(["PATH": "\(folder)/bin:/usr/bin:/bin"]) { $1 }))
-    #expect(ran.contains("\nthe program make built: test --all"), "\(ran)")
-    let last = try #require(ran.split(separator: "\n").last)
-    let command = try #require(
-      last.components(separatedBy: "runs no step again: ").dropFirst().last)
+    #expect(ran.contains("\nthe program make built: test --all\n"), "\(ran)")
+    let command = try #require(ran.split(separator: "\n").last)
     #expect(
-      try answer(["sh", "-c", command], in: "/")
+      try answer(["sh", "-c", String(command)], in: "/")
         == "the program make built: test --all --note", "\(ran)")
+  }
+}
+
+/// What the Mac's gate prints last is a command for the Mac, which runs no step again while the Mac's record of the pass
+/// stands: so the next copy leaves the records there, and puts none of this machine's in their place. A folder of the
+/// test's own is the Mac's home here, which a stand-in of ssh runs the commands in.
+@Test func makeMacLeavesTheMacsRecordsAndSaysWhereItsCommandsRun() throws {
+  try withMakefile(in: "checkout") { folder in
+    let mac = "\(folder)/../mac"
+    let ssh = """
+      #!/bin/sh
+      unset MAKELEVEL MAKEFLAGS MFLAGS
+      shift
+      cd "$MAC" && exec sh -c "$*"
+
+      """
+    try writeStandInsOfTheBuild(in: folder)
+    try write(
+      [
+        "bin/ssh": ssh, ".git/HEAD": "ref: refs/heads/main\n", ".git/gate-records/ours": "",
+        ".git/gate-shipped/ours": "",
+      ], in: folder)
+    try makeExecutable("\(folder)/bin/ssh")
+    let host = try answer(["hostname", "-s"])
+    let real = try answer(["pwd", "-P"], in: folder)
+    let copy = ".cache/one-gate-gate/\(host)" + real.replacing("/", with: "-")
+    try write(
+      [
+        "\(copy)/.git/gate-records/theirs": "", "\(copy)/.git/gate-shipped/theirs": "",
+        "\(copy)/.git/refs/heads/gone": "", "\(copy)/gone": "",
+      ], in: mac)
+    let environment = withAMac.merging([
+      "PATH": "\(folder)/bin:/usr/bin:/bin", "MAC": mac,
+    ]) { $1 }
+    let ran = try answer(
+      ["/usr/bin/make", "mac"], in: folder, environment: .ofThisProcess(adding: environment))
+    let there = Set(
+      try FileManager.default.subpathsOfDirectory(atPath: "\(mac)/\(copy)"))
+    #expect(
+      there.filter { $0.hasSuffix("/ours") || $0.hasSuffix("/theirs") || $0.hasSuffix("gone") }
+        .sorted() == [".git/gate-records/theirs", ".git/gate-shipped/theirs"], "\(ran)")
+    #expect(there.isSuperset(of: ["Makefile", ".git/HEAD"]), "\(there)")
+    #expect(
+      ran.hasSuffix(
+        " test --all --note\nmake mac: passed. The paths and commands above are those of a-mac, in its folder ~/\(copy): "
+          + "one is run from here as ssh \"a-mac\" \"cd \(copy) && …\""), "\(ran)")
   }
 }
 

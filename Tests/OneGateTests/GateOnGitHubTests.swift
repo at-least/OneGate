@@ -200,8 +200,8 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
     ["sh", "-c", "\(words) --dry-run"], in: root,
     environment: .ofThisProcess(adding: outsideAnyMake)
   ).split(separator: "\n")
-  #expect(lines.count == 3, "\(lines)")
+  #expect(lines.count == 2, "\(lines)")
   #expect(lines.first?.hasSuffix("swift test --package-path MachineTests") == true, "\(lines)")
-  #expect(lines.dropFirst().first?.hasSuffix("test --all") == true, "\(lines)")
-  #expect(lines.last?.hasPrefix("echo ") == true, "\(lines)")
+  // last, as what it says of its pass is what whoever ran it is to do next
+  #expect(lines.last?.hasSuffix("test --all") == true, "\(lines)")
 }

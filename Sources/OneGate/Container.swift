@@ -870,6 +870,26 @@ package func ownProgram() throws -> String {
   return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
 }
 
+/// The words as they are typed in a shell to run `program`, the file of this one, again: a pass is of the program that
+/// gave it, by its bytes, so where `one-gate` on the PATH is another file, as beside a build of a checkout, or none, the
+/// file is named by its whole path.
+func typedToRunThisAgain(
+  _ words: [String], program: String,
+  path: String = environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet
+) -> String {
+  let found = findExecutable(
+    "one-gate", on: path, in: FileManager.default.currentDirectoryPath)
+  let isThis =
+    found.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+    == URL(fileURLWithPath: program).resolvingSymlinksInPath().path
+  return typedInAShell([isThis ? "one-gate" : program] + words)
+}
+
+/// What is typed to note the pass of the program at `program`.
+func typedToNoteThePass(by program: String) -> String {
+  typedToRunThisAgain(["test", "--all", "--note"], program: program)
+}
+
 /// This program's file, refused where it reads Swift's libraries from this machine, whose paths no container has.
 @discardableResult
 func ownProgramForTheContainer() throws -> String {

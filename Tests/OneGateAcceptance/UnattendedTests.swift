@@ -984,6 +984,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let ran = try sent.unattended()
     #expect(ran.end == .exited(75), "\(ran.text)")
     #expect(ran.last.contains("passed every step, and origin has no note of it"))
+    // by the file that ran, as no one-gate on the PATH here is it
+    #expect(
+      ran.last.contains(
+        ": once that is mended, \(try folderOfOneGate())/one-gate test --all --note here notes it, and runs no step "
+      ),
+      "\(ran.last)")
   }
   try withAGate("false") { sent in
     try refuseEachPush(to: sent.origin)

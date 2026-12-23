@@ -144,7 +144,9 @@ private final class Ran: Sendable {
       + "alone: "
     let notNoted = test("--all")
     #expect(notNoted.status == 0, "\(notNoted.said)")
-    let told = Line.passed("\(toNote)one-gate test --all --note notes it, and runs no step again")
+    // this process's own file, as no one-gate on the PATH is it
+    let again = typedInAShell([try ownProgram(), "test", "--all", "--note"])
+    let told = Line.passed("\(toNote)\(again) notes it, and runs no step again")
     #expect(notNoted.said.last == told)
 
     let noted = test("--all", "--note")
@@ -168,8 +170,32 @@ private final class Ran: Sendable {
     #expect(
       notCommitted.said.last
         == .passed(
-          "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run one-gate test --all --note"
+          "\(toNote)a note is a commit's, and HEAD holds other files: commit these, then run \(again)"
         ))
+  }
+}
+
+/// A pass is of the program that gave it, and the installed one, which `one-gate` names in a shell, may be another: by
+/// it every step would run again.
+@Test func theCommandThatRunsThisProgramAgainNamesItsFileWhereOneGateIsAnother() throws {
+  try inFolder { folder in
+    let own = "\(folder)/a checkout/one-gate"
+    try write(
+      ["a checkout/one-gate": "#!/bin/sh\n", "installed/one-gate": "#!/bin/sh\n"], in: folder)
+    for program in [own, "\(folder)/installed/one-gate"] { try makeExecutable(program) }
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/linked", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/linked/one-gate", withDestinationPath: own)
+    let byItsPath = "'\(own)' test --all"
+    for (path, typed) in [
+      ("\(folder)/a checkout:\(folder)/installed", "one-gate test --all"),
+      ("\(folder)/linked", "one-gate test --all"),
+      ("\(folder)/installed:\(folder)/linked", byItsPath), ("\(folder)", byItsPath),
+      ("", byItsPath),
+    ] {
+      #expect(typedToRunThisAgain(["test", "--all"], program: own, path: path) == typed, "\(path)")
+    }
   }
 }
 

@@ -10,7 +10,8 @@
   of it is mended and tagged there first.
 - This repository's gate is run by the program built from the checkout: `make build`, then
   `.build/program/debug/one-gate test` before each stage's commit. `make test`, the whole gate, ends with the command
-  that notes its pass, by that program too, as a pass counts for the program that gave it alone.
+  that notes its pass where it recorded one, by that program's whole path, as a pass counts for the program that gave it
+  alone.
 - A version is tagged once `make test` passes on Linux and `make mac`, the gate on the Mac in a copy of the tree,
   passes: the sources have branches for each system.
 

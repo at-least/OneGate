@@ -32,6 +32,7 @@ func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
 ) throws {
+  let toNote = typedToNoteThePass(by: try ownProgram())
   func recorded() throws -> (commit: String, line: String)? {
     do {
       // which throws where git cannot read HEAD, as the questions after it take that for a HEAD that is not there
@@ -50,14 +51,14 @@ func notePass(
       throw NotNoted(
         description:
           "every step passed, but the record of it cannot be read, so origin has no note of it and one-gate passed does not "
-          + "know: once git answers, run one-gate test --all --note again, which runs no step where the pass is recorded: "
-          + "\(error)")
+          + "know: once git answers, run \(toNote) again, which runs no step where the pass is recorded: \(error)"
+      )
     }
   }
   guard let (commit, line) = try recorded() else {
     throw Refused(
-      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run one-gate test "
-        + "--all --note again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
+      "the pass is recorded for no files HEAD holds, and a note is a commit's: commit what is not, and run "
+        + "\(toNote) again; what the gate itself wrote in the checkout while it ran, it is to write elsewhere"
     )
   }
   for system in GateSystem.allCases
@@ -76,8 +77,8 @@ func notePass(
   if let refusal {
     throw NotNoted(
       description:
-        "every step passed and is recorded here, but origin has no note of it, so one-gate passed does not know: run one-gate "
-        + "test --all --note again, which runs no step: \(refusal)")
+        "every step passed and is recorded here, but origin has no note of it, so one-gate passed does not know: run "
+        + "\(toNote) again, which runs no step: \(refusal)")
   }
   say(
     .passed(
@@ -113,13 +114,14 @@ func sayWhereThePassHasNoNote(
         "gate: whether this pass has a note, which one-gate passed reads, is not known: \(error)"))
     return
   }
+  let toNote = typedToNoteThePass(by: try ownProgram())
   say(
     .passed(
       "gate: this clone knows no note of this pass, and one-gate passed, which a release and a library's tag ask, reads notes "
         + "alone: "
         + (isCommitted
-          ? "one-gate test --all --note notes it, and runs no step again"
-          : "a note is a commit's, and HEAD holds other files: commit these, then run one-gate test --all --note")
+          ? "\(toNote) notes it, and runs no step again"
+          : "a note is a commit's, and HEAD holds other files: commit these, then run \(toNote)")
     ))
 }
 

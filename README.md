@@ -1110,7 +1110,8 @@ same owner takes later is to go from the description, as that one's clones would
 `make test` builds `one-gate` from the checkout and has it run the whole gate that `one-gate.json` here describes.
 Before that it runs `MachineTests/` by `swift test` itself: what a run in a container cannot hold, as it has no docker
 and no user manager, and that the program refuses what fails, which a program that passed whatever fails would not say
-of itself. Once all of it passed, the last line is the command that notes the pass on the commit. AGENTS.md says on
+of itself. Once all of it passed and the pass is recorded, the last line is the command that notes it on the commit, by the
+program that gave it. AGENTS.md says on
 which systems it passes before a version is tagged.
 
 Each push to main runs both on GitHub's machines, by `.github/workflows/gate.yml` here: the job `gate`, every public

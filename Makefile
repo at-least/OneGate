@@ -21,7 +21,6 @@ build:
 test: build
 	ONE_GATE="$(one-gate)" swift test --package-path MachineTests
 	"$(one-gate)" test --all
-	@echo 'make test: passed. Once these files are a commit and it is checked out, this notes its pass, and runs no step again: "$(one-gate)" test --all --note'
 
 format: build
 	"$(one-gate)" format
@@ -30,10 +29,14 @@ format: build
 # the path is one word in each command below
 empty :=
 copy = .cache/one-gate-gate/$(shell hostname -s)$(subst $(empty) ,-,$(subst /,-,$(CURDIR)))
+# the passes the Mac recorded, and the files kept for them, stay in the copy's .git, where this machine's have no place:
+# without them the command that make test there gives for the note would run every step again
+kept := --exclude=/.git/gate-records --exclude=/.git/gate-shipped
 # this repository is public, so the Mac's name is the environment's to give
 mac:
 	@test -n "$(ONE_GATE_MAC)" || { echo "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> make mac" >&2; exit 1; }
 	@test -d .git || { echo "make mac: .git here is no folder, so the Mac's copy would be no repository (a worktree's .git is a file naming a folder of this machine): run make mac in a checkout whose .git is a folder, as git worktree list names the main one first" >&2; exit 1; }
 	ssh "$(ONE_GATE_MAC)" "mkdir -p $(copy)"
-	rsync -a --delete --exclude .build ./ $(ONE_GATE_MAC):$(copy)/
+	rsync -a --delete --exclude .build $(kept) ./ $(ONE_GATE_MAC):$(copy)/
 	ssh "$(ONE_GATE_MAC)" "cd $(copy) && make test"
+	@echo 'make mac: passed. The paths and commands above are those of $(ONE_GATE_MAC), in its folder ~/$(copy): one is run from here as ssh "$(ONE_GATE_MAC)" "cd $(copy) && …"'
