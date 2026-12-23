@@ -102,6 +102,21 @@ private func refusal(_ work: () throws -> Void) -> String? {
   }
 }
 
+/// Every step passed for the files, which are HEAD's: a commit or a tree that git has lost is no reason to commit them.
+@Test(arguments: ["HEAD", "HEAD^{tree}"])
+func aPassWhoseCommitGitHasLostIsNotNotedAndNoFaultOfTheFiles(lost: String) throws {
+  try withPassedClone(of: [server]) { clone, _ in
+    let toolchain = try toolchain()
+    try loseTheObject(try gitAnswer(["rev-parse", lost], in: clone.root), in: clone.root)
+    let refused = #expect(throws: NotNoted.self) {
+      try notePass(of: ["server"], on: toolchain, for: [.current], in: clone) { _ in }
+    }
+    #expect(
+      refused?.description.contains("git gives no commit or no tree of the HEAD of ") == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
 private final class Ran: Sendable {
   let times = Mutex(0)
 }

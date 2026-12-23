@@ -109,9 +109,9 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .passed where run.isNotNoted:
     say(
       .failed(
-        "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and the note of it could not "
-          + "be pushed, as said above: onegate test --all --note here pushes it and runs no step (exit status "
-          + "\(passedWithNoNote))"))
+        "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
+          + "for what is said above: once that is mended, onegate test --all --note here notes it, and runs no step where "
+          + "the pass is recorded (exit status \(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
     say(

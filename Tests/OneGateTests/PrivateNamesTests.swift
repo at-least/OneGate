@@ -322,7 +322,7 @@ private func checked(
 }
 
 /// Takes the object `id` names out of the repository, as where a disk lost it.
-private func loseTheObject(_ id: String, in folder: String) throws {
+func loseTheObject(_ id: String, in folder: String) throws {
   try FileManager.default.removeItem(
     atPath: "\(folder)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
 }

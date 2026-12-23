@@ -817,7 +817,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try refuseEachPush(to: sent.origin)
     let ran = try sent.unattended()
     #expect(ran.end == .exited(75), "\(ran.text)")
-    #expect(ran.last.contains("passed every step, and the note of it could not be pushed"))
+    #expect(ran.last.contains("passed every step, and origin has no note of it"))
   }
   try withAGate("false") { sent in
     try refuseEachPush(to: sent.origin)

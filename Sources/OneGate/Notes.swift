@@ -34,12 +34,16 @@ func notePass(
   func recorded() throws -> (commit: String, line: String)? {
     do {
       // which throws where git cannot read HEAD, as the questions after it take that for a HEAD that is not there
-      guard try headOrNoFile(of: repository.root) == "HEAD",
-        let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD"),
-        let line = try passRecorded(
-          in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain))
-      else { return nil }
-      return (commit, line)
+      guard try headOrNoFile(of: repository.root) == "HEAD" else { return nil }
+      guard let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD")
+      else {
+        throw Refused(
+          "git gives no commit or no tree of the HEAD of \(repository.root), though it has one: git fsck there names what is "
+            + "missing or broken")
+      }
+      return try passRecorded(
+        in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)
+      ).map { (commit, $0) }
     } catch {
       try refuseIfInterrupted()
       throw NotNoted(
