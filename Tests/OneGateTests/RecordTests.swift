@@ -4,29 +4,39 @@ import Testing
 
 @testable import OneGate
 
-@Test func theSwiftVersionIsReadFromBothSystemsTextOfSwiftVersion() {
+@Test func theSwiftVersionIsReadFromBothSystemsTextOfSwiftVersion() throws {
   // Linux, swift 6.4.3: its line alone
   #expect(
-    swiftVersion(
+    try swiftVersion(
       in: "Swift version 6.4.3 (swift-6.4.3-RELEASE)\nTarget: x86_64-unknown-linux-gnu\n")
       == "6.4.3")
   // macOS, swift 6.4.4: its driver's version in the errors, with no newline before what the version prints
   #expect(
-    swiftVersion(
+    try swiftVersion(
       in:
         "swift-driver version: 1.168.6Swift version 6.4.4 (swift-6.4.4-RELEASE)\nTarget: arm64-apple-macosx26.0\n"
     ) == "6.4.4")
-  #expect(swiftVersion(in: "swift-driver version: 1.168.6") == nil)
-  #expect(swiftVersion(in: "Swift version ") == nil)
+  #expect(try swiftVersion(in: "swift-driver version: 1.168.6") == nil)
+  #expect(try swiftVersion(in: "Swift version ") == nil)
+}
+
+/// Each snapshot of a branch says one version, by which a pass of yesterday's would stand for today's.
+@Test func aSnapshotOfSwiftIsNamedByItsCommitAndRefusedWhereItSaysNone() throws {
   // the snapshots of two days
   for commit in ["8e1c2b4d6f0a1b2", "0d9f3a7c5e2b468"] {
-    #expect(
-      swiftVersion(
-        in:
-          "Swift version 6.5-dev (LLVM 2a9d3f1c7b5e480, Swift \(commit))\nTarget: x86_64-unknown-linux-gnu\n"
-      )
-        == "6.5-dev-\(commit)")
+    let printed =
+      "Swift version 6.5-dev (LLVM 2a9d3f1c7b5e480, Swift \(commit))\nTarget: x86_64-unknown-linux-gnu\n"
+    #expect(try swiftVersion(in: printed) == "6.5-dev-\(commit)")
   }
+  let printed = "Swift version 6.5-dev\nTarget: x86_64-unknown-linux-gnu\n"
+  let refused = #expect(throws: Refused.self) { try swiftVersion(in: printed) }
+  let text = refused?.description ?? ""
+  #expect(
+    text.hasPrefix("swift --version names a snapshot, 6.5-dev, and no commit of Swift"), "\(text)")
+  #expect(
+    text.contains("use a release, or a snapshot whose first line ends as swift.org's do"), "\(text)"
+  )
+  #expect(text.hasSuffix("It printed: \(printed)"), "\(text)")
 }
 
 @Test func whyATreeMayNotBeTheFilesIsSaidOfItsAddItsStagedAndItsTaggedFiles() {

@@ -54,13 +54,22 @@ enum Run: Sendable, Equatable {
 }
 
 /// The version of a release, `6.4.3`. Each snapshot of a branch says the same one, `6.5-dev`, so the commit of Swift it was
-/// built from, which it says too, stands after it: a pass of one is none of another's.
-func swiftVersion(in printed: String) -> String? {
+/// built from, which it says too, stands after it: a pass of one is none of another's. One that does not say its commit is
+/// refused, as nothing would tell a pass of it from one of another snapshot, a machine's own Swift too where a whole run is
+/// of the container's, as the machine's other runs are of its own. `command` is what printed it.
+func swiftVersion(
+  in printed: String, by command: String = "swift --version"
+) throws(Refused) -> String? {
   guard let start = printed.range(of: "Swift version ") else { return nil }
   let said = printed[start.upperBound...].prefix { !$0.isNewline }
   guard let version = said.split(separator: " ").first else { return nil }
-  guard version.hasSuffix("-dev"), let commit = said.firstMatch(of: /Swift ([0-9a-f]+)\)/) else {
-    return String(version)
+  guard version.hasSuffix("-dev") else { return String(version) }
+  guard let commit = said.firstMatch(of: /Swift ([0-9a-f]+)\)/) else {
+    throw Refused(
+      "\(command) names a snapshot, \(version), and no commit of Swift it was built from, so a pass of it could not be "
+        + "told from one of another snapshot: use a release, or a snapshot whose first line ends as swift.org's do, "
+        + "(LLVM <commit>, Swift <commit>), on the PATH, or in \(containerFile) where docker was asked. It printed: \(printed)"
+    )
   }
   return "\(version)-\(commit.output.1)"
 }
@@ -72,7 +81,7 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   guard end == .exited(0) else {
     throw Refused("\(words.joined(separator: " ")) ended with \(end): \(printed)")
   }
-  guard let version = swiftVersion(in: printed) else {
+  guard let version = try swiftVersion(in: printed, by: words.joined(separator: " ")) else {
     throw Refused(
       "swift --version printed no Swift version, which the record is kept for: \(printed)")
   }
