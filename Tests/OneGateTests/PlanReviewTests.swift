@@ -214,6 +214,40 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
   }
 }
 
+/// The time of a commit made on `day`, counted from one on.
+private func time(ofDay day: Int) -> Date {
+  Date(timeIntervalSince1970: TimeInterval(1_790_000_000 + day * 24 * 3600))
+}
+
+/// git with the clock of `day`.
+private func git(_ words: [String], onDay day: Int, in folder: String) throws {
+  let time = "@\(Int(time(ofDay: day).timeIntervalSince1970)) +0000"
+  _ = try answer(
+    [
+      "env", "GIT_COMMITTER_DATE=\(time)", "GIT_AUTHOR_DATE=\(time)", "git", "-c",
+      "user.name=gate", "-c", "user.email=gate@example.com",
+    ] + words, in: folder)
+}
+
+/// Two machines may each note the start, and a plan made between the two is after it all the same. A line that no commit of
+/// the notes wrote has no time, and none is made up for it.
+@Test func aLineNotedTwiceIsOfTheFirstTimeAndOneNeverNotedIsRefused() throws {
+  try inRepository(["a": "1"]) { folder in
+    let ref = "\(reviewNotesFetched)new"
+    let line = "new m start \(try gitAnswer(["rev-parse", "HEAD"], in: folder))"
+    for day in [1, 3] {
+      try git(["notes", "--ref", ref, "append", "-m", line, "HEAD"], onDay: day, in: folder)
+    }
+    #expect(try timeNoted(line, by: "new", in: folder) == time(ofDay: 1))
+    let other = "new m start 0123456"
+    let refused = #expect(throws: Refused.self) { try timeNoted(other, by: "new", in: folder) }
+    let text = refused?.description ?? ""
+    let wanted =
+      "no commit of \(ref) in \(folder) wrote the line \(other), so when it was noted is not known\n"
+    #expect(text.hasPrefix(wanted), "\(text)")
+  }
+}
+
 /// A finished plan of a branch that is not merged is from before the start as one of main is, in the look before the start
 /// is noted and in each after it; one made on that branch since is given. The start is noted on a main that did not move
 /// for two days, so that its commit is older than the plan of the branch.
@@ -222,14 +256,7 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
     let origin = "\(folder)/../origin.git"
     try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
     try git(["remote", "add", "origin", origin], in: folder)
-    func on(day: Int, _ words: String...) throws {
-      let time = "@\(1_790_000_000 + day * 24 * 3600) +0000"
-      _ = try answer(
-        [
-          "env", "GIT_COMMITTER_DATE=\(time)", "GIT_AUTHOR_DATE=\(time)", "git", "-c",
-          "user.name=gate", "-c", "user.email=gate@example.com",
-        ] + words, in: folder)
-    }
+    func on(day: Int, _ words: String...) throws { try git(words, onDay: day, in: folder) }
     func plan(_ name: String, day: Int, isFinished: Bool = true) throws -> String {
       try write(["plans/\(name).md": "# \(name)\n"], in: folder)
       try git(["add", "--all"], in: folder)
