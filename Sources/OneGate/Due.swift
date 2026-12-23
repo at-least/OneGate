@@ -24,7 +24,7 @@ struct Due: Encodable, Equatable {
   var lastPassed: String?
   var lastPassedAt: String?
 
-  /// `lastPassed` where no commit looked at has a pass: it is said, as a key left out could mean something else.
+  /// `lastPassed` where no commit of main has a pass: it is said, as a key left out could mean something else.
   static let noPass = "none"
   static let wholeGate = "onegate test --all --note \(Run.unattended)"
   static let reads = "onegate reads --note"
@@ -169,7 +169,11 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
       continue
     }
     let ends = try notes.onOwnMachines(running: system, tip: tip)
-    if let failed = ends.failed {
+    if let failed = ends.failed, failed.isOfGitHub {
+      look.said.append(
+        "\(failed.commit.prefix(12)) failed on \(system.rawValue) on GitHub's machines, which run it no more, so no line "
+          + "tells it")
+    } else if let failed = ends.failed {
       var told = due(of: failed.commit)
       (told.system, told.failedOnOwnMachine) = (system.rawValue, failed.what)
       look.due.append(told)

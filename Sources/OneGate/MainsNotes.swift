@@ -12,8 +12,8 @@ package struct RefsOfALook: Sendable {
   package static let ofDue = RefsOfALook(main: "refs/onegate/due", notes: "refs/notes/onegate-due")
 }
 
-/// How many of main's commits a look reads the notes of, the newest first: back to the last that passed, so that a
-/// failure main left behind before the look is met too.
+/// How many of main's commits a look reads the notes of GitHub's runs on, the newest first: back to the last that passed,
+/// so that a failure main left behind before the look is met too.
 private let mainsCommitsRead = 200
 
 /// How long the reads of a gate that did not change are taken to be whole: a test may come to open another file.
@@ -89,24 +89,23 @@ package struct MainsNotes {
     try note(of: commit, in: failuresRef).map(FailureNote.init)
   }
 
-  /// The tip and the commits of main before it that a look reads the notes of, the newest first.
-  private func mainsLastCommits(before tip: String) throws -> [String] {
-    try answer(
-      git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
-    ).split(separator: "\n").map(String.init)
-  }
-
-  /// What the runs of `system`, which GitHub does not run, came to on main's last commits.
+  /// What the runs of `system`, which GitHub does not run, came to on main's commits.
   mutating func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
     let passes = try noted(in: noteRef(of: system))
-    let commits = try mainsLastCommits(before: tip)
-    var whatFailed: String?
+    // by every parent, as main's tip from before is the second one of a merge main was fast-forwarded to; each tip of main
+    // descends from the one before, and this order gives a commit before those it descends from whatever their clocks said
+    let commits = try answer(git(["rev-list", "--date-order", tip]), in: clone)
+      .split(separator: "\n").map(String.init)
+    var failure: OnOwnMachines.Failure?
     let ended = try newestEnd(of: commits, passed: passes.contains) { commit in
-      whatFailed = try failure(of: commit)?.whatFailed(on: system)
-      return whatFailed != nil
+      let note = try self.failure(of: commit)
+      failure = note?.whatFailed(on: system).map {
+        OnOwnMachines.Failure(
+          commit: commit, what: $0, isOfGitHub: note?.isOfGitHub(on: system) == true)
+      }
+      return failure != nil
     }
-    var ends = OnOwnMachines(lastPassed: commits.first(where: passes.contains))
-    if case .failed(let commit)? = ended, let whatFailed { ends.failed = (commit, whatFailed) }
+    var ends = OnOwnMachines(failed: failure, lastPassed: commits.first(where: passes.contains))
     // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
     for commit in commits.prefix(while: { $0 != ended?.commit }) {
       let undecided = undecidedEnds(in: try note(of: commit, in: undecidedRef(of: system)))
@@ -153,7 +152,10 @@ package struct MainsNotes {
   /// What GitHub's runs of `systems` came to on main's last commits.
   package mutating func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     let passes = try systems.map { try noted(in: noteRef(of: $0)) }
-    let commits = try mainsLastCommits(before: tip)
+    // by the first parent alone, as a branch's commits that were never main's tip would count as waiting for GitHub
+    let commits = try answer(
+      git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
+    ).split(separator: "\n").map(String.init)
     func passed(_ commit: String) -> Bool {
       !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
     }
@@ -196,10 +198,18 @@ package struct OnGitHub {
   }
 }
 
-/// What the runs of one system by machines of one's own came to on main's last commits.
+/// What the runs of one system that GitHub does not run came to on main's commits.
 struct OnOwnMachines {
-  /// The newest commit with an end on the system, where that is a failure, and what its note says failed.
-  var failed: (commit: String, what: String)?
+  struct Failure {
+    let commit: String
+    /// What its note says failed.
+    let what: String
+    /// Noted by a run of GitHub's, from before main's workflow left the system out.
+    let isOfGitHub: Bool
+  }
+
+  /// The newest commit with an end on the system, where that is a failure.
+  let failed: Failure?
   /// The newest commit after the newest end that `undecidedAtMost` runs decided nothing of: how many did, and what the
   /// note says of the last.
   var leftUndecided: (commit: String, runs: Int, last: String)?

@@ -63,6 +63,12 @@ package struct FailureNote: Equatable {
     return ends.isEmpty ? nil : whatFailedOnCI(ends.joined(separator: "\n"))
   }
 
+  /// Whether a run of GitHub's noted what failed on a system, and no machine of one's own.
+  func isOfGitHub(on system: GateSystem) -> Bool {
+    !ofGitHubsRun.isEmpty
+      && sections.contains { $0.system == system && !$0.text.hasPrefix(Self.ofAMachine) }
+  }
+
   /// The note with a system's section in place of the one it had, the others' as they were, this one last.
   func with(_ text: String, of system: GateSystem) -> FailureNote {
     var changed = self

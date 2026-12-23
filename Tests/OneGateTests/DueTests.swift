@@ -58,6 +58,16 @@ private struct App {
     return try tip()
   }
 
+  /// Main fast-forwarded to a branch from the commit before its tip that had merged main: that tip, whose clock was
+  /// behind, is the merge's second parent.
+  func landABranchThatMergedMain() throws {
+    try git(["checkout", "--quiet", "-b", "work", "main~1"], in: origin)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "work"], in: origin)
+    try git(["merge", "--quiet", "--no-ff", "-m", "merge main", "main"], in: origin)
+    try git(["checkout", "--quiet", "main"], in: origin)
+    try git(["merge", "--quiet", "--ff-only", "work"], in: origin)
+  }
+
   /// What `onegate due` prints, says and ends with.
   func due(_ words: String..., at now: Date = Date()) throws -> (
     lines: [String], said: [String], status: Int32
@@ -88,10 +98,12 @@ private struct App {
     #"{"commit":"\#(commit)","origin":"\#(origin)","repository":"app","run":"\#(run)","system":"\#(system)"}"#
   }
 
-  /// The line of a run of the whole gate at main's tip, as it is printed; `lastPassed` was noted at `passedAt`.
-  func wholeGate(on system: String, lastPassed: String? = nil) throws -> String {
+  /// The line of a run of the whole gate at main's tip, as it is printed; `lastPassed` was noted at `time`.
+  func wholeGate(
+    on system: String, lastPassed: String? = nil, at time: Date = passedAt
+  ) throws -> String {
     let last =
-      lastPassed.map { #""lastPassed":"\#($0)","lastPassedAt":"\#(passedAt.formatted(.iso8601))""# }
+      lastPassed.map { #""lastPassed":"\#($0)","lastPassedAt":"\#(time.formatted(.iso8601))""# }
       ?? #""lastPassed":"none""#
     return
       #"{"commit":"\#(try tip())",\#(last),"origin":"\#(origin)","repository":"app","run":"onegate test --all --note --unattended","system":"\#(system)"}"#
@@ -153,7 +165,11 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   try withApp(["onegate.json": linuxAlone]) { app in
     try app.failure(on: "Linux", at: "src/unit")
     let failed = app.failed(on: "Linux", at: "src/unit", of: try app.tip())
-    #expect(try app.due().lines == [failed])
+    let look = try app.due()
+    #expect(look.lines == [failed])
+    #expect(
+      look.said.first?.contains("; \(try app.tip().prefix(12)) failed on Linux; ") == true,
+      "\(look.said)")
     #expect(try app.due().lines == [failed])
     try app.pass(on: "Linux")
     #expect(
@@ -183,6 +199,65 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       try app.due().lines == [
         onLinux, try app.wholeGate(on: "Linux"), try app.wholeGate(on: "macOS", lastPassed: passed),
       ])
+  }
+}
+
+/// A landing makes main's tip from before a second parent, which stays the newest commit with an end.
+@Test func anEndOnATipOfMainThatIsASecondParentNowIsTheNewest() throws {
+  try withApp(["onegate.json": linuxAlone]) { app in
+    try app.failure(on: "Linux", at: "src/unit")
+    let passed = try app.push(["src/a": "2"], ago: hour)
+    try app.pass(on: "Linux")
+    try app.landABranchThatMergedMain()
+    #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
+  }
+  try withApp(["onegate.json": linuxAlone]) { app in
+    let passed = try app.tip()
+    try app.pass(on: "Linux")
+    let tip = try app.push(["src/a": "2"], ago: hour)
+    try app.failure(on: "Linux", at: "src/unit")
+    try app.landABranchThatMergedMain()
+    let failed = app.failed(on: "Linux", at: "src/unit", of: tip)
+    #expect(
+      try app.due().lines == [failed, try app.wholeGate(on: "Linux", lastPassed: passed)])
+    try app.pass(on: "Linux")
+    #expect(!(try app.due().lines.contains(failed)))
+  }
+}
+
+/// A busy main has hundreds of commits in a day, after which `none` would be said of a machine that had no room since.
+@Test func aPassIsNamedHoweverManyCommitsCameAfterIt() throws {
+  try withApp(["onegate.json": linuxAlone]) { app in
+    let passed = try app.tip()
+    try app.pass(on: "Linux")
+    try run([
+      "sh", "-c",
+      """
+      cd "$1" && tree=$(git rev-parse 'main^{tree}') && at=$(git rev-parse main) || exit 1
+      for n in $(seq 201); do
+        at=$(git -c user.name=gate -c user.email=gate@example.com commit-tree -p "$at" -m "$n" "$tree") || exit 1
+      done
+      git update-ref refs/heads/main "$at"
+      """, "sh", app.origin,
+    ])
+    #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
+  }
+}
+
+/// A repository whose workflow is gone has GitHub's failures still, which are none of a machine of one's own.
+@Test func aFailureGitHubNotedIsNotPrintedAsOneOfAMachineOfOnesOwn() throws {
+  try withApp(["onegate.json": linuxAlone]) { app in
+    try app.failure(on: "Linux", at: "src/older")
+    try app.push(["src/a": "2"])
+    try app.note(
+      "https://github.com/o/app/actions/runs/7\n-- Linux\ngate: failed at src/unit",
+      in: "gate-failed")
+    let said = "\(try app.tip().prefix(12)) failed on Linux on GitHub's machines"
+    try app.push(["src/a": "3"])
+    let look = try app.due()
+    // it is an end all the same, so the failure before it is over
+    #expect(look.lines == [try app.wholeGate(on: "Linux")])
+    #expect(look.said.first?.contains(said) == true, "\(look.said)")
   }
 }
 
@@ -224,6 +299,12 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(try path(of: last)?.contains("/") == true)
     try app.push(["src/a": "5"])
     #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: last)])
+
+    // the same commit passed again, by a newer Swift or OneGate
+    let again = passedAt.addingTimeInterval(2 * hour)
+    try app.note("Linux, Swift 7: src", in: "gate/linux", on: last, at: again)
+    #expect(
+      try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: last, at: again)])
   }
 }
 
@@ -238,6 +319,10 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     let look = try app.due()
     let undecided = app.undecided(on: "Linux", "failed at src/unit", of: try app.tip())
     #expect(look.lines == [undecided])
+    #expect(
+      look.said.first?.contains(
+        "; 2 runs of \(try app.tip().prefix(12)) on Linux decided nothing; ") == true,
+      "\(look.said)")
     #expect(try app.due().lines == [undecided])
     #expect(
       look.said.first?.contains("as 2 runs decided nothing, the last so: failed at src/unit")
