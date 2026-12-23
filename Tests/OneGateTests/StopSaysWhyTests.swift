@@ -442,29 +442,31 @@ private func place(_ place: String, _ message: String) -> String {
   }
 }
 
-/// As swift-format replaces a file: written in place it would be half a file for a moment, and the other name of a file
-/// with two would show what is written.
+/// As swift-format replaces a file, one its owner may not write too: written in place it would be half a file for a
+/// moment, and the other name of a file with two would show what is written.
 @Test func aFileWithAStopIsReplacedInOneGoAndKeepsItsMode() throws {
   let source = "precondition(a, \"x\")\n"
   try inRepository(["a.swift": source]) { folder in
     let files = FileManager.default
-    try files.setAttributes([.posixPermissions: 0o750], ofItemAtPath: "\(folder)/a.swift")
+    try files.setAttributes([.posixPermissions: 0o550], ofItemAtPath: "\(folder)/a.swift")
     try files.linkItem(atPath: "\(folder)/a.swift", toPath: "\(folder)/.git/other")
     #expect(try rewriteToTheStandard(repository: folder) == ["a.swift"])
     #expect(try String(contentsOfFile: "\(folder)/.git/other", encoding: .utf8) == source)
     let mode = try files.attributesOfItem(atPath: "\(folder)/a.swift")[.posixPermissions] as? Int
-    #expect(mode == 0o750)
+    #expect(mode == 0o550)
   }
 }
 
-/// The next run finds no stop to name, as each is written.
-@Test func theStopsWrittenAreNamedWhereTheLayoutRefusesAnotherFile() throws {
-  try inRepository(["a.swift": "precondition(a, \"x\")\n", "b.swift": "let b = (\n"]) { folder in
+/// The next run finds each, once the other file is mended.
+@Test func noStopIsWrittenOrNamedWhereTheLayoutRefusesAnotherFile() throws {
+  let source = "precondition(a, \"x\")\n"
+  try inRepository(["a.swift": source, "b.swift": "let b = (\n"]) { folder in
     var said: [Line] = []
     #expect(throws: Refused.self) {
       try rewriteToTheStandard(repository: folder) { said.append($0) }
     }
-    #expect(said.first == .passed(place("a.swift:1", "\"x\"")))
-    #expect(said.count == 2)
+    #expect(said == [])
+    let left = try String(contentsOfFile: "\(folder)/a.swift", encoding: .utf8)
+    #expect(left == source)
   }
 }

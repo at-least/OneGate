@@ -604,12 +604,9 @@ package func rewriteToTheStandard(
 }
 
 /// A file whose stops are written is laid out as a copy with a mark at each (`StopsWritten`), and replaced by that once
-/// swift-format has ended, however it did: swift-format puts a file in place of another in one go, so a copy is whole
-/// whether it was laid out or not. Once a signal has come no further file is replaced, and the next run finds the stops of
-/// those left.
-private func layOutSwift(
-  _ files: [String], repository: String, say: @escaping (Line) -> Void
-) throws {
+/// swift-format has laid out every file. Where swift-format fails, whatever the cause, none is replaced, and once a signal
+/// has come no further one is: the next run finds the stops of those left.
+private func layOutSwift(_ files: [String], repository: String, say: (Line) -> Void) throws {
   let written = zip(files, try fromEachText(files, in: repository) { withStopsThatSayWhy($1) })
     .compactMap { file, stops in stops?.map { (file: file, stops: $0) } }
   try inFolder { folder in
@@ -620,54 +617,47 @@ private func layOutSwift(
       try Data(stops.marked.utf8).write(to: copy)
     }
     let copied = Set(written.map(\.file))
-    try refuseTogether([
-      {
-        try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-          try layOut(
-            by: "swift-format",
-            [
-              "swift", "format", "format", "--in-place", "--parallel", "--configuration",
-              configuration,
-            ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
-            files: files.count, in: repository, copies: folder,
-            fix: "mend what swift-format says above")
-        }
-      },
-      {
-        var isAStopNamed = false
-        defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
-        for (file, stops) in written {
-          try refuseIfInterrupted()
-          let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
-          let places = try stops.places(in: laidOut, of: file)
-          let now = try textInUTF8(ofFile: "\(repository)/\(file)")
-          guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
-            throw Refused(
-              "\(file) was changed while swift-format ran, and stands as that change left it: run onegate format again, as "
-                + "each precondition and preconditionFailure in it, and in the files after it, is not written yet"
-            )
-          }
-          do {
-            // in one go, so that no end of this run leaves half a file
-            try Data(stops.withoutMarks(laidOut).utf8).write(
-              to: URL(fileURLWithPath: "\(repository)/\(file)"), options: .atomic)
-          } catch {
-            throw Refused(
-              "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
-                + "has to be allowed to write in its folder) and run onegate format again, as each precondition and "
-                + "preconditionFailure in it, and in the files after it, is as it was")
-          }
-          // before the next file, as no later run finds a stop that is written
-          for (line, message) in places {
-            say(
-              .passed(
-                "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)"
-              ))
-          }
-          isAStopNamed = true
-        }
-      },
-    ])
+    try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+      try layOut(
+        by: "swift-format",
+        [
+          "swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration,
+        ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
+        files: files.count, in: repository, copies: folder, fix: "mend what swift-format says above"
+      )
+    }
+    var isAStopNamed = false
+    defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
+    for (file, stops) in written {
+      try refuseIfInterrupted()
+      let path = "\(repository)/\(file)"
+      let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
+      let places = try stops.places(in: laidOut, of: file)
+      let now = FileManager.default.fileExists(atPath: path) ? try textInUTF8(ofFile: path) : nil
+      guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
+        throw Refused(
+          "\(file) was changed or taken away while swift-format ran, and is left so: run onegate format again, as each "
+            + "precondition and preconditionFailure in it, and in the files after it, is not written yet"
+        )
+      }
+      do {
+        // in one go, so that no end of this run leaves half a file
+        try Data(stops.withoutMarks(laidOut).utf8).write(
+          to: URL(fileURLWithPath: path), options: .atomic)
+      } catch {
+        throw Refused(
+          "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
+            + "has to be allowed to write in its folder) and run onegate format again, as each precondition and "
+            + "preconditionFailure in it, and in the files after it, is as it was")
+      }
+      // before the next file, as no later run finds a stop that is written
+      for (line, message) in places {
+        say(
+          .passed(
+            "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)"))
+      }
+      isAStopNamed = true
+    }
   }
 }
 

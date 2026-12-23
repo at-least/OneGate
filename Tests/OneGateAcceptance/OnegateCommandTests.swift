@@ -469,25 +469,37 @@ private func filesWithStops(in folder: String) throws -> [String] {
     #expect(refused.end == .exited(1), "\(refused.text)")
     #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
     #expect(
-      refused.text.contains("gate: src/b.swift was changed while swift-format ran"),
+      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
       "\(refused.text)")
     #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut + change])
   }
 }
 
-@Test func aSwiftFormatThatIsKilledLeavesEachFileWithAStopWholeAndNamed() throws {
+/// It is no file OneGate may not read, which would end the run before the other languages and onegate.json are laid out.
+@Test func aFileWithAStopThatIsTakenAwayDuringTheLayoutIsToldAsThat() throws {
+  try withStopsToLayOut(bySwiftFormat: "rm src/b.swift") { folder, path in
+    let description = "\(folder)/onegate.json"
+    let laidOut = try String(contentsOfFile: description, encoding: .utf8)
+    try write(["onegate.json": "\(laidOut)\n\n"], in: folder)
+    let refused = try onegate("format", in: folder, environment: path)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
+    #expect(
+      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
+      "\(refused.text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/src/b.swift"))
+    #expect(try String(contentsOfFile: description, encoding: .utf8) == laidOut)
+  }
+}
+
+/// What it had laid out by then is not known, and the next run finds each stop.
+@Test func aSwiftFormatThatIsKilledLeavesEachFileWithAStopAsItWas() throws {
   try withStopsToLayOut(bySwiftFormat: "kill -KILL $$") { folder, path in
     let killed = try onegate("format", in: folder, environment: path)
     #expect(killed.end == .exited(1), "\(killed.text)")
-    #expect(
-      killed.text.hasPrefix(
-        """
-        gate: src/a.swift:3: written as a fatalError, its message carried over: "x"
-        gate: src/b.swift:3: written as a fatalError, its message carried over: "x"
-
-        """), "\(killed.text)")
     #expect(killed.text.contains("swift-format crashed, and ended with"), "\(killed.text)")
-    #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopNotLaidOut])
+    #expect(!killed.text.contains("written as a fatalError"), "\(killed.text)")
+    #expect(try filesWithStops(in: folder) == [aStopToLayOut, aStopToLayOut])
   }
 }
 
@@ -557,6 +569,6 @@ private func inARepositoryOfManySwiftFiles(
     let printed = try String(contentsOfFile: String(kept), encoding: .utf8)
     #expect(printed.contains("error: Unable to open src/Value"), "\(printed)")
     #expect(!printed.contains("Unable to open /"), "\(printed)")
-    #expect(refused.text.components(separatedBy: ":2: written as a fatalError").count == 201)
+    #expect(!refused.text.contains("written as a fatalError"), "\(refused.text)")
   }
 }

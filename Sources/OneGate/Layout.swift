@@ -33,8 +33,8 @@ func ktfmtChanged(_ run: (end: End, text: String), files: [String]) throws -> St
 }
 
 /// Runs a formatter on `files` files, which its words name, and refuses a run that did not read each
-/// (`refuseARunThatDidNotRead`). `copies` is a folder of copies of some of them, whose words then name the file each is
-/// a copy of, as that is where it is mended.
+/// (`refuseARunThatDidNotRead`). `copies` is a folder in which some of those files stand as copies: it is
+/// taken off what the formatter says, so that its words name the file to mend.
 func attemptLayout(
   by formatter: String, _ words: [String], files: Int, in repository: String,
   copies: String? = nil
