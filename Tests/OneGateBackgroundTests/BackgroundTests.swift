@@ -395,8 +395,10 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
     #endif
     // from before it moved, when no session took them
     var known = try background.read("app")
-    let old = Known.Undelivered(text: "run onegate test", since: Date())
-    (known.undelivered, known.undeliveredNoEnd, known.undeliveredReads) = (old, old, old)
+    func old(_ text: String) -> Known.Undelivered { .init(text: text, since: Date()) }
+    known.undelivered = old("The gate failed\nrun onegate test")
+    known.undeliveredNoEnd = old("GitHub ended no run\ngh run list")
+    known.undeliveredReads = old("The reads miss a file\nadd it")
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try background.write(known, of: "app")
@@ -409,6 +411,18 @@ func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) 
         $0.contains("app: left out, as it has moved to one-gate: its main has one-gate.json")
           && $0.contains("and onegate.json still: ") == !left.isEmpty
       }, "\(lines)")
+    func dropped() -> [String] {
+      said.lines.withLock { $0 }.filter { $0.contains("is dropped") }
+    }
+    let why = "app: what its session had not taken yet is dropped, as the repository has moved: "
+    #expect(
+      dropped()
+        == ["The gate failed", "GitHub ended no run", "The reads miss a file"].map {
+          "\(Line.passed(why + $0))"
+        })
+    // a later look has none left
+    try background.run()
+    #expect(dropped().count == 3)
   }
 }
 

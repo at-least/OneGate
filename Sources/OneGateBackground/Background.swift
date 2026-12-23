@@ -151,7 +151,14 @@ package struct Background: Sendable {
     if let why = try whyLeftOutAsMoved(where: has) {
       log("\(name): left out, as \(why)")
       // what is not told yet names commands that no longer run there
-      (known.undelivered, known.undeliveredNoEnd, known.undeliveredReads) = (nil, nil, nil)
+      for kept in Known.messages {
+        guard let message = known[keyPath: kept] else { continue }
+        let line = message.text.split(whereSeparator: \.isNewline).first ?? ""
+        log(
+          "\(name): what its session had not taken yet is dropped, as the repository has moved: \(line)"
+        )
+        known[keyPath: kept] = nil
+      }
       return false
     }
     let isDescribed = try has(descriptionFile)
@@ -430,7 +437,7 @@ package struct Background: Sendable {
   /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
   private func deliver(_ known: inout Known, of name: String) {
     sendTheUnsentAlert(&known.unsentAlert)
-    for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
+    for kept in Known.messages {
       guard let message = known[keyPath: kept] else { continue }
       let system = GateSystem.current.rawValue.lowercased()
       if tried([tell, system, "--from", "OneGate", name, message.text]) {

@@ -119,6 +119,10 @@ struct Known: Codable, Equatable {
   var undeliveredNoEnd: Undelivered?
   /// What onegate reads found, of its own: a later pass ends a failure and mends no reads.
   var undeliveredReads: Undelivered?
+  /// Each message that is kept for the repository's session until it takes it.
+  static var messages: [WritableKeyPath<Known, Undelivered?>] {
+    [\.undelivered, \.undeliveredNoEnd, \.undeliveredReads]
+  }
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
   /// The newest commit GitHub's runs ended for.
