@@ -936,7 +936,7 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - After a failure the failed steps run once more, by `one-gate test`, or every step when a check stopped the first run
   or it named no step. What failed (with the end of the output, where the gate ended by itself and named no step),
   whether it passed then, the commits since the last full pass and the files all was printed to go to the repository's
-  session by `<tell> linux|macos --from OneGate <repository> <text>`, the system whose gate it is about, once for the
+  session by `<tell> linux|macos --from one-gate <repository> <text>`, the system whose gate it is about, once for the
   same steps in `toldAgainAfter` in Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit
   status but 0) is sent again at each look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to
   the user by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as

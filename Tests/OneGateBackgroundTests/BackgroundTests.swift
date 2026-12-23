@@ -124,7 +124,7 @@ private final class Said: Sendable {
     let told = text("\(folder)/told")
     #expect(
       told.hasPrefix(
-        "\(systemTold) --from OneGate app The background's one-gate test --all on app's main at "))
+        "\(systemTold) --from one-gate app The background's one-gate test --all on app's main at "))
     #expect(told.contains("did not pass: failed at p/a; run once more, it ended so: failed at p/a"))
     #expect(told.contains("\(background.folder)/logs/app-"))
     try runLate(background)
@@ -1120,7 +1120,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try background.run()
       #expect(
         text("\(folder)/told").hasPrefix(
-          "linux --from OneGate home-files GitHub's one-gate test --all on home-files's main"))
+          "linux --from one-gate home-files GitHub's one-gate test --all on home-files's main"))
 
       // two of one name would share what is known of them
       try git(
