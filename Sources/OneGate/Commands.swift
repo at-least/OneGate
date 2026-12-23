@@ -123,7 +123,7 @@ private func gateAnswer(
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      func looked() throws {
+      func looked(from began: FilesAsARunBegan? = nil) throws {
         if inAContainer {
           say(
             .passed(
@@ -136,9 +136,9 @@ private func gateAnswer(
         }
         try looking(at: .standard) {
           try during("the check of the standard") {
-            try refuseWhatIsNotTheStandardOnce(
+            _ = try refuseWhatIsNotTheStandardOnce(
               repository: repository, systems: systems, frozen: frozen,
-              simulatorKeepers: simulatorKeepers, say: say)
+              simulatorKeepers: simulatorKeepers, asOf: began?.look, say: say)
           }
         }
         if !inAContainer { try commitsLookedAt() }
@@ -178,7 +178,7 @@ private func gateAnswer(
       // a run of all says it of the tree its pass is recorded for
       guard asked.run == .all else {
         let began = try FilesAsARunBegan(in: repository)
-        do { try looked() } catch {
+        do { try looked(from: began) } catch {
           began.sayWhichChanged(say)
           throw error
         }
@@ -292,11 +292,12 @@ private func gateAnswer(
       if let word = rest.first { throw Refused("onegate standard takes no \(word): \(usage)") }
       let began = try FilesAsARunBegan(in: repository)
       // before the words of a refusal too, which the caller says
-      defer { began.sayWhichChanged(say) }
-      try during("the check of the standard") {
+      var last: LookAtTheFiles?
+      defer { began.sayWhichChanged(asOf: last, say) }
+      last = try during("the check of the standard") {
         try refuseWhatIsNotTheStandardOnce(
           repository: repository, systems: systems, frozen: frozen,
-          simulatorKeepers: simulatorKeepers, say: say)
+          simulatorKeepers: simulatorKeepers, asOf: began.look, say: say)
       }
       return 0
     }
@@ -350,19 +351,21 @@ private func noted(
   }
 }
 
-/// The standard is met by the whole tree, so its pass is recorded for the tree, so a run on a tree that met it checks nothing again.
+/// The standard is met by the whole tree, so its pass is recorded for the tree, and a run on a tree that met it checks
+/// nothing again. `look` is the one at the files that the caller has just taken, if any. It answers the look it ended with,
+/// nil where it took none then.
 private func refuseWhatIsNotTheStandardOnce(
   repository folder: String, systems: [GateSystem], frozen: [String: String],
-  simulatorKeepers: [String], say: @escaping (Line) -> Void
-) throws {
+  simulatorKeepers: [String], asOf look: LookAtTheFiles?, say: @escaping (Line) -> Void
+) throws -> LookAtTheFiles? {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
   let entry = standardEntry(on: try toolchain())
-  let (tree, untrusted) = try repository.writeTree()
+  let (tree, untrusted) = try look ?? repository.writeTree()
   if untrusted == nil, try recordHolds(try repository.recordFile(of: tree), entry: entry) {
     say(.passed("gate: the files met the standard as they are, so it was not checked again"))
     try installPackagesOfTheLocks(repository: folder, frozen: Set(frozen.keys))
-    return
+    return nil
   }
   try refuseWhatIsNotTheStandard(
     repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
@@ -376,16 +379,19 @@ private func refuseWhatIsNotTheStandardOnce(
   #endif
   say(.passed("gate: the files meet the standard (\(seconds(since: began))s)"))
   RunTimer.current?.step("\(ofTheGateItself)standard", since: began, passed: true)
-  if untrusted != nil { return }
+  if untrusted != nil { return nil }
   do {
-    guard try repository.writeTree().id == tree else { return }
+    let last = try repository.writeTree()
+    if last.untrustedBecause != nil || last.id != tree { return last }
     try add(entry, toRecord: try repository.recordFile(of: tree))
     tellOfTheRecord("the standard", isOfTheGateItself: true)
+    return last
   } catch {
     try refuseIfInterrupted()
     say(
       .passed(
         "gate: that the files meet the standard is not recorded, so it is checked again: \(error)"))
+    return nil
   }
 }
 

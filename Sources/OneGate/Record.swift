@@ -105,7 +105,7 @@ struct Repository {
   }
 
   /// Written through an index of its own, so that the repository's stays as it is.
-  func writeTree() throws -> (id: String, untrustedBecause: UntrustedTree?) {
+  func writeTree() throws -> LookAtTheFiles {
     try inFolder { scratch in
       let index = "\(scratch)/index"
       let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
@@ -343,6 +343,10 @@ func deleteAWrittenRef(_ ref: String, in root: String, say: (Line) -> Void) {
   }
 }
 
+/// The tree of the files as git wrote it, and why it may not be them. Each such look reads every file git does not know or
+/// knows as another whole, so one look is handed to what asks next to it.
+typealias LookAtTheFiles = (id: String, untrustedBecause: UntrustedTree?)
+
 /// Why the tree git wrote may not be the files.
 enum UntrustedTree: Equatable, CustomStringConvertible {
   /// `git add` ended otherwise than with 0, so the tree lacks what it had not come to.
@@ -413,27 +417,30 @@ func git(_ words: [String], index: String? = nil) -> [String] {
 /// then of no one tree. That is told alone, and the run ends as it did.
 struct FilesAsARunBegan {
   private let repository: Repository
-  private let tree: String
-  private let untrusted: UntrustedTree?
+  let look: LookAtTheFiles
 
   init(in folder: String) throws {
     repository = try Repository(holding: folder)
-    (tree, untrusted) = try repository.writeTree()
+    look = try repository.writeTree()
   }
 
-  /// Nothing where git cannot be trusted with the files, and nothing after a signal, whose own line is the last.
-  func sayWhichChanged(_ say: (Line) -> Void) {
-    if isInterrupted || untrusted != nil { return }
+  /// `last` is the look the run ended with, nil where it had none. Where git cannot be trusted with the files that is said,
+  /// as none is compared. Nothing is said after a signal, whose own line is the last.
+  func sayWhichChanged(asOf last: LookAtTheFiles? = nil, _ say: (Line) -> Void) {
+    if isInterrupted { return }
+    let notTold = "gate: whether files changed while it ran is not known, as"
+    if let untrusted = look.untrustedBecause { return say(.passed("\(notTold) \(untrusted)")) }
     do {
-      let (now, untrustedNow) = try repository.writeTree()
-      if untrustedNow != nil || now == tree { return }
+      let (now, untrustedNow) = try last ?? repository.writeTree()
+      if let untrustedNow { return say(.passed("\(notTold) \(untrustedNow) since it began")) }
+      if now == look.id { return }
       say(
         .passed(
           "gate: files changed while it ran, so what it says is of no one tree: "
-            + (try repository.changesSaid(from: tree, to: now)).joined(separator: ", ")))
+            + (try repository.changesSaid(from: look.id, to: now)).joined(separator: ", ")))
     } catch {
       if isInterrupted { return }
-      say(.passed("gate: whether files changed while it ran is not known: \(error)"))
+      say(.passed("\(notTold) git gives no answer: \(error)"))
     }
   }
 }
@@ -671,13 +678,16 @@ private func passed(
 }
 
 /// A step whose pass is not recorded runs again: said, and no failure.
-private func keep(_ passes: StepPasses, say: (Line) -> Void) {
+/// Answers the look at the files it took, if any.
+@discardableResult
+private func keep(_ passes: StepPasses, say: (Line) -> Void) -> LookAtTheFiles? {
   do {
-    try passes.record()
+    return try passes.record()
   } catch {
     if !isInterrupted {
       say(.passed("gate: what each step passed for is not recorded, so it runs again: \(error)"))
     }
+    return nil
   }
 }
 
@@ -880,9 +890,9 @@ private func runChanged(
     parts,
     running: untrusted == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
-  if let passes { keep(passes, say: say) }
+  let look = passes.flatMap { keep($0, say: say) }
   // before the last line, which names the steps that failed
-  began?.sayWhichChanged(say)
+  began?.sayWhichChanged(asOf: look, say)
   guard ran.ends.isEmpty else {
     sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1

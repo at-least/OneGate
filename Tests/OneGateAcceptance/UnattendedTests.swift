@@ -587,6 +587,46 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
+/// The standard asks swift for its version between its two looks at the files: here that deletes one, and another is off
+/// the standard, whose refusal is the last to be said.
+@Test func aRefusedStandardSaysWhichFilesChangedWhileItRan() throws {
+  let git = """
+    PATH=${PATH#*:}
+    git "$@"; ended=$?
+    case " $* " in *" add --all "*) : >"$beside/looked" ;; esac
+    exit $ended
+    """
+  try withAGate("true", files: ["src/off.swift": "let  a=1\n", "Package.resolved": "{}\n"]) {
+    sent in
+    let swift = """
+      [ ! -e "$beside/looked" ] || rm -f '\(sent.clone)/Package.resolved'
+      PATH=${PATH#*:} exec swift "$@"
+      """
+    let ran = try sent.onegate(beside: ["git": git, "swift": swift], "standard")
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    let named =
+      "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved\n"
+    let last = try #require(ran.text.components(separatedBy: named).last)
+    #expect(last != ran.text, "\(ran.text)")
+    #expect(last.contains("src/off.swift"), "\(ran.text)")
+  }
+}
+
+/// A look reads each file that git does not know whole, so a run takes no two beside each other.
+@Test(arguments: [("standard", 2), ("test", 4)])
+func aRunLooksAtTheFilesNoOftenerThanItNeeds(command: String, looks: Int) throws {
+  let git = """
+    case " $* " in *" add --all "*) echo look >>"$beside/looks" ;; esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("true") { sent in
+    let ran = try sent.onegate(beside: ["git": git], command)
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    let taken = try String(contentsOfFile: "\(sent.home)/bin/looks", encoding: .utf8)
+    #expect(taken.split(separator: "\n").count == looks, "\(ran.text)")
+  }
+}
+
 /// The one line of a note that says that the gate stopped after its last part, by OneGate's own words for `why`: no path,
 /// which what the run printed names.
 private func atTheEnd(as why: String) -> [String] {
@@ -728,6 +768,10 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       let ran = try sent.unattendedInAContainer()
       #expect(ran.end == .exited(78), "\(ran.text)")
       #expect(ran.text.contains("recorded for no tree, as recording it failed"), "\(ran.text)")
+      #expect(
+        ran.text.contains(
+          ": a fault of onegate.Dockerfile that keeps its image from being built or its container from starting, or that it "
+            + "is missing, ends so too.\n"), "\(ran.text)")
       #expect(ran.text.contains("and it recorded no pass of "), "\(ran.text)")
       #expect(sent.note("gate-failed") == nil)
       let note = try #require(sent.note("gate-undecided/linux"), "\(ran.text)")

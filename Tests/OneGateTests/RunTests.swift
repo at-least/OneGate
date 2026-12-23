@@ -294,25 +294,36 @@ func theStandardSaysWhichFilesChangedWhileItRan(command: String, meets: Bool) th
   }
 }
 
-/// Where git cannot be trusted with the files no two trees are compared, and where it does not answer at the end that is
-/// said: neither is a failure of the run.
-@Test func filesGitCannotTellOfAreNotSaidToHaveChanged() throws {
-  try inRepository(["a": "1\n"]) { folder in
-    let untrusted = try inRepository(["b": "1\n"]) { other in
-      try git(["update-index", "--assume-unchanged", "b"], in: other)
-      let began = try FilesAsARunBegan(in: other)
-      try write(["b": "2\n", "c": "1\n"], in: other)
+/// Where git cannot be trusted with the files, from the start or as a repository was put among them meanwhile, or does not
+/// answer at the end, no two trees are compared, and that is said with git's reason: it is no failure of the run.
+@Test func filesGitCannotTellOfAreSaidNotToBeCompared() throws {
+  func said(of begins: (String) throws -> Void, _ changes: (String) throws -> Void) throws -> String
+  {
+    try inRepository(["b": "1\n"]) { folder in
+      try begins(folder)
+      let began = try FilesAsARunBegan(in: folder)
+      try write(["b": "2\n", "c": "1\n"], in: folder)
+      try changes(folder)
       var said: [Line] = []
       began.sayWhichChanged { said.append($0) }
-      return said
+      try #require(said.count == 1, "\(said)")
+      return "\(said)"
     }
-    #expect(untrusted.isEmpty, "\(untrusted)")
-    let began = try FilesAsARunBegan(in: folder)
-    try FileManager.default.removeItem(atPath: "\(folder)/.git")
-    var said: [Line] = []
-    began.sayWhichChanged { said.append($0) }
-    #expect(said.count == 1)
-    #expect(
-      "\(said)".contains("gate: whether files changed while it ran is not known: "), "\(said)")
   }
+  let notKnown = "gate: whether files changed while it ran is not known, as "
+  let fromTheStart = try said(
+    of: { try git(["update-index", "--assume-unchanged", "b"], in: $0) }, { _ in })
+  #expect(fromTheStart.contains("\(notKnown)git is told to take b as unchanged "))
+  #expect(!fromTheStart.contains("since it began"))
+  let meanwhile = try said(
+    of: { _ in },
+    { folder in
+      try git(["init", "--quiet", "inner"], in: folder)
+      try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(folder)/inner")
+    })
+  #expect(meanwhile.contains("\(notKnown)inner is a repository inside the files, "))
+  #expect(meanwhile.contains(" since it began"))
+  let noAnswer = try said(
+    of: { _ in }, { try FileManager.default.removeItem(atPath: "\($0)/.git") })
+  #expect(noAnswer.contains("\(notKnown)git gives no answer: "))
 }

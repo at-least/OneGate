@@ -105,11 +105,13 @@ system does not let it.
   print what was found broken: it judges none, and asks for each to be read. `onegate standard` holds the files to the
   standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each check of it that took
   over a second is said with its time. Each file that changed, was deleted or was added while it ran, or while `onegate
-  test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. `onegate standard
-  --each <folder of clones>` holds the tip of origin's main of each clone there, and of each that a `--repository
-  <folder>` names, to the version that runs it, in a copy, a private repository to having no workflow and a public one
-  to having one, so that what an upgrade refuses of the files is met before it is installed. A folder whose name begins
-  with a dot is looked at where a `--repository` names it alone.
+  test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where git cannot
+  be trusted with the files, from the start or since, the run says that they were not compared, and git's reason.
+  `onegate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a run of it
+  that failed names none. `onegate standard --each <folder of clones>` holds the tip of origin's main of each clone
+  there, and of each that a `--repository <folder>` names, to the version that runs it, in a copy, a private repository
+  to having no workflow and a public one to having one, so that what an upgrade refuses of the files is met before it is
+  installed. A folder whose name begins with a dot is looked at where a `--repository` names it alone.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `one-gate` ("Install `onegate`", below) among them. A run of every step on Linux

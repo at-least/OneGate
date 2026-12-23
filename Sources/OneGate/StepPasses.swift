@@ -68,12 +68,13 @@ final class StepPasses: ~Sendable {
     lines(of: step).last { $0 == entry || $0 == failedMark + entry }.map { $0 == entry }
   }
 
-  /// Records the ends noted, but of a step whose files changed while the gate ran.
-  func record() throws {
-    if ended.isEmpty { return }
-    let (tree, untrusted) = try repository.writeTree()
-    if untrusted != nil { return }
-    let now = try repository.ids(in: tree)
+  /// Records the ends noted, but of a step whose files changed while the gate ran. Answers the look at the files it took
+  /// for that, nil where no end was noted.
+  func record() throws -> LookAtTheFiles? {
+    if ended.isEmpty { return nil }
+    let look = try repository.writeTree()
+    if look.untrustedBecause != nil { return look }
+    let now = try repository.ids(in: look.id)
     for (step, paths, says, entry, passed) in ended
     where self.entry(for: paths, saying: says, in: now) == entry {
       let line = passed ? entry : failedMark + entry
@@ -81,6 +82,7 @@ final class StepPasses: ~Sendable {
       try append(line, to: "\(folder)/\(step)")
       if passed { tellOfTheRecord("the step \(step)") }
     }
+    return look
   }
 
   /// Nil when one of the paths is not in the tree. `says` is what `onegate.json` says of the step, in one line.
