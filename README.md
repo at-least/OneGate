@@ -278,9 +278,11 @@ is `true` is left out where it is not so.
     looked for: a report of which nothing tells whether it is of these tests is refused too, and where it is not known
     whether macOS was still writing one, the run says so and passes. A run whose result bundle cannot be read is refused,
     as nothing else says what each test came to, and the bundle is kept. A test the build leaves out, as one under an
-    `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a crash of any process named
-    `xctest`, of whatever repository's tests, fails the UI tests that run beside it at that moment, with "Critical process
-    xctest crashed" and none of their assertions failed: look for that line in such a failure, and run it again.
+    `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a crash of a process named
+    `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with "Critical process xctest
+    crashed" and none of their assertions failed. The report `xctest-<time>.ips` in `~/Library/Logs/DiagnosticReports`
+    names the test bundle that crashed: where it is another repository's, run yours again; where it is your own, mend that
+    crash.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped.

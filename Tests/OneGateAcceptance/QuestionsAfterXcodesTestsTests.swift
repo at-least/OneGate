@@ -225,7 +225,7 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
 
 #if os(macOS)
   /// The program that crashes, whose name no other project's program has: a crash of a process named xctest fails whatever
-  /// UI test runs on the Mac at that moment.
+  /// UI test runs on the Mac at that time.
   private let crasher = "interrupted-gate"
 
   /// The folder macOS writes the reports of the user's crashes in, in the home the system holds of the user, whatever HOME
@@ -238,36 +238,55 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
     return unsafe "\(String(cString: user.pointee.pw_dir))/Library/Logs/DiagnosticReports"
   }
 
-  /// The reports in `folder` of crashes of `crasher` that name the program built as `uuid`, in small letters.
-  private func reportsOfTheCrasher(in folder: String, naming uuid: String) throws -> [String] {
-    try FileManager.default.contentsOfDirectory(atPath: folder)
-      .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
-      .filter {
-        // one of another run of this test may be removed meanwhile
-        guard let text = FileManager.default.contents(atPath: $0) else { return false }
-        return String(decoding: text, as: UTF8.self).lowercased().contains(uuid)
-      }
+  /// Whether the system answers that this process may not read `folder`, as in a sandbox that hides it: false for one that
+  /// is not there and for every other fault, which the test is to fail by.
+  private func mayNotRead(_ folder: String) -> Bool {
+    do {
+      _ = try FileManager.default.contentsOfDirectory(atPath: folder)
+      return false
+    } catch {
+      return (error as? CocoaError)?.code == .fileReadNoPermission
+    }
   }
 
-  /// The crash, its report, pgrep and dwarfdump are the system's, and the program is one-gate itself, which looks in the
-  /// user's own folder of reports where no CFFIXED_USER_HOME names another home. In a sandbox that hides that folder the
-  /// report is written and not seen, and this fails.
-  @Test func aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt() throws {
+  /// The reports in `folder` of crashes of `crasher`.
+  private func reportsOfTheCrasher(in folder: String) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: folder)
+      .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
+  }
+
+  /// The crash, its report and dwarfdump are the system's, and the program is one-gate itself, which looks in the user's
+  /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
+  /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen
+  /// nothing is crashed, as nobody would remove it.
+  @Test(
+    .disabled(
+      if: try mayNotRead(folderOfReports()),
+      """
+      this process may not read ~\(NSUserName())/Library/Logs/DiagnosticReports, where macOS writes the reports of \
+      crashes, as in a sandbox that hides it: a run outside a sandbox runs this test
+      """))
+  func aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt() throws {
     let xcrunOfTheSystem = try programOnPath("xcrun")
-    let bundle = "dd/Build/Products/KiteTests.xctest/KiteTests"
+    let contents = "dd/Build/Products/Debug/KiteTests.xctest/Contents"
+    let bundle = "\(contents)/MacOS/KiteTests"
     let folderOfReports = try folderOfReports()
     try inTheKitesRepository(
       programs: ["xcodebuild": xcodebuild, "xcrun": xcrun],
       planted: [
         // of bytes no other run's has, and so of a UUID of its own
         "kite.c": "const char kite[] = \"\(UUID().uuidString)\";\n",
+        // laid out as Xcode builds one for macOS, in place of the flat one, as one for iOS is
         "build-does": """
+        rm -r dd/Build/Products/KiteTests.xctest
+        mkdir -p \(contents)/MacOS
+        cp "$state/Info.plist" \(contents)
         "\(xcrunOfTheSystem)" clang -bundle -o \(bundle) "$state/kite.c" || exit 9
         "\(xcrunOfTheSystem)" dwarfdump --uuid \(bundle) | cut -d ' ' -f 2 | tr A-F a-f >"$state/uuid"
         """,
         "dwarfdump-does": #"exec "\#(xcrunOfTheSystem)" "$@""#,
         // macOS begins the report some 0.1 s after the process has ended, by when a real xcodebuild still writes its
-        // record: this one waits for the report, for some 30 s where none comes and not at all where none can be seen
+        // record: this one waits for the report, for some 30 s where none comes
         "run-does": """
         "\(try besideTheTests(crasher))" crashes-as-it-exits "$PWD/\(bundle)"
         ended=$?
@@ -275,7 +294,6 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
         reports="\(folderOfReports)"
         looks=0
         until grep -qsF -f "$state/uuid" "$reports/\(crasher)-"*.ips || [ $looks -ge 600 ]; do
-          [ ! -d "$reports" ] || ls "$reports" >/dev/null || break
           looks=$((looks + 1))
           sleep 0.05
         done
@@ -294,11 +312,20 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
         "\(crashed.text)")
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
-      let reports = try reportsOfTheCrasher(in: folderOfReports, naming: String(uuid.output.1))
+      let all = try reportsOfTheCrasher(in: folderOfReports)
+      let reports = all.filter {
+        // one of another run of this test may be removed meanwhile
+        guard let text = FileManager.default.contents(atPath: $0) else { return false }
+        return String(decoding: text, as: UTF8.self).lowercased().contains(uuid.output.1)
+      }
       for report in reports { try FileManager.default.removeItem(atPath: report) }
       #expect(
         reports.count == 1,
-        "the reports in \(folderOfReports) that name \(uuid.output.1): \(reports)")
+        """
+        one report in \(folderOfReports) was to name \(uuid.output.1), the UUID of the bundle, and these do: \(reports). \
+        Reports of \(crasher) there: \(all.count). macOS saves no more of one name once some 25 are there: where that is \
+        why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again
+        """)
       #expect(
         crashed.text.contains("names: \(reports.joined(separator: ", "))"), "\(crashed.text)")
     }
