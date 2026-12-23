@@ -46,14 +46,24 @@ package struct FailureNote: Equatable {
   }
 
   /// How a section begins that a machine of one's own wrote (`noteFailure`), which GitHub's run writes none of.
-  static let ofAMachine = "one-gate test --all --note \(Run.unattended), OneGate "
+  static let ofAMachine = ofAMachine(by: "one-gate")
+  /// The same by the former program: a commit of before its repository moved keeps the note it was given.
+  static let ofAMachineByTheFormerProgram = ofAMachine(by: formerProgram)
+
+  private static func ofAMachine(by program: String) -> String {
+    "\(program) test --all --note \(Run.unattended), OneGate "
+  }
+
+  private static func isOfAMachine(_ text: String) -> Bool {
+    text.hasPrefix(ofAMachine) || text.hasPrefix(ofAMachineByTheFormerProgram)
+  }
 
   /// The note as GitHub's run left it, whole but for the sections a machine of one's own wrote; nil where no run of
   /// GitHub's noted a failure.
   package var ofGitHub: String? {
     if ofGitHubsRun.isEmpty { return nil }
     var kept = self
-    kept.sections.removeAll { $0.text.hasPrefix(Self.ofAMachine) }
+    kept.sections.removeAll { Self.isOfAMachine($0.text) }
     return kept.text
   }
 
@@ -66,7 +76,7 @@ package struct FailureNote: Equatable {
   /// Whether a run of GitHub's noted what failed on a system, and no machine of one's own.
   func isOfGitHub(on system: GateSystem) -> Bool {
     !ofGitHubsRun.isEmpty
-      && sections.contains { $0.system == system && !$0.text.hasPrefix(Self.ofAMachine) }
+      && sections.contains { $0.system == system && !Self.isOfAMachine($0.text) }
   }
 
   /// The note with a system's section in place of the one it had, the others' as they were, this one last.

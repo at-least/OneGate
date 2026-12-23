@@ -369,12 +369,17 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
-@Test func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed() throws {
+/// A machine's failure is told from GitHub's in a note the former program wrote too, as a commit keeps its note when its
+/// repository moves.
+@Test(arguments: ["one-gate", "onegate"])
+func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting: String) throws {
   try withApp(["one-gate.json": bothSystems, gateWorkflow: gateWorkflowToWrite]) { app in
     #expect(try app.due().lines == [try app.wholeGate(on: "macOS")])
 
     // macOS's, by a machine of the owner's, is none of GitHub's
-    let own = "-- macOS\n\(FailureNote.ofAMachine)0.42.0\ngate: failed at src/unit"
+    let own =
+      "-- macOS\n\(noting) test --all --note --unattended, OneGate 0.42.1, ended 2026-12-22T19:00:00Z\n"
+      + "gate: failed at src/unit"
     try app.note(own, in: "gate-failed")
     let onMacOS = app.failed(on: "macOS", at: "src/unit", of: try app.tip())
     #expect(try app.due().lines == [onMacOS])

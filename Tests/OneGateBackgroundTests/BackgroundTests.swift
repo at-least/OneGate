@@ -757,14 +757,17 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     }
   }
 
-  /// A machine of the owner's notes macOS's failure in the same ref, which is told where that run was sent from.
-  @Test func aFailureAnUnattendedRunNotedIsNotTakenForGitHubs() throws {
+  /// A machine of the owner's notes macOS's failure in the same ref, which is told where that run was sent from; the
+  /// former program did before the repository moved.
+  @Test(arguments: ["one-gate", "onegate"])
+  func aFailureAnUnattendedRunNotedIsNotTakenForGitHubs(noting: String) throws {
     try withApp(gate: "exit 1", ci: ["all"]) { folder, background in
       let linux = workflow.replacingOccurrences(of: "[\"Linux\", \"macOS\"]", with: "[\"Linux\"]")
       try #require(linux != workflow)
       let tip = try commitTheWorkflow(linux, in: folder)
       let own =
-        "-- macOS\none-gate test --all --note --unattended, OneGate 0.42.0, ended now\ngate: failed at app/ui"
+        "-- macOS\n\(noting) test --all --note --unattended, OneGate 0.42.1, ended 2026-12-22T19:00:00Z\n"
+        + "gate: failed at app/ui"
       try note(own, "gate-failed", on: tip, in: folder)
       try runLate(background)
       #expect(text("\(folder)/told").isEmpty)
