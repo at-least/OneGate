@@ -813,6 +813,10 @@ install -d ~/.local/bin
 install ~/.cache/one-gate/source-0.43.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
+`~/.local/bin` has to be on the PATH of whatever starts `one-gate`: your shell, a git hook, a timer. Where
+`command -v one-gate` prints nothing after the install, write `export PATH="$HOME/.local/bin:$PATH"` into the file your
+shell reads as it starts (`~/.profile`, or zsh's `~/.zshenv`) and open a new shell.
+
 Where `~/.local/bin/one-gate` is a link to a program that a script of one's own installs, that script is what installs
 the new version: `install`, Linux's and macOS's alike, puts a file in the link's place and leaves the linked program as
 it was.
