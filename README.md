@@ -77,7 +77,8 @@ system does not let it.
   the Swift that passed no step runs again, and where it is another every step does. A run without `--note` whose pass
   has no note ends with a line that says so. `one-gate passed` also refuses what each system left to the other. It speaks
   of the commit alone: a release that builds the checkout's files as they lie asks `git status --porcelain` itself, or
-  `one-gate passed --here`, which answers for the files as they are, by this machine's record.
+  `one-gate passed --here`, which answers for the files as they are, by this machine's record, and says where the
+  container's image may have another Swift by now than the one that passed.
 - `one-gate shipped <folder>` copies into the folder the files a passed `one-gate test --all` of the tree of HEAD's
   commit built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine

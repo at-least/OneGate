@@ -52,6 +52,24 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
 }
 
 #if os(Linux)
+  /// A release that asks for the pass of its files is told that the Swift it is of may not be the one of today.
+  @Test(arguments: ["swift:6.4.3-trixie", "swiftlang/swift:nightly-main-trixie"])
+  func thisMachinesPassSaysWhereTheImageMayHaveAnotherSwiftByNow(image: String) throws {
+    try inRepository([containerFile: "FROM \(image)\n"]) { folder in
+      let part = Part("src") { (steps) throws(PartStopped) in try steps.step("unit") {} }
+      #expect(runGate([part], repository: folder, run: .all) { _ in } == 0)
+      var said: [Line] = []
+      let status = try refuseUnlessPassedHere(["src"], in: folder) { said.append($0) }
+      #expect(status == 0)
+      let mayHaveMoved =
+        "; \(containerFile):1: FROM \(image) fixes no Swift, so the image may have another by now: one-gate test --all "
+        + "builds it to ask its Swift, and runs every step where no pass of that one is recorded"
+      let passed =
+        "gate: this machine recorded a pass of every step for the files as they are (\(try toolchain()))"
+      #expect(said == [.passed(passed + (image.contains("nightly") ? mayHaveMoved : ""))])
+    }
+  }
+
   /// The run by hand goes on to docker where the Swift is open, and is refused there, as that docker does not answer. In
   /// a process of its own, on whose PATH it is put.
   @Test func aPassOfAnOlderSwiftCountsOnlyWhereTheDockerfileFixesTheSwift() async {
