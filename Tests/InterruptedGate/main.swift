@@ -99,9 +99,24 @@ if place == "steps-on-simulators" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "deletes-simulator" {
-  // deletes the simulator named after the folder, as a gate does, in a few seconds where nothing answers
-  let name = CommandLine.arguments.dropFirst(3).first ?? ""
-  let left = deleteAll(named: name, bounds: DeletionBounds(act: 1, whole: 2), say: say).left
+  // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second,
+  // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of
+  // either bound gives its own after the name: act=5 is the seconds of each shutdown and each delete, whole=2 those after
+  // which no try is begun
+  let words = CommandLine.arguments.dropFirst(3)
+  var bounds = DeletionBounds(act: 1, whole: programBound)
+  for word in words.dropFirst() {
+    let (name, seconds) = exitOnError {
+      let parts = word.split(separator: "=", maxSplits: 1)
+      guard parts.count == 2, let seconds = Int(parts[1]), ["act", "whole"].contains(parts[0])
+      else {
+        throw Refused("\(word) is no bound of a deletion: write act=<seconds> or whole=<seconds>")
+      }
+      return (parts[0], seconds)
+    }
+    if name == "act" { bounds.act = seconds } else { bounds.whole = seconds }
+  }
+  let left = deleteAll(named: words.first ?? "", bounds: bounds, say: say).left
   print(left ?? "none is left")
   exit(left == nil ? 0 : 1)
 }
@@ -109,6 +124,16 @@ if place == "deletes-simulator" {
 let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
   environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
+if place == "asks-docker" {
+  // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
+  let word = CommandLine.arguments.dropFirst(2).first ?? ""
+  print(
+    exitOnError {
+      guard let seconds = Int(word) else { throw Refused("\(word) is no number of seconds") }
+      return try dockersCgroupDriver(stoppingAfter: seconds)
+    })
+  exit(0)
+}
 if place == "whole-run-in-a-container" {
   // of the folder's checkout, by the docker the PATH holds
   let ran = exitOnError {

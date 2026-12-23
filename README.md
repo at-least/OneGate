@@ -645,8 +645,17 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A signal to the gate, as `--give-way` sends itself, ends the container with it. The gate outside says which step the
   one inside was in; the one inside says its own lines too, but in a container systemd boots, where no signal reaches
   it.
-- What else the machine runs goes before it, in processor time and in memory. So a run on a busy machine may take many
-  times as long as on an idle one, and a test that passes only when it is quick fails there.
+- It stands in the systemd slice of the user who started the gate, `user-<uid>.slice`, beside each login session of that
+  user and beside their systemd manager, which holds all of their services and what `systemd-run --user` starts. So what
+  this user does in those meanwhile goes before it: where processors are short it has less than one login session has,
+  or than everything under the manager has together, by the weight `standingOfAContainer` in
+  Sources/OneGate/Container.swift gives it, and alone on the machine it has all of them. All else is weighed against the
+  slice as a whole: another user's work, and what stands in `system.slice`, a service of the machine's that runs as this
+  user and another container of theirs among it. Memory is taken from it before any other work. So a run on a busy
+  machine takes longer than on an idle one, and a test that passes only when it is quick fails there. A limit set on
+  that slice, as systemd's own of its tasks, holds the container and the user's other work together. Where docker's
+  cgroup driver (`docker info --format '{{.CgroupDriver}}'`) is not `systemd`, the container cannot be put into that
+  slice: it then stands outside the user's work and may take the processors from it, and the run says so as it begins.
 - The steps run as the user who started the gate, by number, named `gate`, with each `ENV` of the file.
 - `LABEL onegate.boots=systemd` boots it by its own systemd, for a step that starts units: the file then installs
   `systemd`, `systemd-sysv` and `dbus-user-session`. That takes rights near the machine's own, so it is for the
