@@ -503,7 +503,7 @@ private func untrackedPublished(in repository: String) throws -> (
     let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
     let end = try Running(
       git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository,
-      output: listed, errors: "\(scratch)/errors"
+      output: .file(listed), errors: .file("\(scratch)/errors")
     ).wait()
     guard end == .exited(0) else {
       throw Refused(

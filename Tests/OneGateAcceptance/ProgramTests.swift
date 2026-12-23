@@ -11,11 +11,18 @@ private func end(of waited: consuming Waited) -> End? {
 }
 
 @Test func aProgramThatDoesNotEndWithZeroIsRefused() throws {
-  #expect(throws: Refused.self) { try run(["false"]) }
-  #expect(throws: Refused.self) { try run(["no-such-program-of-the-gate"]) }
+  #expect(throws: Refused.self) {
+    try run(["false"], output: .ofThisProcess, errors: .ofThisProcess)
+  }
+  #expect(throws: Refused.self) {
+    try run(["no-such-program-of-the-gate"], output: .ofThisProcess, errors: .ofThisProcess)
+  }
   #expect(throws: Refused.self) { _ = try answer(["sh", "-c", "echo half; exit 3"]) }
-  try run(["true"])
-  #expect(try answer(["sh", "-c", "echo a; echo \"$B\""], environment: ["B": "b"]) == "a\nb")
+  try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
+  #expect(
+    try answer(
+      ["sh", "-c", "echo a; echo \"$B\""], environment: .ofThisProcess(adding: ["B": "b"]))
+      == "a\nb")
 }
 
 @Test func aProgramsEndAndBothItsOutputsAreAnswered() throws {
@@ -26,8 +33,14 @@ private func end(of waited: consuming Waited) -> End? {
 }
 
 @Test func aProgramStillRunningAfterItsTimeHasNoEnd() throws {
-  #expect(end(of: try Running(["sleep", "600"]).wait(upTo: 0.1)) == nil)
-  #expect(end(of: try Running(["sh", "-c", "exit 4"]).wait(upTo: 10)) == .exited(4))
+  #expect(
+    end(
+      of: try Running(["sleep", "600"], output: .ofThisProcess, errors: .ofThisProcess).wait(
+        upTo: 0.1)) == nil)
+  #expect(
+    end(
+      of: try Running(["sh", "-c", "exit 4"], output: .ofThisProcess, errors: .ofThisProcess).wait(
+        upTo: 10)) == .exited(4))
 }
 
 /// The gate waits for the program it signalled to end, so its file is written before the gate ends.
@@ -133,7 +146,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 
 @Test func aProgramGivenNoWordsIsRefused() {
   #expect {
-    try run([])
+    try run([], output: .ofThisProcess, errors: .ofThisProcess)
   } throws: {
     "\($0)" == "no program to start: the words given are empty"
   }
@@ -176,7 +189,8 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 
 @Test func aProgramInAFolderThatIsNotThereIsRefusedNamingTheFolder() throws {
   #expect {
-    try run(["true"], in: "/no-such-folder-of-the-gate")
+    try run(
+      ["true"], in: "/no-such-folder-of-the-gate", output: .ofThisProcess, errors: .ofThisProcess)
   } throws: {
     "\($0)"
       == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder"
@@ -201,7 +215,11 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   let held = unsafe open("/dev/null", O_RDONLY)
   try #require(held > 2)
   defer { close(held) }
-  #expect(try Running(["sh", "-c", "test -e /dev/fd/1 && test -e /dev/fd/2"]).wait() == .exited(0))
+  #expect(
+    try Running(
+      ["sh", "-c", "test -e /dev/fd/1 && test -e /dev/fd/2"], output: .ofThisProcess,
+      errors: .ofThisProcess
+    ).wait() == .exited(0))
   #expect(try attempt(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
 }
 
@@ -210,7 +228,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     let asked = "\(folder)/asked"
     let script =
       #"n=0; until [ -e "$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done"#
-    switch try Running(["sh", "-c", script, "sh", asked]).wait(upTo: 0.1) {
+    switch try Running(
+      ["sh", "-c", script, "sh", asked], output: .ofThisProcess, errors: .ofThisProcess
+    ).wait(upTo: 0.1) {
     case .ended(let end):
       Issue.record(
         "sh, which waits for the file \(asked), ended within wait(upTo: 0.1) with \(end): wanted it still running"
@@ -225,18 +245,19 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 @Test func aProgramGivenUpUnwaitedFreesItsPlace() throws {
   // each still runs when it is given up
   for _ in 0..<300 {
-    _ = try Running(["sleep", "0.2"]).wait(upTo: 0)
+    _ = try Running(["sleep", "0.2"], output: .ofThisProcess, errors: .ofThisProcess).wait(upTo: 0)
   }
-  try run(["true"])
+  try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
 }
 
 @Test func aProgramGivenUpIsEndedWithEveryProcessOfItsGroup() throws {
   try inFolder { folder in
     let pids = "\(folder)/pids"
     do {
-      let running = try Running([
-        "sh", "-c", #"sleep 10 & echo "$$ $!" > "$1.part"; mv "$1.part" "$1"; wait"#, "sh", pids,
-      ])
+      let running = try Running(
+        [
+          "sh", "-c", #"sleep 10 & echo "$$ $!" > "$1.part"; mv "$1.part" "$1"; wait"#, "sh", pids,
+        ], output: .ofThisProcess, errors: .ofThisProcess)
       while !FileManager.default.fileExists(atPath: pids) { usleep(10_000) }
       _ = consume running
     }
@@ -260,8 +281,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         #"setpgrp(0, 0); open(F, ">$ARGV[0].part"); print F $$; close F; "#
         + #"rename("$ARGV[0].part", $ARGV[0]); exec("sleep", "60")"#
       let running = try Running(
-        ["sh", "-c", #"perl -e "$1" "$2" & wait"#, "sh", child, pidFile], output: "/dev/null",
-        errors: "/dev/null")
+        ["sh", "-c", #"perl -e "$1" "$2" & wait"#, "sh", child, pidFile],
+        output: .file("/dev/null"),
+        errors: .file("/dev/null"))
       while !FileManager.default.fileExists(atPath: pidFile) { usleep(10_000) }
       _ = consume running
     }
@@ -275,21 +297,26 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   try inFolder { folder in
     // written by another process: a file this one wrote can be held open by a program another test starts, and is
     // then busy to run
-    try run([
-      "sh", "-c", #"printf '#!/bin/sh\necho found\n' > "$1"; chmod +x "$1""#, "sh",
-      "\(folder)/only-here",
-    ])
+    try run(
+      [
+        "sh", "-c", #"printf '#!/bin/sh\necho found\n' > "$1"; chmod +x "$1""#, "sh",
+        "\(folder)/only-here",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     let path = "\(folder):\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
-    let printed = try answer(["only-here"], environment: ["PATH": path])
+    let printed = try answer(["only-here"], environment: .ofThisProcess(adding: ["PATH": path]))
     #expect(printed == "found")
     #expect {
-      try run(["only-here"], environment: ["PATH": "/usr/bin:/bin"])
+      try run(
+        ["only-here"], environment: .ofThisProcess(adding: ["PATH": "/usr/bin:/bin"]),
+        output: .ofThisProcess, errors: .ofThisProcess)
     } throws: {
       "\($0)".hasPrefix(
         "cannot start only-here: no folder of the PATH holds only-here (/usr/bin:/bin): ")
     }
     #expect(
-      try answer(["only-here"], in: folder, environment: ["PATH": ".:/usr/bin:/bin"]) == "found")
+      try answer(
+        ["only-here"], in: folder, environment: .ofThisProcess(adding: ["PATH": ".:/usr/bin:/bin"]))
+        == "found")
   }
 }
 
@@ -312,15 +339,16 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 
 @Test func aProgramPathNotFromTheRootIsReadInTheFolderItStartsIn() throws {
   try inFolder { folder in
-    try run([
-      "sh", "-c",
-      #"mkdir -p "$1/sub/bin"; printf '#!/bin/sh\necho here\n' > "$1/sub/bin/tool"; chmod +x "$1/sub/bin/tool""#,
-      "sh", folder,
-    ])
+    try run(
+      [
+        "sh", "-c",
+        #"mkdir -p "$1/sub/bin"; printf '#!/bin/sh\necho here\n' > "$1/sub/bin/tool"; chmod +x "$1/sub/bin/tool""#,
+        "sh", folder,
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     #expect(try answer(["./bin/tool"], in: "\(folder)/sub") == "here")
     #expect(try answer(["bin/tool"], in: "\(folder)/sub") == "here")
     #expect {
-      try run(["./bin/none"], in: "\(folder)/sub")
+      try run(["./bin/none"], in: "\(folder)/sub", output: .ofThisProcess, errors: .ofThisProcess)
     } throws: {
       "\($0)"
         == "cannot start ./bin/none: \(folder)/sub/./bin/none, ./bin/none read in the folder it starts in, is no "
@@ -331,9 +359,10 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 
 @Test func aProgramIsFoundOnThePathGivenOrThisProcesses() throws {
   try inFolder { folder in
-    try run([
-      "sh", "-c", #"printf '#!/bin/sh\n' > "$1"; chmod +x "$1""#, "sh", "\(folder)/only-here",
-    ])
+    try run(
+      [
+        "sh", "-c", #"printf '#!/bin/sh\n' > "$1"; chmod +x "$1""#, "sh", "\(folder)/only-here",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     #expect(try programOnPath("only-here", path: "/usr/bin:\(folder)") == "\(folder)/only-here")
     #expect {
       try programOnPath("only-here", path: "/usr/bin:/bin")
@@ -343,7 +372,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     }
     let found = try answer(
       [try besideTheTests("interrupted-gate"), "finds", "only-here"],
-      environment: ["PATH": "/usr/bin:/bin:\(folder)"])
+      environment: .ofThisProcess(adding: ["PATH": "/usr/bin:/bin:\(folder)"]))
     #expect(found == "\(folder)/only-here")
   }
 }
@@ -353,7 +382,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     try FileManager.default.createDirectory(
       atPath: "\(folder)/first/true", withIntermediateDirectories: true)
     let path = "\(folder)/first:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
-    try run(["true"], environment: ["PATH": path])
+    try run(
+      ["true"], environment: .ofThisProcess(adding: ["PATH": path]), output: .ofThisProcess,
+      errors: .ofThisProcess)
   }
 }
 
@@ -363,7 +394,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     let output = "\(folder)/output"
     try Data("given\n".utf8).write(to: URL(fileURLWithPath: input))
     // bounded: a program that read this process's input instead could wait on it
-    let ended = end(of: try Running(["cat"], input: input, output: output).wait(upTo: 10))
+    let ended = end(
+      of: try Running(["cat"], input: input, output: .file(output), errors: .ofThisProcess).wait(
+        upTo: 10))
     #expect(ended == .exited(0))
     #expect(try String(contentsOfFile: output, encoding: .utf8) == "given\n")
   }
@@ -371,7 +404,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 
 @Test func aRefusalNamesAProgramsFirstTwelveWordsAndCountsTheRest() {
   let words = ["sh", "-c", "exit 1"] + (1...11).map(String.init)
-  let refused = #expect(throws: Refused.self) { try run(words) }
+  let refused = #expect(throws: Refused.self) {
+    try run(words, output: .ofThisProcess, errors: .ofThisProcess)
+  }
   #expect(
     refused?.description
       == "sh -c exit 1 1 2 3 4 5 6 7 8 9 and 2 more words ended with exit status 1")
@@ -388,7 +423,9 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         .utf8
     ).write(to: URL(fileURLWithPath: "\(folder)/Package.swift"))
     try Data("let l = 1\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/Sources/L/L.swift"))
-    try run(["swift", "build", "--quiet", "--scratch-path", "\(folder)/linux/.build"], in: folder)
+    try run(
+      ["swift", "build", "--quiet", "--scratch-path", "\(folder)/linux/.build"], in: folder,
+      output: .ofThisProcess, errors: .ofThisProcess)
     #expect(!locksOf(folder).isEmpty)
   }
   #expect(locksOf(made) == [])
@@ -419,15 +456,19 @@ private func locksOf(_ folder: String) -> [String] {
 
 @Test func aFileOfTheProgramsNameThatCannotRunIsPassedOver() throws {
   try inFolder { folder in
-    try run(["sh", "-c", #"mkdir "$1"; echo 'exit 3' > "$1/true""#, "sh", "\(folder)/first"])
+    try run(
+      ["sh", "-c", #"mkdir "$1"; echo 'exit 3' > "$1/true""#, "sh", "\(folder)/first"],
+      output: .ofThisProcess, errors: .ofThisProcess)
     let path = "\(folder)/first:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
-    try run(["true"], environment: ["PATH": path])
+    try run(
+      ["true"], environment: .ofThisProcess(adding: ["PATH": path]), output: .ofThisProcess,
+      errors: .ofThisProcess)
   }
 }
 
 @Test func aProgramGivenUpIsEndedAtOnce() throws {
   let began = ContinuousClock.now
-  _ = try Running(["sleep", "30"]).wait(upTo: 0.1)
+  _ = try Running(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess).wait(upTo: 0.1)
   #expect(ContinuousClock.now - began < .seconds(5))
 }
 
@@ -441,7 +482,7 @@ private func locksOf(_ folder: String) -> [String] {
         i=0; while [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
         """#
       let running = try Running(
-        ["sh", "-c", script, "sh", pid], output: "/dev/null", errors: "/dev/null")
+        ["sh", "-c", script, "sh", pid], output: .file("/dev/null"), errors: .file("/dev/null"))
       while !FileManager.default.fileExists(atPath: pid) { usleep(10_000) }
       _ = consume running
     }
@@ -524,7 +565,9 @@ func recordsOfPasses(in folder: String) throws -> [String] {
       // a hook runs with GIT_DIR naming the repository that runs it
       let (end, text) = try attempt(
         [try besideTheTests("interrupted-gate"), "passes"], in: folder,
-        environment: ["GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index"])
+        environment: .ofThisProcess(adding: [
+          "GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index",
+        ]))
       #expect(end == .exited(0), "\(text)")
       // a pass is of the program that gave it, so it is looked for by its file: one of the tree, and none of the other's
       #expect(try recordsOfPasses(in: folder).count == 1)
@@ -547,7 +590,8 @@ func recordsOfPasses(in folder: String) throws -> [String] {
   try inFolder { folder in
     let pid = "\(folder)/pid"
     let script = #"echo $$ > "$1.part"; mv "$1.part" "$1"; exit 4"#
-    let ended = try Running(["sh", "-c", script, "sh", pid])
+    let ended = try Running(
+      ["sh", "-c", script, "sh", pid], output: .ofThisProcess, errors: .ofThisProcess)
     while !FileManager.default.fileExists(atPath: pid) { usleep(10_000) }
     let program = try #require(
       pid_t(
@@ -564,7 +608,7 @@ func recordsOfPasses(in folder: String) throws -> [String] {
     let log = "\(folder)/log"
     for word in ["first run", "last"] {
       let script = "echo \(word); echo its error >&2"
-      let end = try Running(["sh", "-c", script], output: log, errors: log).wait()
+      let end = try Running(["sh", "-c", script], output: .file(log), errors: .file(log)).wait()
       #expect(end == .exited(0))
     }
     #expect(try String(contentsOfFile: log, encoding: .utf8) == "last\nits error\n")
@@ -573,7 +617,8 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 
 @Test func anOutputFileThatCannotBeOpenedIsNamed() throws {
   #expect {
-    _ = try Running(["true"], output: "/no-such-folder-of-the-gate/output")
+    _ = try Running(
+      ["true"], output: .file("/no-such-folder-of-the-gate/output"), errors: .ofThisProcess)
   } throws: {
     "\($0)".hasPrefix("cannot start true or open /no-such-folder-of-the-gate/output: ")
   }
@@ -596,7 +641,9 @@ func recordsOfPasses(in folder: String) throws -> [String] {
       #expect(error == ESRCH)
     }
   }
-  let refused = #expect(throws: Refused.self) { try run(["sleep", "30"], stoppingAfter: 1) }
+  let refused = #expect(throws: Refused.self) {
+    try run(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess, stoppingAfter: 1)
+  }
   #expect(
     refused?.description
       == "sleep 30 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
@@ -616,7 +663,9 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 
 @Test func eachWayOfRunningAProgramStopsItPastTheBoundGiven() throws {
   let stopped = End.stopped(after: 1)
-  #expect(try Running(["sleep", "30"]).wait(stoppingAfter: 1) == stopped)
+  #expect(
+    try Running(["sleep", "30"], output: .ofThisProcess, errors: .ofThisProcess).wait(
+      stoppingAfter: 1) == stopped)
   #expect(throws: Refused.self) { _ = try answer(["sleep", "30"], stoppingAfter: 1) }
   let refused = #expect(throws: Refused.self) {
     try passing(["sleep", "30"], stoppingAfter: 1, fix: "mend it")

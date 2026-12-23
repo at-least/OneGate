@@ -38,7 +38,10 @@ private func failureNote(printed: String, status: String?) throws -> String {
       try Data("\(status)\n".utf8).write(to: URL(fileURLWithPath: "\(temp)/status"))
     }
     let kept = try script(ofStep: "the end of what a failed run printed is kept")
-    try run(["bash", "-c", kept], environment: ["RUNNER_TEMP": temp, "HOME": temp])
+    try run(
+      ["bash", "-c", kept],
+      environment: .ofThisProcess(adding: ["RUNNER_TEMP": temp, "HOME": temp]),
+      output: .ofThisProcess, errors: .ofThisProcess)
     return try String(contentsOfFile: "\(temp)/failed/Linux.txt", encoding: .utf8)
   }
 }
@@ -68,7 +71,10 @@ private func failureNote(printed: String, status: String?) throws -> String {
 @Test func aMachineNotMadeReadyIsNotedAsNoGatesFailure() throws {
   try inFolder { temp in
     let kept = try script(ofStep: "the end of what a failed run printed is kept")
-    try run(["bash", "-c", kept], environment: ["RUNNER_TEMP": temp, "HOME": temp])
+    try run(
+      ["bash", "-c", kept],
+      environment: .ofThisProcess(adding: ["RUNNER_TEMP": temp, "HOME": temp]),
+      output: .ofThisProcess, errors: .ofThisProcess)
     #expect(
       try FileManager.default.contentsOfDirectory(atPath: "\(temp)/failed") == ["Linux.not-begun"])
     try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
@@ -81,10 +87,10 @@ private func failureNote(printed: String, status: String?) throws -> String {
     let noting = try script(ofStep: "the failure is noted on the commit")
     try run(
       ["bash", "-c", noting], in: "\(temp)/clone",
-      environment: [
+      environment: .ofThisProcess(adding: [
         "RUNNER_TEMP": temp, "HOME": temp, "DUE": "success", "SYSTEMS": "[\"Linux\", \"macOS\"]",
         "RUN": "the run's page",
-      ])
+      ]), output: .ofThisProcess, errors: .ofThisProcess)
     let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: "\(temp)/origin")
     #expect(
       note
@@ -110,10 +116,10 @@ private func failureNote(printed: String, status: String?) throws -> String {
     for _ in 1...2 {
       try run(
         ["bash", "-c", noting], in: "\(temp)/clone",
-        environment: [
+        environment: .ofThisProcess(adding: [
           "RUNNER_TEMP": temp, "HOME": temp, "DUE": "success", "SYSTEMS": "[\"Linux\"]",
           "RUN": "the run's page",
-        ])
+        ]), output: .ofThisProcess, errors: .ofThisProcess)
     }
     let text = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: "\(temp)/origin")
     #expect(
@@ -142,9 +148,9 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
     try run(
       ["bash", "-c", try script(ofStep: "the systems with no pass noted on this commit")],
       in: "\(temp)/clone",
-      environment: [
+      environment: .ofThisProcess(adding: [
         "SYSTEMS": "[\"Linux\"]", "EVENT": "schedule", "GITHUB_OUTPUT": "\(temp)/output",
-      ])
+      ]), output: .ofThisProcess, errors: .ofThisProcess)
     #expect(
       try String(contentsOfFile: "\(temp)/output", encoding: .utf8)
         == "systems=\(isRun ? "[\"Linux\"]" : "[]")\n")
@@ -166,7 +172,8 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
     let path = "\(temp)/bin:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
     let (end, _) = try attempt(
       ["bash", "-c", gateStep],
-      environment: ["RUNNER_TEMP": temp, "RUNNER_OS": "Linux", "PATH": path])
+      environment: .ofThisProcess(adding: ["RUNNER_TEMP": temp, "RUNNER_OS": "Linux", "PATH": path])
+    )
     #expect(end == .exited(1))
     #expect(try String(contentsOfFile: "\(temp)/status", encoding: .utf8) == "1\n")
   }
@@ -190,7 +197,8 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
   #expect(own.contains(" onegate-build make build\n"))
   // the program built in the container is not built again, and the Makefile's own lines run
   let lines = try answer(
-    ["sh", "-c", "\(words) --dry-run"], in: root, environment: outsideAnyMake
+    ["sh", "-c", "\(words) --dry-run"], in: root,
+    environment: .ofThisProcess(adding: outsideAnyMake)
   ).split(separator: "\n")
   #expect(lines.count == 2, "\(lines)")
   #expect(lines.first?.hasSuffix("swift test --package-path MachineTests") == true, "\(lines)")

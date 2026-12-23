@@ -42,7 +42,8 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
     }
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
-      environment: withAMac.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 })
+      environment: .ofThisProcess(
+        adding: withAMac.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 }))
     #expect(end == .exited(2))
     #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
     #expect(!text.contains("ssh"), "\(text)")
@@ -56,7 +57,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
     let (end, text) = try attempt(
       ["/usr/bin/make", "mac"], in: folder,
-      environment: outsideAnyMake.merging(["ONEGATE_MAC": ""]) { $1 })
+      environment: .ofThisProcess(adding: outsideAnyMake.merging(["ONEGATE_MAC": ""]) { $1 }))
     #expect(end == .exited(2))
     #expect(
       text.hasPrefix(
@@ -70,7 +71,8 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
   try withMakefile(in: "a checkout") { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
-    let text = try answer(["/usr/bin/make", "-n", "mac"], in: folder, environment: withAMac)
+    let text = try answer(
+      ["/usr/bin/make", "-n", "mac"], in: folder, environment: .ofThisProcess(adding: withAMac))
     let host = try answer(["hostname", "-s"])
     let real = try answer(["pwd", "-P"], in: folder)
     let copy =
@@ -93,7 +95,7 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
     let path = "\(folder)/bin"
     let text = try answer(
       ["/usr/bin/make", "-p", "-n", "format"], in: folder,
-      environment: outsideAnyMake.merging(["PATH": path]) { $1 })
+      environment: .ofThisProcess(adding: outsideAnyMake.merging(["PATH": path]) { $1 }))
     let line = text.split(separator: "\n").first { $0.hasPrefix("PATH := ") }
     #expect(
       line.map(String.init)

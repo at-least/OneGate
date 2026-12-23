@@ -96,7 +96,7 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
     try makeExecutable("\(folder)/.stand-ins/git")
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "private-names", "--commit", "HEAD"], in: folder,
-      environment: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"])
+      environment: .ofThisProcess(adding: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"]))
     #expect(end == .exited(128 + signal), "\(text)")
     #expect(!text.contains("was looked for"), "\(text)")
   }

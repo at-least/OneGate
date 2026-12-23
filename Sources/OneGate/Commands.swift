@@ -365,7 +365,9 @@ private func gradleByHand(_ words: [String], repository: String, usage: String) 
   }
   let started = gradle(Array(words.dropFirst()))
   let end = try during("the program \(named(started)) in \(folder)") {
-    try Running(started, in: project).wait()
+    try Running(
+      started, in: project, output: .ofThisProcess, errors: .ofThisProcess
+    ).wait()
   }
   switch end {
   case .exited(let status): return status

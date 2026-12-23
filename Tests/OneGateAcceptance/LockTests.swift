@@ -10,9 +10,10 @@ import Testing
   try inFolder { folder in
     let ready = "\(folder)/ready"
     let waited = "\(folder)/waited"
-    let holder = try Running([
-      try besideTheTests("interrupted-gate"), "holds-lock", name, ready, waited,
-    ])
+    let holder = try Running(
+      [
+        try besideTheTests("interrupted-gate"), "holds-lock", name, ready, waited,
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
     var said: [Line] = []
     try holdTheGateLock(named: name) {
@@ -36,7 +37,8 @@ import Testing
     let ready = "\(folder)/../ready"
     let output = "\(folder)/../output"
     let background = try Running(
-      [try besideTheTests("interrupted-gate"), "gives-way", name, ready], in: folder, output: output
+      [try besideTheTests("interrupted-gate"), "gives-way", name, ready], in: folder,
+      output: .file(output), errors: .ofThisProcess
     )
     while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
     let began = ContinuousClock.now

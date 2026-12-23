@@ -505,7 +505,9 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
   private func endOfTheTraced(
     _ words: [String], in folder: String, noted: String
   ) throws -> (End, TracedEnd?) {
-    var running = try Running(starting: words, in: folder, endingWithin: secondsAGateHasToEnd)
+    var running = try Running(
+      starting: words, in: folder, output: .ofThisProcess, errors: .ofThisProcess,
+      endingWithin: secondsAGateHasToEnd)
     let limit = ContinuousClock.now + .seconds(3 * programBound)
     while true {
       let ended = try TracedEnd.read(beside: noted)

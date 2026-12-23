@@ -449,7 +449,7 @@ private final class DescribedRun {
             [
               "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
               "--compact",
-            ], environment: environment
+            ], environment: .ofThisProcess(adding: environment)
           ).utf8))
       if let refusal = tests.refusal(listed: listed.on, ran: ran) {
         throw refused(why(output, marks: xcodeMarks), refusal)
@@ -634,7 +634,8 @@ func attempt(
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?
 ) throws -> (end: End, text: String) {
   if silence == nil, asItHangs == nil {
-    return try attempt(words, in: folder, environment: environment, stoppingAfter: seconds)
+    return try attempt(
+      words, in: folder, environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
   }
   return try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -647,7 +648,8 @@ func attempt(
       return (try trimmedText(ofFile: output), "")
     }
     var program = try Running(
-      words, in: folder, environment: environment, output: output, errors: output)
+      words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(output),
+      errors: .file(output))
     var began = ContinuousClock.now
     var (size, grew, looked) = (0, began, began)
     while true {

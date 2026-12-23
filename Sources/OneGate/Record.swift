@@ -167,7 +167,7 @@ struct Repository {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-shipped"
   }
 
-  private func recordFolder() throws -> String {
+  func recordFolder() throws -> String {
     "\(try read(["rev-parse", "--path-format=absolute", "--git-common-dir"]))/gate-records"
   }
 
@@ -280,7 +280,7 @@ struct Repository {
     if let fetched = try? read(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
-    defer { _ = try? read(["update-ref", "-d", own]) }
+    defer { _ = try? read(["update-ref", "-d", own], afterASignal: .startsAsCleanup) }
     guard let wanted = text(note(of: commit, in: own)) else { return nil }
     try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
     try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
@@ -298,10 +298,12 @@ struct Repository {
   /// A failure is named by its git words, not by what runs git.
   @discardableResult
   private func read(
-    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound
+    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound,
+    afterASignal: AfterASignal = .isRefused
   ) throws -> String {
     do {
-      return try answer(git(words, index: index), in: root, stoppingAfter: seconds)
+      return try answer(
+        git(words, index: index), in: root, stoppingAfter: seconds, afterASignal: afterASignal)
     } catch {
       throw Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
     }

@@ -192,7 +192,6 @@ func notingTheLook(
   case .failure(is NotJudged): judged = false
   case .success, .failure: return try ended.get()
   }
-  try refuseIfInterrupted()
   let refusal = try pushed(
     line: try ReadsLook(gate: gate, at: Date(), judged: judged).line(), to: readsRef, of: commit,
     in: repository)

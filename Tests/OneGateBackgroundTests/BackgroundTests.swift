@@ -1049,7 +1049,9 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
     try withApp(gate: "exit 1") { folder, _ in
       let tip = try commitTheWorkflow(in: folder)
       try note("gate: failed at p/a", "gate-failed", on: tip, in: folder)
-      try run(["mv", "\(folder)/projects/app", "\(folder)/home-files"])
+      try run(
+        ["mv", "\(folder)/projects/app", "\(folder)/home-files"], output: .ofThisProcess,
+        errors: .ofThisProcess)
       let words = [
         "\(folder)/projects", "--tell", "\(folder)/tell", "--alert", "\(folder)/alert", "--ci",
         "all",

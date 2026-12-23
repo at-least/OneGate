@@ -26,19 +26,43 @@ func startRefusal(_ words: [String], environment: [String: String]) -> String? {
     ?? javaRefusal(words, environment: environment) ?? simulatorRefusal(words)
 }
 
+extension ProgramEnvironment {
+  /// The variables the call itself gives.
+  fileprivate var given: [String: String] {
+    switch self {
+    case .ofThisProcess(let added, _): added
+    case .only(let these): these
+    }
+  }
+
+  fileprivate func without(_ names: [String]) -> ProgramEnvironment {
+    switch self {
+    case .ofThisProcess(let added, let leftOut):
+      .ofThisProcess(adding: added, leavingOut: leftOut + names)
+    case .only(let these): .only(these.filter { !names.contains($0.key) })
+    }
+  }
+}
+
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables to leave out: the files this gate says its place and where it stopped in, which a
-/// gate among its programs would write over.
+/// its simctl. `start` is given the variables without the files this gate says its place and where it stopped in, which a
+/// gate among its programs would write over; with `keepsItsFiles` those that `environment` gives are the program's own, and
+/// stay.
 private func started(
-  _ words: [String], environment: [String: String] = [:], isOwn: Bool = false,
-  by start: (_ without: [String]) throws -> ProcessRunner.Running
+  _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
+  keepsItsFiles: Bool = false,
+  by start: (_ environment: ProgramEnvironment) throws -> ProcessRunner.Running
 ) throws -> ProcessRunner.Running {
-  if !isOwn, let why = startRefusal(words, environment: environment) { throw Refused(why) }
+  let given = environment.given
+  if !isOwn, let why = startRefusal(words, environment: given) { throw Refused(why) }
   try writeStandardFiles(namedIn: words)
   reportSignalsByTheGate()
   do {
-    return try start([placeVariable, WhereAGateStopped.variable])
+    // one that is both added and left out would be left out
+    return try start(
+      environment.without(
+        [placeVariable, WhereAGateStopped.variable].filter { !keepsItsFiles || given[$0] == nil }))
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -65,40 +89,39 @@ package struct Running: ~Copyable, Sendable {
   private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
   package init(
-    _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
-    input: String = "/dev/null", output: String? = nil, errors: String? = nil
+    _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+    input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
+    afterASignal: AfterASignal = .isRefused
   ) throws {
     program = try started(words, environment: environment) {
       try ProcessRunner.Running(
-        words, in: folder, environment: environment, without: $0, input: input, output: output,
-        errors: errors)
+        words, in: folder, environment: $0, input: input, output: output, errors: errors,
+        afterASignal: afterASignal)
     }
   }
 
-  /// For a program that is a gate itself, which needs longer than its own programs to end: both its outputs go to
-  /// `output`, and once asked to end it has `grace` seconds. It is given the files to say its place and its look in that
-  /// `environment` names, which are its own.
+  /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has `grace`
+  /// seconds. It is given the files to say its place and its look in that `environment` names, which are its own.
   package init(
-    _ words: [String], in folder: String, environment: [String: String], output: String,
-    endingWithin grace: Int
+    _ words: [String], in folder: String, environment: ProgramEnvironment,
+    output: OutputDestination, errors: OutputDestination, endingWithin grace: Int
   ) throws {
-    program = try started(words, environment: environment, isOwn: true) { left in
+    program = try started(words, environment: environment, isOwn: true, keepsItsFiles: true) {
       try ProcessRunner.Running(
-        words, in: folder, environment: environment,
-        without: left.filter { environment[$0] == nil }, output: output, errors: output,
-        endingWithin: grace)
+        words, in: folder, environment: $0, output: output, errors: errors, endingWithin: grace)
     }
   }
 
   /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl, and the gate itself under strace.
   init(
-    starting words: [String], in folder: String? = nil, output: String? = nil,
-    errors: String? = nil,
-    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd
+    starting words: [String], in folder: String? = nil, output: OutputDestination,
+    errors: OutputDestination, endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
+    afterASignal: AfterASignal = .isRefused
   ) throws {
     program = try started(words, isOwn: true) {
       try ProcessRunner.Running(
-        words, in: folder, without: $0, output: output, errors: errors, endingWithin: grace)
+        words, in: folder, environment: $0, output: output, errors: errors, endingWithin: grace,
+        afterASignal: afterASignal)
     }
   }
 
@@ -155,10 +178,14 @@ package func programOnPath(_ program: String, path: String? = nil) throws -> Str
 func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: words) }
 
 package func run(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
-  stoppingAfter seconds: Int = programBound
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  output: OutputDestination, errors: OutputDestination,
+  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
 ) throws {
-  let end = try Running(words, in: folder, environment: environment).wait(stoppingAfter: seconds)
+  let end = try Running(
+    words, in: folder, environment: environment, output: output, errors: errors,
+    afterASignal: afterASignal
+  ).wait(stoppingAfter: seconds)
   guard end == .exited(0) else {
     throw Refused("\(named(words)) ended with \(end)", end: end)
   }
@@ -167,14 +194,15 @@ package func run(
 /// What the program printed, its errors apart: refused, they come before how it ended (its output when it wrote no
 /// error); passed, they are dropped.
 package func answer(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
-  stoppingAfter seconds: Int = programBound
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
 ) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
     let end = try Running(
-      words, in: folder, environment: environment, output: output, errors: errors
+      words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
+      afterASignal: afterASignal
     ).wait(stoppingAfter: seconds)
     guard end == .exited(0) else {
       // a program that writes its errors to its output is read there
@@ -188,13 +216,14 @@ package func answer(
 }
 
 package func attempt(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
-  stoppingAfter seconds: Int = programBound
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int = programBound, afterASignal: AfterASignal = .isRefused
 ) throws -> (end: End, text: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let end = try Running(
-      words, in: folder, environment: environment, output: output, errors: output
+      words, in: folder, environment: environment, output: .file(output), errors: .file(output),
+      afterASignal: afterASignal
     ).wait(stoppingAfter: seconds)
     let text = try trimmedText(ofFile: output)
     // an XCTest's alone has no reader of its own, as Swift Testing's counts have
@@ -205,7 +234,7 @@ package func attempt(
 
 @discardableResult
 package func passing(
-  _ words: [String], in folder: String? = nil, environment: [String: String] = [:],
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound, marks: [String] = failureMarks, fix: String,
   passed: (String) -> Bool = { _ in true }
 ) throws -> String {

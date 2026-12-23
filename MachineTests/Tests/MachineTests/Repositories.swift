@@ -14,7 +14,7 @@ func programUnderTest() throws -> String {
 }
 
 func onegate(
-  _ words: String..., in folder: String, environment: [String: String] = [:]
+  _ words: String..., in folder: String, environment: ProgramEnvironment = .ofThisProcess()
 ) throws -> (end: End, text: String) {
   try attempt([try programUnderTest()] + words, in: folder, environment: environment)
 }
@@ -38,7 +38,7 @@ func inRepository<Result>(
 func git(_ words: [String], in folder: String) throws {
   try run(
     ["git", "-C", folder, "-c", "user.name=gate", "-c", "user.email=gate@example.com"]
-      + ["-c", "commit.gpgsign=false"] + words)
+      + ["-c", "commit.gpgsign=false"] + words, output: .ofThisProcess, errors: .ofThisProcess)
 }
 
 func commit(_ message: String, in folder: String) throws {

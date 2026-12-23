@@ -197,7 +197,7 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
   guard isFolder(running) else { return }
   for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
-  where isGone(process: name.split(separator: "-").first) {
+  where !isInterrupted && isGone(process: name.split(separator: "-").first) {
     say(.passed("onegate review: deleting \(running)/\(name), whose program is gone"))
     removeReviewsFolder("\(running)/\(name)", saying: say)
   }
@@ -261,8 +261,12 @@ func runReviewer(
       "onegate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
   // one that a bound or a signal ended runs on, as only its systemd-run was
-  defer { _ = try? attempt(["systemctl", "--user", "stop", "\(sandbox.unit).service"]) }
-  let (ended, text) = try attempt(words, environment: values, stoppingAfter: bound)
+  defer {
+    _ = try? attempt(
+      ["systemctl", "--user", "stop", "\(sandbox.unit).service"], afterASignal: .startsAsCleanup)
+  }
+  let (ended, text) = try attempt(
+    words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)
   if let name = nameOfAValue(in: Data(text.utf8), of: values) {
     let why = "its answer held the value of \(name), which it was given, so none of it is kept"
     return ReviewersAnswer(end: .failed(why), text: "\(why)\n")

@@ -18,7 +18,7 @@ public func inRepository<Result>(
 /// Named by -C as well as started there: a fault of OneGate's folder would otherwise commit in the checkout that
 /// runs the tests.
 public func git(_ words: [String], in folder: String) throws {
-  try run(gitWords(words, in: folder), in: folder)
+  try run(gitWords(words, in: folder), in: folder, output: .ofThisProcess, errors: .ofThisProcess)
 }
 
 public func gitAnswer(_ words: [String], in folder: String) throws -> String {

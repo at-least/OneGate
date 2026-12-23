@@ -1,0 +1,197 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+/// What a run made is gone after a signal: each start of its cleanup says that it is one, as the library makes no other
+/// once a signal came. A simulator's are in SimulatorScopeTests, and the ref of a pass's note in UnattendedTests.
+
+/// How a program ended that a stand-in of a test sent the signal.
+private struct Ended {
+  let end: End
+  let text: String
+  var last: String { String(text.split(separator: "\n").last ?? "") }
+
+  /// What is amiss with an end by the signal that leaves nothing: its status, its one line, and no word of the library's
+  /// about a start it refused, as that line tells of the end alone.
+  var wrong: [String] {
+    [
+      end == .exited(128 + SIGTERM) ? nil : "it ended with \(end)",
+      last.hasPrefix("gate: ended by SIGTERM, exit status 143, ")
+        ? nil : "its last line tells of no signal",
+      last.contains(" Left: nothing it knows of.") ? nil : "it says that something is left",
+      text.contains("was not started") ? "it tells of a start refused" : nil,
+    ].compactMap(\.self)
+  }
+}
+
+/// Gives the work a repository and the folder beside it that is the home: `programs` stand first on the PATH, out of its
+/// bin, and may write beside that folder.
+private func besideStandIns(
+  _ programs: [String: String], files: [String: String] = ["a": "a"],
+  _ work: (_ folder: String, _ home: String, _ run: (_ place: String) throws -> Ended) throws ->
+    Void
+) throws {
+  try inRepository(files) { folder in
+    let home = "\((folder as NSString).deletingLastPathComponent)/home"
+    for (name, script) in programs {
+      try write(["bin/\(name)": "#!/bin/sh\nhome=${0%/bin/*}\n\(script)\n"], in: home)
+      try makeExecutable("\(home)/bin/\(name)")
+    }
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    try work(folder, home) { place in
+      let (end, text) = try attempt(
+        [try besideTheTests("interrupted-gate"), place], in: folder,
+        environment: .ofThisProcess(adding: [
+          "PATH": "\(home)/bin:\(path)", "HOME": home,
+          // by which Foundation finds the home, and by no HOME
+          "CFFIXED_USER_HOME": home,
+        ]),
+        stoppingAfter: 60)
+      return Ended(end: end, text: text)
+    }
+  }
+}
+
+private func names(in folder: String) throws -> [String] {
+  try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
+}
+
+#if os(Linux)
+  /// A docker whose one image is the file `image` of the home and whose containers are files `container-<name>`. The run
+  /// of the gate makes its container, but where there is a file `makes-none`, and a folder of no rights in the run's own,
+  /// and signals the gate.
+  private let docker = """
+    echo "$*" >>"$home/calls"
+    case "$1 $2" in
+      "build "*)
+        while [ "$1" != --iidfile ]; do shift; done
+        : >"$home/image"
+        echo sha256:made >"$2" ;;
+      "run --rm")
+        case "$*" in
+          *" cat "*) echo "root:x:0:0" ;;
+          *) echo "Swift version 6.4.3 (swift-6.4.3-RELEASE)" ;;
+        esac ;;
+      "run --name")
+        for word; do
+          case $word in *:"$home") mkdir -p "${word%:*}/locked/inside" && chmod 0 "${word%:*}/locked" ;; esac
+        done
+        [ -e "$home/makes-none" ] || : >"$home/container-$3"
+        kill -TERM $PPID
+        sleep 20 ;;
+      "rm --force")
+        rm "$home/container-$4" 2>/dev/null || { echo "Error: No such container: $4" >&2; exit 1; }
+        echo "$4" ;;
+      "container inspect")
+        [ -e "$home/container-$3" ] || { echo "Error: No such container: $3" >&2; exit 1; } ;;
+      "rmi "*) rm "$home/image" ;;
+    esac
+    """
+
+  /// The container the signal ended docker's start of may never have been made: docker is asked for some seconds, and says
+  /// then that there is none, so none is said to be left.
+  @Test(arguments: [true, false])
+  func aSignalLeavesNoContainerNoImageAndNoFolderOfTheWholeRun(isContainerMade: Bool) throws {
+    try besideStandIns(["docker": docker], files: ["onegate.Dockerfile": "FROM a\n"]) {
+      folder, home, run in
+      if !isContainerMade { try write(["makes-none": ""], in: home) }
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.wrong == [], "\(ran.text)")
+      let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+      let name = try #require(calls.firstMatch(of: #/run --name (gate-[0-9]+-[0-9a-f]{8}) /#))
+        .output.1
+      #expect(calls.contains("\nrm --force --volumes \(name)\n"), "\(calls)")
+      #expect(calls.contains("\ncontainer inspect \(name)\n") == !isContainerMade, "\(calls)")
+      #expect(calls.contains("\nrmi sha256:made\n"), "\(calls)")
+      let left = try names(in: home).filter { $0 == "image" || $0.hasPrefix("container-") }
+      #expect(left == [], "\(ran.text)")
+      #expect(try names(in: "\(home)/.cache/onegate/containers") == [], "\(ran.text)")
+      let deleted =
+        (isContainerMade ? "the container \(name); " : "")
+        + "the image sha256:made; the folder \(home)/.cache/onegate/containers/\(name)"
+      #expect(ran.last.contains(" Deleted: \(deleted). Left: "), "\(ran.text)")
+    }
+  }
+
+  /// The unit runs on when its systemd-run ended, and its reviewer may take the rights of a folder away.
+  @Test func aSignalLeavesNoUnitAndNoFolderOfAReview() throws {
+    let systemdRun = """
+      while [ "$1" != --unit ]; do shift; done
+      : >"$home/unit-$2.service"
+      for word; do
+        case $word in
+          BindPaths=*:/tmp)
+            place=${word#BindPaths=}
+            mkdir -p "${place%:/tmp}/locked/inside" && chmod 0 "${place%:/tmp}/locked" ;;
+        esac
+      done
+      : >"$home/began"
+      kill -TERM $PPID
+      sleep 20
+      """
+    let systemctl = #"[ "$2" != stop ] || rm "$home/unit-$3""#
+    try besideStandIns(["systemd-run": systemdRun, "systemctl": systemctl]) { _, home, run in
+      let ran = try run("review")
+      #expect(ran.wrong == [], "\(ran.text)")
+      let there = try names(in: home)
+      #expect(there.contains("began"), "\(ran.text)")
+      #expect(there.filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
+      #expect(try names(in: "\(home)/.cache/onegate/reviews/.running") == [], "\(ran.text)")
+      #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
+    }
+  }
+
+  /// What killed runs and reviews left is deleted before the work, and no deletion of it is begun after a signal: the
+  /// next run deletes the rest.
+  @Test(arguments: [
+    ("deletes-what-ended-runs-left", "containers", "gate-2147483000"),
+    ("deletes-what-ended-reviews-left", "reviews/.running", "2147483000"),
+  ])
+  func noDeletionOfWhatEndedRunsLeftIsBegunAfterASignal(place: String, kept: String, by: String)
+    throws
+  {
+    let chmod = """
+      echo "$3" >>"$home/calls"
+      /bin/chmod "$@"
+      [ "$(wc -l <"$home/calls")" = 1 ] || exit 0
+      kill -TERM $PPID
+      sleep 20
+      """
+    try besideStandIns(["chmod": chmod, "docker": ":"]) { _, home, run in
+      let folder = "\(home)/.cache/onegate/\(kept)"
+      try write(["\(by)-a/file": "", "\(by)-b/file": ""], in: folder)
+      let ran = try run(place)
+      #expect(ran.wrong == [], "\(ran.text)")
+      #expect(!ran.text.contains("went on"), "\(ran.text)")
+      let begun = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+      let notBegun = ["\(by)-a", "\(by)-b"].filter { begun != "\(folder)/\($0)\n" }
+      #expect(notBegun.count == 1, "\(begun)")
+      #expect(try Set(names(in: folder)).isSuperset(of: notBegun), "\(ran.text)")
+    }
+  }
+#endif
+
+/// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed.
+@Test func aSignalLeavesNoRefOfAReviewsNote() throws {
+  let git = """
+    case " $* " in *" push "*)
+      /usr/bin/git for-each-ref "--format=%(refname)" >"$home/refs"
+      kill -TERM $PPID
+      sleep 20 ;;
+    esac
+    exec /usr/bin/git "$@"
+    """
+  try besideStandIns(["git": git]) { folder, home, run in
+    let origin = "\(home)/origin.git"
+    try OneGateFixtures.git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try OneGateFixtures.git(["remote", "add", "origin", origin], in: folder)
+    let ran = try run("review-noted")
+    #expect(ran.wrong == [], "\(ran.text)")
+    let writing = "refs/notes/onegate-review-writing/fake"
+    let atThePush = try String(contentsOfFile: "\(home)/refs", encoding: .utf8)
+    #expect(atThePush.contains("\(writing)\n"), "\(atThePush)")
+    let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder)
+    #expect(!after.contains(writing), "\(after)")
+  }
+}

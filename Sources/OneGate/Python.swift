@@ -373,7 +373,7 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
   let uv = withoutVariables(
     startingWith: "UV_", but: ["UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE"])
   // an environment of the shell's is not the project's
-  let environment = ["VIRTUAL_ENV": ""]
+  let environment = ProgramEnvironment.ofThisProcess(adding: ["VIRTUAL_ENV": ""])
   // extras are alternatives a user picks from, and may exclude each other
   let sync = ["uv", "sync", "--locked", "--all-packages", "--all-groups", "--no-install-workspace"]
   if FileManager.default.fileExists(atPath: "\(folder)/.venv") {

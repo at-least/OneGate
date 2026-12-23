@@ -78,7 +78,7 @@
       """
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
       let (end, text) = try onegate(
-        "review", "plan", "HEAD", in: checkout, environment: ["HOME": home])
+        "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
         try noteOnOrigin(of: commit, in: checkout) == "fake a-model plan \(commit)^..\(commit) 1")
@@ -91,7 +91,8 @@
       #expect(
         kept.sorted() == [".running", "kite", "kite/\(commit)-plan-fake.txt"], "\(kept)")
       // a review again appends its line to the note origin holds
-      let again = try onegate("review", "plan", commit, in: checkout, environment: ["HOME": home])
+      let again = try onegate(
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(again.end == .exited(0), "\(again.text)")
       let line = "fake a-model plan \(commit)^..\(commit) 1"
       #expect(try noteOnOrigin(of: commit, in: checkout) == "\(line)\n\n\(line)")
@@ -108,7 +109,7 @@
     let reviewer = "#!/bin/sh\necho 'QUOTA SPENT until Monday'\nexit 1\n"
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
       let (end, text) = try onegate(
-        "review", "plan", commit, in: checkout, environment: ["HOME": home])
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
         try noteOnOrigin(of: commit, in: checkout)
@@ -124,7 +125,7 @@
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
       let (end, text) = try onegate(
-        "review", "plan", commit, in: checkout, environment: environment)
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(1), "\(text)")
       let itsNote = try #require(text.range(of: "commit-review/other: other a-model plan"))
       let answered = try #require(text.range(of: "onegate review: fake ended"))
@@ -132,7 +133,8 @@
       #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       #expect(text.contains("onegate: failed by fake, each said above"), "\(text)")
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
-      let again = try onegate("review", "plan", commit, in: checkout, environment: environment)
+      let again = try onegate(
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(again.end == .exited(0), "\(again.text)")
       #expect(
         again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
@@ -151,7 +153,7 @@
       try withASecondReviewer("echo 'Points raised: 0'", copied: ["sign/other"], in: home)
       let (end, text) = try onegate(
         "review", "plan", commit, in: checkout,
-        environment: ["HOME": home, "KEY_OF_OTHER": "a-key"])
+        environment: .ofThisProcess(adding: ["HOME": home, "KEY_OF_OTHER": "a-key"]))
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       let origin = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
@@ -176,7 +178,7 @@
       try withASecondReviewer("exit 3", in: home)
       let (end, text) = try onegate(
         "review", "plan", commit, in: checkout,
-        environment: ["HOME": home, "KEY_OF_OTHER": "a-key"])
+        environment: .ofThisProcess(adding: ["HOME": home, "KEY_OF_OTHER": "a-key"]))
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("while the review by other has no note"), "\(text)")
       let notes = try answer([
@@ -192,7 +194,7 @@
       checkout, home, commit in
       try FileManager.default.removeItem(atPath: "\(home)/sign/in")
       let (end, text) = try onegate(
-        "review", "plan", commit, in: checkout, environment: ["HOME": home])
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       #expect(
         text.contains("there is no \(home)/sign/in, which the machine's file names"), "\(text)")
@@ -209,13 +211,16 @@
       try write(["plans/a.md": "# A plan\n\nBuild the red kite.\n"], in: checkout)
       try commit("The kite is red", in: checkout)
       try git(["push", "--quiet", "origin", "main"], in: checkout)
-      let changed = try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
+      let changed = try onegate(
+        "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(changed.end == .exited(0), "\(changed.text)")
       #expect(
         changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
       #expect(changed.text.contains("onegate review plan \(added)"), "\(changed.text)")
-      _ = try onegate("review", "plan", added, in: checkout, environment: environment)
-      let again = try onegate("review", "plan", "HEAD", in: checkout, environment: environment)
+      _ = try onegate(
+        "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment))
+      let again = try onegate(
+        "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(
         again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
     }
@@ -227,7 +232,7 @@
     let reviewer = "#!/bin/sh\necho 'a private word'\nexit 3\n"
     try withAPlanToReview(reviewer: reviewer) { checkout, home, commit in
       let (end, text) = try onegate(
-        "review", "plan", commit, in: checkout, environment: ["HOME": home])
+        "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(1), "\(text)")
       #expect(
         text.contains("the review failed, which is noted, as the reviewer ended with"), "\(text)")

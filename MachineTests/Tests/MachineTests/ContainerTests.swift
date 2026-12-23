@@ -22,7 +22,10 @@
         "build", "mkdir -p out && echo app >out/app",
         keeps ? "" : ", \"ships\": {\"files\": [\"out/app\"], \"tested-by\": [\"uses\"]}"),
       try step("uses", ["grep", "-q", "app", "out/app"], ", \"needs\": [\"build\"]"),
-      try step("held", "grep -q 1 src/a || exec sleep 600"),
+      // held in a run that a signal ends, in whose folder it leaves one of no rights
+      try step(
+        "held",
+        "grep -q 1 src/a || { mkdir -p ~/locked/inside && chmod 0 ~/locked && exec sleep 600; }"),
       // the label gives it, for an emulator
       try step("device", "exec 3<>/dev/kvm"),
     ]
@@ -192,7 +195,7 @@
             under_way() {
               if [ -n "$1" ]; then grep -qs "$1" said; return; fi
               # a step's output is shown once it has ended, so its program is looked for in the container
-              docker top "$(grep -oE 'gate-[0-9]+-[0-9a-f]{8}' said | head -1)" 2>/dev/null | grep -q 'sleep 600'
+              docker top "$(grep -oE 'gate-[0-9]+-[0-9a-f]{8}' said | head -1)" 2>/dev/null | grep -q 'sleep 600$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
             kill -TERM $pid
@@ -217,6 +220,12 @@
           #expect(last.contains(deleted), "\(said)")
         }
         #expect(last.contains(" Left: nothing it knows of."), "\(said)")
+        let image = try #require(last.firstMatch(of: /the image (sha256:[0-9a-f]+)/)).output.1
+        #expect(
+          try !answer(["docker", "images", "--quiet", "--no-trunc"]).contains(image), "\(said)")
+        #expect(
+          !FileManager.default.fileExists(
+            atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(name)"), "\(said)")
         // the gate in the container says its own, and the one outside where that was
         if !step.isEmpty {
           let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c grep ")
@@ -277,10 +286,12 @@
 
           """
         ], in: folder)
-      try run(["chmod", "+x", "\(folder)/fakebin/docker"])
+      try run(
+        ["chmod", "+x", "\(folder)/fakebin/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let ran = try onegate(
-        "test", "--all", in: folder, environment: ["PATH": "\(folder)/fakebin:\(path)"])
+        "test", "--all", in: folder,
+        environment: .ofThisProcess(adding: ["PATH": "\(folder)/fakebin:\(path)"]))
       #expect(ran.end == .exited(0), "\(ran.text)")
       #expect(ran.text.contains("src: unit passed"), "\(ran.text)")
       let execs = try String(contentsOfFile: "\(folder)/fakebin/execs", encoding: .utf8)
@@ -329,11 +340,12 @@
       try write(
         ["docker": "#!/bin/sh\n[ \"$1\" = build ] || exit 0\necho a-customers-name; exit 1\n"],
         in: bin)
-      try run(["chmod", "755", "\(bin)/docker"])
+      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       func noted() throws -> String {
         let ran = try onegate(
-          "test", "--all", "--note", "--unattended", in: folder, environment: ["PATH": path])
+          "test", "--all", "--note", "--unattended", in: folder,
+          environment: .ofThisProcess(adding: ["PATH": path]))
         #expect(ran.end == .exited(1), "\(ran.text)")
         #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
         let head = try answer(["git", "rev-parse", "HEAD"], in: folder)
@@ -382,10 +394,11 @@
 
           """
         ], in: bin)
-      try run(["chmod", "755", "\(bin)/docker"])
+      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let ran = try onegate(
-        "test", "--all", "--note", "--unattended", in: folder, environment: ["PATH": path])
+        "test", "--all", "--note", "--unattended", in: folder,
+        environment: .ofThisProcess(adding: ["PATH": path]))
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(
         ran.text.contains("this user's key needs to read it"), "\(ran.text)")

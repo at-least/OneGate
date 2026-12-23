@@ -11,7 +11,8 @@ func withCommittedBytes<Made>(
     git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: clone)
   return try inFolder { folder in
     let repository = "\(folder)/borrowed"
-    _ = try answer(git(["init", "--quiet", repository]), environment: noConfigOfTheUser)
+    _ = try answer(
+      git(["init", "--quiet", repository]), environment: .ofThisProcess(adding: noConfigOfTheUser))
     try Data("\(common)/objects\n".utf8).write(
       to: URL(fileURLWithPath: "\(repository)/.git/objects/info/alternates"))
     return try work(repository, noConfigOfTheUser)
@@ -26,21 +27,23 @@ let noConfigOfTheUser = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM"
 /// changes those it marks export-subst.
 func writeTreeForReview(of commit: String, in clone: String, into folder: String) throws {
   try withCommittedBytes(of: clone) { repository, environment in
-    _ = try answer(git(["read-tree", commit]), in: repository, environment: environment)
+    _ = try answer(
+      git(["read-tree", commit]), in: repository, environment: .ofThisProcess(adding: environment))
     _ = try answer(
       git(
         ["rm", "-r", "--quiet", "--cached", "--force", "--ignore-unmatch", "--"]
-          + leftOutPathspecs(excluding: false)), in: repository, environment: environment)
+          + leftOutPathspecs(excluding: false)), in: repository,
+      environment: .ofThisProcess(adding: environment))
     _ = try answer(
       git(["checkout-index", "--all", "--prefix=\(folder)/"]), in: repository,
-      environment: environment)
+      environment: .ofThisProcess(adding: environment))
   }
 }
 
 /// Deletes a review's folder, in which a reviewer may have taken a folder's rights away, so that it cannot be read or
-/// deleted before they are given back.
+/// deleted before they are given back. A review a signal ended deletes its own, so the start is the cleanup's.
 func removeReviewsFolder(_ folder: String) throws {
   guard FileManager.default.fileExists(atPath: folder) else { return }
-  _ = try answer(["chmod", "-R", "u+rwX", folder])
+  _ = try answer(["chmod", "-R", "u+rwX", folder], afterASignal: .startsAsCleanup)
   try FileManager.default.removeItem(atPath: folder)
 }

@@ -79,7 +79,7 @@ func withSimulator<Result>(
         + "sudo xcode-select -s /Applications/Xcode.app")
   }
   // before the wait, as a device or an iOS this Mac has not is refused at once
-  let runtimes = try unlessInterrupted(["list", "runtimes", "-j"], say: say)
+  let runtimes = try deviceTool(["list", "runtimes", "-j"], say: say)
   let chosen = try simulatorChosen(device, iOS: iOS, runtimes: Data(runtimes.utf8))
   try FileManager.default.createDirectory(
     atPath: (places.turn as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
@@ -96,7 +96,6 @@ private func withSimulatorInItsTurn<Result>(
   let holds = places.holds
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   deleteAbandoned(heldIn: holds, say: say)
-  try refuseIfInterrupted()
   let began = ContinuousClock.now
   let name = simulatorName(
     of: FileManager.default.currentDirectoryPath, project: try projectName())
@@ -139,7 +138,7 @@ private func withSimulatorInItsTurn<Result>(
 /// as booted: `bootstatus -b` once answered after 10 s for a new one on a Mac where 111 s was usual, and simctl held it
 /// as off when the work came to install on it.
 private func booted(_ udid: String, say: (Line) -> Void) throws -> String {
-  try unlessInterrupted(["bootstatus", udid, "-b"], say: say)
+  try deviceTool(["bootstatus", udid, "-b"], say: say)
   let state = try stateOf(udid, say: say)
   guard state == simulatorOn else {
     throw Refused(
@@ -151,13 +150,11 @@ private func booted(_ udid: String, say: (Line) -> Void) throws -> String {
 private let simulatorOn = "Booted"
 
 private func stateOf(_ udid: String, say: (Line) -> Void) throws -> String {
-  try refuseIfInterrupted()
-  return try listedSimulators(say: say).first { $0.udid == udid }?.state ?? "not there"
+  try listedSimulators(say: say).first { $0.udid == udid }?.state ?? "not there"
 }
 
 /// One the work ended with off is said, as what failed in the work may be that it was off.
 private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -> Void) {
-  guard !isInterrupted else { return }
   do {
     let state = try stateOf(udid, say: say)
     if state != simulatorOn {
@@ -166,6 +163,8 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
           "simulator: \(name) was \(state) when the work ended, so the work may have met it off"))
     }
   } catch {
+    // after a signal it is not looked for
+    if isInterrupted { return }
     say(.failed("simulator: whether \(name) was on when the work ended is not known: \(error)"))
   }
 }
@@ -236,11 +235,10 @@ private func keptAsItWasLeft(
 
 /// Those that killed gates left while they made one, of any device and iOS.
 private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
-  try refuseIfInterrupted()
   let half = Set(try listedSimulators(say: say).map(\.name)).filter {
     $0.hasPrefix(settledPrefix) && $0.hasSuffix(halfMadeSuffix)
   }
-  for name in half.sorted() {
+  for name in half.sorted() where !isInterrupted {
     // one held is being made by a running gate
     guard let hold = try SimulatorHold("\(holds)/\(name.dropLast(halfMadeSuffix.count))") else {
       continue
@@ -284,12 +282,14 @@ private func makeASettled(
       made(making, by: ["create", making, chosen.device, chosen.runtime], under: hold, say: say),
       say: say)
     let quiet = try waitUntilQuiet(udid, pause: pause)
-    try unlessInterrupted(["shutdown", udid], say: say)
+    try deviceTool(["shutdown", udid], say: say)
     let off = try waitUntilOff(udid, say: say)
     // Xcode 27.2's known issue 188407822: these files' permissions fail a copy, and Apple's way round is to delete them
-    try run(["find", off.dataPath, "-name", "*.sb-????????-??????", "-delete"])
+    try run(
+      ["find", off.dataPath, "-name", "*.sb-????????-??????", "-delete"], output: .ofThisProcess,
+      errors: .ofThisProcess)
     try hold.write(off.lastUsedAt ?? "")
-    try unlessInterrupted(["rename", udid, settled], say: say)
+    try deviceTool(["rename", udid, settled], say: say)
     say(
       .passed(
         "simulator: made \(settled) (\(udid)) in \(seconds(since: began))s, "
@@ -306,7 +306,6 @@ private func makeASettled(
 /// It is off a while after `shutdown` has answered, and only one that is off is copied.
 private func waitUntilOff(_ udid: String, say: (Line) -> Void) throws -> ListedSimulator {
   for _ in 0..<60 {
-    try refuseIfInterrupted()
     if let it = try listedSimulators(say: say).first(where: { $0.udid == udid }),
       it.state == simulatorOff
     {
@@ -336,7 +335,6 @@ private func waitUntilQuiet(_ udid: String, pause: Int) throws -> Bool {
 }
 
 private func cpuSecondsUsed(by udid: String) throws -> Double {
-  try refuseIfInterrupted()
   let listed = try answer(["ps", "-axww", "-o", "pid=,ppid=,time=,command="])
   guard let used = cpuSecondsUsed(by: udid, listed: listed) else {
     throw Refused(
@@ -390,7 +388,8 @@ private let secondsUnsaid = 30
 /// standard output for the program it runs.
 @discardableResult
 private func deviceTool(
-  _ words: [String], stoppingAfter given: Int? = nil, say: (Line) -> Void
+  _ words: [String], stoppingAfter given: Int? = nil, afterASignal: AfterASignal = .isRefused,
+  say: (Line) -> Void
 ) throws -> String {
   try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -399,9 +398,9 @@ private func deviceTool(
     let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
     let unsaid = min(secondsUnsaid, bound)
     let end: End
-    switch try Running(starting: all, output: output, errors: errors)
-      .wait(upTo: Double(unsaid))
-    {
+    switch try Running(
+      starting: all, output: .file(output), errors: .file(errors), afterASignal: afterASignal
+    ).wait(upTo: Double(unsaid)) {
     case .ended(let ended): end = ended
     case .running(let still):
       say(
@@ -415,7 +414,7 @@ private func deviceTool(
     guard end == .exited(0) else {
       let hung =
         if case .stopped = end {
-          ": \(whySimctlHangs(say: say))"
+          ": \(whySimctlHangs(afterASignal: afterASignal, say: say))"
         } else { "" }
       throw Refused(
         "\(try trimmedText(ofFile: errors))\n\(all.joined(separator: " ")) ended with \(end)\(hung)",
@@ -425,18 +424,12 @@ private func deviceTool(
   }
 }
 
-/// A program started after a signal runs to its end, for a cleanup's sake; what is no cleanup is not started then.
-@discardableResult
-private func unlessInterrupted(_ words: [String], say: (Line) -> Void) throws -> String {
-  try refuseIfInterrupted()
-  return try deviceTool(words, say: say)
-}
-
 /// The id of the simulator of the name that simctl, given the words, has Apple's service make: one that may still come
 /// where simctl gave no answer.
 private func made(
   _ name: String, by words: [String], under hold: SimulatorHold, say: (Line) -> Void
 ) throws -> String {
+  // before the hold counts simctl as asked, which it then was not, and as having given no answer
   try refuseIfInterrupted()
   return try hold.asking(for: name, say: say) { try deviceTool(words, say: say) }
 }
@@ -468,7 +461,9 @@ private struct ListedSimulator {
 
 private let simulatorOff = "Shutdown"
 
-private func listedSimulators(say: (Line) -> Void) throws -> [ListedSimulator] {
+private func listedSimulators(
+  afterASignal: AfterASignal = .isRefused, say: (Line) -> Void
+) throws -> [ListedSimulator] {
   struct Listed: Decodable {
     struct Device: Decodable {
       let name: String
@@ -481,7 +476,7 @@ private func listedSimulators(say: (Line) -> Void) throws -> [ListedSimulator] {
     }
     let devices: [String: [Device]]
   }
-  let listed = try deviceTool(["list", "devices", "-j"], say: say)
+  let listed = try deviceTool(["list", "devices", "-j"], afterASignal: afterASignal, say: say)
   return try JSONDecoder().decode(Listed.self, from: Data(listed.utf8)).devices.flatMap {
     runtime, devices in
     devices.map {
@@ -496,7 +491,8 @@ private func listedSimulators(say: (Line) -> Void) throws -> [ListedSimulator] {
 
 /// Deletes the simulators of the name, as a signal may have ended what made one before it printed an id, and looks again
 /// until they are gone: a signal ends one try, a program started after the signal runs to its end, and one just made or
-/// ended is for some seconds in a state that refuses. Each try that failed is said.
+/// ended is for some seconds in a state that refuses. Each try that failed is said. One that was begun before a signal is
+/// done to its end after it, whoever asked for it, so each start here is the cleanup's.
 func deleteAll(
   named name: String, bounds: DeletionBounds = DeletionBounds(), say: (Line) -> Void
 ) -> (wereThere: Bool, left: String?) {
@@ -511,13 +507,17 @@ func deleteAll(
     }
     if attempt > 1 { sleep(1) }
     do {
-      let there = try listedSimulators(say: say).filter { $0.name == name }
+      let there = try listedSimulators(afterASignal: .startsAsCleanup, say: say)
+        .filter { $0.name == name }
       if there.isEmpty { return (wereThere, nil) }
       wereThere = true
       for one in there {
         // refused of one that is off already, as one whose boot failed is
-        _ = try? deviceTool(["shutdown", one.udid], stoppingAfter: bounds.act, say: say)
-        try deviceTool(["delete", one.udid], stoppingAfter: bounds.act, say: say)
+        _ = try? deviceTool(
+          ["shutdown", one.udid], stoppingAfter: bounds.act, afterASignal: .startsAsCleanup,
+          say: say)
+        try deviceTool(
+          ["delete", one.udid], stoppingAfter: bounds.act, afterASignal: .startsAsCleanup, say: say)
       }
     } catch {
       last = "\(error)"
@@ -528,6 +528,7 @@ func deleteAll(
 }
 
 private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
+  // before the deletion, which goes on after a signal once it is begun
   try refuseIfInterrupted()
   if let left = deleteAll(named: name, say: say).left { throw Refused(left) }
 }
@@ -772,7 +773,10 @@ func runOnASimulator(
     simulator in
     let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
     return try during("the program \(named(words))") {
-      try Running(words, environment: simulator.environment).wait()
+      try Running(
+        words, environment: .ofThisProcess(adding: simulator.environment), output: .ofThisProcess,
+        errors: .ofThisProcess
+      ).wait()
     }
   }
   switch end {

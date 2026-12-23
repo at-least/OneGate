@@ -8,14 +8,19 @@ import Testing
   await #expect(processExitsWith: .success) {
     unsafe setenv(insideVariable, "a test", 1)
     try inFolder { folder in
-      try run([
-        "sh", "-c", #"printf '#!/bin/sh\necho found\n' > "$1"; chmod +x "$1""#, "sh",
-        "\(folder)/only-here",
-      ])
+      try run(
+        [
+          "sh", "-c", #"printf '#!/bin/sh\necho found\n' > "$1"; chmod +x "$1""#, "sh",
+          "\(folder)/only-here",
+        ], output: .ofThisProcess, errors: .ofThisProcess)
       let path = ["PATH": ".:/usr/bin:/bin"]
-      let printed = try answer(["only-here"], in: folder, environment: path)
+      let printed = try answer(["only-here"], in: folder, environment: .ofThisProcess(adding: path))
       try #require(printed == "found")
-      let refused = #expect(throws: Refused.self) { try run(["only-here"], environment: path) }
+      let refused = #expect(throws: Refused.self) {
+        try run(
+          ["only-here"], environment: .ofThisProcess(adding: path), output: .ofThisProcess,
+          errors: .ofThisProcess)
+      }
       let said = try #require(refused).description
       try #require(
         said.hasPrefix(
@@ -34,7 +39,9 @@ import Testing
         let read = ProcessInfo.processInfo.environment
         try #require(read[variable] != nil)
         let words = ["sh", "-c", "echo ${\(variable):-none}"]
-        let (bare, given) = (try answer(words), try answer(words, environment: read))
+        let (bare, given) = (
+          try answer(words), try answer(words, environment: .ofThisProcess(adding: read))
+        )
         try #require(bare == "none")
         try #require(given == "none")
       }

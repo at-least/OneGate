@@ -62,7 +62,8 @@ package func runOfAGate(
   say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
   let began = ContinuousClock.now
   let end = try Running(
-    words, in: folder, environment: environment, output: path, endingWithin: graceOfAGate
+    words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
+    errors: .file(path), endingWithin: graceOfAGate
   ).wait(stoppingAfter: longestRun)
   // a signal to this program was passed on to the gate, whose end then says nothing of the commit
   try refuseIfInterrupted()

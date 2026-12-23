@@ -95,7 +95,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
         ofOne.text == (try onegate("test", "--help", in: folder, environment: environment)).text)
       for (words, unknown) in [(["tests"], "tests"), (["test", "--all"], "--all")] {
         let other = try attempt(
-          [try besideTheTests("onegate"), word] + words, in: folder, environment: environment)
+          [try besideTheTests("onegate"), word] + words, in: folder,
+          environment: .ofThisProcess(adding: environment))
         #expect(other.end == .exited(1))
         #expect(
           other.text
@@ -137,7 +138,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     #expect(flock(holding, LOCK_EX | LOCK_NB) == 0)
     let output = "\(folder)/.git/said"
     let waiting = try Running(
-      [try besideTheTests("onegate"), "test"], in: folder, output: output, errors: output)
+      [try besideTheTests("onegate"), "test"], in: folder, output: .file(output),
+      errors: .file(output))
     func said() -> String { (try? String(contentsOfFile: output, encoding: .utf8)) ?? "" }
     let limit = ContinuousClock.now + .seconds(60)
     while !said().contains("waiting for the other run of the gate \(name)"),

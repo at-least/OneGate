@@ -294,7 +294,9 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
     "-c", "user.name=onegate", "-c", "user.email=onegate@localhost", "-c", "commit.gpgSign=false",
   ]
   let plain = noConfigOfTheUser
-  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]), environment: plain)
+  _ = try answer(
+    git(["init", "--quiet", "--initial-branch=main", copy]),
+    environment: .ofThisProcess(adding: plain))
   guard let why else {
     let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
     _ = try answer(
@@ -303,17 +305,19 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
         "--upload-pack=\(pack)", URL(fileURLWithPath: clone).absoluteString, range.tip,
       ]), stoppingAfter: networkBound)
     _ = try answer(
-      git(["-C", copy, "reset", "--quiet", "--hard", range.tip]), environment: plain)
+      git(["-C", copy, "reset", "--quiet", "--hard", range.tip]),
+      environment: .ofThisProcess(adding: plain))
     try FileManager.default.removeItem(atPath: "\(copy)/.git/FETCH_HEAD")
     return .history
   }
   try writeTreeForReview(of: range.tip, in: clone, into: copy)
-  _ = try answer(git(["-C", copy, "add", "--all", "--force"]), environment: plain)
+  _ = try answer(
+    git(["-C", copy, "add", "--all", "--force"]), environment: .ofThisProcess(adding: plain))
   _ = try answer(
     git(
       ["-C", copy] + own
         + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(range.tip)"]),
-    environment: plain)
+    environment: .ofThisProcess(adding: plain))
   try FileManager.default.createDirectory(
     atPath: "\(beside)/commits", withIntermediateDirectories: true)
   let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
@@ -321,7 +325,7 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
     for excluded in range.excluded {
       let diff = try answer(
         git(["diff", "--no-color", excluded, range.tip] + leftOut), in: repository,
-        environment: environment)
+        environment: .ofThisProcess(adding: environment))
       try Data((diff + "\n").utf8).write(
         to: URL(fileURLWithPath: "\(beside)/whole-from-\(excluded.prefix(12)).diff"))
     }
@@ -332,7 +336,7 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
             "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
             commit,
           ]
-            + leftOut), in: repository, environment: environment)
+            + leftOut), in: repository, environment: .ofThisProcess(adding: environment))
       let number = String(index + 1)
       let name =
         String(repeating: "0", count: max(0, 4 - number.count)) + number

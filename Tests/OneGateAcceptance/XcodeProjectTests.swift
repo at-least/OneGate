@@ -121,7 +121,9 @@
         toFile: "\(folder)/project.yml", atomically: true, encoding: .utf8)
       try "func f() {\n  let unused = 1\n}\nf()\n".write(
         toFile: "\(folder)/Tool/main.swift", atomically: true, encoding: .utf8)
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       let (end, log) = try attempt(
         [
           "xcodebuild", "build", "-project", "Fixture.xcodeproj", "-scheme", "Tool",

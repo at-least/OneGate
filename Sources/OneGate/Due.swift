@@ -57,7 +57,6 @@ func sayWhatIsDue(
   }
   var notLookedAt: [String] = []
   for (clone, name) in zip(clones, names) {
-    try refuseIfInterrupted()
     do {
       let look = try lookForWhatIsDue(in: clone, named: name, at: now)
       // written before the next clone is looked at, as a look may end at any

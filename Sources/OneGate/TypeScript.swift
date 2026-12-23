@@ -108,7 +108,9 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
         try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
         "--type-aware", "--no-ignore", "--format=json",
       ] + files, in: repository,
-      environment: ["OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()])
+      environment: .ofThisProcess(adding: [
+        "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
+      ]))
     let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
     guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
       !read.diagnostics.isEmpty || end == .exited(0)

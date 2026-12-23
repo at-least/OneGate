@@ -270,8 +270,9 @@ package struct Background: Sendable {
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
     let (asked, systems) = try attempt(
-      [onegate, "systems"], in: worktree.path, environment: worktree.variables)
-    // a signal ended it too, and a gate begun after one is not ended by it
+      [onegate, "systems"], in: worktree.path,
+      environment: .ofThisProcess(adding: worktree.variables))
+    // before a gate is said to have begun
     try refuseIfInterrupted()
     // one that does not answer fails as the run does, and is told so
     if asked == .exited(0),
@@ -411,7 +412,8 @@ package struct Background: Sendable {
         throw Refused("it is a worktree of \(ofTheWorktree), and \(name)'s clone is \(ofTheClone)")
       }
       _ = try answer(
-        git(["reset", "--quiet", "--hard", commit]), in: path, environment: variables)
+        git(["reset", "--quiet", "--hard", commit]), in: path,
+        environment: .ofThisProcess(adding: variables))
     } catch {
       try refuseIfInterrupted()
       // none yet, one a cleaner took away, one a killed git left locked, or one of another clone or of one that was made
@@ -422,9 +424,10 @@ package struct Background: Sendable {
       }
       _ = try answer(
         git(["worktree", "add", "--quiet", "--force", "--detach", path, commit]), in: clone,
-        environment: variables)
+        environment: .ofThisProcess(adding: variables))
     }
-    _ = try answer(git(["clean", "--quiet", "-ffd"]), in: path, environment: variables)
+    _ = try answer(
+      git(["clean", "--quiet", "-ffd"]), in: path, environment: .ofThisProcess(adding: variables))
     return Worktree(path: path, variables: variables)
   }
 
@@ -468,7 +471,8 @@ package struct Background: Sendable {
       if end == .exited(0) { return true }
       log("\(program[0]) ended with \(end): \(text)")
     } catch {
-      log("\(error)")
+      // what a signal ended or kept from its start is tried at the next look
+      if !isInterrupted { log("\(error)") }
     }
     return false
   }
@@ -549,6 +553,8 @@ package struct Background: Sendable {
       guard let seconds = Int(said) else { throw Refused("its sign of life is no time: \(said)") }
       sign = Date(timeIntervalSince1970: TimeInterval(seconds))
     } catch {
+      // a signal says nothing of that machine
+      if isInterrupted { return }
       log("\(watched): its sign of life was not read: \(error)")
     }
     if let why = known.whyStopped(sign: sign, at: now) {

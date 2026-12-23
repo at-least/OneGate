@@ -26,7 +26,7 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "no-path" {
   do {
-    try run(["true"])
+    try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
     exit(0)
   } catch {
     print(error)
@@ -68,7 +68,7 @@ if place == "gives-way" {
   let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("waits") {
       try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? ""))
-      try run(["sleep", "60"])
+      try run(["sleep", "60"], output: .ofThisProcess, errors: .ofThisProcess)
     }
   }
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
@@ -114,6 +114,52 @@ if place == "deletes-simulator" {
   print(left ?? "none is left")
   exit(left == nil ? 0 : 1)
 }
+/// One that runs no program of its own, as the stand-ins of a test take its place.
+let reviewer = Reviewer(
+  name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
+  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
+if place == "whole-run-in-a-container" {
+  // of the folder's checkout, by the docker the PATH holds
+  let ran = exitOnError {
+    try runInAContainer(
+      repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
+      program: { "/bin/sh" }, say: say)
+  }
+  exit(ran.status)
+}
+if place == "review" {
+  // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds
+  let answered = exitOnError {
+    try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
+      try runReviewer(
+        reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 60,
+        home: NSHomeDirectory(), folder: folder, say: say)
+    }
+  }
+  print(answered.text)
+  exit(0)
+}
+if place == "review-noted" {
+  // on HEAD of the folder's checkout
+  exitOnError {
+    try appendNote(
+      "fake a-model plan 0", on: "HEAD", of: reviewer,
+      in: FileManager.default.currentDirectoryPath, again: "it")
+  }
+  exit(0)
+}
+if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
+  // under the home, and then goes on with its work
+  exitOnError {
+    if place == "deletes-what-ended-runs-left" {
+      try removeWhatEndedRunsLeft(say: say)
+    } else {
+      try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: say)
+    }
+    try run(["echo", "went on"], output: .ofThisProcess, errors: .ofThisProcess)
+  }
+  exit(0)
+}
 if place == "says" {
   let part = Part("said") { (steps) throws(PartStopped) in
     try steps.check("passes") {}
@@ -138,16 +184,20 @@ if place == "ended-by" {
     try steps.step("waits") {
       switch by {
       case "itself":
-        try run(["true"])
+        try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
         kill(getpid(), SIGTERM)
       case "told":
         let script = #"echo "a program is given ${ONEGATE_PLACE:-no place}"; kill -TERM $PPID"#
-        try run(["sh", "-c", script])
+        try run(["sh", "-c", script], output: .ofThisProcess, errors: .ofThisProcess)
       case "twice":
-        try run(["sh", "-c", "trap '' INT; kill -INT $PPID; sleep 0.3; kill -TERM $PPID; sleep 60"])
+        try run(
+          ["sh", "-c", "trap '' INT; kill -INT $PPID; sleep 0.3; kill -TERM $PPID; sleep 60"],
+          output: .ofThisProcess, errors: .ofThisProcess)
       default:
         // a shell may start a program in the moment it holds a signal back, which that program then never gets
-        try run(["sh", "-c", "kill -\(by) $PPID; while :; do :; done"])
+        try run(
+          ["sh", "-c", "kill -\(by) $PPID; while :; do :; done"], output: .ofThisProcess,
+          errors: .ofThisProcess)
       }
     }
   }
@@ -165,15 +215,22 @@ func program(asks: Bool) -> [String] {
   return ["sh", "-c", script, "sh", forwarded]
 }
 let part = Part("held") { (steps) throws(PartStopped) in
-  defer { try? run(["echo", "cleaned up"]) }
+  defer {
+    try? run(
+      ["echo", "cleaned up"], output: .ofThisProcess, errors: .ofThisProcess,
+      afterASignal: .startsAsCleanup)
+  }
   if place == "step" {
-    try steps.step("waits") { try run(program(asks: true)) }
+    try steps.step("waits") {
+      try run(program(asks: true), output: .ofThisProcess, errors: .ofThisProcess)
+    }
     try steps.step("after") { print("after ran") }
   } else if place == "before-wait-ignored" {
     try steps.step("waits") {
-      let running = try Running([
-        "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 60"#, "sh", forwarded,
-      ])
+      let running = try Running(
+        [
+          "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 60"#, "sh", forwarded,
+        ], output: .ofThisProcess, errors: .ofThisProcess)
       while !FileManager.default.fileExists(atPath: forwarded + ".ready") { usleep(10_000) }
       raise(SIGINT)
       _ = try running.wait()
@@ -181,7 +238,8 @@ let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("after") { print("after ran") }
   } else if place == "before-wait" {
     try steps.step("waits") {
-      let running = try Running(program(asks: false))
+      let running = try Running(
+        program(asks: false), output: .ofThisProcess, errors: .ofThisProcess)
       // once the shell's trap is set
       while !FileManager.default.fileExists(atPath: forwarded + ".ready") { usleep(10_000) }
       raise(SIGINT)
@@ -197,7 +255,9 @@ let part = Part("held") { (steps) throws(PartStopped) in
       kill -INT $PPID
       wait
       """
-    try steps.step("waits") { try run(["sh", "-c", late, "sh", forwarded]) }
+    try steps.step("waits") {
+      try run(["sh", "-c", late, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
+    }
   } else if place == "wait-up-to" {
     try steps.step("waits") {
       // the program asks the gate to end once the gate says it is about to wait; one sent before the wait began would
@@ -208,7 +268,8 @@ let part = Part("held") { (steps) throws(PartStopped) in
         kill -INT $PPID
         i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
         """
-      let running = try Running(["sh", "-c", script, "sh", forwarded])
+      let running = try Running(
+        ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
       try Data().write(to: URL(fileURLWithPath: forwarded + ".waiting"))
       _ = try running.wait(upTo: 10)
       print("wait returned")
@@ -227,7 +288,10 @@ let part = Part("held") { (steps) throws(PartStopped) in
       kill -INT $PPID
       sleep 10
       """
-    try steps.step("waits") { try run(["sh", "-c", script, "sh", forwarded]) }
+    try steps.step("waits") {
+      try run(
+        ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
+    }
   } else if place == "in-process" {
     try steps.step("raises") { raise(SIGINT) }
     try steps.step("after") { print("after ran") }
@@ -259,7 +323,9 @@ let part = Part("held") { (steps) throws(PartStopped) in
     try steps.step("first") {}
   } else {
     try steps.step("first") {}
-    try steps.check("signals") { try run(["sh", "-c", "kill -INT $PPID"]) }
+    try steps.check("signals") {
+      try run(["sh", "-c", "kill -INT $PPID"], output: .ofThisProcess, errors: .ofThisProcess)
+    }
   }
 }
 let next = Part("next") { _ in print("after ran") }

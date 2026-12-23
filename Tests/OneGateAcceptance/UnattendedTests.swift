@@ -17,7 +17,9 @@ private struct Sent {
     try attempt(
       ["\(try folderOfOnegate())/onegate"] + words, in: clone,
       // a gate that is killed leaves its folder, which goes with the test's
-      environment: ["ONEGATE_CONTAINER": "a test", "HOME": home, "TMPDIR": home])
+      environment: .ofThisProcess(adding: [
+        "ONEGATE_CONTAINER": "a test", "HOME": home, "TMPDIR": home,
+      ]))
   }
 
   func unattended() throws -> (end: End, text: String, last: String) {
@@ -36,7 +38,9 @@ private struct Sent {
           ["-u", $0]
         }
         + given + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
-      environment: ["ONEGATE_CONTAINER": "a test", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1"])
+      environment: .ofThisProcess(adding: [
+        "ONEGATE_CONTAINER": "a test", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1",
+      ]))
   }
 
   #if os(Linux)
@@ -47,7 +51,7 @@ private struct Sent {
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       return try attempt(
         ["env"] + onThisMachine() + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
-        environment: ["HOME": home, "PATH": "\(home)/bin:\(path)"])
+        environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]))
     }
   #endif
 
@@ -82,6 +86,71 @@ private func withAGate(
       try git(["config", key, value], in: sent.clone)
     }
     try work(sent)
+  }
+}
+
+/// A note is built in a ref of the clone's own, which a signal in its push leaves none of.
+@Test func aSignalInANotesPushLeavesNoRefOfItsMaking() throws {
+  try withAGate("true") { sent in
+    let git = """
+      #!/bin/sh
+      case " $* " in *" push "*)
+        /usr/bin/git for-each-ref "--format=%(refname)" >"${0%/*}/refs"
+        kill -TERM $PPID
+        sleep 20 ;;
+      esac
+      exec /usr/bin/git "$@"
+      """
+    try write(["bin/git": git], in: sent.home)
+    try makeExecutable("\(sent.home)/bin/git")
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    let ran = try attempt(
+      ["\(try folderOfOnegate())/onegate", "test", "--all", "--note"], in: sent.clone,
+      environment: .ofThisProcess(adding: [
+        "ONEGATE_CONTAINER": "a test", "HOME": sent.home, "PATH": "\(sent.home)/bin:\(path)",
+      ]))
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+    #expect(ran.text.contains("\ngate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
+    #expect(!ran.text.contains("was not started"), "\(ran.text)")
+    let own = "refs/notes/gate-unpushed/"
+    let atThePush = try String(contentsOfFile: "\(sent.home)/bin/refs", encoding: .utf8)
+    #expect(atThePush.contains(own), "\(atThePush)")
+    let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: sent.clone)
+    #expect(!after.contains(own), "\(after)")
+  }
+}
+
+/// What ships is hashed as its step passes, and again once its part's steps have ended: a hash that a signal ended or kept
+/// from its start does not say that a step changed the file.
+@Test func aSignalInAHashOfWhatShipsNamesNoStepThatFailed() throws {
+  let build = describedStep("build", "mkdir -p out && echo 1 >out/one && echo 2 >out/two")
+    .replacingOccurrences(
+      of: #""fix""#,
+      with: #""ships": { "files": ["out/one", "out/two"], "tested-by": ["uses"] },"#
+        + "\n          \"fix\"")
+  let gate = describedGate(build, describedStep("uses", "cat out/one out/two"))
+  try withAGate("true", files: ["onegate.json": gate, ".gitignore": "/out/\n"]) { sent in
+    let hash = """
+      #!/bin/sh
+      echo "$*" >>"${0%/*}/hashed"
+      if [ "$(grep -c clone/out/ "${0%/*}/hashed")" = 3 ]; then kill -TERM $PPID; sleep 20; fi
+      exec "/usr/bin/${0##*/}" "$@"
+      """
+    for program in ["sha256sum", "shasum"] {
+      try write(["bin/\(program)": hash], in: sent.home)
+      try makeExecutable("\(sent.home)/bin/\(program)")
+    }
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    let ran = try attempt(
+      ["\(try folderOfOnegate())/onegate", "test", "--all"], in: sent.clone,
+      environment: .ofThisProcess(adding: [
+        "ONEGATE_CONTAINER": "a test", "HOME": sent.home, "PATH": "\(sent.home)/bin:\(path)",
+      ]))
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+    #expect(ran.text.contains("uses passed"), "\(ran.text)")
+    #expect(ran.text.contains("\ngate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
+    #expect(!ran.text.contains("changed out/"), "\(ran.text)")
+    #expect(!ran.text.contains("gate: failed at "), "\(ran.text)")
   }
 }
 
@@ -254,7 +323,8 @@ private func refuseEachPush(to origin: String) throws {
         until [ -e ../held ] || ! kill -0 $run; do sleep 0.05; done
         kill -TERM $run; wait $run; echo "status $?"
         """, "\(try folderOfOnegate())/onegate",
-      ], in: sent.clone, environment: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home])
+      ], in: sent.clone,
+      environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
     #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
     #expect(text.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"), "\(text)")
     #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty)
@@ -318,7 +388,8 @@ private func refuseEachPush(to origin: String) throws {
     #expect(without.text.contains("onegate test --all --note --unattended"), "\(without.text)")
     let noSwift = try attempt(
       ["\(try folderOfOnegate())/onegate", "test", "--all", "--note", "--unattended"],
-      in: sent.clone, environment: ["HOME": sent.home, "PATH": "\(sent.home)/empty"])
+      in: sent.clone,
+      environment: .ofThisProcess(adding: ["HOME": sent.home, "PATH": "\(sent.home)/empty"]))
     #expect(noSwift.end == .exited(77), "\(noSwift.text)")
 
     #if os(Linux)
@@ -379,9 +450,9 @@ private func refuseEachPush(to origin: String) throws {
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       let without = try attempt(
         ["\(try folderOfOnegate())/onegate", "reads", "--note"], in: sent.clone,
-        environment: [
+        environment: .ofThisProcess(adding: [
           "ONEGATE_CONTAINER": "a test", "HOME": sent.home, "PATH": "\(sent.home):\(path)",
-        ])
+        ]))
       #expect(without.end == .exited(69), "\(without.text)")
       #expect(sent.note("gate-reads") == nil)
       try refuseEachPush(to: sent.origin)
@@ -416,7 +487,7 @@ private func refuseEachPush(to origin: String) throws {
       for words in [["reads"], ["reads", "--note"]] {
         let look = try attempt(
           ["\(try folderOfOnegate())/onegate"] + words, in: sent.clone,
-          environment: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home])
+          environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
         #expect(look.end == .exited(1), "\(look.text)")
         #expect(look.text.contains("strace, which macOS has not: run it on Linux"), "\(look.text)")
       }

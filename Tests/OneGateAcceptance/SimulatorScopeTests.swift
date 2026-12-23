@@ -198,7 +198,7 @@ private func onTheStandIn(
     try plant(state)
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), place, "\(state)/holds"] + words, in: folder,
-      environment: environment(of: state), stoppingAfter: seconds)
+      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: seconds)
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
@@ -237,12 +237,31 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   let last = try #require(ran.text.split(separator: "\n").last)
   #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
   #expect(last.contains(" Left: nothing it knows of."), "\(last)")
+  // that line tells of the end alone
+  #expect(!ran.text.contains("was not started"), "\(ran.text)")
+  #expect(!ran.text.contains("is not known"), "\(ran.text)")
   // the one asked for was seen, so none can come
   if ["clone", "delete", "work"].contains(at) { #expect(ran.holds == [], "\(ran.text)") }
   if at == "work" {
     #expect(last.contains(" s into the program sh -c kill -TERM $PPID; sleep 20 id-"), "\(last)")
     #expect(last.contains("Deleted: the simulator onegate-repository-repository-"), "\(last)")
+    #expect(ran.log.contains(/simctl shutdown (id-\d+)\nsimctl delete \1\n/), "\(ran.log)")
   }
+}
+
+/// What killed gates left half made is deleted before the work: the deletion under way as the signal comes is done to its
+/// end, and none is begun after it.
+@Test func noDeletionOfAnotherHalfMadeSimulatorIsBegunAfterASignal() throws {
+  let ran = try onTheStandIn(["sh", "-c", "echo worked", "{udid}"]) {
+    try write(
+      [
+        "devices/one": "onegate-settled-a being made\n",
+        "devices/two": "onegate-settled-b being made\n", "delete-signals": "",
+      ], in: $0)
+  }
+  #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+  #expect(ran.left == ["onegate-settled-b being made\n"], "\(ran.text)")
+  #expect(!ran.text.contains("worked"), "\(ran.text)")
 }
 
 /// A run's own, made by create where the settled one is not copied, and the settled one where none is kept.
@@ -264,7 +283,7 @@ func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo(isOneKept: Bool, name
 private func runOfTrue(in folder: String, _ state: String) throws -> (end: End, text: String) {
   try attempt(
     [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}"],
-    in: folder, environment: environment(of: state))
+    in: folder, environment: .ofThisProcess(adding: environment(of: state)))
 }
 
 /// The gate has ended by then, so it says that one may come, and the next finds it by its hold, which is kept though the
@@ -531,7 +550,7 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
       """
     let (_, text) = try attempt(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), state],
-      environment: environment(of: state))
+      environment: .ofThisProcess(adding: environment(of: state)))
     #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
     // its reader wanted no more
     #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
@@ -576,6 +595,22 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
       + asked("2", "com.example.gone", by: "2147483000"))
   #expect(
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
+}
+
+/// The same of one that hangs once a signal came, in the deletion that is the cleanup.
+@Test func aSimctlThatHangsAfterASignalNamesTheQuestionToo() throws {
+  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
+    try write(
+      [
+        "devices/stuck": "onegate-a-b-1\n", "list-signals": "", "hangs-delete": "",
+        "macos-log":
+          "2026-12-22 12:18:59.298 Df tccd[1:a] [com.apple.TCC:access] AUTHREQ_PROMPTING: msgID=9.1, "
+          + "service=kTCCServiceCamera, subject=Sub:{com.example.runner}Resp:{TCCDProcess: pid=7}, \n",
+      ], in: $0)
+  }
+  #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
+  #expect(
+    ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
 }
 
 /// A service stuck over one simulator answers neither its shutdown nor its deletion: the gate does not hold the Mac's
@@ -689,12 +724,14 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
       \(first)
       """
     let one = try Running(
-      gate + ["sh", "-c", work, "{udid}", waits], in: folder, environment: environment(of: state),
-      output: "\(state)/first", errors: "\(state)/first")
+      gate + ["sh", "-c", work, "{udid}", waits], in: folder,
+      environment: .ofThisProcess(adding: environment(of: state)),
+      output: .file("\(state)/first"), errors: .file("\(state)/first"))
     try wait { FileManager.default.fileExists(atPath: "\(state)/first-works") }
     let other = try Running(
       gate + ["sh", "-c", "echo worked", "{udid}"], in: folder,
-      environment: environment(of: state), output: "\(state)/second", errors: "\(state)/second")
+      environment: .ofThisProcess(adding: environment(of: state)), output: .file("\(state)/second"),
+      errors: .file("\(state)/second"))
     #expect(try one.wait() == end, "\(said(in: "\(state)/first"))")
     #expect(try other.wait() == .exited(0), "\(said(in: "\(state)/second"))")
     #expect(said(in: "\(state)/two") == "")
@@ -719,7 +756,7 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End)
       [
         try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "sh", "-c", work,
         "{udid}",
-      ], in: folder, environment: environment(of: state))
+      ], in: folder, environment: .ofThisProcess(adding: environment(of: state)))
     #expect(ended == end, "\(text)")
     #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text)")
     #expect(said(in: "\(state)/turn-free") == "")
@@ -739,7 +776,7 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End)
       """
     let (end, text) = try attempt(
       ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), state, waits],
-      in: folder, environment: environment(of: state), stoppingAfter: 30)
+      in: folder, environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 30)
     let all = said(in: "\(state)/said")
     #expect(end == .exited(128 + SIGTERM), "\(text)\n\(all)")
     #expect(all.contains(" s into the wait for this Mac's turn for an iOS simulator"), "\(all)")
@@ -786,7 +823,7 @@ private func stepOnASimulator(
   try besideTheStandIn(files: stepOnASimulator(script)) { folder, state in
     let (end, text) = try attempt(
       [gate, "steps-on-simulators", "\(state)/holds"], in: folder,
-      environment: environment(of: state), stoppingAfter: 20)
+      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 20)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains(inWorkThatHasOne), "\(text)")
     #expect(!text.contains(waits), "\(text)")
@@ -800,7 +837,7 @@ private func stepOnASimulator(
     defer { close(turn) }
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
-      environment: environment(of: state), stoppingAfter: 20)
+      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 20)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text)")
     #expect(!text.contains(waits), "\(text)")
@@ -816,7 +853,8 @@ private func stepOnASimulator(
     let output = "\(state)/said"
     let gate = try Running(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"],
-      in: folder, environment: environment(of: state), output: output, errors: output)
+      in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+      output: .file(output), errors: .file(output))
     do {
       defer { close(turn) }
       try wait { said(in: output).contains(waits) }
@@ -840,7 +878,8 @@ private func stepOnASimulator(
     let output = "\(state)/said"
     let background = try Running(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds", name],
-      in: folder, environment: environment(of: state), output: output, errors: output)
+      in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+      output: .file(output), errors: .file(output))
     try wait { said(in: output).contains(waits) }
     // bounded, as the background's run would wait for as long as the turn is held here
     let (end, text) = try attempt(

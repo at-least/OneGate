@@ -16,7 +16,7 @@ let package = Package(
   dependencies: [
     // starts each program a gate runs, and ends it with every process it started; a library of the owner's, which
     // knows nothing of a gate
-    .package(url: "https://github.com/at-least/ProcessRunner.git", exact: "0.5.1"),
+    .package(url: "https://github.com/at-least/process-runner.git", exact: "0.6.0"),
     // reads the Swift its own rules check, in the toolchain's version
     .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0"),
     // reads YAML (a project.yml, a gate.yml) by libyaml, the parser xcodegen reads a project.yml by; exact, as what it
@@ -27,7 +27,7 @@ let package = Package(
     .target(
       name: "OneGate",
       dependencies: [
-        .product(name: "ProcessRunner", package: "ProcessRunner"),
+        .product(name: "ProcessRunner", package: "process-runner"),
         .product(name: "SwiftParser", package: "swift-syntax"),
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
@@ -57,7 +57,7 @@ let package = Package(
       name: "OneGateTests",
       dependencies: [
         "OneGate", "OneGateFixtures", "onegate-command",
-        .product(name: "ProcessRunner", package: "ProcessRunner"),
+        .product(name: "ProcessRunner", package: "process-runner"),
         .product(name: "Yams", package: "Yams"),
       ],
       swiftSettings: strict),

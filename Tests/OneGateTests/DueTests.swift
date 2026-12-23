@@ -22,13 +22,14 @@ private struct App {
   func note(
     _ text: String, in ref: String, on commit: String = "main", at time: Date = Date()
   ) throws {
-    try run([
-      "env", "GIT_COMMITTER_DATE=\(Int(time.timeIntervalSince1970)) +0000", "git", "-C", origin,
-      "-c",
-      "user.name=gate", "-c", "user.email=gate@example.com", "notes", "--ref=\(ref)", "add",
-      "--force",
-      "-m", text, commit,
-    ])
+    try run(
+      [
+        "env", "GIT_COMMITTER_DATE=\(Int(time.timeIntervalSince1970)) +0000", "git", "-C", origin,
+        "-c",
+        "user.name=gate", "-c", "user.email=gate@example.com", "notes", "--ref=\(ref)", "add",
+        "--force",
+        "-m", text, commit,
+      ], output: .ofThisProcess, errors: .ofThisProcess)
   }
 
   func pass(on system: String, of commit: String = "main", at time: Date = passedAt) throws {
@@ -54,7 +55,7 @@ private struct App {
       [
         "env", "GIT_COMMITTER_DATE=\(at)", "git", "-C", origin, "-c", "user.name=gate", "-c",
         "user.email=gate@example.com", "commit", "--quiet", "--allow-empty", "-m", "a commit",
-      ] + (amending ? ["--amend"] : []))
+      ] + (amending ? ["--amend"] : []), output: .ofThisProcess, errors: .ofThisProcess)
     return try tip()
   }
 
@@ -230,16 +231,17 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   try withApp(["onegate.json": linuxAlone]) { app in
     let passed = try app.tip()
     try app.pass(on: "Linux")
-    try run([
-      "sh", "-c",
-      """
-      cd "$1" && tree=$(git rev-parse 'main^{tree}') && at=$(git rev-parse main) || exit 1
-      for n in $(seq 201); do
-        at=$(git -c user.name=gate -c user.email=gate@example.com commit-tree -p "$at" -m "$n" "$tree") || exit 1
-      done
-      git update-ref refs/heads/main "$at"
-      """, "sh", app.origin,
-    ])
+    try run(
+      [
+        "sh", "-c",
+        """
+        cd "$1" && tree=$(git rev-parse 'main^{tree}') && at=$(git rev-parse main) || exit 1
+        for n in $(seq 201); do
+          at=$(git -c user.name=gate -c user.email=gate@example.com commit-tree -p "$at" -m "$n" "$tree") || exit 1
+        done
+        git update-ref refs/heads/main "$at"
+        """, "sh", app.origin,
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
   }
 }
@@ -285,11 +287,12 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
         + "\(passed) \(String(number, radix: 16).dropFirst())\(String(repeating: "1", count: 38))\n"
     }
     try write(["copies": copies.joined()], in: app.folder)
-    try run([
-      "sh", "-c",
-      "git -C \"$1\" -c user.name=gate -c user.email=gate@example.com notes --ref=gate/linux copy --stdin < \"$2\"",
-      "sh", app.origin, "\(app.folder)/copies",
-    ])
+    try run(
+      [
+        "sh", "-c",
+        "git -C \"$1\" -c user.name=gate -c user.email=gate@example.com notes --ref=gate/linux copy --stdin < \"$2\"",
+        "sh", app.origin, "\(app.folder)/copies",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
     #expect(try path(of: passed) == "\(passed.prefix(2))/\(passed.dropFirst(2))")
     #expect(try app.due().lines == [sinceThen])
 

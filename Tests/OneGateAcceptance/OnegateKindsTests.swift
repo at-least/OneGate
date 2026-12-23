@@ -280,7 +280,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "project.yml": probe, "Tests/Tests.swift": tests, ".gitignore": "dd/\n*.xcodeproj/\n",
       "onegate.json": described(step("all")),
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       let all = try runs(in: folder)
       #expect(all.end == .exited(0), "\(all.text)")
       #expect(
@@ -332,7 +334,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
 
       """,
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       try makeExecutable("\(folder)/scripts/under.sh")
       let given = try runs(in: folder)
       #expect(given.end == .exited(0), "\(given.text)")
@@ -356,13 +360,15 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "Tests/Tests.swift":
         "import Foundation\nimport Testing\n\n@Test func hangs() { Thread.sleep(forTimeInterval: 600) }\n",
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       // built before, as a step's bound on silence holds its build too, which a busy Mac leaves silent for longer
       try run(
         [
           "xcodebuild", "-project", "Probe.xcodeproj", "-scheme", "Probe", "-destination",
           "platform=macOS", "-derivedDataPath", "dd", "build-for-testing",
-        ], in: folder)
+        ], in: folder, output: .ofThisProcess, errors: .ofThisProcess)
       let hung = try runs(in: folder)
       #expect(hung.end == .exited(1))
       #expect(
@@ -382,7 +388,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "Tests/Tests.swift":
         "import Darwin\nimport Testing\n\n@Test func a() { atexit { abort() } }\n",
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       let crashed = try runs(in: folder)
       #expect(crashed.end == .exited(1))
       #expect(
@@ -414,12 +422,14 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
 
       """,
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let again = try attempt(
         [try besideTheTests("onegate"), "test", "p"], in: folder,
-        environment: ["PATH": "\(folder)/tools:\(path)"])
+        environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
       #expect(again.end == .exited(1))
       #expect(
         again.text.contains(
@@ -449,12 +459,14 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
 
       """,
     ]) { folder in
-      try run(["xcodegen", "generate", "--quiet"], in: folder)
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
       try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let hung = try attempt(
         [try besideTheTests("onegate"), "test", "p"], in: folder,
-        environment: ["PATH": "\(folder)/tools:\(path)"])
+        environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
       #expect(hung.end == .exited(1))
       for said in [
         "printed nothing for 5 s after these lines, so it was ended as hung",

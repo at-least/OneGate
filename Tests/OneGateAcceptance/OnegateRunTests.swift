@@ -57,18 +57,21 @@ import Testing
   try inFolder { home in
     let none = ["HOME": home, "PATH": "\(home)/empty"]
     let program = try besideTheTests("onegate")
-    let (end, text) = try attempt([program, "test"], in: home, environment: none)
+    let (end, text) = try attempt(
+      [program, "test"], in: home, environment: .ofThisProcess(adding: none))
     #expect(end == .exited(1))
     #expect(
       text
         == "onegate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
       "\(text)")
     for name in ["private-names", "running", "test-main", "version"] {
-      let without = try attempt([program, name], in: home, environment: none)
+      let without = try attempt(
+        [program, name], in: home, environment: .ofThisProcess(adding: none))
       #expect(!without.text.contains("no swift on the PATH"), "\(name): \(without.text)")
       #expect(!without.text.contains("no git repository"), "\(name): \(without.text)")
     }
-    let version = try attempt([program, "version"], in: home, environment: none)
+    let version = try attempt(
+      [program, "version"], in: home, environment: .ofThisProcess(adding: none))
     #expect(version.end == .exited(0), "\(version.text)")
   }
 }
@@ -122,7 +125,7 @@ import Testing
       for variable in variables { environment[variable] = "/bogus/\(variable)" }
       let (end, text) = try attempt(
         [try besideTheTests("onegate"), "test", "src"], in: "\(folder)/sub",
-        environment: environment)
+        environment: .ofThisProcess(adding: environment))
       #expect(end == .exited(0), "\(text)")
       let expected = ["\(swiftly)/swift"] + variables.map { "\($0)=UNSET" }
       let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
@@ -190,7 +193,8 @@ import Testing
       let (lines, said) = ("\(home)/lines", "\(home)/said")
       let end = try Running(
         [try besideTheTests("onegate"), "due"] + words, in: home,
-        environment: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"], output: lines, errors: said
+        environment: .ofThisProcess(adding: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"]),
+        output: .file(lines), errors: .file(said)
       ).wait()
       return (
         end, try String(contentsOfFile: lines, encoding: .utf8),
@@ -316,7 +320,9 @@ import Testing
     func each(_ words: String...) throws -> (end: End, text: String) {
       try attempt(
         [program, "standard", "--each", "clones"] + words, in: home,
-        environment: ["PATH": "\(tools):\(path)", "GIT_SSH_COMMAND": "\(tools)/ssh"])
+        environment: .ofThisProcess(adding: [
+          "PATH": "\(tools):\(path)", "GIT_SSH_COMMAND": "\(tools)/ssh",
+        ]))
     }
     let (end, text) = try each("--repository", "elsewhere/out")
     #expect(end == .exited(1), "\(text)")
@@ -367,7 +373,7 @@ import Testing
         "sh", "-c",
         "\"$0\" private-names --text ../beside/report.md --replaced-by X >../beside/out 2>../beside/err",
         program,
-      ], in: folder, environment: ["PATH": "\(beside):\(path)"])
+      ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(beside):\(path)"]))
     #expect(end == .exited(0), "\(text)")
     #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite and X\n")
     let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
@@ -393,7 +399,7 @@ import Testing
     try write([".cache": "a file, no folder"], in: home)
     let ran = try attempt(
       [program, "test-main", home, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"], in: home,
-      environment: ["HOME": home])
+      environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(ran.end == .exited(1), "\(ran.text)")
     let lines = ran.text.split(separator: "\n")
     #expect(lines.count >= 2, "\(ran.text)")
@@ -408,13 +414,14 @@ import Testing
     let projects = "\(home)/projects"
     try FileManager.default.createDirectory(atPath: projects, withIntermediateDirectories: true)
     let usage = "onegate test-main <folder of the repositories>"
-    let refused = try attempt([program, "test-main"], in: home, environment: ["HOME": home])
+    let refused = try attempt(
+      [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(refused.end == .exited(1))
     #expect(refused.text.contains(usage), "\(refused.text)")
     let words = [
       program, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true",
     ]
-    let ran = try attempt(words, in: home, environment: ["HOME": home])
+    let ran = try attempt(words, in: home, environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(ran.end == .exited(0), "\(ran.text)")
     // the first line says that where none follows, the open of its files has not returned
     #expect(
@@ -427,7 +434,8 @@ import Testing
 
     // inside a checkout, whose description it does not read
     try inRepository(["onegate.json": "not valid"]) { broken in
-      let fromThere = try attempt(words, in: broken, environment: ["HOME": home])
+      let fromThere = try attempt(
+        words, in: broken, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(fromThere.end == .exited(0), "\(fromThere.text)")
     }
 
@@ -441,7 +449,8 @@ import Testing
     }
     try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
     let refusedWhileLocked = try attempt(
-      [program, "test-main"], in: home, environment: ["HOME": home], stoppingAfter: 10)
+      [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
+      stoppingAfter: 10)
     #expect(refusedWhileLocked.end == .exited(1))
     #expect(refusedWhileLocked.text.contains(usage))
     let signalled = try attempt(
@@ -458,6 +467,34 @@ import Testing
     let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
     #expect(signalled.text == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
     #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
+  }
+}
+
+/// What a look at the schedules has not come to is not begun after a signal, and that is no fault it has to tell: the
+/// alert a signal ended is kept for the next look, and the other machine is not asked.
+@Test func testMainThatASignalEndsInAnAlertSaysNoMoreThanThat() throws {
+  try inFolder { home in
+    let known = ".cache/onegate/test-main/known/.watched.json"
+    try write(
+      [
+        known: #"{"alerted": false, "unsentAlert": "an alert"}"#,
+        "alert": "#!/bin/sh\nkill -TERM $PPID\nsleep 20\n", "projects/.keep": "",
+      ], in: home)
+    try makeExecutable("\(home)/alert")
+    let ran = try attempt(
+      [
+        try besideTheTests("onegate"), "test-main", "\(home)/projects", "--tell", "/usr/bin/true",
+        "--alert", "\(home)/alert", "--watch", "watched.invalid",
+      ], in: home, environment: .ofThisProcess(adding: ["HOME": home]), stoppingAfter: 60)
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+    let last = ran.text.split(separator: "\n").last ?? ""
+    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
+    #expect(ran.text.contains("an alert to the user did not go, and is sent again"), "\(ran.text)")
+    // the last line tells of the signal, and no other
+    #expect(!ran.text.contains("ended by signal"), "\(ran.text)")
+    #expect(!ran.text.contains("watched.invalid"), "\(ran.text)")
+    let kept = try String(contentsOfFile: "\(home)/\(known)", encoding: .utf8)
+    #expect(kept.contains("an alert"), "\(kept)")
   }
 }
 
@@ -623,7 +660,7 @@ import Testing
           : >"$ORDER/first-ended"
           status=0; wait $two || status=$?; echo "second ended with $status"
           """, try besideTheTests("onegate"),
-        ], in: worktree, environment: ["ORDER": order])
+        ], in: worktree, environment: .ofThisProcess(adding: ["ORDER": order]))
       let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
       let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
       #expect(end == .exited(0), "\(text)")

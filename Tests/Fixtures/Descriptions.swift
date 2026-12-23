@@ -75,7 +75,7 @@ public func onegate(
     limited + ["env"] + onThisMachine(environment) + [
       "PATH=\(try folderOfOnegate()):\(path)", "onegate",
     ]
-      + words, in: folder, environment: environment)
+      + words, in: folder, environment: .ofThisProcess(adding: environment))
 }
 
 public func folderOfOnegate() throws -> String {

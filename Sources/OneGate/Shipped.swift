@@ -275,6 +275,8 @@ private func forgetOlderShipped(
       )
     }
   }
+  // before the deletions: after a signal git is not started, which would be told as a deletion that failed
+  let records = try repository.recordFolder()
   for (name, why) in older.sorted(by: { $0.name < $1.name }) {
     let tree = String(name.dropLast(suffix.count))
     do {
@@ -282,7 +284,7 @@ private func forgetOlderShipped(
       say(
         .passed(
           "gate: deleted \(folder)/\(name), the shipped files of the tree \(tree), \(why): to deploy that tree, delete "
-            + "\(try repository.recordFile(of: tree)) and run onegate test --all on a commit of it")
+            + "\(records)/\(tree) and run onegate test --all on a commit of it")
       )
     } catch {
       say(

@@ -489,7 +489,8 @@ func runParts(
       ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
     }
-    let untested = shippedUntested(by: steps, of: part.name, root: root, into: &shipped, say: say)
+    let untested = try shippedUntested(
+      by: steps, of: part.name, root: root, into: &shipped, say: say)
     failed += untested
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
@@ -511,7 +512,7 @@ func runParts(
 private func shippedUntested(
   by steps: Steps, of part: String, root: String, into shipped: inout [ShippedFiles],
   say: (Line) -> Void
-) -> [String] {
+) throws(Refused) -> [String] {
   var untested: [String] = []
   for (step, suites) in steps.shipsDeclared {
     let named = suites.filter { !steps.steps.contains($0) }
@@ -529,6 +530,8 @@ private func shippedUntested(
     let changed = made.files.filter { file in
       (try? sha256(of: "\(root)/\(file.path)")) != file.sha256
     }
+    // a hash that a signal ended or kept from its start says nothing of the file
+    try refuseIfInterrupted()
     let twice = made.files.filter { file in
       shipped.contains { $0.files.contains { $0.path == file.path } }
     }

@@ -125,7 +125,9 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
   /// refused.
   func resolvedXcodeTargets(spec: String) throws -> [ResolvedXcodeTarget] {
     try inFolder { folder in
-      try run(["xcodegen", "generate", "--quiet", "--spec", spec, "--project", folder])
+      try run(
+        ["xcodegen", "generate", "--quiet", "--spec", spec, "--project", folder],
+        output: .ofThisProcess, errors: .ofThisProcess)
       let project = try FileManager.default.contentsOfDirectory(atPath: folder).filter {
         $0.hasSuffix(".xcodeproj")
       }

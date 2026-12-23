@@ -36,14 +36,14 @@ func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
 }
 
 /// The same since this Mac was started, as its log tells: some 20 seconds on one up for 17 days, as the log keeps less.
-private func permissionQuestionsWaiting() throws -> [PermissionQuestion] {
+private func permissionQuestionsWaiting(afterASignal: AfterASignal) throws -> [PermissionQuestion] {
   let asked =
     "subsystem == \"com.apple.TCC\" AND (eventMessage BEGINSWITH \"AUTHREQ_PROMPTING\" "
     + "OR eventMessage BEGINSWITH \"AUTHREQ_RESULT\")"
   return permissionQuestionsWaiting(
     inLog: try answer(
       ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
-      stoppingAfter: logBound)
+      stoppingAfter: logBound, afterASignal: afterASignal)
   ).filter { !isGone(process: $0.asker[...]) }
 }
 
@@ -53,26 +53,27 @@ private let logBound = 60
 private let causeFound = Mutex<(why: String, at: ContinuousClock.Instant)?>(nil)
 
 /// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound. The
-/// log is read once in ten minutes, and that is said, as it is one more wait.
-func whySimctlHangs(say: (Line) -> Void) -> String {
+/// log is read once in ten minutes, and that is said, as it is one more wait. It is read after a signal where the simctl
+/// that hung was the cleanup's.
+func whySimctlHangs(afterASignal: AfterASignal, say: (Line) -> Void) -> String {
   causeFound.withLock { found in
     if let found, found.at.duration(to: .now) < .seconds(600) { return found.why }
     say(
       .passed(
         "simulator: reads macOS's log for a question that waits on this Mac's screen, for at most \(logBound)s"
       ))
-    let why = causeOfTheHang()
+    let why = causeOfTheHang(afterASignal: afterASignal)
     found = (why, .now)
     return why
   }
 }
 
-private func causeOfTheHang() -> String {
+private func causeOfTheHang(afterASignal: AfterASignal) -> String {
   let anew =
     "Apple's CoreSimulatorService may answer nobody any more: it starts anew once launchctl kickstart -k "
     + "user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService ended it, which ends every running simulator too"
   let waiting: [PermissionQuestion]
-  do { waiting = try permissionQuestionsWaiting() } catch {
+  do { waiting = try permissionQuestionsWaiting(afterASignal: afterASignal) } catch {
     return
       "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service may stand still, is not "
       + "known, as its log was not read: \(error)"

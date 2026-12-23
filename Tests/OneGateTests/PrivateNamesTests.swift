@@ -300,7 +300,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, why: String
     try write(["a.txt": "one\ntwo\nof kite\n"], in: folder)
     try (Data([0xE9, 0xE9]) + Data(" lens caf".utf8) + Data([0xE9, 0x0A])).write(
       to: URL(fileURLWithPath: "\(folder)/b.txt"))
-    try run(["mkfifo", "\(folder)/pipe"])
+    try run(["mkfifo", "\(folder)/pipe"], output: .ofThisProcess, errors: .ofThisProcess)
     try FileManager.default.createSymbolicLink(
       atPath: "\(folder)/reed.link", withDestinationPath: "\(folder)/pipe")
     // git publishes a link's own text, its target's path, and not what the target holds
@@ -900,7 +900,9 @@ private func ended(
   @Test func anUntrackedFileWhosePathIsNoUTF8IsRead() throws {
     try inRepository(["README.md": "a tool\n"]) { folder in
       try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-      try run(["sh", "-c", "printf 'of kite\\n' > \"$(printf 'n\\377ame.md')\""], in: folder)
+      try run(
+        ["sh", "-c", "printf 'of kite\\n' > \"$(printf 'n\\377ame.md')\""], in: folder,
+        output: .ofThisProcess, errors: .ofThisProcess)
       let found = try privateNamesUnpublished(repository: folder, names: ["kite"])
       #expect(found?.found == ["n\u{FFFD}ame.md:1, not committed: kite"])
     }

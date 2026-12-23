@@ -80,6 +80,8 @@ func sayWhereThePassHasNoNote(
   {
     return
   }
+  // what a signal kept from its start answered nothing
+  try refuseIfInterrupted()
   say(
     .passed(
       "gate: this clone knows no note of this pass, and onegate passed, which a release and a library's tag ask, reads notes "

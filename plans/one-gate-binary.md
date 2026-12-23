@@ -287,7 +287,7 @@ swiftlang's `Subprocess` 1.0.3 is not enough (tried on the Mac, a bound of 1 s, 
 it stops ending things once the program itself has ended, so a grandchild that ignores SIGTERM is left running, and so
 is one in a process group of its own, which is how `swift test` starts the process that holds the tests. OneGate's own
 code ends both, each held by a test (Tests/OneGateAcceptance/ProgramTests.swift). So that code becomes `ProcessRunner`,
-a public library in a repository of its own, github.com/at-least/ProcessRunner, with no dependency, which OneGate uses
+a public library in a repository of its own, github.com/at-least/process-runner, with no dependency, which OneGate uses
 too. It holds what starts a program, waits for it with a bound, ends it with all it started, and passes a signal on, and
 nothing of a gate: the lines a signal's end says, the refusal of a Gradle with the project's own settings, the
 container's and the kept output's stay OneGate's, which hands the library what it adds to a signal. Of its functions

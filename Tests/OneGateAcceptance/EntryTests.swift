@@ -7,7 +7,8 @@ private func gate(in place: String) throws -> (end: End, output: String, errors:
   try inRepository(["a": "a"]) { folder in
     let (output, errors) = ("\(folder)/../output", "\(folder)/../errors")
     let end = try Running(
-      [try besideTheTests("interrupted-gate"), place], in: folder, output: output, errors: errors
+      [try besideTheTests("interrupted-gate"), place], in: folder, output: .file(output),
+      errors: .file(errors)
     ).wait()
     return (
       end, try String(contentsOfFile: output, encoding: .utf8),

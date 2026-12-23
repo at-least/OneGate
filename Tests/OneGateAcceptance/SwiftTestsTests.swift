@@ -69,7 +69,9 @@ import Testing
         "Tests/CountedTests/CountedTests.swift": "import Testing\n",
         "Tests/other-tests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
       ], in: package)
-    try run(["swift", "build", "--build-tests", "--quiet"], in: package)
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
     // the list names other_tests alone: a target it does not name is still the package's
     let refused = #expect(throws: Refused.self) { try swiftTests(package: package) }
     #expect(
@@ -96,7 +98,9 @@ import Testing
         let written = "@Test func three() {}"
         """
       ], in: package)
-    try run(["swift", "build", "--build-tests", "--quiet"], in: package)
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
     let counts = try swiftTests(package: package)
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
     let ran = try attempt(["swift", "test", "--skip-build"], in: package)
@@ -111,7 +115,9 @@ import Testing
       ) == true)
     // the native build system runs every test target in one run, and lists the tests of its own build
     let native = ["--build-system", "native"]
-    try run(["swift", "build", "--build-tests", "--quiet"] + native, in: package)
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"] + native, in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
     #expect(try swiftTests(package: package, options: native) == counts)
     let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
     try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text, listed: [])

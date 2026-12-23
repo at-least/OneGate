@@ -19,7 +19,8 @@ public func besideTheTests(_ program: String) throws -> String {
 /// program has forked and that has not begun its own program yet, and Linux starts no file that is open for writing
 /// ("Text file busy", a shell's status 126).
 public func makeExecutable(_ path: String) throws {
-  try run([
-    "sh", "-c", #"cp "$1" "$1.made" && chmod 755 "$1.made" && mv -f "$1.made" "$1""#, "sh", path,
-  ])
+  try run(
+    [
+      "sh", "-c", #"cp "$1" "$1.made" && chmod 755 "$1.made" && mv -f "$1.made" "$1""#, "sh", path,
+    ], output: .ofThisProcess, errors: .ofThisProcess)
 }

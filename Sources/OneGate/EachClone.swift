@@ -78,7 +78,6 @@ func holdEachCloneToTheStandard(
   var found: [String] = []
   for clone in clones {
     let name = nameOfClone(clone)
-    try refuseIfInterrupted()
     let began = ContinuousClock.now
     // what a check says of the repository it is in names no clone
     func sayOfTheClone(_ line: Line) {

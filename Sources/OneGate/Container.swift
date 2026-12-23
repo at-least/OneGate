@@ -29,9 +29,11 @@ private let gateInTheContainer = "/usr/local/bin/onegate"
 /// git ignores that `LABEL onegate.reads` names (`placesOfReads`), and nothing else of the machine: no other file of the
 /// home folder, no key, no service. Both stand at the paths they have on the machine,
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
-/// machine. A pass is recorded in this clone, as that of a run on the machine is.
+/// machine. A pass is recorded in this clone, as that of a run on the machine is. `program` is the file the container is
+/// given as this program.
 func runInAContainer(
-  repository: Repository, names: [String], say: @escaping (Line) -> Void
+  repository: Repository, names: [String],
+  program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
 ) throws -> (status: Int32, on: String, times: RunTimes?) {
   let began = ContinuousClock.now
   let (tree, untrusted) = try repository.writeTree()
@@ -49,7 +51,7 @@ func runInAContainer(
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
   defer { removeRunsFolder(folder, say: say) }
-  let inside = try Inside(of: repository, tree: tree, in: folder)
+  let inside = try Inside(of: repository, tree: tree, program: program, in: folder)
   // its container is gone by then, as what is deferred last is done first
   defer { if let made = imageMade(in: folder) { removeImage(made, say: say) } }
   let building = ContinuousClock.now
@@ -87,12 +89,10 @@ func runInAContainer(
             }.joined(separator: "; "))
     ))
   let end = try during("the run in the container \(name)", inside: inside.place) {
-    let running = try started(
+    try started(
       [gateInTheContainer, "test", "--all"], in: name, of: image, inside: inside,
-      asked: asked, repository: repository)
-    // the wait sees a signal that comes after the start alone, and nothing in the container saw one from before it
-    try refuseIfInterrupted()
-    return try running.wait(stoppingAfter: containerBound)
+      asked: asked, repository: repository
+    ).wait(stoppingAfter: containerBound)
   }
   let copy = try Repository(holding: inside.checkout)
   var times = RunTimes.read(
@@ -162,7 +162,9 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
 private func removeContainer(_ name: String, say: (Line) -> Void) {
   let limit = ContinuousClock.now + .seconds(5)
   while true {
-    let said = try? attempt(["docker", "rm", "--force", "--volumes", name]).text
+    let said = try? attempt(
+      ["docker", "rm", "--force", "--volumes", name], afterASignal: .startsAsCleanup
+    ).text
     // it prints the name of what it removed, and else an error
     if said?.split(separator: "\n").contains(name[...]) == true {
       tellOfTheEnd(deleted: "the container \(name)")
@@ -173,7 +175,8 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
     usleep(200_000)
   }
   // one that never came to be is none left
-  let seen = try? attempt(["docker", "container", "inspect", name])
+  let seen = try? attempt(
+    ["docker", "container", "inspect", name], afterASignal: .startsAsCleanup)
   if seen?.text.contains("No such container") != true {
     left(
       "the container \(name), or docker does not answer: docker rm --force --volumes \(name)",
@@ -182,7 +185,9 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
 }
 
 private func removeImage(_ image: String, say: (Line) -> Void) {
-  func removed() -> (end: End, text: String)? { try? attempt(["docker", "rmi", image]) }
+  func removed() -> (end: End, text: String)? {
+    try? attempt(["docker", "rmi", image], afterASignal: .startsAsCleanup)
+  }
   // a signal that comes while it is removed ends that try alone
   let end = removed() ?? removed()
   if end?.end == .exited(0) || end?.text.contains("No such image") == true {
@@ -380,7 +385,8 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
       try Data("\(asked)\0".utf8).write(to: URL(fileURLWithPath: "\(scratch)/asked"))
       let end = try Running(
         git(["check-ignore", "--verbose", "--stdin", "-z"]), in: repository.root,
-        input: "\(scratch)/asked", output: "\(scratch)/said", errors: "\(scratch)/said"
+        input: "\(scratch)/asked", output: .file("\(scratch)/said"),
+        errors: .file("\(scratch)/said")
       ).wait()
       // a pattern or a path may hold bytes that are no UTF-8, which git -z writes as they are
       let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(scratch)/said"))
@@ -537,7 +543,7 @@ private func started(
       starting: run + ["--init", "--user", user, "--workdir", repository.root]
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         + [image] + program,
-      endingWithin: secondsAGateHasToEnd)
+      output: .ofThisProcess, errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd)
   }
   _ = try answer(
     run + [
@@ -562,7 +568,6 @@ private func started(
       )
     }
     usleep(200_000)
-    try refuseIfInterrupted()
   }
   try refuseAManagerWithoutControllers(in: root)
   variables["XDG_RUNTIME_DIR"] = runtime
@@ -584,7 +589,7 @@ private func started(
       "--user", "--quiet", "--pipe", "--wait", "--collect", "--expand-environment=no",
       "--property", "LimitNOFILE=\(openFilesOfARun)", "--working-directory", repository.root,
     ] + variables.sorted { $0.key < $1.key }.map { "--setenv=\($0.key)=\($0.value)" }
-      + ["--", "env"] + program)
+      + ["--", "env"] + program, output: .ofThisProcess, errors: .ofThisProcess)
 }
 
 /// What bounds a unit's memory, its tasks and its share of the processors, which the user's manager needs to have.
@@ -674,8 +679,10 @@ private struct Inside {
   let passwd: String
   let group: String
 
-  /// Copies the clone, its files as `tree` has them.
-  init(of repository: Repository, tree: String, in folder: String) throws {
+  /// Copies the clone, its files as `tree` has them, and the file `given` answers.
+  init(
+    of repository: Repository, tree: String, program given: () throws -> String, in folder: String
+  ) throws {
     let real = NSHomeDirectory()
     home = "\(folder)/home"
     checkout = "\(folder)/checkout"
@@ -700,7 +707,8 @@ private struct Inside {
     }
     // objects of its own: linked ones would let a step write into this clone's
     try run(
-      git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", repository.root, checkout]))
+      git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", repository.root, checkout]),
+      output: .ofThisProcess, errors: .ofThisProcess)
     func inCopy(_ words: [String]) throws { _ = try answer(git(words), in: checkout) }
     try inCopy([
       "fetch", "--quiet", "--prune", "origin", "+refs/remotes/origin/*:refs/remotes/origin/*",
@@ -714,7 +722,7 @@ private struct Inside {
       try inCopy(["remote", "set-url", "origin", origin])
     }
     try FileManager.default.copyItem(
-      atPath: try ownProgramForTheContainer(), toPath: program)
+      atPath: try given(), toPath: program)
   }
 
   /// The image's own users and groups with this one, by whose number the files are owned: git and ssh refuse a user
@@ -974,11 +982,12 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
 }
 
 /// Answers whether it is gone, and says why it is not: a run passed or failed all the same. A step may leave folders it
-/// took its own right to write from, as Go's modules are, and nothing is deleted out of such a one.
+/// took its own right to write from, as Go's modules are, and nothing is deleted out of such a one. A run a signal ended
+/// deletes its own, so the start is the cleanup's.
 @discardableResult
 private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
   if !FileManager.default.fileExists(atPath: folder) { return true }
-  _ = try? attempt(["chmod", "-R", "u+rwX", folder])
+  _ = try? attempt(["chmod", "-R", "u+rwX", folder], afterASignal: .startsAsCleanup)
   do {
     try FileManager.default.removeItem(atPath: folder)
     tellOfTheEnd(deleted: "the folder \(folder)")
@@ -1032,7 +1041,8 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
         : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said)"))
   }
   let folders = (try? FileManager.default.contentsOfDirectory(atPath: containersFolder)) ?? []
-  for name in folders where isGone(process: name.split(separator: "-").dropFirst().first) {
+  for name in folders
+  where !isInterrupted && isGone(process: name.split(separator: "-").dropFirst().first) {
     if removeRunsFolder("\(containersFolder)/\(name)", say: say) {
       say(.passed("gate: deleted \(containersFolder)/\(name), whose run is gone"))
     }

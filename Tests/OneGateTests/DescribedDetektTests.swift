@@ -57,7 +57,9 @@ private func withDetektInPlace(
     try body(folder) {
       try attempt(
         [try besideTheTests("onegate"), "test", "p"], in: folder,
-        environment: ["CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)"])
+        environment: .ofThisProcess(adding: [
+          "CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)",
+        ]))
     }
   }
 }
@@ -110,7 +112,7 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
     try write(["typed.sh": String(command)], in: folder)
     let byHand = try attempt(
       ["sh", "\(folder)/typed.sh"],
-      environment: ["PATH": "\(folder)/../home/bin:\(pathWhereNoneIsSet)"])
+      environment: .ofThisProcess(adding: ["PATH": "\(folder)/../home/bin:\(pathWhereNoneIsSet)"]))
     #expect(byHand.text.contains("\(file):1:9: error: unresolved reference"), "\(byHand.text)")
   }
 }
