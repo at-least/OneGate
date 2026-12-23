@@ -232,7 +232,7 @@ import Testing
     for (name, files) in [
       ("good", ["src/a": "1", "onegate.json": good]),
       ("bad", ["src/a": "1", "onegate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
-      ("package", ["Gate/Package.swift": ""]), ("plain", ["a": "1"]),
+      ("plain", ["a": "1"]),
     ] {
       try inRepository(files) { origin in
         try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/\(name)"], in: home)
@@ -252,8 +252,6 @@ import Testing
     #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
     #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
     #expect(text.contains("old.sh"), "\(text)")
-    #expect(
-      text.contains("gate: package: left out, as its gate on main is still the package Gate/"))
     #expect(text.contains("gate: plain: left out, as its main has no onegate.json"), "\(text)")
     #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
     #expect(text.contains(" refuses bad, for what each says above"), "\(text)")

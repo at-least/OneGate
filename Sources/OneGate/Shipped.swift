@@ -39,7 +39,7 @@ let noCommit = "none"
 /// has it, then a line for each file, its sha256, two spaces and its path, as `sha256sum` prints them.
 struct ShippedManifest: Equatable {
   var worktree: String?
-  /// nil in a manifest of OneGate 0.33.4 or before, which named none.
+  /// nil in a manifest that an older version wrote, which named none.
   var builtFrom: String?
   var entries: [String]
   var files: [ShippedFile]
@@ -201,7 +201,7 @@ func takeShipped(
 /// The commit a manifest names, as a line says it.
 private func builtFrom(_ commit: String?) -> String {
   switch commit {
-  case nil: "a commit their manifest does not name, as OneGate 0.33.4 or before kept them"
+  case nil: "a commit their manifest, of an older version, does not name"
   case noCommit?: "files no commit held"
   case let commit?: "commit \(commit.prefix(12))"
   }
@@ -255,7 +255,7 @@ private func forgetOlderShipped(
       let manifest = "\(folder)/\(name)/\(manifestName)"
       let at =
         (try? FileManager.default.attributesOfItem(atPath: manifest))?[.modificationDate] as? Date
-      // a manifest of 0.33.3 or before names no worktree, and one that cannot be read none either: they go together
+      // one that an older version wrote names no worktree, and one that cannot be read none either: they go together
       let worktree = (try? String(contentsOfFile: manifest, encoding: .utf8)).flatMap {
         try? ShippedManifest(parsing: $0, of: manifest).worktree
       }
@@ -271,7 +271,7 @@ private func forgetOlderShipped(
         why: gone
           ? "kept by the worktree \(worktree), which is gone"
           : "older than the newest "
-            + "\(shippedTreesKept) trees' that \(worktree.isEmpty ? "a run of OneGate 0.33.3 or before" : worktree) kept"
+            + "\(shippedTreesKept) trees' that \(worktree.isEmpty ? "a run of an older version" : worktree) kept"
       )
     }
   }

@@ -381,26 +381,6 @@ private final class Said: Sendable {
   }
 }
 
-/// A repository whose gate is still a package of its own is run by the program that package is built with.
-/// GitHub runs it by that program too, whose schedule tells of it.
-@Test func aRepositoryWhoseGateIsStillAPackageIsLeftOut() throws {
-  let package = ["Gate/Package.swift": ""]
-  try withApp(gate: "exit 0", files: package) { folder, background in
-    try runLate(background)
-    #expect(text("\(folder)/ran").isEmpty)
-  }
-  #if os(Linux)
-    try withApp(gate: "exit 0", files: package, ci: ["all"]) { folder, background in
-      let tip = try commitTheWorkflow(in: folder)
-      try note("unit failed", "gate-failed", on: tip, in: folder)
-      try runLate(background)
-      #expect(text("\(folder)/ran").isEmpty)
-      #expect(text("\(folder)/told").isEmpty)
-      #expect(try background.read("app").endedOnCI == nil)
-    }
-  #endif
-}
-
 @Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {
   let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   try withApp(gate: "exit 1", systems: other.rawValue) { folder, background in

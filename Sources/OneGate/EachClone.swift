@@ -152,10 +152,7 @@ private func endOfTheStandard(
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
   }
   guard try has(descriptionFile) else {
-    return .leftOut(
-      try has("\(gateFolder)/Package.swift")
-        ? "its gate on main is still the package \(gateFolder)/, held by the OneGate it pins"
-        : "its main has no \(descriptionFile)")
+    return .leftOut("its main has no \(descriptionFile)")
   }
   _ = try answer(git(["checkout", "--quiet", "--detach", tip]), in: copy)
   do {

@@ -1,9 +1,5 @@
 import Foundation
 
-/// The folder of a gate that is still a package, from its repository's root, which the program `gate`, of the
-/// versions before 0.36, runs.
-package let gateFolder = "Gate"
-
 /// What `onegate` takes in a subcommand's place, for each one's usage and for its own version.
 let helpWords = ["help", "--help"]
 let versionFlag = "--version"
@@ -161,28 +157,14 @@ private func onegateOfTheCheckout(_ words: [String], in folder: String) -> Int32
 /// What the description says under a key, as a refusal names it.
 func said(_ key: DescriptionKey) -> String { "\"\(key.rawValue)\" of \(descriptionFile)" }
 
-/// What `onegate.json` at `root` says. A checkout whose gate is still a package is the program `gate`'s to run.
+/// What `onegate.json` at `root` says.
 func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Description {
-  let hasPackage = FileManager.default.fileExists(atPath: "\(root)/\(gateFolder)/Package.swift")
   guard let text = FileManager.default.contents(atPath: "\(root)/\(descriptionFile)") else {
-    if hasPackage {
-      throw Refused(
-        "\(root) has its gate in \(gateFolder)/, a package, and no \(descriptionFile): run "
-          + "\((["gate"] + words).joined(separator: " "))")
-    }
     throw Refused(
       "\(root) holds no \(descriptionFile), which says what its gate runs: write it at the root, as\n"
         + exampleOfADescription)
   }
-  if hasPackage { throw gateTwice(in: root) }
   return try description(reading: text, files: try Repository(holding: root).files())
-}
-
-/// Said of `place`, a checkout or main, that holds a description and the package it took the place of.
-func gateTwice(in place: String) -> Refused {
-  Refused(
-    "\(place) has its gate twice, in \(descriptionFile) and in \(gateFolder)/, and one alone is run: delete the folder, "
-      + "git rm -r \(gateFolder)")
 }
 
 /// What a repository with no description is told to write: a test holds that it is read, and laid out.

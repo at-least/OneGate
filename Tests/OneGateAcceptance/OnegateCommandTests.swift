@@ -153,23 +153,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
-/// Neither program runs the other's gate, and each says which does.
-@Test func aCheckoutWhoseGateIsNotADescriptionIsToldWhatToRunOrWrite() throws {
-  try inRepository(["a": "1", "Gate/Package.swift": ""]) { folder in
-    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
-    let package = try onegate("test", "--all", in: folder)
-    #expect(package.end == .exited(1))
-    #expect(
-      package.text
-        == "onegate: \(root) has its gate in Gate/, a package, and no onegate.json: "
-        + "run \("gate") test --all"
-    )
-    try write(["onegate.json": "{}"], in: folder)
-    #expect(
-      try onegate("test", in: folder).text
-        == "onegate: \(root) has its gate twice, in onegate.json and in Gate/, and one alone is run: delete the folder, "
-        + "git rm -r Gate")
-  }
+@Test func aCheckoutWithoutADescriptionIsToldOneToWrite() throws {
   try inRepository(["server/a": "1"]) { folder in
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
     let none = try onegate("test", in: folder).text

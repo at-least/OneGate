@@ -172,7 +172,7 @@ private func sayWhetherItIsOff(_ udid: String, named name: String, say: (Line) -
 
 /// Copies the one simulator of its device and iOS that is kept, off: a new one does some 400 CPU seconds of work of its
 /// own in the two minutes after its first boot, its touches seconds late meanwhile, and a copy of one that has done it a
-/// quarter of that. The first run to need it makes it, the others waiting.
+/// quarter of that. The first run to need it makes it, the others waiting for their turn.
 private func copyOfASettled(
   _ device: String, _ chosen: (device: String, runtime: String, version: String),
   named name: String, hold: SimulatorHold, settledHeldIn holds: String, pause: Int,
@@ -181,7 +181,7 @@ private func copyOfASettled(
   let settled = "\(settledPrefix)\(device) \(chosen.version)"
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   try deleteHalfMade(heldIn: holds, say: say)
-  let settledHold = try waitForTheHold("\(holds)/\(settled)", say: say)
+  let settledHold = try holdOfTheSettled("\(holds)/\(settled)")
   defer { settledHold.release() }
   let kept =
     try keptAsItWasLeft(settled, chosen, hold: settledHold, say: say)
@@ -250,21 +250,17 @@ private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
   }
 }
 
-/// For a run of the program `gate` alone, OneGate's of the versions before 0.36, which takes this hold and no turn.
-private func waitForTheHold(_ path: String, say: (Line) -> Void) throws -> SimulatorHold {
-  var waits = false
-  while true {
-    try refuseIfInterrupted()
-    if let hold = try SimulatorHold(path) { return hold }
-    if !waits {
-      say(
-        .passed(
-          "simulator: waits for the gate that makes or copies \((path as NSString).lastPathComponent)"
-        ))
-      waits = true
-    }
-    sleep(1)
+/// One try: each run that holds this file has the Mac's turn, lets the file go before the turn, and the kernel lets both
+/// go of one that was killed. Where another holds it, two runs have a turn at once, as once the turn's file was deleted
+/// while a run held it, and to wait would let them go on so.
+private func holdOfTheSettled(_ path: String) throws -> SimulatorHold {
+  guard let hold = try SimulatorHold(path) else {
+    throw Refused(
+      "\(path) is held by another process, though this run has this Mac's turn for an iOS simulator, as where the turn's "
+        + "file was deleted while that process held it: \(typedInAShell(["lsof", path])) names the process; run this again once it has ended"
+    )
   }
+  return hold
 }
 
 /// It has its name once it is settled, so one that a killed gate left half made is never copied.

@@ -368,25 +368,6 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
-/// Each command of a checkout refuses such a commit before it begins and notes nothing of it, so a run of it would be due
-/// for ever.
-@Test func noRunIsDueOfACommitThatHasItsGateTwice() throws {
-  try withApp(["onegate.json": linuxAlone, "Gate/Package.swift": "\n"]) { app in
-    let look = try app.due()
-    #expect(look.lines == [])
-    #expect(look.status == notEachLookedAt)
-    #expect(
-      look.said.first?.contains("main has its gate twice, in onegate.json and in Gate/") == true,
-      "\(look.said)")
-    let refused = #expect(throws: Refused.self) {
-      try descriptionOfTheGate(in: app.origin, asked: ["test"])
-    }
-    #expect(
-      refused?.description.contains(" has its gate twice, in onegate.json and in Gate/") == true,
-      "\(refused?.description ?? "")")
-  }
-}
-
 @Test func aRunOfGitHubsWithNoEndIsNamedOnceItHadItsTime() throws {
   func unended(_ app: App) throws -> [String] {
     try app.due().lines.filter { $0.contains("noEndOnGitHub") }

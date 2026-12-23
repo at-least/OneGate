@@ -758,7 +758,7 @@ be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
-that waits for its turn says so; a repository still run by `gate` takes no turn. A step's bounds begin once it has its simulator. So a project cannot have two at once:
+that waits for its turn says so. A step's bounds begin once it has its simulator. So a project cannot have two at once:
 work that has one and asks for a second (a step with `"simulator"` whose script runs `onegate simulator`) would wait for
 itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose script
 runs `onegate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait out.
@@ -784,10 +784,6 @@ Before an upgrade, the new version's program is run from its folder, `onegate st
 holds every repository of the machine from the moment it is installed, so what it refuses is mended first. The way back
 from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
 the version that gave it, so what the faulty one passed runs again.
-
-A repository whose gate is still a Swift package at `Gate/` is run by `gate`, OneGate's program before `onegate`, which
-stays installed beside it until each has moved. `onegate` names `gate` to such a repository, and the last version of
-`gate` names `onegate` to one that has moved.
 
 ### Where the full gate runs
 
@@ -969,9 +965,9 @@ for each clone, with what is left out and why. Each object has the first three k
   oldest commit that waits was made: git knows no time of a push, so a commit made long before its push is named too
   early.
 - What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
-  fails there. A repository whose main has its gate in `Gate/` is left out whole.
+  fails there.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
-  `onegate.json`, or main has its gate twice, in `onegate.json` and in `Gate/`) is a line on standard error, the others
+  `onegate.json`) is a line on standard error, the others
   are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and with 1 where its words are
   refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
