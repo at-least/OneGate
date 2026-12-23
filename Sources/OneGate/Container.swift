@@ -45,7 +45,7 @@ func runInAContainer(
     let python = try repository.files().contains(where: isPython)
     throw Refused(missingContainerFile(swift: try toolchain(), python: python))
   }
-  try refuseUnlessDockerAnswers()
+  let standing = standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
   try WhereAGateStopped.nowhereItNames.writeForTheStarter()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
@@ -88,10 +88,11 @@ func runInAContainer(
                 : "\($0.path) of the clone's main checkout \($0.from), as this worktree has none"
             }.joined(separator: "; "))
     ))
+  say(.passed("gate: \(standing.said)"))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     try started(
       [gateInTheContainer, "test", "--all"], in: name, of: image, inside: inside,
-      asked: asked, repository: repository
+      standing: standing.words, asked: asked, repository: repository
     ).wait(stoppingAfter: containerBound)
   }
   // git is asked for what the run recorded alone, so where it gives no answer a run that failed still ends as it did
@@ -115,11 +116,14 @@ func runInAContainer(
     recorded = try passRecorded(in: try copy.recordFile(of: tree), for: wanted)
   } catch {
     try refuseIfInterrupted()
+    // the gate's own word, which git's silence does not make another: a step that changed files is the commit's failure
+    try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
     throw Refused(
       "every part passed in the container, and the record of that cannot be read there, so the pass is not recorded in "
         + "this clone: \(error)")
   }
   guard let line = recorded else {
+    try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
     throw Refused(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )
@@ -138,12 +142,37 @@ func runInAContainer(
   return (0, on, times)
 }
 
-func refuseUnlessDockerAnswers() throws {
-  try passing(
-    ["docker", "version", "--format", "{{.Server.Version}}"],
-    fix:
-      "docker does not answer, so no container is made and no step ran: install and start it, and where it refuses "
-      + "this user, this user needs to be in the group docker")
+/// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
+/// command lines (26.1 and 28.0) end with 0 then all the same, the service's error on standard error and nothing answered.
+/// One that works answers at once and one that hangs never does, so it is given `bound` seconds.
+@discardableResult
+func dockersCgroupDriver(stoppingAfter bound: Int = 60) throws -> String {
+  let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
+  return try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let errors = "\(scratch)/errors"
+    let end = try Running(words, output: .file(output), errors: .file(errors))
+      .wait(stoppingAfter: bound)
+    let driver = try trimmedText(ofFile: output)
+    guard end == .exited(0), !driver.isEmpty else {
+      let errorsText = try trimmedText(ofFile: errors)
+      let said = errorsText.isEmpty ? driver : errorsText
+      let how =
+        switch end {
+        case .exited(0): "ended with \(end) and answered nothing"
+        case .stopped: "gave no answer in \(bound) s and was stopped"
+        case .exited, .signaled: "ended with \(end)"
+        }
+      throw Refused(
+        failure(
+          said, why: why(said),
+          said:
+            "\(named(words)) \(how): docker does not answer, so no container is made and no step ran: install it, or "
+            + "start it anew where it is there, and where it refuses this user, this user needs to be in the group "
+            + "docker"), end: end == .exited(0) ? nil : end)
+    }
+    return driver
+  }
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
@@ -500,10 +529,40 @@ private let unitsOfAMachine = [
   "apt-daily.timer", "apt-daily-upgrade.timer",
 ]
 
-/// Starts `program` in a new container `name` of `image`, its output this process's.
+/// The words that have docker start a run's container so that the machine's user goes before it where processors are
+/// short, and what the run says of it. Linux shares processors out among the children of one cgroup alone, by the
+/// weight of each, and docker's systemd driver puts a container into system.slice, which weighs as much as user.slice
+/// with all of the users' work in it: a container's own weight says nothing against that work there. So it stands in
+/// the user's own slice, beside their sessions and their manager, of cpu.weight 100 each. systemd starts a slice that a
+/// unit names and that is not there (systemd.special(7), slices.target), as where the user has no session; docker's
+/// documents do not say so.
+func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String], said: String) {
+  let slice = "user-\(user).slice"
+  // cpu.weight 35, by runc since 1.3.2, which docker starts it with, and 10 by one before, in the user's slice beside the
+  // 100 of a session. No lower, as the bounds of a step (`stops-after`) go by the clock, and a sound commit would fail at
+  // them on a machine its user works on: on one of 16 processors, a step of 39 s on the idle machine took, at a load of 27
+  // to 43, 52 s with these shares and 91 s with 50, and in another run with 50, whose load was not recorded, 295 s
+  let weight = ["--cpu-shares", "256"]
+  guard cgroupDriver == "systemd" else {
+    return (
+      weight,
+      "the container is not weighed against this user's other work, and may take the processors from it: docker's "
+        + "cgroup driver is \(cgroupDriver), and only the driver systemd "
+        + "puts a container into \(slice), beside this user's login sessions and their systemd manager"
+    )
+  }
+  return (
+    ["--cgroup-parent", slice] + weight,
+    "the container stands in \(slice), where what this user does in their login sessions and under their systemd "
+      + "manager goes before it when processors are short"
+  )
+}
+
+/// Starts `program` in a new container `name` of `image`, its output this process's. `standing` is what
+/// `standingOfAContainer` answers.
 private func started(
-  _ program: [String], in name: String, of image: String, inside: Inside, asked: ContainerLabels,
-  repository: Repository
+  _ program: [String], in name: String, of image: String, inside: Inside, standing: [String],
+  asked: ContainerLabels, repository: Repository
 ) throws -> Running {
   let home = NSHomeDirectory()
   let user = "\(getuid()):\(getgid())"
@@ -533,10 +592,11 @@ private func started(
       "docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())",
       // tests that open many databases at once need more than docker's own
       "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
-      // the work of a person or an agent on the machine goes before it, and memory is taken from it first; under the
-      // kernel's highest, 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
-      "--cpu-shares", "256", "--oom-score-adj", "500",
+      // memory is taken from it before the work of a person or an agent on the machine; under the kernel's highest,
+      // 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
+      "--oom-score-adj", "500",
     ]
+    + standing
     // docker starts it outside this session, whose limit would hold it no more
     + (memoryLimit().map { ["--memory", "\($0)", "--memory-swap", "\($0)"] } ?? [])
     + volumes.flatMap { ["--volume", $0] }

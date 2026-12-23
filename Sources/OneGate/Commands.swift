@@ -224,7 +224,7 @@ private func gateAnswer(
         }
       }
       if let interruptedStatus { return interruptedStatus }
-      if let times { try times.keep(in: holding) }
+      if let times { try afterTheParts(endedWith: status) { try times.keep(in: holding) } }
       guard asked.notes else {
         // a run in a container is told of by the gate that started it
         if status == 0, !inAContainer {
@@ -232,7 +232,9 @@ private func gateAnswer(
         }
         return status
       }
-      if let times { try noteTimes(times, in: holding, say: say) }
+      if let times {
+        try afterTheParts(endedWith: status) { try noteTimes(times, in: holding, say: say) }
+      }
       return status == 0 ? try noted(parts, on: on, for: systems, in: holding, say: say) : status
     }
     if name == "passed" {

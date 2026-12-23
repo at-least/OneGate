@@ -23,8 +23,8 @@
         },
         {
           "check": "machine-tests-throw-no-run-away",
-          "why": "a run that failed unseen fails the test later, at what it left undone, and what it printed is lost",
-          "refuse-lines": { "pattern": "_ = try onegate\\(", "among": ["MachineTests"] },
+          "why": "_ = try onegate( and let (_, text) = try onegate( hide how the run ended: one that failed fails the test later, at what it left undone",
+          "refuse-lines": { "pattern": "(_|\\(_, \\w+\\)) = try onegate\\(", "among": ["MachineTests"] },
           "fix": "give it to requirePassed(run), of MachineTests/Tests/MachineTests/Repositories.swift, or judge its end"
         },
         {

@@ -32,7 +32,9 @@ enum NeedOfAnUnattendedRun: String, CaseIterable {
             + "and this is \(GateSystem.current.rawValue): run it there")
       }
     case .name: try refuseUnlessGitHasAName(in: repository.root)
-    case .docker: if beginsAContainer { try refuseUnlessDockerAnswers() }
+    case .docker:
+      // refuses a docker that does not answer; the driver it answers is the run's to ask for
+      if beginsAContainer { try dockersCgroupDriver() }
     case .program: if beginsAContainer { try ownProgramForTheContainer() }
     case .memory: try waitForMemory(say: say)
     case .logs:

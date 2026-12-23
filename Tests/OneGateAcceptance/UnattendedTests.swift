@@ -76,6 +76,55 @@ private struct Sent {
         ["env"] + onThisMachine() + ["\(try folderOfOnegate())/onegate"] + words, in: clone,
         environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]))
     }
+
+    /// Of a gate that begins a container for each of its runs, by a docker that runs the container's program here, in the
+    /// folders the container is given as its home and its checkout. The gate is the one beside the tests, as the program
+    /// that is given to a container is refused where it reads Swift's libraries from the machine.
+    /// `afterwards` is run in the checkout the container was given, once its program has ended.
+    func unattendedInAContainer(afterwards: String = "true") throws -> (end: End, text: String) {
+      let docker = """
+        #!/bin/sh
+        home=${0%/bin/*}
+        case "$1 $2" in
+          "info "*) echo systemd ;;
+          "build "*)
+            while [ "$1" != --iidfile ]; do shift; done
+            echo sha256:made >"$2" ;;
+          "run --rm")
+            case "$*" in *" cat "*) echo "root:x:0:0" ;; *) swift --version ;; esac ;;
+          "rm --force") echo "$4" ;;
+          "run --name")
+            for word; do [ "$before" != --workdir ] || root=$word; before=$word; done
+            while [ "$1" != sha256:made ]; do
+              case "$1 $2" in
+                "--volume "*":$home") inner=${2%:*} ;;
+                "--volume "*":$root") checkout=${2%:*} ;;
+                "--env "*)
+                  value=${2#*=}
+                  case $value in "$home"*) value=$inner${value#"$home"} ;; esac
+                  export "${2%%=*}=$value" ;;
+              esac
+              shift
+            done
+            shift 2
+            cd "$checkout" || exit 1
+            CFFIXED_USER_HOME=$inner '\(try folderOfOnegate())/onegate' "$@"
+            ended=$?
+            \(afterwards)
+            exit $ended ;;
+        esac
+
+        """
+      try write(["bin/docker": docker], in: home)
+      try makeExecutable("\(home)/bin/docker")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+      return try attempt(
+        [try besideTheTests("interrupted-gate"), "unattended"], in: clone,
+        environment: .ofThisProcess(adding: [
+          "ONEGATE_CONTAINER": "a test", "HOME": home, "CFFIXED_USER_HOME": home,
+          "PATH": "\(home)/bin:\(path)",
+        ]))
+    }
   #endif
 
   /// Why the commit failed, by the note's section of this system: its lines but the first, which holds a time.
@@ -398,7 +447,7 @@ private func refuseEachPush(to origin: String) throws {
 }
 
 /// The words `All it printed: ` are not to change by themselves: a program that starts gates (fleet, for one) finds the
-/// files with the whole output by the line that begins with them, at every end of a run that has files.
+/// files with the whole output by the last line that begins with them, at every end of a run that has files.
 @Test(arguments: [
   (script: "true", isNoteTaken: true, status: 0, files: 1), ("true", false, 75, 1),
   ("exit 1", true, 1, 2), ("[ -e ../again ] && exit 0; touch ../again; exit 1", true, 76, 2),
@@ -496,7 +545,9 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
 /// error of OneGate's own asks for no mend of the commit.
 @Test func aStepsLineThatReadsLikeTheGatesLastIsNotNoted() throws {
   let script = """
-    echo 'gate: failed at planted/word' | tee -a "$HOME"/.cache/onegate/unattended/*
+    for line in 'gate: failed at planted/word' 'All it printed: planted'; do
+      echo "$line" | tee -a "$HOME"/.cache/onegate/unattended/*
+    done
     rm -rf .git/gate-records/times
     mkdir -p .git/gate-records/times
     echo another tree, so that no pass is recorded for the second run >>changed
@@ -507,6 +558,9 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(ran.last.hasSuffix(" (exit status 78)"), "\(ran.last)")
     #expect(ran.text.contains("\ngate: failed at planted/word\n"), "\(ran.text)")
     #expect(!ran.last.contains("planted/word"), "\(ran.last)")
+    let files = ran.text.split(separator: "\n").filter { $0.hasPrefix("All it printed: ") }
+    #expect(files.contains("All it printed: planted"), "\(files)")
+    #expect(files.last?.hasPrefix("All it printed: \(sent.home)/") == true, "\(files)")
     let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
     #expect(
       note.hasSuffix(
@@ -516,6 +570,129 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(sent.note("gate-failed") == nil)
   }
 }
+
+/// The one line of a note that says that the gate stopped after its last part, by OneGate's own words for `why`: no path,
+/// which what the run printed names.
+private func atTheEnd(as why: String) -> [String] {
+  ["gate: stopped at the end, after its last part, as \(why), with exit status 1"]
+}
+
+/// The parts of two gates, of one.
+private func gate(ofThePartsOf first: String, and second: String) throws -> String {
+  let (begins, ends) = ("\"parts\": [\n", "\n  ]\n}\n")
+  let after = try #require(second.components(separatedBy: begins).last)
+  let part = try #require(after.components(separatedBy: ends).first)
+  return first.replacing(ends, with: ",\n\(part)\(ends)")
+}
+
+/// Every step passed, and yet the gate gives no pass, at every run of the commit: each is its failure, as a step's is.
+@Test(arguments: ["echo 3 >out/one", "rm out/one"])
+func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later: String) throws {
+  let ships = try #require(gateThatShips["onegate.json"])
+  let both = try gate(
+    ofThePartsOf: ships, and: describedGate(describedStep("late", later), part: "later"))
+  try withAGate("true", files: gateThatShips.merging(["onegate.json": both]) { $1 }) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.text.contains("out/one out/two cannot be kept for onegate shipped"), "\(ran.text)")
+    #expect(
+      try sent.failure()
+        == atTheEnd(as: "a file a step ships was written or deleted after its part had ended"),
+      "\(ran.text)")
+  }
+}
+
+/// The files are as they passed, so what keeps them from being kept is the machine's.
+@Test func filesThatShipWhichTheMachineCannotKeepAreNotTheCommitsFailure() throws {
+  let gate = try #require(gateThatShips["onegate.json"]).replacing(
+    "cat out/one out/two",
+    with: "cat out/one out/two; rm -rf .git/gate-shipped; touch .git/gate-shipped")
+  try withAGate("true", files: gateThatShips.merging(["onegate.json": gate]) { $1 }) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(78), "\(ran.text)")
+    #expect(ran.text.contains("out/one out/two cannot be kept for onegate shipped"), "\(ran.text)")
+    #expect(sent.note("gate-failed") == nil)
+  }
+}
+
+@Test func aFolderAStepLeftThatCannotBeRemovedIsNotedAsTheCommitsFailure() throws {
+  try withAGate("mkdir -p {folder}/locked/inside && chmod 555 {folder}/locked") { sent in
+    let ran = try sent.unattended()
+    try run(
+      ["chmod", "-R", "u+rwX", sent.home], output: .ofThisProcess, errors: .ofThisProcess)
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.text.contains(", which cannot be removed: delete it\n"), "\(ran.text)")
+    #expect(
+      try sent.failure() == atTheEnd(as: "a step left a folder that cannot be removed"),
+      "\(ran.text)")
+  }
+}
+
+/// Outside a container the second run is of the files as the first left them, and notes nothing, so it passes.
+@Test func filesAStepChangedOutsideAContainerAreToldAndDecideNothing() throws {
+  try withAGate("echo 1 >>src/made") { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(ran.text.contains("as files changed while it ran: src/made"), "\(ran.text)")
+    let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
+    #expect(note.contains("as files of the checkout changed while the steps ran"), "\(note)")
+    #expect(!note.contains("src/made"), "\(note)")
+  }
+}
+
+#if os(Linux)
+  private let ofAnImage = ["onegate.Dockerfile": "FROM swift:6.4.3-trixie\n"]
+
+  /// The gate in the container ends with 0 and records no pass, and the one outside then refuses: a repository a step left
+  /// among the files is no tree's, and so is such a change too.
+  @Test(arguments: ["echo 1 >src/made", "git init --quiet src/made"])
+  func filesAStepChangedInAContainerAreNotedAsTheCommitsFailure(script: String) throws {
+    try withAGate(script, files: ofAnImage) { sent in
+      let ran = try sent.unattendedInAContainer()
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("and it recorded no pass of "), "\(ran.text)")
+      #expect(ran.text.contains("src/made"), "\(ran.text)")
+      #expect(
+        try sent.failure() == atTheEnd(as: "files of the checkout changed while the steps ran"),
+        "\(ran.text)")
+      #expect(sent.note("gate-undecided/linux") == nil)
+    }
+  }
+
+  /// Where git does not answer in the container's copy once its gate has ended with 0, what that gate said of its end holds:
+  /// a step that changed files is the commit's failure, and else the silence is no fault of the commit's.
+  @Test(arguments: [("echo 1 >src/made", true), ("true", false)])
+  func aCopyGitCannotReadAfterAPassIsTheCommitsFailureOnlyWhereAStepChangedFiles(
+    script: String, isTheCommits: Bool
+  ) throws {
+    try withAGate(script, files: ofAnImage) { sent in
+      let ran = try sent.unattendedInAContainer(afterwards: "rm -rf .git")
+      #expect(ran.end == .exited(isTheCommits ? 1 : 78), "\(ran.text)")
+      #expect(ran.text.contains("the record of that cannot be read there"), "\(ran.text)")
+      if isTheCommits {
+        #expect(
+          try sent.failure() == atTheEnd(as: "files of the checkout changed while the steps ran"),
+          "\(ran.text)")
+      } else {
+        #expect(sent.note("gate-failed") == nil)
+      }
+    }
+  }
+
+  /// Here too the gate in the container ends with 0 and records no pass, by no fault of the commit's.
+  @Test func aPassThatCannotBeRecordedIsNotTheCommitsFailure() throws {
+    let script = "chmod 444 .git/gate-records/$(git rev-parse HEAD^{tree})"
+    try withAGate(script, files: ofAnImage) { sent in
+      let ran = try sent.unattendedInAContainer()
+      #expect(ran.end == .exited(78), "\(ran.text)")
+      #expect(ran.text.contains("recorded for no tree, as recording it failed"), "\(ran.text)")
+      #expect(ran.text.contains("and it recorded no pass of "), "\(ran.text)")
+      #expect(sent.note("gate-failed") == nil)
+      let note = try #require(sent.note("gate-undecided/linux"), "\(ran.text)")
+      #expect(note.contains(" stopped at no step it names, with exit status 1"), "\(note)")
+    }
+  }
+#endif
 
 /// The description is read before the run begins, and by each of its tries: what a step made of it ends the second, which
 /// is told as any refusal of the gate's.
@@ -544,6 +721,15 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(
       ran.text.contains("Nothing is wrong with the commit for all that is known"), "\(ran.text)")
     #expect(!ran.text.contains("Mend it before new work"), "\(ran.text)")
+  }
+}
+
+/// The gate itself ended by itself then, whatever killed the program.
+@Test func aStepWhoseProgramIsKilledIsTheCommitsFailure() throws {
+  try withAGate("kill -KILL $$") { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text)")
   }
 }
 
@@ -629,14 +815,17 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(noSwift.end == .exited(77), "\(noSwift.text)")
 
     #if os(Linux)
-      // a docker that does not answer is the machine's, not the commit's
-      let noDocker = try sent.onegate(
-        withDocker: "echo no daemon; exit 1", "test", "--all", "--note", "--unattended")
-      #expect(noDocker.end == .exited(77), "\(noDocker.text)")
-      #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
+      // a docker that does not answer is the machine's, not the commit's, and so is one that ends with 0 all the same
+      for docker in ["echo no daemon; exit 1", "echo no daemon >&2"] {
+        let noDocker = try sent.onegate(
+          withDocker: docker, "test", "--all", "--note", "--unattended")
+        #expect(noDocker.end == .exited(77), "\(noDocker.text)")
+        #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
+        #expect(sent.note("gate-failed") == nil, "\(noDocker.text)")
+      }
       // the program beside the tests is built without Swift's libraries in it, so no container can run it
       let notStatic = try sent.onegate(
-        withDocker: "exit 0", "test", "--all", "--note", "--unattended")
+        withDocker: "[ \"$1\" != info ] || echo systemd", "test", "--all", "--note", "--unattended")
       #expect(notStatic.end == .exited(77), "\(notStatic.text)")
       #expect(
         notStatic.text.contains(" reads Swift's libraries from this machine ("),

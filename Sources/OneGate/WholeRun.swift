@@ -169,6 +169,9 @@ package struct Failure {
 }
 
 private func failure(of run: GateRun) -> Failure {
+  if run.ownStatus != nil, case .afterItsLastPart(let why) = run.stopped {
+    return Failure(key: why.said, told: why.said, isSaidByItsOutput: true, run: run)
+  }
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
     let steps = if let stopped = run.stopped { stopped.steps } else { stepsNamed(inEndOf: log) }
@@ -192,7 +195,8 @@ package func stepsNamed(inEndOf log: String) -> String? {
   return nil
 }
 
-/// What a run is said to have failed at where its last lines name no step: refused before any, or after the last.
+/// What a run is said to have failed at where neither it nor its last lines name a step or say what kept its pass from it
+/// after the last: refused before any, or ended by an error of its own.
 let noStepNamed = "no step it names"
 
 /// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
@@ -232,8 +236,8 @@ func endOfOutputWithEachFailure(_ log: String) -> String {
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
 }
 
-/// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by how it
-/// begins.
+/// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by the
+/// last line that begins so, as what a step printed, which may stand before it, may hold one too.
 package func lineOfTheFiles(_ logs: [String]) -> String {
   "All it printed: \(logs.joined(separator: " and "))"
 }

@@ -158,7 +158,8 @@
       let given = try onegate("shipped", target, in: folder)
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
-      let home = try #require(passed.text.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+      let home = try #require(passed.text.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/))
+        .output.1
       #expect(
         !FileManager.default.fileExists(
           atPath: "\(NSHomeDirectory())/.cache/onegate/containers/\(home)"))
@@ -197,7 +198,9 @@
             under_way() {
               if [ -n "$1" ]; then grep -qs "$1" said; return; fi
               # a step's output is shown once it has ended, so its program is looked for in the container
-              docker top "$(grep -oE 'gate-[0-9]+-[0-9a-f]{8}' said | head -1)" 2>/dev/null | grep -q 'sleep 600$'
+              # its name is of its own line, as that of a dead run's container may be said before it
+              name=$(grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
+              docker top "$name" 2>/dev/null | grep -q 'sleep 600$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
             kill -TERM $pid
@@ -208,7 +211,8 @@
           ], in: folder)
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
         #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
-        let name = try #require(said.firstMatch(of: /gate-[0-9]+-[0-9a-f]{8}/)).output
+        let name = try #require(said.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/)).output
+          .1
         #expect(
           try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
         let left = try answer([
@@ -251,6 +255,69 @@
         added.text.contains(
           "kept/file of the clone's main checkout \(folder), as this worktree has none"),
         "\(added.text)")
+    }
+  }
+
+  private func dockersCgroupDriver() throws -> String {
+    try answer(["docker", "info", "--format", "{{.CgroupDriver}}"])
+  }
+
+  /// The container's cgroup, read on the machine while a step of it runs, as a program in the container sees its own as
+  /// the root: beside the sessions of the user who runs the gate, of less than one's weight, with what the units of a
+  /// container systemd boots are bounded by. The step ends once it was read.
+  @Test(
+    .enabled("docker's cgroup driver is not systemd's, which alone takes a slice") {
+      try dockersCgroupDriver() == "systemd"
+    }, arguments: [false, true])
+  func theContainerIsWeighedAgainstTheWorkOfTheUserWhoRunsTheGate(isBooted: Bool) throws {
+    try inRepository([
+      ".gitignore": "/said\n", "src/a": "1",
+      "onegate.json": describedGate([
+        try step(
+          "held", "until [ -e /tmp/was-read ]; do sleep 0.7; done", ", \"stops-after\": 120")
+      ]),
+      "onegate.Dockerfile": try isBooted
+        ? image("curl systemd systemd-sysv dbus-user-session", "LABEL onegate.boots=systemd\n")
+        : image("curl"),
+    ]) { folder in
+      let laidOut = try onegate("format", in: folder)
+      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      let (_, read) = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$0" test --all >said 2>&1 & pid=$!
+          # of its own line, as the name of a dead run's container may be said before it
+          name() { grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*'; }
+          until docker top "$(name)" 2>/dev/null | grep -q 'sleep 0.7$'; do
+            kill -0 $pid 2>/dev/null || { echo "no step of it was seen to run"; exit 1; }
+            sleep 0.05
+          done
+          first=$(docker inspect --format '{{.State.Pid}}' "$(name)")
+          cgroup=$(sed -n 's/^0:://p' /proc/$first/cgroup)
+          cgroup=${cgroup%/init.scope} # into which systemd moves itself
+          docker inspect --format '{{.Id}}' "$(name)"
+          docker inspect --format '{{.HostConfig.CpuShares}}' "$(name)"
+          echo "$cgroup"
+          cat "/sys/fs/cgroup$cgroup/cpu.weight" "/sys/fs/cgroup$cgroup/cgroup.controllers"
+          docker exec "$(name)" touch /tmp/was-read
+          wait $pid
+          echo "ended with $?"
+          """, try programUnderTest(),
+        ], in: folder)
+      let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+      let lines = read.split(separator: "\n").map(String.init)
+      try #require(lines.count == 6, "\(read)\n\(said)")
+      let slice = "user-\(getuid()).slice"
+      #expect(lines[1] == "256")
+      #expect(lines[2] == "/user.slice/\(slice)/docker-\(lines[0]).scope")
+      // what runc makes of those shares, since its version 1.3.2 and before it
+      #expect(["35", "10"].contains(lines[3]), "cpu.weight is \(lines[3])")
+      let controllers = Set(lines[4].split(separator: " "))
+      #expect(controllers.isSuperset(of: ["cpu", "memory", "pids"]), "\(controllers)")
+      #expect(lines[5] == "ended with 0", "\(said)")
+      #expect(said.contains("src: held passed"), "\(said)")
+      #expect(said.contains("gate: the container stands in \(slice)"), "\(said)")
     }
   }
 
@@ -341,7 +408,16 @@
       try git(["fetch", "--quiet", "origin"], in: folder)
       let bin = "\(folder)/../bin"
       try write(
-        ["docker": "#!/bin/sh\n[ \"$1\" = build ] || exit 0\necho a-customers-name; exit 1\n"],
+        [
+          "docker": """
+          #!/bin/sh
+          case "$1" in
+            info) echo systemd ;;
+            build) echo a-customers-name; exit 1 ;;
+          esac
+
+          """
+        ],
         in: bin)
       try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
@@ -392,6 +468,7 @@
           "docker": """
           #!/bin/sh
           case "$1 $*" in
+            info*) echo systemd ;;
             build*) while [ $# -gt 1 ]; do [ "$1" = --iidfile ] && echo sha256:made >"$2"; shift; done ;;
             *" swift --version") echo 'Swift version 6.4.3 (swift-6.4.3-RELEASE)' ;;
           esac

@@ -7,7 +7,9 @@ enum WhereAGateStopped: Codable, Equatable {
   case look(LookBeforeTheParts)
   /// At the checks and the steps it names, each as its last line has them: `failed at src/unit`, `stopped at src/build`.
   case parts([String])
-  /// At neither: it passed, or ended by an error of its own.
+  /// After its last part, with no check and no step that failed, for what its steps did.
+  case afterItsLastPart(StopAfterTheParts)
+  /// At none of these: it passed, or ended by an error of its own.
   case nowhereItNames
 
   /// The variable that names the file. A gate in a container is given one for the gate outside, and no program of a step
@@ -44,6 +46,31 @@ enum WhereAGateStopped: Codable, Equatable {
   var steps: String? {
     guard case .parts(let ends) = self else { return nil }
     return ends.joined(separator: "; ")
+  }
+}
+
+/// What the steps did that a gate says no pass for once its last part has ended, though each of them passed: a fault of the
+/// commit's, met at every run. By the words a note of the commit says it with: OneGate's own, with no path, as the
+/// readers of a public repository are not to be told what a machine's folders are named.
+enum StopAfterTheParts: String, CaseIterable, Codable {
+  /// The pass is then recorded for no tree, and the run ends with 0 all the same: in a container it is no pass, as the
+  /// gate outside finds none recorded, and elsewhere none is noted.
+  case filesChanged = "files of the checkout changed while the steps ran"
+  case shippedFilesChanged = "a file a step ships was written or deleted after its part had ended"
+  case folderLeft = "a step left a folder that cannot be removed"
+
+  /// How the gate ended, as its note and its last line say it.
+  var said: String { "stopped at the end, after its last part, as \(rawValue)" }
+}
+
+/// Runs what a gate does for itself once its parts have ended with `status`: an error there is its own, though the parts
+/// passed with files changed as they ran (`StopAfterTheParts.filesChanged`), which a run that ended with 0 has written.
+func afterTheParts<Made>(endedWith status: Int32, _ work: () throws -> Made) throws -> Made {
+  do {
+    return try work()
+  } catch {
+    if status == 0 { try WhereAGateStopped.nowhereItNames.writeForTheStarter() }
+    throw error
   }
 }
 

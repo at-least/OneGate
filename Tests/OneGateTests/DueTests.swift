@@ -488,6 +488,22 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
+/// No commit is looked for then, though one before the tip passed on Linux.
+@Test func theReadsAreLeftOutAndSaidToBeWhereMainsTipDoesNotNameLinux() throws {
+  try withApp(["onegate.json": linuxAlone]) { app in
+    try app.pass(on: "Linux")
+    try app.push([
+      "onegate.json": describedGate(describedStep("unit", "true"), systems: ["macOS"])
+    ])
+    let look = try app.due()
+    #expect(!look.lines.contains { $0.contains("onegate reads") }, "\(look.lines)")
+    #expect(
+      look.said.first?.contains(
+        "onegate reads is left out, as main's onegate.json does not name Linux") == true,
+      "\(look.said)")
+  }
+}
+
 /// The commit's own file says whether `onegate reads` runs there: one from before it named Linux, before there was one, or
 /// that this OneGate reads no more has no run that would not be refused.
 @Test func theReadsOfACommitWhoseGateRunsNoneAreLeftOutAndSaid() throws {
@@ -721,6 +737,11 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       #expect(
         try noted("gate: a file says\ngate: failed at planted/word", stopped: .look(look))
           == "stopped at \(look.rawValue), before its first part, with exit status 1")
+    }
+    for why in StopAfterTheParts.allCases {
+      #expect(
+        try noted("gate: left /home/me/planted: delete it", stopped: .afterItsLastPart(why))
+          == "stopped at the end, after its last part, as \(why.rawValue), with exit status 1")
     }
     for stopped in [WhereAGateStopped.nowhereItNames, nil] {
       #expect(
