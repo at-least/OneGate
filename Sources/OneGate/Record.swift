@@ -208,6 +208,17 @@ struct Repository {
     paths(try read(["diff-tree", "-r", "--name-only", "-z", "--no-renames", tree, other]))
   }
 
+  /// Each file that differs between two trees, as `changed a/x`, `deleted b` or `added c`.
+  func changesSaid(from tree: String, to other: String) throws -> [String] {
+    let words = paths(
+      try read(["diff-tree", "-r", "--name-status", "-z", "--no-renames", tree, other]))
+    // git writes the letter of what became of a file, then its path
+    return stride(from: 0, to: words.count - 1, by: 2).map { at in
+      let became = ["A": "added", "D": "deleted"][words[at]] ?? "changed"
+      return "\(became) \(words[at + 1])"
+    }
+  }
+
   /// The commit's whole id, nil when `name` names none.
   func commit(_ name: String) throws -> String? {
     try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
@@ -366,8 +377,38 @@ func git(_ words: [String], index: String? = nil) -> [String] {
     + ["git"] + words
 }
 
+/// The files of a repository as a run began, by which it says at its end which of them changed meanwhile: what it says is
+/// then of no one tree. That is told alone, and the run ends as it did.
+struct FilesAsARunBegan {
+  private let repository: Repository
+  private let tree: String
+  private let untrusted: String?
+
+  init(in folder: String) throws {
+    repository = try Repository(holding: folder)
+    (tree, untrusted) = try repository.writeTree()
+  }
+
+  /// Nothing where git cannot be trusted with the files, and nothing after a signal, whose own line is the last.
+  func sayWhichChanged(_ say: (Line) -> Void) {
+    if isInterrupted || untrusted != nil { return }
+    do {
+      let (now, untrustedNow) = try repository.writeTree()
+      if untrustedNow != nil || now == tree { return }
+      say(
+        .passed(
+          "gate: files changed while it ran, so what it says is of no one tree: "
+            + (try repository.changesSaid(from: tree, to: now)).joined(separator: ", ")))
+    } catch {
+      if isInterrupted { return }
+      say(.passed("gate: whether files changed while it ran is not known: \(error)"))
+    }
+  }
+}
+
 func runGate(
-  _ parts: [Part], repository: String, run: Run, say: @escaping (Line) -> Void = say
+  _ parts: [Part], repository: String, run: Run, since began: FilesAsARunBegan? = nil,
+  say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
     if let why = parts.lazy.compactMap({ nameRefusal($0.name, of: "part") }).first {
@@ -377,7 +418,7 @@ func runGate(
     let status =
       switch run {
       case .all: try runAll(parts, in: repository, say: say)
-      case .changed: try runChanged(parts, in: repository, say: say)
+      case .changed: try runChanged(parts, in: repository, since: began, say: say)
       case .traced(let file): try runTraced(parts, in: repository, notedIn: file, say: say)
       }
     // a signal while the pass was recorded is an end of the run too
@@ -385,6 +426,7 @@ func runGate(
     return status
   } catch {
     if let status = interruptedStatus { return status }
+    began?.sayWhichChanged(say)
     say(.failed("gate: \(saidOfAnEnd(by: error))"))
     if case .traced(let noted) = run { TracedEnd.write(refusal: error, beside: noted, say: say) }
     return 1
@@ -737,7 +779,8 @@ private func lastPass(
 }
 
 private func runChanged(
-  _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, since began: FilesAsARunBegan?,
+  say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
   let (tree, untrusted) = try repository.writeTree()
@@ -756,6 +799,7 @@ private func runChanged(
       // onegate test keeps no shipped files
       again: nil, say: say)
   {
+    began?.sayWhichChanged(say)
     return 0
   }
   // a file git does not read, or a repository inside the files, may have changed unseen
@@ -774,6 +818,8 @@ private func runChanged(
     running: untrusted == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
   if let passes { keep(passes, say: say) }
+  // before the last line, which names the steps that failed
+  began?.sayWhichChanged(say)
   guard ran.ends.isEmpty else {
     sayTheEnds(ran.ends, naming: ran.named, say: say)
     return 1

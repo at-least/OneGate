@@ -123,7 +123,7 @@ private func gateAnswer(
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      func checked() throws -> Int32 {
+      func looked() throws {
         if inAContainer {
           say(
             .passed(
@@ -143,7 +143,6 @@ private func gateAnswer(
         }
         if !inAContainer { try commitsLookedAt() }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
-        return runGate(parts, repository: repository, run: asked.run, say: say)
       }
       // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
       // holds: so each is looked at on each run, and before a container is begun
@@ -176,7 +175,15 @@ private func gateAnswer(
           }
         }
       }
-      guard asked.run == .all else { return try checked() }
+      // a run of all says it of the tree its pass is recorded for
+      guard asked.run == .all else {
+        let began = try FilesAsARunBegan(in: repository)
+        do { try looked() } catch {
+          began.sayWhichChanged(say)
+          throw error
+        }
+        return runGate(parts, repository: repository, run: asked.run, since: began, say: say)
+      }
       let holding = try Repository(holding: repository)
       let status: Int32
       let on: String
@@ -195,7 +202,10 @@ private func gateAnswer(
         let commit = try holding.commitOfTheFiles()
         // before the steps, as it is a question to a program whose failure would else be taken for theirs
         on = try toolchain()
-        status = try RunTimer.$current.withValue(timer) { try checked() }
+        status = try RunTimer.$current.withValue(timer) {
+          try looked()
+          return runGate(parts, repository: repository, run: asked.run, say: say)
+        }
         // of no commit when a file changed meanwhile, as the pass then is of none
         let held: Result<String?, any Error> =
           isInterrupted ? .success(nil) : Result { try holding.commitOfTheFiles() }
@@ -274,6 +284,9 @@ private func gateAnswer(
     }
     if name == "standard" {
       if let word = rest.first { throw Refused("onegate standard takes no \(word): \(usage)") }
+      let began = try FilesAsARunBegan(in: repository)
+      // before the words of a refusal too, which the caller says
+      defer { began.sayWhichChanged(say) }
       try during("the check of the standard") {
         try refuseWhatIsNotTheStandardOnce(
           repository: repository, systems: systems, frozen: frozen,

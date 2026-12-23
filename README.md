@@ -101,14 +101,15 @@ system does not let it.
   `precondition(count > 0, "…")` or `preconditionFailure("…")` that is a statement of its own and has a message as the
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
   kept; one with no message, or inside an expression, it leaves to `onegate test`'s refusal. It names each stop it
-  wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is
-  to print what was found broken: it judges none, and asks for each to be read. `onegate standard` holds
-  the files to the standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each
-  check of it that took over a second is said with its time. `onegate standard --each <folder of clones>` holds the tip
-  of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that runs it,
-  in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade refuses
-  of the files is met before it is installed. A folder whose name begins with a dot is looked at where a `--repository`
-  names it alone.
+  wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is to
+  print what was found broken: it judges none, and asks for each to be read. `onegate standard` holds the files to the
+  standard as `onegate test` does first, for a mend's next look in seconds, and runs no step; each check of it that took
+  over a second is said with its time. Each file that changed, was deleted or was added while it ran, or while `onegate
+  test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. `onegate standard
+  --each <folder of clones>` holds the tip of origin's main of each clone there, and of each that a `--repository
+  <folder>` names, to the version that runs it, in a copy, a private repository to having no workflow and a public one
+  to having one, so that what an upgrade refuses of the files is met before it is installed. A folder whose name begins
+  with a dot is looked at where a `--repository` names it alone.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `one-gate` ("Install `onegate`", below) among them. A run of every step on Linux

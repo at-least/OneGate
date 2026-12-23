@@ -230,3 +230,89 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   #expect(said.contains(path), "\(said)")
   #expect(saidOfAnEnd(by: Refused("mend it"), in: "the check of the standard") == "mend it")
 }
+
+/// What a run says is of the files it began with, so it names those that changed meanwhile, before its last line, and
+/// ends as it did: here a step passes or fails after it, or the standard passes or is refused, by a program of its own.
+@Test(arguments: [true, false])
+func aRunOfTheChangedStepsSaysWhichFilesChangedWhileItRan(passes: Bool) throws {
+  try inRepository(["a/x": "1\n", "a/y": "1\n", "src/unit": "1\n"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("unit") {
+        try write(["a/x": "2\n", "b new": "1\n"], in: folder)
+        try FileManager.default.removeItem(atPath: "\(folder)/a/y")
+        if !passes { throw Refused("broke") }
+      }
+    }
+    func run(_ parts: [Part]) -> (status: Int32, said: [Line]) {
+      var said: [Line] = []
+      let status = gateRun(
+        ["test"], on: [.current], repository: folder, inAContainer: true,
+        say: { said.append($0) }
+      ) { parts }
+      return (status, said)
+    }
+    let ran = run([part])
+    #expect(ran.status == (passes ? 0 : 1), "\(ran.said)")
+    #expect(
+      ran.said.dropLast().last
+        == .passed(
+          "gate: files changed while it ran, so what it says is of no one tree: changed a/x, deleted a/y, added b new"
+        ),
+      "\(ran.said)")
+    let last = "\(try #require(ran.said.last))"
+    #expect(last.contains(passes ? "gate: passed, " : "gate: failed at p/unit"), "\(last)")
+    // no file changes in the next, and nothing is said of any
+    let next = run([Part("p") { (steps) throws(PartStopped) in try steps.step("unit") {} }])
+    #expect(next.status == 0, "\(next.said)")
+    #expect(!"\(next.said)".contains("while it ran"), "\(next.said)")
+  }
+}
+
+/// The file changes as the standard says that it is met, or as it is refused for another.
+@Test(arguments: [("test", true), ("test", false), ("standard", true)])
+func theStandardSaysWhichFilesChangedWhileItRan(command: String, meets: Bool) throws {
+  try inRepository([
+    "a": "1\n", "Package.resolved": "{}\n",
+    "b.sh": "#!/bin/sh\nset -eu\necho \(meets ? "" : " ")1\n",
+  ]) { folder in
+    var said: [Line] = []
+    let status = gateRun(
+      [command], on: [.current], repository: folder, inAContainer: true,
+      say: {
+        said.append($0)
+        try? FileManager.default.removeItem(atPath: "\(folder)/Package.resolved")
+      }
+    ) { [] }
+    #expect(status == (meets ? 0 : 1), "\(said)")
+    #expect(
+      said.contains(
+        .passed(
+          "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved"
+        )), "\(said)")
+    let last = "\(try #require(said.last))"
+    #expect(last.contains("b.sh") == !meets, "\(said)")
+  }
+}
+
+/// Where git cannot be trusted with the files no two trees are compared, and where it does not answer at the end that is
+/// said: neither is a failure of the run.
+@Test func filesGitCannotTellOfAreNotSaidToHaveChanged() throws {
+  try inRepository(["a": "1\n"]) { folder in
+    let untrusted = try inRepository(["b": "1\n"]) { other in
+      try git(["update-index", "--assume-unchanged", "b"], in: other)
+      let began = try FilesAsARunBegan(in: other)
+      try write(["b": "2\n", "c": "1\n"], in: other)
+      var said: [Line] = []
+      began.sayWhichChanged { said.append($0) }
+      return said
+    }
+    #expect(untrusted.isEmpty, "\(untrusted)")
+    let began = try FilesAsARunBegan(in: folder)
+    try FileManager.default.removeItem(atPath: "\(folder)/.git")
+    var said: [Line] = []
+    began.sayWhichChanged { said.append($0) }
+    #expect(said.count == 1)
+    #expect(
+      "\(said)".contains("gate: whether files changed while it ran is not known: "), "\(said)")
+  }
+}
