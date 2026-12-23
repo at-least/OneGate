@@ -243,6 +243,8 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     } else {
       look.said.append("onegate reads is left out, as no commit of main passed on Linux")
     }
+  } else {
+    look.said.append("onegate reads is left out, as main's \(descriptionFile) does not name Linux")
   }
   return look
 }

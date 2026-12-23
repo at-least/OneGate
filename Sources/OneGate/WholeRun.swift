@@ -195,7 +195,8 @@ package func stepsNamed(inEndOf log: String) -> String? {
   return nil
 }
 
-/// What a run is said to have failed at where its last lines name no step: refused before any, or after the last.
+/// What a run is said to have failed at where neither it nor its last lines name a step or say what kept its pass from it
+/// after the last: refused before any, or ended by an error of its own.
 let noStepNamed = "no step it names"
 
 /// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
