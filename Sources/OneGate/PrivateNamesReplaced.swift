@@ -65,11 +65,13 @@ func textWithPrivateNamesReplaced(
         names: [:], said: "no private repository's name was looked for, as \(why)", file: file,
         bytes: bytes.count)
     )
-  case .names(_, let sought, let ordinary, let mayBeSaid):
-    let (written, counts) = try replacingPrivateNames(in: text, among: sought, by: words)
+  case .names(_, let names, let ordinary):
+    let sought = names.without(ordinary)
+    let (written, counts) = try replacingPrivateNames(in: text, among: sought.all, by: words)
     let said =
-      "the names of \(sought.count) private repositories were looked for" + butFor(ordinary)
-      + saidOfNamesThatMayBeSaid(mayBeSaid)
+      "the names of \(sought.current.count) private repositories"
+      + (sought.former.isEmpty ? "" : " and \(sought.former.count) former names")
+      + " were looked for" + butFor(ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
     return (written, NamesReplaced(names: counts, said: said, file: file, bytes: bytes.count))
   }
 }

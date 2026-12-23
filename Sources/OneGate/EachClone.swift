@@ -67,7 +67,8 @@ func nameOfClone(_ path: String) -> String {
 /// `onegate standard --each <folder> [--repository <folder>]…`: the tip of origin's main of each clone held to this
 /// version's standard, a private repository's to having no workflow and a public one's to having one, so that what an
 /// upgrade refuses of the files is met before it is installed. Each is looked at in a copy made here, so no clone is
-/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` meets it.
+/// written into; `program` is the file that holds them. 0 where every one that has an `onegate.json` and has not moved
+/// (`whyLeftOutAsMoved`) meets it.
 func holdEachCloneToTheStandard(
   _ words: [String], from folder: String, program: String, say: (Line) -> Void
 ) throws -> Int32 {
@@ -119,8 +120,8 @@ func holdEachCloneToTheStandard(
   say(
     .passed(
       met.isEmpty
-        ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) has an \(descriptionFile) on main, so none "
-          + "was held to the standard"
+        ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) was held to the standard, as each was left out "
+          + "for what is said of it above"
         : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"))
   return 0
 }
@@ -150,11 +151,9 @@ private func endOfTheStandard(
   func has(_ path: String) throws -> Bool {
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
   }
+  if let why = try whyLeftOutAsMoved(where: has) { return .leftOut(why) }
   guard try has(descriptionFile) else {
-    return .leftOut(
-      try has("\(gateFolder)/Package.swift")
-        ? "its gate on main is still the package \(gateFolder)/, held by the OneGate it pins"
-        : "its main has no \(descriptionFile)")
+    return .leftOut("its main has no \(descriptionFile)")
   }
   _ = try answer(git(["checkout", "--quiet", "--detach", tip]), in: copy)
   do {

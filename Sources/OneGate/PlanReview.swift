@@ -618,15 +618,16 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
 
 /// Where a reviewer's ranges of a repository begin.
 private enum StartOfItsRanges {
-  /// It has no line of a range there yet: they will begin at the tip.
+  /// It has not begun (`hasBegunItsRanges`): they will begin at the tip.
   case atTheTip
   /// After each of these, which its start lines name: none where its first range was the repository's whole history.
   case after([String])
 }
 
 private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {
-  let lines = try linesNoted(by: reviewer, in: clone).compactMap(RangeLine.init).filter {
-    $0.reviewer == reviewer
-  }
-  return lines.isEmpty ? .atTheTip : .after(lines.filter { $0.end == .start }.map(\.tip))
+  let lines = try linesNoted(by: reviewer, in: clone)
+  guard try hasBegunItsRanges(reviewer, lines: lines, in: clone) else { return .atTheTip }
+  return .after(
+    lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer && $0.end == .start }
+      .map(\.tip))
 }

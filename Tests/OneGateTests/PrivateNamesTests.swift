@@ -193,6 +193,103 @@ private func checked(
   #expect(own.said.contains("owner/kite is private itself"), "\(own.said)")
 }
 
+/// A private repository's name from before it was renamed is refused as its name now is, by the gate's own look, and the
+/// line that names none says how many there were beside the repositories.
+@Test func aFormerNameOfAPrivateRepositoryIsRefusedAsItsNameIs() throws {
+  let tool = "git@github.com:owner/tool.git"
+  let renamed = PrivateRepository(
+    "owner/heron", description: "Of birds (formerly kite, pond)", nameMayBeSaid: false)
+  let refused = try checked(origin: tool, adding: "as Kite's report says\n", listed: { [renamed] })
+  #expect(
+    refused.refused?.hasPrefix(
+      "notes.md:1, not committed: kite\nkite is a former name of the private repository owner/heron\neach place"
+    ) == true)
+  let passed = try checked(origin: tool, listed: { [renamed, "other/plover"] })
+  #expect(passed.refused == nil)
+  #expect(
+    "\(passed.said)".contains(
+      "names none of the 2 private repositories GitHub gave, by its name or by one of the 2 former names ("
+    ),
+    "\(passed.said)")
+
+  // the topic is the repository's, so it lets each of its names be said
+  let open = PrivateRepository(
+    "owner/heron", description: "(formerly kite)", nameMayBeSaid: true)
+  let said = try checked(origin: tool, adding: "kite and heron\n", listed: { [open] })
+  #expect(said.refused == nil)
+  #expect("\(said.said)".contains("; not counted: heron kite, which may be said"), "\(said.said)")
+
+  let unread = PrivateRepository(
+    "owner/heron", description: "(formerly the kite)", nameMayBeSaid: false)
+  let stopped = try checked(origin: tool, listed: { [unread] })
+  #expect(
+    stopped.refused?.hasPrefix("the description of the private repository owner/heron") == true,
+    "\(stopped)")
+}
+
+/// A clone made before the rename has the address of then, and says its own name everywhere: it is no public one.
+@Test func aCloneWhoseOriginHasAPrivateRepositorysFormerAddressIsPrivate() throws {
+  let renamed = PrivateRepository(
+    "owner/heron", description: "(formerly kite)", nameMayBeSaid: false)
+  func checkedOf(_ name: String) throws -> (said: [Line], refused: String?) {
+    try checked(
+      origin: "git@github.com:\(name).git", adding: "of kite\n", listed: { [renamed] })
+  }
+  let own = try checkedOf("owner/Kite")
+  #expect(own.refused == nil)
+  #expect(
+    own.said == [
+      .passed(
+        "gate: no private repository's name was looked for, as owner/Kite is private itself, as the former name of "
+          + "owner/heron by that one's description on GitHub")
+    ])
+  // another owner's of that name is another repository
+  #expect(try checkedOf("other/kite").refused?.hasPrefix("notes.md:1, not committed: kite") == true)
+}
+
+/// By each way of `onegate private-names`: a commit, a text, and a text written again.
+@Test func aFormerNameIsLookedForInACommitAndInATextAndReplaced() throws {
+  let listed = {
+    [
+      PrivateRepository(
+        "owner/heron", description: "(formerly kite)", nameMayBeSaid: false)
+    ]
+  }
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(
+      ["../texts/a.md": "As kite and heron say\n", "../texts/b.md": "Of none\n"], in: folder)
+    try write(["a.md": "a\n"], in: folder)
+    try commit("As kite says", in: folder)
+    let commit = ended(["--commit", "HEAD"], in: folder, listed: listed)
+    #expect(commit.status == privateNameFound, "\(commit)")
+    #expect(
+      commit.line.contains(
+        "'s message:1: kite\nkite is a former name of the private repository owner/heron\n"),
+      "\(commit)")
+    let text = ended(["--text", "../texts/a.md"], in: folder, listed: listed)
+    #expect(text.status == privateNameFound, "\(text)")
+    #expect(text.line.contains("a.md:1: kite\n"), "\(text)")
+    let none = ended(["--text", "../texts/b.md"], in: folder, listed: listed)
+    #expect(
+      none.line.contains(
+        "none of the 1 private repositories GitHub gave, by its name or by one of the 1 former names"
+      ),
+      "\(none)")
+    var printed = ""
+    let replaced = ended(
+      ["--text", "../texts/a.md", "--replaced-by", "an app"], in: folder, listed: listed,
+      print: { printed = $0 })
+    #expect(replaced.status == 0, "\(replaced)")
+    #expect(printed == "As an app and an app say\n")
+    #expect(
+      replaced.line.contains(
+        "the names of 1 private repositories and 1 former names were looked for"),
+      "\(replaced)")
+  }
+}
+
 /// The first push to a repository just made publishes every commit, so each is read, and no word is origin's own.
 @Test func aFirstPushToAnOriginWithNoBranchIsReadWhole() throws {
   let result = try checked(

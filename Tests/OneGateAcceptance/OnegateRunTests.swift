@@ -236,7 +236,8 @@ import Testing
     for (name, files) in [
       ("good", ["src/a": "1", "onegate.json": good]),
       ("bad", ["src/a": "1", "onegate.json": good, "old.sh": "echo  'laid out otherwise'\n"]),
-      ("package", ["Gate/Package.swift": ""]), ("plain", ["a": "1"]),
+      ("plain", ["a": "1"]), ("moved", ["one-gate.json": good]),
+      ("both", ["one-gate.json": good, "onegate.json": good]),
     ] {
       try inRepository(files) { origin in
         try git(["clone", "--quiet", "--bare", origin, "\(home)/origins/\(name)"], in: home)
@@ -256,9 +257,10 @@ import Testing
     #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
     #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
     #expect(text.contains("old.sh"), "\(text)")
-    #expect(
-      text.contains("gate: package: left out, as its gate on main is still the package Gate/"))
     #expect(text.contains("gate: plain: left out, as its main has no onegate.json"), "\(text)")
+    let moved = "left out, as it has moved to one-gate: its main has one-gate.json"
+    #expect(text.contains("gate: moved: \(moved)\n"), "\(text)")
+    #expect(text.contains("gate: both: \(moved), and onegate.json still: put what was"), "\(text)")
     #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
     #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
@@ -271,6 +273,16 @@ import Testing
     let unseen = try onegate("standard", "--each", clones, in: home)
     #expect(unseen.end == .exited(1), "\(unseen.text)")
     #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
+    for left in ["good", "unpublished"] {
+      try FileManager.default.removeItem(atPath: "\(clones)/\(left)")
+    }
+    let noneHeld = try onegate("standard", "--each", clones, in: home)
+    #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
+    #expect(
+      noneHeld.text.hasSuffix(
+        "gate: none of both moved plain was held to the standard, as each was left out for what is said of it above"
+      ),
+      "\(noneHeld.text)")
     let none = try onegate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
     #expect(none.text.contains("is given no folder of clones"), "\(none.text)")
@@ -310,7 +322,7 @@ import Testing
     try write(
       [
         "gh":
-          "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\no/out\\tname-may-be-said\\n'\n",
+          "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\t\\no/out\\t\\tname-may-be-said\\n'\n",
         "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
       ], in: tools)
     for tool in ["gh", "ssh"] {
@@ -352,8 +364,9 @@ import Testing
   }
 }
 
-/// The program itself, GitHub's answer a stand-in's: which names may be said is read from the topics, and the text stands
-/// alone on standard output, as what reads it publishes it.
+/// The program itself, GitHub's answer a stand-in's, by the one call: which names may be said is read from the topics,
+/// those from before a rename from the description, and the text stands alone on standard output, as what reads it
+/// publishes it.
 @Test func aTextWithItsPrivateNamesReplacedStandsAloneOnStandardOutput() throws {
   let program = try besideTheTests("onegate")
   try inRepository(["README.md": "a tool\n"]) { folder in
@@ -362,9 +375,16 @@ import Testing
     let beside = "\(folder)/../beside"
     try write(
       [
-        "gh":
-          "#!/bin/sh\nprintf 'o/heron\\nother/lark\\tswift\\no/kite\\tswift\\tname-may-be-said\\n'\n",
-        "report.md": "heron, kite and lark\n",
+        "gh": #"""
+        #!/bin/sh
+        case "$*" in
+          *' --jq .[] | [.full_name, .description] + .topics | @tsv') ;;
+          *) echo "asked otherwise: $*" >&2; exit 2 ;;
+        esac
+        printf 'o/heron\tOf birds (formerly plover)\nother/lark\t\tswift\no/kite\t\tswift\tname-may-be-said\n'
+
+        """#,
+        "report.md": "heron, kite, lark and plover\n",
       ], in: beside)
     try makeExecutable("\(beside)/gh")
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
@@ -375,9 +395,9 @@ import Testing
         program,
       ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(beside):\(path)"]))
     #expect(end == .exited(0), "\(text)")
-    #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite and X\n")
+    #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite, X and X\n")
     let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
-    #expect(told.contains(#""names":{"heron":1,"lark":1},"replaced":2,"#), "\(told)")
+    #expect(told.contains(#""names":{"heron":1,"lark":1,"plover":1},"replaced":3,"#), "\(told)")
   }
 }
 

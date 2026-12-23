@@ -454,6 +454,24 @@ private func plantASettled(in state: String) throws {
   try write(["devices/kept": "\(settled)\n", "holds-settled/\(settled)": "today"], in: state)
 }
 
+/// The turn alone is waited for: a run that has it and finds the settled one's file held says so and ends.
+@Test func aSettledSimulatorsFileHeldWhileTheRunHasTheTurnIsRefusedAtOnce() throws {
+  try besideTheStandIn { folder, state in
+    try plantASettled(in: state)
+    let held = "\(state)/holds-settled/\(settled)"
+    let holding = unsafe open(held, O_RDWR | O_CLOEXEC)
+    try #require(holding >= 0)
+    defer { close(holding) }
+    try #require(flock(holding, LOCK_EX | LOCK_NB) == 0)
+    let began = ContinuousClock.now
+    let (end, text) = try runOfTrue(in: folder, state)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("\(held) is held by another process, though this run has"), "\(text)")
+    #expect(text.contains("lsof '\(held)' names the process"), "\(text)")
+    #expect(began.duration(to: .now) < .seconds(30), "\(text)")
+  }
+}
+
 /// What a person did on it would be in every copy.
 @Test func aSettledSimulatorThatAnotherBootedIsMadeAgain() throws {
   let ran = try onTheStandIn(["true", "{udid}"]) { state in
