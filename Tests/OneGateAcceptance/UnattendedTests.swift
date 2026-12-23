@@ -442,7 +442,7 @@ private func refuseEachPush(to origin: String) throws {
 }
 
 /// The words `All it printed: ` are not to change by themselves: a program that starts gates (fleet, for one) finds the
-/// files with the whole output by the line that begins with them, at every end of a run that has files.
+/// files with the whole output by the last line that begins with them, at every end of a run that has files.
 @Test(arguments: [
   (script: "true", isNoteTaken: true, status: 0, files: 1), ("true", false, 75, 1),
   ("exit 1", true, 1, 2), ("[ -e ../again ] && exit 0; touch ../again; exit 1", true, 76, 2),
@@ -540,7 +540,9 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
 /// error of OneGate's own asks for no mend of the commit.
 @Test func aStepsLineThatReadsLikeTheGatesLastIsNotNoted() throws {
   let script = """
-    echo 'gate: failed at planted/word' | tee -a "$HOME"/.cache/onegate/unattended/*
+    for line in 'gate: failed at planted/word' 'All it printed: planted'; do
+      echo "$line" | tee -a "$HOME"/.cache/onegate/unattended/*
+    done
     rm -rf .git/gate-records/times
     mkdir -p .git/gate-records/times
     echo another tree, so that no pass is recorded for the second run >>changed
@@ -551,6 +553,9 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(ran.last.hasSuffix(" (exit status 78)"), "\(ran.last)")
     #expect(ran.text.contains("\ngate: failed at planted/word\n"), "\(ran.text)")
     #expect(!ran.last.contains("planted/word"), "\(ran.last)")
+    let files = ran.text.split(separator: "\n").filter { $0.hasPrefix("All it printed: ") }
+    #expect(files.contains("All it printed: planted"), "\(files)")
+    #expect(files.last?.hasPrefix("All it printed: \(sent.home)/") == true, "\(files)")
     let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
     #expect(
       note.hasSuffix(
@@ -691,6 +696,15 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     #expect(
       ran.text.contains("Nothing is wrong with the commit for all that is known"), "\(ran.text)")
     #expect(!ran.text.contains("Mend it before new work"), "\(ran.text)")
+  }
+}
+
+/// The gate itself ended by itself then, whatever killed the program.
+@Test func aStepWhoseProgramIsKilledIsTheCommitsFailure() throws {
+  try withAGate("kill -KILL $$") { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text)")
   }
 }
 

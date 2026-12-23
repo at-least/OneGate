@@ -12,8 +12,10 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   /// Of the Swift packages this machine reads with a key, for a container that has none.
   case packages = "the fetch of the packages read with a key"
 
-  /// Whether what refuses there may be the machine's or the network's, whatever the commit holds: a run stopped there
-  /// decides nothing of the commit (`isOfTheCommit`).
+  /// Whether a run stopped there is taken for stopped by the machine or the network, and so decides nothing of the commit
+  /// (`isOfTheCommit`). They may stop the look at the standard too, which downloads its pinned tools and jars and has npm
+  /// install a project's packages, as they may a step: a download that fails there at both tries is taken for the
+  /// commit's failure all the same, as nothing tells it from a file of the commit's that is refused.
   var mayStopForTheMachine: Bool {
     switch self {
     case .image, .packages: true

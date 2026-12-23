@@ -90,7 +90,8 @@ private func ready(
 
 private let notedAsUndecided =
   "It is noted on the commit, \(undecidedRef(of: .current)), as neither its pass nor surely its failure: onegate due "
-  + "names the commit until \(undecidedAtMost) runs of it ended so."
+  + "names the commit, while it is main's tip, until \(undecidedAtMost) runs of it ended so, and from then on prints "
+  + "undecidedOnOwnMachine for it, at which somebody is to read the output."
 
 /// Notes how the run ended, says it in the last lines, and answers its exit status.
 private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -> Int32 {
@@ -130,7 +131,8 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     (status, ended) = (notSurelyTheCommits, failed)
     inPlaceOfAMend =
       "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended the run: mend "
-      + "nothing of it before the output above says that a file of it is at fault, as \(containerFile) may be."
+      + "nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile), or that "
+      + "it is missing, ends so too."
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =

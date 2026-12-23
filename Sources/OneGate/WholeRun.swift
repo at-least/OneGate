@@ -235,8 +235,8 @@ func endOfOutputWithEachFailure(_ log: String) -> String {
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
 }
 
-/// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by how it
-/// begins.
+/// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by the
+/// last line that begins so, as what a step printed, which may stand before it, may hold one too.
 package func lineOfTheFiles(_ logs: [String]) -> String {
   "All it printed: \(logs.joined(separator: " and "))"
 }
