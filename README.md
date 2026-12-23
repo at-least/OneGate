@@ -393,12 +393,15 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     has one owner, a task or an actor, and the others are given values or send it a message. The first of these that
     fits is taken, as it is the simplest:
     1. A value that a task returns (`async let`, a task group), in place of a box that several write to.
-    2. An `AsyncStream` that one task reads, and which so owns the state. Its continuation's `yield` waits for nobody, so
-       a synchronous function, a callback too, sends by it. The stream is made with a `bufferingPolicy`
-       (`.bufferingNewest(100)`), as the default, `.unbounded`, keeps in memory all that was yielded and not read yet;
-       `yield` answers `.dropped` where something had no place. A synchronous function yields to the stream where an
-       actor owns the state too: the one task that reads the stream then calls the actor. It starts no
-       `Task { await owner.add(x) }` for each call, as two such tasks may arrive in either order.
+    2. An `AsyncStream` that one task reads, and which so owns the state. Its continuation's `yield` waits for nobody,
+       so a synchronous function, a callback too, sends by it. The stream is made with a `bufferingPolicy`, as the
+       default, `.unbounded`, keeps in memory all that was yielded and not read yet: `.bufferingOldest(100)`, by which
+       the `yield` of a full stream hands the caller its own message back (`.dropped(message)`); that of one that has
+       ended answers `.terminated`, and the message is lost as well. A lock lost no update, so the caller then fails or
+       says what was lost. `.bufferingNewest(100)` throws away the oldest message instead, which was another caller's,
+       and is for where the latest value alone counts. A synchronous function yields to the stream where an actor owns
+       the state too: the one task that reads the stream then calls the actor. It starts no `Task { await owner.add(x)
+       }` for each call, as two such tasks may arrive in either order.
     3. An actor, for state that lives longer and that several ask for. A method that held a lock from its reading to its
        writing let nobody in between; an actor lets other calls in at each `await`, and they change what was read. So a
        method that is given `await` by rote, `if count < limit { await open(); count += 1 }`, adds a race that the lock
@@ -434,22 +437,24 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     (`Mutex<Value>`, `Mutex<[Value]>` or `Mutex<(value: Value?, count: Int)>` in `final class Box<Value>`), as one
     reason would cover every use of the box. A type of its own that is named there and holds a `Value` itself is
     accepted (`Mutex<State>` with `struct State { var value: Value }`), as a job of any value may be the one owner of a
-    real resource: the reason names that resource. Where no type is written (`Mutex(Value())`), what the argument says
-    of it is read, and of a type in an `extension Box` the parameters of `Box` are not known, as it may be declared in
-    another file. One with no lock under it is refused in a test too, as it would stay when the lock is gone. This
-    comment is allowed where `swift-format-ignore`, `@Suppress` and `eslint-disable` are refused, as exceptions that a
-    file writes for itself: those silence what can be mended, and this names what cannot, of a closed list, by a reason
-    that stands where the lock does.
+    real resource: the reason names that resource. A parameter that is a size (`final class Ring<let count: Int>`) makes
+    no box for any value. Where no type is written (`Mutex(Value())`), what the argument says of it is read, so that a
+    value of another type has it written (`Mutex<Int>(Value.bitWidth)`), and of a type in an `extension Box` the
+    parameters of `Box` are not known, as it may be declared in another file. One with no lock under it is refused in a
+    test too, as it would stay when the lock is gone. This comment is allowed where `swift-format-ignore`, `@Suppress`
+    and `eslint-disable` are refused, as exceptions that a file writes for itself: those silence what can be mended, and
+    this names what cannot, of a closed list, by a reason that stands where the lock does.
 
     One shape needs no comment: a `let` in the body of a synchronous function that itself calls
     `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
     as such a function has no task that could return them. The `let` makes the lock itself (`= Mutex(0)`), and takes
-    none that a call or another name gives it. The call's closure alone names the lock, and no other closure (in its
-    capture list too), function or getter within it or beside it does; and each use of the name calls one of the lock's
-    methods there and then, and gives neither the lock (`answers.self` too) nor a method of it (`answers.withLock` with
-    no call) to a call or another name: nothing in the syntax tells whether any of these outlives the call. One in a
-    closure, in an `async` function, which has a task group for it, or in a function that calls another that calls
-    `concurrentPerform` is reported.
+    none that a call or another name gives it. No closure but that call's names the lock, and no function or getter
+    within it or beside it; and each use of the name, there and in the function itself, calls one of the lock's methods
+    there and then. A capture list is read where its closure is made, so it may read a value (`[count = answers.withLock
+    { $0.count }]`) and may not take the lock (`[answers]`). No use gives the lock (`answers.self` too) or a method of
+    it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
+    outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
+    calls another that calls `concurrentPerform` is reported.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe

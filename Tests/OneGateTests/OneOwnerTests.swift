@@ -195,13 +195,17 @@ func aTestMayHoldALock(imported: String, file: String) throws {
   var rest = fix[...]
   for said in [
     "(async let, a task group)", "an AsyncStream that one task reads",
-    "made with a bufferingPolicy",
-    "yield waits for nobody", "answers whether something was dropped",
+    "made with .bufferingOldest(100), as the default has no bound", "yield waits for nobody",
+    "answers .dropped with the caller's own message",
+    ".terminated where it has ended", "the caller fails or says what was lost",
+    "where the latest value alone counts",
     "not a Task { await owner.add(x) } each time", "an actor", "with no await between",
     "which a lock did not let them", "where work must happen once for all who ask, keep its Task",
     "before the first await", "in the README of https://github.com/at-least/one-gate",
     "// one-owner: <kind>: <why>", "outside-the-process",
     "signal-handler", "synchronous-caller", "a synchronous function of your own is none",
+    "no closure but that call's names it",
+    "each use of it, there and in the function itself, calls one of its methods",
   ] {
     let place = try #require(rest.range(of: said), "\(said) is not in its order in: \(fix)")
     rest = rest[place.upperBound...]
@@ -262,6 +266,14 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
     "final class Box<Value> {\n  \(exception)\n  private let state: Atomic<Kite.Value>\n}",
     "final class Box<Value> {\n  \(exception)\n  private let state: Atomic<Int> = Atomic(Value.bitWidth)\n}",
     "final class Box<Value> {\n  \(exception)\n  private let state = Atomic<Int>(Value.bitWidth)\n}",
+    // a size is no box for any value
+    "final class Ring<let count: Int> {\n  \(exception)\n  private let state: Atomic<InlineArray<count, Int>>\n}",
+    // what each of these gives the syntax does not tell
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(Value.make())\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(Value.shared?.count())\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(Value.make()?.count)\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(MemoryLayout<Value>.size(ofValue: a))\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic({ Value.bitWidth * 2 }())\n}",
   ] {
     #expect(try owners("\(text)\n") == [], "\(text)")
   }
@@ -272,7 +284,9 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
   "Mutex<Swift.Optional<Value>>(nil)", "OSAllocatedUnfairLock(initialState: Value?.none)",
   "Mutex([Value]())", "Mutex([String: Value].init())", "Mutex((nil as Value?, 0))",
   "Mutex([Value()])", "Mutex([0: Value()])", "Mutex(Set<Value>())", "Mutex.init(nil as Value?)",
-  "Mutex(try! Value())",
+  "Mutex(try! Value())", "Mutex([Value(): 0])", "Mutex(Value?.some(first))",
+  "Mutex([Value]?.some(all))", "Mutex([String: Value]?.none)", "Mutex(Value??.none)",
+  "Mutex(Optional<Value>.some(first))", "Mutex(Result<Value, any Error>.success(first))",
 ])
 func anExceptionAboveABoxWhoseValueIsInferredIsRefused(made: String) throws {
   let found = try owners(ofABoxWith: "private let state = \(made)")
@@ -375,7 +389,7 @@ private let onALock = "private let state = Mutex(0)"
     (
       "final class First<Value: Sendable>: Sendable {\n  // one-owner: synchronous-caller: why\n  private let state = Mutex<(value: Value?, count: Int)>((nil, 0))\n}",
       2, "a lock whose value is written with Value, a generic parameter",
-      "in the type that knows what the state is"
+      "in the type that knows what the state is, in place of a box for any, and give the reason there; or, where this type is the one owner of a real resource, name its state in a struct of its own (Mutex<State>) and that resource in the reason; or, where the value is of another type, write that type (Mutex<Int>(…))"
     ),
     (
       "// one-owner: outside-the-process: why\nfileprivate let state = Mutex(0)", 1,
@@ -465,6 +479,9 @@ private func shape(
       call:
         "DispatchQueue.concurrentPerform(iterations: 2) { [answers] at in answers.withLock { $0[at] = 1 } }"
     ),
+    // a value read where a closure is made, which keeps it and not the lock
+    shape(end: "later = { [count = answers.withLock { $0.count }] in count }"),
+    shape(end: "later = { [answers = answers.withLock { $0 }] in answers }"),
     // a value read in the arguments of another call
     shape(end: "return sorted(answers.withLock { $0 })"),
     shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
@@ -494,7 +511,9 @@ private func shape(
   shape(end: "var now: Int { answers.withLock { $0.count } }"),
   shape(end: "kept = Holder(answers.self)"), shape(end: "later.append(answers.unlock)"),
   shape(end: "return answers.withLock { hold(answers) ?? $0 }"),
-  shape(end: "later = { [answers] in 1 }"),
+  shape(end: "later = { [answers] in 1 }"), shape(end: "later = { [answers = answers] in 1 }"),
+  shape(end: "later = { [answers] in answers.withLock { $0.count } }"),
+  shape(end: "later = { Task { [count = answers.withLock { $0.count }] in count } }"),
   shape(
     end: "later = { [kept = answers] in\n    let answers = kept.count\n    return answers\n  }"),
   shape(end: "later = { [kept = answers] answers in kept.add(answers) }"),
