@@ -798,10 +798,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.42.1 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.42.1
-swift build --package-path ~/.cache/one-gate/source-0.42.1 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.43.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.43.0
+swift build --package-path ~/.cache/one-gate/source-0.43.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.42.1/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.43.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 Where `~/.local/bin/one-gate` is a link to a program that a script of one's own installs, that script is what installs
