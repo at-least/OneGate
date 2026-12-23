@@ -38,13 +38,34 @@ package func tracerOfThisProcess() throws -> Tracer? {
   #endif
 }
 
-/// Names, by its process number, the gate that something traces to all it starts, which are traced with it.
+/// Names a gate that something traces to all it starts, which are traced with it: its process number and its tracer's.
 package let tracedGateVariable = "ONE_GATE_TRACED_GATE"
 
-/// What traces this gate, nil where nothing does, and where a gate that is traced started it, however many programs
-/// stand between: it is then one that a test of that gate runs, in a repository of the test's own, whose record the test
-/// asks about and no other run reads. So the tests of a gate pass in the traced run of `one-gate reads` too.
+/// What the process `process`, run with `words` and traced by `tracer`, writes into `tracedGateVariable`, which holds
+/// `given`; nil where that stays as it is. A gate that runs steps names itself, and one whose tracer an outer gate has
+/// named leaves that. A subcommand that starts gates of the same checkout (`one-gate test --all --note --unattended`,
+/// `one-gate test-main`) names none, or they would take themselves for a test's.
+package func tracedGateToName(
+  running words: [String], as process: Int32, tracedBy tracer: Tracer?, given: String?
+) -> String? {
+  guard let tracer, words.first == "test", !words.contains(Run.unattended),
+    !isNamed(by: given, tracer)
+  else { return nil }
+  return "\(process) \(tracer.process)"
+}
+
+/// Whether `given`, of `tracedGateVariable`, names a gate that `tracer` traces: one of another tracer has ended, and a
+/// shell or a daemon it left running still holds its name.
+private func isNamed(by given: String?, _ tracer: Tracer) -> Bool {
+  given?.split(separator: " ").last.map { $0 == "\(tracer.process)" } ?? false
+}
+
+/// What traces this gate, nil where nothing does, and where a gate that the same tracer traces started it, however many
+/// programs stand between: it is then one that a test of that gate runs, in a repository of the test's own, whose record
+/// the test asks about and no other run reads. So the tests of a gate pass in the traced run of `one-gate reads` too.
 func tracerOfThisGate() throws -> Tracer? {
-  if let outer = environmentOfTheGate[tracedGateVariable], outer != "\(getpid())" { return nil }
-  return try tracerOfThisProcess()
+  guard let tracer = try tracerOfThisProcess() else { return nil }
+  let given = environmentOfTheGate[tracedGateVariable]
+  let isOfAnother = given?.split(separator: " ").first.map { $0 != "\(getpid())" } ?? false
+  return isOfAnother && isNamed(by: given, tracer) ? nil : tracer
 }

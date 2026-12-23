@@ -886,6 +886,29 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 #if os(Linux)
   private let ofAnImage = ["one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n"]
 
+  /// The gate it starts is of the same checkout and traced with it, and is no test's, whose gate records its passes under
+  /// a tracer too.
+  @Test(.startsAStrace) func anUnattendedRunThatIsTracedRecordsNoPassOfAStep() throws {
+    try withAGate("echo ran >>\"$HOME\"/ran") { sent in
+      func ran() throws -> Int {
+        try String(contentsOfFile: "\(sent.home)/ran", encoding: .utf8).split(separator: "\n").count
+      }
+      let traced = try attempt(
+        [
+          "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
+          "--note", "--unattended",
+        ], in: sent.clone,
+        environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
+      #expect(traced.text.contains("gate: no record is read or written, as "), "\(traced.text)")
+      #expect(sent.note("gate/linux") == nil, "\(traced.text)")
+      #expect(sent.note("gate-failed") == nil, "\(traced.text)")
+      let before = try ran()
+      let untraced = try sent.oneGate("test", "--all")
+      #expect(untraced.end == .exited(0), "\(untraced.text)")
+      #expect(try ran() == before + 1, "\(untraced.text)")
+    }
+  }
+
   /// The gate in the container ends with 0 and records no pass, and the one outside then refuses: a repository a step left
   /// among the files is no tree's, and so is such a change too.
   @Test(arguments: ["echo 1 >src/made", "git init --quiet src/made"])

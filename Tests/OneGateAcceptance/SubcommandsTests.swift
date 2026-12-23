@@ -673,13 +673,19 @@ import Testing
           #expect(said.count == 1, "\(text)")
           #expect(ran("\(folder)/../ran") == count, "\(text)")
         }
+        // a shell that a gate of another tracer left running holds that one's name
+        let (end, text) = try attempt(
+          ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine()
+            + ["ONE_GATE_TRACED_GATE=1 1", program, "test"], in: folder)
+        #expect(end == .exited(0), "\(text)")
+        #expect(text.contains(", as this process is traced by process "), "\(text)")
         // the gate inside passed once for its files, in the first
         #expect(ran("\(inner)/../inner-ran") == 1)
         let untraced = try oneGate("test", in: folder)
         #expect(untraced.end == .exited(0), "\(untraced.text)")
-        #expect(ran("\(folder)/../ran") == 3, "\(untraced.text)")
+        #expect(ran("\(folder)/../ran") == 4, "\(untraced.text)")
         let again = try oneGate("test", in: folder)
-        #expect(ran("\(folder)/../ran") == 3, "\(again.text)")
+        #expect(ran("\(folder)/../ran") == 4, "\(again.text)")
       }
     }
   }

@@ -24,6 +24,24 @@ private func status(tracedBy process: String) -> String {
       == "process 4711 (/proc/4711/comm, which has its name, cannot be read)")
 }
 
+/// A gate whose name stands there records its passes though it is traced, as a test's gate does.
+@Test func onlyAGateThatRunsStepsIsNamedAsTracedAndByItsTracer() {
+  let tracer = Tracer(process: 4711, name: "strace")
+  func named(_ words: [String], by tracer: Tracer? = tracer, given: String? = nil) -> String? {
+    tracedGateToName(running: words, as: 12, tracedBy: tracer, given: given)
+  }
+  #expect(named(["test"]) == "12 4711")
+  #expect(named(["test", "--all", "--note"]) == "12 4711")
+  #expect(named(["test"], by: nil) == nil)
+  // a gate that a test of a traced one starts
+  #expect(named(["test"], given: "7 4711") == nil)
+  // what a gate of another tracer left running started it
+  #expect(named(["test"], given: "7 99") == "12 4711")
+  // these start gates of the same checkout
+  #expect(named(["test", "--all", "--note", Run.unattended]) == nil)
+  #expect(named(["test-main", "projects"]) == nil)
+}
+
 #if os(Linux)
   @Test(.startsAStrace) func theStatusOfAProcessThatStraceRunsTellsThatItIsTraced() throws {
     let own = ["cat", "/proc/self/status"]
