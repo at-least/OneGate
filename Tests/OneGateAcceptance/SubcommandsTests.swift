@@ -534,7 +534,7 @@ import Testing
   /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
   /// running that opens a file once the last step runs, and `made`, the last, waits for that and reads what it wrote
   /// itself.
-  @Test func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
+  @Test(.startsAStrace) func readsNamesTheFileAStepOpensAndItsReadsDoNot() throws {
     // each ends by itself where the other never comes to it
     func waits(for file: String, upTo seconds: Int) -> String {
       "n=0; until [ -e \(file) ]; do n=$((n + 1)); [ $n -lt \(20 * seconds) ] || exit 3; sleep 0.05; done"
@@ -593,7 +593,7 @@ import Testing
   /// A traced run that ran no test step is told by its own end on the last line of one-gate reads, which
   /// `one-gate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
   /// part, here of a worktree's link that git would not ignore.
-  @Test func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
+  @Test(.startsAStrace) func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(69), "\(text)")
@@ -622,10 +622,30 @@ import Testing
     }
   }
 
+  @Test(.startsAStrace) func readsInAProcessThatIsTracedRunsNoStepAndSaysWhatTracesIt() throws {
+    try inRepository([
+      "a": "1",
+      "one-gate.json": describedGate(
+        describedStep("s", ": >../ran", reads: "a"), part: "p", systems: ["linux"]),
+    ]) { folder in
+      let (end, text) = try attempt(
+        ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine() + [
+          try besideTheTests("one-gate"), "reads",
+        ], in: folder)
+      #expect(end == .exited(69), "\(text)")
+      #expect(
+        text.wholeMatch(
+          of:
+            /gate: one-gate reads ran no step: this process is traced by process [0-9]+ \(strace\), and a process has one tracer only, so the strace it runs the steps under cannot start\. Run one-gate reads outside of that, .*/
+        ) != nil, "\(text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text)")
+    }
+  }
+
   /// `one-gate test-main` runs one-gate reads in a worktree git added, which holds none of the main checkout's ignored
   /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
   /// after it.
-  @Test func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
+  @Test(.startsAStrace) func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([
       ".gitignore": "/data\n*.bin\n", "a": "1",
       "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data rom.bin\"\n",

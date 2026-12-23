@@ -197,7 +197,8 @@ private func commitsSinceAPass(to commit: String, in repository: Repository) thr
 func notingTheLook(
   in repository: Repository, say: (Line) -> Void, _ look: () throws -> Int32
 ) throws -> Int32 {
-  // what this machine lacks says nothing of the commit, and noted it would keep the look from every other machine
+  // what this machine lacks, or that this process is traced already, says nothing of the commit, and noted it would keep
+  // the look from every other machine
   _ = try rootStraceCanTrace(in: repository)
   guard let commit = try repository.commitOfTheFiles(),
     let gate = try repository.blob(descriptionFile, of: commit)

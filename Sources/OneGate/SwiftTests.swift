@@ -145,7 +145,7 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
   for line in output.split(separator: "\n") {
     switch testLine(line) {
     case .started(let name): started.append(name)
-    case .ended(let name, _), .skipped(let name): ended[name, default: 0] += 1
+    case .ended(let name, _), .skipped(let name, _): ended[name, default: 0] += 1
     case nil: continue
     }
   }
@@ -194,17 +194,54 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End
     + "ended it may be among these"
 }
 
-/// Each test a run skipped, whose total counts it as one that passed.
-func swiftTestsSkipped(_ output: String) -> [String] {
-  output.split(separator: "\n").compactMap { line in
-    if case .skipped(let name)? = testLine(line) { name } else { nil }
+/// Each test a run skipped, and each that cancelled itself. XCTest writes the reason on a line before the test's; the
+/// lines between the two are more of the reason, or what the test printed after it, which nothing tells apart.
+func swiftTestsSkipped(_ output: String) -> [SkippedTest] {
+  let lines = output.split(separator: "\n")
+  var saidByXCTest: [Substring: (reason: Substring, at: Int)] = [:]
+  var skipped: [SkippedTest] = []
+  for (at, line) in lines.enumerated() {
+    if line.contains(" : Test skipped"),
+      let said = line.firstMatch(of: /:[0-9]+: (.+?) : Test skipped(?: - |: )?(.*)$/)
+    {
+      saidByXCTest[said.1] = (said.2, at)
+    }
+    guard case .skipped(let name, let quoted)? = testLine(line) else { continue }
+    var reason = quoted.map { reasonOfSwiftTesting($0, before: lines[(at + 1)...]) }
+    if let said = saidByXCTest.removeValue(forKey: name[...]) {
+      reason = said.at == at - 1 ? String(said.reason) : "\(said.reason)\(mayGoOn)"
+    }
+    skipped.append(SkippedTest(name: name, reason: reason))
   }
+  return skipped
+}
+
+/// Said after the first line of a reason where the lines after it may be more of it.
+private let mayGoOn = " … (its first line: it may go on in the lines printed after it)"
+
+/// `quoted` is what follows the opening quote on the test's line, and `rest` the lines after it. Swift Testing writes the
+/// quotes and the line ends of a reason as they are, so it is taken to end at the first line that ends with a quote and
+/// leaves none open, before the next line of Swift Testing's own.
+private func reasonOfSwiftTesting(_ quoted: Substring, before rest: ArraySlice<Substring>) -> String
+{
+  func ends(_ reason: String) -> Bool {
+    reason.hasSuffix("\"") && !reason.count(where: { $0 == "\"" }).isMultiple(of: 2)
+  }
+  var reason = String(quoted)
+  if ends(reason) { return String(reason.dropLast()) }
+  for line in rest.prefix(while: { $0.prefixMatch(of: /[^\w\s"]\ +(?:Test|Suite)\ /) == nil }) {
+    reason += "\n\(line)"
+    if ends(reason) { return String(reason.dropLast()) }
+  }
+  // one that holds a quote alone (5" wide) ends its line all the same
+  return quoted.hasSuffix("\"") ? String(quoted.dropLast()) : "\(quoted)\(mayGoOn)"
 }
 
 enum TestLine {
   case started(String)
   case ended(String, seconds: Double)
-  case skipped(String)
+  /// `quoted` is what follows the opening quote of the reason Swift Testing gives on this line, nil where it gives none.
+  case skipped(String, quoted: Substring?)
 }
 
 /// The test a line starts or ends, told by how the line ends after the name, as a display name may hold anything:
@@ -218,7 +255,7 @@ func testLine(_ line: Substring) -> TestLine? {
     let name = String(line[mark.upperBound..<close.lowerBound])
     let rest = line[close.upperBound...]
     if rest.hasPrefix("started") { return .started(name) }
-    if rest.hasPrefix("skipped") { return .skipped(name) }
+    if rest.hasPrefix("skipped") { return .skipped(name, quoted: nil) }
     guard let end = rest.prefixMatch(of: /(?:passed|failed)\ \(([0-9]+\.[0-9]+)\ seconds\)/),
       let seconds = Double(end.1)
     else { return nil }
@@ -242,9 +279,13 @@ func testLine(_ line: Substring) -> TestLine? {
   {
     return testName(end.1).map { .ended($0, seconds: seconds) }
   }
-  // the reason a skip gives comes after it
-  if let end = rest.wholeMatch(of: /(.*?)\ skipped(?:\.|:\ ".*)/) {
-    return testName(end.1).map { .skipped($0) }
+  // the reason comes after it, and may hold such words as a display name may: the first after the end of a name are the
+  // line's own. A test that cancelled itself is one left out too
+  if let end = rest.wholeMatch(
+    of:
+      /((?:".*?"|[^"].*?\))(?:\ with\ \d+\ test\ cases?)?)\ (?:skipped|was\ cancelled\ after\ [0-9]+\.[0-9]+\ seconds)(?:\.|:\ "(.*))/
+  ) {
+    return testName(end.1).map { .skipped($0, quoted: end.2) }
   }
   return nil
 }

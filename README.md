@@ -264,7 +264,8 @@ is `true` is left out where it is not so.
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
-    functions of the repository that each thread of theirs stood in, by file and line. It takes no
+    functions of the repository that each thread of theirs stood in, by file and line. The tests skipped are named with
+    the reason each gave, or that it gave none, and a run that skipped every one is refused. It takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. To list them xcodebuild starts
@@ -277,11 +278,12 @@ is `true` is left out where it is not so.
     which macOS's crash report alone tells; the refusal names that report. How many tests ran is said before that is
     looked for: a report of which nothing tells whether it is of these tests is refused too, and where it is not known
     whether macOS was still writing one, the run says so and passes. A run whose result bundle cannot be read is refused,
-    as nothing else says what each test came to, and the bundle is kept. A test the build leaves out, as one under an
+    as nothing else says what each test came to, and the bundle is kept. The tests skipped are named, with the reason
+    where the bundle has it. A test the build leaves out, as one under an
     `#if` it does not meet or in a file its project excludes, is in no such list.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
-    It needs node 26, and names the tests that were skipped.
+    It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.
   - `"detekt"` runs detekt's own program over sets of sources no Gradle build of the repository compiles, each by the
     `"jars"` it names with their SHA-256; `"gradle-detekt"` runs a task of a Gradle build. Each plants a println and a
     Java platform type, removes them after, and refuses a detekt that does not report both, as its type-resolving rules
@@ -615,7 +617,10 @@ is skipped when what it tests changed. So a gate has two runs:
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
   then. It does not see a file read by a container, over ssh or by a service that runs already, a folder listed and not
   opened, what another build than Swift's put into a program before the step, tests chosen by a filter that names no
-  target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails.
+  target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails. A process has one tracer
+  only, so in a process that is traced already it refuses before it runs a step, and names what traces it. A test that
+  starts a tracer of its own fails under it for the same cause, and is to be skipped where `TracerPid` in
+  `/proc/self/status` is not 0, with the reason, which the step's line then says.
 - `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
   (below), and by hand before a release and before a library's tag: every test step, and a pass recorded. A step it
   fails that reads none of the files changed since that last pass was skipped by every run since, and it says so: when
@@ -1096,8 +1101,8 @@ none of these, that and its exit status alone.
 
 `one-gate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its
 words or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did
-not take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it; on
-macOS it ends with 1, notes nothing and says to run it on Linux.
+not take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it, and so
+does a process that is traced already; on macOS it ends with 1, notes nothing and says to run it on Linux.
 
 ### A commit, or a text to publish
 

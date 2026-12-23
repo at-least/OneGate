@@ -61,8 +61,8 @@ struct TracedEnd: Codable {
   }
 }
 
-/// The exit status of a command that could not judge and found nothing wrong: `one-gate reads` with no strace, or a run that
-/// ended before its last step; `one-gate private-names` when GitHub gave no list.
+/// The exit status of a command that could not judge and found nothing wrong: `one-gate reads` with no strace or in a
+/// process that is traced already, or a run that ended before its last step; `one-gate private-names` when GitHub gave no list.
 let notJudged: Int32 = 69
 
 struct NotJudged: Error, CustomStringConvertible {
@@ -365,11 +365,20 @@ private let readsRunOnLinux = Refused(
   "one-gate reads runs the steps under strace, which macOS has not: run it on Linux; a step that runs on macOS alone is "
     + "held by one-gate test --all")
 
-/// The checkout's root by its real path, where this machine has strace and its log can be read of that path.
+/// The checkout's root by its real path, where this process can start a strace whose log can be read of that path: none
+/// traces it already, and the machine has strace.
 func rootStraceCanTrace(in repository: Repository) throws -> String {
   #if os(macOS)
     throw readsRunOnLinux
   #else
+    // first, as a strace that is installed would not start either
+    if let tracer = try tracerOfThisProcess() {
+      throw NotJudged(
+        description:
+          "one-gate reads ran no step: this process is traced by \(tracer), and a process has one tracer only, so the "
+          + "strace it runs the steps under cannot start. Run one-gate reads outside of that, where nothing traces it: a "
+          + "step of a gate does not run it, as one-gate reads traces every step itself")
+    }
     guard (try? answer(["strace", "--version"])) != nil else {
       throw NotJudged(
         description: "one-gate reads needs strace on the PATH: sudo apt-get install strace")

@@ -1107,7 +1107,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 
 #if os(Linux)
   /// The look is noted on the commit, whatever it found, and changes nothing of how it ended.
-  @Test func aLookAtTheReadsIsNotedOnItsCommitWhereItIsAsked() throws {
+  @Test(.startsAStrace) func aLookAtTheReadsIsNotedOnItsCommitWhereItIsAsked() throws {
     try withAGate("cat other") { sent in
       try write(["other": "1"], in: sent.clone)
       try commit("other", in: sent.clone)
@@ -1133,6 +1133,15 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         ]))
       #expect(without.end == .exited(69), "\(without.text)")
       #expect(sent.note("gate-reads") == nil)
+      try FileManager.default.removeItem(atPath: "\(sent.home)/strace")
+      let traced = try attempt(
+        [
+          "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "reads", "--note",
+        ], in: sent.clone,
+        environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
+      #expect(traced.end == .exited(69), "\(traced.text)")
+      #expect(traced.text.contains("this process is traced by process "), "\(traced.text)")
+      #expect(sent.note("gate-reads") == nil)
       try refuseEachPush(to: sent.origin)
       let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(75), "\(look.text)")
@@ -1151,7 +1160,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 
   /// `one-gate due` names the newest commit that passed, which main may have left behind.
-  @Test func aLookAtTheReadsIsOfTheCommitCheckedOutThoughMainMovedOn() throws {
+  @Test(.startsAStrace) func aLookAtTheReadsIsOfTheCommitCheckedOutThoughMainMovedOn() throws {
     try withAGate("cat src/a") { sent in
       let passed = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
       try write(["src/a": "2"], in: sent.origin)
@@ -1167,7 +1176,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 
   /// A look that came to no step judged none, which is noted too: it is due again sooner than one that did.
-  @Test func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
+  @Test(.startsAStrace) func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
     try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
       let look = try sent.oneGate("reads", "--note")
       #expect(look.end == .exited(69), "\(look.text)")
