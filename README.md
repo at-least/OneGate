@@ -247,7 +247,8 @@ is `true` is left out where it is not so.
 
 - `"systems"` are those the gate runs on; `onegate test` on another is refused. `"lock"` names the one run at a time of
   the machine that this gate's parts share its cores, its services or its screen by: a run waits for another that holds
-  it, and says so. `~/.cache/onegate/locks/<name>.lock` is its file.
+  it, and says so. `~/.cache/onegate/locks/<name>.lock` is its file, for `onegate` and `one-gate` alike, as a run of the
+  one waits for the other's while both are on a machine (Sources/OneGate/SharedByBothPrograms.swift).
 - `"frozen"` names each file that may never change, by its path from the root, and the SHA-256 it must keep: a migration
   that ran in production, whose database compares its bytes. One that changed or is gone is refused, and it is held to
   nothing else of the standard, as the mend of a finding would change it.
@@ -769,7 +770,8 @@ one the work ended with off is said. A `simctl` that has run for `secondsUnsaid`
 said, and one that hangs is ended. A run's own is named `onegate-<project>-<checkout folder>-<eight digits>`, and held
 by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
-is. Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
+is. `onegate` and `one-gate` share that folder, the settled simulators and the turn below while both are on a machine
+(Sources/OneGate/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
 the run says that one may be left, in its last line too where a signal ended the run, and a later run that finds it
 deletes it. The last run to look for it is the first later one that finds one of its name, or the first run that finds
 none once `deviceToolBound` in Sources/OneGate/Simulator.swift has passed since it was asked for, or, where `simctl` ended

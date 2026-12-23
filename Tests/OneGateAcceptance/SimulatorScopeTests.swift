@@ -746,6 +746,21 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.left.sorted() == ["onegate-a-b-1\n", "onegate-polish-2026-11-29\n"])
 }
 
+/// `onegate` and the program that takes its place run on one machine, and what a killed run of either left goes by its
+/// file and not by how its name begins.
+@Test(arguments: ["onegate-a-b-4", "one-gate-a-b-4"])
+func aSimulatorThatEitherProgramLeftIsDeletedByTheNextRun(name: String) throws {
+  let ran = try onTheStandIn(["sh", "-c", "echo worked", "{udid}"]) { state in
+    try write(["devices/gone": "\(name)\n", "holds/\(name)": ""], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains("simulator: deleted \(name), which is of a gate that has ended"),
+    "\(ran.text)")
+  #expect(ran.left == [])
+  #expect(ran.holds == [])
+}
+
 @Test func aSimulatorARunningGateHoldsIsKept() throws {
   var held: Int32 = -1
   defer { close(held) }

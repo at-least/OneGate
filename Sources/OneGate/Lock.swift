@@ -6,10 +6,6 @@ private let givesWay = Atomic(false)
 
 func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
 
-/// The folder under a user's home that holds the files this machine's runs wait for each other by: the gates', the
-/// reviews' and the simulators' turn.
-package let locksFolderInHome = ".cache/onegate/locks"
-
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
 /// at once share the machine's cores, containers and daemons. The file is in the home folder, as a cleaner of the
 /// temporary folder deletes a file it takes for old though a run holds it; it is closed on exec, so no program the

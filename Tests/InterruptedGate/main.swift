@@ -19,7 +19,8 @@ func exitOnError<Made>(_ work: () throws -> Made) -> Made {
 /// A test's simulators, of what xcrun the PATH holds, whatever the system.
 func simulators(heldIn holds: String) -> SimulatorPlaces {
   SimulatorPlaces(
-    holds: holds, turn: "\(holds)-turn/\(simulatorTurn).lock", pause: 0, onlyOn: nil)
+    holds: holds, settledHolds: "\(holds)-settled", turn: "\(holds)-turn/\(simulatorTurn).lock",
+    pause: 0, onlyOn: nil)
 }
 
 // Nothing here asks for the signals to be handled: the gate does.

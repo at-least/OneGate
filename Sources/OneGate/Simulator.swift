@@ -28,6 +28,8 @@ let simulatorVariable = "ONEGATE_SIMULATOR"
 struct SimulatorPlaces: Sendable {
   /// The folder of the files each held by the process whose simulator has its name.
   let holds: String
+  /// The folder of the files of the settled simulators, each held while one is copied or made.
+  let settledHolds: String
   /// The file held by the one run whose simulator is at work.
   let turn: String
   /// The seconds between two looks at whether a new one is quiet.
@@ -36,7 +38,8 @@ struct SimulatorPlaces: Sendable {
   let onlyOn: GateSystem?
 
   static let ofThisMachine = SimulatorPlaces(
-    holds: "\(NSHomeDirectory())/.cache/onegate/simulators",
+    holds: "\(NSHomeDirectory())/\(simulatorsFolderInHome)",
+    settledHolds: "\(NSHomeDirectory())/\(settledSimulatorsFolderInHome)",
     turn: "\(NSHomeDirectory())/\(locksFolderInHome)/\(simulatorTurn).lock", pause: 10,
     onlyOn: .macOS)
 }
@@ -108,7 +111,7 @@ private func withSimulatorInItsTurn<Result>(
     let udid = try during("the making of a simulator of \(device)") {
       try booted(
         copyOfASettled(
-          device, chosen, named: name, hold: hold, settledHeldIn: "\(holds)-settled",
+          device, chosen, named: name, hold: hold, settledHeldIn: places.settledHolds,
           pause: places.pause, say: say),
         say: say)
     }
@@ -179,7 +182,7 @@ private func copyOfASettled(
   named name: String, hold: SimulatorHold, settledHeldIn holds: String, pause: Int,
   say: (Line) -> Void
 ) throws -> String {
-  let settled = "\(settledPrefix)\(device) \(chosen.version)"
+  let settled = "\(settledSimulatorPrefix)\(device) \(chosen.version)"
   try FileManager.default.createDirectory(atPath: holds, withIntermediateDirectories: true)
   try deleteHalfMade(heldIn: holds, say: say)
   let settledHold = try holdOfTheSettled("\(holds)/\(settled)")
@@ -210,7 +213,6 @@ private func copyOfASettled(
   }
 }
 
-private let settledPrefix = "onegate-settled-"
 private let halfMadeSuffix = " being made"
 
 /// The kept one's udid, or nil when there is none or it is not as OneGate left it: one that a person booted holds what
@@ -238,7 +240,7 @@ private func keptAsItWasLeft(
 /// Those that killed gates left while they made one, of any device and iOS.
 private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
   let half = Set(try listedSimulators(say: say).map(\.name)).filter {
-    $0.hasPrefix(settledPrefix) && $0.hasSuffix(halfMadeSuffix)
+    $0.hasPrefix(settledSimulatorPrefix) && $0.hasSuffix(halfMadeSuffix)
   }
   for name in half.sorted() where !isInterrupted {
     // one held is being made by a running gate
