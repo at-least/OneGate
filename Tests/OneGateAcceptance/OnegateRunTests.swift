@@ -735,6 +735,20 @@ import Testing
     }
   }
 
+  /// One that is there and hangs is stopped at the bound of the question, and the refusal says what mends that.
+  @Test func aDockerThatHangsIsRefusedAtTheBoundOfTheQuestion() throws {
+    try withFakeDocker("exec sleep 60") { folder, environment in
+      let (end, text) = try attempt(
+        [try besideTheTests("interrupted-gate"), "asks-docker", "1"], in: folder,
+        environment: .ofThisProcess(adding: environment))
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains("gave no answer in 1 s and was stopped: docker does not answer"), "\(text)")
+      #expect(text.contains("start it anew where it is there"), "\(text)")
+      #expect(!text.contains("answered nothing"), "\(text)")
+    }
+  }
+
   /// Two runs that begin at once find the same container of a dead one, and one of them deletes it first. The run goes on
   /// all the same, to the copy of its own program for the container, where the one beside these tests is refused, as it
   /// has none of Swift's libraries in it.

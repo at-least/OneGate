@@ -555,11 +555,14 @@ private func refuseEachPush(to origin: String) throws {
     #expect(noSwift.end == .exited(77), "\(noSwift.text)")
 
     #if os(Linux)
-      // a docker that does not answer is the machine's, not the commit's
-      let noDocker = try sent.onegate(
-        withDocker: "echo no daemon; exit 1", "test", "--all", "--note", "--unattended")
-      #expect(noDocker.end == .exited(77), "\(noDocker.text)")
-      #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
+      // a docker that does not answer is the machine's, not the commit's, and so is one that ends with 0 all the same
+      for docker in ["echo no daemon; exit 1", "echo no daemon >&2"] {
+        let noDocker = try sent.onegate(
+          withDocker: docker, "test", "--all", "--note", "--unattended")
+        #expect(noDocker.end == .exited(77), "\(noDocker.text)")
+        #expect(noDocker.text.contains("docker does not answer"), "\(noDocker.text)")
+        #expect(sent.note("gate-failed") == nil, "\(noDocker.text)")
+      }
       // the program beside the tests is built without Swift's libraries in it, so no container can run it
       let notStatic = try sent.onegate(
         withDocker: "[ \"$1\" != info ] || echo systemd", "test", "--all", "--note", "--unattended")

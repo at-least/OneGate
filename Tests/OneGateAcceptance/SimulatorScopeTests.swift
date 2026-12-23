@@ -466,12 +466,11 @@ private func plantASettled(in state: String) throws {
     try #require(holding >= 0)
     defer { close(holding) }
     try #require(flock(holding, LOCK_EX | LOCK_NB) == 0)
-    let began = ContinuousClock.now
+    // the test holds the file throughout, so a run that waited for it would not end with this refusal
     let (end, text) = try runOfTrue(in: folder, state)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains("\(held) is held by another process, though this run has"), "\(text)")
     #expect(text.contains("lsof '\(held)' names the process"), "\(text)")
-    #expect(began.duration(to: .now) < .seconds(30), "\(text)")
   }
 }
 
@@ -691,7 +690,7 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
 /// turn for tries that each wait anew.
 @Test func aDeletionThatIsNeverAnsweredIsGivenUpInSecondsAndSaid() throws {
   // no further try is begun after 2 s, which its shutdown and its deletion take by the second each is given
-  let ran = try onTheStandIn(["onegate-a-b-1", "2"], place: "deletes-simulator") {
+  let ran = try onTheStandIn(["onegate-a-b-1", "whole=2"], place: "deletes-simulator") {
     try write(
       ["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "hangs-delete": ""], in: $0)
   }
@@ -707,14 +706,22 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   // one was ended at its own bound, and not by itself, and none was asked for again: on a busy machine the second may be
   // over before the stand-in has noted that it was asked
   #expect(ran.text.contains("ended with \(End.stopped(after: 1))"), "\(ran.text)")
+  let calls = ran.log.split(separator: "\n")
   for act in ["shutdown", "delete"] {
-    #expect(ran.log.split(separator: "\n").count { $0 == "simctl \(act) stuck" } <= 1, "\(ran.log)")
+    #expect(calls.count { $0 == "simctl \(act) stuck" } <= 1, "\(ran.log)")
+  }
+  // the log is read as soon as an act was stopped at its bound, so before the deletion only if the shutdown was
+  if let deletion = calls.firstIndex(of: "simctl delete stuck") {
+    #expect(calls[..<deletion].contains { $0.hasPrefix("log show ") }, "\(ran.log)")
   }
 }
 
+/// The deletion takes longer than the second another test gives it, as on a busy machine, and has the time it needs.
 @Test func aSimulatorWhoseShutdownIsNeverAnsweredIsDeletedAllTheSame() throws {
-  let ran = try onTheStandIn(["onegate-a-b-1"], place: "deletes-simulator") {
-    try write(["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": ""], in: $0)
+  let ran = try onTheStandIn(["onegate-a-b-1", "act=5"], place: "deletes-simulator") {
+    try write(
+      ["devices/stuck": "onegate-a-b-1\n", "hangs-shutdown": "", "delete-does": "sleep 1.5"],
+      in: $0)
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")

@@ -129,24 +129,32 @@ func runInAContainer(
 
 /// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
 /// command lines (26.1 and 28.0) end with 0 then all the same, the service's error on standard error and nothing answered.
+/// One that works answers at once and one that hangs never does, so it is given `bound` seconds.
 @discardableResult
-func dockersCgroupDriver() throws -> String {
+func dockersCgroupDriver(stoppingAfter bound: Int = 60) throws -> String {
   let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
   return try inFolder { scratch in
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
-    let end = try Running(words, output: .file(output), errors: .file(errors)).wait()
+    let end = try Running(words, output: .file(output), errors: .file(errors))
+      .wait(stoppingAfter: bound)
     let driver = try trimmedText(ofFile: output)
     guard end == .exited(0), !driver.isEmpty else {
       let errorsText = try trimmedText(ofFile: errors)
       let said = errorsText.isEmpty ? driver : errorsText
+      let how =
+        switch end {
+        case .exited(0): "ended with \(end) and answered nothing"
+        case .stopped: "gave no answer in \(bound) s and was stopped"
+        case .exited, .signaled: "ended with \(end)"
+        }
       throw Refused(
         failure(
           said, why: why(said),
           said:
-            "\(named(words)) ended with \(end)\(driver.isEmpty ? " and answered nothing" : ""): docker does not "
-            + "answer, so no container is made and no step ran: install and start it, and where it refuses this user, "
-            + "this user needs to be in the group docker"), end: end == .exited(0) ? nil : end)
+            "\(named(words)) \(how): docker does not answer, so no container is made and no step ran: install it, or "
+            + "start it anew where it is there, and where it refuses this user, this user needs to be in the group "
+            + "docker"), end: end == .exited(0) ? nil : end)
     }
     return driver
   }
