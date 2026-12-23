@@ -438,6 +438,57 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   }
 }
 
+/// What is kept and cannot be deleted is said with the command that deletes it, which a shell reads as that one folder in a
+/// clone whose path has a space, and not as the folder named by the words before the space: one a killed gate left half
+/// made, and an older tree's.
+@Test func theCommandToDeleteWhatWasKeptNamesThatFolderAlone() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let files = FileManager.default
+    let beside = "\(folder)/../my"
+    try write(["file": "another's"], in: beside)
+    let clone = "\(folder)/../my work"
+    try git(["clone", "--quiet", folder, clone], in: folder)
+    let ended = Process()
+    ended.executableURL = URL(fileURLWithPath: "/bin/sh")
+    ended.arguments = ["-c", "exit 0"]
+    try ended.run()
+    ended.waitUntilExit()
+    let system = GateSystem.current.rawValue
+    let shipped = "\(clone)/.git/gate-shipped"
+    let halfMade = "0000-\(system).making-\(ended.processIdentifier)"
+    // with no manifest they are of one worktree, and as old as each other: whichever is the fourth cannot be deleted
+    let trees = ["t1", "t2", "t3", "t4"].map { "\($0)-\(system)" }
+    let locked = ([halfMade] + trees).map { "\(shipped)/\($0)/locked" }
+    for each in locked {
+      try write(["file": "x"], in: each)
+      try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: each)
+    }
+    func unlock() {
+      for each in locked {
+        try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: each)
+      }
+    }
+    defer { unlock() }
+    try write(["out/app": "x"], in: clone)
+    let file = ShippedFile(path: "out/app", sha256: try sha256(of: "\(clone)/out/app"))
+    var said: [Line] = []
+    try keepShipped(
+      [ShippedFiles(step: "build", files: [file])], of: Repository(holding: clone), tree: "t5",
+      entry: "e"
+    ) { said.append($0) }
+    unlock()
+    let commands = text(said).compactMap { line in
+      line.range(of: ": delete it, ").map { String(line[$0.upperBound...]) }
+    }
+    #expect(commands.count == 2, "\(said)")
+    for command in commands { _ = try answer(["/bin/sh", "-c", command], in: folder) }
+    let left = try files.contentsOfDirectory(atPath: shipped)
+    #expect(!left.contains(halfMade), "\(commands)")
+    #expect(trees.filter(left.contains).count == 3, "\(commands)")
+    #expect(files.fileExists(atPath: "\(beside)/file"), "\(commands)")
+  }
+}
+
 /// The newest three trees' are kept on this system, by when they were kept, an older one deleted and said with the way
 /// to keep it again; another system's are left.
 @Test func theNewestThreeTreesShippedFilesOfThisSystemAreKept() throws {
