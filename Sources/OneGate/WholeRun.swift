@@ -109,7 +109,7 @@ package struct WholeRun {
 }
 
 /// Runs a whole gate by `run`, which is given the words, and after a failure the failed steps once more; nil where a run
-/// gave way. `one-gate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
+/// gave way. `oneGate` is the program's file. `firstEnded` is told, before a second run begins, whether the first passed
 /// and has no note: the second may give way or not come to an end.
 package func wholeRun(
   by oneGate: String, givesWay: Bool = false, firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
