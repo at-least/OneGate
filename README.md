@@ -814,8 +814,8 @@ jobs:
   (`refuseAWorkflowOfAPrivateRepository` in Sources/OneGate/Workflow.swift).
 - `onegate test` refuses a public repository on GitHub whose gate names Linux and that has no such file, with the file to
   write (`refuseAPublicRepositoryWithNoWorkflow` in Sources/OneGate/Workflow.swift). Public is one that is not among the
-  private repositories GitHub lists, so a private one whose origin has an address from before it moved, or that gh's
-  account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
+  private repositories GitHub lists, so a private one whose origin has an address from before it moved, which its
+  description does not say ("A commit, or a text to publish" below), or that gh's account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
   that it is not known and goes on. A repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's
   machines lack the files its full run needs.
 - The run's own token pushes the pass as the note `onegate passed` reads, and a failure, with the run's address and the
@@ -1031,6 +1031,16 @@ A private repository whose name may be said in public ones has the topic `name-m
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
 decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`. A name with a
 dot in it is refused all the same where a part of it between dots is the name of another that has no such topic.
+
+A private repository that is renamed says its former name at the end of its own description on GitHub, which those who
+can see the repository alone are shown, where a topic's name is shown to everyone: `(formerly <name>)`, or `(formerly
+<name>, <name>)`. It is written before the rename, as GitHub gives the new name alone from then on: `gh repo edit
+<owner>/<name> --description "<what it is> (formerly <name>)"`. Each former name is then looked for as the name is, the
+topic lets both be said, and a clone whose origin still has the old address is taken for the private repository's. An
+end that begins so and does not read is refused with the command that mends it. A name under another owner, as before a
+transfer, is written without that owner: it is looked for, and a clone with that owner's address is given the one of now
+(`git remote set-url origin <address>`). A former name that a public repository of the same owner takes later is to go
+from the description, as that one's clones would be taken for the private one's.
 
 ### This repository's own gate
 

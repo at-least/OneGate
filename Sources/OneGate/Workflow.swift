@@ -169,14 +169,14 @@ package func refuseAWorkflowOfAPrivateRepository(
         "gate: whether \(name), whose \(gateWorkflow) stands, is private is not known, as GitHub did not say: \(error)"
       ))
   }
-  guard privateRepositories.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+  guard let itself = try privateRepository(named: name, among: privateRepositories) else {
     return say(
       .passed(
         "gate: \(name), whose \(gateWorkflow) stands, is not among the private repositories GitHub listed"
       ))
   }
   throw Refused(
-    "\(gateWorkflow) is of \(name), a private repository, whose full gate runs on the machines' onegate test-main "
+    "\(gateWorkflow) is of \(name), a private repository (\(itself.said(of: name))), whose full gate runs on the machines' onegate test-main "
       + "alone, on Linux and on macOS, as GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }
@@ -231,9 +231,9 @@ func refuseAPublicRepositoryWithNoWorkflow(
         "gate: no \(gateWorkflow) stands, and whether \(name) is public, so that it is to have one, is not known, as "
           + "GitHub did not say: \(error)"))
   }
-  guard !privateRepositories.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+  if let itself = try privateRepository(named: name, among: privateRepositories) {
     return passedOver(
-      "\(name) is private: its full gate on Linux is the machine's onegate test-main's")
+      "\(itself.said(of: name)): its full gate on Linux is the machine's onegate test-main's")
   }
   throw Refused(
     "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, so it is taken for a "
