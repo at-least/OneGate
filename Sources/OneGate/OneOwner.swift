@@ -4,8 +4,9 @@ import SwiftSyntax
 /// What several threads share by waiting for one another, or by an atomic: what it holds has no one owner.
 private let locks: Set = [
   "Mutex", "Atomic", "AtomicLazyReference", "NSLock", "NSRecursiveLock", "NSCondition",
-  "NSConditionLock", "OSAllocatedUnfairLock", "os_unfair_lock", "DispatchSemaphore",
-  "pthread_mutex_t", "pthread_rwlock_t", "ManagedAtomic", "NIOLock", "NIOLockedValueBox",
+  "NSConditionLock", "OSAllocatedUnfairLock", "os_unfair_lock", "os_unfair_lock_s",
+  "os_unfair_lock_t", "DispatchSemaphore", "pthread_mutex_t", "pthread_rwlock_t", "ManagedAtomic",
+  "NIOLock", "NIOLockedValueBox",
 ]
 
 /// Those of `locks` that hold a value, in which threads can leave their answers.
@@ -30,7 +31,8 @@ enum KindOfException: String, CaseIterable {
         + "instructions, in an Atomic alone"
     case .synchronousCaller:
       "a caller that is not yours and does not await, which the reason names: a callback that the system makes and waits "
-        + "for, or a synchronous requirement of a protocol that is the system's or of a package not your own"
+        + "for, or a synchronous requirement of a protocol that is the system's or of a package not your own; a "
+        + "synchronous function of your own is none, and is made async or yields to a stream"
     }
   }
 
@@ -42,19 +44,27 @@ private let formOfAnException = "// \(markOfAnException) <kind>: <why>"
 
 private let waysToOneOwner =
   "(1) a value that a task returns (async let, a task group), in place of a box that several write to; (2) an "
-  + "AsyncStream that one task reads, and so owns the state: its continuation's yield waits for nobody, and is called from "
-  + "a synchronous function too; (3) an actor, for state that lives longer and that several ask for: read and write it "
-  + "with no await between, as at each await other calls come in and change it, which a lock did not let them, so await "
-  + "before the reading or after the writing"
+  + "AsyncStream that one task reads, and so owns the state, made with a bufferingPolicy, as the default keeps all that "
+  + "was yielded, without a bound: its continuation's yield waits for nobody, answers whether something was dropped, and "
+  + "is what a synchronous function calls too, not a Task { await owner.add(x) } each time, as two of those may arrive in "
+  + "either order; (3) an actor, for state that lives longer and that several ask for: read and write it with no await "
+  + "between, as at each await other calls come in and change it, which a lock did not let them, so await before the "
+  + "reading or after the writing, and where work must happen once for all who ask, keep its Task in the state, written "
+  + "there before the first await (way 3 of one-owner in the README of https://github.com/at-least/one-gate)"
 
 /// What mends state that threads share, the simplest first: the fix of `one-owner`, and of `sharing-is-checked` wherever
 /// the compiler's check of it was turned off.
 let fixOfSharedState =
   "give the state one owner, by the first of these that fits, as it is the simplest: \(waysToOneOwner). What no task can "
   + "own stays in a lock, a private let with \(formOfAnException) on the line right above it, the kind one of: "
-  + "\(KindOfException.list). A synchronous function's own let of a lock that holds a value (a Mutex), in which the "
-  + "threads of its DispatchQueue.concurrentPerform leave their answers, needs no such line, where that call's closure "
-  + "alone names it and the function only calls its methods"
+  + "\(KindOfException.list). A synchronous function's own let that makes a lock that holds a value (let answers = "
+  + "Mutex(…)), in which the threads of its DispatchQueue.concurrentPerform leave their answers, needs no such line, where "
+  + "that call's closure alone names it and each use of it calls one of its methods"
+
+/// What mends a lock that is handed on, over which no exception may stand: said of a parameter alone.
+private let wayToHandOnALock =
+  "hand on the type that holds the lock in its private let, in place of the lock, with a method for what is done under "
+  + "it, as for state that a render callback of the system's reads"
 
 /// What is wrong, and what mends it.
 private struct Fault {
@@ -91,7 +101,8 @@ func locksWithNoOneOwner(
       (
         place.line,
         "\(place.what) names \(place.locks.joined(separator: " and ")), by which threads share what then has no one owner",
-        fixOfSharedState
+        place.isAParameter
+          ? "\(fixOfSharedState). Where the lock stays, \(wayToHandOnALock)" : fixOfSharedState
       )
     }
   }
@@ -105,6 +116,8 @@ private struct Exception {
   /// From its slashes on.
   let text: String
   let isALineOfItsOwn: Bool
+  /// Whether the line under it is a comment too, as where its reason runs on.
+  let isAboveAComment: Bool
 
   /// All that is wrong with it over the lock `place`, nil where none is declared on the next line.
   func faults(above place: PlaceOfALock?) -> [Fault] {
@@ -142,6 +155,17 @@ private struct Exception {
           fix: "give it a line of its own, right above the private let of the lock"
         ))
     }
+    if isAboveAComment {
+      return faults + [
+        Fault(
+          what:
+            "the line under the exception is a comment too, and an exception is one line, however long",
+          fix:
+            "write the whole of the reason on the exception's own line, however long, and put that line right above the "
+            + "lock's private let, below its doc comment and any other, or delete the exception where the lock is gone"
+        )
+      ]
+    }
     guard let place else {
       return faults + [
         Fault(
@@ -170,8 +194,23 @@ private struct Exception {
 private func exceptions(
   in tree: SourceFileSyntax, converter: SourceLocationConverter
 ) -> [Exception] {
-  tree.tokens(viewMode: .sourceAccurate).flatMap { token -> [Exception] in
-    var found: [Exception] = []
+  let comments = lineComments(in: tree, converter: converter)
+  let linesOfAComment = Set(comments.filter(\.isALineOfItsOwn).map(\.line))
+  return comments.filter {
+    $0.text.drop { $0 == "/" }.drop(while: \.isWhitespace).hasPrefix(markOfAnException)
+  }.map {
+    Exception(
+      line: $0.line, text: $0.text, isALineOfItsOwn: $0.isALineOfItsOwn,
+      isAboveAComment: linesOfAComment.contains($0.line + 1))
+  }
+}
+
+/// Each `//` and `///` of the file, from its slashes on.
+private func lineComments(
+  in tree: SourceFileSyntax, converter: SourceLocationConverter
+) -> [(line: Int, text: String, isALineOfItsOwn: Bool)] {
+  tree.tokens(viewMode: .sourceAccurate).flatMap { token in
+    var found: [(line: Int, text: String, isALineOfItsOwn: Bool)] = []
     func read(_ trivia: Trivia, from start: AbsolutePosition, isAtALinesStart: Bool) {
       var at = start
       var isAtALinesStart = isAtALinesStart
@@ -179,13 +218,7 @@ private func exceptions(
         switch piece {
         case .newlines, .carriageReturns, .carriageReturnLineFeeds: isAtALinesStart = true
         case .lineComment(let text), .docLineComment(let text):
-          let says = text.drop { $0 == "/" }.drop(while: \.isWhitespace)
-          if says.hasPrefix(markOfAnException) {
-            found.append(
-              Exception(
-                line: converter.location(for: at).line, text: text,
-                isALineOfItsOwn: isAtALinesStart))
-          }
+          found.append((converter.location(for: at).line, text, isAtALinesStart))
         default: break
         }
         at += piece.sourceLength
@@ -239,6 +272,10 @@ private struct PlaceOfALock {
     }
   }
 
+  var isAParameter: Bool {
+    if case .parameter = kind { true } else { false }
+  }
+
   /// Whether it may be what a call elsewhere in the file gives its lock to.
   func takes(_ given: GivenTo) -> Bool {
     switch (kind, given) {
@@ -282,11 +319,12 @@ private struct PlaceOfALock {
   /// file in, so that no one type owns the state.
   var standsWhereNoExceptionMay: Fault? {
     func fault(_ above: String) -> Fault {
-      Fault(
+      let handedOn = isAParameter ? ", and \(wayToHandOnALock)" : ""
+      return Fault(
         what: "the exception stands above \(above)",
         fix:
           "hold the lock in a private let, stored in the one type that owns it or at the top of its file, and put the "
-          + "exception above that; or do without the lock, by the first of these that fits: \(waysToOneOwner)"
+          + "exception above that\(handedOn); or do without the lock, by the first of these that fits: \(waysToOneOwner)"
       )
     }
     guard case .variable(let variable, _) = kind else {
@@ -311,8 +349,8 @@ private struct PlaceOfALock {
     return genericParameterItHolds.map { parameter in
       Fault(
         what:
-          "the exception stands above a lock of \(parameter), a generic parameter of the type that holds it, so that "
-          + "one reason would cover every use of that type",
+          "the exception stands above a lock whose value is written with \(parameter), a generic parameter of the type "
+          + "around it, so that one reason would cover every use of that type",
         fix:
           "hold the lock in the type that knows what the state is, in place of a box for any, and give the reason there"
       )
@@ -335,8 +373,8 @@ private struct PlaceOfALock {
     return false
   }
 
-  /// The generic parameter of a type around the declaration that is the value of its lock, as `Mutex<Value>` and
-  /// `Mutex<Value?>` have it.
+  /// The generic parameter of a type around the declaration that the type of its lock's value names, as `Mutex<Value>`
+  /// and `Mutex<(value: Value?, count: Int)>` have it. A type named there that holds a `Value` itself is taken as it is.
   private var genericParameterItHolds: String? {
     guard case .variable(let variable, let binding) = kind else { return nil }
     var parameters: Set<String> = []
@@ -348,7 +386,10 @@ private struct PlaceOfALock {
       }
       above = here.parent
     }
-    let values = ValuesOfLocks(viewMode: .sourceAccurate)
+    let values = ValuesOfLocks(
+      isWritten: binding.typeAnnotation?.tokens(viewMode: .sourceAccurate).contains {
+        $0.tokenKind == .leftAngle
+      } == true)
     values.walk(binding)
     return values.names.first(where: parameters.contains)
   }
@@ -356,18 +397,30 @@ private struct PlaceOfALock {
   // MARK: The shape that needs no exception
 
   /// Whether it is a local `let` in which the threads of a `DispatchQueue.concurrentPerform` leave their answers, the call
-  /// in the same function's body: a synchronous function has no task that could return them. Beside that call's own
-  /// closure no closure names the lock, and only its methods are called, as nothing in the syntax tells whether another
-  /// closure, or what it is handed to, outlives the call.
+  /// in the same function's body: a synchronous function has no task that could return them. The let makes the lock
+  /// itself, as one that a call or a name gives it may be held elsewhere. Beside that call's own closure no closure names
+  /// the lock, and each use of it calls one of its methods, as nothing in the syntax tells whether another closure, or
+  /// what the lock or a method of it is handed to, outlives the call.
   var takesTheAnswersOfConcurrentPerform: Bool {
     guard case .variable(let variable, let binding) = kind, variable.bindingSpecifier.text == "let",
-      let name = name(of: binding), locks.allSatisfy(locksOfAValue.contains),
+      let name = name(of: binding), locks.allSatisfy(locksOfAValue.contains), makesItsLock(binding),
       let function = functionAround(variable),
       function.isSynchronous
     else { return false }
     let uses = UsesOfALock(name: name, function: function.node.id)
     uses.walk(function.node)
     return uses.isInACallOfTheFunction && !uses.mayOutliveIt
+  }
+
+  /// `= Mutex(0)`, `= Mutex<Int>.init(0)` and `: Mutex<Int> = .init(0)`, and not `= registered(Mutex(0))`.
+  private func makesItsLock(_ binding: PatternBindingSyntax) -> Bool {
+    let value = (binding.initializer?.value).map(withNoTryOrUnsafe)
+    guard let call = value?.as(FunctionCallExprSyntax.self) else { return false }
+    guard let type = typeMade(by: call) else {
+      return binding.typeAnnotation.flatMap { lock(namedBy: $0.type) } != nil
+    }
+    let name = type.as(GenericSpecializationExprSyntax.self)?.expression ?? type
+    return lock(writtenAs: name) != nil
   }
 
   /// The function or the getter whose own body the declaration stands in, and none where that is a closure's.
@@ -417,7 +470,21 @@ private final class UsesOfALock: SyntaxVisitor {
         clause.parameters.contains { ($0.secondName ?? $0.firstName).identifier?.name == name }
       case nil: false
       }
-    return isNamedAnew || declaresTheNameAnew(node) ? .skipChildren : .visitChildren
+    if !isNamedAnew && !declaresTheNameAnew(node) { return .visitChildren }
+    // what it captures is named outside it
+    if let captured = node.signature?.capture { walk(captured) }
+    return .skipChildren
+  }
+
+  /// `[answers]` keeps the lock as long as the closure lives; the `answers` of `[kept = answers]` is visited as any other.
+  override func visit(_ node: ClosureCaptureSyntax) -> SyntaxVisitorContinueKind {
+    let closure = node.parent?.parent?.parent?.parent?.as(ClosureExprSyntax.self)
+    if node.initializer == nil, node.name.identifier?.name == name,
+      closure.map(isOfConcurrentPerform) != true
+    {
+      mayOutliveIt = true
+    }
+    return .visitChildren
   }
 
   /// `{ let answers = 1; … }`, and not `{ let answers = answers; … }`.
@@ -444,8 +511,12 @@ private final class UsesOfALock: SyntaxVisitor {
       }
       above = here.parent
     }
-    // handed on, or given another name
-    if node.parent?.as(MemberAccessExprSyntax.self)?.base?.id != node.id { mayOutliveIt = true }
+    // handed on, or given another name, itself (`answers.self` too) or a method of it that is not called there
+    let member = node.parent?.as(MemberAccessExprSyntax.self)
+    let isCalled =
+      member?.base?.id == node.id
+      && member?.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id == member?.id
+    if !isCalled { mayOutliveIt = true }
     if closures.isEmpty { return .visitChildren }
     if closures.count == 1, isOfConcurrentPerform(closures[0]) {
       isInACallOfTheFunction = true
@@ -474,6 +545,11 @@ private func isAMember(_ node: DeclReferenceExprSyntax) -> Bool {
   node.parent?.as(MemberAccessExprSyntax.self)?.declName.id == node.id
 }
 
+/// By the same name, or by two of the three that C's `os_unfair_lock` has: `os_unfair_lock_t` is the pointer to it.
+private func isTheSameLock(_ one: String, _ other: String) -> Bool {
+  one == other || [one, other].allSatisfy { $0.hasPrefix("os_unfair_lock") && locks.contains($0) }
+}
+
 /// The lock a type names, a module before it or not.
 private func lock(namedBy type: some SyntaxProtocol) -> String? {
   let name: String?
@@ -496,70 +572,78 @@ private func lock(namedBy node: DeclReferenceExprSyntax) -> String? {
   return name
 }
 
-/// The names of the types that are the whole value of a lock, optional or not.
+/// The lock that an expression is the name of, a module before it or not.
+private func lock(writtenAs name: ExprSyntax) -> String? {
+  let written =
+    name.as(DeclReferenceExprSyntax.self) ?? name.as(MemberAccessExprSyntax.self)?.declName
+  return written.flatMap { lock(namedBy: $0) }
+}
+
+/// What a call calls, the type where that is an init: `Mutex<Int>` of `Mutex<Int>(0)` and of `Mutex<Int>.init(0)`, nil
+/// of `.init(0)`.
+private func typeMade(by call: FunctionCallExprSyntax) -> ExprSyntax? {
+  let member = call.calledExpression.as(MemberAccessExprSyntax.self)
+  return member?.declName.baseName.text == "init" ? member?.base : call.calledExpression
+}
+
+private func withNoTryOrUnsafe(_ value: ExprSyntax) -> ExprSyntax {
+  let inner =
+    value.as(TryExprSyntax.self)?.expression ?? value.as(UnsafeExprSyntax.self)?.expression
+  return inner.map(withNoTryOrUnsafe) ?? value
+}
+
+/// The names in the types of what a declaration's locks hold: those between a lock's angle brackets and, where none are
+/// written, those of the type its argument says it is of.
 private final class ValuesOfLocks: SyntaxVisitor {
   private(set) var names: [String] = []
+  /// Whether the declaration's own type says what its lock holds: `: Mutex<Int> = Mutex(Value.bitWidth)`.
+  private let isWritten: Bool
 
-  private func add(_ clause: GenericArgumentClauseSyntax?) {
-    for argument in clause?.arguments ?? [] {
-      if let type = argument.argument.as(TypeSyntax.self), let name = nameOfTheValue(type) {
-        names.append(name)
-      }
-    }
+  init(isWritten: Bool) {
+    self.isWritten = isWritten
+    super.init(viewMode: .sourceAccurate)
   }
 
-  /// The value of a lock whose type arguments are not written, as its own arguments tell it: `Mutex(nil as Value?)`,
-  /// `Mutex(Value?.none)`.
-  private func add(_ arguments: LabeledExprListSyntax) {
-    for argument in arguments {
-      let value = argument.expression
-      let type = value.as(SequenceExprSyntax.self)?.elements.last?.as(TypeExprSyntax.self)?.type
-      let base =
-        value.as(MemberAccessExprSyntax.self)?.base
-        ?? value.as(FunctionCallExprSyntax.self)?.calledExpression
-      let inner = base?.as(OptionalChainingExprSyntax.self)?.expression ?? base
-      if let specialized = inner?.as(GenericSpecializationExprSyntax.self) {
-        let isOptional = ["Optional", "Swift.Optional"].contains(
-          specialized.expression.trimmedDescription)
-        if isOptional { add(specialized.genericArgumentClause) }
+  private func add(_ clause: GenericArgumentClauseSyntax?) {
+    if let clause { names += namesOfTypes(in: clause) }
+  }
+
+  /// `nil as Value?`, `Value()`, `[String: Value]()`, `Value?.none`, and a tuple, an array or a dictionary with one of
+  /// these in it. `MemoryLayout<Value>.size` is no `Value`, and what a function returns the syntax does not tell.
+  private func addTheType(of written: ExprSyntax) {
+    let value = withNoTryOrUnsafe(written)
+    if let parts = value.as(SequenceExprSyntax.self)?.elements {
+      let isACast = parts.dropLast().last?.is(UnresolvedAsExprSyntax.self) == true
+      if isACast, let type = parts.last { names += namesOfTypes(in: type) }
+    } else if let tuple = value.as(TupleExprSyntax.self) {
+      for part in tuple.elements { addTheType(of: part.expression) }
+    } else if let array = value.as(ArrayExprSyntax.self) {
+      for element in array.elements { addTheType(of: element.expression) }
+    } else if let elements = value.as(DictionaryExprSyntax.self)?.content.as(
+      DictionaryElementListSyntax.self)
+    {
+      for element in elements {
+        addTheType(of: element.key)
+        addTheType(of: element.value)
       }
-      names += [
-        type.flatMap(nameOfTheValue),
-        inner?.as(DeclReferenceExprSyntax.self)?.baseName.identifier?.name,
-      ].compactMap(\.self)
+    } else if let call = value.as(FunctionCallExprSyntax.self) {
+      if let type = typeMade(by: call), !type.is(MemberAccessExprSyntax.self) {
+        names += namesOfTypes(in: type)
+      }
+    } else if let base = value.as(MemberAccessExprSyntax.self)?.base {
+      let generic = base.as(GenericSpecializationExprSyntax.self)?.expression.trimmedDescription
+      let isTheTypeOfItsMember =
+        base.is(DeclReferenceExprSyntax.self) || base.is(OptionalChainingExprSyntax.self)
+        || generic == "Optional" || generic == "Swift.Optional"
+      if isTheTypeOfItsMember { names += namesOfTypes(in: base) }
     }
   }
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    let called =
-      node.calledExpression.as(DeclReferenceExprSyntax.self)
-      ?? node.calledExpression.as(MemberAccessExprSyntax.self)?.declName
-    if let called, lock(namedBy: called) != nil { add(node.arguments) }
+    if !isWritten, let type = typeMade(by: node), lock(writtenAs: type) != nil {
+      for argument in node.arguments { addTheType(of: argument.expression) }
+    }
     return .visitChildren
-  }
-
-  private func nameOfTheValue(_ type: TypeSyntax) -> String? {
-    if let optional = type.as(OptionalTypeSyntax.self) {
-      return nameOfTheValue(optional.wrappedType)
-    }
-    if let tuple = type.as(TupleTypeSyntax.self), tuple.elements.count == 1,
-      let only = tuple.elements.first
-    {
-      return nameOfTheValue(only.type)
-    }
-    let member = type.as(MemberTypeSyntax.self).flatMap {
-      $0.baseType.trimmedDescription == "Swift" ? $0 : nil
-    }
-    let named = type.as(IdentifierTypeSyntax.self)
-    let name = member?.name ?? named?.name
-    if name?.text == "Optional",
-      let wrapped = (member?.genericArgumentClause ?? named?.genericArgumentClause)?.arguments
-        .first?
-        .argument.as(TypeSyntax.self)
-    {
-      return nameOfTheValue(wrapped)
-    }
-    return name?.identifier?.name
   }
 
   override func visit(_ node: IdentifierTypeSyntax) -> SyntaxVisitorContinueKind {
@@ -573,12 +657,33 @@ private final class ValuesOfLocks: SyntaxVisitor {
   }
 
   override func visit(_ node: GenericSpecializationExprSyntax) -> SyntaxVisitorContinueKind {
-    let named =
-      node.expression.as(DeclReferenceExprSyntax.self)
-      ?? node.expression.as(MemberAccessExprSyntax.self)?.declName
-    if let named, lock(namedBy: named) != nil { add(node.genericArgumentClause) }
+    if lock(writtenAs: node.expression) != nil { add(node.genericArgumentClause) }
     return .visitChildren
   }
+}
+
+/// Each name that stands for a type in `node`, a type or an expression that names one (`[Value]` of `[Value]()`); of
+/// `Kite.Value` the first.
+private func namesOfTypes(in node: some SyntaxProtocol) -> [String] {
+  let reader = NamesOfTypes(viewMode: .sourceAccurate)
+  reader.walk(node)
+  return reader.names
+}
+
+private final class NamesOfTypes: SyntaxVisitor {
+  private(set) var names: [String] = []
+
+  override func visit(_ node: IdentifierTypeSyntax) -> SyntaxVisitorContinueKind {
+    if let name = node.name.identifier?.name { names.append(name) }
+    return .visitChildren
+  }
+
+  override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+    if !isAMember(node), let name = node.baseName.identifier?.name { names.append(name) }
+    return .visitChildren
+  }
+
+  override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 }
 
 private final class PlacesOfLocks: SyntaxVisitor {
@@ -697,7 +802,9 @@ private final class PlacesOfLocks: SyntaxVisitor {
   /// a getter that returns it, and a variable that a closure called at once, or an `if`, gives it.
   private func declaration(thatGives lock: String, madeIn node: Syntax) -> Syntax? {
     func names(_ type: (some SyntaxProtocol)?) -> Bool {
-      type?.tokens(viewMode: .sourceAccurate).contains { $0.identifier?.name == lock } == true
+      type?.tokens(viewMode: .sourceAccurate).contains {
+        $0.identifier.map { isTheSameLock($0.name, lock) } == true
+      } == true
     }
     var isInABody = false
     var above = node.parent

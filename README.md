@@ -385,13 +385,19 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     declaration, parameter or call that names a lock or an atomic, those of `locks` in Sources/OneGate/OneOwner.swift, a
     module before the name or not. One lock is one finding, at its declaration: the line of an `init` that makes it is
     one only where the file declares nothing it could be given to, and what the body of a function that returns a lock
-    makes is no second one. A lock handed on as a parameter is one of its own.
+    makes is no second one. A lock handed on as a parameter is one of its own, and no comment may stand above it (below):
+    where the lock stays, what is handed on is the type that holds it in its `private let`, with a method for what is done
+    under the lock, as for state that a render callback of the system's reads.
     What a lock holds belongs to nobody: each function that reaches it has to be read to know what may change it. State
     has one owner, a task or an actor, and the others are given values or send it a message. The first of these that
     fits is taken, as it is the simplest:
     1. A value that a task returns (`async let`, a task group), in place of a box that several write to.
     2. An `AsyncStream` that one task reads, and which so owns the state. Its continuation's `yield` waits for nobody, so
-       a synchronous function, a callback too, sends by it.
+       a synchronous function, a callback too, sends by it. The stream is made with a `bufferingPolicy`
+       (`.bufferingNewest(100)`), as the default, `.unbounded`, keeps in memory all that was yielded and not read yet;
+       `yield` answers `.dropped` where something had no place. A synchronous function yields to the stream where an
+       actor owns the state too: the one task that reads the stream then calls the actor. It starts no
+       `Task { await owner.add(x) }` for each call, as two such tasks may arrive in either order.
     3. An actor, for state that lives longer and that several ask for. A method that held a lock from its reading to its
        writing let nobody in between; an actor lets other calls in at each `await`, and they change what was read. So a
        method that is given `await` by rote, `if count < limit { await open(); count += 1 }`, adds a race that the lock
@@ -409,8 +415,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     private let interruption = Atomic<Int32>(0)
     ```
 
-    The comment is one line, right above the line of the `private let`: below the doc comment and each attribute that has
-    a line of its own, where `one-gate format` leaves it. It gives a kind, and why:
+    The comment is one line, however long, right above the line of the `private let`: below the doc comment and each
+    attribute that has a line of its own, where `one-gate format` leaves it. It gives a kind, and why:
     - `outside-the-process`: a resource outside the process that takes one user at a time, as a database's writer or a
       child's pipe, held by the one type that owns it.
     - `signal-handler`: what a C signal handler reads or writes, which can await nothing and may stop the program between
@@ -418,24 +424,30 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       may hold it.
     - `synchronous-caller`: a caller that is not yours and does not await, which the reason names: a callback that the
       system makes and waits for, or a synchronous requirement of a protocol that is the system's or of a package not
-      your own.
+      your own; a synchronous function of your own is none, and is made async or yields to a stream.
 
     It stands above a `private let` alone, stored in a type or at the top of a file, as one type or one file is to own
     the state. `fileprivate` is refused: in a type it lets every other type of the file in, and at the top of a file
     swift-format has `private` in its place. Above a parameter, a `var`, a `let` of a function or one that others reach
-    it is refused, and so it is above a lock whose value is a generic parameter of the type that holds it
-    (`Mutex<Value>` or `Mutex<Value?>` in `final class Box<Value>`), as one reason would cover every use of the box. One
-    with no lock under it is refused in a test too, as it would stay when the lock is gone. This comment is allowed where
-    `swift-format-ignore`, `@Suppress` and `eslint-disable` are refused, as exceptions that a file writes for itself:
-    those silence what can be mended, and this names what cannot, of a closed list, by a reason that stands where the
-    lock does.
+    it is refused, and so it is above a lock whose value is written with a generic parameter of a type around it
+    (`Mutex<Value>`, `Mutex<[Value]>` or `Mutex<(value: Value?, count: Int)>` in `final class Box<Value>`), as one
+    reason would cover every use of the box. A type of its own that is named there and holds a `Value` itself is
+    accepted (`Mutex<State>` with `struct State { var value: Value }`), as a job of any value may be the one owner of a
+    real resource: the reason names that resource. Where no type is written (`Mutex(Value())`), what the argument says
+    of it is read, and of a type in an `extension Box` the parameters of `Box` are not known, as it may be declared in
+    another file. One with no lock under it is refused in a test too, as it would stay when the lock is gone. This
+    comment is allowed where `swift-format-ignore`, `@Suppress` and `eslint-disable` are refused, as exceptions that a
+    file writes for itself: those silence what can be mended, and this names what cannot, of a closed list, by a reason
+    that stands where the lock does.
 
     One shape needs no comment: a `let` in the body of a synchronous function that itself calls
     `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
-    as such a function has no task that could return them. The call's closure alone names the lock, and no closure,
-    function or getter within it or beside it does; and the function only calls the lock's methods, and gives it neither
-    to a call nor another name: nothing in the syntax tells whether any of these outlives the call. One in a closure, in
-    an `async` function, which has a task group for it, or in a function that calls another that calls
+    as such a function has no task that could return them. The `let` makes the lock itself (`= Mutex(0)`), and takes
+    none that a call or another name gives it. The call's closure alone names the lock, and no other closure (in its
+    capture list too), function or getter within it or beside it does; and each use of the name calls one of the lock's
+    methods there and then, and gives neither the lock (`answers.self` too) nor a method of it (`answers.withLock` with
+    no call) to a call or another name: nothing in the syntax tells whether any of these outlives the call. One in a
+    closure, in an `async` function, which has a task group for it, or in a function that calls another that calls
     `concurrentPerform` is reported.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,

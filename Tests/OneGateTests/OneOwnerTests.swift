@@ -29,8 +29,9 @@ private func named(_ line: Int, _ what: String, _ locks: String = "Mutex") -> St
 
 @Test(arguments: [
   "Mutex", "Atomic", "AtomicLazyReference", "NSLock", "NSRecursiveLock", "NSCondition",
-  "NSConditionLock", "OSAllocatedUnfairLock", "os_unfair_lock", "DispatchSemaphore",
-  "pthread_mutex_t", "pthread_rwlock_t", "ManagedAtomic", "NIOLock", "NIOLockedValueBox",
+  "NSConditionLock", "OSAllocatedUnfairLock", "os_unfair_lock", "os_unfair_lock_s",
+  "os_unfair_lock_t", "DispatchSemaphore", "pthread_mutex_t", "pthread_rwlock_t", "ManagedAtomic",
+  "NIOLock", "NIOLockedValueBox",
 ])
 func eachLockIsFoundByItsNameAModuleBeforeItOrNot(name: String) throws {
   for written in [name, "Bags.\(name)", "`\(name)`"] {
@@ -97,6 +98,10 @@ func whatOnlyLooksLikeALockIsNoFinding(text: String) throws {
     (
       "let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)",
       "init() { lock.initialize(to: os_unfair_lock()) }"
+    ),
+    (
+      "let lock: os_unfair_lock_t = {\n    let made = os_unfair_lock_t.allocate(capacity: 1)\n    made.initialize(to: os_unfair_lock())\n    return made\n  }()",
+      ""
     ),
     (
       "let lock: NSLock = {\n    let made = NSLock()\n    made.name = \"a\"\n    return made\n  }()",
@@ -189,12 +194,35 @@ func aTestMayHoldALock(imported: String, file: String) throws {
   let fix = try #require(try findings("let state = Mutex(0)\n").first).fix
   var rest = fix[...]
   for said in [
-    "(async let, a task group)", "an AsyncStream that one task reads", "yield waits for nobody",
-    "an actor", "with no await between", "which a lock did not let them",
-    "// one-owner: <kind>: <why>", "outside-the-process", "signal-handler", "synchronous-caller",
+    "(async let, a task group)", "an AsyncStream that one task reads",
+    "made with a bufferingPolicy",
+    "yield waits for nobody", "answers whether something was dropped",
+    "not a Task { await owner.add(x) } each time", "an actor", "with no await between",
+    "which a lock did not let them", "where work must happen once for all who ask, keep its Task",
+    "before the first await", "in the README of https://github.com/at-least/one-gate",
+    "// one-owner: <kind>: <why>", "outside-the-process",
+    "signal-handler", "synchronous-caller", "a synchronous function of your own is none",
   ] {
     let place = try #require(rest.range(of: said), "\(said) is not in its order in: \(fix)")
     rest = rest[place.upperBound...]
+  }
+}
+
+/// No exception may stand over a parameter, so its finding says how the lock comes to one that may have it; the others,
+/// which have a declaration of their own to mend, do not.
+@Test func theFixOfALockHandedOnAloneSaysToHandOnTheTypeThatHoldsIt() throws {
+  let way = "hand on the type that holds the lock in its private let"
+  let exception = "// one-owner: synchronous-caller: a render callback of the system's reads it"
+  for (text, isHandedOn) in [
+    ("func fill(in slot: borrowing Mutex<Int?>) {}", true),
+    ("let fill = { (slot: borrowing Mutex<Int?>) in }", true),
+    ("func fill(\n  \(exception)\n  slot: borrowing Mutex<Int?>\n) {}", true),
+    ("let state = Mutex(0)", false), ("func make() -> NSLock { made }", false),
+    ("\(exception)\nlet state = Mutex(0)", false),
+  ] {
+    let found = try findings("\(text)\n")
+    #expect(found.count == 1, "\(text)")
+    #expect(found.first?.fix.contains(way) == isHandedOn, "\(text): \(found)")
   }
 }
 
@@ -226,6 +254,14 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
     "final class Kite {\n  \(exception)\n  private let state: Atomic<Int>\n  init() { state = Atomic(0) }\n}",
     "#if os(macOS)\n  \(exception)\n  private let state = Atomic(0)\n#endif",
     "final class Box<Value> {\n  \(exception)\n  private let count = Atomic<Int>(0)\n}",
+    // a job of any value may be the one owner of a real resource
+    "final class Job<Value> {\n  struct State { var value: Value }\n  \(exception)\n  private let state: Atomic<State>\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(MemoryLayout<Value>.size)\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(Value.allCases.count)\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic(first is Value)\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state: Atomic<Kite.Value>\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state: Atomic<Int> = Atomic(Value.bitWidth)\n}",
+    "final class Box<Value> {\n  \(exception)\n  private let state = Atomic<Int>(Value.bitWidth)\n}",
   ] {
     #expect(try owners("\(text)\n") == [], "\(text)")
   }
@@ -234,13 +270,35 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
 @Test(arguments: [
   "Mutex(nil as Value?)", "Mutex(Value?.none)", "Mutex(Optional<Value>.none)", "Mutex(Value())",
   "Mutex<Swift.Optional<Value>>(nil)", "OSAllocatedUnfairLock(initialState: Value?.none)",
+  "Mutex([Value]())", "Mutex([String: Value].init())", "Mutex((nil as Value?, 0))",
+  "Mutex([Value()])", "Mutex([0: Value()])", "Mutex(Set<Value>())", "Mutex.init(nil as Value?)",
+  "Mutex(try! Value())",
 ])
 func anExceptionAboveABoxWhoseValueIsInferredIsRefused(made: String) throws {
-  let found = try owners(
-    "final class Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state = \(made)\n}\n"
-  )
+  let found = try owners(ofABoxWith: "private let state = \(made)")
   #expect(found.count == 1)
-  #expect(found.first?.contains("a lock of Value, a generic parameter") == true, "\(found)")
+  #expect(found.first?.hasPrefix(refusalOfABox) == true, "\(found)")
+}
+
+@Test(arguments: [
+  "Value", "Value?", "Value!", "[Value]", "[String: Value]", "[Value: Int]",
+  "(value: Value?, count: Int)", "Result<Value, any Error>?", "Result<[Value], any Error>",
+  "Swift.Optional<Value>", "(Value) -> Void", "State<Value>", "Value.Element", "any Sink<Value>",
+])
+func anExceptionAboveABoxIsRefusedHoweverItsValueIsWritten(value: String) throws {
+  for declared in ["state: Mutex<\(value)>", "state = Synchronization.Mutex<\(value)>(made)"] {
+    let found = try owners(ofABoxWith: "private let \(declared)")
+    #expect(found.count == 1, "\(declared)")
+    #expect(found.first?.hasPrefix(refusalOfABox) == true, "\(declared): \(found)")
+  }
+}
+
+private let refusalOfABox =
+  "2: the exception stands above a lock whose value is written with Value, a generic parameter"
+
+private func owners(ofABoxWith declaration: String) throws -> [String] {
+  try owners(
+    "final class Box<Value> {\n  // one-owner: outside-the-process: why\n  \(declaration)\n}\n")
 }
 
 /// It answers for the one lock under it.
@@ -315,16 +373,27 @@ private let onALock = "private let state = Mutex(0)"
       "in an Atomic"
     ),
     (
-      "final class Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state: Mutex<Value>\n}",
-      2, "a lock of Value, a generic parameter", "in the type that knows what the state is"
-    ),
-    (
-      "actor Box<Value> {\n  // one-owner: outside-the-process: why\n  private let state = Mutex<Value?>(nil)\n}",
-      2, "a lock of Value, a generic parameter", "in the type that knows what the state is"
+      "final class First<Value: Sendable>: Sendable {\n  // one-owner: synchronous-caller: why\n  private let state = Mutex<(value: Value?, count: Int)>((nil, 0))\n}",
+      2, "a lock whose value is written with Value, a generic parameter",
+      "in the type that knows what the state is"
     ),
     (
       "// one-owner: outside-the-process: why\nfileprivate let state = Mutex(0)", 1,
       "stands above a let that is not private", "in a private let"
+    ),
+    // a reason that runs on
+    (
+      "// one-owner: outside-the-process: the database\n// has one writer at a time\n\(onALock)", 1,
+      "the line under the exception is a comment too, and an exception is one line, however long",
+      "on the exception's own line, however long"
+    ),
+    (
+      "// one-owner: outside-the-process: why\n/// The writer.\n\(onALock)", 1,
+      "the line under the exception is a comment too", "below its doc comment"
+    ),
+    (
+      "// one-owner: outside-the-process: why\n// What the reader answers.\nfunc answer() {}", 1,
+      "the line under the exception is a comment too", "delete the exception where the lock is gone"
     ),
     // none under it
     (
@@ -350,7 +419,8 @@ func anExceptionThatDoesNotHoldIsRefusedAtItsLine(
   #expect(refused.said.contains(what), "\(refused.said)")
   #expect(refused.fix.contains(fix), "\(refused.fix)")
   // the lock it stands above is told of by it alone, and any other as with no exception
-  #expect(found.count == (what.hasPrefix("no declaration") && text.contains("Mutex") ? 2 : 1))
+  let isAboveNoLock = what.hasPrefix("no declaration") || what.contains("a comment too")
+  #expect(found.count == (isAboveNoLock && text.contains("Mutex") ? 2 : 1))
 }
 
 @Test func eachFaultOfAnExceptionIsSaidAtOnce() throws {
@@ -387,6 +457,16 @@ private func shape(
   for text in [
     shape(), shape(of: "init(count: Int)"), shape(of: "var all: [Int: Int]"),
     shape(lock: "let answers = OSAllocatedUnfairLock(initialState: [Int: Int]())"),
+    shape(lock: "let answers = Synchronization.Mutex<[Int: Int]>.init([:])"),
+    shape(lock: "let answers: Mutex<[Int: Int]> = .init([:])"),
+    shape(lock: "let answers = try Mutex(read())"),
+    shape(lock: "let answers = try unsafe Mutex(pointer.pointee)"),
+    shape(
+      call:
+        "DispatchQueue.concurrentPerform(iterations: 2) { [answers] at in answers.withLock { $0[at] = 1 } }"
+    ),
+    // a value read in the arguments of another call
+    shape(end: "return sorted(answers.withLock { $0 })"),
     shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
     shape(
       call:
@@ -412,6 +492,18 @@ private func shape(
   // what it is handed to may outlive the call
   shape(end: "hold(answers)"), shape(end: "let later = answers"),
   shape(end: "var now: Int { answers.withLock { $0.count } }"),
+  shape(end: "kept = Holder(answers.self)"), shape(end: "later.append(answers.unlock)"),
+  shape(end: "return answers.withLock { hold(answers) ?? $0 }"),
+  shape(end: "later = { [answers] in 1 }"),
+  shape(
+    end: "later = { [kept = answers] in\n    let answers = kept.count\n    return answers\n  }"),
+  shape(end: "later = { [kept = answers] answers in kept.add(answers) }"),
+  // the lock is another's already
+  shape(lock: "let answers = registered(Mutex<[Int: Int]>([:]))"),
+  shape(lock: "let answers: Mutex<[Int: Int]> = shared"),
+  shape(lock: "let answers: Mutex<[Int: Int]> = .shared"),
+  shape(lock: "let answers: Mutex<[Int: Int]> = .registered()"),
+  shape(lock: "let answers: Holder<Mutex<Int>> = .init()"),
   // another function's call
   shape(call: "eachAtOnce(count) { at in answers.withLock { $0[at] = at } }"),
   shape(
@@ -427,6 +519,18 @@ private func shape(
 func whatOnlyLooksLikeTheShapeIsFound(text: String) throws {
   let line = text.hasPrefix("let work") ? 3 : 2
   #expect(try owners(text) == [named(line, "the declaration of answers")])
+}
+
+@Test func aLockThatIsKeptBesideTheShapeIsFound() throws {
+  let text = """
+    func fill(n: Int) -> Int {
+      let answers = Mutex(0)
+      DispatchQueue.concurrentPerform(iterations: n) { _ in answers.withLock { $0 += 1 } }
+      kept = Holder(answers.self)
+      return 0
+    }
+    """
+  #expect(try owners(text) == [named(2, "the declaration of answers")])
 }
 
 @Test func aLockThatHoldsNoValueTakesNoAnswers() throws {
