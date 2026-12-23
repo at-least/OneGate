@@ -279,8 +279,11 @@ is `true` is left out where it is not so.
     looked for: a report of which nothing tells whether it is of these tests is refused too, and where it is not known
     whether macOS was still writing one, the run says so and passes. A run whose result bundle cannot be read is refused,
     as nothing else says what each test came to, and the bundle is kept. The tests skipped are named, with the reason
-    where the bundle has it. A test the build leaves out, as one under an
-    `#if` it does not meet or in a file its project excludes, is in no such list.
+    where the bundle has it. A test the build leaves out, as one under an `#if` it does not meet or in a file its project
+    excludes, is in no such list. On a Mac a crash of a process named `xctest`, of whatever repository's tests, fails the
+    UI tests that run at that time, with "Critical process xctest crashed" and none of their assertions failed. The report
+    `xctest-<time>.ips` in `~/Library/Logs/DiagnosticReports` names the test bundle that crashed: where it is another
+    repository's, run yours again; where it is your own, mend that crash.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.
@@ -813,6 +816,10 @@ swift build --package-path ~/.cache/one-gate/source-0.43.0 --configuration relea
 install -d ~/.local/bin
 install ~/.cache/one-gate/source-0.43.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
+
+`~/.local/bin` has to be on the PATH of whatever starts `one-gate`: your shell, a git hook, a timer. Where
+`command -v one-gate` prints nothing after the install, write `export PATH="$HOME/.local/bin:$PATH"` into the file your
+shell reads as it starts (`~/.profile`, or zsh's `~/.zshenv`) and open a new shell.
 
 Where `~/.local/bin/one-gate` is a link to a program that a script of one's own installs, that script is what installs
 the new version: `install`, Linux's and macOS's alike, puts a file in the link's place and leaves the linked program as

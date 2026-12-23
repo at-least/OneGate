@@ -4,10 +4,11 @@ import OneGateFixtures
 import Testing
 
 /// What is asked of the machine once xcodebuild has ended, by stand-ins of xcodebuild, xcrun and pgrep: a machine too busy
-/// to answer takes nothing from what the tests came to.
+/// to answer takes nothing from what the tests came to. One test asks the system itself of a real crash.
 
 /// Builds a bundle of one test, lists it, and ends its run with 0, a record left and, where the file `crashed` is there,
-/// a report of macOS that names the bundle's program.
+/// a report of macOS that names the bundle's program. The build runs the file `build-does` as well, and the run
+/// the file `run-does`, where one is there.
 private let xcodebuild = """
   #!/bin/sh
   state=${0%/*}
@@ -18,6 +19,7 @@ private let xcodebuild = """
         cp "$state/Info.plist" dd/Build/Products/KiteTests.xctest
         cp "$0" dd/Build/Products/KiteTests.xctest/KiteTests
         [ ! -e "$state/builds-no-program" ] || rm dd/Build/Products/KiteTests.xctest/KiteTests
+        [ ! -e "$state/build-does" ] || . "$state/build-does"
         exit ;;
       *.json)
         echo '{"errors": [], "values": [{"enabledTests": [{"identifier": "KiteTests/flies()"}], "disabledTests": []}]}' >"$word"
@@ -29,6 +31,7 @@ private let xcodebuild = """
         sleep 0.1
         [ ! -e "$state/crashed" ] || echo "44bc71dd-0c9e-353e-a260-403979b6ccd2" >"$state/reports/KiteTests.ips"
         [ ! -e "$state/crashed-unreadably" ] || mkdir "$state/reports/KiteTests.ips"
+        [ ! -e "$state/run-does" ] || . "$state/run-does"
         echo "** TEST EXECUTE SUCCEEDED **"
         exit ;;
     esac
@@ -82,8 +85,12 @@ private struct Ran {
   }
 }
 
-/// Runs one "xcodebuild-test" on the stand-ins, each question after its tests given `seconds`.
-private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
+/// A repository of one "xcodebuild-test", and in it the folder `state` of the stand-ins, `programs` by their names, and of
+/// the files `planted` for them.
+private func inTheKitesRepository<Result>(
+  programs: [String: String], planted: [String: String],
+  _ work: (_ folder: String, _ state: String) throws -> Result
+) throws -> Result {
   try inRepository([
     "Tests/a.swift": "a", ".gitignore": "dd/\nstate/\n",
     "one-gate.json": """
@@ -92,12 +99,19 @@ private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
     """,
   ]) { folder in
     let state = "\(folder)/state"
-    try write(
-      [
-        "xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep, "Info.plist": bundlesInfo,
-        "asked": "", "reports/.keep": "",
-      ].merging(planted) { $1 }, in: state)
-    for program in ["xcodebuild", "xcrun", "pgrep"] { try makeExecutable("\(state)/\(program)") }
+    try write(programs, in: state)
+    for program in programs.keys { try makeExecutable("\(state)/\(program)") }
+    try write(["Info.plist": bundlesInfo].merging(planted) { $1 }, in: state)
+    return try work(folder, state)
+  }
+}
+
+/// Runs the "xcodebuild-test" on the stand-ins, each question after its tests given `seconds`.
+private func run(_ planted: [String: String], seconds: Int = 3) throws -> Ran {
+  try inTheKitesRepository(
+    programs: ["xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep],
+    planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }
+  ) { folder, state in
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let (end, text) = try attempt(
       [
@@ -208,3 +222,112 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
   #expect(!ran.text.contains(testsRan), "\(ran.text)")
   #expect(ran.record == "what each test came to\n", "\(ran.text)")
 }
+
+#if os(macOS)
+  /// The program that crashes, whose name no other project's program has: a crash of a process named xctest fails whatever
+  /// UI test runs on the Mac at that time.
+  private let crasher = "interrupted-gate"
+
+  /// The folder macOS writes the reports of the user's crashes in, in the home the system holds of the user, whatever HOME
+  /// and CFFIXED_USER_HOME say.
+  private func folderOfReports() throws -> String {
+    guard let user = unsafe getpwuid(getuid()) else {
+      throw Refused(
+        "the system holds no user of the number \(getuid()), whose home has the reports")
+    }
+    return unsafe "\(String(cString: user.pointee.pw_dir))/Library/Logs/DiagnosticReports"
+  }
+
+  /// Whether the system answers that this process may not read `folder`, as in a sandbox that hides it: false for one that
+  /// is not there and for every other fault, which the test is to fail by.
+  private func mayNotRead(_ folder: String) -> Bool {
+    do {
+      _ = try FileManager.default.contentsOfDirectory(atPath: folder)
+      return false
+    } catch {
+      return (error as? CocoaError)?.code == .fileReadNoPermission
+    }
+  }
+
+  /// The reports in `folder` of crashes of `crasher`.
+  private func reportsOfTheCrasher(in folder: String) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: folder)
+      .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
+  }
+
+  /// The crash, its report and dwarfdump are the system's, and the program is one-gate itself, which looks in the user's
+  /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
+  /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen
+  /// nothing is crashed, as nobody would remove it.
+  @Test(
+    .disabled(
+      if: try mayNotRead(folderOfReports()),
+      """
+      this process may not read ~\(NSUserName())/Library/Logs/DiagnosticReports, where macOS writes the reports of \
+      crashes, as in a sandbox that hides it: a run outside a sandbox runs this test
+      """))
+  func aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt() throws {
+    let xcrunOfTheSystem = try programOnPath("xcrun")
+    let contents = "dd/Build/Products/Debug/KiteTests.xctest/Contents"
+    let bundle = "\(contents)/MacOS/KiteTests"
+    let folderOfReports = try folderOfReports()
+    try inTheKitesRepository(
+      programs: ["xcodebuild": xcodebuild, "xcrun": xcrun],
+      planted: [
+        // of bytes no other run's has, and so of a UUID of its own
+        "kite.c": "const char kite[] = \"\(UUID().uuidString)\";\n",
+        // laid out as Xcode builds one for macOS, in place of the flat one, as one for iOS is
+        "build-does": """
+        rm -r dd/Build/Products/KiteTests.xctest
+        mkdir -p \(contents)/MacOS
+        cp "$state/Info.plist" \(contents)
+        "\(xcrunOfTheSystem)" clang -bundle -o \(bundle) "$state/kite.c" || exit 9
+        "\(xcrunOfTheSystem)" dwarfdump --uuid \(bundle) | cut -d ' ' -f 2 | tr A-F a-f >"$state/uuid"
+        """,
+        "dwarfdump-does": #"exec "\#(xcrunOfTheSystem)" "$@""#,
+        // macOS begins the report some 0.1 s after the process has ended, by when a real xcodebuild still writes its
+        // record: this one waits for the report, for some 30 s where none comes
+        "run-does": """
+        "\(try besideTheTests(crasher))" crashes-as-it-exits "$PWD/\(bundle)"
+        ended=$?
+        [ $ended = \(128 + SIGABRT) ] || { echo "\(crasher) ended with $ended, and not by SIGABRT"; exit 9; }
+        reports="\(folderOfReports)"
+        looks=0
+        until grep -qsF -f "$state/uuid" "$reports/\(crasher)-"*.ips || [ $looks -ge 600 ]; do
+          looks=$((looks + 1))
+          sleep 0.05
+        done
+        """,
+      ]
+    ) { folder, state in
+      let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+      let crashed = try attempt(
+        [try besideTheTests("one-gate"), "test", "p"], in: folder,
+        environment: .ofThisProcess(
+          adding: ["PATH": "\(state):\(path)"], leavingOut: ["CFFIXED_USER_HOME"]))
+      #expect(crashed.end == .exited(1), "\(crashed.text)")
+      #expect(
+        crashed.text.contains(
+          "every test passed, but a process that held them crashed as it exited: "),
+        "\(crashed.text)")
+      let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
+      let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
+      let all = try reportsOfTheCrasher(in: folderOfReports)
+      let reports = all.filter {
+        // one of another run of this test may be removed meanwhile
+        guard let text = FileManager.default.contents(atPath: $0) else { return false }
+        return String(decoding: text, as: UTF8.self).lowercased().contains(uuid.output.1)
+      }
+      for report in reports { try FileManager.default.removeItem(atPath: report) }
+      #expect(
+        reports.count == 1,
+        """
+        one report in \(folderOfReports) was to name \(uuid.output.1), the UUID of the bundle, and these do: \(reports). \
+        Reports of \(crasher) there: \(all.count). macOS saves no more of one name once some 25 are there: where that is \
+        why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again
+        """)
+      #expect(
+        crashed.text.contains("names: \(reports.joined(separator: ", "))"), "\(crashed.text)")
+    }
+  }
+#endif
