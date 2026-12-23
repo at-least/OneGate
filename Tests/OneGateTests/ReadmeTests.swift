@@ -188,7 +188,8 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
   let every = Due(
     repository: "r", origin: "o", commit: "c", system: "s", run: "r", failedOnGitHub: "f",
-    noEndOnGitHub: "n")
+    noEndOnGitHub: "n", failedOnOwnMachine: "f", undecidedOnOwnMachine: "u", lastPassed: "p",
+    lastPassedAt: "t")
   let printed = try JSONSerialization.jsonObject(with: Data(try every.line().utf8))
   #expect(
     try rows(under: "| key | what it holds |").sorted()
@@ -197,6 +198,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     try rows(under: "| exit status | how it ended | noted on the commit |")
       == [0, passedWithNoNote, 1, passedAtTheSecondRunAlone, couldNotRun].map(String.init)
       + ["128 and a signal's number"])
+  #expect(try readme().contains(", or `\(Due.noPass)` where none of those looked at has one"))
   #expect(try readme().contains("and `onegate due` ends with \(notEachLookedAt)."))
   let ofReads =
     "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where"

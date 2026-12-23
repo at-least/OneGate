@@ -142,7 +142,7 @@ struct Known: Codable, Equatable {
     }
   }
 
-  mutating func seeCI(_ ended: EndOnCI?, tip: String, at now: Date) {
+  mutating func seeCI(_ ended: EndOfACommit?, tip: String, at now: Date) {
     let commit: String?
     switch ended {
     case .passed(let passed)?:

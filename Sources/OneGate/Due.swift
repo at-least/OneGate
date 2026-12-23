@@ -8,8 +8,9 @@ let undecidedAtMost = 2
 /// The exit status of `onegate due` where a clone could not be looked at: what it printed holds of the others.
 let notEachLookedAt: Int32 = 75
 
-/// One thing that is due, as `onegate due` prints it: a run, by `system` and `run`, or a failure on GitHub's machines to
-/// be told. The README's table says each key.
+/// One thing that is due, as `onegate due` prints it: a run, by `system` and `run`, or what is to be told of runs that
+/// ended: a failure, on GitHub's machines or on one's own, a commit whose runs on one's own decided nothing, or that
+/// GitHub ended none. A run of the whole gate says the last pass beside it. The README's table says each key.
 struct Due: Encodable, Equatable {
   let repository: String
   let origin: String
@@ -18,7 +19,13 @@ struct Due: Encodable, Equatable {
   var run: String?
   var failedOnGitHub: String?
   var noEndOnGitHub: String?
+  var failedOnOwnMachine: String?
+  var undecidedOnOwnMachine: String?
+  var lastPassed: String?
+  var lastPassedAt: String?
 
+  /// `lastPassed` where no commit looked at has a pass: it is said, as a key left out could mean something else.
+  static let noPass = "none"
   static let wholeGate = "onegate test --all --note \(Run.unattended)"
   static let reads = "onegate reads --note"
 
@@ -155,31 +162,48 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     return look
   }
 
-  let failure = try notes.failure(of: tip)
   for system in GateSystem.allCases where systems.contains(system) {
     let gate = "the whole gate on \(system.rawValue)"
     if onGitHub.contains(system) {
       look.said.append("\(gate) is left out, as GitHub runs it by \(gateWorkflow)")
       continue
     }
+    let ends = try notes.onOwnMachines(running: system, tip: tip)
+    if let failed = ends.failed {
+      var told = due(of: failed.commit)
+      (told.system, told.failedOnOwnMachine) = (system.rawValue, failed.what)
+      look.due.append(told)
+      look.said.append("\(failed.commit.prefix(12)) failed on \(system.rawValue)")
+    }
+    if let undecided = ends.leftUndecided {
+      var told = due(of: undecided.commit)
+      (told.system, told.undecidedOnOwnMachine) = (system.rawValue, undecided.last)
+      look.due.append(told)
+      look.said.append(
+        "\(undecided.runs) runs of \(undecided.commit.prefix(12)) on \(system.rawValue) decided nothing"
+      )
+    }
     if try notes.note(of: tip, in: noteRef(of: system)) != nil {
       look.said.append("\(gate) is left out, as it passed")
       continue
     }
-    if let failed = failure?.whatFailed(on: system) {
+    if let failed = ends.failed, failed.commit == tip {
       look.said.append(
-        "\(gate) is left out until main moves or it is run by hand, as it failed: \(failed)")
+        "\(gate) is left out until main moves or it is run by hand, as it failed: \(failed.what)")
       continue
     }
-    let undecided = undecidedEnds(in: try notes.note(of: tip, in: undecidedRef(of: system)))
-    if undecided.count >= undecidedAtMost {
+    if let undecided = ends.leftUndecided, undecided.commit == tip {
       look.said.append(
-        "\(gate) is left out until main moves or it is run by hand, as \(undecided.count) runs decided nothing, the last "
-          + "so: \(undecided.last ?? "")")
+        "\(gate) is left out until main moves or it is run by hand, as \(undecided.runs) runs decided nothing, the last "
+          + "so: \(undecided.last)")
       continue
     }
     var run = due()
     (run.system, run.run) = (system.rawValue, Due.wholeGate)
+    run.lastPassed = ends.lastPassed ?? Due.noPass
+    run.lastPassedAt = try ends.lastPassed.map {
+      try notes.timeOfTheNote(of: $0, in: noteRef(of: system)).formatted(.iso8601)
+    }
     look.due.append(run)
     look.said.append("\(gate) is due")
   }

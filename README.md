@@ -907,18 +907,22 @@ GitHub's.
 `onegate due --each <folder of clones> [--repository <folder of one elsewhere>]…` looks at each clone once and runs
 nothing. It fetches origin's main and origin's `refs/notes/gate*` into refs of its own and moves no branch of the clone.
 Two runs of it on one clone are not to overlap, as git refuses one of two fetches that move the same ref. On standard
-output it prints a line of JSON for each thing that is due, and nothing else; on standard error a line for each clone,
-with what is left out and why. Each object has the first three keys, and those of its kind:
+output it prints a line of JSON for each thing that is due or is to be told, and nothing else; on standard error a line
+for each clone, with what is left out and why. Each object has the first three keys, and those of its kind:
 
 | key | what it holds |
 | --- | --- |
 | `repository` | the name of the clone's folder, a bare clone's without `.git` |
 | `origin` | the address of its origin, as its configuration has it |
 | `commit` | the whole id of the commit it is about |
-| `system` | of a run: the system it is to run on, `Linux` or `macOS` |
+| `system` | of a run: the system it is to run on, `Linux` or `macOS`; of `failedOnOwnMachine` and `undecidedOnOwnMachine`: the system it is about |
 | `run` | of a run: the command, to be run in a clone with that commit checked out |
 | `failedOnGitHub` | of the newest commit with an end on GitHub's machines, where that is a failure: what its note says failed |
 | `noEndOnGitHub` | of main's tip: since when GitHub's machines ended no run of main, which moved on |
+| `failedOnOwnMachine` | of the newest commit with an end on `system`, which GitHub does not run, where that is a failure: what its note says failed |
+| `undecidedOnOwnMachine` | of the newest commit after that end that is due no more on `system`, as its runs decided nothing, and is no failure: what the note of the last of them says |
+| `lastPassed` | of a run of the whole gate: the whole id of the newest commit of main with a pass noted on `system`, or `none` where none of those looked at has one |
+| `lastPassedAt` | beside a `lastPassed` that is a commit: when that pass was noted, in ISO 8601 |
 
 - A whole gate is due of main's tip, on each system `onegate.json` names there, unless origin has a note of its pass on
   that system, or of its failure: a commit that failed is run again by hand alone, and what is due next is main's next
@@ -947,8 +951,17 @@ with what is left out and why. Each object has the first three keys, and those o
   `refs/notes/gate-reads`, which `onegate reads --note` writes: `ReadsLook` in Sources/OneGate/MainsNotes.swift has its
   keys.
 - A failure on GitHub's machines is printed at each look until a later commit's run ended, or a run begun again passed.
-  That no run ended is printed once `longestWaitForCI` in Sources/OneGate/MainsNotes.swift went by since the oldest
-  commit that waits was made: git knows no time of a push, so a commit made long before its push is named too early.
+  One on a machine of one's own is printed so too, for each system that `onegate.json` names and GitHub does not run, by
+  itself: until a pass is noted on the commit, or a pass or a failure on a later one. It is no run, and the commit is
+  not due again for it; where main moved on, the run of its tip is printed beside it.
+- A commit that `undecidedAtMost` in Sources/OneGate/Due.swift runs decided nothing of is printed at each look in the
+  same way, by `undecidedOnOwnMachine`. As such a run is no end, a failure of an earlier commit is printed beside it.
+- Each run of the whole gate says since when main has no pass on its system, by `lastPassed` and `lastPassedAt`, so that
+  a machine that never has room for one is seen. Main's last commits are looked at, as many as `mainsCommitsRead` in
+  Sources/OneGate/MainsNotes.swift. The time is that of the commit in `refs/notes/gate/<system>` that gave the note.
+- That no run of GitHub's ended is printed once `longestWaitForCI` in Sources/OneGate/MainsNotes.swift went by since the
+  oldest commit that waits was made: git knows no time of a push, so a commit made long before its push is named too
+  early.
 - What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
   fails there. A repository whose main has its gate in `Gate/` is left out whole.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's

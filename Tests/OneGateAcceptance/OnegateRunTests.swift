@@ -199,7 +199,7 @@ import Testing
     }
     let tip = try gitAnswer(["rev-parse", "main"], in: "\(home)/origins/app")
     let line =
-      #"{"commit":"\#(tip)","origin":"\#(home)/origins/app","repository":"app","run":"onegate test --all --note --unattended","system":"Linux"}"#
+      #"{"commit":"\#(tip)","lastPassed":"none","origin":"\#(home)/origins/app","repository":"app","run":"onegate test --all --note --unattended","system":"Linux"}"#
     let look = try due("--each", "clones")
     #expect(look.end == .exited(0), "\(look.said)")
     #expect(look.lines == "\(line)\n")

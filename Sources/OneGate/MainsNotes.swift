@@ -89,12 +89,71 @@ package struct MainsNotes {
     try note(of: commit, in: failuresRef).map(FailureNote.init)
   }
 
+  /// The tip and the commits of main before it that a look reads the notes of, the newest first.
+  private func mainsLastCommits(before tip: String) throws -> [String] {
+    try answer(
+      git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
+    ).split(separator: "\n").map(String.init)
+  }
+
+  /// What the runs of `system`, which GitHub does not run, came to on main's last commits.
+  mutating func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
+    let passes = try noted(in: noteRef(of: system))
+    let commits = try mainsLastCommits(before: tip)
+    var whatFailed: String?
+    let ended = try newestEnd(of: commits, passed: passes.contains) { commit in
+      whatFailed = try failure(of: commit)?.whatFailed(on: system)
+      return whatFailed != nil
+    }
+    var ends = OnOwnMachines(lastPassed: commits.first(where: passes.contains))
+    if case .failed(let commit)? = ended, let whatFailed { ends.failed = (commit, whatFailed) }
+    // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
+    for commit in commits.prefix(while: { $0 != ended?.commit }) {
+      let undecided = undecidedEnds(in: try note(of: commit, in: undecidedRef(of: system)))
+      if undecided.count >= undecidedAtMost, let last = undecided.last {
+        ends.leftUndecided = (commit, undecided.count, last)
+        break
+      }
+    }
+    return ends
+  }
+
+  /// When the note `ref` has on `commit` came to be as it is, by the commits of the notes' ref, as a pass's note holds no
+  /// time. No contents are read, so a clone that holds none asks origin for nothing.
+  func timeOfTheNote(of commit: String, in ref: String) throws -> Date {
+    // git keeps a note at its commit's id, and puts a folder of two characters more before the rest of it as the notes
+    // grow many
+    let paths = (0..<commit.count / 2).map { folders in
+      (0..<folders).map { commit.dropFirst($0 * 2).prefix(2) + "/" }.joined()
+        + commit.dropFirst(folders * 2)
+    }
+    let mark = "noted "
+    let log = try answer(
+      git(
+        ["log", "--format=\(mark)%ct", "--raw", "--no-abbrev", "--no-renames", fetched(ref), "--"]
+          + paths), in: clone)
+    for change in log.components(separatedBy: mark).dropFirst() {
+      let lines = change.split(separator: "\n")
+      // :<mode before> <mode after> <contents before> <contents after> <letter>\t<path>
+      let files = lines.dropFirst().map { $0.split(separator: " ") }
+      // the commit that spread the names over folders took the note from one path to another, and is not when it was added
+      if files.count == 2, files.allSatisfy({ $0.count == 5 }),
+        Set(files.map { $0[2] }) == Set(files.map { $0[3] })
+      {
+        continue
+      }
+      guard let time = lines.first.flatMap({ TimeInterval($0) }) else { break }
+      return Date(timeIntervalSince1970: time)
+    }
+    throw Refused(
+      "git lists a note on \(commit) in \(fetched(ref)) and git log of that ref names no commit that added it, so when it was "
+        + "noted is not known: look at git log --raw \(fetched(ref)) in \(clone)")
+  }
+
   /// What GitHub's runs of `systems` came to on main's last commits.
   package mutating func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     let passes = try systems.map { try noted(in: noteRef(of: $0)) }
-    let commits = try answer(
-      git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
-    ).split(separator: "\n").map(String.init)
+    let commits = try mainsLastCommits(before: tip)
     func passed(_ commit: String) -> Bool {
       !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
     }
@@ -123,7 +182,7 @@ package struct MainsNotes {
 package struct OnGitHub {
   /// The newest first.
   let commits: [String]
-  package let ended: EndOnCI?
+  package let ended: EndOfACommit?
   package let lastPassed: String?
   /// What GitHub's run noted on the commit, where `ended` is a failure.
   fileprivate let noteOfTheEnd: String?
@@ -137,11 +196,21 @@ package struct OnGitHub {
   }
 }
 
+/// What the runs of one system by machines of one's own came to on main's last commits.
+struct OnOwnMachines {
+  /// The newest commit with an end on the system, where that is a failure, and what its note says failed.
+  var failed: (commit: String, what: String)?
+  /// The newest commit after the newest end that `undecidedAtMost` runs decided nothing of: how many did, and what the
+  /// note says of the last.
+  var leftUndecided: (commit: String, runs: Int, last: String)?
+  let lastPassed: String?
+}
+
 /// What a note that git lists and does not give is told as.
 let noteNotRead = "its note cannot be read"
 
-/// What GitHub's runs of a commit came to, by the notes on it.
-package enum EndOnCI: Equatable {
+/// What the whole gate's runs of a commit came to, GitHub's or those of a machine of one's own, by the notes on it.
+package enum EndOfACommit: Equatable {
   case passed(String)
   case failed(String)
 
@@ -156,7 +225,7 @@ package enum EndOnCI: Equatable {
 /// begun again, stands over it.
 package func newestEnd(
   of commits: [String], passed: (String) -> Bool, failed: (String) throws -> Bool
-) rethrows -> EndOnCI? {
+) rethrows -> EndOfACommit? {
   for commit in commits {
     if passed(commit) { return .passed(commit) }
     if try failed(commit) { return .failed(commit) }
