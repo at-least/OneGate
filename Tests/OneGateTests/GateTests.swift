@@ -474,7 +474,7 @@ private let twoStepsFiles = [
     #expect(
       changed.said.first
         == .passed(
-          "gate: git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
+          "gate: no pass is recorded, as git is told to take a/x as unchanged (assume-unchanged or skip-worktree; undone by git update-index "
             + "--no-assume-unchanged --no-skip-worktree a/x), so every test step runs"))
     #expect(
       changed.said.last

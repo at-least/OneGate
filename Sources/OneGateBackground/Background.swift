@@ -15,7 +15,7 @@ package struct Background: Sendable {
   /// Where the worktrees, the logs and what is known of each repository are kept.
   let folder: String
   /// Delivers a text to a repository's session of the system whose gate it is about, as sessions are held on machines of
-  /// both: `<tell> linux|macos --from OneGate <repository> <text>`.
+  /// both: `<tell> linux|macos --from one-gate <repository> <text>`.
   let tell: String
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
@@ -452,7 +452,7 @@ package struct Background: Sendable {
     for kept in messagesToo ? Known.messages : [] {
       guard let message = known[keyPath: kept] else { continue }
       let system = GateSystem.current.rawValue.lowercased()
-      if tried([tell, system, "--from", "OneGate", name, message.text]) {
+      if tried([tell, system, "--from", "one-gate", name, message.text]) {
         log("\(name): what is to be mended was told to its session")
         known[keyPath: kept] = nil
       } else {
