@@ -112,7 +112,7 @@ func isOfTheCommit(_ failures: [Failure]) -> Bool {
 /// Notes on `commit` that its whole gate failed on this system, in place of what this system's note said before.
 /// Answers why origin has no such note, nil once it has.
 func noteFailure(
-  _ failures: [Failure], of commit: String, in repository: Repository
+  _ failures: [Failure], of commit: String, in repository: Repository, say: (Line) -> Void
 ) throws -> String? {
   var lines = [
     "\(FailureNote.ofAMachine)\(oneGateVersion), ended \(Date().formatted(.iso8601))"
@@ -121,7 +121,7 @@ func noteFailure(
     lines.append(line)
   }
   let section = lines.joined(separator: "\n")
-  return try pushed(commit, to: failuresRef, in: repository) { noted in
+  return try pushed(commit, to: failuresRef, in: repository, say: say) { noted in
     let wanted = FailureNote(noted ?? "").with(section, of: .current).text
     return noted == wanted ? nil : wanted
   }
@@ -129,7 +129,8 @@ func noteFailure(
 
 /// Notes on `commit` a run on this system that decided nothing of it and ended at `time`; answers as `noteFailure`.
 func noteUndecided(
-  _ run: WholeRun, of commit: String, in repository: Repository, at time: Date
+  _ run: WholeRun, of commit: String, in repository: Repository, at time: Date,
+  say: (Line) -> Void
 ) throws -> String? {
   var ends: [String] = []
   for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
@@ -138,7 +139,7 @@ func noteUndecided(
   let ended = time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   return try pushed(
     line: "\(ended) \(ends.joined(separator: "; then "))",
-    to: undecidedRef(of: .current), of: commit, in: repository)
+    to: undecidedRef(of: .current), of: commit, in: repository, say: say)
 }
 
 /// What the lines of a commit's note in `undecidedRef` say, each without its time.

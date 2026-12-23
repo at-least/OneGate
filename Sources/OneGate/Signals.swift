@@ -361,6 +361,13 @@ func tellOfTheEnd(ended: String? = nil, deleted: String? = nil, left: String? = 
   }
 }
 
+/// What a cleanup left: noted for a signal's last line, or, in a run no signal ended, which has none, said at once on a line
+/// of its own, with what a later run does of it, `later`, where one does.
+func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) -> Void) {
+  tellOfTheEnd(left: what)
+  if !isInterrupted { say(.failed("gate: left \(what)\(later)")) }
+}
+
 /// A script among a program's words, or an error, has lines of its own, and may fill pages.
 private func onOneLine(_ text: String) -> String {
   let longest = 600

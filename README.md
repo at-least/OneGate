@@ -713,10 +713,11 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
-  simulators, containers, images, parts' folders and packages half installed were deleted, and which are left, with why;
-  and what had been recorded as passed before it. SIGPIPE has no first line, as its reader is gone. SIGKILL can be told
-  by no program: a run whose output stops with neither an end nor these lines was killed so, or its machine stopped; a
-  simulator, a container or an image it made is deleted by the next run that makes one.
+  simulators, containers, images, folders of parts and of runs in a container and packages half installed were deleted;
+  which of these are left, and which refs a note was built in, folders of reviews and units of reviews, with why or with
+  the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
+  is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
+  or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.

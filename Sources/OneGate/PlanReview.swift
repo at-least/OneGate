@@ -481,7 +481,7 @@ private func note(
   try inTurn(of: reviewer, home: home, say: say) {
     try appendNote(
       line, on: plan.commit, of: reviewer, in: plan.root,
-      again: "onegate review plan \(plan.commit)")
+      again: "onegate review plan \(plan.commit)", say: say)
   }
   say(.passed("onegate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
@@ -516,11 +516,12 @@ private func tell(
 /// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
 /// gate would read as a review.
 func appendNote(
-  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String
+  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String,
+  say: (Line) -> Void
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
-  defer { deleteAWrittenRef(writing, in: root) }
+  defer { deleteAWrittenRef(writing, in: root, say: say) }
   _ = try attempt(git(["update-ref", "-d", writing]), in: root)
   let there = try answer(git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
   if !there.isEmpty {

@@ -193,16 +193,11 @@ private func removeImage(_ image: String, say: (Line) -> Void) {
   }
 }
 
-/// What a run of no signal could not delete is said at once; a later run with a container deletes it, as its owner is
-/// gone then (`removeWhatEndedRunsLeft`).
+/// What a run could not delete a later run with a container deletes, as its owner is gone then (`removeWhatEndedRunsLeft`).
 private func left(_ what: String, say: (Line) -> Void) {
-  tellOfTheEnd(left: what)
-  if !isInterrupted {
-    say(
-      .failed(
-        "gate: left \(what), which a later run of onegate test --all deletes once this run is gone")
-    )
-  }
+  tellOfWhatIsLeft(
+    what, later: ", which a later run of onegate test --all deletes once this run is gone", say: say
+  )
 }
 
 /// Where docker writes the id of the image it made, so that a signal at any moment after leaves it known.
@@ -714,7 +709,9 @@ private struct Inside {
       try inCopy(["update-ref", "--no-deref", "HEAD", commit])
     }
     try inCopy(["read-tree", "--reset", "-u", tree])
-    if let origin = try? answer(git(["remote", "get-url", "origin"]), in: repository.root) {
+    if let origin = try answerWhereItPasses(
+      git(["remote", "get-url", "origin"]), in: repository.root)
+    {
       try inCopy(["remote", "set-url", "origin", origin])
     }
     try FileManager.default.copyItem(

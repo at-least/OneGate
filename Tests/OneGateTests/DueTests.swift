@@ -601,7 +601,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       })
     for ended in [1_797_000_000.2502, 1_797_000_000.2512] {
       let time = Date(timeIntervalSince1970: ended)
-      #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) == nil)
+      #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) { _ in } == nil)
     }
     let ref = undecidedRef(of: .current)
     let note = try gitAnswer(["notes", "--ref=\(ref)", "show", "main"], in: app.origin)
@@ -623,7 +623,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
         GateRun(end: .exited(1), log: log, gaveWay: false, stopped: stopped)
       }
       let failures = try #require(run).failures
-      #expect(try noteFailure(failures, of: try app.tip(), in: repository) == nil)
+      #expect(try noteFailure(failures, of: try app.tip(), in: repository) { _ in } == nil)
       let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: app.origin)
       #expect(!note.contains("/home/"), "\(note)")
       #expect(!note.contains("planted"), "\(note)")

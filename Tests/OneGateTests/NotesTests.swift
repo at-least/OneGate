@@ -55,7 +55,8 @@ private func refusal(_ work: () throws -> Void) -> String? {
 
     // the other system's, pushed by its own machine
     let passed = try gitAnswer(["rev-parse", "HEAD"], in: there.root)
-    try there.pushNote(of: passed, to: noteRef(of: other)) { _ in "\(other.rawValue), Swift 1: app"
+    try there.pushNote(of: passed, to: noteRef(of: other), say: { _ in }) { _ in
+      "\(other.rawValue), Swift 1: app"
     }
     var said: [Line] = []
     try refuseUnlessPassed("HEAD", on: systems, in: clone) { said.append($0) }
@@ -139,7 +140,7 @@ private final class Ran: Sendable {
     #expect(!after.said.contains(told), "\(after.said)")
     // onegate passed takes the note of another machine's Swift or OneGate too
     let head = try #require(try clone.commit("HEAD"))
-    let refusal = try pushed(head, to: noteRef(of: .current), in: clone) { noted in
+    let refusal = try pushed(head, to: noteRef(of: .current), in: clone, say: { _ in }) { noted in
       noted == "another: server" ? nil : "another: server"
     }
     #expect(refusal == nil)
@@ -184,11 +185,11 @@ private final class Ran: Sendable {
     let there = try cloned("\(folder)/repository", as: "there", in: folder)
     let head = try #require(try clone.commit("HEAD"))
     var tries = 0
-    let refusal = try pushed(head, to: readsRef, in: clone) { noted in
+    let refusal = try pushed(head, to: readsRef, in: clone, say: { _ in }) { noted in
       tries += 1
       if tries == 1 {
         #expect(throws: Never.self) {
-          try there.pushNote(of: head, to: readsRef) { _ in "theirs" }
+          try there.pushNote(of: head, to: readsRef, say: { _ in }) { _ in "theirs" }
           try clone.fetchNotes([readsRef])
         }
       }
@@ -229,8 +230,12 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
       ("a; left to macOS: a/x", "a", nil),
     ] as [(String, String, String?)] {
       try clone.fetchNotes()
-      try clone.pushNote(of: head, to: noteRef(of: .linux)) { _ in "Linux, Swift 1: \(linux)" }
-      try clone.pushNote(of: head, to: noteRef(of: .macOS)) { _ in "macOS, Swift 1: \(macOS)" }
+      try clone.pushNote(of: head, to: noteRef(of: .linux), say: { _ in }) { _ in
+        "Linux, Swift 1: \(linux)"
+      }
+      try clone.pushNote(of: head, to: noteRef(of: .macOS), say: { _ in }) { _ in
+        "macOS, Swift 1: \(macOS)"
+      }
       let why = refusal {
         try refuseUnlessPassed("HEAD", on: GateSystem.allCases, in: clone) { _ in }
       }

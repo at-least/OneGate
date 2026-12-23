@@ -45,7 +45,7 @@ func notePass(
   let ref = noteRef(of: .current)
   let short = commit.prefix(12)
   var wasThere = false
-  let refusal = try pushed(commit, to: ref, in: repository) {
+  let refusal = try pushed(commit, to: ref, in: repository, say: say) {
     wasThere = $0 == line
     return wasThere ? nil : line
   }
@@ -93,14 +93,17 @@ func sayWhereThePassHasNoNote(
 /// Gives the commit the note that `text` makes of what origin's has, nil where that is to stay, and answers why origin
 /// does not have it, nil once it has.
 func pushed(
-  _ commit: String, to ref: String, in repository: Repository, _ text: (_ noted: String?) -> String?
+  _ commit: String, to ref: String, in repository: Repository, say: (Line) -> Void,
+  _ text: (_ noted: String?) -> String?
 ) throws -> String? {
   var refusal = ""
   // another run of this system may push its own between the fetch and the push
   for _ in 0..<3 {
     do {
       try repository.fetchNotes([ref])
-      guard let wanted = try repository.pushNote(of: commit, to: ref, text) else { return nil }
+      guard let wanted = try repository.pushNote(of: commit, to: ref, say: say, text) else {
+        return nil
+      }
       try repository.fetchNotes([ref])
       if try repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
@@ -113,10 +116,10 @@ func pushed(
 }
 
 /// Adds a line to those the commit's note has, as `pushed` gives it one.
-func pushed(line: String, to ref: String, of commit: String, in repository: Repository) throws
-  -> String?
-{
-  try pushed(commit, to: ref, in: repository) { noted in
+func pushed(
+  line: String, to ref: String, of commit: String, in repository: Repository, say: (Line) -> Void
+) throws -> String? {
+  try pushed(commit, to: ref, in: repository, say: say) { noted in
     let lines = (noted ?? "").split(separator: "\n").map(String.init)
     return lines.contains(line) ? nil : (lines + [line]).joined(separator: "\n")
   }
