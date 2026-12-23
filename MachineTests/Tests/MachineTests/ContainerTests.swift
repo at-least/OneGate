@@ -322,7 +322,8 @@
   }
 
   /// What the gate that starts the container looks at, by a docker that answers all but the build of an image, which the
-  /// network may have failed as well: that is the commit's failure all the same, until it is run by hand.
+  /// network may have failed as well: that decides nothing of the commit, and a look the commit alone decides is its
+  /// failure.
   @Test func anUnattendedRunRefusedOutsideItsContainerIsNotedByTheLookThatRefused() throws {
     let gate = describedGate([try step("unit", "true")])
     try inRepository([
@@ -342,23 +343,24 @@
         in: bin)
       try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
-      func noted() throws -> String {
+      /// How the note `ref` gives this commit ends, after a run that ended with `status`.
+      func noted(in ref: String, endingWith status: Int32) throws -> String {
         let ran = try onegate(
           "test", "--all", "--note", "--unattended", in: folder,
           environment: .ofThisProcess(adding: ["PATH": path]))
-        #expect(ran.end == .exited(1), "\(ran.text)")
+        #expect(ran.end == .exited(status), "\(ran.text)")
         #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
         let head = try answer(["git", "rev-parse", "HEAD"], in: folder)
-        let note = try answer(["git", "show", "refs/notes/gate-failed:\(head)"], in: origin)
+        let note = try answer(["git", "show", "refs/notes/\(ref):\(head)"], in: origin)
         #expect(!note.contains("a-customers-name"), "\(note)")
         return note.split(separator: "\n").last.map(String.init) ?? ""
       }
       #expect(
-        try noted()
-          == "gate: stopped at the container's image, before its first part, with exit status 1")
+        try noted(in: "gate-undecided/linux", endingWith: 78).hasSuffix(
+          " stopped at the container's image, before its first part, with exit status 1"))
       try git(["commit", "--quiet", "--allow-empty", "--message", "a-customers-name"], in: folder)
       #expect(
-        try noted()
+        try noted(in: "gate-failed", endingWith: 1)
           == "gate: stopped at the look at the commits' trailers, before its first part, with exit status 1"
       )
     }
@@ -399,13 +401,14 @@
       let ran = try onegate(
         "test", "--all", "--note", "--unattended", in: folder,
         environment: .ofThisProcess(adding: ["PATH": path]))
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(78), "\(ran.text)")
       #expect(
         ran.text.contains("this user's key needs to read it"), "\(ran.text)")
-      let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
+      let note = try answer(
+        ["git", "notes", "--ref=gate-undecided/linux", "show", "main"], in: origin)
       #expect(
         note.hasSuffix(
-          "\ngate: stopped at the fetch of the packages read with a key, before its first part, with exit status 1"
+          " stopped at the fetch of the packages read with a key, before its first part, with exit status 1"
         ), "\(note)")
     }
   }

@@ -196,8 +196,9 @@ private func blocks(of language: String, in text: String) throws -> [String] {
       == #require(printed as? [String: String]).keys.sorted())
   #expect(
     try rows(under: "| exit status | how it ended | noted on the commit |")
-      == [0, passedWithNoNote, 1, passedAtTheSecondRunAlone, couldNotRun].map(String.init)
-      + ["128 and a signal's number"])
+      == [
+        0, passedWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
+      ].map(String.init) + ["128 and a signal's number"])
   #expect(try readme().contains(", or `\(Due.noPass)` where no commit of main has one"))
   #expect(try readme().contains("and `onegate due` ends with \(notEachLookedAt)."))
   let ofReads =

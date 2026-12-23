@@ -22,7 +22,7 @@ private struct Ready {
 /// `onegate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
 /// status and the last lines printed, as another program sent it to this machine and nobody sees more. A pass is noted
 /// as `--note` does; after a failure the failed steps run once more, and what failed is noted in `failuresRef`, or,
-/// where it passed then or a try did not end by itself (`isOfTheCommit`), in `undecidedRef`. `program` is the file of
+/// where it passed then or the cause may be the machine's (`isOfTheCommit`), in `undecidedRef`. `program` is the file of
 /// this one, which runs the gate, and `words` are those after `test`.
 ///
 /// What it needs (`NeedOfAnUnattendedRun`) is looked at before the first run, and what is lacking ends with `couldNotRun`.
@@ -96,6 +96,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   let noted: String
   let status: Int32
   let ended: String
+  var inPlaceOfAMend: String?
   switch run.end {
   case .notForThisSystem:
     fatalError("ready(_:in:home:say:) refuses a gate that does not run on this system")
@@ -121,7 +122,10 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .failed(let failed) where !isOfTheCommit(run.failures):
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
-    (status, ended) = (1, failed)
+    (status, ended) = (notSurelyTheCommits, failed)
+    inPlaceOfAMend =
+      "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended the run: mend "
+      + "nothing of it before the output says that a file of it is at fault, as \(containerFile) may be."
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
@@ -131,7 +135,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   }
   let teller = ToldBy(
     run: "onegate test --all --note \(Run.unattended) of \(of)",
-    onceMended: "onegate due names its new tip",
+    onceMended: "onegate due names its new tip", inPlaceOfAMend: inPlaceOfAMend,
     whatGivesAPass: "a run that passes at once gives it one, as onegate test --all --note does.",
     also: refusal.map {
       "How it ended is NOT noted on the commit, so onegate due names it again as if it had not run: \($0)"

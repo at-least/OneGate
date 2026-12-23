@@ -4,9 +4,9 @@ import Foundation
 /// commit for all systems, in the form `FailureNote` reads.
 let failuresRef = "refs/notes/gate-failed"
 
-/// The commits with a whole gate that ended as neither a pass nor a failure of theirs: its failed steps passed when they
-/// ran once more, or a try of it did not end by itself, but by a signal, at its bound or with a status over 128, as the
-/// machine's end of it. A ref for each system, a line for each such run.
+/// The commits with a whole gate that ended as neither a pass nor surely a failure of theirs: its failed steps passed when
+/// they ran once more, or the cause may be the machine's or the network's (`isOfTheCommit`). A ref for each system, a
+/// line for each such run.
 let undecidedFolder = "refs/notes/gate-undecided/"
 
 func undecidedRef(of system: GateSystem) -> String {
@@ -103,10 +103,19 @@ private func published(_ failure: Failure) -> String {
     + "ran it"
 }
 
-/// Whether a run that failed is the commit's failure: the gate ended by itself at each try, at a step or with a refusal,
-/// as GitHub's run notes it too. An image the network failed to build is one, until the gate is run by hand.
+/// Whether a run that failed is the commit's failure, by where each of its tries stopped: at each the gate ended by
+/// itself, at a check, a step or a look that the commit alone decides (`mayStopForTheMachine`). A try that a signal, its
+/// bound or a program's end by a signal ended, or that stopped nowhere it names, as in vain for free memory or by an error
+/// of OneGate's own, says nothing sure of the commit.
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
-  failures.allSatisfy { $0.run.ownStatus != nil }
+  failures.allSatisfy { failure in
+    guard failure.run.ownStatus != nil else { return false }
+    return switch failure.run.stopped {
+    case .parts?: true
+    case .look(let look)?: !look.mayStopForTheMachine
+    case .nowhereItNames?, nil: false
+    }
+  }
 }
 
 /// Notes on `commit` that its whole gate failed on this system, in place of what this system's note said before.

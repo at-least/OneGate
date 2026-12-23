@@ -296,7 +296,7 @@ package struct Background: Sendable {
       of: run,
       by: ToldBy(
         run: "The background's onegate test --all on \(name)'s main at \(tip.prefix(12))",
-        onceMended: "the background tries main again by itself",
+        onceMended: "the background tries main again by itself", inPlaceOfAMend: nil,
         whatGivesAPass: "onegate test --all --note gives it one.",
         also: "The same failure is told again only after \(inWords(toldAgainAfter)).",
         tellsEachOutput: false),

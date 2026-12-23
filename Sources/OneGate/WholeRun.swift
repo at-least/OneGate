@@ -237,6 +237,8 @@ package struct ToldBy {
   /// What runs main again once the mend is on it, and that sees no other mend: `the background tries main again by
   /// itself`.
   let onceMended: String
+  /// What is wanted of a failure that is not surely the commit's (`isOfTheCommit`); nil where a mend is.
+  let inPlaceOfAMend: String?
   /// What gives the commit a pass that passed at the second run alone.
   let whatGivesAPass: String
   /// What else its reader is to know, a line or more.
@@ -245,10 +247,12 @@ package struct ToldBy {
   let tellsEachOutput: Bool
 
   package init(
-    run: String, onceMended: String, whatGivesAPass: String, also: String, tellsEachOutput: Bool
+    run: String, onceMended: String, inPlaceOfAMend: String?, whatGivesAPass: String,
+    also: String, tellsEachOutput: Bool
   ) {
     self.run = run
     self.onceMended = onceMended
+    self.inPlaceOfAMend = inPlaceOfAMend
     self.whatGivesAPass = whatGivesAPass
     self.also = also
     self.tellsEachOutput = tellsEachOutput
@@ -278,7 +282,7 @@ package func message(
       + "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
   case .failed:
     what = failed
-    wanted =
+    let mend =
       "Mend it before new work: "
       + (namesNoStep
         ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
@@ -286,6 +290,7 @@ package func message(
         : "onegate test runs those steps until they pass. ")
       + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
       + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
+    wanted = teller.inPlaceOfAMend ?? mend
   }
   return """
     \(teller.run) did not pass: \(what).

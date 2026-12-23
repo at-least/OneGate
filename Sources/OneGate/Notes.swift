@@ -13,6 +13,10 @@ package let passedWithNoNote: Int32 = 75
 /// they ran once more.
 let passedAtTheSecondRunAlone: Int32 = 76
 
+/// The exit status of `onegate test --all --note --unattended` where the run failed and the cause may be the machine's or
+/// the network's (`isOfTheCommit`), so that a program that starts it asks for no mend of the commit, as it does at 1.
+let notSurelyTheCommits: Int32 = 78
+
 /// The exit status of `onegate test --all --note --unattended` where no run came to an end, so nothing is known of the
 /// commit and nothing is noted of it.
 package let couldNotRun: Int32 = 77

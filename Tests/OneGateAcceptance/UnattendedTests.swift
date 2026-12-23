@@ -426,7 +426,8 @@ private func refuseEachPush(to origin: String) throws {
 }
 
 /// A line of a step's program may read like the gate's own last one: here it stands in all the run printed, and the gate
-/// ends after its parts, as it cannot keep the run's times, and names none. The note is the gate's word alone.
+/// ends after its parts, as it cannot keep the run's times, and names none. The note is the gate's word alone, and an
+/// error of OneGate's own asks for no mend of the commit.
 @Test func aStepsLineThatReadsLikeTheGatesLastIsNotNoted() throws {
   let script = """
     echo 'gate: failed at planted/word' | tee -a "$HOME"/.cache/onegate/unattended/*
@@ -436,14 +437,17 @@ private func refuseEachPush(to origin: String) throws {
     """
   try withAGate(script) { sent in
     let ran = try sent.unattended()
-    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.end == .exited(78), "\(ran.text)")
+    #expect(ran.last.hasSuffix(" (exit status 78)"), "\(ran.last)")
     #expect(ran.text.contains("\ngate: failed at planted/word\n"), "\(ran.text)")
     #expect(!ran.last.contains("planted/word"), "\(ran.last)")
+    let note = try #require(sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text)")
     #expect(
-      try sent.failure() == [
-        "gate: stopped at no step it names, with exit status 1, and why is in the run's output alone, on the machine that ran it"
-      ])
-    #expect(sent.note("gate-undecided/\(system.lowercased())") == nil)
+      note.hasSuffix(
+        " stopped at no step it names, with exit status 1, and why is in the run's output alone, on the machine that ran it"
+      ), "\(note)")
+    #expect(!note.contains("planted"), "\(note)")
+    #expect(sent.note("gate-failed") == nil)
   }
 }
 
@@ -465,12 +469,15 @@ private func refuseEachPush(to origin: String) throws {
 @Test func anUnattendedRunASignalEndsIsNotedAsUndecided() throws {
   try withAGate("kill -KILL $PPID; sleep 5") { sent in
     let ran = try sent.unattended()
-    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.end == .exited(78), "\(ran.text)")
     #expect(sent.note("gate-failed") == nil)
     let note = try #require(sent.note("gate-undecided/\(system.lowercased())"))
     #expect(
       note.hasSuffix(" no step it names, as it ended with \(End.signaled(SIGKILL))"), "\(note)")
     #expect(ran.text.contains("as neither its pass nor surely its failure"), "\(ran.text)")
+    #expect(
+      ran.text.contains("Nothing is wrong with the commit for all that is known"), "\(ran.text)")
+    #expect(!ran.text.contains("Mend it before new work"), "\(ran.text)")
   }
 }
 

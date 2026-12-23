@@ -5,15 +5,18 @@ import Testing
 @testable import OneGate
 
 /// The whole run whose two runs end as given, and how many of them began; each printed `printed`.
-private func ran(_ ends: [End], printing printed: String = "gate: failed at p/a") throws -> (
-  run: WholeRun, began: Int
-) {
+/// A run that has a place in `stopped` says that it stopped there.
+private func ran(
+  _ ends: [End], stopped: [WhereAGateStopped] = [], printing printed: String = "gate: failed at p/a"
+) throws -> (run: WholeRun, began: Int) {
   try inFolder { folder in
     try write(["log": "\(printed)\n"], in: folder)
     var began = 0
     let run = try wholeRun(by: "onegate") { _ in
       began += 1
-      return GateRun(end: ends[began - 1], log: "\(folder)/log", gaveWay: false)
+      return GateRun(
+        end: ends[began - 1], log: "\(folder)/log", gaveWay: false,
+        stopped: stopped.dropFirst(began - 1).first)
     }
     return (try #require(run), began)
   }
@@ -110,9 +113,27 @@ private func ran(_ ends: [End], printing printed: String = "gate: failed at p/a"
     ([.signaled(SIGKILL), .exited(1)], false), ([.exited(1), .signaled(SIGKILL)], false),
     ([.exited(1), .stopped(after: 9)], false), ([.exited(137), .exited(137)], false),
   ] as [([End], Bool)] {
-    for printed in ["gate: failed at p/a", "gate: refused"] {
-      #expect(
-        isOfTheCommit(try ran(ends, printing: printed).run.failures) == isTheCommits, "\(ends)")
+    for stopped in [WhereAGateStopped.parts(["failed at p/a"]), .look(.standard)] {
+      let run = try ran(ends, stopped: [stopped, stopped]).run
+      #expect(isOfTheCommit(run.failures) == isTheCommits, "\(ends) \(stopped)")
+    }
+  }
+}
+
+/// What the machine or the network may have stopped, at either try, asks for no mend of the commit, and what the commit
+/// alone decides does.
+@Test func aFailureIsTheCommitsWhereEachTryStoppedAtAPlaceTheCommitDecides() throws {
+  let step = WhereAGateStopped.parts(["failed at p/a"])
+  let ofTheCommit: [LookBeforeTheParts] = [
+    .description, .workflow, .standard, .privateNames, .planReviews, .trailers,
+  ]
+  let looks = LookBeforeTheParts.allCases.map {
+    (WhereAGateStopped.look($0), ofTheCommit.contains($0))
+  }
+  for (stopped, isTheCommits) in looks + [(step, true), (.nowhereItNames, false)] {
+    for tries in [[stopped, stopped], [stopped, step], [step, stopped]] {
+      let run = try ran([.exited(1), .exited(1)], stopped: tries).run
+      #expect(isOfTheCommit(run.failures) == isTheCommits, "\(tries)")
     }
   }
 }
