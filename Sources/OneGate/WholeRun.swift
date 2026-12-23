@@ -287,6 +287,8 @@ package func message(
   let namesNoStep = run.failures.last?.isSaidByItsOutput == true
   let isReadFromItsEnd = teller.readFrom == .itsEnd
   let output = isReadFromItsEnd ? "above" : "below"
+  let noNoteOfAPass =
+    "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
   let what: String
   let wanted: String
   switch run.end {
@@ -295,19 +297,19 @@ package func message(
   where run.failures.first?.run.stopped == .afterItsLastPart(.filesChanged):
     what = "\(failed), and every step passed when it ran once more"
     wanted =
-      "A step writes files of the checkout, which what the first run printed, \(output), names, so no tree is known to have "
-      + "passed: it is to write them elsewhere, as in the folder {folder} of its command, or git is to ignore them. "
-      + "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
+      "A step writes files of the checkout, which what the first run printed, \(output), names, and a run in which it does "
+      + "is given no pass: it is to write them elsewhere, as in the folder {folder} of its command, or git is to ignore "
+      + "them. \(noNoteOfAPass)"
   case .passedAtTheSecondRun:
     what =
       "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
-    wanted =
-      (namesNoStep
-        ? "So what it printed last, \(output), is left to chance: docker, the network or the machine's load may be its "
-          + "cause: find which. "
-        : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
-          + "output, and mend the test or what it waits for. ")
-      + "The commit has no note of a pass, which a release of it needs: \(teller.whatGivesAPass)"
+    let chance =
+      namesNoStep
+      ? "So what it printed last, \(output), is left to chance: docker, the network or the machine's load may be its "
+        + "cause: find which."
+      : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
+        + "output, and mend the test or what it waits for."
+    wanted = "\(teller.inPlaceOfAMend ?? chance) \(noNoteOfAPass)"
   case .failed:
     what = failed
     let mend =

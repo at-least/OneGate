@@ -22,7 +22,8 @@ private struct Ready {
 /// `onegate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
 /// status and the last lines printed, as another program sent it to this machine and nobody sees more. A pass is noted
 /// as `--note` does; after a failure the failed steps run once more, and what failed is noted in `failuresRef`, or,
-/// where it passed then or the cause may be the machine's (`isOfTheCommit`), in `undecidedRef`. `program` is the file of
+/// where it passed then or the cause may be the machine's (`isOfTheCommit`), in `undecidedRef`: a pass after what may be
+/// the machine's is told as the latter, as nothing is left to be looked for in the commit. `program` is the file of
 /// this one, which runs the gate, and `words` are those after `test`.
 ///
 /// What it needs (`NeedOfAnUnattendedRun`) is looked at before the first run, and what is lacking ends with `couldNotRun`.
@@ -103,6 +104,9 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   let status: Int32
   let ended: String
   var inPlaceOfAMend: String?
+  let isTheCommits = isOfTheCommit(run.failures)
+  let nothingIsWrong =
+    "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended "
   switch run.end {
   case .notForThisSystem:
     fatalError("ready(_:in:home:say:) refuses a gate that does not run on this system")
@@ -124,14 +128,18 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     try forgetPasses(in: ready.record, notIn: ready.recorded)
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
-    (status, ended) = (passedAtTheSecondRunAlone, "\(failed), and passed when it ran once more")
-  case .failed(let failed) where !isOfTheCommit(run.failures):
+    ended = "\(failed), and passed when it ran once more"
+    status = isTheCommits ? passedAtTheSecondRunAlone : notSurelyTheCommits
+    if !isTheCommits {
+      inPlaceOfAMend = nothingIsWrong + "the first run, and the second passed: mend nothing of it."
+    }
+  case .failed(let failed) where !isTheCommits:
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
     (status, ended) = (notSurelyTheCommits, failed)
     inPlaceOfAMend =
-      "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended the run: mend "
-      + "nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
+      nothingIsWrong
+      + "the run: mend nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
       + "its image from being built or its container from starting, or that it is missing, ends so too."
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)

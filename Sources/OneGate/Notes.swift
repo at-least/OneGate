@@ -9,12 +9,13 @@ func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lo
 /// again, and no step failed.
 package let passedWithNoNote: Int32 = 75
 
-/// The exit status of `onegate test --all --note --unattended` where the first run failed and its failed steps passed when
-/// they ran once more.
+/// The exit status of `onegate test --all --note --unattended` where the first run failed as the commit's failure does
+/// (`isOfTheCommit`), and the second passed.
 let passedAtTheSecondRunAlone: Int32 = 76
 
 /// The exit status of `onegate test --all --note --unattended` where the run failed and the cause may be the machine's or
-/// the network's (`isOfTheCommit`), so that a program that starts it asks for no mend of the commit, as it does at 1.
+/// the network's (`isOfTheCommit`), whether or not it passed when it ran once more, so that a program that starts it asks
+/// for no mend of the commit, as it does at 1.
 let notSurelyTheCommits: Int32 = 78
 
 /// The exit status of `onegate test --all --note --unattended` where no run came to an end, so nothing is known of the

@@ -503,6 +503,30 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
+/// The first try was ended by a signal, which says nothing sure of the commit, and the second passed: there is no test left
+/// to chance to be looked for, and the last lines say both.
+@Test func aRunThatPassesOnceASignalEndedItIsNotTheCommitsToMend() throws {
+  let script =
+    "[ -e ../again ] && { rm ../again; exit 0; }; touch ../again; kill -KILL $PPID; sleep 5"
+  try withAGate(script) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(78), "\(ran.text)")
+    #expect(
+      ran.last.hasSuffix(", and passed when it ran once more (exit status 78)"), "\(ran.last)")
+    #expect(
+      ran.text.contains(
+        "\nNothing is wrong with the commit for all that is known, as the machine or the network may have ended the first "
+          + "run, and the second passed: mend nothing of it. The commit has no note of a pass"),
+      "\(ran.text)")
+    #expect(!ran.text.contains("left to chance"), "\(ran.text)")
+    #expect(sent.note("gate-failed") == nil)
+    #expect(sent.note("gate/\(system.lowercased())") == nil)
+    let undecided = sent.note("gate-undecided/\(system.lowercased())")
+    #expect(
+      undecided?.hasSuffix("; then passed when it ran once more") == true, "\(undecided ?? "")")
+  }
+}
+
 /// After a check the second run is of every step, whose pass is none to be noted by the next run in the clone.
 @Test func aCheckThatPassesTheSecondTimeLeavesNoPassForTheNextRun() throws {
   let flaky = describedCheck(
@@ -777,15 +801,15 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     #expect(!note.contains("src/made"), "\(note)")
     #expect(
       ran.text.contains(
-        "\nA step writes files of the checkout, which what the first run printed, above, names, so no tree is known to have "
-          + "passed: it is to write them elsewhere, "), "\(ran.text)")
+        "\nA step writes files of the checkout, which what the first run printed, above, names, and a run in which it "
+          + "does is given no pass: it is to write them elsewhere, "), "\(ran.text)")
     #expect(!ran.text.contains("the same files passed"), "\(ran.text)")
     #expect(!ran.text.contains("left to chance"), "\(ran.text)")
   }
 }
 
 /// A git the kernel ended as it looked at the files says nothing of what a step did to them. Here each look of the first
-/// run's end is ended so, and none of the second's.
+/// run's end is ended so, and none of the second's: the pass of the first could not be recorded, which is the machine's.
 @Test func aLookAtTheFilesThatWasKilledTellsOfNoChange() throws {
   let git = """
     [ ! -e ../killed ] || case " $* " in *" add --all "*) kill -KILL $$ ;; esac
@@ -794,7 +818,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   try withAGate("if [ -e ../killed ]; then rm ../killed; else : >../killed; fi") { sent in
     let ran = try sent.onegate(
       beside: ["git": git], "test", "--all", "--note", "--unattended")
-    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(ran.end == .exited(78), "\(ran.text)")
     #expect(
       ran.text.contains("git cannot add every file to the tree: git add ended with signal 9"),
       "\(ran.text)")
