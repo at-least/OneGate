@@ -184,6 +184,8 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
     let after = try plan("after")
     try note("plan \(after)^..\(after) 1", on: after, by: "old")
     try git(["fetch", "--quiet", "origin"], in: folder)
+    // as git clone leaves it
+    try git(["remote", "set-head", "origin", "main"], in: folder)
     try fetchForReviews(folder)
     let (plans, said) = try plansToReview(in: folder, by: ["old", "new"])
     #expect(Set(plans.map(\.commit)) == (isNoted ? [unread, after] : [unread]))
@@ -193,6 +195,83 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
         "\(isNoted ? 1 : 2) plans that another reviewer finished are from before the ranges of new begin, so it does not "
           + "review them"
       ])
+  }
+}
+
+/// A range that failed, by a spent quota too, one of which a part has no count and one of commits main no longer reaches
+/// are no beginning: the plans another finished are left out, and the reviewer's ranges are to begin at the tip, where its
+/// start is noted next. One that ended with its count and no start before it was of the whole history, so the plans are
+/// given.
+@Test(
+  arguments: [
+    (["range A..B failed at 2026-12-21T00:44:05+0800: it broke"], false),
+    (["range A..B failed at 2026-12-21T00:44:05+0800: new's quota is spent"], false),
+    (["range A..B failed: it broke"], false),
+    (["range-part-1-of-2 A..B 3", "range-part-2-of-2 A..B failed: it broke"], false),
+    (["range A..GONE 3"], false),
+    (["range A..B 3"], true), (["range A..B failed: it broke", "range A..B 0"], true),
+    (["range-part-1-of-2 A..B 3", "range-part-2-of-2 A..B 0"], true),
+  ] as [([String], Bool)])
+func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: Bool) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    func head() throws -> String { try gitAnswer(["rev-parse", "HEAD"], in: folder) }
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    let first = try head()
+    try git(["switch", "--quiet", "--create", "rebased"], in: folder)
+    try write(["gone.md": "a\n"], in: folder)
+    try commit("Rebased since", in: folder)
+    let gone = try head()
+    try git(["switch", "--quiet", "main"], in: folder)
+    try write(["plans/built.md": "# Built\n"], in: folder)
+    try commit("Plan built", in: folder)
+    let built = try head()
+    func note(_ line: String, by reviewer: String) throws {
+      let ref = "refs/notes/commit-review/\(reviewer)"
+      try git(["notes", "--ref", ref, "append", "-m", "\(reviewer) m \(line)", built], in: folder)
+      try git(["push", "--quiet", "origin", "HEAD:main", ref], in: folder)
+    }
+    try note("plan \(built)^..\(built) 2", by: "old")
+    for line in lines {
+      try note(
+        line.replacing("GONE", with: gone).replacing("A..", with: "\(first)..")
+          .replacing("..B", with: "..\(built)"), by: "new")
+    }
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try git(["remote", "set-head", "origin", "main"], in: folder)
+    try fetchForReviews(folder)
+    let plans = try plansToReview(in: folder, by: ["old", "new"]).plans
+    #expect(plans.map(\.commit) == (hasBegun ? [built] : []))
+    let range = try rangeToReview(in: folder, by: "new").found
+    #expect(range == (hasBegun ? .reviewed(tip: built) : .start(tip: built)))
+  }
+}
+
+/// Whether a line that counts is of a commit the default branch reaches cannot be told where the clone does not know that
+/// branch: the plans are refused with the command that sets it, as the ranges are. A failed line needs no such look.
+@Test func plansAreRefusedWhereALineCountsAndTheDefaultBranchIsNotKnown() throws {
+  try inRepository(["plans/a.md": "# A\n"]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    // a newer git's fetch sets it
+    try git(["remote", "set-head", "origin", "--delete"], in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    func note(_ line: String) throws {
+      let ref = "\(reviewNotesFetched)new"
+      try git(["notes", "--ref", ref, "append", "-m", "new m \(line)", tip], in: folder)
+    }
+    try note("range \(tip)..\(tip) failed: it broke")
+    #expect(try plansToReview(in: folder, by: ["new"]).plans.map(\.commit) == [tip])
+    try note("start \(tip)")
+    let refused = #expect(throws: Refused.self) {
+      try plansToReview(in: folder, by: ["new"])
+    }
+    #expect(
+      refused?.description.contains("git remote set-head origin --auto") == true,
+      "\(refused?.description ?? "")")
   }
 }
 
