@@ -17,6 +17,7 @@ private let xcodebuild = """
         mkdir -p dd/Build/Products/KiteTests.xctest
         cp "$state/Info.plist" dd/Build/Products/KiteTests.xctest
         cp "$0" dd/Build/Products/KiteTests.xctest/KiteTests
+        [ ! -e "$state/builds-no-program" ] || rm dd/Build/Products/KiteTests.xctest/KiteTests
         exit ;;
       *.json)
         echo '{"errors": [], "values": [{"enabledTests": [{"identifier": "KiteTests/flies()"}], "disabledTests": []}]}' >"$word"
@@ -27,6 +28,7 @@ private let xcodebuild = """
         # a file's time is that of the clock's last tick, some milliseconds back: past the one the run began at
         sleep 0.1
         [ ! -e "$state/crashed" ] || echo "44bc71dd-0c9e-353e-a260-403979b6ccd2" >"$state/reports/KiteTests.ips"
+        [ ! -e "$state/crashed-unreadably" ] || mkdir "$state/reports/KiteTests.ips"
         echo "** TEST EXECUTE SUCCEEDED **"
         exit ;;
     esac
@@ -161,6 +163,36 @@ func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String) thro
         + "they began, and xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: "
     ), "\(ran.text)")
   #expect(ran.says("\(ran.reports)/KiteTests.ips"), "\(ran.text)")
+  #expect(ran.record == "what each test came to\n", "\(ran.text)")
+}
+
+/// What tells a report to be of these tests or not is missing, in the tests' build, in what dwarfdump prints or in the
+/// report itself, here a folder of its name: it may be of them, and the step says so.
+@Test(arguments: [
+  (
+    ["crashed": "", "builds-no-program": ""],
+    "dd/Build/Products holds no test bundle with a program, by which a report is told to be of these tests or not\n"
+  ),
+  (
+    ["crashed": "", "dwarfdump-does": "exit 0"],
+    "named no UUID of "
+  ),
+  (
+    ["crashed": "", "dwarfdump-does": "echo 'warning: no symbols'; exit 0"],
+    ": warning: no symbols\n"
+  ),
+  (["crashed-unreadably": ""], "/reports/KiteTests.ips cannot be read: "),
+])
+func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: String) throws {
+  let ran = try run(planted)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says(
+      "every test passed, but a process that held them may have crashed as it exited: macOS wrote reports of crashes since "
+        + "they began, and "), "\(ran.text)")
+  #expect(ran.says(why), "\(ran.text)")
+  #expect(
+    ran.says("and where none is, run it again: \(ran.reports)/KiteTests.ips"), "\(ran.text)")
   #expect(ran.record == "what each test came to\n", "\(ran.text)")
 }
 

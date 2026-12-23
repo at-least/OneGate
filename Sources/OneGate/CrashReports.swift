@@ -37,24 +37,48 @@ func reportsOfCrashes(
         + "\(questions.reports) cannot be read: \(error)")
   }
   if reports.isEmpty { return [] }
-  let bundles = testBundles(in: "\(derivedData)/Build/Products")
-  if bundles.isEmpty { return [] }
+  func whoseTheyAreIsNotKnown(as why: String) -> Refused {
+    Refused(
+      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and \(why)\n"
+        + "read whether one of the reports is of these tests, and where none is, run it again: "
+        + reports.joined(separator: ", "))
+  }
+  let products = "\(derivedData)/Build/Products"
+  let bundles = testBundles(in: products)
+  if bundles.isEmpty {
+    throw whoseTheyAreIsNotKnown(
+      as:
+        "\(products) holds no test bundle with a program, by which a report is told to be of these tests or not"
+    )
+  }
   let printed: String
   do {
     printed = try answer(
       ["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: questions.secondsForAnAnswer)
   } catch {
     try refuseIfInterrupted()
-    throw Refused(
-      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and xcrun "
-        + "dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)\n"
-        + "read whether one of the reports is of these tests, and where none is, run it again: "
-        + reports.joined(separator: ", "))
+    throw whoseTheyAreIsNotKnown(
+      as:
+        "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)"
+    )
   }
   let ids = buildIdentifiers(printedByDwarfdump: printed)
-  return reports.filter { report in
-    // one may be put away meanwhile
-    let text = (try? String(contentsOfFile: report, encoding: .utf8))?.lowercased() ?? ""
+  if ids.isEmpty {
+    throw whoseTheyAreIsNotKnown(
+      as:
+        "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, named no UUID of "
+        + "\(bundles.joined(separator: " ")): \(printed.isEmpty ? "it printed nothing" : printed)")
+  }
+  return try reports.filter { report in
+    let text: String
+    do {
+      text = String(decoding: try Data(contentsOf: URL(fileURLWithPath: report)), as: UTF8.self)
+        .lowercased()
+    } catch {
+      // one may be put away meanwhile
+      if !FileManager.default.fileExists(atPath: report) { return false }
+      throw whoseTheyAreIsNotKnown(as: "\(report) cannot be read: \(error)")
+    }
     return ids.contains { text.contains($0) }
   }
 }
