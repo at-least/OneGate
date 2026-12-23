@@ -40,6 +40,14 @@ import Testing
     #expect(emptyPath.environment["PATH"] == swiftlyBin)
     #expect(emptyPath.swift == "\(swiftlyBin)/swift")
 
+    // where the system keeps a swift among its own programs, as macOS does, swiftly's is not needed
+    let noPath = preparedEnvironment([:], home: "\(folder)/home", currentDirectory: folder)
+    let systemsOwn = findExecutable("swift", on: pathWhereNoneIsSet, in: folder)
+    #expect(
+      noPath.environment["PATH"]
+        == (systemsOwn == nil ? "\(swiftlyBin):" : "") + pathWhereNoneIsSet)
+    #expect(noPath.swift == systemsOwn ?? "\(swiftlyBin)/swift")
+
     // a directory or non-executable file named swift on PATH is skipped so swiftly is tried
     let notExecutable = "\(folder)/not-executable"
     let directory = "\(folder)/directory"

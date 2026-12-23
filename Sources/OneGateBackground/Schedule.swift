@@ -119,6 +119,10 @@ struct Known: Codable, Equatable {
   var undeliveredNoEnd: Undelivered?
   /// What onegate reads found, of its own: a later pass ends a failure and mends no reads.
   var undeliveredReads: Undelivered?
+  /// Each message that is kept for the repository's session until it takes it.
+  static var messages: [WritableKeyPath<Known, Undelivered?>] {
+    [\.undelivered, \.undeliveredNoEnd, \.undeliveredReads]
+  }
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
   /// The newest commit GitHub's runs ended for.
@@ -269,7 +273,9 @@ private func minutes(_ seconds: TimeInterval) -> Int { Int(seconds / 60) }
 /// Why the machine is busy: an agent's gate is under way, twice as much waits for its cores as they take, or it has not
 /// the memory a run begins with, which the gate would wait for itself.
 func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> String? {
-  if gatesRunning > 0 { return "\(gatesRunning) other onegate test runs are under way" }
+  if gatesRunning > 0 {
+    return "a gate runs on this machine already, as onegate running lists: \(gatesRunning)"
+  }
   if load > Double(2 * cores) {
     return "the machine's load is \(Int(load)), over twice its \(cores) cores"
   }

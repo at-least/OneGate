@@ -185,41 +185,121 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
     .split(separator: "\n").map(String.init)
 }
 
-/// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
-/// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line:
-/// a finished line counts where its B is a commit of the clone that the default branch's tip reaches, as the old program
-/// noted every branch and a branch rebased or deleted since holds commits the default branch does not.
-func rangeToReview(
-  in clone: String, by reviewer: String, commitsAtMost bound: Int = rangeCommitsBound
-) throws -> (found: RangeFound, said: [String]) {
-  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
-  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
+private let lookAtTheClone =
+  "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+
+/// The commit `name` names, whole, nil where it names none that `clone` holds. Whatever else git ends with, as where it
+/// cannot read the commit, is no such answer, and is refused with `what` as what is not known.
+private func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
+  -> String?
+{
+  let words = git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
+  let (end, text) = try attempt(words, in: clone)
+  switch end {
+  // asked again for the commit alone, as `text` has what git warns of too
+  case .exited(0): return try answer(words, in: clone)
+  case .exited(1): return nil
+  default:
     throw Refused(
-      "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names none: set it with git remote "
+      "\(what) is not known in \(clone), as git rev-parse ended with \(end): \(text)\n\(lookAtTheClone)"
+    )
+  }
+}
+
+/// Whether `tip`, which a refusal calls `name`, reaches `commit`, both of them commits that `clone` holds (`commitNamed`).
+func isReached(_ commit: String, by tip: String, called name: String, in clone: String) throws
+  -> Bool
+{
+  let (end, text) = try attempt(git(["merge-base", "--is-ancestor", commit, tip]), in: clone)
+  switch end {
+  case .exited(0): return true
+  case .exited(1): return false
+  default:
+    throw Refused(
+      "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
+        + "\(end): \(text)\n\(lookAtTheClone)")
+  }
+}
+
+/// The tip of each start line `reviewer` noted, whole, but of those the clone lacks, as of a branch rebased since.
+func startsNoted(by reviewer: String, lines: [String], in clone: String) throws -> [String] {
+  try lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer && $0.end == .start }
+    .compactMap {
+      try commitNamed(
+        $0.tip, whichTells: "whether \($0.tip.prefix(12)) of a start line is a commit", in: clone)
+    }
+}
+
+/// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
+/// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
+private func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
+  func unknown(_ why: String) -> Refused {
+    Refused(
+      "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
         + "set-head origin --auto, then run the command again")
   }
-  let branch = head.text
-  var tip = try answer(git(["rev-parse", "\(branch)^{commit}"]), in: clone)
-  let lines = try linesNoted(by: reviewer, in: clone)
+  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
+  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
+    throw unknown("none")
+  }
+  let last = "the last commit of \(head.text)"
+  if let tip = try commitNamed(head.text, whichTells: last, in: clone) { return (head.text, tip) }
+  // git rev-parse ends the same for a ref that is gone and for one whose commit the clone lacks, which naming the branch
+  // again does not mend
+  let ref = try attempt(git(["show-ref", "--verify", "--quiet", head.text]), in: clone)
+  if ref.end == .exited(1) { throw unknown("\(head.text), which is gone there") }
+  throw Refused(
+    "\(last) is not known in \(clone), as the ref stands there and its commit does not"
+      + "\(ref.text.isEmpty ? "" : ": \(ref.text)")\n\(lookAtTheClone)")
+}
+
+/// Those of `rangesBeganAfter` that count, whole: the commits of the clone that `tip` of `branch` reaches, as the old
+/// program noted every branch and a branch rebased or deleted since holds commits the default branch does not. What was
+/// passed over is said. Where none counts the reviewer has not begun: its ranges will begin after the tip.
+private func beganAfter(
+  by reviewer: String, lines: [String], in clone: String, branch: String, tip: String
+) throws -> (counted: [String], said: [String]) {
   var said: [String] = []
   var counted: [String] = []
   for given in rangesBeganAfter(by: reviewer, lines: lines) {
-    let found = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(given)^{commit}"]), in: clone)
-    guard found.end == .exited(0) else {
+    let asked = "whether \(given.prefix(12)) of a finished line is a commit"
+    guard let commit = try commitNamed(given, whichTells: asked, in: clone) else {
       said.append(
         "\(given.prefix(12)) of a finished line is no commit of this clone, so it is passed over")
       continue
     }
-    let reached = try attempt(git(["merge-base", "--is-ancestor", found.text, tip]), in: clone)
-    guard reached.end == .exited(0) else {
+    guard try isReached(commit, by: tip, called: branch, in: clone) else {
       said.append(
         "\(given.prefix(12)) of a finished line is no commit that \(branch) reaches, so it is passed over"
       )
       continue
     }
-    if !counted.contains(found.text) { counted.append(found.text) }
+    if !counted.contains(commit) { counted.append(commit) }
   }
+  return (counted, said)
+}
+
+/// Whether `reviewer` has begun its ranges in `clone`, as `rangeToReview` finds it: a range that failed, by a spent quota
+/// too, is no beginning, nor one of which a part has no count.
+func hasBegunItsRanges(_ reviewer: String, lines: [String], in clone: String) throws -> Bool {
+  // before the default branch is asked for, which only a line that may count needs
+  guard !rangesBeganAfter(by: reviewer, lines: lines).isEmpty else { return false }
+  let (branch, tip) = try defaultBranch(of: clone)
+  return try !beganAfter(by: reviewer, lines: lines, in: clone, branch: branch, tip: tip).counted
+    .isEmpty
+}
+
+/// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
+/// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line
+/// (`beganAfter`).
+func rangeToReview(
+  in clone: String, by reviewer: String, commitsAtMost bound: Int = rangeCommitsBound
+) throws -> (found: RangeFound, said: [String]) {
+  let (branch, last) = try defaultBranch(of: clone)
+  var tip = last
+  let lines = try linesNoted(by: reviewer, in: clone)
+  var (counted, said) = try beganAfter(
+    by: reviewer, lines: lines, in: clone, branch: branch, tip: tip)
   guard !counted.isEmpty else { return (.start(tip: tip), said) }
   let excluded = try answer(git(["merge-base", "--independent"] + counted), in: clone)
     .split(separator: "\n").map(String.init).sorted()

@@ -546,11 +546,15 @@ private func isRunning(_ pid: pid_t) throws -> Bool {
   #expect(text.contains(#"failed("held: \#(folder) cannot be removed: "#), "\(text)")
 }
 
-@Test func aProgramStartedWithNoPathIsLookedForWhereTheSystemLooks() throws {
-  let (end, text) = try attempt([
-    "env", "-u", "PATH", try besideTheTests("interrupted-gate"), "no-path",
-  ])
-  #expect(end == .exited(0), "\(text)")
+/// The library starts no program named without its path where there is no PATH, so onegate sets one for all it starts.
+@Test func onegateStartedWithNoPathFindsTheSystemsPrograms() throws {
+  try inRepository(["a": "a"]) { folder in
+    let (end, text) = try attempt(
+      ["env", "-u", "PATH", "\(try folderOfOnegate())/onegate", "trailers", "HEAD"], in: folder)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("Gate:"), "\(text)")
+    #expect(!text.contains("PATH"), "\(text)")
+  }
 }
 
 func recordsOfPasses(in folder: String) throws -> [String] {

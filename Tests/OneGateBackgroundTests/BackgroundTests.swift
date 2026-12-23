@@ -381,24 +381,49 @@ private final class Said: Sendable {
   }
 }
 
-/// A repository whose gate is still a package of its own is run by the program that package is built with.
-/// GitHub runs it by that program too, whose schedule tells of it.
-@Test func aRepositoryWhoseGateIsStillAPackageIsLeftOut() throws {
-  let package = ["Gate/Package.swift": ""]
-  try withApp(gate: "exit 0", files: package) { folder, background in
-    try runLate(background)
-    #expect(text("\(folder)/ran").isEmpty)
-  }
-  #if os(Linux)
-    try withApp(gate: "exit 0", files: package, ci: ["all"]) { folder, background in
+/// Its gate is the other program's to run, whose schedule tells of GitHub's runs too; and so with a description it left
+/// behind.
+@Test(arguments: [[:], ["onegate.json": "{}"]])
+func aRepositoryThatMovedToTheSuccessorIsLeftOutAndSaid(left: [String: String]) throws {
+  let files = left.merging(["one-gate.json": "{}"]) { $1 }
+  try withApp(gate: "exit 0", files: files, ci: ["all"]) { folder, background in
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    #if os(Linux)
       let tip = try commitTheWorkflow(in: folder)
       try note("unit failed", "gate-failed", on: tip, in: folder)
-      try runLate(background)
-      #expect(text("\(folder)/ran").isEmpty)
-      #expect(text("\(folder)/told").isEmpty)
-      #expect(try background.read("app").endedOnCI == nil)
+    #endif
+    // from before it moved, when no session took them
+    var known = try background.read("app")
+    func old(_ text: String) -> Known.Undelivered { .init(text: text, since: Date()) }
+    known.undelivered = old("The gate failed\nrun onegate test")
+    known.undeliveredNoEnd = old("GitHub ended no run\ngh run list")
+    known.undeliveredReads = old("The reads miss a file\nadd it")
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try background.write(known, of: "app")
+    try runLate(background)
+    #expect(text("\(folder)/ran").isEmpty)
+    #expect(text("\(folder)/told").isEmpty)
+    let lines = said.lines.withLock { $0 }
+    #expect(
+      lines.contains {
+        $0.contains("app: left out, as it has moved to one-gate: its main has one-gate.json")
+          && $0.contains("and onegate.json still: ") == !left.isEmpty
+      }, "\(lines)")
+    func dropped() -> [String] {
+      said.lines.withLock { $0 }.filter { $0.contains("is dropped") }
     }
-  #endif
+    let why = "app: what its session had not taken yet is dropped, as the repository has moved: "
+    #expect(
+      dropped()
+        == ["The gate failed", "GitHub ended no run", "The reads miss a file"].map {
+          "\(Line.passed(why + $0))"
+        })
+    // a later look has none left
+    try background.run()
+    #expect(dropped().count == 3)
+  }
 }
 
 @Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {

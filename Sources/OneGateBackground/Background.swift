@@ -3,15 +3,13 @@ import OneGate
 
 /// The background's folder in a machine's home, where `onegate test-main` keeps what it knows and writes its sign of
 /// life, which another machine's `--watch` reads there over ssh.
-///
-/// It is not `.cache/onegate/background`, where the program `gate`, of the versions before 0.36, keeps its own: that one
-/// reads, changes and writes what it knows of every clone, the moved ones too, and would write over this one's.
 package let backgroundFolderInHome = ".cache/onegate/test-main"
 /// The file of the folder that holds the sign of life.
 let signOfLife = "sign"
 
-/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json`, one at a time,
-/// in a worktree of its own, whose records the repository's other checkouts read.
+/// Runs `onegate test --all` on the tip of origin's main of each repository of a folder that has an `onegate.json` and
+/// has not moved (`whyLeftOutAsMoved`), one at a time, in a worktree of its own, whose records the repository's other
+/// checkouts read.
 package struct Background: Sendable {
   let projects: String
   /// Where the worktrees, the logs and what is known of each repository are kept.
@@ -148,20 +146,23 @@ package struct Background: Sendable {
     }
     let tip = try fetchedMain(in: clone, to: .ofTestMain)
     known.see(tip, at: Date())
-    let isDescribed =
-      try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(descriptionFile)"]), in: clone)
-      != nil
-    // before GitHub's run is told of, whose mend would be told in the words of a program its repository does not have
-    if !isDescribed,
-      try answerWhereItPasses(
-        git(["cat-file", "-e", "\(tip):\(gateFolder)/Package.swift"]), in: clone)
-        != nil
-    {
-      log(
-        "\(name): left out, as its main has its gate in \(gateFolder)/, which the program gate's own schedule looks at"
-      )
+    func has(_ path: String) throws -> Bool {
+      try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: clone) != nil
+    }
+    if let why = try whyLeftOutAsMoved(where: has) {
+      log("\(name): left out, as \(why)")
+      // what is not told yet names commands that no longer run there
+      for kept in Known.messages {
+        guard let message = known[keyPath: kept] else { continue }
+        let line = message.text.split(whereSeparator: \.isNewline).first ?? ""
+        log(
+          "\(name): what its session had not taken yet is dropped, as the repository has moved: \(line)"
+        )
+        known[keyPath: kept] = nil
+      }
       return false
     }
+    let isDescribed = try has(descriptionFile)
     // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux
     // alone: on macOS the gate of a repository with a workflow is run here, as one with none
     if GateSystem.current == .linux,
@@ -440,7 +441,7 @@ package struct Background: Sendable {
   /// Sends what is not sent yet, and tells the user of what nobody took in `alertAfter`.
   private func deliver(_ known: inout Known, of name: String) {
     sendTheUnsentAlert(&known.unsentAlert)
-    for kept in [\Known.undelivered, \Known.undeliveredNoEnd, \Known.undeliveredReads] {
+    for kept in Known.messages {
       guard let message = known[keyPath: kept] else { continue }
       let system = GateSystem.current.rawValue.lowercased()
       if tried([tell, system, "--from", "OneGate", name, message.text]) {

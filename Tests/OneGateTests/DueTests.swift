@@ -371,25 +371,6 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
-/// Each command of a checkout refuses such a commit before it begins and notes nothing of it, so a run of it would be due
-/// for ever.
-@Test func noRunIsDueOfACommitThatHasItsGateTwice() throws {
-  try withApp(["onegate.json": linuxAlone, "Gate/Package.swift": "\n"]) { app in
-    let look = try app.due()
-    #expect(look.lines == [])
-    #expect(look.status == notEachLookedAt)
-    #expect(
-      look.said.first?.contains("main has its gate twice, in onegate.json and in Gate/") == true,
-      "\(look.said)")
-    let refused = #expect(throws: Refused.self) {
-      try descriptionOfTheGate(in: app.origin, asked: ["test"])
-    }
-    #expect(
-      refused?.description.contains(" has its gate twice, in onegate.json and in Gate/") == true,
-      "\(refused?.description ?? "")")
-  }
-}
-
 @Test func aRunOfGitHubsWithNoEndIsNamedOnceItHadItsTime() throws {
   func unended(_ app: App) throws -> [String] {
     try app.due().lines.filter { $0.contains("noEndOnGitHub") }
@@ -515,6 +496,26 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   }
 }
 
+/// Its runs are the other program's to name, those that GitHub ended too, whose mend would be told in the words of a
+/// program the repository no longer goes by; and so with a description it left behind, whose runs would be refused.
+@Test func aRepositoryThatMovedToTheSuccessorIsLeftOutWholeAndSaid() throws {
+  let moved = "left out, as it has moved to one-gate: its main has one-gate.json"
+  let both =
+    "\(moved), and onegate.json still: put what was added to onegate.json since into one-gate.json, delete "
+    + "onegate.json (git rm onegate.json)"
+  for (left, why) in [([:], moved), (["onegate.json": linuxAlone], both)] {
+    try withApp([gateWorkflow: gateWorkflowToWrite, "one-gate.json": "{}"].merging(left) { $1 }) {
+      app in
+      try app.note("-- Linux\nno gate", in: "gate-failed")
+      let look = try app.due()
+      #expect(look.lines == [])
+      #expect(look.status == 0)
+      #expect(look.said.count == 1)
+      #expect(look.said.first?.hasSuffix("; \(why)") == true, "\(look.said)")
+    }
+  }
+}
+
 /// A machine that has no checkout of the repositories needs no more than this of each.
 @Test func aBareCloneIsLookedAtByItsNameWithoutGit() throws {
   try withApp(["onegate.json": linuxAlone]) { app in
@@ -600,7 +601,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
       })
     for ended in [1_797_000_000.2502, 1_797_000_000.2512] {
       let time = Date(timeIntervalSince1970: ended)
-      #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) == nil)
+      #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) { _ in } == nil)
     }
     let ref = undecidedRef(of: .current)
     let note = try gitAnswer(["notes", "--ref=\(ref)", "show", "main"], in: app.origin)
@@ -622,7 +623,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
         GateRun(end: .exited(1), log: log, gaveWay: false, stopped: stopped)
       }
       let failures = try #require(run).failures
-      #expect(try noteFailure(failures, of: try app.tip(), in: repository) == nil)
+      #expect(try noteFailure(failures, of: try app.tip(), in: repository) { _ in } == nil)
       let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: app.origin)
       #expect(!note.contains("/home/"), "\(note)")
       #expect(!note.contains("planted"), "\(note)")

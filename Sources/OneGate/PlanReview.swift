@@ -481,7 +481,7 @@ private func note(
   try inTurn(of: reviewer, home: home, say: say) {
     try appendNote(
       line, on: plan.commit, of: reviewer, in: plan.root,
-      again: "onegate review plan \(plan.commit)")
+      again: "onegate review plan \(plan.commit)", say: say)
   }
   say(.passed("onegate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
@@ -516,11 +516,12 @@ private func tell(
 /// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
 /// gate would read as a review.
 func appendNote(
-  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String
+  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String,
+  say: (Line) -> Void
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/onegate-review-writing/\(reviewer.name)"
-  defer { deleteAWrittenRef(writing, in: root) }
+  defer { deleteAWrittenRef(writing, in: root, say: say) }
   _ = try attempt(git(["update-ref", "-d", writing]), in: root)
   let there = try answer(git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
   if !there.isEmpty {
@@ -571,7 +572,9 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
     case .atTheTip?: true
     case .after(let tips)?:
       try tips.contains {
-        try attempt(git(["merge-base", "--is-ancestor", commit, $0]), in: clone).end == .exited(0)
+        try isReached(
+          commit, by: $0, called: "the start \($0.prefix(12)) of the ranges of \(reviewer)",
+          in: clone)
       }
     case nil: false
     }
@@ -618,15 +621,15 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
 
 /// Where a reviewer's ranges of a repository begin.
 private enum StartOfItsRanges {
-  /// It has no line of a range there yet: they will begin at the tip.
+  /// It has not begun (`hasBegunItsRanges`): they will begin at the tip.
   case atTheTip
-  /// After each of these, which its start lines name: none where its first range was the repository's whole history.
+  /// After each of these commits of the clone, which its start lines name (`startsNoted`): none where its first range was
+  /// the repository's whole history.
   case after([String])
 }
 
 private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {
-  let lines = try linesNoted(by: reviewer, in: clone).compactMap(RangeLine.init).filter {
-    $0.reviewer == reviewer
-  }
-  return lines.isEmpty ? .atTheTip : .after(lines.filter { $0.end == .start }.map(\.tip))
+  let lines = try linesNoted(by: reviewer, in: clone)
+  guard try hasBegunItsRanges(reviewer, lines: lines, in: clone) else { return .atTheTip }
+  return .after(try startsNoted(by: reviewer, lines: lines, in: clone))
 }

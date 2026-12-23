@@ -65,7 +65,7 @@ package func runOfAGate(
     words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
     errors: .file(path), endingWithin: graceOfAGate
   ).wait(stoppingAfter: longestRun)
-  // a signal to this program was passed on to the gate, whose end then says nothing of the commit
+  // at a signal to this program the gate was asked to end, so its end says nothing of the commit
   try refuseIfInterrupted()
   say(.passed("\(name): it ended with \(end) after \(seconds(since: began))s"))
   let gaveWay = words.contains("--give-way") && end == .exited(128 + SIGTERM)

@@ -119,7 +119,7 @@ func noteTimes(_ times: RunTimes, in repository: Repository, say: (Line) -> Void
   }
   let line = try times.line()
   let ref = timesRef(of: .current)
-  let refusal = try pushed(line: line, to: ref, of: commit, in: repository)
+  let refusal = try pushed(line: line, to: ref, of: commit, in: repository, say: say)
   say(
     refusal.map {
       .failed(

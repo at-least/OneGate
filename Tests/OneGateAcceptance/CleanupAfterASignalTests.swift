@@ -171,6 +171,61 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// A signal in the stop of the unit, whose systemctl it then ends: the unit is stopped by another, and where none starts,
+  /// here as the program is gone by then, the last line names the unit with the command that stops it.
+  @Test(arguments: [true, false])
+  func aSignalInTheStopOfAReviewsUnitLeavesNoneUnsaid(isLeft: Bool) throws {
+    let systemdRun = """
+      while [ "$1" != --unit ]; do shift; done
+      : >"$home/unit-$2.service"
+      """
+    let systemctl = """
+      [ "$2" = stop ] || exit 0
+      if [ ! -e "$home/signalled" ]; then
+        : >"$home/signalled"
+        \(isLeft ? ##"echo '#!/gone' >"$0.gone"; chmod +x "$0.gone"; mv "$0.gone" "$0""## : ":")
+        kill -TERM $PPID
+        sleep 20
+      fi
+      rm "$home/unit-$3"
+      """
+    try besideStandIns(["systemd-run": systemdRun, "systemctl": systemctl]) { _, home, run in
+      let ran = try run("review")
+      let there = try names(in: home)
+      #expect(there.contains("signalled"), "\(ran.text)")
+      let left = there.filter { $0.hasPrefix("unit-") }
+      if isLeft {
+        #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+        let unit = try #require(left.first, "\(ran.text)").dropFirst("unit-".count)
+        #expect(
+          ran.last.contains(
+            " Left: the unit \(unit), where the reviewer still runs: systemctl --user stop \(unit) stops it. "
+          ),
+          "\(ran.text)")
+      } else {
+        #expect(ran.wrong == [], "\(ran.text)")
+        #expect(left == [], "\(ran.text)")
+      }
+    }
+  }
+
+  /// A git that was stopped as it read origin's address is no answer that there is no origin, without which the run in the
+  /// container would take the clone it is of for one.
+  @Test func aGitThatIsStoppedIsNoAnswerThatTheCheckoutHasNoOrigin() throws {
+    let git = """
+      case " $* " in *" remote get-url origin "*) kill -KILL $$ ;; esac
+      exec /usr/bin/git "$@"
+      """
+    try besideStandIns(["docker": docker, "git": git], files: ["onegate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.last.hasSuffix(" git and 3 more words ended with signal 9"), "\(ran.text)")
+      #expect(!(try names(in: home).contains { $0.hasPrefix("container-") }), "\(ran.text)")
+    }
+  }
+
   /// The chmod that gives a folder's rights back before the review's folder is deleted, begun before the signal, is ended by
   /// it: it is begun again, so that the folder goes, a copy of a sign-in in it. It goes too where chmod refuses and no right
   /// was taken; where one was and is not given back the folder is left, and the last line names it.
@@ -279,5 +334,32 @@ func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
     #expect(atTheSignal.contains("\(writing)\n"), "\(atTheSignal)")
     let after = try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder)
     #expect(!after.contains(writing), "\(after)")
+  }
+}
+
+/// A ref that git deletes neither before the note is built nor after is named with the command that deletes it: in the last
+/// line of a run a signal ended, and on a line of its own in one that none did.
+@Test(arguments: [true, false])
+func aRefOfAReviewsNoteThatIsLeftIsSaid(isSignalled: Bool) throws {
+  let git = """
+    case " $* " in
+      *" update-ref -d "*) echo "error: cannot lock ref" >&2; exit 1 ;;
+      *" push "*) \(isSignalled ? "kill -TERM $PPID; sleep 20" : ":") ;;
+    esac
+    exec /usr/bin/git "$@"
+    """
+  try besideStandIns(["git": git]) { folder, home, run in
+    let origin = "\(home)/origin.git"
+    try OneGateFixtures.git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try OneGateFixtures.git(["remote", "add", "origin", origin], in: folder)
+    let ran = try run("review-noted")
+    #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.text)")
+    let ref = "refs/notes/onegate-review-writing/fake"
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
+    let left = "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it"
+    #expect(try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder).contains(ref))
+    #expect(
+      isSignalled ? ran.last.contains(" Left: \(left). ") : ran.last == "gate: left \(left)",
+      "\(ran.text)")
   }
 }

@@ -388,6 +388,10 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
   }
 }
 
+/// Its clones made before the rename have the address owner/app.
+private let renamedFromApp = PrivateRepository(
+  "owner/heron", description: "(formerly app)", nameMayBeSaid: false)
+
 /// A private repository's full gate runs on the machines alone: its workflow is refused, by what GitHub lists, and
 /// where GitHub lists nothing the check says so and passes.
 @Test func aWorkflowOfAPrivateRepositoryIsRefused() throws {
@@ -399,8 +403,14 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
         repository: folder, say: { said.append("\($0)") }, privateRepositories: listed)
     }
     let refused = #expect(throws: Refused.self) { try check { ["owner/other", "Owner/App"] } }
-    #expect(refused?.description.contains("owner/app, a private repository") == true)
+    #expect(refused?.description.contains("owner/app, a private repository, whose full") == true)
     #expect(refused?.description.contains("git rm .github/workflows/gate.yml") == true)
+    let renamed = #expect(throws: Refused.self) { try check { [renamedFromApp] } }
+    #expect(
+      renamed?.description.contains(
+        "is of owner/app, a private repository (the former name of owner/heron by that one's description on GitHub), "
+          + "whose full gate runs") == true,
+      "\(renamed?.description ?? "")")
     try check { ["owner/other"] }
     try check { throw Refused("no gh") }
     #expect(said.count == 2)
@@ -454,6 +464,10 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
 
     try check { ["Owner/App"] }
     #expect(said.last?.contains("owner/app is private") == true, "\(said)")
+    try check { [renamedFromApp] }
+    #expect(
+      said.last?.contains("owner/app is private itself, as the former name of owner/heron") == true,
+      "\(said)")
     try check { throw Refused("no gh") }
     #expect(
       said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")

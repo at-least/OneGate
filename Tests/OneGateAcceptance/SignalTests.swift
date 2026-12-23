@@ -79,6 +79,28 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(ran.text.hasSuffix("its cleanup undone: what its steps made may be left"), "\(ran.text)")
 }
 
+/// A program that ignores SIGPIPE, as one that reads the error of its writes does, still cleans up once the reader of the
+/// gate's lines is gone: it is asked to end by a SIGTERM.
+@Test func aProgramThatIgnoresSIGPIPECleansUpOnceTheGatesReaderIsGone() throws {
+  try inRepository(["a": "a"]) { folder in
+    let cleaned = "\(folder)/../cleaned"
+    // the gate starts once the reader is gone
+    let script = """
+      {
+        (trap '' PIPE; while echo x 2>/dev/null; do sleep 0.01; done)
+        exec "$0" reader-gone "$1"
+      } | true
+      echo "${PIPESTATUS[0]}"
+      """
+    let (_, text) = try attempt(
+      ["bash", "-c", script, try besideTheTests("interrupted-gate"), cleaned], in: folder)
+    #expect(text.hasSuffix("\n\(128 + SIGPIPE)"), "\(text)")
+    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
+    #expect(text.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text)")
+    #expect(FileManager.default.fileExists(atPath: cleaned), "\(text)")
+  }
+}
+
 /// A signal that ends the git that reads origin's address is no answer that origin is elsewhere: the reading ends with
 /// the signal's status, and says no pass, though the reader of its lines is gone.
 @Test(arguments: [("PIPE", SIGPIPE), ("TERM", SIGTERM)])

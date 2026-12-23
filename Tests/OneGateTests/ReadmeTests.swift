@@ -211,12 +211,15 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   }
 }
 
+@Test func theREADMENamesTheDescriptionOfARepositoryThatMovedToTheSuccessor() throws {
+  #expect(try readme().contains("A repository with a `\(successorDescriptionFile)` has moved to"))
+}
+
 @Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
   #expect(try readme().contains("--add-topic \(topicOfANameThatMayBeSaid)`"))
 }
 
-/// What a person or an agent is told to run is this program's: `gate` runs the repositories whose gate is still a
-/// package, and the one text that names it there makes its words as it is asked.
+/// What a person or an agent is told to run is this program's: a program named `gate` is on no machine.
 @Test func noTextNamesASubcommandOfTheOldProgram() throws {
   let files = try Repository(holding: root.path).files().filter {
     !$0.hasPrefix("plans/") && !$0.hasSuffix("/ReadmeTests.swift")
@@ -236,13 +239,13 @@ private func blocks(of language: String, in text: String) throws -> [String] {
       return "\(file):\(line): \(text[word..<match.range.upperBound])"
     }
   }
-  #expect(found == [], "write onegate <subcommand>, or run gate where a run of it is meant")
+  #expect(found == [], "write onegate <subcommand>")
   let gone = ["onegate-private-names", "onegate-standard", "gate-launcher", "gateMain"]
   #expect(
     try files.filter { file in
       let text = try String(contentsOf: root.appending(path: file), encoding: .utf8)
       return gone.contains { text.contains($0) }
-    } == [], "each is of OneGate 0.35.3 and before: write what onegate has in its place")
+    } == [], "no machine has it: write what onegate has in its place")
 }
 
 /// The README shows the settings a project.yml writes, as the refusal prints them.

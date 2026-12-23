@@ -499,8 +499,53 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
   }
   #expect(
     said
-      == "/k/manifest has the line not a file, which is neither entry <entry> nor <sha256>  <path>: delete /k "
-      + "and the record of its tree, then run onegate test --all")
+      == "/k/manifest has the line not a file, which is none of worktree <folder>, commit <commit>, entry <entry> "
+      + "and <sha256>  <path>: delete /k and the record of its tree, then run onegate test --all")
+}
+
+/// Which commit the files were built from, and whose they are, decides what is given and what is deleted: a manifest that
+/// does not say either is refused as one with no entry is.
+@Test(arguments: [["worktree"], ["commit"], ["entry"], ["file"], ["worktree", "commit"]])
+func aManifestThatLacksALineIsRefused(_ lacking: [String]) throws {
+  let hash = String(repeating: "a", count: 64)
+  let lines = [
+    ("worktree", "worktree /w"), ("commit", "commit none"), ("entry", "entry e"),
+    ("file", "\(hash)  out/app"),
+  ]
+  let text = lines.filter { !lacking.contains($0.0) }.map { "\($0.1)\n" }.joined()
+  #expect(
+    refusal { _ = try ShippedManifest(parsing: text, of: "/k/manifest") }
+      == "/k/manifest names no \(lacking.joined(separator: " and no ")): delete /k and the record of its tree, then run onegate test --all"
+  )
+}
+
+/// Whose files they are is not known, so those whose manifest cannot be read go together, the newest three of them kept.
+@Test func theNewestThreeOfTheTreesWhoseManifestCannotBeReadAreKept() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let system = GateSystem.current.rawValue
+    let shipped = "\(folder)/.git/gate-shipped"
+    let hash = String(repeating: "a", count: 64)
+    // in the order their names sort the other way, each a second apart
+    for (second, tree) in ["t4", "t3", "t2", "t1"].enumerated() {
+      let manifest = "\(shipped)/\(tree)-\(system)/manifest"
+      try write([manifest: "entry e\n\(hash)  out/app\n"], in: "")
+      try FileManager.default.setAttributes(
+        [.modificationDate: Date(timeIntervalSince1970: 1_000_000 + Double(second))],
+        ofItemAtPath: manifest)
+    }
+    var said: [Line] = []
+    #expect(runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0)
+    let left = try FileManager.default.contentsOfDirectory(atPath: shipped)
+    #expect(
+      left.filter { $0.hasPrefix("t") && $0.count < 12 }.sorted()
+        == ["t1", "t2", "t3"].map { "\($0)-\(system)" })
+    #expect(
+      text(said).contains {
+        $0.contains(
+          "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' whose "
+            + "manifests cannot be read: to deploy that tree, ")
+      }, "\(said)")
+  }
 }
 
 /// SwiftPM's .build/release is a link to the folder of the target's triple, and git asks about no path past a link:

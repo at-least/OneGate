@@ -127,11 +127,6 @@ struct Repository {
     }
   }
 
-  /// The tree of `path` inside `tree`, nil when `tree` holds no file under it.
-  func subtree(of tree: String, at path: String) throws -> String? {
-    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(tree):\(path)"])
-  }
-
   /// The tree of `commit`, nil when it names no commit.
   func tree(of commit: String) throws -> String? {
     try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}^{tree}"])
@@ -274,11 +269,11 @@ struct Repository {
   /// origin's has moved.
   @discardableResult
   func pushNote(
-    of commit: String, to ref: String, _ text: (_ noted: String?) -> String?
+    of commit: String, to ref: String, say: (Line) -> Void, _ text: (_ noted: String?) -> String?
   ) throws -> String? {
     let own = "refs/notes/gate-unpushed/\(UUID().uuidString)"
     // before anything writes it: the wait for a git that wrote it throws where a signal came
-    defer { deleteAWrittenRef(own, in: root) }
+    defer { deleteAWrittenRef(own, in: root, say: say) }
     if let fetched = try readWhereItPasses(["rev-parse", "--verify", "--quiet", ref]) {
       try read(["update-ref", own, fetched])
     }
@@ -328,11 +323,12 @@ struct Repository {
   }
 }
 
-/// Deletes the ref a note was built in once it is pushed or given up. Git refuses none that was never written. One that is
-/// left is named in a signal's last line.
-func deleteAWrittenRef(_ ref: String, in root: String) {
+/// Deletes the ref a note was built in once it is pushed or given up, and says where it is left (`tellOfWhatIsLeft`). Git
+/// refuses none that was never written.
+func deleteAWrittenRef(_ ref: String, in root: String, say: (Line) -> Void) {
   if attemptOfACleanup(git(["update-ref", "-d", ref]), in: root)?.end != .exited(0) {
-    tellOfTheEnd(left: "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it")
+    tellOfWhatIsLeft(
+      "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it", say: say)
   }
 }
 

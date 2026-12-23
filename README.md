@@ -111,8 +111,8 @@ system does not let it.
   names it alone.
 - `onegate systems` prints the systems the gate runs on, `onegate version` or `onegate --version` the program's own version.
 - `onegate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
-  program that waits for them. A run of every step on Linux has a second one, of the gate in its container; one that is
-  `--unattended` is the run it starts.
+  program that waits for them, those of `one-gate` ("Install `onegate`", below) among them. A run of every step on Linux
+  has a second one, of the gate in its container; one that is `--unattended` is the run it starts.
 - `onegate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
   below).
 - `onegate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook before
@@ -710,19 +710,23 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   `failuresKeptDays` in Sources/OneGate/Failures.swift says, named in the refusal's first line, so a failure is read
   after a run that passed. A failed run on GitHub's machines keeps that folder as its artifact `failures-<system>`,
   beside `failed-<system>`, the end of what the run printed.
-- SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `onegate test | head`) are passed on to
-  every program the gate started, which is killed after `secondsToEnd` in the library ProcessRunner, the run in a
-  container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started in groups of their own is
-  asked and killed after them the same way, a server a step left running too. What the gate made (a folder, a simulator,
-  a container) is deleted, no part runs after it, and it ends with 128 and the signal's number, the status a shell gives
-  that signal's end. A second signal kills every program at once, the cleanup undone.
+- SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `onegate test | head`) end the gate. Every
+  program it started is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may ignore a
+  SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
+  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started
+  in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
+  (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
+  the status a shell gives that signal's end. A SIGINT or a SIGTERM after the first signal, whichever that was, kills
+  every program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal
+  that is closed may send two SIGHUP.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
-  simulators, containers, images, parts' folders and packages half installed were deleted, and which are left, with why;
-  and what had been recorded as passed before it. SIGPIPE has no first line, as its reader is gone. SIGKILL can be told
-  by no program: a run whose output stops with neither an end nor these lines was killed so, or its machine stopped; a
-  simulator, a container or an image it made is deleted by the next run that makes one.
+  simulators, containers, images, folders of parts and of runs in a container and packages half installed were deleted;
+  which of these are left, and which refs a note was built in, folders of reviews and units of reviews, with why or with
+  the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
+  is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
+  or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -767,7 +771,7 @@ be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
-that waits for its turn says so; a repository still run by `gate` takes no turn. A step's bounds begin once it has its simulator. So a project cannot have two at once:
+that waits for its turn says so. A step's bounds begin once it has its simulator. So a project cannot have two at once:
 work that has one and asks for a second (a step with `"simulator"` whose script runs `onegate simulator`) would wait for
 itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose script
 runs `onegate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait out.
@@ -794,9 +798,11 @@ holds every repository of the machine from the moment it is installed, so what i
 from a version that turns out faulty is the version before, installed by the same commands with its number: a pass names
 the version that gave it, so what the faulty one passed runs again.
 
-A repository whose gate is still a Swift package at `Gate/` is run by `gate`, OneGate's program before `onegate`, which
-stays installed beside it until each has moved. `onegate` names `gate` to such a repository, and the last version of
-`gate` names `onegate` to one that has moved.
+A repository with a `one-gate.json` has moved to `one-gate`, the program that takes the place of `onegate`, which stays
+installed beside it until each repository has moved. `onegate` runs nothing there that goes by the description, and
+names the command of `one-gate` to run instead; `onegate test-main`, `onegate due` and `onegate standard --each` leave
+such a clone out and say so. Where `onegate.json` stands there still it is the same, and what to do with it is said.
+What goes by no description (`onegate private-names`, `onegate trailers`, `onegate review`) runs there as anywhere.
 
 ### Where the full gate runs
 
@@ -827,8 +833,8 @@ jobs:
   (`refuseAWorkflowOfAPrivateRepository` in Sources/OneGate/Workflow.swift).
 - `onegate test` refuses a public repository on GitHub whose gate names Linux and that has no such file, with the file to
   write (`refuseAPublicRepositoryWithNoWorkflow` in Sources/OneGate/Workflow.swift). Public is one that is not among the
-  private repositories GitHub lists, so a private one whose origin has an address from before it moved, or that gh's
-  account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
+  private repositories GitHub lists, so a private one whose origin has an address from before it moved, which its
+  description does not say ("A commit, or a text to publish" below), or that gh's account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
   that it is not known and goes on. A repository with `LABEL onegate.reads` (above) is asked for none, as GitHub's
   machines lack the files its full run needs.
 - The run's own token pushes the pass as the note `onegate passed` reads, and a failure, with the run's address and the
@@ -906,8 +912,8 @@ onegate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   once when it is older than `silentAtMost` in Sources/OneGateBackground/Schedule.swift or could not be read for as
   long.
 
-A unit that stops it sends the signal to it alone (systemd's `KillMode=mixed`): it passes the signal on, and a gate that
-got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
+A unit that stops it sends SIGTERM to it alone (systemd's `KillMode=mixed`): it asks its gate to end by a SIGTERM of its
+own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
 Sources/OneGate/WholeRun.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
 
 ### A whole gate sent to a machine
@@ -945,10 +951,12 @@ for each clone, with what is left out and why. Each object has the first three k
   (the standard's, a missing trailer's, the container's image that is not built), as GitHub's run notes it too. What the
   machine lacks is noted so as well where it is met only once the run began, as these are: an image that the network
   alone failed, a docker that went away, less free memory than a run begins with for all the time a try waits for it, no
-  key for the Swift packages read with one, or a `gh` signed in as an account that does not see a private repository,
-  which is then taken for a public one with no workflow. The commit is not due again until it has a pass, and the failure
-  is printed until then or until a later commit ended. `onegate test --all --note`, run by hand in a clone with that
-  commit checked out, on a machine that has what was lacking, gives the commit its pass.
+  key for the Swift packages read with one, a `gh` signed in as an account that does not see a private repository,
+  which is then taken for a public one with no workflow, or a private repository's description on GitHub whose
+  `(formerly` is refused ("A commit, or a text to publish", below), whatever commit is run, until it is mended there. The
+  commit is not due again until it has a pass, and the failure is printed until then or until a later commit ended.
+  `onegate test --all --note`, run by hand in a clone with that commit checked out, on a machine that has what was
+  lacking, gives the commit its pass.
 - An `onegate.json` that the machine's OneGate does not read is no failure of the commit: `onegate due` names no run of
   a commit whose file it does not read itself, so where a run it named meets one its machine's OneGate is older than a
   key of the file. Such a run ends as one that could not begin, and another machine may run it, or this one once it has
@@ -978,11 +986,10 @@ for each clone, with what is left out and why. Each object has the first three k
   oldest commit that waits was made: git knows no time of a push, so a commit made long before its push is named too
   early.
 - What GitHub's runs came to is printed though main has no `onegate.json`, or one that does not read, as such a commit
-  fails there. A repository whose main has its gate in `Gate/` is left out whole.
+  fails there. A repository whose main has a `one-gate.json` is left out whole.
 - A clone that cannot be looked at (origin does not answer, there is none, git or OneGate cannot read it or main's
-  `onegate.json`, or main has its gate twice, in `onegate.json` and in `Gate/`) is a line on standard error, the others
-  are looked at, and `onegate due` ends with 75. It ends with 0 where each was looked at, and with 1 where its words are
-  refused and none was.
+  `onegate.json`) is a line on standard error, the others are looked at, and `onegate due` ends with 75. It ends with 0
+  where each was looked at, and with 1 where its words are refused and none was.
 - It needs a clone of each repository, whose origin answers with no question asked (a key or a token for a private one),
   git, and nothing of Swift. The clone may be bare and may lag: `git clone --bare <address> <folder>/<name>.git` is
   enough, and `git clone --bare --filter=blob:none …` holds no more than what it reads. Two clones of one name are
@@ -1044,6 +1051,19 @@ A private repository whose name may be said in public ones has the topic `name-m
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
 decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`. A name with a
 dot in it is refused all the same where a part of it between dots is the name of another that has no such topic.
+
+A private repository that is renamed says its former name at the end of its own description on GitHub, which those who
+can see the repository alone are shown, where a topic's name is shown to everyone: `(formerly <name>)`, or `(formerly
+<name>, <name>)`. It is written before the rename, as GitHub gives the new name alone from then on: `gh repo edit
+<owner>/<name> --description "<what it is> (formerly <name>)"`. Each former name is then looked for as the name is, the
+topic lets both be said, and a clone whose origin still has the old address is taken for the private repository's.
+`(formerly`, in any case and with any space after the parenthesis, stands in a private repository's description in that
+form alone, at its very end: `(formerly in PHP) of birds`, `(formerly <name>).` and the like are refused, with the command
+that mends the description where the names can be read, and else with what to put in the name's place, or to say it in
+other words where no former name is meant. A name holds a letter or a digit and ends with neither a dot nor `.git`. A name
+under another owner, as before a transfer, is written without that owner: it is looked for, and a clone with that owner's
+address is given the one of now (`git remote set-url origin <address>`). A former name that a public repository of the
+same owner takes later is to go from the description, as that one's clones would be taken for the private one's.
 
 ### This repository's own gate
 

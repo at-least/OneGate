@@ -72,7 +72,8 @@ func reviewRange(
     func note(_ end: RangeReviewEnd) throws -> String {
       let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
       try appendNote(
-        line, on: range.tip, of: reviewer, in: clone, again: "onegate review range in \(clone)")
+        line, on: range.tip, of: reviewer, in: clone, again: "onegate review range in \(clone)",
+        say: say)
       return line
     }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
@@ -267,7 +268,8 @@ private func noteStart(
   at tip: String, in clone: String, by reviewer: Reviewer, say: (Line) -> Void
 ) throws {
   let line = rangeStartLine(reviewer, tip: tip)
-  try appendNote(line, on: tip, of: reviewer, in: clone, again: "onegate review range in \(clone)")
+  try appendNote(
+    line, on: tip, of: reviewer, in: clone, again: "onegate review range in \(clone)", say: say)
   say(
     .passed(
       "onegate review: \(reviewer.name) has no finished range \(clone)'s default branch reaches, so its ranges "

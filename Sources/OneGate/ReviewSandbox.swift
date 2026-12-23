@@ -262,10 +262,14 @@ func runReviewer(
     .passed(
       "onegate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
-  // one that a bound or a signal ended runs on, as only its systemd-run was
+  // one that a bound or a signal ended runs on, as only its systemd-run was; systemctl refuses one that has ended
   defer {
-    _ = try? attempt(
-      ["systemctl", "--user", "stop", "\(sandbox.unit).service"], afterASignal: .startsAsCleanup)
+    let stop = ["systemctl", "--user", "stop", "\(sandbox.unit).service"]
+    if attemptOfACleanup(stop) == nil {
+      tellOfWhatIsLeft(
+        "the unit \(sandbox.unit).service, where the reviewer still runs: \(stop.joined(separator: " ")) stops it",
+        later: ", as a later review on this machine does once this run is gone", say: say)
+    }
   }
   let (ended, text) = try attempt(
     words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)

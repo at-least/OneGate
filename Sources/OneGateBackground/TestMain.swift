@@ -24,8 +24,7 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
   }
   return saidWhenSignalled(say: say) {
     do {
-      // one started by hand beside the timer's would reset the worktree it runs in; the program `gate`, of the
-      // versions before 0.36, holds the same lock, so one whole gate of the two runs at a time
+      // one started by hand beside the timer's would reset the worktree it runs in
       try holdTheGateLock(
         named: "gate-test-main", in: "\(home)/\(locksFolderInHome)", say: say)
       try background.run()
