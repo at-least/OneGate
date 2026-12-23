@@ -3,6 +3,10 @@
 /// description where the former one's stands.
 let formerProgram = "onegate"
 package let formerDescriptionFile = "onegate.json"
+/// OneGate's address on GitHub, and the one it had, which GitHub sends on for a clone and for a page, and for no
+/// workflow.
+let addressOnGitHub = "at-least/one-gate"
+let formerAddressOnGitHub = "at-least/OneGate"
 
 /// Whether a tree, of which `has` is asked, is one the former program runs still: it holds that one's description, and
 /// none of this one's.

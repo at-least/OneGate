@@ -842,7 +842,8 @@ jobs:
 
 - `released` is the branch of OneGate at the newest version GitHub's runs are to take: the workflow builds `one-gate`
   from the tag of its own version.
-- `one-gate test` refuses such a file that calls another branch or tag, names another system than Linux, or is started
+- `one-gate test` refuses such a file that calls another branch or tag, or the address OneGate had before it was renamed
+  (`at-least/OneGate`), which GitHub sends on for no workflow, one that names another system than Linux, or is started
   by a pull request, one that does not parse as YAML or merges a mapping by `<<`, one of a gate that names no Linux, and
   one of a private repository, as GitHub lists the repositories gh is logged in for
   (`refuseAWorkflowOfAPrivateRepository` in Sources/OneGate/Workflow.swift).

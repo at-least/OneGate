@@ -13,21 +13,22 @@ let inputsOfGateOnGitHub = ["systems", "minutes"]
 /// What gate-on-github.yml takes under `secrets:`, held to it as the inputs are.
 let secretsOfGateOnGitHub = ["package-key"]
 
-/// The address of OneGate's workflow, which the gate's call names with `@v<version>` after it.
-private let gateOnGitHub = "at-least/one-gate/.github/workflows/gate-on-github.yml"
+/// The address of OneGate's workflow, which the gate's call names with `@` and a branch or a tag after it.
+private let gateOnGitHub = "\(addressOnGitHub)\(workflowInOneGate)"
+private let formerGateOnGitHub = "\(formerAddressOnGitHub)\(workflowInOneGate)"
+private let workflowInOneGate = "/.github/workflows/gate-on-github.yml"
 
-/// The job that calls gate-on-github.yml, as GitHub reads the workflow: nil where no job does. Another job's `with:` (an
+/// The jobs that call the workflow at `address`, as GitHub reads the workflow `workflow`. Another job's `with:` (an
 /// action's) is no input of OneGate's workflow.
-private func theGateCall(_ workflow: Node?) -> Node? {
-  guard case .mapping(let jobs) = yamlValue(of: "jobs", in: workflow) else { return nil }
-  return entries(of: jobs).first { job in
-    yamlString(yamlValue(of: "uses", in: job.value)).map { $0.hasPrefix("\(gateOnGitHub)@") }
-      == true
-  }?.value
+private func gateCalls(at address: String, in workflow: Node?) -> [Node] {
+  guard case .mapping(let jobs) = yamlValue(of: "jobs", in: workflow) else { return [] }
+  return entries(of: jobs).map(\.value).filter { job in
+    yamlString(yamlValue(of: "uses", in: job))?.hasPrefix("\(address)@") == true
+  }
 }
 
 /// The systems the gate's call gives, `systems: '["Linux"]'` (a repository on an older OneGate may give macOS too): none where the workflow calls no
-/// gate-on-github.yml. Refused where the workflow does not parse, which `refuseAGateWorkflowOffTheStandard` refuses too.
+/// gate-on-github.yml, or calls it by OneGate's former address, by which GitHub begins no run. Refused where the workflow does not parse, which `refuseAGateWorkflowOffTheStandard` refuses too.
 package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
   let parsed: Node?
   do throws(YAMLNotParsed) {
@@ -36,7 +37,10 @@ package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
     throw Refused(notParsedRefusal(error))
   }
   let given =
-    yamlString(yamlValue(of: "systems", in: yamlValue(of: "with", in: theGateCall(parsed)))) ?? ""
+    yamlString(
+      yamlValue(
+        of: "systems", in: yamlValue(of: "with", in: gateCalls(at: gateOnGitHub, in: parsed).first))
+    ) ?? ""
   return GateSystem.allCases.filter { given.contains("\"\($0.rawValue)\"") }
 }
 
@@ -81,16 +85,27 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
     )
   }
   let named = "\"\(GateSystem.linux.rawValue)\""
-  let call = theGateCall(workflow)
+  let formerCalls = gateCalls(at: formerGateOnGitHub, in: workflow)
+  let presentCall = gateCalls(at: gateOnGitHub, in: workflow).first
+  let call = presentCall ?? formerCalls.first
   // no repository names a version of OneGate, so GitHub runs the one that is released
   let version = "released"
+  for former in formerCalls {
+    let uses = yamlValue(of: "uses", in: former)
+    refused.append(
+      "\(gateWorkflow):\(uses?.mark?.line ?? 0): uses: \(yamlString(uses) ?? "") names the address OneGate had before it "
+        + "was renamed, which GitHub sends on for no workflow, so it begins no run: write uses: \(gateOnGitHub)@\(version)"
+    )
+  }
   // the call's own permissions, or with none the workflow's, are those GitHub gives the called workflow
   let permissions =
     yamlValue(of: "permissions", in: call) ?? yamlValue(of: "permissions", in: workflow)
   let missing = [
     (
       "uses: \(gateOnGitHub)@\(version)",
-      yamlString(yamlValue(of: "uses", in: call)) == "\(gateOnGitHub)@\(version)"
+      // of the former address its line above tells
+      (presentCall == nil && call != nil)
+        || yamlString(yamlValue(of: "uses", in: call)) == "\(gateOnGitHub)@\(version)"
     ),
     (
       "systems: '[\(named)]'",

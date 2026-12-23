@@ -622,6 +622,37 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
   }
 }
 
+/// GitHub begins no run by it, and a branch from before the repository moved may bring the line back: it is told by its
+/// line, with what the file has all the same not asked for again.
+@Test func aGateWorkflowThatCallsOneGateByItsFormerAddressIsRefusedByItsLine() throws {
+  let former = gateWorkflow().replacing("at-least/one-gate/", with: "at-least/OneGate/")
+  let path = "/.github/workflows/gate-on-github.yml@released"
+  let told =
+    ": uses: at-least/OneGate\(path) names the address OneGate had before it was renamed, which GitHub sends on for no "
+    + "workflow, so it begins no run: write uses: at-least/one-gate\(path)"
+  func refusal(_ workflow: String) throws -> String? {
+    try inRepository([".github/workflows/gate.yml": workflow]) { folder in
+      let refused = #expect(throws: Refused.self) {
+        try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+      }
+      return refused?.description
+    }
+  }
+  #expect(try refusal(former) == ".github/workflows/gate.yml:8\(told)")
+  // GitHub begins none of a file's jobs where it finds one's workflow nowhere
+  let beside =
+    former + "\n"
+    + (gateWorkflow().components(separatedBy: "jobs:\n").last ?? "")
+    .replacing("  gate:\n", with: "  again:\n")
+  #expect(try refusal(beside) == ".github/workflows/gate.yml:8\(told)")
+  // and what it lacks besides is told too, by the job that calls it so
+  let lacking = try refusal(former.replacing("systems: '[\"Linux\"]'", with: "apt: curl"))
+  #expect(lacking?.hasPrefix(".github/workflows/gate.yml:8\(told)\n") == true, "\(lacking ?? "")")
+  #expect(lacking?.contains("write systems: '[\"Linux\"]' in the job") == true, "\(lacking ?? "")")
+  #expect(lacking?.contains("gives apt under with:") == true, "\(lacking ?? "")")
+  #expect(try systemsOfTheGateCall(former) == [])
+}
+
 /// The systems GitHub runs are those the gate's call gives: a comment that names one is none of them.
 @Test func theSystemsOfTheGateCallAreItsSystemsLine() throws {
   let workflow = gateWorkflow(systems: "\"macOS\"").replacingOccurrences(
