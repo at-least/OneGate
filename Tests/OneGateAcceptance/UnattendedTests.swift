@@ -889,7 +889,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   /// The gate it starts is of the same checkout and traced with it, and is no test's, whose gate records its passes under
   /// a tracer too.
   @Test(.startsAStrace) func anUnattendedRunThatIsTracedRecordsNoPassOfAStep() throws {
-    try withAGate("echo ran >>\"$HOME\"/ran") { sent in
+    // fails the first time, so that the second run is `one-gate test`, which records each step's pass
+    let script = #"echo ran >>"$HOME"/ran; [ "$(wc -l <"$HOME"/ran)" -gt 1 ]"#
+    try withAGate(script) { sent in
       func ran() throws -> Int {
         try String(contentsOfFile: "\(sent.home)/ran", encoding: .utf8).split(separator: "\n").count
       }
@@ -902,10 +904,11 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(traced.text.contains("gate: no record is read or written, as "), "\(traced.text)")
       #expect(sent.note("gate/linux") == nil, "\(traced.text)")
       #expect(sent.note("gate-failed") == nil, "\(traced.text)")
-      let before = try ran()
-      let untraced = try sent.oneGate("test", "--all")
+      #expect(traced.end == .exited(76), "\(traced.text)")
+      #expect(try ran() == 2, "\(traced.text)")
+      let untraced = try sent.oneGate("test")
       #expect(untraced.end == .exited(0), "\(untraced.text)")
-      #expect(try ran() == before + 1, "\(untraced.text)")
+      #expect(try ran() == 3, "\(untraced.text)")
     }
   }
 

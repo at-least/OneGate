@@ -44,18 +44,19 @@ package let tracedGateVariable = "ONE_GATE_TRACED_GATE"
 /// What the process `process`, run with `words` and traced by `tracer`, writes into `tracedGateVariable`, which holds
 /// `given`; nil where that stays as it is. A gate that runs steps names itself, and one whose tracer an outer gate has
 /// named leaves that. A subcommand that starts gates of the same checkout (`one-gate test --all --note --unattended`,
-/// `one-gate test-main`) names none, or they would take themselves for a test's.
+/// `one-gate test-main`) names none, or they would take themselves for a test's and record passes under the tracer: a new
+/// form of `test` that starts such gates is left out by the guard below too.
 package func tracedGateToName(
   running words: [String], as process: Int32, tracedBy tracer: Tracer?, given: String?
 ) -> String? {
-  guard let tracer, words.first == "test", !words.contains(Run.unattended),
+  guard let tracer, words.first == "test", !asksForAnUnattendedRun(words),
     !isNamed(by: given, tracer)
   else { return nil }
   return "\(process) \(tracer.process)"
 }
 
-/// Whether `given`, of `tracedGateVariable`, names a gate that `tracer` traces: one of another tracer has ended, and a
-/// shell or a daemon it left running still holds its name.
+/// Whether `given`, of `tracedGateVariable`, names a gate that `tracer` traces. One of another tracer is not the gate that
+/// started this one under this tracer: a shell or a daemon that it left running still holds its name.
 private func isNamed(by given: String?, _ tracer: Tracer) -> Bool {
   given?.split(separator: " ").last.map { $0 == "\(tracer.process)" } ?? false
 }

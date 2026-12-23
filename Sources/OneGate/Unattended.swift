@@ -3,9 +3,14 @@ import Foundation
 /// Where the runs of `one-gate test --all --note --unattended` keep what they printed, in the user's home folder.
 let unattendedLogsInHome = ".cache/one-gate/unattended"
 
+/// Whether `words`, all that `one-gate` is given, ask for a run nobody watches, which starts the gates it tells the end of.
+func asksForAnUnattendedRun(_ words: [String]) -> Bool {
+  words.first == "test" && words.contains(Run.unattended)
+}
+
 /// What the words end with where no gate began, as with no swift on the PATH.
 package func statusWhereNothingRan(_ words: [String]) -> Int32 {
-  words.first == "test" && words.contains(Run.unattended) ? couldNotRun : 1
+  asksForAnUnattendedRun(words) ? couldNotRun : 1
 }
 
 /// What stands before a run nobody watches: the commit it is of, and where its output goes.

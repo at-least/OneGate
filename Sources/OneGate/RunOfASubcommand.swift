@@ -48,7 +48,7 @@ package func oneGate(
   if asksForItsUsage(words) { return sayUsages(of: name) }
   switch name {
   case "test-main": return testMain(rest)
-  case "test" where rest.contains(Run.unattended):
+  case "test" where asksForAnUnattendedRun(words):
     do {
       return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)
     } catch {

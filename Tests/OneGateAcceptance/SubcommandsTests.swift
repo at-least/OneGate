@@ -708,7 +708,9 @@ import Testing
               + [program] + words, in: folder)
           #expect(end == .exited(0), "\(text)")
           let said = text.matches(
-            of: /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests/)
+            of:
+              /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests .* under a tracer.*; run it where nothing traces it to have its passes recorded\n/
+          )
           #expect(said.count == 1, "\(text)")
           #expect(ran("\(folder)/../ran") == count, "\(text)")
         }

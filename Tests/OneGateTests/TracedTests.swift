@@ -24,7 +24,8 @@ private func status(tracedBy process: String) -> String {
       == "process 4711 (/proc/4711/comm, which has its name, cannot be read)")
 }
 
-/// A gate whose name stands there records its passes though it is traced, as a test's gate does.
+/// A gate that finds there the name of another one, traced by the same tracer, records its passes though it is traced, as
+/// one that a test of that other gate starts does.
 @Test func onlyAGateThatRunsStepsIsNamedAsTracedAndByItsTracer() {
   let tracer = Tracer(process: 4711, name: "strace")
   func named(_ words: [String], by tracer: Tracer? = tracer, given: String? = nil) -> String? {

@@ -503,10 +503,17 @@ private func runTraced(
 /// does both. Under a tracer a program may end otherwise, and a test that starts a tracer of its own skips, so a pass
 /// there would have the next run skip a step whose tests did not all run. The run that `one-gate reads` starts is
 /// `runTraced`, which has no record to keep from.
-private func whyNoPassIsRecorded(_ untrusted: UntrustedTree?) throws -> String? {
-  if let untrusted { return "\(untrusted)" }
+///
+/// `fix` ends the line that says why, "" where `why` holds what mends it.
+private func whyNoPassIsRecorded(
+  _ untrusted: UntrustedTree?
+) throws -> (why: String, fix: String)? {
+  if let untrusted { return ("\(untrusted)", "") }
   return try tracerOfThisGate().map {
-    "this process is traced by \($0), and tests may skip or end otherwise under a tracer"
+    (
+      "this process is traced by \($0), and tests may skip or end otherwise under a tracer",
+      "; run it where nothing traces it to have its passes recorded"
+    )
   }
 }
 
@@ -515,8 +522,8 @@ private func runAll(
 ) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
   let (tree, untrusted) = try repository.writeTree()
-  if let why = try whyNoPassIsRecorded(untrusted) {
-    say(.passed("gate: no record is read or written, as \(why)"))
+  if let (why, fix) = try whyNoPassIsRecorded(untrusted) {
+    say(.passed("gate: no record is read or written, as \(why)\(fix)"))
     guard
       let (_, shipped) = try passed(
         parts, in: repository, named: names, since: nil, passes: nil, say: say)
@@ -903,8 +910,8 @@ private func runChanged(
     return 0
   }
   // of files git cannot be trusted with, one may have changed unseen, and under a tracer a pass is asked for anew
-  if let unrecorded {
-    say(.passed("gate: no pass is recorded, as \(unrecorded), so every test step runs"))
+  if let (why, fix) = unrecorded {
+    say(.passed("gate: no pass is recorded, as \(why), so every test step runs\(fix)"))
   } else if pass == nil {
     say(
       .passed(
