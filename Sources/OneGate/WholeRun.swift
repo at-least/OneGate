@@ -45,9 +45,10 @@ package struct GateRun {
 }
 
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
+/// `began` is told that file once the gate has started, as where a signal comes there is no run to answer.
 package func runOfAGate(
   _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
-  logs: String, say: (Line) -> Void
+  logs: String, began isTold: (_ log: String) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> GateRun {
   let at = Date().formatted(.iso8601.timeSeparator(.omitted))
   let stem =
@@ -61,10 +62,11 @@ package func runOfAGate(
   }
   say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
   let began = ContinuousClock.now
-  let end = try Running(
+  let running = try Running(
     words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
-    errors: .file(path), endingWithin: graceOfAGate
-  ).wait(stoppingAfter: longestRun)
+    errors: .file(path), endingWithin: graceOfAGate)
+  isTold(path)
+  let end = try running.wait(stoppingAfter: longestRun)
   // at a signal to this program the gate was asked to end, so its end says nothing of the commit
   try refuseIfInterrupted()
   say(.passed("\(name): it ended with \(end) after \(seconds(since: began))s"))
@@ -230,6 +232,20 @@ func endOfOutputWithEachFailure(_ log: String) -> String {
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
 }
 
+/// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by how it
+/// begins.
+package func lineOfTheFiles(_ logs: [String]) -> String {
+  "All it printed: \(logs.joined(separator: " and "))"
+}
+
+/// Which end of a message is sure to reach its reader, and so holds what did not pass and what is wanted.
+package enum ReadFrom {
+  /// Of a message by itself: what a run printed stands last, and only where the gate named no step.
+  case itsTop
+  /// Of the last lines a program prints, whose reader may have kept the end alone: what each run printed stands first.
+  case itsEnd
+}
+
 /// What the message of a run that did not pass says otherwise for each program that runs one.
 package struct ToldBy {
   /// `The background's onegate test --all on app's main at 0123456789ab`.
@@ -243,19 +259,18 @@ package struct ToldBy {
   let whatGivesAPass: String
   /// What else its reader is to know, a line or more.
   let also: String
-  /// The end of the output is told though the gate named its steps.
-  let tellsEachOutput: Bool
+  let readFrom: ReadFrom
 
   package init(
     run: String, onceMended: String, inPlaceOfAMend: String?, whatGivesAPass: String,
-    also: String, tellsEachOutput: Bool
+    also: String, readFrom: ReadFrom
   ) {
     self.run = run
     self.onceMended = onceMended
     self.inPlaceOfAMend = inPlaceOfAMend
     self.whatGivesAPass = whatGivesAPass
     self.also = also
-    self.tellsEachOutput = tellsEachOutput
+    self.readFrom = readFrom
   }
 }
 
@@ -266,6 +281,8 @@ package func message(
 ) -> String {
   let failed = run.failures.map(\.told).joined(separator: "; run once more, it ended so: ")
   let namesNoStep = run.failures.last?.isSaidByItsOutput == true
+  let isReadFromItsEnd = teller.readFrom == .itsEnd
+  let output = isReadFromItsEnd ? "above" : "below"
   let what: String
   let wanted: String
   switch run.end {
@@ -275,7 +292,7 @@ package func message(
       "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
     wanted =
       (namesNoStep
-        ? "So what it printed last, below, is left to chance: docker, the network or the machine's load may be its "
+        ? "So what it printed last, \(output), is left to chance: docker, the network or the machine's load may be its "
           + "cause: find which. "
         : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
           + "output, and mend the test or what it waits for. ")
@@ -285,35 +302,35 @@ package func message(
     let mend =
       "Mend it before new work: "
       + (namesNoStep
-        ? "what it printed last, below, says what to mend, and onegate test may pass all the same, as onegate test --all "
+        ? "what it printed last, \(output), says what to mend, and onegate test may pass all the same, as onegate test --all "
           + "alone asks for some of it. "
         : "onegate test runs those steps until they pass. ")
       + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
       + "git ignores or of the machine, is not seen by it: onegate test --all --note shows whether main passes then."
     wanted = teller.inPlaceOfAMend ?? mend
   }
-  return """
-    \(teller.run) did not pass: \(what).
-    \(wanted)
-    \(teller.also)
-    All it printed: \(run.logs.joined(separator: " and "))
-    \(commits())\(printedLast(run.failures, each: teller.tellsEachOutput))
-    """
+  let told = ["\(teller.run) did not pass: \(what).", wanted, teller.also]
+  let files = lineOfTheFiles(run.logs)
+  let printed = printedLast(run.failures, each: isReadFromItsEnd)
+  return
+    (isReadFromItsEnd
+    ? printed + told + [commits(), files] : told + [files, commits()] + printed)
+    .joined(separator: "\n")
 }
 
 /// What each run printed last that named no step, and with `each` that did too, said once where both printed the same.
-private func printedLast(_ failures: [Failure], each: Bool) -> String {
+private func printedLast(_ failures: [Failure], each: Bool) -> [String] {
   let printed = failures.map { failure in
     each
       ? endOfOutputWithEachFailure(text(ofLog: failure.run.log))
       : failure.isSaidByItsOutput ? endOfOutput(text(ofLog: failure.run.log)) : nil
   }
   if printed.count == 2, let first = printed[0], first == printed[1] {
-    return "\nBoth runs printed last:\n\(first)"
+    return ["Both runs printed last:\n\(first)"]
   }
   return zip(["first", "second"], printed).compactMap { run, printed in
-    printed.map { "\nThe \(run) run printed last:\n\($0)" }
-  }.joined()
+    printed.map { "The \(run) run printed last:\n\($0)" }
+  }
 }
 
 /// The commits of `clone` from the one that passed last to `tip`, which are those a failure may come from; `none` is

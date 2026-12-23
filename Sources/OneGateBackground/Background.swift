@@ -299,7 +299,7 @@ package struct Background: Sendable {
         onceMended: "the background tries main again by itself", inPlaceOfAMend: nil,
         whatGivesAPass: "onegate test --all --note gives it one.",
         also: "The same failure is told again only after \(inWords(toldAgainAfter)).",
-        tellsEachOutput: false),
+        readFrom: .itsTop),
       commits: commits(of: name, since: known.lastPassed, to: tip))
     if let failure = known.note(end, of: tip, at: Date()) {
       known.undelivered = Known.Undelivered(text, of: failure, replacing: known.undelivered)
@@ -331,7 +331,7 @@ package struct Background: Sendable {
         ? "A path missing from a step's reads lets onegate test skip the step when that file changes: add it."
         : "It did not hold every step's reads against the files the step opens, for the reason below, and is tried again in \(inWords(readsTriedAgainAfter)).")
       \(String(found ?? said.suffix(3000)).prefix(6000))
-      All it printed: \(run.log)
+      \(lineOfTheFiles([run.log]))
       """
     // the steps and the paths they miss, without the times a run prints
     let failure =

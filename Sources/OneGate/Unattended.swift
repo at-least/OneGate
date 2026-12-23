@@ -30,6 +30,7 @@ func runUnattended(
   _ words: [String], in folder: String, home: String, program: String, say: @escaping (Line) -> Void
 ) -> Int32 {
   saidWhenSignalled(say: say) {
+    var logs: [String] = []
     do {
       let ready = try ready(words, in: folder, home: home, say: say)
       let name = ready.name
@@ -39,7 +40,8 @@ func runUnattended(
           try WhereAGateStopped.nowhereItNames.write(to: stopped)
           var ran = try runOfAGate(
             words, of: name, in: ready.repository.root,
-            environment: [WhereAGateStopped.variable: stopped], logs: ready.logs, say: say)
+            environment: [WhereAGateStopped.variable: stopped], logs: ready.logs,
+            began: { logs.append($0) }, say: say)
           ran.stopped = try WhereAGateStopped.read(from: stopped)
           return ran
         }
@@ -51,10 +53,13 @@ func runUnattended(
       }
       return try told(run, ready, say: say)
     } catch {
-      if let status = interruptedStatus { return status }
+      let status = interruptedStatus
+      if status == nil { say(.failed("\(error)")) }
+      if !logs.isEmpty { say(.failed(lineOfTheFiles(logs))) }
+      if let status { return status }
       say(
         .failed(
-          "\(error)\ngate: the whole gate could not be run, so nothing is known of the commit and nothing is noted on it: "
+          "gate: the whole gate could not be run, so nothing is known of the commit and nothing is noted on it: "
             + "the lines above say why (exit status \(couldNotRun))"))
       return couldNotRun
     }
@@ -91,7 +96,7 @@ private let notedAsUndecided =
 private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -> Int32 {
   let (repository, commit) = (ready.repository, ready.commit)
   let of = "\(ready.name) at \(commit.prefix(12)) on \(GateSystem.current.rawValue)"
-  let printed = "All it printed: \(run.logs.joined(separator: " and "))"
+  let files = lineOfTheFiles(run.logs)
   let refusal: String?
   let noted: String
   let status: Int32
@@ -103,14 +108,14 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   case .passed where run.isNotNoted:
     say(
       .failed(
-        "\(endOfOutput(text(ofLog: run.logs[0])))\n\(printed)\ngate: \(of) passed every step, and the note of it could not "
+        "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and the note of it could not "
           + "be pushed, as said above: onegate test --all --note here pushes it and runs no step (exit status "
           + "\(passedWithNoNote))"))
     return passedWithNoNote
   case .passed:
     say(
       .passed(
-        "\(printed)\ngate: \(of) passed every step, and origin has the note of it, \(noteRef(of: .current))"
+        "\(files)\ngate: \(of) passed every step, and origin has the note of it, \(noteRef(of: .current))"
       ))
     return 0
   case .passedAtTheSecondRun(let failed):
@@ -125,7 +130,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     (status, ended) = (notSurelyTheCommits, failed)
     inPlaceOfAMend =
       "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended the run: mend "
-      + "nothing of it before the output says that a file of it is at fault, as \(containerFile) may be."
+      + "nothing of it before the output above says that a file of it is at fault, as \(containerFile) may be."
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
@@ -139,7 +144,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     whatGivesAPass: "a run that passes at once gives it one, as onegate test --all --note does.",
     also: refusal.map {
       "How it ended is NOT noted on the commit, so onegate due names it again as if it had not run: \($0)"
-    } ?? noted, tellsEachOutput: true)
+    } ?? noted, readFrom: .itsEnd)
   let commits = try commitsSinceAPass(to: commit, in: repository)
   say(.failed(message(of: run, by: teller, commits: commits)))
   say(.failed("gate: \(of): \(ended) (exit status \(status))"))

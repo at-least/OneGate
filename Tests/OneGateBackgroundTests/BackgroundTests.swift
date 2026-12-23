@@ -148,7 +148,13 @@ private final class Said: Sendable {
         "\(told)")
       // onegate test alone never asks for what onegate test --all refused
       #expect(!told.contains("onegate test runs those steps"), "\(told)")
+      #expect(told.contains("what it printed last, below, says what to mend"), "\(told)")
       #expect(told.hasSuffix("\nBoth runs printed last:\n\(refusal)\n"), "\(told)")
+      // it is a message by itself, read from its top
+      #expect(
+        told.contains(
+          /did not pass: (?s:.)*\nAll it printed: .*\nNo full pass was seen .*\nBoth runs/),
+        "\(told)")
       // docker or the network may fail one run and not the next, with the exit status a missing file has
       #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
     }

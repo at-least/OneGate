@@ -348,10 +348,9 @@ private func refuseEachPush(to origin: String) throws {
       ran.text.contains(
         "did not pass: failed at src/unit; run once more, it ended so: failed at src/unit."),
       "\(ran.text)")
+    let printed = try #require(ran.text.components(separatedBy: " did not pass: ").first)
     let message = try #require(ran.text.components(separatedBy: " did not pass: ").last)
-    #expect(message.contains("the cause\n"), "\(message)")
-    #expect(
-      message.contains("All it printed: \(sent.home)/.cache/onegate/unattended/"), "\(message)")
+    #expect(printed.contains("the cause\n"), "\(printed)")
     #expect(
       message.contains("Commits since the last full pass, \(passed), the newest first:\n"),
       "\(message)")
@@ -364,6 +363,72 @@ private func refuseEachPush(to origin: String) throws {
     // the system no run was noted of is named beside it
     #expect(asked.text.contains(" has no pass of every step on "), "\(asked.text)")
   }
+}
+
+/// A program that starts gates may keep the end of what they print alone: thousands of characters of the runs' output
+/// stand before what its reader is to know, and none after.
+@Test func theEndOfWhatAnUnattendedRunPrintsIsEnoughByItself() throws {
+  for (script, told, wanted, status) in [
+    (
+      "printf '%0400d\\n' $(seq 25); exit 1", 10_000,
+      "Mend it before new work: onegate test runs those steps", 1
+    ),
+    // of a gate that is killed, what its step printed is lost
+    ("kill -KILL $PPID; sleep 5", 0, "Nothing is wrong with the commit for all", 78),
+  ] {
+    try withAGate(script) { sent in
+      let ran = try sent.unattended()
+      #expect(ran.text.count > told, "what the runs printed is told: \(ran.text)")
+      let lines = ran.text.split(separator: "\n").map(String.init)
+      let begun = try #require(lines.lastIndex { $0.contains(" did not pass: ") }, "\(ran.text)")
+      let end = lines[begun...].joined(separator: "\n")
+      #expect(end.count < 2500, "\(end)")
+      var last = end.startIndex
+      for part in [
+        wanted, "noted on the commit, refs/notes/gate-", "No commit this clone holds before it has",
+        "\nAll it printed: ", "\ngate: ", "(exit status \(status))",
+      ] {
+        let found = try #require(
+          end.range(of: part, range: last..<end.endIndex), "\(part), in its order: \(end)")
+        last = found.upperBound
+      }
+      #expect(last == end.endIndex, "\(end)")
+    }
+  }
+}
+
+/// The words `All it printed: ` are not to change by themselves: a program that starts gates (fleet, for one) finds the
+/// files with the whole output by the line that begins with them, at every end of a run that has files.
+@Test(arguments: [
+  (script: "true", isNoteTaken: true, status: 0, files: 1), ("true", false, 75, 1),
+  ("exit 1", true, 1, 2), ("[ -e ../again ] && exit 0; touch ../again; exit 1", true, 76, 2),
+  ("kill -KILL $PPID; sleep 5", true, 78, 2),
+  // the second run's file cannot be made
+  ("chmod 555 \"$HOME\"/.cache/onegate/unattended; exit 1", true, 77, 1),
+])
+func theFilesOfAnUnattendedRunAreALineThatBeginsWithAllItPrintedAtEachEnd(
+  of run: (script: String, isNoteTaken: Bool, status: Int32, files: Int)
+) throws {
+  try withAGate(run.script) { sent in
+    let logs = "\(sent.home)/.cache/onegate/unattended"
+    if !run.isNoteTaken { try refuseEachPush(to: sent.origin) }
+    let ran = try sent.unattended()
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: logs)
+    #expect(ran.end == .exited(run.status), "\(ran.text)")
+    let files = try filesOfAllItPrinted(in: ran.text)
+    #expect(files.count == run.files, "\(ran.text)")
+    #expect(files.allSatisfy { $0.hasPrefix("\(logs)/") }, "\(files)")
+  }
+}
+
+/// The files the one line that begins so names, which is not the last of `text`; none where one is not there.
+private func filesOfAllItPrinted(in text: String) throws -> [String] {
+  let begins = "All it printed: "
+  let lines = text.split(separator: "\n")
+  try #require(lines.count { $0.hasPrefix(begins) } == 1, "\(text)")
+  let line = try #require(lines.dropLast().first { $0.hasPrefix(begins) }, "\(text)")
+  let files = line.dropFirst(begins.count).components(separatedBy: " and ")
+  return files.allSatisfy(FileManager.default.fileExists(atPath:)) ? files : []
 }
 
 /// It fails each first run, and passes as its step runs once more.
@@ -413,6 +478,7 @@ private func refuseEachPush(to origin: String) throws {
     let ran = try sent.unattended()
     #expect(ran.end == .exited(1), "\(ran.text)")
     #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+    #expect(ran.text.contains("what it printed last, above, says what to mend"), "\(ran.text)")
     #expect(
       try sent.failure() == [
         "gate: stopped at the standard, before its first part, with exit status 1"
@@ -496,6 +562,7 @@ private func refuseEachPush(to origin: String) throws {
       environment: .ofThisProcess(adding: ["ONEGATE_CONTAINER": "a test", "HOME": sent.home]))
     #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
     #expect(text.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"), "\(text)")
+    #expect(try filesOfAllItPrinted(in: text).count == 1, "\(text)")
     #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty)
   }
 }

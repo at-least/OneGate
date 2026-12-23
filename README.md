@@ -1003,9 +1003,11 @@ no failure of the commit:
 
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins. After a failure the failed
-steps run once more, as after `onegate test-main`'s. The last lines say what failed each time, the end of what each run
-printed, the files with the rest and the commits since the last pass noted; the very last says how it ended in one line.
-Its exit status says the same:
+steps run once more, as after `onegate test-main`'s. The end of what each run printed comes first, so that a program
+that keeps the last lines alone has all that is to be known: what failed each time, what is wanted, where it is noted,
+the commits since the last pass noted, and the files with the whole output. That line begins with `All it printed: `,
+and stands at every end once a run began, a pass too. The very last line says how it ended. Its exit status says the
+same:
 
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
