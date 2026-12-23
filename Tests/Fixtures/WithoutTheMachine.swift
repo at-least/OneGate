@@ -14,3 +14,15 @@ package func withoutTheMachine(_ said: Line) -> Line {
   case .failed(let text): .failed(withoutTheMachine(text))
   }
 }
+
+/// What a gate said, without the lines on its wait for memory (`waitForMemory`), which a machine that has little of it
+/// free adds: a test that holds the place of a line holds it among these.
+package func withoutTheWaitForMemory(_ said: [Line]) -> [Line] {
+  said.filter { line in
+    let text =
+      switch line {
+      case .passed(let text), .failed(let text): text
+      }
+    return !text.hasPrefix("gate: waits, as ") && !text.hasPrefix("gate: begins, as ")
+  }
+}

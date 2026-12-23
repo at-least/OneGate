@@ -103,10 +103,11 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     }
     let again = gate(["test", "--all"]).lines
     #expect(again.last.map { "\($0)".contains("so nothing ran") } == true)
-    // after a word on memory where the machine had too little of it
+    // before the parts, which a line that is only there would not say
     #expect(
-      again.contains(
-        .passed("gate: the files met the standard as they are, so it was not checked again")))
+      withoutTheWaitForMemory(again).dropFirst().first
+        == .passed("gate: the files met the standard as they are, so it was not checked again"),
+      "\(again)")
 
     // noted on origin, which one-gate passed asks
     let origin = "\(folder)/../origin"
