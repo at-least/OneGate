@@ -38,13 +38,12 @@ let noCommit = "none"
 /// them from (`noCommit` where none held them), the entry of each run of all whose files are kept there, as its record
 /// has it, then a line for each file, its sha256, two spaces and its path, as `sha256sum` prints them.
 struct ShippedManifest: Equatable {
-  var worktree: String?
-  /// nil in a manifest that an older version wrote, which named none.
-  var builtFrom: String?
+  var worktree: String
+  var builtFrom: String
   var entries: [String]
   var files: [ShippedFile]
 
-  init(worktree: String?, builtFrom: String?, entries: [String], files: [ShippedFile]) {
+  init(worktree: String, builtFrom: String, entries: [String], files: [ShippedFile]) {
     self.worktree = worktree
     self.builtFrom = builtFrom
     self.entries = entries
@@ -52,8 +51,7 @@ struct ShippedManifest: Equatable {
   }
 
   init(parsing text: String, of file: String) throws(Refused) {
-    worktree = nil
-    builtFrom = nil
+    (worktree, builtFrom) = ("", "")
     entries = []
     files = []
     let fix =
@@ -76,19 +74,23 @@ struct ShippedManifest: Equatable {
       guard hash.count == 64, hash.allSatisfy(\.isHexDigit), rest.hasPrefix("  "), rest.count > 2
       else {
         throw Refused(
-          "\(file) has the line \(line), which is neither entry <entry> nor <sha256>  <path>: \(fix)"
+          "\(file) has the line \(line), which is none of worktree <folder>, commit <commit>, entry <entry> and "
+            + "<sha256>  <path>: \(fix)"
         )
       }
       files.append(ShippedFile(path: String(rest.dropFirst(2)), sha256: String(hash)))
     }
-    if entries.isEmpty || files.isEmpty {
-      throw Refused("\(file) names no \(entries.isEmpty ? "entry" : "file"): \(fix)")
+    let lacking = [
+      ("worktree", worktree.isEmpty), ("commit", builtFrom.isEmpty), ("entry", entries.isEmpty),
+      ("file", files.isEmpty),
+    ].filter(\.1).map(\.0)
+    guard lacking.isEmpty else {
+      throw Refused("\(file) names no \(lacking.joined(separator: " and no ")): \(fix)")
     }
   }
 
   var text: String {
-    ((worktree.map { ["worktree \($0)"] } ?? []) + (builtFrom.map { ["commit \($0)"] } ?? [])
-      + entries.map { "entry \($0)" }
+    (["worktree \(worktree)", "commit \(builtFrom)"] + entries.map { "entry \($0)" }
       + files.map { "\($0.sha256)  \($0.path)" }).joined(separator: "\n") + "\n"
   }
 }
@@ -190,7 +192,7 @@ func takeShipped(
   let place = shippedPlace(in: folder, tree: tree)
   _ = try store(
     kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place,
-    of: repository.root, builtFrom: kept.builtFrom ?? noCommit)
+    of: repository.root, builtFrom: kept.builtFrom)
   say(
     .passed(
       "gate: \(kept.files.map(\.path).joined(separator: " ")), shipped by the run in the container, are kept in "
@@ -199,12 +201,8 @@ func takeShipped(
 }
 
 /// The commit a manifest names, as a line says it.
-private func builtFrom(_ commit: String?) -> String {
-  switch commit {
-  case nil: "a commit their manifest, of an older version, does not name"
-  case noCommit?: "files no commit held"
-  case let commit?: "commit \(commit.prefix(12))"
-  }
+private func builtFrom(_ commit: String) -> String {
+  commit == noCommit ? "files no commit held" : "commit \(commit.prefix(12))"
 }
 
 /// Why a tree whose pass is recorded runs again: its run kept what it shipped from another commit's files than the
@@ -255,7 +253,7 @@ private func forgetOlderShipped(
       let manifest = "\(folder)/\(name)/\(manifestName)"
       let at =
         (try? FileManager.default.attributesOfItem(atPath: manifest))?[.modificationDate] as? Date
-      // one that an older version wrote names no worktree, and one that cannot be read none either: they go together
+      // whose files they are is not known where the manifest cannot be read: those go together
       let worktree = (try? String(contentsOfFile: manifest, encoding: .utf8)).flatMap {
         try? ShippedManifest(parsing: $0, of: manifest).worktree
       }
@@ -271,7 +269,8 @@ private func forgetOlderShipped(
         why: gone
           ? "kept by the worktree \(worktree), which is gone"
           : "older than the newest "
-            + "\(shippedTreesKept) trees' that \(worktree.isEmpty ? "a run of an older version" : worktree) kept"
+            + "\(shippedTreesKept) trees' "
+            + (worktree.isEmpty ? "whose manifests cannot be read" : "that \(worktree) kept")
       )
     }
   }
