@@ -166,9 +166,16 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
           == "onegate: \(root) has moved to one-gate (one-gate.json): run one-gate \(name) 'iPhone 17 $x' -- '{udid}'"
       )
     }
+    // what a run that nobody watches looks at before the description
+    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
     let unattended = try onegate("test", "--all", "--note", "--unattended", in: folder)
     // it ends as one that lacks what it needs, so nothing is noted on the commit
     #expect(unattended.end == .exited(couldNotRun), "\(unattended.text)")
+    #expect(
+      unattended.text.hasPrefix(
+        "\(root) has moved to one-gate (one-gate.json): run one-gate test --all --note --unattended\n"
+      ),
+      "\(unattended.text)")
 
     try write(["onegate.json": "{}"], in: folder)
     #expect(
