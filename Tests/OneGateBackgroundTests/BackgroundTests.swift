@@ -433,7 +433,7 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
       #expect(left[keyPath: message] == known[keyPath: message])
     }
 
-    // once it has moved each is told
+    // once it has moved each is told, but for what is over by then, which is told to nobody
     let repository = "\(folder)/repository"
     try git(["rm", "--quiet", "onegate.json"], in: repository)
     try write(["one-gate.json": "{}"], in: repository)
@@ -441,14 +441,18 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
     try background.run()
     let told = text("\(folder)/told")
     #if os(Linux)
-      // what GitHub ran of main since is the newer failure, which is told in place of the kept one
-      let failure = "unit failed"
+      // GitHub's machines run its gate: they ended no run of the move yet, and the failure they noted of the commit before
+      // is newer than the kept one, which it is told in place of
+      let isTold = ["unit failed", "GitHub ended no run", "The reads miss a file"]
+      let isOver = ["The gate failed"]
     #else
-      let failure = "The gate failed"
+      // this machine runs its gate, which passes once it has moved, so the failure is over; and no run of GitHub's is
+      // waited for on macOS, so that one has no end is over too. Neither says anything of the reads
+      let isTold = ["The reads miss a file"]
+      let isOver = ["The gate failed", "GitHub ended no run"]
     #endif
-    for message in [failure, "GitHub ended no run", "The reads miss a file"] {
-      #expect(told.contains(message), "\(told)")
-    }
+    for message in isTold { #expect(told.contains(message), "\(told)") }
+    for message in isOver { #expect(!told.contains(message), "\(told)") }
   }
 }
 
