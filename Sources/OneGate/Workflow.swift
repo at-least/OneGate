@@ -94,7 +94,10 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
     let uses = yamlValue(of: "uses", in: former)
     refused.append(
       "\(gateWorkflow):\(uses?.mark?.line ?? 0): uses: \(yamlString(uses) ?? "") names the address OneGate had before it "
-        + "was renamed, which GitHub sends on for no workflow, so it begins no run: write uses: \(gateOnGitHub)@\(version)"
+        + "was renamed, which GitHub sends on for no workflow, so it begins no run: "
+        + (presentCall == nil
+          ? "write uses: \(gateOnGitHub)@\(version)"
+          : "delete that job, as another job calls OneGate by its address of now, and one runs the gate")
     )
   }
   // the call's own permissions, or with none the workflow's, are those GitHub gives the called workflow

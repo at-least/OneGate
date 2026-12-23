@@ -627,9 +627,10 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
 @Test func aGateWorkflowThatCallsOneGateByItsFormerAddressIsRefusedByItsLine() throws {
   let former = gateWorkflow().replacing("at-least/one-gate/", with: "at-least/OneGate/")
   let path = "/.github/workflows/gate-on-github.yml@released"
-  let told =
+  let why =
     ": uses: at-least/OneGate\(path) names the address OneGate had before it was renamed, which GitHub sends on for no "
-    + "workflow, so it begins no run: write uses: at-least/one-gate\(path)"
+    + "workflow, so it begins no run: "
+  let told = "\(why)write uses: at-least/one-gate\(path)"
   func refusal(_ workflow: String) throws -> String? {
     try inRepository([".github/workflows/gate.yml": workflow]) { folder in
       let refused = #expect(throws: Refused.self) {
@@ -639,12 +640,16 @@ func aWorkflowWithCommentsOnWithOrSecretsStillRefusesUnknownNamesAndInherit(
     }
   }
   #expect(try refusal(former) == ".github/workflows/gate.yml:8\(told)")
-  // GitHub begins none of a file's jobs where it finds one's workflow nowhere
+  // GitHub begins none of a file's jobs where it finds one's workflow nowhere; and with the address of now in both, two
+  // jobs would run the gate, of which the first alone is judged
   let beside =
     former + "\n"
     + (gateWorkflow().components(separatedBy: "jobs:\n").last ?? "")
     .replacing("  gate:\n", with: "  again:\n")
-  #expect(try refusal(beside) == ".github/workflows/gate.yml:8\(told)")
+  #expect(
+    try refusal(beside)
+      == ".github/workflows/gate.yml:8\(why)delete that job, as another job calls OneGate by its "
+      + "address of now, and one runs the gate")
   // and what it lacks besides is told too, by the job that calls it so
   let lacking = try refusal(former.replacing("systems: '[\"Linux\"]'", with: "apt: curl"))
   #expect(lacking?.hasPrefix(".github/workflows/gate.yml:8\(told)\n") == true, "\(lacking ?? "")")
