@@ -97,12 +97,16 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
   }
   let tip = try fetchedMain(in: clone, to: .ofDue)
   var look = LookForDue(said: ["main is at \(tip.prefix(12))"])
-  func file(_ path: String) throws -> String? {
-    // asked first, as one that cannot be read is an error and no file main lacks
-    if try answer(git(["ls-tree", "--name-only", tip, "--", path]), in: clone).isEmpty {
+  func file(_ path: String, of commit: String = tip) throws -> String? {
+    // asked first, as one that cannot be read is an error and no file the commit lacks
+    if try answer(git(["ls-tree", "--name-only", commit, "--", path]), in: clone).isEmpty {
       return nil
     }
-    return try answer(git(["show", "\(tip):\(path)"]), in: clone)
+    return try answer(git(["show", "\(commit):\(path)"]), in: clone)
+  }
+  func files(of commit: String) throws -> [String] {
+    try answer(git(["ls-tree", "-r", "-z", "--name-only", commit]), in: clone)
+      .split(separator: "\0").map(String.init)
   }
   if let why = try whyLeftOutAsMoved(where: { try file($0) != nil }) {
     look.said.append("left out, as \(why)")
@@ -142,12 +146,10 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     look.said.append("left out, as main has no \(descriptionFile)")
     return look
   }
-  let files = try answer(git(["ls-tree", "-r", "-z", "--name-only", tip]), in: clone)
+  let filesOfTheTip = try files(of: tip)
   let systems: [GateSystem]
   do {
-    systems = try description(
-      reading: Data(described.utf8), files: files.split(separator: "\0").map(String.init)
-    ).systems
+    systems = try description(reading: Data(described.utf8), files: filesOfTheTip).systems
   } catch {
     look.refused = error
     return look
@@ -203,18 +205,43 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
     look.said.append("\(gate) is due")
   }
 
-  // strace is Linux's
+  /// Why the reads of a commit before the tip are not to be looked at, nil where they are: `onegate reads` is run there.
+  func whyNoLookAtTheReads(of commit: String) throws -> String? {
+    if commit == tip { return nil }
+    guard let described = try file(descriptionFile, of: commit) else {
+      return "it has no \(descriptionFile)"
+    }
+    let files = try files(of: commit)
+    do {
+      let itsSystems = try description(reading: Data(described.utf8), files: files).systems
+      return itsSystems.contains(.linux) ? nil : "its \(descriptionFile) does not name Linux"
+    } catch {
+      let why = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
+      return "this OneGate does not read its \(descriptionFile): \(why)"
+    }
+  }
+
+  // strace is Linux's. Main may have a new tip at each look, none of which passed yet, so it is due of the newest that did
   if systems.contains(.linux) {
-    let gate = try answer(git(["rev-parse", "\(tip):\(descriptionFile)"]), in: clone)
-    if try notes.note(of: tip, in: noteRef(of: .linux)) == nil {
-      look.said.append("onegate reads is left out until every step passed on Linux")
-    } else if readsAreDue(after: try notes.lastLookAtTheReads(before: tip), gate: gate, at: now) {
-      var reads = due()
-      (reads.system, reads.run) = (GateSystem.linux.rawValue, Due.reads)
-      look.due.append(reads)
-      look.said.append("onegate reads is due")
+    if let passed = try notes.newestPassed(on: .linux, tip: tip) {
+      let ofIt =
+        passed == tip
+        ? "" : " of \(passed.prefix(12)), the newest commit of main that passed on Linux,"
+      if let why = try whyNoLookAtTheReads(of: passed) {
+        look.said.append("onegate reads\(ofIt) is left out, as \(why)")
+      } else if readsAreDue(
+        after: try notes.lastLookAtTheReads(before: tip),
+        gate: try answer(git(["rev-parse", "\(passed):\(descriptionFile)"]), in: clone), at: now)
+      {
+        var reads = due(of: passed)
+        (reads.system, reads.run) = (GateSystem.linux.rawValue, Due.reads)
+        look.due.append(reads)
+        look.said.append("onegate reads\(ofIt) is due")
+      } else {
+        look.said.append("onegate reads\(ofIt) is left out, as its last look still holds")
+      }
     } else {
-      look.said.append("onegate reads is left out, as its last look still holds")
+      look.said.append("onegate reads is left out, as no commit of main passed on Linux")
     }
   }
   return look

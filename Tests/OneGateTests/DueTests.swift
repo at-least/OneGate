@@ -95,8 +95,28 @@ private struct App {
   }
 
   /// The line of a run of `onegate reads`, as it is printed.
-  func line(_ run: String, on system: String, of commit: String) -> String {
-    #"{"commit":"\#(commit)","origin":"\#(origin)","repository":"app","run":"\#(run)","system":"\#(system)"}"#
+  func reads(of commit: String) -> String {
+    #"{"commit":"\#(commit)","origin":"\#(origin)","repository":"app","run":"onegate reads --note","system":"Linux"}"#
+  }
+
+  /// A look at the reads of a commit as `onegate reads --note` leaves it on origin.
+  func look(of commit: String = "main", judged: Bool = true, at time: Date) throws {
+    let gate = try gitAnswer(["rev-parse", "\(commit):onegate.json"], in: origin)
+    try note(
+      try ReadsLook(gate: gate, at: time, judged: judged).line(), in: "gate-reads", on: commit)
+  }
+
+  /// As a busy main moves on by many commits, whose files are the tip's.
+  func pushMany(_ count: Int) throws {
+    let commits = (1...count).map { number in
+      "commit refs/heads/main\ncommitter gate <gate@example.com> \(Int(Date().timeIntervalSince1970)) +0000\n"
+        + "data 1\nx\n" + (number == 1 ? "from refs/heads/main^0\n" : "")
+    }
+    try write(["commits": commits.joined()], in: folder)
+    try run(
+      [
+        "sh", "-c", "git -C \"$1\" fast-import --quiet <\"$2\"", "sh", origin, "\(folder)/commits",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
   }
 
   /// The line of a run of the whole gate at main's tip, as it is printed; `lastPassed` was noted at `time`.
@@ -145,7 +165,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     let failed = app.failed(on: "macOS", at: "src/unit", of: first)
     // beside the reads, which a pass on Linux makes due
     let look = try app.due()
-    #expect(look.lines == [failed, app.line("onegate reads --note", on: "Linux", of: first)])
+    #expect(look.lines == [failed, app.reads(of: first)])
     let said = try #require(look.said.first)
     #expect(said.contains("the whole gate on Linux is left out, as it passed"), "\(said)")
     #expect(
@@ -157,6 +177,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(
       try app.due().lines == [
         try app.wholeGate(on: "Linux", lastPassed: first), failed, try app.wholeGate(on: "macOS"),
+        app.reads(of: first),
       ])
   }
 }
@@ -174,7 +195,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(try app.due().lines == [failed])
     try app.pass(on: "Linux")
     #expect(
-      try app.due().lines == [app.line("onegate reads --note", on: "Linux", of: try app.tip())])
+      try app.due().lines == [app.reads(of: try app.tip())])
   }
 }
 
@@ -210,7 +231,10 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     let passed = try app.push(["src/a": "2"], ago: hour)
     try app.pass(on: "Linux")
     try app.landABranchThatMergedMain()
-    #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
+    #expect(
+      try app.due().lines == [
+        try app.wholeGate(on: "Linux", lastPassed: passed), app.reads(of: passed),
+      ])
   }
   try withApp(["onegate.json": linuxAlone]) { app in
     let passed = try app.tip()
@@ -220,7 +244,9 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     try app.landABranchThatMergedMain()
     let failed = app.failed(on: "Linux", at: "src/unit", of: tip)
     #expect(
-      try app.due().lines == [failed, try app.wholeGate(on: "Linux", lastPassed: passed)])
+      try app.due().lines == [
+        failed, try app.wholeGate(on: "Linux", lastPassed: passed), app.reads(of: passed),
+      ])
     try app.pass(on: "Linux")
     #expect(!(try app.due().lines.contains(failed)))
   }
@@ -231,18 +257,13 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
   try withApp(["onegate.json": linuxAlone]) { app in
     let passed = try app.tip()
     try app.pass(on: "Linux")
-    try run(
-      [
-        "sh", "-c",
-        """
-        cd "$1" && tree=$(git rev-parse 'main^{tree}') && at=$(git rev-parse main) || exit 1
-        for n in $(seq 201); do
-          at=$(git -c user.name=gate -c user.email=gate@example.com commit-tree -p "$at" -m "$n" "$tree") || exit 1
-        done
-        git update-ref refs/heads/main "$at"
-        """, "sh", app.origin,
-      ], output: .ofThisProcess, errors: .ofThisProcess)
-    #expect(try app.due().lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
+    // more than any look at the notes of the last commits reads
+    try app.pushMany(commitsLookedBack + 1)
+    let run = try app.wholeGate(on: "Linux", lastPassed: passed)
+    #expect(try app.due().lines == [run, app.reads(of: passed)])
+    // nor is its look forgotten, which would be due each night
+    try app.look(of: passed, at: Date())
+    #expect(try app.due().lines == [run])
   }
 }
 
@@ -272,6 +293,8 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     let passed = try app.push(["src/a": "2"])
     try app.pass(on: "Linux")
     try app.push(["src/a": "3"])
+    // the reads, of a look that holds, are none of what is due here
+    try app.look(of: passed, at: Date())
     let sinceThen = try app.wholeGate(on: "Linux", lastPassed: passed)
     #expect(try app.due().lines == [sinceThen])
 
@@ -342,7 +365,7 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     #expect(
       try app.due().lines == [failed, app.undecided(on: "Linux", "failed at src/slow", of: third)])
     try app.pass(on: "Linux")
-    #expect(try app.due().lines == [app.line("onegate reads --note", on: "Linux", of: third)])
+    #expect(try app.due().lines == [app.reads(of: third)])
   }
 }
 
@@ -403,21 +426,16 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     let now = Date()
     func readsAreDue(at time: Date = now) throws -> Bool {
       try app.due(at: time).lines == [
-        app.line("onegate reads --note", on: "Linux", of: try app.tip())
+        app.reads(of: try app.tip())
       ]
-    }
-    func look(judged: Bool) throws {
-      let gate = try gitAnswer(["rev-parse", "main:onegate.json"], in: app.origin)
-      try app.note(
-        try ReadsLook(gate: gate, at: now, judged: judged).line(), in: "gate-reads", on: "main")
     }
     #expect(try !readsAreDue(), "no pass is noted yet")
     try app.note("Linux, Swift 6: src", in: "gate/linux")
     #expect(try readsAreDue())
-    try look(judged: false)
+    try app.look(judged: false, at: now)
     #expect(try !readsAreDue())
     #expect(try readsAreDue(at: now.addingTimeInterval(readsTriedAgainAfter + 1)))
-    try look(judged: true)
+    try app.look(judged: true, at: now)
     #expect(try !readsAreDue(at: now.addingTimeInterval(readsTriedAgainAfter + 1)))
     #expect(try readsAreDue(at: now.addingTimeInterval(readsHoldFor + 1)))
 
@@ -429,6 +447,69 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     )
     try app.note("Linux, Swift 6: src", in: "gate/linux")
     #expect(try readsAreDue())
+  }
+}
+
+/// A look once a night meets, where main moves each day, a tip with no pass each time.
+@Test func theReadsAreDueOfTheNewestCommitThatPassedOnLinuxThoughMainMovedOn() throws {
+  try withApp(["onegate.json": bothSystems]) { app in
+    func look() throws -> (reads: [String], said: String) {
+      let look = try app.due()
+      return (look.lines.filter { $0.contains("onegate reads") }, try #require(look.said.first))
+    }
+    // a pass on macOS alone is none of strace's system
+    try app.pass(on: "macOS")
+    let none = try look()
+    #expect(none.reads == [])
+    #expect(
+      none.said.contains("onegate reads is left out, as no commit of main passed on Linux"),
+      "\(none.said)")
+
+    try app.pass(on: "Linux")
+    let older = try app.tip()
+    let passed = try app.push(["src/a": "2"])
+    try app.pass(on: "Linux")
+    let ofIt =
+      "; onegate reads of \(passed.prefix(12)), the newest commit of main that passed on Linux,"
+    // the tip's gate is another, which its own pass alone makes due
+    let tip = try app.push(["onegate.json": linuxAlone])
+    let behind = try look()
+    #expect(behind.reads == [app.reads(of: passed)])
+    #expect(behind.said.contains("\(ofIt) is due"), "\(behind.said)")
+    try app.look(of: older, at: Date())
+    let held = try look()
+    #expect(held.reads == [], "the last look was at the same gate, on a commit before it")
+    #expect(
+      held.said.contains("\(ofIt) is left out, as its last look still holds"), "\(held.said)")
+    try app.pass(on: "Linux")
+    let atTheTip = try look()
+    #expect(atTheTip.reads == [app.reads(of: tip)])
+    #expect(atTheTip.said.contains("; onegate reads is due"), "\(atTheTip.said)")
+  }
+}
+
+/// The commit's own file says whether `onegate reads` runs there: one from before it named Linux, before there was one, or
+/// that this OneGate reads no more has no run that would not be refused.
+@Test func theReadsOfACommitWhoseGateRunsNoneAreLeftOutAndSaid() throws {
+  let macOSAlone = describedGate(describedStep("unit", "true"), systems: ["macOS"])
+  for (described, why) in [
+    (macOSAlone, "its onegate.json does not name Linux"), (nil, "it has no onegate.json"),
+    ("{", "this OneGate does not read its onegate.json: onegate.json:1: "),
+  ] {
+    var files = ["Gate/Package.swift": "// an older gate\n"]
+    files["onegate.json"] = described
+    try withApp(files) { app in
+      try app.pass(on: "Linux")
+      let passed = try app.tip()
+      try app.push(["onegate.json": linuxAlone])
+      let look = try app.due()
+      #expect(look.lines == [try app.wholeGate(on: "Linux", lastPassed: passed)])
+      #expect(look.status == 0)
+      #expect(
+        look.said.first?.contains(
+          "onegate reads of \(passed.prefix(12)), the newest commit of main that passed on Linux, is left out, as \(why)"
+        ) == true, "\(look.said)")
+    }
   }
 }
 
@@ -554,7 +635,8 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
     try FileManager.default.removeItem(
       atPath: "\(app.origin)/.git/objects/\(note.prefix(2))/\(note.dropFirst(2))")
     let beside = try app.due("--each", bare)
-    #expect(beside.lines.count == 1, "\(beside)")
+    #expect(beside.lines.count == 2, "\(beside)")
+    #expect(try #require(beside.lines.last).contains("onegate reads --note"), "\(beside)")
     let last = #""lastPassed":"\#(passed)","lastPassedAt":"\#(passedAt.formatted(.iso8601))""#
     #expect(try #require(beside.lines.first).contains(last), "\(beside)")
     // origin gives the commit and not what its file holds

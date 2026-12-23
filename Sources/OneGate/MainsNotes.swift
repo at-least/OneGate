@@ -89,13 +89,24 @@ package struct MainsNotes {
     try note(of: commit, in: failuresRef).map(FailureNote.init)
   }
 
+  /// Every commit of main, the newest first: by every parent, as main's tip from before is the second one of a merge main
+  /// was fast-forwarded to; each tip of main descends from the one before, and this order gives a commit before those it
+  /// descends from whatever their clocks said.
+  private func commits(ofMainAt tip: String) throws -> [String] {
+    try answer(git(["rev-list", "--date-order", tip]), in: clone)
+      .split(separator: "\n").map(String.init)
+  }
+
+  /// The newest commit of main with a pass noted on `system`, GitHub's or a machine's of one's own; nil where none has.
+  mutating func newestPassed(on system: GateSystem, tip: String) throws -> String? {
+    let passes = try noted(in: noteRef(of: system))
+    return try commits(ofMainAt: tip).first(where: passes.contains)
+  }
+
   /// What the runs of `system`, which GitHub does not run, came to on main's commits.
   mutating func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
     let passes = try noted(in: noteRef(of: system))
-    // by every parent, as main's tip from before is the second one of a merge main was fast-forwarded to; each tip of main
-    // descends from the one before, and this order gives a commit before those it descends from whatever their clocks said
-    let commits = try answer(git(["rev-list", "--date-order", tip]), in: clone)
-      .split(separator: "\n").map(String.init)
+    let commits = try commits(ofMainAt: tip)
     var failure: OnOwnMachines.Failure?
     let ended = try newestEnd(of: commits, passed: passes.contains) { commit in
       let note = try self.failure(of: commit)
@@ -170,12 +181,15 @@ package struct MainsNotes {
       noteOfTheEnd: noteOfTheEnd)
   }
 
-  /// The last look of `onegate reads --note` at main's commits, nil where none is noted.
-  func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
+  /// The last look of `onegate reads --note` at main's commits, nil where none is noted. However many came after it, as
+  /// the newest commit that passed, which it was at, may lie as far back.
+  mutating func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
+    let looked = try noted(in: readsRef)
+    let commits = try commits(ofMainAt: tip).filter(looked.contains)
+    // git log given no commit would read HEAD's
+    if commits.isEmpty { return nil }
     let notes = try answer(
-      git([
-        "log", "--format=%N", "--notes=\(fetched(readsRef))", "-n", "\(commitsLookedBack)", tip,
-      ]), in: clone)
+      git(["log", "--no-walk", "--format=%N", "--notes=\(fetched(readsRef))"] + commits), in: clone)
     return ReadsLook.read(notes).max { $0.at < $1.at }
   }
 }

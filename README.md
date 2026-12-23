@@ -960,10 +960,13 @@ for each clone, with what is left out and why. Each object has the first three k
   lines tell of it; a night it does not gives the commit its pass; and no commit is run each night for ever. An
   `onegate.Dockerfile` that is itself at fault is told too, by `undecidedOnOwnMachine` at each look once those runs have
   ended.
-- `onegate reads --note` is due on Linux of a tip that passed there, where `onegate.json` changed since the last look, or
-  `readsHoldFor` in Sources/OneGate/MainsNotes.swift went by, or `readsTriedAgainAfter` in Sources/OneGate/MainsNotes.swift
-  where that look came to no judgement. The last look is the newest line in the notes of main's commits in
-  `refs/notes/gate-reads`, which `onegate reads --note` writes: `ReadsLook` in Sources/OneGate/MainsNotes.swift has its
+- `onegate reads --note` is due of the newest commit of main that has a pass noted on Linux, the tip or one before it, as
+  a main that moves each day may have a tip with no pass at every look. It is due where that commit's `onegate.json` is
+  another than the last look's, or `readsHoldFor` in Sources/OneGate/MainsNotes.swift went by since, or
+  `readsTriedAgainAfter` in Sources/OneGate/MainsNotes.swift where that look came to no judgement. Where no commit of
+  main has such a pass, or that commit has no `onegate.json` that names Linux and that this OneGate reads, it is left out,
+  and standard error says so. The last look is the newest line in the notes of main's commits in `refs/notes/gate-reads`,
+  which `onegate reads --note` writes on the commit checked out: `ReadsLook` in Sources/OneGate/MainsNotes.swift has its
   keys.
 - A failure on GitHub's machines is printed at each look until a later commit's run ended, or a run begun again passed.
   One on a machine of one's own is printed so too, a line for each system that `onegate.json` names and GitHub does not

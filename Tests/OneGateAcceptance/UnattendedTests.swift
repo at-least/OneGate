@@ -708,6 +708,22 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     }
   }
 
+  /// `onegate due` names the newest commit that passed, which main may have left behind.
+  @Test func aLookAtTheReadsIsOfTheCommitCheckedOutThoughMainMovedOn() throws {
+    try withAGate("cat src/a") { sent in
+      let passed = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
+      try write(["src/a": "2"], in: sent.origin)
+      try commit("main moves on", in: sent.origin)
+      try git(["pull", "--quiet"], in: sent.clone)
+      try git(["checkout", "--quiet", passed], in: sent.clone)
+      let look = try sent.onegate("reads", "--note")
+      #expect(look.end == .exited(0), "\(look.text)")
+      #expect(sent.note("gate-reads") == nil, "main's tip has none")
+      let note = try gitAnswer(["notes", "--ref=gate-reads", "show", passed], in: sent.origin)
+      #expect(note.contains(#""judged":true"#), "\(note)")
+    }
+  }
+
   /// A look that came to no step judged none, which is noted too: it is due again sooner than one that did.
   @Test func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
     try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
