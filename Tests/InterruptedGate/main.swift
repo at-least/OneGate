@@ -134,7 +134,14 @@ if place == "asks-docker" {
     })
   exit(0)
 }
-if place == "whole-run-in-a-container" {
+if place == "unattended" {
+  // onegate test --all --note --unattended of the folder's checkout, each run of whose gate is this program's `test`
+  exit(
+    runUnattended(
+      ["--all", "--note", Run.unattended], in: FileManager.default.currentDirectoryPath,
+      home: NSHomeDirectory(), program: CommandLine.arguments[0], say: say))
+}
+if place == "whole-run-in-a-container" || place == "test" {
   // of the folder's checkout, by the docker the PATH holds
   let ran = exitOnError {
     try runInAContainer(

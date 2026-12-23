@@ -722,6 +722,11 @@ private func withApp(_ files: [String: String], _ work: (App) throws -> Void) th
         try noted("gate: a file says\ngate: failed at planted/word", stopped: .look(look))
           == "stopped at \(look.rawValue), before its first part, with exit status 1")
     }
+    for why in StopAfterTheParts.allCases {
+      #expect(
+        try noted("gate: left /home/me/planted: delete it", stopped: .afterItsLastPart(why))
+          == "stopped at the end, after its last part, as \(why.rawValue), with exit status 1")
+    }
     for stopped in [WhereAGateStopped.nowhereItNames, nil] {
       #expect(
         try noted("gate: failed at planted/word\ngate: planted", stopped: stopped)

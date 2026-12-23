@@ -109,6 +109,7 @@ func runInAContainer(
     throw Refused("the container \(name) ended with \(end)")
   }
   guard let line = try passRecorded(in: try copy.recordFile(of: tree), for: wanted) else {
+    try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
     throw Refused(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )

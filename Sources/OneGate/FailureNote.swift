@@ -89,14 +89,17 @@ package func whatFailedOnCI(_ note: String) -> String {
 }
 
 /// How a run ended that did not pass, as others read it. A note of a public repository is public, and what a gate prints
-/// on a machine of one's own may name its folders and private repositories: so the look that refused it, by OneGate's
-/// words for it, or the steps the gate names, which `onegate.json` names too, and how the run ended, and nothing more of
-/// what it printed. Where it stopped is the gate's own word (`WhereAGateStopped`), as a line of what it printed may be a
-/// step's that reads like one of its last.
+/// on a machine of one's own may name its folders and private repositories: so the look that refused it or what its steps
+/// did, by OneGate's words for it, or the steps the gate names, which `onegate.json` names too, and how the run ended, and
+/// nothing more of what it printed. Where it stopped is the gate's own word (`WhereAGateStopped`), as a line of what it
+/// printed may be a step's that reads like one of its last.
 private func published(_ failure: Failure) -> String {
   guard let status = failure.run.ownStatus else { return failure.told }
   if case .look(let look) = failure.run.stopped {
     return "stopped at \(look.rawValue), before its first part, with exit status \(status)"
+  }
+  if case .afterItsLastPart(let why) = failure.run.stopped {
+    return "\(why.said), with exit status \(status)"
   }
   return failure.run.stopped?.steps
     ?? "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
@@ -104,14 +107,15 @@ private func published(_ failure: Failure) -> String {
 }
 
 /// Whether a run that failed is the commit's failure, by where each of its tries stopped: at each the gate ended by
-/// itself, at a check, a step or a look that the commit alone decides (`mayStopForTheMachine`). A try that a signal, its
-/// bound or a program's end by a signal ended, or that stopped nowhere it names, as in vain for free memory or by an error
-/// of OneGate's own, says nothing sure of the commit.
+/// itself, at a check, a step or a look that is the commit's (`mayStopForTheMachine`), or after its last part for what its
+/// steps did (`StopAfterTheParts`). A try that a signal, its bound or a program's end by a signal ended, or that stopped
+/// nowhere it names, as in vain for free memory or by an error of OneGate's own, a record it could not write among them,
+/// says nothing sure of the commit.
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
   failures.allSatisfy { failure in
     guard failure.run.ownStatus != nil else { return false }
     return switch failure.run.stopped {
-    case .parts?: true
+    case .parts?, .afterItsLastPart?: true
     case .look(let look)?: !look.mayStopForTheMachine
     case .nowhereItNames?, nil: false
     }

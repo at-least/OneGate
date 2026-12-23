@@ -93,6 +93,11 @@ private func ran(
         .nowhereItNames, "no step it names, its last line: gate: failed at planted/word",
         ["onegate", "test", "--all"]
       ),
+      (
+        .afterItsLastPart(.folderLeft),
+        "stopped at the end, after its last part, as a step left a folder that cannot be removed",
+        ["onegate", "test", "--all"]
+      ),
     ] as [(WhereAGateStopped, String, [String])] {
       var words: [[String]] = []
       let run = try wholeRun(by: "onegate") {
@@ -130,7 +135,8 @@ private func ran(
   let looks = LookBeforeTheParts.allCases.map {
     (WhereAGateStopped.look($0), ofTheCommit.contains($0))
   }
-  for (stopped, isTheCommits) in looks + [(step, true), (.nowhereItNames, false)] {
+  let atTheEnd = StopAfterTheParts.allCases.map { (WhereAGateStopped.afterItsLastPart($0), true) }
+  for (stopped, isTheCommits) in looks + atTheEnd + [(step, true), (.nowhereItNames, false)] {
     for tries in [[stopped, stopped], [stopped, step], [step, stopped]] {
       let run = try ran([.exited(1), .exited(1)], stopped: tries).run
       #expect(isOfTheCommit(run.failures) == isTheCommits, "\(tries)")

@@ -441,6 +441,10 @@ private func runAll(
   do {
     let (now, untrustedNow) = try repository.writeTree()
     let keptNone = shipped.isEmpty ? "" : ", and \(notKept(shipped))"
+    // the files were git's to hold as the run began, so what they are now is what a step made of them
+    if untrustedNow != nil || now != tree {
+      sayToTheStarter(.afterItsLastPart(.filesChanged), say: say)
+    }
     if let untrustedNow {
       say(
         .passed(
@@ -461,6 +465,9 @@ private func runAll(
         try keepShipped(shipped, of: repository, tree: tree, entry: entry, say: say)
       } catch {
         if isInterrupted { throw error }
+        if try haveChanged(shipped, in: repository, say: say) {
+          sayToTheStarter(.afterItsLastPart(.shippedFilesChanged), say: say)
+        }
         say(
           .failed(
             "gate: every part passed, and the pass is not recorded, as "
@@ -528,20 +535,44 @@ func passedInAnEarlierRun(
   return passed ? pass.on : nil
 }
 
-/// The last line of a run whose parts did not pass, and before it the same for the program that started it: where that
-/// cannot be written, it is said, and the run ends as it would.
+/// The last line of a run whose parts did not pass, and before it the same for the program that started it. Of `ends`
+/// those that name no check and no step, which `stopped` lacks, are the folders the parts left.
 private func sayTheEnds(_ ends: [String], naming stopped: [String], say: (Line) -> Void) {
-  if !stopped.isEmpty {
-    do {
-      try WhereAGateStopped.parts(stopped).writeForTheStarter()
-    } catch {
-      say(
-        .failed(
-          "gate: where it stopped cannot be written for the program that started it, which then knows of no step: \(error)"
-        ))
-    }
-  }
+  sayToTheStarter(stopped.isEmpty ? .afterItsLastPart(.folderLeft) : .parts(stopped), say: say)
   say(.failed("gate: \(ends.joined(separator: "; "))"))
+}
+
+/// Writes where the gate stopped for the program that started it: where that cannot be written, it is said, and the run
+/// ends as it would.
+private func sayToTheStarter(_ stopped: WhereAGateStopped, say: (Line) -> Void) {
+  do {
+    try stopped.writeForTheStarter()
+  } catch {
+    say(
+      .failed(
+        "gate: where it stopped cannot be written for the program that started it, which then knows of no step: \(error)"
+      ))
+  }
+}
+
+/// Whether a file that shipped is no more the one that passed, as a later part wrote or deleted it: what keeps it from
+/// being kept is else the machine's, as a full disk is. It throws for a signal alone: where the files cannot be read
+/// again, that is said, and none is taken for changed.
+private func haveChanged(
+  _ shipped: [ShippedFiles], in repository: Repository, say: (Line) -> Void
+) throws -> Bool {
+  do {
+    return try shipped.flatMap(\.files).contains { file in
+      try sha256(ofWhatIsLeftOf: file.path, in: repository.root) != file.sha256
+    }
+  } catch {
+    if isInterrupted { throw error }
+    say(
+      .failed(
+        "gate: what is left of the files shipped cannot be read, so whether a later part wrote them is not known: \(error)"
+      ))
+    return false
+  }
 }
 
 /// What was left to the other system when every part passed; nil when one failed.

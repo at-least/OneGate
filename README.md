@@ -948,14 +948,20 @@ for each clone, with what is left out and why. Each object has the first three k
 - A whole gate is due of main's tip, on each system `onegate.json` names there, unless origin has a note of its pass on
   that system, or of its failure: a commit that failed is run again by hand alone, and what is due next is main's next
   tip. Linux's is left to GitHub where `.github/workflows/gate.yml` has GitHub run it.
-- A failure is the commit's where the gate ended by itself at each try, and each try stopped at a check, at a step or at
-  a look before the first part, but for the looks whose cause may be the machine's or the network's: at the container's
-  image and at the fetch of the packages read with a key (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). A look
-  that asks GitHub is the commit's though the mend may be there: a `gh` signed in as an account that does not see a
-  private repository, or a description whose `(formerly` is refused ("A commit, or a text to publish", below). The commit
-  is not due again until it has a pass, and the failure is printed until then or until a later commit ended. `onegate
-  test --all --note`, run by hand in a clone with that commit checked out, gives the commit its pass. GitHub's run
-  notes each failure of its gate as the commit's, one at the container's image too, as nobody runs it again there.
+- A failure is the commit's where the gate ended by itself at each try, and each try stopped at a check, at a step,
+  after its last part for what a step did (below) or at a look before the first part, but for the looks whose cause may
+  be the machine's or the network's: at the container's image and at the fetch of the packages read with a key
+  (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). A look that asks GitHub is the commit's though the mend may be
+  there: a `gh` signed in as an account that does not see a private repository, or a description whose `(formerly` is
+  refused ("A commit, or a text to publish", below). The commit is not due again until it has a pass, and the failure is
+  printed until then or until a later commit ended. `onegate test --all --note`, run by hand in a clone with that commit
+  checked out, gives the commit its pass. GitHub's run notes each failure of its gate as the commit's, one at the
+  container's image too, as nobody runs it again there.
+- Though every step passed, the gate gives no pass, and the commit fails, where a step changed files of the checkout in
+  a container, where a later part wrote or deleted a file that a step before it ships, and where a step left a folder
+  that cannot be removed (`StopAfterTheParts` in Sources/OneGate/WhereAGateStopped.swift): each run of the commit ends
+  so. Outside a container, as on macOS, the second run is of the files as the first left them, so there a step that
+  changes files ends with 76 (below).
 - An `onegate.json` that the machine's OneGate does not read is no failure of the commit: `onegate due` names no run of
   a commit whose file it does not read itself, so where a run it named meets one its machine's OneGate is older than a
   key of the file. Such a run ends as one that could not begin, and another machine may run it, or this one once it has
@@ -1038,7 +1044,9 @@ each system's under a line `-- <system>`, with what failed as the gate itself sa
 As a note of a public repository is public, a run on a machine of one's own writes nothing there of what the gate
 printed but the names of its steps; of a gate refused before its first part it writes which look refused it, by the
 words of `LookBeforeTheParts` in Sources/OneGate/LookBeforeTheParts.swift, and its exit status (`gate: stopped at the
-standard, before its first part, with exit status 1`); of one that ended at neither, that and its exit status alone.
+standard, before its first part, with exit status 1`); of one refused after its last part it writes why, by the words of
+`StopAfterTheParts` in Sources/OneGate/WhereAGateStopped.swift, and its exit status, and no path; of one that ended at
+none of these, that and its exit status alone.
 
 `onegate reads --note` ends with 0 where no step's `reads` miss a file, with 1 where some do, as it prints, or its words
 or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did not

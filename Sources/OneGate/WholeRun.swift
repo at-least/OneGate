@@ -169,6 +169,9 @@ package struct Failure {
 }
 
 private func failure(of run: GateRun) -> Failure {
+  if run.ownStatus != nil, case .afterItsLastPart(let why) = run.stopped {
+    return Failure(key: why.said, told: why.said, isSaidByItsOutput: true, run: run)
+  }
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
     let steps = if let stopped = run.stopped { stopped.steps } else { stepsNamed(inEndOf: log) }

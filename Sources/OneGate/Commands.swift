@@ -194,15 +194,18 @@ private func gateAnswer(
         let timer = RunTimer()
         let commit = try holding.commitOfTheFiles()
         status = try RunTimer.$current.withValue(timer) { try checked() }
-        on = try toolchain()
-        // of no commit when a file changed meanwhile, as the pass then is of none
-        let held = isInterrupted ? nil : try holding.commitOfTheFiles()
-        times =
-          isInterrupted
-          ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+        (on, times) = try afterTheParts(endedWith: status) {
+          let on = try toolchain()
+          if isInterrupted { return (on, nil) }
+          // of no commit when a file changed meanwhile, as the pass then is of none
+          let held = try holding.commitOfTheFiles()
+          return (
+            on, timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+          )
+        }
       }
       if let interruptedStatus { return interruptedStatus }
-      if let times { try times.keep(in: holding) }
+      if let times { try afterTheParts(endedWith: status) { try times.keep(in: holding) } }
       guard asked.notes else {
         // a run in a container is told of by the gate that started it
         if status == 0, !inAContainer {
@@ -210,7 +213,9 @@ private func gateAnswer(
         }
         return status
       }
-      if let times { try noteTimes(times, in: holding, say: say) }
+      if let times {
+        try afterTheParts(endedWith: status) { try noteTimes(times, in: holding, say: say) }
+      }
       return status == 0 ? try noted(parts, on: on, for: systems, in: holding, say: say) : status
     }
     if name == "passed" {
