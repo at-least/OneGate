@@ -372,3 +372,44 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     }
   }
 #endif
+
+#if os(macOS)
+  /// The system answers a program of a step with the run's folder in the user's temporary folder and with one of the same
+  /// name in the user's cache folder, each made before it can ask, as root alone could remove one that the system made. Both
+  /// go as the run ends, and with the next run where it was killed. The run these tests are in has its own beside them.
+  @Test(arguments: ["true", "kill -KILL $PPID"])
+  func aRunHasBothFoldersOfTheSystemsByOneName(ends: String) throws {
+    let program = quotedForTheShell(try besideTheTests("interrupted-gate"))
+    let step = describedStep(
+      "asks",
+      "\(program) says-the-systems-folders >../said && echo a >\"${TMPDIR}made\" && ls $TMPDIR >../left; \(ends)"
+    )
+    try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
+      let run = try oneGate("test", "src", in: repository)
+      #expect(run.end == (ends == "true" ? .exited(0) : .signaled(SIGKILL)), "\(run.text.asOneLog)")
+      let folders = try said("said", beside: repository).split(separator: "\n").map(String.init)
+      try #require(folders.count == 4, "\(folders)")
+      let names = Set(folders.map { URL(fileURLWithPath: $0).lastPathComponent })
+      #expect(names.count == 1, "\(folders)")
+      #expect(names.first?.wholeMatch(of: /og\+[A-Za-z0-9]{6}/) != nil, "\(folders)")
+      #expect(folders[0].contains("/C/"), "\(folders)")
+      #expect(folders[1].contains("/T/"), "\(folders)")
+      #expect(folders[3].hasSuffix("/"), "\(folders)")
+      #expect(try said("left", beside: repository).contains("made"))
+      if ends != "true" { _ = try oneGate("systems", in: repository) }
+      for folder in folders { #expect(!isThere(folder), "\(folder)") }
+    }
+  }
+
+  /// The system answers a step's programs with the user's own then, and what the step named stays theirs.
+  @Test func aStepThatNamesTMPDIRIsStartedWithoutTheSystemsVariable() throws {
+    let step = describedStep(
+      "asks", "echo $TMPDIR ${DIRHELPER_USER_DIR_SUFFIX:-none} >../said"
+    ).replacing(#""fix""#, with: #""environment": { "TMPDIR": "/kite" }, "fix""#)
+    try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
+      let run = try oneGate("test", "src", in: repository)
+      #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+      #expect(try said("said", beside: repository) == "/kite none")
+    }
+  }
+#endif

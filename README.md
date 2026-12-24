@@ -1058,7 +1058,10 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 - Its path is `<temporary folder>/og+<six letters>`. It is that short for the sockets that tests make below it, whose paths
   the system bounds; `aSocketsPathHasRoomBelowTheFolderOfARun` holds how many bytes are left.
 - On macOS Foundation asks the system for the temporary folder and reads `TMPDIR` only where the system has no answer, so
-  a run also sets `DIRHELPER_USER_DIR_SUFFIX`, by which the system answers with the run's folder. It is in no manual.
+  a run also sets `DIRHELPER_USER_DIR_SUFFIX` to its folder's name, by which the system answers with that folder. It is in
+  no manual. The system answers with a folder of that name in the user's cache folder too, which the run makes and removes
+  with the other: `swiftc` keeps modules there, so the first call of a run that takes no other place for them is slower
+  by a second or two. A run in a folder that a step names by `TMPDIR` sets no such name.
 - A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` says how many it
   removed. What runs there are is told by a folder beside theirs, `og`, on Linux with the user's number after it, as all
   users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel lets go as the run
@@ -1073,7 +1076,9 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   part says how many as it ends, with what the most of their names begin with. It fails nothing.
 - **A step keeps nothing there from one run to the next**: a cache goes to a folder of its own, as one of `~/.cache`.
 - **A program that a run starts and that goes on after it**, as a server that is left running, loses its temporary folder
-  as the run ends: it is given another by its own `TMPDIR`.
+  as the run ends: it is given another by its own `TMPDIR`. On macOS it is started without `DIRHELPER_USER_DIR_SUFFIX`
+  too: where it asks the system for its temporary folder after the run, the system makes the run's anew, which root alone
+  can remove then.
 - A step that names `TMPDIR` in its `"environment"` keeps its own, which is not removed. On macOS Foundation then answers
   that step's programs with the user's own temporary folder, as it does wherever no run gives one.
 - SwiftPM reads a package's manifest anew in the first command of a run, as it keeps what it read by the environment too:

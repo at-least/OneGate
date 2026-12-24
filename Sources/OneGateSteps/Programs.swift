@@ -72,10 +72,10 @@ package let whereItStoppedVariable = "ONE_GATE_STOPPED"
 package let secondTryVariable = "ONE_GATE_SECOND_TRY"
 
 /// What would have a program on macOS pass over the TMPDIR it is `given`, as a step names one: the system answers with the
-/// run's folder by this variable, and puts it into the program's TMPDIR.
+/// run's folder by this variable. Without it the system answers with the user's own.
 private func variablesOverATemporaryFolder(given: [String: String]) -> [String] {
-  given["TMPDIR"] != nil && given[variableOfTheSystemsFolder] == nil
-    ? [variableOfTheSystemsFolder] : []
+  given["TMPDIR"] != nil && given[variableOfTheSystemsFolders] == nil
+    ? [variableOfTheSystemsFolders] : []
 }
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the

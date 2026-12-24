@@ -45,13 +45,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c01bfb9845ee7ed59f602f193b03d758203bb3ac64d2191dfca2cd99279deb81"
+package let hashOfWhatRunsAStep = "824b023be358faf8afff34cd5bf2d3f30606952e31bc5cfad0a8a8234f1aca32"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c01bfb98: each run has a temporary folder of its own, for which the count of every step is raised; beside it a "
-  + "folder is removed by this process with no chmod and only where it is the one that is meant, a part says which of "
-  + "its steps left many entries in the run's folder, and nested work leaves a signal's last line to the outermost: "
-  + "how a program of any one kind is started, bounded, ended and judged is as before"
+  "824b023b: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
+  + "too, for which the count of every step is raised; beside it a folder is removed by this process with no chmod "
+  + "and only where it is the one that is meant, a part says which of its steps left many entries in the run's "
+  + "folder, and nested work leaves a signal's last line to the outermost: how a program of any one kind is started, "
+  + "bounded, ended and judged is as before"

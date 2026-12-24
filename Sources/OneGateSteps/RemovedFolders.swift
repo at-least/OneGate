@@ -24,12 +24,10 @@ struct IdentityOfAFolder: Equatable, Sendable, CustomStringConvertible {
     inode = UInt64(its.st_ino)
   }
 
-  /// Read back from its `description`, with a line's end; nil where that is not whole.
+  /// Read back from its `description`.
   init?(_ text: String) {
     let numbers = text.split(whereSeparator: \.isWhitespace).map { UInt64($0) }
-    guard text.last?.isNewline == true, numbers.count == 2, let device = numbers[0],
-      let inode = numbers[1]
-    else { return nil }
+    guard numbers.count == 2, let device = numbers[0], let inode = numbers[1] else { return nil }
     self.device = device
     self.inode = inode
   }

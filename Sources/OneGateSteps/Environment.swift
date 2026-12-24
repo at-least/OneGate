@@ -31,16 +31,45 @@ package func prepareThisProcess(
   return swift
 }
 
-/// Has the system's own functions on macOS answer with a folder of that name in the user's temporary folder, in place of
-/// that folder: Foundation asks them, and reads TMPDIR only where they answer nothing.
-let variableOfTheSystemsFolder = "DIRHELPER_USER_DIR_SUFFIX"
+/// Has the system's own functions on macOS (`confstr`) answer with the folder of that name in the user's temporary folder
+/// and with the one in the user's cache folder, in place of those two. Foundation asks them, and reads TMPDIR only where
+/// they answer nothing; `swiftc` keeps its modules in the second. It is the name of one folder: with a path both answers are
+/// none. `mktemp`, `getconf`, `xcrun` and other programs of the system's own do not go by it, nor does a program in a
+/// simulator, which has the device's.
+///
+/// A program that asks while the temporary one is not there has it made by the system, with a flag (`sunlnk`) by which root
+/// alone can remove it. So a run makes both before it sets this, and one that goes on after the run and asks then leaves a
+/// folder that no run removes.
+let variableOfTheSystemsFolders = "DIRHELPER_USER_DIR_SUFFIX"
 
-/// Makes `folder` the temporary folder of this process and of all it starts. It is called before the process has a second
-/// thread, as another could be reading a variable meanwhile.
-func giveToAllItStarts(temporaryFolder folder: String) {
-  unsafe setenv("TMPDIR", folder, 1)
+/// Makes `folder` the temporary folder of this process and of all it starts, and where `isInTheSystems`, the folder of its
+/// name in each of `foldersOfTheSystem` the system's answers. It is called before the process has a second thread, as
+/// another could be reading a variable meanwhile.
+func giveToAllItStarts(temporaryFolder folder: String, isInTheSystems: Bool) {
   #if os(macOS)
-    // the name of one folder: with a path the system answers nothing
-    unsafe setenv(variableOfTheSystemsFolder, URL(fileURLWithPath: folder).lastPathComponent, 1)
+    // with a slash at its end, as the system writes it: a script adds a name to it with none
+    unsafe setenv("TMPDIR", "\(folder)/", 1)
+    if isInTheSystems {
+      unsafe setenv(
+        variableOfTheSystemsFolders, URL(fileURLWithPath: folder).lastPathComponent, 1)
+    }
+  #else
+    unsafe setenv("TMPDIR", folder, 1)
   #endif
 }
+
+#if os(macOS)
+  /// The user's own temporary folder and cache folder, as the system has them where no run gives others: it is asked with
+  /// the variable that a run around this one set taken away, for this process and all it starts. It is called before the
+  /// process has a second thread.
+  func foldersOfTheSystem() -> (temporary: String?, cache: String?) {
+    unsafe unsetenv(variableOfTheSystemsFolders)
+    func answer(_ name: Int32) -> String? {
+      var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+      let bytes = unsafe confstr(name, &path, path.count)
+      guard bytes > 0, bytes <= path.count else { return nil }
+      return URL(fileURLWithPath: text(ofName: Array(path.prefix(bytes)))).path
+    }
+    return (answer(_CS_DARWIN_USER_TEMP_DIR), answer(_CS_DARWIN_USER_CACHE_DIR))
+  }
+#endif

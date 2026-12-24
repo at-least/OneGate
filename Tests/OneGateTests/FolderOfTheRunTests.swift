@@ -1,4 +1,6 @@
 import Foundation
+import OneGate
+import OneGateFixtures
 import Testing
 
 @testable import OneGateSteps
@@ -29,5 +31,57 @@ import Testing
     ("/tmp", "/tmp"), (run, "/tmp"), ("\(run)/own", "\(run)/own"), ("/tmp/og", "/tmp/og"),
   ] {
     #expect(FolderOfTheRun.machinesFolder(whereItsOwnIs: own) == machines, "\(own)")
+  }
+}
+
+private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+
+/// A run on macOS has one in the user's cache folder too. The file of a run that ended says both, and neither goes for a
+/// folder that another made in its place.
+@Test func theFoldersOfARunInTwoPlacesGoTogether() throws {
+  try inFolder { folder in
+    let places = PlacesOfARun(temporary: "\(folder)/T", cache: "\(folder)/C")
+    for place in places.all {
+      try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: false)
+    }
+    let files = try FilesOfTheRuns(in: places)
+    defer { close(files.descriptor) }
+    let (goesOn, ended, replaced) = (
+      try files.newFolder(), try files.newFolder(), try files.newFolder()
+    )
+    defer { close(goesOn.lock) }
+    for run in [goesOn, ended, replaced] {
+      #expect(run.folders.map(\.path) == places.all.map { "\($0)/\(run.name)" })
+      for one in run.folders { try write(["made/a": "a"], in: one.path) }
+    }
+    let another = "\(folder)/C/\(replaced.name)"
+    try FileManager.default.moveItem(atPath: another, toPath: "\(folder)/its-own")
+    try write(["others": "a"], in: another)
+    close(ended.lock)
+    close(replaced.lock)
+    var said: [String] = []
+    files.removeWhatKilledRunsLeft { said.append($0) }
+    #expect(said.last?.contains("removed 2 temporary folders") == true, "\(said)")
+    #expect(isThere("\(another)/others"))
+    for place in places.all {
+      #expect(isThere("\(place)/\(goesOn.name)/made/a"))
+      #expect(!isThere("\(place)/\(ended.name)"))
+    }
+    #expect(!isThere("\(folder)/T/\(replaced.name)"))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: files.path) == [goesOn.name])
+  }
+}
+
+/// Both answers go by one name, so a run takes no name that another program has in either place.
+@Test func aRunThatCannotMakeOneOfItsFoldersLeavesNone() throws {
+  try inFolder { folder in
+    try write(["T/a": "a"], in: folder)
+    let files = try FilesOfTheRuns(
+      in: PlacesOfARun(temporary: "\(folder)/T", cache: "\(folder)/none"))
+    defer { close(files.descriptor) }
+    let refused = #expect(throws: Refused.self) { try files.newFolder() }
+    #expect(refused?.description.contains("\(folder)/none/og+") == true, "\(refused)")
+    let left = try FileManager.default.subpathsOfDirectory(atPath: "\(folder)/T").sorted()
+    #expect(left == ["a", FolderOfTheRun.nameOfTheFiles])
   }
 }
