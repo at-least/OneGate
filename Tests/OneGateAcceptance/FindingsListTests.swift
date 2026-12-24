@@ -5,7 +5,7 @@ import Testing
 
 private let files = [
   "README.md": "kite\n", "port/a.txt": "a\n", "port/deep/b c.txt": "b\n", "app/c.txt": "c\n",
-  "app/run": "run\n",
+  "app/run": "run\n", "Makefile": "all:\n",
 ]
 private let port = (path: "port/", why: "the port stands still")
 
@@ -66,6 +66,7 @@ private func withFindings(
     "in-by-its-end": finding("In a.txt the word is run, see https://example.com/a.html."),
     "in-with-a-blank": finding("Where: port/deep/b c.txt"),
     "in-with-one-that-is-gone": finding("Where: port/a.txt, and port/gone.txt before it."),
+    "in-by-its-folder": finding("All of port/deep/ is wrong, port/a.txt first."),
     "in-with-its-proof": finding("Where: port/a.txt. Proof: found/1/run.sh, /tmp/x.txt"),
   ]
   let toHandle = [
@@ -74,6 +75,10 @@ private func withFindings(
     "out-too-in-a-diff": finding("port/a.txt breaks b/app/c.txt."),
     "out-too-by-one-word": finding("port/a.txt breaks `run`."),
     "out-too-and-gone": finding("port/a.txt broke app/gone.txt."),
+    "out-too-at-the-root": finding("port/a.txt breaks the Makefile of all."),
+    "out-too-by-a-folder": finding("port/a.txt breaks app/."),
+    "out-too-beside-a-quote": finding("port/a.txt breaks app/c.txt\u{2019}s first line."),
+    "out-too-beside-a-dash": finding("port/a.txt breaks app/c.txt\u{2014}see below."),
     "none-that-is-there": finding("Where: port/gone.txt"),
     "none": finding("The whole is wrong."),
     "failed": finding("Where: port/a.txt", kind: "failed"),
@@ -83,10 +88,10 @@ private func withFindings(
     #expect(end == .exited(0), "\(text)")
     #expect(listed(text).sorted() == toHandle.keys.sorted(), "\(text)")
     #expect(
-      text.contains("one-gate review: 8 open findings of kite, all shown here, in "), "\(text)")
+      text.contains("one-gate review: 12 open findings of kite, all shown here, in "), "\(text)")
     #expect(
       text.contains(
-        "\n6 more open findings lie in paths that are not reviewed, port/ (the port stands still): one-gate review "
+        "\n7 more open findings lie in paths that are not reviewed, port/ (the port stands still): one-gate review "
           + "findings --not-reviewed lists them"), "\(text)")
     let others = try reviewed.review("findings", "--not-reviewed")
     #expect(others.end == .exited(0), "\(others.text)")
@@ -95,7 +100,7 @@ private func withFindings(
     #expect(listed(newest.text).count == 2, "\(newest.text)")
     #expect(
       newest.text.contains(
-        "Not shown: 4 more such findings. one-gate review findings --not-reviewed lists all 6."),
+        "Not shown: 5 more such findings. one-gate review findings --not-reviewed lists all 7."),
       "\(newest.text)")
   }
 }
