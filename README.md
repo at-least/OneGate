@@ -155,7 +155,8 @@ system does not let it.
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
   that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
-  reviewer, its points are told to the repository's session by the program the machine's file gives, and its answer
+  reviewer, its points are told to the repository's session by the program the machine's file gives, those of a long
+  answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
   not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, is noted so and

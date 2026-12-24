@@ -206,6 +206,44 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// Linux starts no program with a word of 128 KiB, so of a long answer the beginning is told, with the file that holds it
+  /// whole.
+  @Test func aLongAnswerIsToldByItsBeginningAndItsFile() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let ran = try reviewed.run(
+        """
+        echo '### 1. A kite'
+        i=0; while [ $i -lt 3000 ]; do echo "line $i of the point, which says the same over and over é"; i=$((i+1)); done
+        echo 'Points raised: 1'
+        """)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
+      #expect(told.contains("\n### 1. A kite\nline 0 of the point"), "\(told.prefix(1000))")
+      #expect(told.utf8.count < 128 * 1024)
+      let file = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      #expect(told.contains(file), "\(told.prefix(1000))")
+      #expect(try reviewed.kept().hasSuffix("Points raised: 1"))
+    }
+  }
+
+  /// A program that cannot be started tells nobody, which is said as of one that failed, with the answer's file to send.
+  @Test func aTellThatDoesNotStartIsSaidWithTheAnswersFile() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      try FileManager.default.removeItem(atPath: "\(reviewed.home)/tell")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      #expect(
+        ran.text.contains("the review is noted, and its points were not told: "), "\(ran.text)")
+      #expect(
+        ran.text.contains(
+          "; send \(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt to the session of kite"
+        ),
+        "\(ran.text)")
+    }
+  }
+
   /// A plan about quotas may be quoted in its review: one that a signal ended then is no spent quota, by which the work on
   /// the plan would pass, nor is a range's.
   @Test(arguments: ["plan", "range"])

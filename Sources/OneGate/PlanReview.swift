@@ -535,7 +535,13 @@ private func note(
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
 
-/// The points of a finished review told to the repository's session.
+/// The most UTF-16 units of an answer that are told, whose bytes are three times as many at the most: the message is one
+/// word of a command, and Linux starts no program with a word of 128 KiB. It leaves room for what a program that tells
+/// writes around the message, as one that sends it on by a command of its own.
+private let toldOfAnAnswer = 32 * 1024
+
+/// The points of a finished review told to the repository's session: the answer, or of one past `toldOfAnAnswer` its
+/// beginning and the file that holds it whole.
 private func tell(
   _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, home: String, say: (Line) -> Void
 ) throws {
@@ -543,23 +549,36 @@ private func tell(
     return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
   }
   let answer = plan.answer(of: reviewer, home: home)
-  let said = try String(contentsOfFile: answer, encoding: .utf8)
+  let (beginning, leavesOut) = cutWithoutKeys(
+    try String(contentsOfFile: answer, encoding: .utf8), to: .firstCharacters(toldOfAnAnswer))
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
     + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
     + "\(ProcessInfo.processInfo.hostName). Weigh each point against the plan and the code, change the plan where one "
-    + "holds, then build it. Its answer:\n\n"
-    + withoutKeys(said).trimmingCharacters(in: .whitespacesAndNewlines)
+    + "holds, then build it. "
+    + (leavesOut
+      ? "Its answer is too long to be told whole: read the file \(answer) there, which begins:\n\n"
+      : "Its answer:\n\n")
+    + beginning.trimmingCharacters(in: .whitespacesAndNewlines)
   let words = reviewer.tell.map {
     $0 == "{repository}" ? plan.repository : $0 == "{message}" ? message : $0
   }
-  let told = try attempt(words, stoppingAfter: networkBound)
-  guard told.end == .exited(0) else {
-    throw Refused(
-      "the review is noted, and its points were not told: \(named(words)) ended with \(told.end): "
-        + "\(why(told.text.asOneLog)); send \(answer) to the session of \(plan.repository)")
+  // the program alone is named, as its other words hold the whole message, which is taken out of a refusal to start it too
+  let program = words[0]
+  func notTold(_ why: String) -> Refused {
+    Refused(
+      "the review is noted, and its points were not told: \(why); send \(answer) to the session of "
+        + plan.repository)
   }
-  say(.passed("one-gate review: its \(points) points told by \(named(words))"))
+  let (end, log): (End, OutputAndErrors)
+  do { (end, log) = try attempt(words, stoppingAfter: networkBound) } catch {
+    try refuseIfInterrupted()
+    throw notTold("\(error)".replacing(message, with: "{message}"))
+  }
+  guard end == .exited(0) else {
+    throw notTold("\(program) ended with \(end): \(why(log.asOneLog))")
+  }
+  say(.passed("one-gate review: its \(points) points told by \(program)"))
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
