@@ -62,17 +62,26 @@ private func said(_ file: String, beside repository: String) throws -> String {
     .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// All a step starts has it, by TMPDIR and by what mktemp asks, and it is gone however the step ended.
+/// All a step starts has it, by TMPDIR and on Linux by what mktemp asks, and it is gone however the step ended. macOS's
+/// mktemp asks the system, which answers with no folder of the test's machine: it would make its own in the user's
+/// temporary folder and leave it there. `aRunHasBothFoldersOfTheSystemsByOneName` holds what macOS answers.
 @Test(arguments: ["true", "false"])
 func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
+  #if os(Linux)
+    let mktemp = "mktemp -d >../made; "
+  #else
+    let mktemp = ""
+  #endif
   let step = describedStep(
-    "makes", "echo $TMPDIR >../its; mktemp -d >../made; mkdir $TMPDIR/left; \(ends)")
+    "makes", "echo $TMPDIR >../its; \(mktemp)mkdir $TMPDIR/left; \(ends)")
   try onAMachine(describedGate(step)) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
     #expect(run.end == .exited(ends == "true" ? 0 : 1), "\(run.text.asOneLog)")
     let its = try said("its", beside: repository)
     #expect(its.wholeMatch(of: /.*\/og-[A-Za-z0-9]{6}\/?/) != nil, "\(its)")
-    #expect(try said("made", beside: repository).contains(its), "\(its)")
+    #if os(Linux)
+      #expect(try said("made", beside: repository).contains(its), "\(its)")
+    #endif
     #expect(try machine.runs() == [])
     #expect(try machine.names().count == 1, "\(run.text.asOneLog)")
   }
@@ -118,8 +127,11 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
       URL(fileURLWithPath: try said("outer", beside: repository)),
       URL(fileURLWithPath: try said("inner", beside: repository))
     )
-    let holding = given.isEmpty ? machine.folder : "\(outer.path)/own"
-    #expect(inner.deletingLastPathComponent().path == holding, "\(inner)")
+    // TMPDIR ends with a slash on macOS, so a path made of it has two
+    let holding = URL(fileURLWithPath: given.isEmpty ? machine.folder : "\(outer.path)/own")
+    #expect(
+      inner.deletingLastPathComponent().standardizedFileURL.path
+        == holding.standardizedFileURL.path, "\(inner)")
     #expect(inner.lastPathComponent != outer.lastPathComponent)
     let left = try said("left", beside: repository)
     #expect(!left.contains("og-"), "\(left)")
