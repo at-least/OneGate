@@ -11,15 +11,23 @@ struct BytesRead: ~Copyable {
   private let name: String
   private var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
   private var rest = 0..<0
+  /// Of a pipe, whose program may say nothing for as long as it runs: when a read waits no longer for it. A pipe is open
+  /// with O_NONBLOCK, so that no read waits by itself. nil for a file, whose bytes are all there.
+  private let limit: ContinuousClock.Instant?
 
   /// The bytes ended before all that was asked for came.
   struct EndedEarly: Error, CustomStringConvertible {
     let description: String
   }
 
+  /// The limit was over, or a signal had asked this process to end, before the bytes ended.
+  struct GivenUp: Error, CustomStringConvertible {
+    let description: String
+  }
+
   /// Takes the descriptor, which it closes once it is let go of.
-  init(from descriptor: Int32, named name: String) {
-    (self.descriptor, self.name) = (descriptor, name)
+  init(from descriptor: Int32, named name: String, until limit: ContinuousClock.Instant? = nil) {
+    (self.descriptor, self.name, self.limit) = (descriptor, name, limit)
   }
 
   init(file path: String, printedBy words: [String]) throws {
@@ -38,14 +46,24 @@ struct BytesRead: ~Copyable {
   private mutating func hasMore() throws -> Bool {
     if !rest.isEmpty { return true }
     // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
-    var count = unsafe read(descriptor, &block, block.count)
-    // a signal ends a read that waits: what is asked to end by it closes the pipe, which ends the next
-    while count < 0, errno == EINTR { count = unsafe read(descriptor, &block, block.count) }
-    guard count >= 0 else {
-      throw Refused(unsafe "cannot read \(name): \(String(cString: strerror(errno)))")
+    while true {
+      if let limit, isInterrupted || ContinuousClock.now > limit {
+        throw GivenUp(description: "\(name) had not ended as its reader waited no longer for it")
+      }
+      let count = unsafe read(descriptor, &block, block.count)
+      if count >= 0 {
+        rest = 0..<count
+        return count > 0
+      }
+      switch errno {
+      case EINTR: continue
+      case EAGAIN:
+        // for a turn at the most, as a signal to this process may be given to another thread, which ends no wait of this
+        var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+        _ = unsafe poll(&ready, 1, 100)
+      default: throw Refused(unsafe "cannot read \(name): \(String(cString: strerror(errno)))")
+      }
     }
-    rest = 0..<count
-    return count > 0
   }
 
   /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken.
@@ -82,9 +100,12 @@ struct BytesRead: ~Copyable {
 /// Gives `read` what the program `words` prints as it prints it, so that its length is held neither in memory nor on the
 /// disk, and answers what `read` made of it once the program ended with 0. It comes by a pipe that has a name, as a program
 /// is given its output by a path. `read` is to take all of it: where it throws before, the program is ended by its next
-/// write and that error is thrown. Nothing bounds the time but the program's own end, or a signal's to this process.
+/// write and that error is thrown. The program has `seconds` in all, its output read by then too: past them it is ended and
+/// refused as any other. Once a signal asks this process to end it is asked too, and is killed `grace` seconds later.
 func reading<Made>(
   whatIsPrintedBy words: [String], in folder: String, reading input: String = "/dev/null",
+  stoppingAfter seconds: Int = programBound,
+  endingWithin grace: Int = Running.secondsToEnd,
   _ read: (inout BytesRead) throws -> Made
 ) throws -> Made {
   try inFolder { scratch in
@@ -97,29 +118,33 @@ func reading<Made>(
         unsafe "cannot make the pipe \(pipe) for what \(named(words)) prints: \(String(cString: strerror(errno)))"
       )
     }
+    let limit = ContinuousClock.now + .seconds(seconds)
     let program: Running
     do {
       program = try Running(
-        words, in: folder, input: input, output: .file(pipe), errors: .file(errors))
+        words, in: folder, input: input, output: .file(pipe), errors: .file(errors),
+        endingWithin: grace)
     } catch {
       close(descriptor)
       throw error
     }
     func made() -> Result<Made, any Error> {
-      var bytes = BytesRead(from: descriptor, named: "what \(named(words)) prints")
-      return Result {
-        // the program has opened it by now, so from here on a read waits for what is not written yet
-        guard fcntl(descriptor, F_SETFL, 0) == 0 else {
-          throw Refused(
-            unsafe "cannot wait for what \(named(words)) prints: \(String(cString: strerror(errno)))"
-          )
-        }
-        return try read(&bytes)
-      }
+      // the program has opened the pipe by now, so none of its bytes yet is not taken for their end
+      var bytes = BytesRead(
+        from: descriptor, named: "what \(named(words)) prints", until: limit)
+      return Result { try read(&bytes) }
     }
     let result = made()
-    let end = try program.wait()
-    if case .failure(let error) = result, !(error is BytesRead.EndedEarly) { throw error }
+    let left = ContinuousClock.now.duration(to: limit)
+    var end = try program.wait(
+      stoppingAfter: left > .zero ? Int(left.components.seconds) + 1 : 0)
+    // by the whole of its time, and not by what its reader left of that
+    if case .stopped = end { end = .stopped(after: seconds) }
+    if case .failure(let error) = result,
+      !(error is BytesRead.EndedEarly || error is BytesRead.GivenUp)
+    {
+      throw error
+    }
     guard end == .exited(0) else {
       throw refusal(
         of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")
