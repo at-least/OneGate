@@ -466,7 +466,30 @@ func inTurn<Made>(
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
 func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
   for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer, home: home) }
-  try refuseUnlessASandboxStarts(shown: shown)
+  let named = reviewers.map { ($0, programsNamedToRun(theScript: $0.program)) }
+  let missing = try programsNotInASandbox(Set(named.flatMap(\.1)).sorted(), shown: shown)
+  // else each review by it would be noted as one that failed
+  for (reviewer, programs) in named {
+    guard let program = programs.first(where: missing.contains) else { continue }
+    throw Refused(
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), whose "
+        + "first line names \(program) to run it, which is not in a review's sandbox: install it, or where it stands "
+        + "outside the system's own folders give its folder among \"shown\" in that file")
+  }
+}
+
+/// The programs a script's first line names to run it: the one after `#!` and, where that is env, the one env is to look
+/// for on the PATH, but behind an option of env's other than -S, as an option may take the word after it. None for a
+/// program that is no script.
+func programsNamedToRun(theScript file: String) -> [String] {
+  guard let first = firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
+  let words = first.dropFirst(2).split { $0 == " " || $0 == "\t" }.map(String.init)
+  guard let program = words.first else { return [] }
+  guard (program as NSString).lastPathComponent == "env",
+    let named = words.dropFirst().first(where: { $0 != "-S" && !$0.contains("=") }),
+    !named.hasPrefix("-")
+  else { return [program] }
+  return [program, named]
 }
 
 /// Refuses a reviewer whose program, prompts or copied files are no files on this machine, whose program may not be
@@ -502,7 +525,8 @@ private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
   guard FileManager.default.isExecutableFile(atPath: reviewer.program) else {
     throw Refused(
       "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), which "
-        + "this user may not run: chmod +x \(reviewer.program), or write the path of its program")
+        + "this user may not run: \(typedInAShell(["chmod", "+x", reviewer.program])), or write the path of its program"
+    )
   }
 }
 
@@ -572,13 +596,14 @@ private func tell(
   let answer = plan.answer(of: reviewer, home: home)
   let (beginning, leavesOut) = cutWithoutKeys(
     try String(contentsOfFile: answer, encoding: .utf8), to: .firstCharacters(toldOfAnAnswer))
+  let host = ProcessInfo.processInfo.hostName
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
     + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
-    + "\(ProcessInfo.processInfo.hostName). Weigh each point against the plan and the code, change the plan where one "
+    + "\(host). Weigh each point against the plan and the code, change the plan where one "
     + "holds, then build it. "
     + (leavesOut
-      ? "Its answer is too long to be told whole: read the file \(answer) there, which begins:\n\n"
+      ? "Its answer is too long to be told whole: read the file \(answer) on \(host), which begins:\n\n"
       : "Its answer:\n\n")
     + beginning.trimmingCharacters(in: .whitespacesAndNewlines)
   let words = reviewer.tell.map {
@@ -599,7 +624,12 @@ private func tell(
   guard end == .exited(0) else {
     throw notTold("\(program) ended with \(end): \(why(log.asOneLog))")
   }
-  say(.passed("one-gate review: its \(points) points told by \(program)"))
+  say(
+    .passed(
+      leavesOut
+        ? "one-gate review: of the answer with its \(points) points the beginning alone was told by \(program), as it is "
+          + "too long, with the file that holds it whole, \(answer)"
+        : "one-gate review: its \(points) points told by \(program)"))
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is

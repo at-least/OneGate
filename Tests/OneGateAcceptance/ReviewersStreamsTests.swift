@@ -238,8 +238,59 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       #expect(told.contains("\n### 1. A kite\nline 0 of the point"), "\(told.prefix(1000))")
       #expect(told.utf8.count < 128 * 1024)
       let file = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
-      #expect(told.contains(file), "\(told.prefix(1000))")
+      #expect(
+        told.contains(
+          "read the file \(file) on \(ProcessInfo.processInfo.hostName), which begins:\n\n### 1. A kite\n"
+        ),
+        "\(told.prefix(1000))")
+      #expect(
+        ran.text.asOneLog.contains(
+          "of the answer with its 1 points the beginning alone was told by \(reviewed.home)/tell, as it is too long, with "
+            + "the file that holds it whole, \(file)"), "\(ran.text.asOneLog)")
       #expect(try reviewed.kept().hasSuffix("Points raised: 1"))
+    }
+  }
+
+  /// A script whose interpreter no sandbox holds would fail at each plan and range, which would be noted as failed reviews:
+  /// it is refused as what is wrong with the machine, before any review. The systemd-run here runs what it is given.
+  @Test(arguments: ["plan", "range"])
+  func aReviewerWhoseInterpreterIsNotInTheSandboxIsRefused(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let file = "\(reviewed.home)/.config/one-gate/review.json"
+      let machine = try String(contentsOfFile: file, encoding: .utf8)
+      let program = "\(reviewed.home)/script"
+      try write(
+        [
+          ".config/one-gate/review.json": machine.replacing(
+            #""program": "/bin/sh""#, with: "\"program\": \"\(program)\""),
+          "bin/systemd-run": """
+          #!/bin/sh
+          while [ "$1" != catatonit ]; do shift; done
+          shift 2
+          case $1 in
+            fake) echo began >>"${0%/bin/*}/began"; echo 'Points raised: 0' ;;
+            *) exec "$@" ;;
+          esac
+          """,
+        ], in: reviewed.home)
+      for (line, missing) in [
+        ("#!/no/such/node --x", "/no/such/node"), ("#!/usr/bin/env no-such-node", "no-such-node"),
+      ] {
+        try write(["script": "\(line)\n"], in: reviewed.home)
+        try makeExecutable(program)
+        let ran = try reviewed.run("")
+        #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+        #expect(
+          ran.text.asOneLog.contains(
+            "gives the reviewer fake the program \(program), whose first line names \(missing) to run it, which is not in "
+              + "a review's sandbox: install it"), "\(ran.text.asOneLog)")
+      }
+      #expect(!FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
+      try write(["script": "#!/usr/bin/env sh\n"], in: reviewed.home)
+      try makeExecutable(program)
+      let ran = try reviewed.run("")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
     }
   }
 

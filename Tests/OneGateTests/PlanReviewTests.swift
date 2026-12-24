@@ -172,9 +172,10 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
 }
 
 /// A program that may not be run is refused before any review is begun, as what is wrong with the machine, and not noted
-/// on a plan as a review that failed.
+/// on a plan as a review that failed; the command that mends it is one to type, whatever the path holds.
 @Test func aReviewersProgramThatMayNotBeRunIsRefused() throws {
-  try inFolder { home in
+  try inFolder { folder in
+    let home = "\(folder)/a home"
     try write(["fake": "#!/bin/sh\n"], in: home)
     let reviewer = Reviewer(
       name: "fake", model: "a-model", program: "\(home)/fake", words: ["{prompt}"], copied: [],
@@ -186,8 +187,23 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     #expect(
       refused?.description
         == "the machine's file \(reviewFileInHome) gives the reviewer fake the program \(home)/fake, which this user may "
-        + "not run: chmod +x \(home)/fake, or write the path of its program",
+        + "not run: chmod +x '\(home)/fake', or write the path of its program",
       "\(refused?.description ?? "")")
+  }
+}
+
+/// What a script's first line names is what runs it, and nothing is guessed behind an option of env's.
+@Test(arguments: [
+  ("#!/bin/sh -e", ["/bin/sh"]), ("#! /opt/node\t--x", ["/opt/node"]),
+  ("#!/usr/bin/env node", ["/usr/bin/env", "node"]),
+  ("#!/usr/bin/env -S A=b node --x", ["/usr/bin/env", "node"]),
+  ("#!/usr/bin/env -u A node", ["/usr/bin/env"]), ("#!/usr/bin/env", ["/usr/bin/env"]),
+  ("#!", []), ("echo of no interpreter", []), ("", []),
+])
+func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws {
+  try inFolder { folder in
+    try write(["script": "\(line)\necho '#!/bin/other'\n"], in: folder)
+    #expect(programsNamedToRun(theScript: "\(folder)/script") == programs)
   }
 }
 

@@ -157,17 +157,22 @@ package func refuseWorkOnPlansNotReviewed(
       continue
     case .unfinished(let lines): failed = lines
     }
+    let isKnown = try fetched.whyNotFetched == nil || holdsReviewNotes(repository)
     off.append(
-      "\(plan), added by commit \(short), has no finished plan review noted on it in origin's \(reviewNotesOnOrigin)*"
-        + (fetched.whyNotFetched == nil ? "" : " as they were fetched last")
+      "\(plan), added by commit \(short), has no finished plan review noted on it in "
+        + (isKnown
+          ? "origin's \(reviewNotesOnOrigin)*"
+          : "this clone, which holds none of origin's \(reviewNotesOnOrigin)*")
+        + (isKnown && fetched.whyNotFetched != nil ? " as they were fetched last" : "")
         + (failed.isEmpty ? "" : " (\(failed.joined(separator: "; ")))")
         + (fetched.whyNotFetched.map {
-          "; \($0)\nmend that and run the gate again, as origin may hold a finished review by now; where it holds none"
+          "; \($0)\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds "
+            + "none, the plan is still to be reviewed"
         } ?? "")
         + (beside.isEmpty
           ? ": review it with one-gate review plan \(added) in a clone of it on the Linux machine that reviews "
             + "plans, whose ~/\(reviewFileInHome) gives reviewers"
-          : ", and that commit also changes \(beside.joined(separator: ", ")): one-gate review reviews as a plan only "
+          : ". That commit also changes \(beside.joined(separator: ", ")): one-gate review reviews as a plan only "
             + "a commit of documents alone, and one-gate review plan refuses any other, so where one of those is no document, "
             + "delete the plan in a commit, then add it again in a commit of its own and push that; else run its "
             + "review with one-gate review plan \(added) in \(root)"))
@@ -290,6 +295,11 @@ func fetchReviewNotes(repository: String, bound: Int) throws {
     throw Refused(
       "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end)
   }
+}
+
+/// Whether origin's review notes were fetched here once.
+private func holdsReviewNotes(_ repository: String) throws -> Bool {
+  try !answer(git(["for-each-ref", "--count=1", reviewNotesFetched]), in: repository).isEmpty
 }
 
 /// Every line of the review notes on `commit` in the refs fetched from origin, as `linesNoted` reads a range's: a line

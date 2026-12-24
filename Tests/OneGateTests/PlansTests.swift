@@ -102,7 +102,7 @@ private func adding(_ path: String, in folder: String) throws -> String {
     #expect(
       refusal.hasPrefix(
         "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and <a GitHub token>, has no finished plan review noted "
-          + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: one-gate review "
+          + "on it in origin's refs/notes/commit-review/*. That commit also changes src/b.swift: one-gate review "
           + "reviews as a plan only a commit of documents alone, and one-gate review plan refuses any other, so where one of "
           + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "
           + "that"), "\(refusal)")
@@ -492,8 +492,29 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
     #expect(
-      refusal.contains("; origin's notes were not fetched, git fetch ended with exit status 128: "),
-      "\(refusal)")
+      refusal.contains(
+        ", has no finished plan review noted on it in this clone, which holds none of origin's "
+          + "refs/notes/commit-review/*; origin's notes were not fetched, git fetch ended with exit status 128: "
+      ),
+      "none were fetched last: \(refusal)")
+  }
+}
+
+/// What mends the fetch and what the plan's own commit asks for are said one after the other, each whole.
+@Test func aPlanWithCodeBesideItWhoseNotesAreNotFetchedIsToldBoth() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
+    try commit("Plan", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains(
+        "\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds none, the "
+          + "plan is still to be reviewed. That commit also changes src/b.swift: one-gate review reviews as a plan only a "
+          + "commit of documents alone, "), "\(refusal)")
   }
 }
 
@@ -522,8 +543,12 @@ private func withOldNotes(ofAReview end: String, _ work: (_ folder: String) thro
     // the review it asks for may be there
     #expect(
       refusal.contains(
-        "\nmend that and run the gate again, as origin may hold a finished review by now; where it holds none: review it "
-      ), "\(refusal)")
+        "\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds none, the plan "
+          + "is still to be reviewed: review it "), "\(refusal)")
+    #expect(
+      refusal.contains(
+        " in origin's refs/notes/commit-review/* as they were fetched last (agy m plan "),
+      "\(refusal)")
   }
 }
 

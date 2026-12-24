@@ -135,28 +135,36 @@ private func shownMounts(_ shown: [String]) throws -> [Mount] {
 /// The oldest systemd that starts a review's sandbox.
 let systemdOfASandbox = 257
 
-/// Refuses a machine on which no review's sandbox starts, before any review is begun, as that is no review's failure.
-func refuseUnlessASandboxStarts(shown: [String]) throws {
+/// Those of `programs`, each a whole path or a name of the PATH, that a review's sandbox on this machine does not hold,
+/// asked in one that is started for it. Refuses a machine on which none starts, before any review is begun, as that is no
+/// review's failure.
+func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [String] {
   let wanted =
     "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd \(systemdOfASandbox) or later, a user manager "
     + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
   #if os(Linux)
-    let (end, text) = try inFolder { temporary in
+    let look =
+      #"for program; do command -v "$program" >/dev/null || printf '%s\n' "$program"; done"#
+    let (end, missing, errors) = try inFolder { temporary in
       let sandbox = ReviewSandbox(
         unit: unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
         mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
-        workdir: "/", path: pathWhereNoneIsSet, variables: [],
+        workdir: "/", path: environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet, variables: [],
         ofTheManager: try variablesOfTheManager(), bound: 60)
-      do { return try attempt(try sandbox.words(["true"]), stoppingAfter: 60) } catch {
+      let words = try sandbox.words(
+        programs.isEmpty ? ["true"] : ["sh", "-c", look, "sh"] + programs)
+      do { return try attemptWithErrorsApart(words, stoppingAfter: 60) } catch {
         try refuseIfInterrupted()
         throw Refused("\(error): \(wanted)")
       }
     }
     guard end == .exited(0) else {
       throw Refused(
-        "no sandbox starts on this machine, as it ended with \(end): \(text.asOneLog)\n\(wanted)")
+        "no sandbox starts on this machine, as it ended with \(end): \(missing)\(errors)\n\(wanted)"
+      )
     }
+    return missing.split(separator: "\n").map(String.init)
   #else
     throw Refused("this machine reviews nothing: \(wanted)")
   #endif
