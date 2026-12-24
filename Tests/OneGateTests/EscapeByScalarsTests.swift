@@ -62,7 +62,7 @@ func aQuoteReplacedByCharactersIsFoundWithItsMend(call: String, mend: String) th
   // of several characters, of another, and of a quote with its mark
   #"text.replacing("\"build\"", with: "x")"#, #"text.replacing("a", with: "'")"#,
   #"text.replacing("'\u{301}", with: "x")"#, #"text.replacing("", with: "'")"#,
-  #"text.replacing("\(quote)", with: "x")"#, "text.replacing(quote, with: x)",
+  #"text.replacing("\(quote)", with: "x")"#,
   #"text.unicodeScalars.replacing("'".unicodeScalars, with: "''".unicodeScalars)"#,
   // each of these finds the quote
   #"text.replacingOccurrences(of: "'", with: "''", options: .literal)"#,
@@ -95,17 +95,46 @@ func whatEscapesNoQuoteByCharactersIsPassedOver(expression: String) {
 private let aSubstringIsWanted = "Substring(…) around it where a Substring is wanted"
 
 private func conditionBefore(on text: String) -> String {
-  "; where a condition before it gives the text back bare because it finds no quote in it, as "
+  "; where a condition before the line to mend gives the text back bare because it finds no quote in it, as "
     + "contains(where: { $0 == \"'\" }), that one is asked of \(text)unicodeScalars too, where $0.isWhitespace is "
-    + "$0.properties.isWhitespace; one that gives it back because each Character is of a list of safe ASCII "
-    + "ones, as allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is, and "
-    + "isLetter alone or \\w is no such list, as a Character of theirs may hold a quote (U+0D4E before it)"
+    + "$0.properties.isWhitespace and \"…\".contains($0) is \"…\".unicodeScalars.contains($0); one that looks for a "
+    + "pattern, as contains(/['\"]/), stays on the text, and the pattern gets .matchingSemantics(.unicodeScalar); one "
+    + "that gives it back because each Character is of a list of safe ASCII ones, as "
+    + "allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is; isLetter alone or \\w "
+    + "is no such list, as a Character of theirs may hold a quote (U+0D4E before it): write $0.isASCII && $0.isLetter, "
+    + "or [A-Za-z0-9_] for \\w"
+}
+
+private let aLetterThatHoldsAQuote = "\u{D4E}'"
+
+/// As every finding says it, and why it gives the ASCII list to write in place of either.
+@Test func aCharacterThatIsALetterMayHoldAQuote() {
+  let one = aLetterThatHoldsAQuote
+  #expect(one.count == 1)
+  #expect(one.first?.isLetter == true)
+  #expect(one.wholeMatch(of: /\w/) != nil)
+  #expect(!one.allSatisfy { $0.isASCII && $0.isLetter })
+  #expect(one.wholeMatch(of: /[A-Za-z0-9_]/) == nil)
 }
 
 private let aSubstringOfAChain =
-  "(…) around it and .map { Substring($0) } after the ) where a Substring is wanted"
+  "( before the first name of the chain, ) after this, and .map { Substring($0) } after the ) where a Substring is wanted"
 
 private let ofASubstring = "with Substring(…) around what is given to"
+
+private func isASubstring(_ text: String) -> String {
+  "\(ofASubstring) \(text) where that is a Substring"
+}
+
+private let mapped = "and .map { Substring($0) } after the ) where that is a Substring"
+
+private let beforeTheMark =
+  "what stands there now before the ? of ?.replace for each … beside the ="
+
+/// The line that takes the ' out of a text of an optional chain.
+private func unwrapped(_ text: String) -> String {
+  "if let unwrapped = \(text) { \(text) = unwrapped\(split(#""'""#, "")) }"
+}
 
 @Test(arguments: [
   (
@@ -115,15 +144,28 @@ private let ofASubstring = "with Substring(…) around what is given to"
   (#"self.a[0].replace("'", with: "")"#, "write self.a[0] = self.a[0]\(split(#""'""#, "")) in its"),
   (#"replace("'", with: "")"#, "write self = \(split(#""'""#, "").dropFirst()) in its place"),
   (#"text?.replace("'", with: "")"#, "write text = text?\(split(#""'""#, "")) in its place"),
+  // what is on the right of the = is no Optional where the text is one of a chain
   (
     #"a?.b.replace("'", with: "")"#,
-    "\(ofASubstring) a?.b where that is a Substring, and a?.b unwrapped first, in an if let;"
+    "write \(unwrapped("a?.b")) in its place, \(isASubstring("a?.b")); where"
   ),
   (
     #"a?.b?.replace("'", with: "")"#,
-    "\(ofASubstring) a?.b where that is a Substring, and a?.b unwrapped first, in an if let;"
+    "write \(unwrapped("a?.b")) in its place, \(isASubstring("a?.b")); where"
   ),
-  ("text\n  .b?.replace(\"'\", with: \"\")", "write … = ….unicodeScalars.split("),
+  (
+    "a?\n  .b.replace(\"'\", with: \"\")",
+    "write \(unwrapped("…")) in its place, \(isASubstring("…")), and what stands there now for each …; where"
+  ),
+  // of several lines with a ? at their end, which each … leaves out
+  (
+    "text\n  .b?.replace(\"'\", with: \"\")",
+    "write … = …?\(split(#""'""#, "")) in its place, with (…) around what is given to … \(mapped), and \(beforeTheMark); where"
+  ),
+  (
+    "text\n  .b?.replace(\"'\", with: f {\n  1\n})",
+    "\(beforeTheMark), and what stands there now for each other …; where"
+  ),
   // a ? that is no chain's leaves the text what it was
   (
     #"a[b ?? c].replace("'", with: "")"#,
@@ -251,8 +293,8 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
         fix:
           "  fix: go over text.unicodeScalars in place of text, and append c to a String named out by "
           + "out.unicodeScalars.append(c); String(c) stays as it is, a property of a Character is asked of Character(c) "
-          + "or of c.properties, and what counts Characters is counted apart, over text; \"\\r\\n\" is one Character and "
-          + "two scalars, so a branch for \"\\n\" now meets it too"
+          + "or of c.properties, \"…\".contains(c) is \"…\".unicodeScalars.contains(c), and what counts Characters "
+          + "is counted apart, over text; \"\\r\\n\" is one Character and two scalars, so a branch for \"\\n\" now meets it too"
           + conditionBefore(on: "text."))
     ])
 }
@@ -273,6 +315,8 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
   // another Character, and another name
   #"for c in text { if c == "a" { out += "\\'" } }"#,
   #"for c in text { if other == "'" { out += "\\'" } }"#,
+  // what is escaped here is no quote
+  #"for c in text { if c != "'" { out += "\\'" } }"#,
 ])
 func aLoopThatEscapesNoQuoteByCharactersIsPassedOver(body: String) {
   #expect(found(in: function(body)) == [])
@@ -301,6 +345,9 @@ func aLoopThatEscapesNoQuoteByCharactersIsPassedOver(body: String) {
   #"out = text.compactMap { $0 == "'" ? "''" : String($0) }.joined()"#,
   #"out = text.reduce(into: "") { if $1 == "'" { $0 += "\\'" } else { $0.append($1) } }"#,
   #"for c in text { out += c == "'" ? "\\'" : String(c) }"#,
+  #"for c in text where c == "'" { out += "\\'" }"#,
+  #"for c in text { if c == "'" { if isQuoted { out += "\\'" } } else { out.append(c) } }"#,
+  #"for c in text { if c == "'" { out = out + "\\'" } else { out.append(c) } }"#,
   #"for c in text { if ["'"].contains(c) { out += "\\'" } else { out.append(c) } }"#,
   #"for c in text { if c != "'" { out.append(c) } else { out += "\\'" } }"#,
   #"for c in text { if case "'" = c { out += "\\'" } else { out.append(c) } }"#,
@@ -323,10 +370,17 @@ func whatReadmeNamesAsNotSeenIsPassedOver(body: String) {
   #expect(found(in: function(body)) == [])
 }
 
-/// The texts a shell is to read back: a `'`, a `"` and a `\` with a mark after each, one at the end, two in a row.
+/// README.md says so, and what to do there.
+@Test(arguments: ["characters", "ArraySlice(text)", "Array(text).dropFirst()"])
+func anArrayThatTheSyntaxDoesNotTellIsFoundAllTheSame(array: String) {
+  #expect(found(in: "let a = \(array).replacing(\"'\", with: \"\")\n").count == 1)
+}
+
+/// The texts a shell is to read back: a `'`, a `"` and a `\` with a mark after each, one at the end, two in a row. The
+/// last is one Character, a letter.
 private let texts = [
   "it's", "a'\u{301}; echo b; '", "'\u{301}'", "at the end'", "two''in a row",
-  "a\"\u{301}b; echo c", "\\\u{301}\"\u{301}", "\\'\"", "\r\n'\"", "",
+  "a\"\u{301}b; echo c", "\\\u{301}\"\u{301}", "\\'\"", "\r\n'\"", "", aLetterThatHoldsAQuote,
 ]
 
 /// A way to quote a text for a shell, which breaks at `quote` where a mark stands after it.
@@ -336,6 +390,8 @@ private struct Quoting {
   let before: String
   /// The same with what its finding says done.
   let mended: String
+  /// The texts that its condition gives back bare, though a shell reads them otherwise.
+  var givenBackBare: Set<String> = []
 
   /// `body` is given the call, or the statement, that its finding names, and then the one it says to write.
   init(_ quote: String, _ call: String, in body: (String) -> String) throws {
@@ -344,6 +400,37 @@ private struct Quoting {
     let finding = try #require(found(in: before + "\n").first)
     mended = body(
       String(try #require(finding.fix.firstMatch(of: /fix: write (.*?) in its place/)).output.1))
+  }
+
+  /// In single quotes, but for a text that `condition` gives back bare: the condition is mended by the words of the
+  /// finding too.
+  init(givingBackBareBy condition: String, though givenBackBare: Set<String>) throws {
+    func body(_ condition: String, _ call: String) -> String {
+      "if \(condition) { return text }; return \(inSingleQuotes("text\(call)"))"
+    }
+    quote = "'"
+    self.givenBackBare = givenBackBare
+    before = body(condition, single)
+    let fix = try #require(found(in: before + "\n").first).fix
+    let call = try #require(fix.firstMatch(of: /fix: write (.*?) in its place/)).output.1
+    let scalars = try #require(
+      fix.firstMatch(
+        of: /that one is asked of (\S+) too, where (\S+) is (\S+) and "…"(\S+) is "…"(\S+);/)
+    ).output
+    let semantics = try #require(fix.firstMatch(of: /and the pattern gets (\S+);/)).output.1
+    let lists = try #require(fix.firstMatch(of: /before it\): write (.+), or (\S+) for (\S+)$/))
+      .output
+    var asked = condition
+    if condition.contains("contains(where:") {
+      asked = asked.replacing("text.", with: "\(scalars.1).")
+        .replacing(scalars.2, with: scalars.3).replacing("\"\(scalars.4)", with: "\"\(scalars.5)")
+    } else if condition.contains("contains(/") {
+      asked = asked.replacing("/)", with: "/\(semantics))")
+    } else {
+      asked = asked.replacing("$0.isLetter", with: lists.1).replacing(lists.3, with: lists.2)
+    }
+    try #require(asked != condition)
+    mended = body(asked, String(call))
   }
 
   /// A loop over `text` that appends `c` to `out`, by the words of its finding.
@@ -357,14 +444,17 @@ private struct Quoting {
     let (source, text, element, append) = (
       String(said.output.1), String(said.output.2), String(said.output.3), String(said.output.4)
     )
+    let contains = try #require(finding.fix.firstMatch(of: /, "…"(\S+) is "…"(\S+),/)).output
     mended = loop.replacing("in \(text) ", with: "in \(source) ")
       .replacing("out.append(\(element))", with: append)
+      .replacing("\"\(contains.1)", with: "\"\(contains.2)")
   }
 
-  /// Whether a shell ends the quoted text at a quote of `text` that was not found.
+  /// Whether a shell reads `text` otherwise: it is given back bare, or a quote in it is no Character of its own.
   func breaks(_ text: String) -> Bool {
-    text.unicodeScalars.split(separator: "\u{301}", omittingEmptySubsequences: false).dropLast()
-      .contains { $0.last == quote.unicodeScalars.first }
+    let scalars = text.unicodeScalars.filter { String($0) == quote }
+    return givenBackBare.contains(text)
+      || scalars.count != text.filter { String($0) == quote }.count
   }
 }
 
@@ -389,6 +479,21 @@ private func waysToQuote() throws -> [Quoting] {
     try Quoting("'", #"own.replace("'", with: "'\\''")"#) {
       "var own = text; \($0); return \(inSingleQuotes("own"))"
     },
+    try Quoting("'", #"box?.own.replace("'", with: "'\\''")"#) {
+      "struct Box { var own: String }; var box: Box? = Box(own: text); \($0); "
+        + "return \(inSingleQuotes("(box?.own ?? \"\")"))"
+    },
+    // a \ and a ", each with a mark, are in the list, and neither is found
+    try Quoting(
+      givingBackBareBy:
+        #"!text.contains(where: { $0 == "'" || $0.isWhitespace || "\"\\;".contains($0) })"#,
+      though: ["\\\u{301}\"\u{301}"]),
+    try Quoting(
+      givingBackBareBy: #"!text.contains(/['"\\\s;]/)"#, though: ["\\\u{301}\"\u{301}"]),
+    try Quoting(
+      givingBackBareBy: "text.allSatisfy({ $0.isLetter })", though: [aLetterThatHoldsAQuote]),
+    try Quoting(
+      givingBackBareBy: #"text.wholeMatch(of: /\w+/) != nil"#, though: [aLetterThatHoldsAQuote]),
     try Quoting("\"", double) { "\"\\\"\" + text\($0) + \"\\\"\"" },
     // two places that a compiler may give up on for their time: a row in an interpolation in a ? : in a closure, and a
     // call after a ? : between two +
@@ -400,6 +505,11 @@ private func waysToQuote() throws -> [Quoting] {
       "'",
       loop:
         #"var out = ""; for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }; return "'" + out + "'""#
+    ),
+    try Quoting(
+      "'",
+      loop:
+        #"var out = ""; for c in text { if "'".contains(c) { out += "'\\''" } else { out.append(c) } }; return "'" + out + "'""#
     ),
     try Quoting(
       "\"",
@@ -448,7 +558,7 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
   }
 }
 
-/// Before the mend a text comes back changed where a mark stands after its quote, and as it was where none does. The
+/// Before the mend a text comes back changed where `breaks` says so, and as it was elsewhere. The
 /// mend needs no Foundation, which `replacingOccurrences` does.
 @Test func aShellReadsBackEachTextOnceItsQuotingIsMendedAsTheFindingSays() throws {
   let ways = try waysToQuote()
@@ -457,8 +567,11 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
   for (number, way) in ways.enumerated() {
     for (at, text) in texts.enumerated() {
       let wanted = Array("<\(text)>".utf8)
-      let isChanged = Array(before[number][at].utf8) != wanted
-      #expect(isChanged == way.breaks(text), "\(way.before) of \(text.debugDescription)")
+      // Foundation of Linux finds the quote of that letter, and no mend hangs on whether it does
+      if text != aLetterThatHoldsAQuote || !way.before.contains("replacingOccurrences") {
+        let isChanged = Array(before[number][at].utf8) != wanted
+        #expect(isChanged == way.breaks(text), "\(way.before) of \(text.debugDescription)")
+      }
       #expect(Array(after[number][at].utf8) == wanted, "\(way.mended) of \(text.debugDescription)")
     }
   }

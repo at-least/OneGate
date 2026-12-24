@@ -52,11 +52,14 @@ private func onOneLine(_ expression: some SyntaxProtocol) -> (text: String, isCu
 /// What a mend of the place alone leaves as it was: a text that is given back bare, as a look for quotes by Characters
 /// found none.
 private func conditionBefore(on text: String) -> String {
-  "; where a condition before it gives the text back bare because it finds no quote in it, as "
+  "; where a condition before the line to mend gives the text back bare because it finds no quote in it, as "
     + "contains(where: { $0 == \"'\" }), that one is asked of \(text)unicodeScalars too, where $0.isWhitespace is "
-    + "$0.properties.isWhitespace; one that gives it back because each Character is of a list of safe ASCII "
-    + "ones, as allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is, and "
-    + "isLetter alone or \\w is no such list, as a Character of theirs may hold a quote (U+0D4E before it)"
+    + "$0.properties.isWhitespace and \"…\".contains($0) is \"…\".unicodeScalars.contains($0); one that looks for a "
+    + "pattern, as contains(/['\"]/), stays on the text, and the pattern gets .matchingSemantics(.unicodeScalar); one "
+    + "that gives it back because each Character is of a list of safe ASCII ones, as "
+    + "allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is; isLetter alone or \\w "
+    + "is no such list, as a Character of theirs may hold a quote (U+0D4E before it): write $0.isASCII && $0.isLetter, "
+    + "or [A-Za-z0-9_] for \\w"
 }
 
 /// Whether what is called on the expression gives an Optional, as a `?` of its own chain stands before it.
@@ -70,12 +73,8 @@ private func isOptionalChain(_ expression: ExprSyntax) -> Bool {
   return before.map(isOptionalChain) ?? false
 }
 
-/// How a Substring is made of `what`, the String that a mend gives. A `.map` that follows a chain with no parentheses
-/// around it goes over the String's Characters.
-private func asASubstring(_ what: String, isOptional: Bool) -> String {
-  isOptional
-    ? "(…) around \(what) and .map { Substring($0) } after the )" : "Substring(…) around \(what)"
-}
+/// What makes a Substring of an Optional String in parentheses. Without them it would go over the String's Characters.
+private let mapToASubstring = "and .map { Substring($0) } after the )"
 
 /// Whether it makes an Array, which has no `unicodeScalars`: `Array(…)`, `ContiguousArray(…)`, with the type of an
 /// element too, or `[Character](…)`.
@@ -181,25 +180,36 @@ private final class QuotesEscaped: SyntaxVisitor {
     var mended = row.map(\.mended).joined()
     var notes = row.flatMap(\.takenForGranted)
     let (text, isCut) = first.base.map(onOneLine) ?? ("self", false)
+    var isTextToldOf = false
     if first.isInPlace {
       // m?.replace(…) is m = m?.…
       let beforeTheMark = first.base?.as(OptionalChainingExprSyntax.self)?.expression
       let changed = beforeTheMark.map { onOneLine($0).text } ?? text
-      // a?.b, with a ? before the last name, is changed inside an if let, and what is given to it there is no Optional
-      let isUnwrapped = (beforeTheMark ?? first.base).map(isOptionalChain) == true
-      mended = "\(changed) = \(first.base == nil ? "" : text)\(mended)"
-      notes.append(
-        asASubstring(
-          "what is given to \(changed)", isOptional: beforeTheMark != nil && !isUnwrapped)
-          + " where that is a Substring")
-      if isUnwrapped { notes.append("\(changed) unwrapped first, in an if let") }
+      let given = "what is given to \(changed)"
+      // a?.b, with a ? before the last name, is an Optional still on the right of a =, so it is unwrapped first
+      if (beforeTheMark ?? first.base).map(isOptionalChain) == true {
+        mended = "if let unwrapped = \(changed) { \(changed) = unwrapped\(mended) }"
+        notes.append("Substring(…) around \(given) where that is a Substring")
+      } else {
+        let source = beforeTheMark == nil ? text : "\(changed)?"
+        mended = "\(changed) = \(first.base == nil ? "" : source)\(mended)"
+        notes.append(
+          (beforeTheMark == nil
+            ? "Substring(…) around \(given)" : "(…) around \(given) \(mapToASubstring)")
+            + " where that is a Substring")
+      }
+      if isCut, beforeTheMark != nil {
+        isTextToldOf = true
+        notes.append("what stands there now before the ? of ?.replace for each … beside the =")
+      }
     } else if row.last?.name.text == "replacing" {
       notes.append(
-        asASubstring("it", isOptional: first.base.map(isOptionalChain) == true)
-          + " where a Substring is wanted")
+        (first.base.map(isOptionalChain) == true
+          ? "( before the first name of the chain, ) after this, \(mapToASubstring)"
+          : "Substring(…) around it") + " where a Substring is wanted")
     }
-    if row.contains(where: \.isCut) || first.isInPlace && isCut {
-      notes.append("what stands there now for each …")
+    if row.contains(where: \.isCut) || first.isInPlace && isCut && !isTextToldOf {
+      notes.append("what stands there now for each \(isTextToldOf ? "other " : "")…")
     }
     let written = row.map(\.written).joined()
     found.append(
@@ -226,8 +236,9 @@ private final class QuotesEscaped: SyntaxVisitor {
         line(of: node), "the loop over \(source) \(whatIsMissed(escapes.found))",
         "go over \(source).unicodeScalars in place of \(source), and append \(element) to a String named out by "
           + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is, a property of a Character is "
-          + "asked of Character(\(element)) or of \(element).properties, and what counts Characters is counted apart, "
-          + "over \(source); \"\\r\\n\" is one Character and two scalars, so a branch for \"\\n\" now meets it too"
+          + "asked of Character(\(element)) or of \(element).properties, \"…\".contains(\(element)) is "
+          + "\"…\".unicodeScalars.contains(\(element)), and what counts Characters is counted apart, over \(source); "
+          + "\"\\r\\n\" is one Character and two scalars, so a branch for \"\\n\" now meets it too"
           + conditionBefore(on: "\(source).")
       ))
     return .visitChildren
