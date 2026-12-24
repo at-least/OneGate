@@ -459,16 +459,13 @@ private final class DescribedRun {
           output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
         end: end == .exited(0) ? nil : end)
     }
-    func whatRan() throws -> XcodeTestsRan {
-      try xcodeTestsRan(
-        Data(
-          try answer(
-            [
-              "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
-              "--compact",
-            ], environment: .ofThisProcess(adding: environment),
-            stoppingAfter: questions.secondsForTheRecord
-          ).utf8))
+    func record(_ part: String) throws -> Data {
+      Data(
+        try answer(
+          ["xcrun", "xcresulttool", "get", "test-results", part, "--path", bundle, "--compact"],
+          environment: .ofThisProcess(adding: environment),
+          stoppingAfter: questions.secondsForTheRecord
+        ).utf8)
     }
     // before the tests that failed, which it may be the cause of
     let settings = refusalOfBuildSettings(givenToTheRunOf: output)
@@ -478,7 +475,7 @@ private final class DescribedRun {
     if case .exited(let status) = end, settings == nil,
       status == 0 || FileManager.default.fileExists(atPath: bundle)
     {
-      ran = Result { try whatRan() }
+      ran = Result { try xcodeTestsRan(record("tests")) }
       try refuseIfInterrupted()
       switch ran {
       case .success(let ran):
@@ -495,7 +492,7 @@ private final class DescribedRun {
             output.contains(startedAgain)
               ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
             tests.refusal(listed: listed.on, ran: asIfTheyPassed),
-          ].compactMap(\.self),
+          ].compactMap(\.self), began: { try whenXcodesTestsBegan(record("summary")) },
           asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
       case .failure(let error):
         crash = .besideTheFailure(

@@ -153,6 +153,14 @@ struct XcodeTestsRan {
   }
 }
 
+/// `json` is what `xcresulttool get test-results summary` prints. xcodebuild sets the time as it begins the run, once it
+/// has had its turn at the Mac's screen.
+func whenXcodesTestsBegan(_ json: Data) throws -> Date {
+  struct Summary: Decodable { let startTime: Double }
+  return Date(
+    timeIntervalSince1970: try JSONDecoder().decode(Summary.self, from: json).startTime)
+}
+
 /// `json` is what `xcresulttool get test-results tests` prints.
 func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
   struct Node: Decodable {

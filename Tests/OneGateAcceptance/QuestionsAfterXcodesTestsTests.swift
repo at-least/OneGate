@@ -75,10 +75,16 @@ private let xcodebuild = """
   exit 9
   """
 
-/// Each question of `xcrun` and `pgrep` runs the file `<program>-does` first, where one is there.
+/// Each question of `xcrun` and `pgrep` runs the file `<program>-does` first, where one is there. The tests began a second
+/// before the crash that a `report` tells of, at 14:01:00.6 there, unless the file `began` answers otherwise.
 private let xcrun = """
   #!/bin/sh
   state=${0%/*}
+  if [ "$4" = summary ]; then
+    [ ! -e "$state/began" ] || . "$state/began"
+    echo '{"startTime": 4953765660.6}'
+    exit
+  fi
   [ ! -e "$state/$1-does" ] || . "$state/$1-does"
   case $1 in
     xcresulttool)
@@ -341,12 +347,12 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
 /// second of its threads.
 private func report(
   of program: String = "OtherTests", _ identifier: String = "0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5",
-  in symbol: String = "steps(on:)", process: String = "xctest"
+  in symbol: String = "steps(on:)", process: String = "xctest", at second: String = "01.6116"
 ) -> String {
   """
   {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
   {
-    "captureTime" : "2126-12-24 14:01:01.6116 +0800",
+    "captureTime" : "2126-12-24 14:01:\(second) +0800",
     "procName" : "\(process)",
     "faultingThread" : 1,
     "threads" : [{"id":1,"frames":[{"imageOffset":3104,"symbol":"waits(for:)","imageIndex":2}]},
@@ -889,6 +895,36 @@ func aReportDatedAnewIsOfTheseTestsToo(planted: [String: String], process: Strin
     ran.says(
       "since they began macOS had a crash of a process named \(process), and it may have written no report of it, as it "
         + "dated an old one of the same crash anew, which \(why): "), "\(ran.text)")
+}
+
+/// xcodebuild waits for its turn at the Mac's screen, and another repository's tests may crash the while. Its report is none
+/// of what failed a test later, whose own report found no room.
+@Test(arguments: [
+  (
+    "00.5999", "",
+    "; not of a crash after the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
+  ),
+  ("00.6001", "", nil),
+  (
+    "soon", "", "; not of a crash after the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
+  ),
+  (
+    "01.6116", "echo '{}'; exit",
+    "as it is not known when the tests began, and a crash before that failed none of them: "
+  ),
+])
+func aCrashOfBeforeTheTestsBeganFailedNoneOfThem(second: String, began: String, notKnown: String?)
+  throws
+{
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report(at: second)],
+    adding: kept(24, of: "xctest").merging(["began": began]) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains(nothingIsToBeMended) == (notKnown == nil), "\(ran.text)")
+  if let notKnown {
+    #expect(ran.text.contains("it is not known whose crash it was, as "), "\(ran.text)")
+    #expect(ran.text.contains(notKnown.replacing("/REPORTS", with: ran.reports)), "\(ran.text)")
+  }
 }
 
 /// The crash it was dated anew for is the same, and so another repository's as the old one is.

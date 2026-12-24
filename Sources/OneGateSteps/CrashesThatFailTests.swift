@@ -48,10 +48,11 @@ extension XcodeTestsRan {
 
   /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since `before`; nil where the
   /// record names no such crash. `alsoFailed` says each thing that is wrong with the run but what its tests came to: it
-  /// and each failure of a test for another reason are named beside the crash, as each is to be mended.
+  /// and each failure of a test for another reason are named beside the crash, as each is to be mended. `began` tells when
+  /// the tests did: xcodebuild may wait for its turn after `before`, and a crash of that time failed none of them.
   func crashThatFailedTests(
     of build: BuildForTests, since before: Result<CrashReportsHeld, any Error>,
-    alsoFailed: [String],
+    alsoFailed: [String], began: () throws -> Date,
     asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
   ) throws -> CrashThatFailedTests? {
     let crashes = crashes
@@ -85,13 +86,25 @@ extension XcodeTestsRan {
         "\(whatFailed): it was a crash of what this run built, to be mended by the stack in macOS's report: "
           + own.map(\.report.path).joined(separator: ", "))
     }
-    var left = reports
+    let start: Date
+    do { start = try began() } catch {
+      try refuseIfInterrupted()
+      return beside(
+        "\(whatFailed): \(CrashReport.whoseIsNotKnown), as it is not known when the tests began, and a crash before that "
+          + "failed none of them: \(error)\(named(reports.map(\.path), of: processes))")
+    }
+    var left = reports.filter { $0.captured.map { $0 >= start } ?? false }
+    let early = reports.filter { report in !left.contains { $0.path == report.path } }
     var others: [CrashReport] = []
     for (test, crash) in crashes {
       guard let its = left.firstIndex(where: { $0.tells(of: crash) }) else {
         return beside(
           "\(whatFailed): \(CrashReport.whoseIsNotKnown), as no report of its own tells of the crash of \(crash.process)"
             + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
+            + (early.isEmpty
+              ? ""
+              : "; not of a crash after the tests began, at \(start.formatted(.iso8601)): "
+                + early.map(\.path).joined(separator: ", "))
             + (noRoom.map { "; \($0)" } ?? "")
         )
       }

@@ -311,15 +311,16 @@ is `true` is left out where it is not so.
     `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with "Critical process xctest
     crashed in <function>" and none of their assertions failed. The step is refused as that, with nothing in the
     repository to be mended for it and the words to run it again, where nothing else failed, each such test has a report
-    `xctest-<time>.ips` of its own in `~/Library/Logs/DiagnosticReports` whose crashed thread stood in that function,
-    and none of the reports since the run began names, by its UUID, a program, a library or a bundle that this run
-    built; what the Xcode in use copied into the build, of a UUID it has itself, is none of these. It names the report
-    and the program that crashed, and an unattended run notes no failure of the commit then (below). In every other case
-    the step fails as it did, with what else failed and what is known of the crash beside it: that it was of what this
-    run built, to be mended by that report, or that it is not known whose it was, with the reports there are, as where
-    macOS wrote none, or still writes one. Where macOS wrote none, run yours again: it writes none past those it keeps
-    of one name, and moves old ones to the folder `Retired` there. That the folder has no room for one more of that name
-    is said beside it, and keeps no crash that has its report from being told as another's.
+    `xctest-<time>.ips` of its own in `~/Library/Logs/DiagnosticReports`, of a crash after the tests began, whose
+    crashed thread stood in that function, and none of the reports since the run began names, by its UUID, a program, a
+    library or a bundle that this run built; what the Xcode in use copied into the build, of a UUID it has itself, is
+    none of these. It names the report and the program that crashed, and an unattended run notes no failure of the
+    commit then (below). In every other case the step fails as it did, with what else failed and what is known of the
+    crash beside it: that it was of what this run built, to be mended by that report, or that it is not known whose it
+    was, with the reports there are, as where macOS wrote none, or still writes one. Where macOS wrote none, run yours
+    again: it writes none past those it keeps of one name, and moves old ones to the folder `Retired` there. That the
+    folder has no room for one more of that name is said beside it, and keeps no crash that has its report from being
+    told as another's.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.

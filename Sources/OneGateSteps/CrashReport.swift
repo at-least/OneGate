@@ -18,6 +18,8 @@ struct CrashReport {
 
   let path: String
   let process: String
+  /// When the process crashed, nil where the report does not say it as macOS 27.3.1 does.
+  let captured: Date?
   /// What the thread that crashed stood in.
   let symbols: Set<String>
   let images: [Image]
@@ -64,6 +66,7 @@ struct CrashReport {
         struct Frame: Decodable { let symbol: String? }
         let frames: [Frame]?
       }
+      let captureTime: String?
       let procName: String
       let faultingThread: Int?
       let threads: [Thread]?
@@ -82,6 +85,7 @@ struct CrashReport {
     let crashed = body.faultingThread.flatMap { threads.indices.contains($0) ? threads[$0] : nil }
     self.path = path
     process = body.procName
+    captured = body.captureTime.flatMap(date(ofACrash:))
     symbols = Set((crashed?.frames ?? []).compactMap(\.symbol))
     images = body.usedImages
   }
@@ -91,4 +95,15 @@ struct CrashReport {
     // one that names no program of tests does not tell that it was another's
     return process == crash.process && symbols.contains(symbol) && !programs.isEmpty
   }
+}
+
+/// The time a report gives its crash, as "2026-12-24 20:55:57.7533 +0800".
+func date(ofACrash text: String) -> Date? {
+  guard
+    let said = text.wholeMatch(
+      of: /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d+)? ([+-]\d\d)(\d\d)/),
+    let second = try? Date(
+      "\(said.output.1)T\(said.output.2)\(said.output.4):\(said.output.5)", strategy: .iso8601)
+  else { return nil }
+  return second.addingTimeInterval(said.output.3.flatMap { Double("0\($0)") } ?? 0)
 }
