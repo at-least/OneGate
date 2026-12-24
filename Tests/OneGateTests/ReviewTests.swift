@@ -288,7 +288,9 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
       )
       .replacingOccurrences(
         of: "A run that shows it.\n",
-        with: "A run that shows it.\n\n## Closed\n\nHeld, and mended in commit \(mending).\n"))
+        with:
+          "A run that shows it.\n\n## Closed at \(closedAt.output.1)\n\nHeld, and mended in commit \(mending).\n"
+      ))
 }
 
 /// Git warns of a folder of objects the checkout borrows from that is gone, and names the commit all the same.
@@ -336,7 +338,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     readBack: "\(id).md")
   #expect(refused == nil, "\(refused ?? "")")
   #expect(back.contains("\noutcome: no-fault\n"))
-  #expect(back.hasSuffix("\n\n## Closed\n\nDid not hold: the test reads another file\n"))
+  #expect(back.hasSuffix("\n\nDid not hold: the test reads another file\n"), "\(back)")
 }
 
 /// A push origin refuses closes nothing and says to run the command again, which then closes it: what the first left
@@ -368,11 +370,11 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
   #expect(between.contains("state: open"))
   #expect(inTheClone.contains("state: open"))
   #expect(back.contains("state: closed"))
-  #expect(back.components(separatedBy: "## Closed").count == 2)
+  #expect(back.components(separatedBy: "## Closed at ").count == 2)
 }
 
 /// Each mistake in a close is refused and nothing is pushed: a commit the checkout lacks, another repository's
-/// finding, one that is not there, one already closed, a commit origin does not hold, and no outcome.
+/// finding, one that is not there, one closed as that outcome already, a commit origin does not hold, and no outcome.
 @Test(
   arguments: [
     (["close", "kite/range-a-agy-1", "mended", "abcdef1"], "there is no commit abcdef1 in "),
@@ -387,7 +389,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     (["close", "kite/range-z-agy-1", "no-fault", "why"], "there is no "),
     (
       ["close", "kite/range-d-agy-1", "no-fault", "why"],
-      "was closed at 2026-12-21T11:00:00+0800 as mended"
+      "was closed as no-fault already, at 2026-12-21T11:00:00+0800"
     ),
     (["close", "kite/range-a-agy-1", "fixed"], "`fixed` says no outcome"),
     (["close", "kite/range-a-agy-1", "no-fault", " "], "no-fault takes why it is none"),
@@ -398,7 +400,7 @@ func aMistakenCloseIsRefusedAndNothingIsPushed(words: [String], refusal: String)
   var closed = findingFile(raised: "2026-12-21T11:00:00+0800", title: "Closed", state: "closed")
   closed = closed.replacingOccurrences(
     of: "system: linux\n",
-    with: "system: linux\noutcome: mended 1234567\nclosed: 2026-12-21T11:00:00+0800\n")
+    with: "system: linux\noutcome: no-fault\nclosed: 2026-12-21T11:00:00+0800\n")
   closed = closed.replacingOccurrences(
     of: "raised: 2026-12-21T11:00:00+0800\n", with: "raised: 2026-12-21T09:00:00+0800\n")
   let (_, refused, back) = try reviewed(

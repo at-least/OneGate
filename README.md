@@ -158,7 +158,8 @@ system does not let it.
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody
   weighed them, as points of a part that stands still. Where one of the ids cannot be closed none is, and the refusal
-  names each such id. The findings are a private repository,
+  names each such id. One that was closed may be closed anew as another outcome, which puts a wrong closing right: its
+  header has the last outcome, and its text keeps each closing with its time. The findings are a private repository,
   which the machine's file `~/.config/one-gate/review.json` names by its key `findings`, the repository's git address,
   and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command; a
   push that origin refuses closes nothing and says to run the command again.

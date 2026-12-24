@@ -48,14 +48,22 @@ package struct Finding: Equatable, Sendable {
     (["---"] + header + ["---", "# \(title)"]).joined(separator: "\n") + "\n" + text + "\n"
   }
 
-  /// Closed, at `time`: its state, the outcome and the time in the header, and what was said of it at its end, a key in
-  /// it by its kind.
+  /// Closed, at `time`: its state, the outcome and the time in the header, and at its end what was said of it and when, a
+  /// key in it by its kind. Of one closed before, the header has the new outcome alone, and the text keeps each closing,
+  /// the last one last.
   func closed(_ closing: Closing, at time: String) -> Finding {
     var closed = self
     closed.header =
-      header.map { $0.hasPrefix("state:") ? "state: closed" : $0 }
-      + ["outcome: \(closing.outcome)", "closed: \(time)"]
-    closed.text = "\(text)\n\n## Closed\n\n\(withoutKeys(closing.words))"
+      header.filter { !$0.hasPrefix("outcome:") && !$0.hasPrefix("closed:") }.map {
+        $0.hasPrefix("state:") ? "state: closed" : $0
+      } + ["outcome: \(closing.outcome)", "closed: \(time)"]
+    if let before = self["closed"], !text.contains("\n\n## Closed at \(before)\n"),
+      let heading = text.range(of: "\n\n## Closed\n", options: .backwards)
+    {
+      // an older OneGate wrote the time in the header alone, where this closing's takes its place
+      closed.text.replaceSubrange(heading, with: "\n\n## Closed at \(before)\n")
+    }
+    closed.text += "\n\n## Closed at \(time)\n\n\(withoutKeys(closing.words))"
     return closed
   }
 }
@@ -221,7 +229,8 @@ package func review(
 }
 
 /// `one-gate review close <id> [<id>…] mended <commit>|no-fault <why>|not-taken-up <why>`, given the words after close:
-/// every one of them closed in one commit and one push, or none, where the refusal names each that cannot be.
+/// every one of them closed in one commit and one push, or none, where the refusal names each that cannot be. One that was
+/// closed as another outcome is closed anew.
 private func close(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
@@ -248,10 +257,16 @@ private func close(
   }
   try withFindings(home: home, say: say) { findings in
     var closed: [Finding] = []
+    // by the outcome's word alone, as each commit that mends one is another
+    var before: [String: Int] = [:]
     let time = timestamp()
     for id in ids {
       do {
-        closed.append(try findings.toClose(id).closed(closing, at: time))
+        let finding = try findings.toClose(id, as: closing.outcome)
+        if !finding.isOpen {
+          before[String(finding["outcome"]?.prefix { $0 != " " } ?? "no outcome"), default: 0] += 1
+        }
+        closed.append(finding.closed(closing, at: time))
       } catch let refused as Refused {
         try refuseIfInterrupted()
         wrong.append(refused.description)
@@ -263,9 +278,16 @@ private func close(
     let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
     let pushed = try findings.change(
       closed, message: "\(closing.outcome): \(count) closed\n\n\(ids.joined(separator: "\n"))")
+    let anew =
+      before.isEmpty
+      ? ""
+      : ", \(before.values.reduce(0, +)) of them closed before ("
+        + before.sorted { $0.key < $1.key }.map { "\($0.value) as \($0.key)" }.joined(
+          separator: ", ")
+        + ")"
     say(
       .passed(
-        "one-gate review: closed \(ids.count == 1 ? ids[0] : count) as \(closing.outcome), pushed to "
+        "one-gate review: closed \(ids.count == 1 ? ids[0] : count) as \(closing.outcome)\(anew), pushed to "
           + "\(findings.origin) as \(pushed), whose message names \(ids.count == 1 ? "it" : "each") "
           + "(\(seconds(since: began))s)"))
   }
@@ -435,17 +457,17 @@ struct FindingsClone {
     return finding
   }
 
-  /// The finding of `id`, refused where there is none or it is closed.
-  func toClose(_ id: String) throws -> Finding {
+  /// The finding of `id`, refused where there is none, or where it was closed as `outcome` last: one that was closed as
+  /// another is closed anew, as a wrong closing is put right so.
+  func toClose(_ id: String, as outcome: String) throws -> Finding {
     guard let finding = try finding(id) else {
       throw Refused(
         "there is no \(clone)/\(id).md in \(origin) at \(tip): an id is the path of its file there, without .md, as "
           + "one-gate review findings lists it")
     }
-    guard finding.isOpen else {
+    guard finding.isOpen || finding["outcome"] != outcome else {
       throw Refused(
-        "\(id) was closed at \(finding["closed"] ?? "a time not written") as "
-          + "\(finding["outcome"] ?? "no outcome written")")
+        "\(id) was closed as \(outcome) already, at \(finding["closed"] ?? "a time not written")")
     }
     return finding
   }

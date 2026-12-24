@@ -120,3 +120,62 @@ private func findings(_ numbers: ClosedRange<Int>) -> [String: String] {
     #expect(noId.text.contains("no finding's id stands before no-fault"), "\(noId.text)")
   }
 }
+
+/// A wrong closing is put right by closing the finding anew: the header has the last outcome and its time alone, and the
+/// text each closing with its time, the one of an older OneGate too, which wrote it in the header. What is said tells how
+/// many were closed before and as what.
+@Test func aFindingClosedByAnotherOutcomeIsClosedAnew() throws {
+  let before = "2026-12-21T11:00:00+0800"
+  let ofAnOlder =
+    finding(1).replacing("state: open", with: "state: closed").replacing(
+      "+0800\n---", with: "+0800\noutcome: no-fault\nclosed: \(before)\n---")
+    + "\n## Closed\n\nDid not hold: the port stands still\n"
+  try withAReviewedRepository(findings: ["\(idOf(1)).md": ofAnOlder, "\(idOf(2)).md": finding(2)]) {
+    reviewed in
+    let anew = try reviewed.review("close", idOf(1), idOf(2), "not-taken-up", "nobody weighed it")
+    #expect(anew.end == .exited(0), "\(anew.text)")
+    #expect(
+      anew.text.contains(
+        "closed 2 findings of kite as not-taken-up, 1 of them closed before (1 as no-fault), pushed to "
+      ),
+      "\(anew.text)")
+    let last = try reviewed.review("close", idOf(1), "mended", "HEAD")
+    #expect(last.end == .exited(0), "\(last.text)")
+    #expect(last.text.contains("1 of them closed before (1 as not-taken-up)"), "\(last.text)")
+    let file = try reviewed.ofTheFindings("show", "main:\(idOf(1)).md")
+    let lines = file.split(separator: "\n").map(String.init)
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+    #expect(lines.filter { $0.hasPrefix("outcome: ") } == ["outcome: mended \(commit)"], "\(file)")
+    let times = lines.filter { $0.hasPrefix("closed: ") }
+    #expect(times.count == 1, "\(file)")
+    let headings = lines.filter { $0.hasPrefix("## Closed") }
+    #expect(headings.count == 3, "\(file)")
+    #expect(headings.first == "## Closed at \(before)", "\(file)")
+    #expect(headings.last == times.first.map { "## Closed at \($0.dropFirst("closed: ".count))" })
+    let said = lines.filter { line in
+      ["Did not hold: ", "Not weighed, ", "Held, "].contains(where: line.hasPrefix)
+    }
+    #expect(
+      said == [
+        "Did not hold: the port stands still",
+        "Not weighed, so not known to hold or not: nobody weighed it",
+        "Held, and mended in commit \(commit).",
+      ], "\(file)")
+  }
+}
+
+/// It says nothing new, and may be a call made twice: none of the ids given with it is closed.
+@Test func aFindingClosedByTheSameOutcomeIsRefusedWithItsTime() throws {
+  try withAReviewedRepository(findings: findings(1...2)) { reviewed in
+    let first = try reviewed.review("close", idOf(1), "no-fault", "why")
+    #expect(first.end == .exited(0), "\(first.text)")
+    let closed = try reviewed.ofTheFindings("grep", "-h", "^closed: ", "main")
+    let (end, text) = try reviewed.review("close", idOf(1), idOf(2), "no-fault", "another why")
+    #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.contains(
+        "nothing closed: \(idOf(1)) was closed as no-fault already, at \(closed.dropFirst(8))"),
+      "\(text)")
+    #expect(try reviewed.ofTheFindings("rev-list", "--count", "main") == "2")
+  }
+}
