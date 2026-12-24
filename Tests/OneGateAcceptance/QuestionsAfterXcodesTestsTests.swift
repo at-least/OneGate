@@ -106,10 +106,16 @@ private func inTheKitesRepository<Result>(
   }
 }
 
-/// Runs the "xcodebuild-test" on the stand-ins, each question after its tests given `seconds`: few where a
-/// stand-in never answers, and as many as no machine needs where each does.
-private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGivesUp) throws -> Ran
-{
+/// The seconds each question after the tests is given: few for the one whose stand-in never answers, and as many as no
+/// machine needs for each that does.
+private struct Seconds {
+  var forTheRecord = secondsUntilATestGivesUp
+  var forAnAnswer = secondsUntilATestGivesUp
+  var forAReport = secondsUntilATestGivesUp
+}
+
+/// Runs the "xcodebuild-test" on the stand-ins.
+private func run(_ planted: [String: String], seconds: Seconds = Seconds()) throws -> Ran {
   try inTheKitesRepository(
     programs: ["xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep],
     planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }
@@ -118,7 +124,7 @@ private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGi
     let (end, text) = try attempt(
       [
         try besideTheTests("interrupted-gate"), "steps-of-xcodebuild", "\(state)/reports",
-        "\(seconds)",
+        "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
       ], in: folder,
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
@@ -143,7 +149,7 @@ private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGi
 func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   does: String, seconds: Int, why: String
 ) throws {
-  let ran = try run(["pgrep-does": does], seconds: seconds)
+  let ran = try run(["pgrep-does": does], seconds: Seconds(forAnAnswer: seconds))
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.asked == "-x ReportCrashService\n")
   #expect(
@@ -157,7 +163,7 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
-  let ran = try run(["pgrep-does": "exit 0"], seconds: 1)
+  let ran = try run(["pgrep-does": "exit 0"], seconds: Seconds(forAReport: 1))
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(
     ran.says("tests: macOS was still writing the report of a crash after 1 s: "), "\(ran.text)")
@@ -178,7 +184,8 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   ("exec sleep 900", 3), ("echo 'no such file' >&2; exit 1", secondsUntilATestGivesUp),
 ])
 func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String, seconds: Int) throws {
-  let ran = try run(["dwarfdump-does": does, "crashed": ""], seconds: seconds)
+  let ran = try run(
+    ["dwarfdump-does": does, "crashed": ""], seconds: Seconds(forAnAnswer: seconds))
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says(
@@ -225,7 +232,7 @@ func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: St
   ("echo '{'; exit 0", secondsUntilATestGivesUp),
 ])
 func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) throws {
-  let ran = try run(["xcresulttool-does": does], seconds: seconds)
+  let ran = try run(["xcresulttool-does": does], seconds: Seconds(forTheRecord: seconds))
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.text.contains(
