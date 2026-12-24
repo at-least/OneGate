@@ -1568,6 +1568,29 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 }
 
+#if os(Linux)
+  /// What tells of the end asks more of the checkout, once the gate has ended: here the container's file cannot be read
+  /// since origin refused the note.
+  @Test func aRunWhoseEndCannotBeToldWholeEndsWithItsStatusAndSaysWhatItCameTo() throws {
+    let files = ["one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n"]
+    try withAGate("true", files: files) { sent in
+      try refuseEachPush(to: sent.origin)
+      try write(
+        [
+          ".git/hooks/update":
+            "#!/bin/sh\ncase $1 in refs/notes/gate/*) chmod 000 '\(sent.clone)/one-gate.Dockerfile' ;; esac\nexit 1\n"
+        ], in: sent.origin)
+      let ran = try sent.unattended()
+      #expect(ran.end == .exited(75), "\(ran.text)")
+      #expect(ran.last.contains(" passed every step, and origin has no note of it"), "\(ran.last)")
+      #expect(ran.last.hasSuffix("(exit status 75)"), "\(ran.last)")
+      #expect(ran.text.contains("one-gate.Dockerfile"), "\(ran.text)")
+      #expect(!ran.text.contains("nothing is known of the commit"), "\(ran.text)")
+      #expect(try filesOfAllItPrinted(in: ran.text).count == 1, "\(ran.text)")
+    }
+  }
+#endif
+
 /// None of these is the commit's failure, so none is noted: another machine may run it.
 @Test func aRunThatCannotBeginIsToldByAStatusOfItsOwnAndNotNoted() throws {
   try withAGate("true") { sent in

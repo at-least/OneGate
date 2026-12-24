@@ -21,6 +21,9 @@ private struct Ready {
   let name: String
   let commit: String
   let logs: String
+
+  /// `app at 0123456789ab on Linux`, as each line of the run's end names what it is of.
+  var of: String { "\(name) at \(commit.prefix(12)) on \(GateSystem.current.rawValue)" }
 }
 
 /// `one-gate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
@@ -63,7 +66,17 @@ func runUnattended(
           "wholeRun(by:recordBefore:givesWay:firstEnded:_:) answers nil for a run that gives way, and none was asked to"
         )
       }
-      return try told(run, ready, say: say)
+      do { return try told(run, ready, say: say) } catch {
+        // the end of a signal is told by itself below
+        try refuseIfInterrupted()
+        let came = whatItCameTo(run, ready)
+        say(
+          .failed(
+            "gate: more of this end, which the last line says, is not known, as what is asked for it failed: \(error)"
+          ))
+        say(.failed("\(lineOfTheFiles(run.logs))\n\(came.said) (exit status \(came.status))"))
+        return came.status
+      }
     } catch {
       let status = interruptedStatus
       if status == nil { say(.failed("\(error)")) }
@@ -98,64 +111,79 @@ private let notedAsUndecided =
   + "names the commit, while it is main's tip, until \(undecidedAtMost) runs of it ended so, and from then on prints "
   + "undecidedOnOwnMachine for it, at which somebody is to read the output."
 
-/// Notes how the run ended, says it in the last lines, and answers its exit status.
-private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -> Int32 {
-  let (repository, commit) = (ready.repository, ready.commit)
-  let of = "\(ready.name) at \(commit.prefix(12)) on \(GateSystem.current.rawValue)"
-  let files = lineOfTheFiles(run.logs)
-  let refusal: String?
-  let noted: String
-  let status: Int32
-  let ended: String
-  var inPlaceOfAMend: String?
-  let isTheCommits = isOfTheCommit(run.failures)
+/// How the last line of a run that came to its end begins, and its exit status: by the run alone, so that nothing that is
+/// asked after it changes either.
+private func whatItCameTo(_ run: WholeRun, _ ready: Ready) -> (said: String, status: Int32) {
+  let beginning = "gate: \(ready.of)"
+  func after(_ failed: String, _ then: String) -> (String, Int32) {
+    (
+      "\(beginning): \(failed), and \(then)",
+      isOfTheCommit(run.failures) ? passedAtTheSecondRunAlone : notSurelyTheCommits
+    )
+  }
   switch run.end {
   case .notForThisSystem:
     fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
   case .passed where run.isNotNoted:
+    return ("\(beginning) passed every step, and origin has no note of it", passedWithNoNote)
+  case .passed:
+    return (
+      "\(beginning) passed every step, and origin has the note of it, \(noteRef(of: .current))", 0
+    )
+  case .passedAtTheSecondRun(let failed): return after(failed, "passed when it ran once more")
+  case .foundAPass(let failed): return after(failed, run.failures[0].whosePass)
+  case .failed(let failed):
+    return ("\(beginning): \(failed)", isOfTheCommit(run.failures) ? 1 : notSurelyTheCommits)
+  }
+}
+
+/// Notes how the run ended, says it in the last lines, and answers its exit status.
+private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -> Int32 {
+  let (repository, commit) = (ready.repository, ready.commit)
+  let files = lineOfTheFiles(run.logs)
+  let refusal: String?
+  let noted: String
+  let (came, status) = whatItCameTo(run, ready)
+  var inPlaceOfAMend: String?
+  let isTheCommits = isOfTheCommit(run.failures)
+  switch run.end {
+  case .notForThisSystem:
+    fatalError("whatItCameTo(_:_:) answers for no run of another system")
+  case .passed where run.isNotNoted:
+    say(.failed(endOfOutput(run.logs[0])))
     let does = try whatNotingAgainDoes(
       in: repository.root, elseSaying: "notes it, and runs no step where the pass is recorded")
     say(
       .failed(
-        "\(endOfOutput(run.logs[0]))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
-          + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here \(does) "
-          + "(exit status \(passedWithNoNote))"))
-    return passedWithNoNote
+        "\(files)\n\(came), for what is said above: once that is mended, "
+          + "\(typedToNoteThePass(by: ready.program)) here \(does) (exit status \(status))"))
+    return status
   case .passed:
-    say(
-      .passed(
-        "\(files)\ngate: \(of) passed every step, and origin has the note of it, \(noteRef(of: .current))"
-      ))
-    return 0
-  case .passedAtTheSecondRun(let failed), .foundAPass(let failed):
+    say(.passed("\(files)\n\(came)"))
+    return status
+  case .passedAtTheSecondRun, .foundAPass:
     // at a pass found no pass is noted from here either: a step failed all the same, which exit status 0 would hide, and
     // the next --note of this clone finds that pass and notes it, with no step run
-    let then =
-      run.end == .foundAPass(failed: failed)
-      ? (said: run.failures[0].whosePass, inShort: "the files have a pass")
-      : (said: "passed when it ran once more", inShort: "the second passed")
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
-    ended = "\(failed), and \(then.said)"
-    status = isTheCommits ? passedAtTheSecondRunAlone : notSurelyTheCommits
     if !isTheCommits {
+      let isAPassFound = if case .foundAPass = run.end { true } else { false }
       inPlaceOfAMend =
-        nothingIsWrong + "the first run, and \(then.inShort): mend nothing of it."
+        nothingIsWrong + "the first run, and "
+        + "\(isAPassFound ? "the files have a pass" : "the second passed"): mend nothing of it."
     }
-  case .failed(let failed) where !isTheCommits:
+  case .failed where !isTheCommits:
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
-    (status, ended) = (notSurelyTheCommits, failed)
     inPlaceOfAMend = saidInPlaceOfAMend(ofUndecided: run.failures)
-  case .failed(let failed):
+  case .failed:
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
       "The failure is noted on the commit, \(failuresRef): one-gate due does not name the commit again, and one-gate "
       + "passed says what failed."
-    (status, ended) = (1, failed)
   }
   let teller = ToldBy(
-    run: "one-gate test --all --note \(Run.unattended) of \(of)",
+    run: "one-gate test --all --note \(Run.unattended) of \(ready.of)",
     onceMended: "one-gate due names its new tip", inPlaceOfAMend: inPlaceOfAMend,
     whatGivesAPass: "a run that passes at once gives it one, as one-gate test --all --note does.",
     also: refusal.map {
@@ -163,7 +191,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     } ?? noted, readFrom: .itsEnd)
   let commits = try commitsSinceAPass(to: commit, in: repository)
   say(.failed(message(of: run, by: teller, commits: commits)))
-  say(.failed("gate: \(of): \(ended) (exit status \(status))"))
+  say(.failed("\(came) (exit status \(status))"))
   return status
 }
 
