@@ -118,13 +118,14 @@ private func packages(in root: String) throws -> [String] {
   }
 }
 
-/// The commands that show what changed since the hash `written` was: what differs from the commit that wrote it, which need
-/// not be the table's last and may be a merge, whose own change git leaves out unless it is asked, and the files of the
-/// target that git does not hold yet, which no diff shows.
+/// The commands that show what changed since the hash `written` was: what differs from the commit that wrote it, and the
+/// files of the target that git does not hold yet, which no diff shows. That commit need not be the table's last, and may
+/// be a merge, whose own change git leaves out unless it is asked. Where several brought the hash in, as a merge that took
+/// one side's does, it is the oldest, as the hash is of the sources that one held; and HEAD where no commit holds it yet.
 private func commandsThatShow(whatChangedSince written: String) -> [String] {
   [
-    "git diff $(git log -1 --format=%h --diff-merges=first-parent --no-patch -S\(written) -- \(folder)/\(table)) -- "
-      + "\(folder) Package.swift Package.resolved",
+    "git diff $(git log --topo-order --format=%h --diff-merges=first-parent --no-patch -S\(written) -- "
+      + "\(folder)/\(table) | tail -1 | grep . || echo HEAD) -- \(folder) Package.swift Package.resolved",
     "git status --short -- \(folder)",
   ]
 }
@@ -264,6 +265,48 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     #expect(shown[0].contains("-one\n+two\n"), "\(shown)")
     #expect(!shown[0].contains("-before"), "\(shown)")
     #expect(shown[1].contains("?? \(folder)/New.swift"), "\(shown)")
+  }
+}
+
+/// Two branches that each change a source and write their own hash, the merge of which conflicts in the table and takes the
+/// merged-in side's: that side's commit wrote the hash for its own sources, and the merge brought in the other's change.
+@Test func theCommandsOfTheRefusalShowWhatAMergeBroughtInBesideTheHashItTook() throws {
+  let (ours, theirs) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
+  let sources = ["\(folder)/Ours.swift": "one\n", "\(folder)/Theirs.swift": "one\n"]
+  try inRepository(sources.merging(["\(folder)/\(table)": "before\n"]) { $1 }) { repository in
+    let main = try gitAnswer(["branch", "--show-current"], in: repository)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    try git(["switch", "--quiet", "--create", "side"], in: repository)
+    try write(
+      ["\(folder)/Theirs.swift": "theirs\n", "\(folder)/\(table)": "\(theirs)\n"], in: repository)
+    try commit("theirs", in: repository)
+    try git(["switch", "--quiet", main], in: repository)
+    try write(
+      ["\(folder)/Ours.swift": "ours\n", "\(folder)/\(table)": "\(ours)\n"], in: repository)
+    try commit("ours", in: repository)
+    let merged = try attempt(
+      ["git", "-C", repository, "merge", "--quiet", "--no-ff", "--no-commit", "side"])
+    try #require(merged.end == .exited(1), "\(merged.text.asOneLog)")
+    // their hash, and a sentence of the merge's own, by which the table is neither side's
+    try write(["\(folder)/\(table)": "\(theirs)\nof both\n"], in: repository)
+    try commit("merge", in: repository)
+    let shown = try answer(
+      ["sh", "-c", commandsThatShow(whatChangedSince: theirs)[0]], in: repository)
+    #expect(shown.contains("-one\n+ours\n"), "\(shown)")
+    #expect(!shown.contains("+theirs"), "\(shown)")
+  }
+}
+
+/// All that changed is staged, the table with its new hash too.
+@Test func theCommandsOfTheRefusalShowWhatIsStagedWhereNoCommitHoldsTheHash() throws {
+  let source = "\(folder)/Parts.swift"
+  try inRepository([source: "one\n", "\(folder)/\(table)": "before\n"]) { repository in
+    let written = String(repeating: "a", count: 64)
+    try write([source: "two\n", "\(folder)/\(table)": "\(written)\n"], in: repository)
+    try git(["add", "--all"], in: repository)
+    let shown = try answer(
+      ["sh", "-c", commandsThatShow(whatChangedSince: written)[0]], in: repository)
+    #expect(shown.contains("-one\n+two\n"), "\(shown)")
   }
 }
 
