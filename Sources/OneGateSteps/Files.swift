@@ -116,7 +116,8 @@ private struct ItemsTaken<Answer> {
 /// What `work` makes of each of `items`, in their order, as many at once as the machine has cores, and never more than
 /// `most`. It throws the first one's error, in that order, and nothing where `work` throws nothing. The items are alike:
 /// one called by the work of another gets the cores divided by the items of that one, so of 20 on 24 cores each works on
-/// its own files one after another. What takes unlike times is given to `eachOnAThread`.
+/// its own files one after another. The threads are the system's, which gives fewer while others use them, one alone at the
+/// least, so no item may wait for another. What takes unlike times, or is to run side by side, is given to `eachOnAThread`.
 package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
   _ items: [Item], atMost most: Int = .max, _ work: @Sendable (Item) throws(Failure) -> Answer
 ) throws(Failure) -> [Answer] {

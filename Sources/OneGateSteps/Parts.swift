@@ -233,7 +233,7 @@ package final class Steps: ~Sendable {
   }
 
   /// Checks of which none rests on one before it, as each only reads: they run side by side, as many at once as the
-  /// machine has cores, and each whatever the others found, so that one run shows every failure of them, each told in
+  /// machine has cores and never under two, on threads of the call's own, and each whatever the others found, so that one run shows every failure of them, each told in
   /// the order of `all`, and the part stops there. Under `one-gate reads` they run one after another, as the time at
   /// which a file was opened tells there which check opened it.
   func checks(_ all: [CheckThatReads]) throws(PartStopped) {
@@ -245,7 +245,9 @@ package final class Steps: ~Sendable {
     let names = all.map { "\(part)/\($0.name)" }.joined(separator: " ")
     let tried = during("the \(all.count == 1 ? "check" : "checks") \(names)") {
       if case .traced = running { return all.map { Tried($0.work) } }
-      return atOnce(all) { Tried($0.work) }
+      // the system may have no second thread for atOnce while others use them, and one core has two at work all the same
+      let most = max(2, ProcessInfo.processInfo.activeProcessorCount)
+      return eachOnAThread(all, atMost: most) { Tried($0.work) }
     }
     var failed: [PartStopped] = []
     for (one, tried) in zip(all, tried) {
