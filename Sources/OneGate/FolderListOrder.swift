@@ -238,9 +238,7 @@ private func isAddedTo(_ name: Syntax) -> Bool {
 /// around the row: a text of any other kind may be read where the syntax does not see it. How much it holds hangs on the
 /// order while the loop still adds to it, as `if all.count > 1000 { break }` there leaves out other names each time.
 private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
-  guard let text = row.first?.as(DeclReferenceExprSyntax.self)?.baseName.text,
-    !isCounted(text, inALoopAround: row)
-  else { return false }
+  guard let text = row.first?.as(DeclReferenceExprSyntax.self)?.baseName.text else { return false }
   var above = row.parent
   while let here = above {
     above = here.parent
@@ -251,15 +249,21 @@ private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
           $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == text
         })
       else { continue }
-      return isOnlySearched(byTheName: text, in: statements(after: Syntax(declaration)))
+      return !isCounted(text, inALoopAround: row, within: here)
+        && isOnlySearched(byTheName: text, in: statements(after: Syntax(declaration)))
     }
   }
   return false
 }
 
-private func isCounted(_ text: String, inALoopAround row: ExprListSyntax) -> Bool {
+/// `statement` stands in the block of the text's `var`: a loop around that begins with another text each time.
+private func isCounted(
+  _ text: String, inALoopAround row: ExprListSyntax, within statement: Syntax
+) -> Bool {
   var above = row.parent
-  while let here = above, !here.is(DeclSyntax.self), !here.is(ClosureExprSyntax.self) {
+  while let here = above, here.id != statement.id, !here.is(DeclSyntax.self),
+    !here.is(ClosureExprSyntax.self)
+  {
     above = here.parent
     guard here.is(ForStmtSyntax.self) else { continue }
     let reader = NamesRead(of: text)
