@@ -550,6 +550,78 @@ func aUITestThatFailedForACrashThatMayBeItsOwnOrBesideAnotherFailureStaysAFailur
   #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
 }
 
+/// A record of flies(), failed for a crash of another's, and of what else is given.
+private func record(beside others: String, inFlies tries: String? = nil) -> String {
+  let ofTheCrash = #"{"name": "\#(crash())", "nodeType": "Failure Message"}"#
+  return """
+    {"testNodes": [{"name": "KiteTests", "nodeType": "UI test bundle", "result": "Failed", "children": [
+      {"name": "flies()", "nodeType": "Test Case", "nodeIdentifier": "flies()", "result": "Failed", "children": [
+        \(tries.map { "\($0), " } ?? "")\(ofTheCrash)]}, \(others)]}]}
+    """
+}
+
+private let landsPassed =
+  #"{"name": "lands()", "nodeType": "Test Case", "nodeIdentifier": "lands()", "result": "Passed"}"#
+
+/// What fails beside such a crash with no text of an assertion is to be mended all the same, and is named.
+@Test(arguments: [
+  (
+    "echo '** TEST EXECUTE FAILED **'; exit 3", record(beside: landsPassed), "exit status 3",
+    "the run ended with exit status 3, and xcodebuild ends with 65 where tests fail: "
+  ),
+  (
+    "exit 65",
+    record(
+      beside: landsPassed + #", {"name": "Swallow", "nodeType": "Test Suite", "result": "Failed"}"#),
+    "exit status 65",
+    "the Test Suite Swallow failed, and the run's record says nothing of why"
+  ),
+  (
+    "exit 65",
+    record(
+      beside: landsPassed,
+      inFlies: #"{"name": "First Run", "nodeType": "Repetition", "result": "Failed"}"#),
+    "exit status 65",
+    "KiteTests/flies(): the Repetition First Run failed, and the run's record says nothing of why"
+  ),
+  (
+    "exit 65",
+    record(
+      beside: """
+        {"name": "lands()", "nodeType": "Test Case", "nodeIdentifier": "lands()", "result": "Skipped", "children": [
+          {"name": "Dutch", "nodeType": "Test Plan Configuration", "result": "Failed", "children": [
+            {"name": "Kite.swift:3: XCTAssertTrue failed", "nodeType": "Failure Message"}]},
+          {"name": "Danish", "nodeType": "Test Plan Configuration", "result": "Skipped"}]}
+        """), "exit status 65", "KiteTests/lands(): Kite.swift:3: XCTAssertTrue failed"
+  ),
+  (
+    "exit 65", record(beside: #"{"name": "Kites", "nodeType": "Test Suite"}"#), "exit status 65",
+    "KiteTests/lands()\nxcodebuild built the tests above and ran none of them: "
+  ),
+  (
+    "echo 'Restarting after unexpected exit, crash, or test timeout'; exit 65",
+    record(beside: landsPassed), "exit status 65",
+    "xcodebuild started the tests' process again after it crashed or stood still"
+  ),
+])
+func whatFailedBesideAnothersCrashIsNamedAndStaysAFailureOfTheStep(
+  ends: String, record: String, end: String, names: String
+) throws {
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report()],
+    adding: [
+      "record.json": record, "run-does": #"cp "$state/written/"* "$state/reports/"; "# + ends,
+    ])
+  #expect(
+    ran.text.contains(
+      "xcodebuild ended with \(end): mend what the lines above say; beside that, KiteTests/flies() failed as xctest crashed "
+    ), "\(ran.text)")
+  #expect(
+    ran.text.contains("\nwhat failed for another reason than that crash:\n\(names)"), "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
+}
+
 /// A report may be missing then, one of this run's own tests among them.
 @Test(arguments: [
   (["pgrep-does": "exit 0"], "macOS was still writing the report of a crash after 1 s"),

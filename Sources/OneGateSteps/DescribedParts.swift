@@ -483,8 +483,16 @@ private final class DescribedRun {
         for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
         crash = try ran.crashThatFailedTests(
           builtIn: "\(root)/\(tests.derivedData)", since: reportsBefore,
-          hasFailedOtherwise: output.contains(startedAgain)
-            || tests.refusal(listed: listed.on, ran: asIfTheyPassed) != nil,
+          alsoFailed: [
+            // those xcodebuild ends with where its tests failed, or passed by another try
+            [0, 65].contains(status)
+              ? nil
+              : "the run ended with \(end), and xcodebuild ends with 65 where tests fail: xcodebuild failed otherwise too, "
+                + "or what \"\(DescriptionKey.under.rawValue)\" puts before it did",
+            output.contains(startedAgain)
+              ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
+            tests.refusal(listed: listed.on, ran: asIfTheyPassed),
+          ].compactMap(\.self),
           asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
       case .failure(let error):
         crash = .besideTheFailure(

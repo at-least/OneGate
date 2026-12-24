@@ -123,6 +123,16 @@ func listingRefused(_ refused: Refused, under: [String]) -> Refused {
 /// A test whose plan runs it again when it fails, as it does not hold each time.
 private let failedAndPassed = "failed a try and passed another"
 
+/// How a test ends that fails no run, from the best to the worst.
+let endsOfNoFailure = ["Passed", "Expected Failure", "Skipped"]
+
+/// The worse of two ends of one test, as of its runs on several devices: a failure whatever the other is.
+private func worse(of one: String, _ other: String) -> String {
+  let ends = endsOfNoFailure + [failedAndPassed]
+  func rank(_ end: String) -> Int { ends.firstIndex(of: end) ?? ends.count }
+  return rank(other) > rank(one) ? other : one
+}
+
 /// What a result bundle says of its tests, each by its name as xcodebuild lists it.
 struct XcodeTestsRan {
   static let noReason = "OneGate read no reason in the run's record"
@@ -152,17 +162,38 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
     let result: String?
     let children: [Node]?
 
-    /// A test a plan tries again is "Passed" by its last try, and each try is a node beneath it.
+    /// A test a plan tries again is "Passed" by its last try, and one a configuration skips may be "Skipped" though it
+    /// failed in another: each try is a node beneath it.
     var failedATry: Bool {
       (children ?? []).contains {
         ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
       }
     }
 
-    /// The text of each failure in it.
+    /// The text of each failure in it, and of what failed in it with none, one that says so.
     var failures: [String] {
-      nodeType == "Failure Message" && result != "Skipped"
-        ? [name] : (children ?? []).flatMap(\.failures)
+      if nodeType == "Failure Message" { return result == "Skipped" ? [] : [name] }
+      let texts = (children ?? []).flatMap(\.failures)
+      return texts.isEmpty && result == "Failed" ? [failedWithNoText] : texts
+    }
+
+    var failedWithNoText: String {
+      "the \(nodeType) \(name) failed, and the run's record says nothing of why"
+    }
+
+    /// How a test ended, by the worst of its tries: the record gives it the result of one of them.
+    var end: String {
+      guard let result, result != "Failed", failedATry else { return result ?? "unknown" }
+      return result == "Passed" ? failedAndPassed : "Failed"
+    }
+
+    /// Whether it tells of a failure, a test's own or one of no test.
+    var hasFailed: Bool {
+      switch nodeType {
+      case "Failure Message": result != "Skipped"
+      case "Test Case": !endsOfNoFailure.contains(end)
+      default: result == "Failed" || (children ?? []).contains(where: \.hasFailed)
+      }
     }
 
     /// A message beneath a test that was skipped, beneath its run on a device where it ran on several: a node of its own
@@ -181,19 +212,19 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
   func walk(_ node: Node, in bundle: String?) {
     let bundle = node.nodeType.hasSuffix("test bundle") ? node.name : bundle
     if node.nodeType == "Test Case", let bundle, let name = node.nodeIdentifier {
-      // of one run on several devices, the worst
-      let (one, other) = (
-        ran.ends["\(bundle)/\(name)"],
-        node.result == "Passed" && node.failedATry ? failedAndPassed : node.result ?? "unknown"
-      )
-      ran.ends["\(bundle)/\(name)"] = one == nil || one == "Passed" ? other : one
-      if other == "Skipped", let reason = node.reasonOfTheSkip {
+      let end = node.end
+      ran.ends["\(bundle)/\(name)"] = worse(of: ran.ends["\(bundle)/\(name)"] ?? end, end)
+      if end == "Skipped", let reason = node.reasonOfTheSkip {
         ran.reasons["\(bundle)/\(name)"] = reason
       }
       ran.failures["\(bundle)/\(name)", default: []] += node.failures
       return
     }
     if node.nodeType == "Failure Message" { ran.failuresOfNoTest += node.failures }
+    // a suite or a bundle is "Failed" for what failed in it, and by itself where nothing did
+    if node.result == "Failed", !(node.children ?? []).contains(where: \.hasFailed) {
+      ran.failuresOfNoTest.append(node.failedWithNoText)
+    }
     for child in node.children ?? [] { walk(child, in: bundle) }
   }
   for node in try JSONDecoder().decode(Results.self, from: json).testNodes {

@@ -27,7 +27,7 @@ enum CrashThatFailedTests: Equatable {
 extension XcodeTestsRan {
   /// The tests that did not pass and do not say of themselves that they fail.
   var failed: [String] {
-    ends.filter { !["Passed", "Skipped", "Expected Failure"].contains($0.value) }.keys.sorted()
+    ends.filter { !endsOfNoFailure.contains($0.value) }.keys.sorted()
   }
 
   /// Each crash that failed a test, by the test.
@@ -37,11 +37,21 @@ extension XcodeTestsRan {
     }
   }
 
+  /// What failed the tests that failed for more than such a crash, a line for each.
+  private var failuresForAnotherReason: [String] {
+    failed.flatMap { test in
+      let texts = failures[test] ?? []
+      if texts.isEmpty { return ["\(test): \(ends[test] ?? "")"] }
+      return texts.filter { CrashNamedByXCTest($0) == nil }.map { "\(test): \($0)" }
+    }
+  }
+
   /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since `before`; nil where the
-  /// record names no such crash. `hasFailedOtherwise` is whether anything but these tests' failures is wrong with the run.
+  /// record names no such crash. `alsoFailed` says each thing that is wrong with the run but what its tests came to: it
+  /// and each failure of a test for another reason are named beside the crash, as each is to be mended.
   func crashThatFailedTests(
     builtIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
-    hasFailedOtherwise: Bool,
+    alsoFailed: [String],
     asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
   ) throws -> CrashThatFailedTests? {
     let crashes = crashes
@@ -51,6 +61,15 @@ extension XcodeTestsRan {
     let whatFailed =
       "\(tests) failed as \(processes.joined(separator: " and ")) crashed while a test ran, which XCTest fails each UI test "
       + "for, whichever repository's tests the process held"
+    let otherFailures = alsoFailed + failuresOfNoTest + failuresForAnotherReason
+    func beside(_ said: String) -> CrashThatFailedTests {
+      .besideTheFailure(
+        said
+          + (otherFailures.isEmpty
+            ? ""
+            : "\nwhat failed for another reason than that crash:\n\(otherFailures.joined(separator: "\n"))")
+      )
+    }
     let own: [CrashReport]
     let reports: [CrashReport]
     let noRoom: String?
@@ -59,10 +78,10 @@ extension XcodeTestsRan {
         of: processes, since: before, inTestsBuiltIn: derivedData, asking: questions)
     } catch let refused as Refused {
       try refuseIfInterrupted()
-      return .besideTheFailure("\(whatFailed): \(refused)")
+      return beside("\(whatFailed): \(refused)")
     }
     if !own.isEmpty {
-      return .besideTheFailure(
+      return beside(
         "\(whatFailed): it was a crash of what this run built, to be mended by the stack in macOS's report: "
           + own.map(\.path).joined(separator: ", "))
     }
@@ -70,7 +89,7 @@ extension XcodeTestsRan {
     var others: [CrashReport] = []
     for (test, crash) in crashes {
       guard let its = left.firstIndex(where: { $0.tells(of: crash) }) else {
-        return .besideTheFailure(
+        return beside(
           "\(whatFailed): \(CrashReport.whoseIsNotKnown), as no report of its own tells of the crash of \(crash.process)"
             + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
             + (noRoom.map { "; \($0)" } ?? "")
@@ -86,12 +105,8 @@ extension XcodeTestsRan {
     let whose = others.map { "\($0.programs.joined(separator: ", ")) (\($0.path))" }
       .joined(separator: " and ")
     let itWasAnothers = "\(whatFailed): it held \(whose), which this run did not build"
-    let hasAReasonOfItsOwn = failed.contains { test in
-      let texts = failures[test] ?? []
-      return texts.isEmpty || !texts.allSatisfy { CrashNamedByXCTest($0) != nil }
-    }
-    return hasFailedOtherwise || hasAReasonOfItsOwn || !failuresOfNoTest.isEmpty
-      ? .besideTheFailure("beside that, \(itWasAnothers)") : .ofAnother(itWasAnothers)
+    return otherFailures.isEmpty
+      ? .ofAnother(itWasAnothers) : beside("beside that, \(itWasAnothers)")
   }
 }
 
