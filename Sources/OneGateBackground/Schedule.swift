@@ -83,9 +83,6 @@ struct Known: Codable, Equatable {
     var since: Date
     /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
-    /// Why it is not known whether its session took it, where that is so: it is not sent again, and stands until the user
-    /// is told.
-    var notKnown: String?
     /// Which failure it tells, the same for a reminder of it `toldAgainAfter` later; nil for a `fault`, which keeps its first
     /// message and mark while it stands, and in a file an older version wrote.
     var failure: String?
@@ -104,6 +101,12 @@ struct Known: Codable, Equatable {
     init(text: String, since: Date) {
       (self.text, self.since) = (withoutKeys(text), since)
     }
+  }
+
+  /// A message of which it is not known whether its session took it, and why.
+  struct MaybeTaken: Codable, Equatable {
+    var text: String
+    var why: String
   }
 
   var tip = ""
@@ -128,6 +131,32 @@ struct Known: Codable, Equatable {
   static var messages: [WritableKeyPath<Known, Undelivered?>] {
     [\.undelivered, \.undeliveredNoEnd, \.undeliveredReads]
   }
+  /// The messages that are not sent again, as their session may have them, the oldest first: each stands until the user is
+  /// told of it, whatever failure or pass comes after, which may take the place of one that waits to be sent. An older
+  /// version's file holds none.
+  private(set) var maybeTaken: [MaybeTaken]?
+  /// How many of those are kept at the most: past them the oldest is dropped, as where the program that alerts the user has
+  /// failed for weeks.
+  static let maybeTakenAtMost = 20
+
+  /// Keeps `message`, and answers the one that is dropped for it.
+  mutating func keep(_ message: MaybeTaken) -> MaybeTaken? {
+    var kept = maybeTaken ?? []
+    kept.append(message)
+    let dropped = kept.count > Self.maybeTakenAtMost ? kept.removeFirst() : nil
+    maybeTaken = kept
+    return dropped
+  }
+
+  /// Takes out the one kept last, as what became of it is known now, or known better.
+  mutating func takeTheLastMaybeTaken() { maybeTaken?.removeLast() }
+
+  /// Leaves those of which `isTold` says that the user was not told.
+  mutating func tellOfTheMaybeTaken(_ isTold: (MaybeTaken) -> Bool) {
+    let left = maybeTaken?.filter { !isTold($0) } ?? []
+    maybeTaken = left.isEmpty ? nil : left
+  }
+
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
   /// The newest commit GitHub's runs ended for.

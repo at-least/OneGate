@@ -460,27 +460,34 @@ package struct Background: Sendable {
   /// may have taken and may not, which is not sent again.
   private func deliver(_ known: inout Known, of name: String, messagesToo: Bool) throws {
     sendTheUnsentAlert(&known.unsentAlert)
-    for kept in Known.messages {
-      guard let message = known[keyPath: kept] else { continue }
-      if message.notKnown == nil, messagesToo {
-        // written before it is sent, as this program may be killed, or the machine go down, while the message is under way
-        known[keyPath: kept]?.notKnown = "one-gate test-main was ended while \(tell) ran"
-        try write(known, of: name)
-        known[keyPath: kept] = told(message, of: name)
+    for kept in Known.messages where messagesToo {
+      guard var message = known[keyPath: kept] else { continue }
+      // written before it is sent, as this program may be killed, or the machine go down, while the message is under way
+      known[keyPath: kept] = nil
+      keep(
+        message, as: "one-gate test-main was ended while \(tell) ran", &known, of: name)
+      try write(known, of: name)
+      let end = told(message, of: name)
+      known.takeTheLastMaybeTaken()
+      switch end {
+      case .taken: break
+      case .notKnown(let why):
+        keep(message, as: cutWithoutKeys(why, to: .lastCharacters(1000)).text, &known, of: name)
+      case .notSent:
+        message.alerted = alerted(
+          message,
+          "\(name) 的背景 gate 有事要修，\(inChinese(alertAfter))內沒有 session 收下通知：\n\(message.text)")
+        known[keyPath: kept] = message
       }
-      guard let left = known[keyPath: kept] else { continue }
-      if let why = left.notKnown {
-        if tried([alert, alertText(textOfNotKnown(left.text, of: name, why))]) {
-          log(
-            "\(name): the user is told that it is not known whether its session took a message: \(why)"
-          )
-          known[keyPath: kept] = nil
-        }
-      } else if messagesToo {
-        known[keyPath: kept]?.alerted = alerted(
-          left,
-          "\(name) 的背景 gate 有事要修，\(inChinese(alertAfter))內沒有 session 收下通知：\n\(left.text)")
+    }
+    known.tellOfTheMaybeTaken { message in
+      guard tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))]) else {
+        return false
       }
+      log(
+        "\(name): the user is told that it is not known whether its session took a message: \(message.why)"
+      )
+      return true
     }
     if let fault = known.fault {
       known.fault?.alerted = alerted(
@@ -488,28 +495,36 @@ package struct Background: Sendable {
     }
   }
 
-  /// The message sent to its session, and what is left of it to do: nil where the session has it.
-  private func told(_ message: Known.Undelivered, of name: String) -> Known.Undelivered? {
-    var left = message
+  private func keep(
+    _ message: Known.Undelivered, as why: String, _ known: inout Known, of name: String
+  ) {
+    if let dropped = known.keep(Known.MaybeTaken(text: message.text, why: why)) {
+      let line = dropped.text.split(whereSeparator: \.isNewline).first ?? ""
+      log(
+        "\(name): the user was not told that it is not known whether its session took a message, and will not be, as "
+          + "\(Known.maybeTakenAtMost) later ones wait for \(alert): the message began: \(line)")
+    }
+  }
+
+  /// The message sent to its session, and what is known of it then.
+  private func told(_ message: Known.Undelivered, of name: String) -> ToldASession {
     let system = GateSystem.current.rawValue.lowercased()
     let words = [tell, system, "--from", "one-gate", name, message.text].map(withoutKeys)
-    switch ToldASession(by: words, stoppingAfter: boundOfAMessage) {
-    case .taken:
-      log("\(name): what is to be mended was told to its session")
-      return nil
+    let end = ToldASession(by: words, stoppingAfter: boundOfAMessage)
+    switch end {
+    case .taken: log("\(name): what is to be mended was told to its session")
     case .notSent(let why):
       // what a signal kept from its start is sent at the next look, as any other
       if !isInterrupted {
         log("\(name): nothing was sent to its session, and it is at the next look: \(why)")
       }
     case .notKnown(let why):
-      left.notKnown = cutWithoutKeys(why, to: .lastCharacters(1000)).text
       let line = message.text.split(whereSeparator: \.isNewline).first ?? ""
       log(
         "\(name): whether its session took what it was told is not known, so it is not sent again, and the user is told "
           + "to look: \(why)\nthe message began: \(line)")
     }
-    return left
+    return end
   }
 
   private func alerted(_ message: Known.Undelivered, _ text: String) -> Bool {

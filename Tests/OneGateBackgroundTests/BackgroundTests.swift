@@ -501,12 +501,49 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   }
 }
 
+/// The list is bounded, as an alert may fail for as long as nobody mends its program.
+@Test func ofTheMessagesThatMayBeTakenTheOldestIsDroppedPastTheirBound() {
+  var known = Known()
+  func message(_ number: Int) -> Known.MaybeTaken { .init(text: "\(number)", why: "") }
+  for number in 1...Known.maybeTakenAtMost { #expect(known.keep(message(number)) == nil) }
+  #expect(known.keep(message(0)) == message(1))
+  #expect(known.maybeTaken?.first == message(2))
+  #expect(known.maybeTaken?.last == message(0))
+  known.tellOfTheMaybeTaken { $0 != message(5) }
+  #expect(known.maybeTaken == [message(5)])
+}
+
+/// Where the alert does not go at the look that sent the message, the look after may find another failure, or a pass, which
+/// says nothing of the message that its session may never have had.
+@Test(arguments: [gateStopped("failed at p/b"), "exit 0"])
+func aMessageOfWhichItIsNotKnownStandsUntilTheUserIsTold(next: String) throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    try program("echo 'no answer yet'; exit 75", at: "\(folder)/tell")
+    let alert = text("\(folder)/alert")
+    try program("exit 1", at: "\(folder)/alert")
+    try runLate(background)
+    try program("exit 0", at: "\(folder)/tell")
+    try program(next, at: "\(folder)/gate")
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("second", in: "\(folder)/repository")
+    try runLate(background)
+    try write(["alert": alert], in: folder)
+    try background.run()
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("不知道它的 session 有沒有收到通知"), "\(alerted)")
+    #expect(alerted.contains("failed at p/a"), "\(alerted)")
+    try background.run()
+    #expect(text("\(folder)/alerted") == alerted)
+  }
+}
+
 /// A program that did not start sent nothing.
 @Test func aMessageWhoseProgramDidNotStartIsSentAgain() throws {
   try withApp(gate: gateStopped("failed at p/a")) { folder, background in
     try FileManager.default.moveItem(atPath: "\(folder)/tell", toPath: "\(folder)/away")
     try runLate(background)
-    #expect(try background.read("app").undelivered?.notKnown == nil)
+    #expect(try background.read("app").undelivered != nil)
+    #expect(try background.read("app").maybeTaken == nil)
     #expect(text("\(folder)/alerted").isEmpty)
     try FileManager.default.moveItem(atPath: "\(folder)/away", toPath: "\(folder)/tell")
     try background.run()
@@ -529,6 +566,7 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
     #expect(
       text("\(folder)/alerted").contains("one-gate test-main was ended while \(folder)/tell ran"))
     #expect(try background.read("app").undelivered == nil)
+    #expect(try background.read("app").maybeTaken == nil)
   }
 }
 
