@@ -3,7 +3,9 @@ import Foundation
 /// The environment the gate was started in, which every program it starts inherits.
 package var environmentOfTheGate: [String: String] { ProcessInfo.processInfo.environment }
 
-/// The folder the gate was started in, empty where that is gone.
+/// The folder this process is in as it is asked, empty where that is gone: the one it was started in, until a subcommand
+/// of a checkout has entered its root (`oneGateOfTheCheckout` in Sources/OneGate/RunOfASubcommand.swift), and from then on
+/// that root.
 package var folderOfTheGate: String { FileManager.default.currentDirectoryPath }
 
 /// Whether the gate runs on a machine of GitHub's, which has no file git ignores and keeps nothing after the run.

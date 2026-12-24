@@ -136,16 +136,15 @@ private final class HostNames: SyntaxVisitor {
   private(set) var found: [MemberAccessExprSyntax] = []
 
   override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-    guard let base = node.base?.trimmedDescription.filter({ !$0.isWhitespace }) else {
-      return .visitChildren
-    }
+    // the name first, as the text of what stands before it is built anew for each member access of a file
+    let name = node.declName.baseName.text
+    guard ["hostName", "name", "names"].contains(name),
+      let base = node.base?.trimmedDescription.filter({ !$0.isWhitespace })
+    else { return .visitChildren }
     let asked =
-      switch node.declName.baseName.text {
-      case "hostName": base.contains(/^(?:Foundation\.)?ProcessInfo(?:\.processInfo|\(\))$/)
-      case "name", "names":
-        base.contains(/^(?:Foundation\.)?Host\.current\(\)$/)
-      default: false
-      }
+      name == "hostName"
+      ? base.contains(/^(?:Foundation\.)?ProcessInfo(?:\.processInfo|\(\))$/)
+      : base.contains(/^(?:Foundation\.)?Host\.current\(\)$/)
     if asked { found.append(node) }
     return .visitChildren
   }

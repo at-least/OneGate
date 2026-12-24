@@ -304,10 +304,14 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-    guard let base = node.base?.trimmedDescription else { return .visitChildren }
+    // the name first, as the text of what stands before it is built anew for each member access of a file
     let name = node.declName.baseName.text
-    let isOfTheProcess = base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
-    if name == "environment", isOfTheProcess {
+    guard ["environment", "arguments", "currentDirectoryPath"].contains(name),
+      let base = node.base?.trimmedDescription
+    else { return .visitChildren }
+    if name == "environment",
+      base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
+    {
       refuseEnvironment(node, "\(base).environment is read")
     }
     if name == "arguments",
