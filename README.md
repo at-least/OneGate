@@ -469,6 +469,61 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
     outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
     calls another that calls `concurrentPerform` is reported.
+  - `escape-by-scalars`, which is coming, as `one-owner` is: a `'`, a `"`, a `\` or a backtick that is looked for by
+    Characters, to be escaped or taken out. A `'` with a combining mark after it (U+0301) is one Character with the
+    mark, and no `'`, so it is not found and not escaped, while a shell or a database, which reads bytes, ends the
+    quoted text there. Whoever chooses the text, the name of a file, a branch or a column, then writes what is run after
+    it. Found, in a test too, as a script or a statement that a test builds breaks the same way:
+    - `replacing(_:with:)`, `replace(_:with:)` and `replacingOccurrences(of:with:)` whose first argument is a literal of
+      that one character, however it is written (`"\""`, `#"""#`, `"\u{27}"`), and whatever stands in its place;
+    - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`
+      of the `switch`, `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`,
+      the branch's value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that
+      the function declares once, as one of these or by a literal.
+
+    The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
+    `quotedForTheShell` in Sources/OneGate/Shell.swift has it. It looks for the quote among the scalars, needs no
+    Foundation and gives a String, so that one stands after another, the `\` first; where a Substring is wanted,
+    `Substring(…)` goes around it, and where it is an optional chain, `(` goes before the first name of the chain, `)`
+    after the mend and `.map { Substring($0) }` after the `)`. Why the scalars' own `replacing` is no mend is said at
+    `quotesEscapedByCharacters` in Sources/OneGate/EscapeByScalars.swift. A loop is mended by going over
+    `text.unicodeScalars`. A scalar is no Character there: a property of a Character is asked of `Character(c)` or of
+    `c.properties`, `"…".contains(c)` is `"…".unicodeScalars.contains(c)`, and what counts Characters is counted apart.
+    `"\r\n"` is one Character and two scalars, so a branch for `"\n"` now meets it too.
+
+    Passed over as right: a literal of several characters, which escapes nothing, and `replacingOccurrences` with
+    `.literal` or `.regularExpression` among its `options:`, which find the quote. Not seen, though it may have the
+    fault:
+    - a text that is given back bare, as a condition before the line to mend found no quote in it (`guard
+      text.contains(where: { $0 == "'" }) else { return text }`): the mend is not reached, so that condition is asked of
+      `text.unicodeScalars` too, where `$0.isWhitespace` is `$0.properties.isWhitespace` and `"…".contains($0)` is
+      `"…".unicodeScalars.contains($0)`. One that looks for a pattern (`text.contains(/['"]/)`) stays on the text, and
+      the pattern gets `.matchingSemantics(.unicodeScalar)`. One that gives it back because each Character is of a list
+      of safe ASCII ones (`text.allSatisfy { $0.isASCII && $0.isLetter }`, `text.wholeMatch(of: /[a-z]+/)`) is right as
+      it is, as a `'` with a mark is not of the list. `isLetter` alone or `\w` is no such list: U+0D4E and a `'` after it
+      are one Character, and a letter. Write `$0.isASCII && $0.isLetter`, or `[A-Za-z0-9_]` for `\w`. Every finding says
+      this;
+    - `replacing` on a call of `Array`, `ContiguousArray` or `[Character]` (`Array(text).replacing("'", with: "")`),
+      which has no `unicodeScalars`. An Array given by a name or by another call (`ArraySlice(text)`,
+      `Array(text).dropFirst()`) is found all the same, as the syntax does not tell it from a text, and has none either.
+      Of each the replacement is made on the text before the Array is made of it;
+    - a replacement with a bound or a range (`maxReplacements:`, `subrange:`, `range:`), or with any other `options:`
+      but `[]`;
+    - a quote given by a name (`replacing(quote, with: x)`), in a list (`replacing(["'"], with: x)`) or in a pattern
+      (`/'/`, `/['"]/`);
+    - a text cut at the quote and joined again (`components(separatedBy: "'")` or `split(separator: "'")`, then
+      `joined`);
+    - a closure that escapes (`map`, `flatMap`, `compactMap`, `reduce`), a `? :` in a loop, and one that compares by
+      `["'"].contains(c)`, `!=`, `if case` or `guard`;
+    - a loop that compares in its `where` (`for c in text where c == "'"`), one whose escape stands in an `if` within the
+      `if` that compares, and one that writes it by `out = out + "\\'"`;
+    - a loop that takes the Characters itself (`while let c = rest.popFirst()`);
+    - a quote that a closure takes out (``filter { $0 != "`" }``, `removeAll { $0 == "'" }`);
+    - a loop over anything else, as a property, a call's result, an index or a closure's parameter with no type written,
+      as the syntax does not tell its type;
+    - any other escape (`&quot;`, `%27`) that a loop writes, and any other character that is escaped (`$`, a line's end,
+      `&`);
+    - NSMutableString's `replaceOccurrences`, and a text refused, not escaped, where it `contains("'")`.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
@@ -623,6 +678,18 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
+- A `Package.resolved` that was not made from the `Package.swift` beside it: its `originHash` is not the SHA-256 of that
+  manifest, or it has none that SwiftPM reads, as in the older forms. SwiftPM says nothing of such a file, and each
+  build whose build folder does not hold the packages yet, as in a clone or a container, resolves anew and asks every
+  package's address for updates: it fails with no network or key, and where the manifest no longer allows a version in
+  the file it takes another. A comment changed in the manifest is enough. Of a package with a `Package@swift-….swift`
+  the hash is of the manifest that the machine's Swift reads, as `manifestSwiftPMReads` in
+  Sources/OneGate/PinsOfAnotherManifest.swift chooses it. The refusal gives the command that mends the file and says
+  what it keeps and what may move, and for a file that SwiftPM cannot read how to put back a text that it can. `one-gate
+  test --all` on Linux looks at this before it begins the container too, as the packages read by ssh are fetched by
+  these files. One with no `Package.swift` beside it, as an Xcode workspace's, is passed over; one in a hidden folder
+  and one that is a link, or whose manifest is, are held to this too, as SwiftPM reads them. One that git-crypt keeps
+  encrypted, as the checkout is locked, is refused with the words to unlock it.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
@@ -677,9 +744,11 @@ The files checked are every file git lists, tracked or not ignored, but those no
 EDIT.`, read by `isGenerated` in Sources/OneGate/Standard.swift), one published minified (`.min.js`, `.min.css`), a
 submodule or a clone within, whose files are its own gate's, a symbolic link, one whose `filter` attribute is
 `git-crypt`, as a refusal would print a line of the secret where the checkout is unlocked, one in a hidden folder (but
-for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `one-gate format` lays
-out none of these, so a record a program writes keeps the form it was written in by that first line. The standard's pass
-is recorded for the tree, so a run on files that met it checks nothing again.
+for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. A `Package.resolved`
+with a `Package.swift` beside it is looked at all the same where it is a link, in a hidden folder or git-crypt's, as
+SwiftPM reads it there; one in a `testdata` folder or a frozen one is not. `one-gate format` lays out none of the files
+left out, so a record a program writes keeps the form it was written in by that first line. The standard's pass is
+recorded for the tree, so a run on files that met it checks nothing again.
 
 ### The two runs
 
@@ -751,7 +820,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the machine, and the files git ignores that `LABEL one-gate.reads` names (below). Of the machine it sees nothing else:
   no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
   copies them from it in `one-gate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
-  key, which stays outside.
+  key, which stays outside. SwiftPM in the container takes it from what was fetched, and asks its address nothing, only
+  where the `Package.resolved` that names it is of the `Package.swift` beside it, which the standard asks (above)
+  of each but one in a `testdata` folder and a frozen one.
 - What stays on the machine after it: Swift packages, OneGate's pinned tools and its jars as fetched (in the clone's git
   folder, so no other repository's run reads them, and the next run of this one fetches none of them again), what failed
   programs printed (`~/.cache/one-gate/failures`), and the pass and the times, recorded in the
@@ -912,10 +983,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.45.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.45.0
-swift build --package-path ~/.cache/one-gate/source-0.45.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.45.1 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.45.1
+swift build --package-path ~/.cache/one-gate/source-0.45.1 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.45.0/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.45.1/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 `~/.local/bin` has to be on the PATH of whatever starts `one-gate`: your shell, a git hook, a timer. Where
@@ -1032,14 +1103,17 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A run begun on a quiet main gives way: `one-gate test --all --give-way` ends, recording no pass, once another run
   waits for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
   the priority the timer's job gives the background.
-- After a failure the failed steps run once more, by `one-gate test`, or every step when a check stopped the first run
-  or it named no step. What failed (with the end of the output, where the gate ended by itself and named no step),
-  whether it passed then, the commits since the last full pass and the files all was printed to go to the repository's
-  session by `<tell> linux|macos --from one-gate <repository> <text>`, the system whose gate it is about, once for the
-  same steps in `toldAgainAfter` in Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit
-  status but 0) is sent again at each look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to
-  the user by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as
-  long.
+- After a failure each step that failed runs once more, whatever its `"reads"` and `"only-in-all"` say, or every step
+  when the first run does not tell which are to (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift). This
+  second try records no pass, as one that comes after a failure is left to chance, and says so
+  (Sources/OneGate/SecondTry.swift). It runs nothing where a pass of every step for the same files was recorded since
+  the first try began, as by a run in another worktree of the clone, and that is told as what it is. What failed (with
+  the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since
+  the last full pass and the files all was printed to go to the repository's session by `<tell> linux|macos --from
+  one-gate <repository> <text>`, the system whose gate it is about, once for the same steps in `toldAgainAfter` in
+  Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
+  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, cut to
+  `charactersOfAnAlert` there, as does a repository that could not be run for as long.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
@@ -1125,16 +1199,19 @@ for each clone, with what is left out and why. Each object has the first three k
   key of the file. Such a run ends as one that could not begin, and another machine may run it, or this one once it has
   the newer version.
 - A run that decides nothing of the commit is neither, and ends with 76 or 78 (below). With 76 the first try failed as a
-  commit's failure does, and the second passed. With 78 the gate itself did not end by itself at a try, whether or not a
-  second passed: a signal ended it, as the kernel's for memory, or the bound of the whole run did, or its status was
-  over 128, as that of a container a signal ended; or it stopped at the container's image (a docker that went away, a
-  mirror that did not answer), at the fetch of the packages read with a key, or at no check, step or look at all (free
-  memory waited for in vain, a pass it could not record, another error of the gate's own). It is noted by itself, a line
-  for each such run in `refs/notes/gate-undecided/<system>`, and the commit stays due, while it is main's tip, until
-  `undecidedAtMost` in Sources/OneGate/Due.swift such runs of it are noted. So each night a test that fails now and then
-  fails first, the run's exit status and last lines tell of it; a night it does not gives the commit its pass; and no
-  commit is run each night for ever. A fault of `one-gate.Dockerfile` that keeps its image from being built or its
-  container from starting, or that it is missing, ends so too: once those runs have ended, `one-gate due` prints
+  commit's failure does, and the second passed. It is 76 too where the second try ran nothing, as a pass of every step
+  for the same files was recorded since the first began: the note says whose in place of "passed when it ran once more".
+  `one-gate test --all --note` in the clone notes that pass, with no step run again; the run whose own try failed does
+  not, as exit status 0 would tell nobody of the failure. With 78 the gate itself did not end by itself at a try,
+  whether or not a second passed: a signal ended it, as the kernel's for memory, or the bound of the whole run did, or
+  its status was over 128, as that of a container a signal ended; or it stopped at the container's image (a docker that
+  went away, a mirror that did not answer), at the fetch of the packages read with a key, or at no check, step or look
+  at all (free memory waited for in vain, a pass it could not record, another error of the gate's own). It is noted by
+  itself, a line for each such run in `refs/notes/gate-undecided/<system>`, and the commit stays due, while it is main's
+  tip, until `undecidedAtMost` in Sources/OneGate/Due.swift such runs of it are noted. So each night a test that fails
+  now and then fails first, the run's exit status and last lines tell of it; a night it does not gives the commit its
+  pass; and no commit is run each night for ever. A fault of `one-gate.Dockerfile` that keeps its image from being built
+  or its container from starting, or that it is missing, ends so too: once those runs have ended, `one-gate due` prints
   `undecidedOnOwnMachine` at each look, and somebody is to read the output.
 - `one-gate reads --note` is due of the newest commit of main that has a pass noted on Linux, the tip or one before it,
   as a main that moves each day may have a tip with no pass at every look. It is due where that commit's `one-gate.json`
@@ -1184,18 +1261,19 @@ lacking is no failure of the commit:
 
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins. After a failure the failed
-steps run once more, as after `one-gate test-main`'s. The end of what each run printed comes first, so that a program
-that keeps the last lines alone has all that is to be known: what failed each time, what is wanted, where it is noted,
-the commits since the last pass noted, and the files with the whole output. That line begins with `All it printed: `,
-and stands at every end once a run began, a pass too; the output before it may hold a line that begins so as well, so
-the last such line is the one. The very last line says how it ended. Its exit status says the same:
+steps run once more, as after `one-gate test-main`'s, and that second try records no pass either. The end of what each
+run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
+time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.
+That line begins with `All it printed: `, and stands at every end once a run began, a pass too; the output before it may
+hold a line that begins so as well, so the last such line is the one. The very last line says how it ended. Its exit
+status says the same:
 
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |
 | 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
 | 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step does |
 | 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
-| 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: the failed steps alone where it named steps, else every step. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
+| 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: each step that failed where it named steps, else every step. Or nothing ran once more, as a pass of every step was recorded meanwhile, as the last line then says. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
 | 78 | it failed, and the machine or the network may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |
 | 77 | nothing is known of the commit, as its last lines say why: something it needs (above) is lacking, its words are refused, or OneGate met an error of its own | nothing: where a need is lacking, it may run on another machine |
 | 128 and a signal's number | a signal ended it | nothing |

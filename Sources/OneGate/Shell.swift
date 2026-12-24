@@ -23,12 +23,10 @@ func shellWrittenByHand(repository: String, frozen: Set<String>) throws -> [Stri
 }
 
 func quotedForTheShell(_ text: String) -> String {
-  var quoted = "'"
   // by scalars, as a shell reads it: a ' with a combining mark after it is one Character, which is no "'"
-  for scalar in text.unicodeScalars {
-    if scalar == "'" { quoted += "'\\''" } else { quoted.unicodeScalars.append(scalar) }
-  }
-  return quoted + "'"
+  "'"
+    + text.unicodeScalars.split(separator: "'", omittingEmptySubsequences: false).map(String.init)
+    .joined(separator: "'\\''") + "'"
 }
 
 /// The words as they are typed in a shell, each that a shell would read otherwise in quotes.

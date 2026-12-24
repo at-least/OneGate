@@ -1,14 +1,20 @@
 import Foundation
 
-/// Where a gate that did not pass stopped, as it says it itself, in a file the program that started it named: all a gate
+/// Where a gate stopped that did not run its parts to a pass, as it says it itself, in a file the program that started it named: all a gate
 /// prints holds lines of its steps' programs and of the files it refuses too, and one of those may read like its own.
 enum WhereAGateStopped: Codable, Equatable {
   /// At a look before its first part, which is under way or refused the files.
   case look(LookBeforeTheParts)
   /// At the checks and the steps it names, each as its last line has them: `failed at src/unit`, `stopped at src/build`.
-  case parts([String])
+  /// `needARunOfAll` is said where a step did what a run of those steps by `one-gate test` need not show again: it failed
+  /// for a file it ships, though its program passed, or left a folder that cannot be removed, though it passed itself.
+  case parts([String], needARunOfAll: Bool = false)
   /// After its last part, with no check and no step that failed, for what its steps did.
   case afterItsLastPart(StopAfterTheParts)
+  /// Before its first part, with 0 and nothing run, as a pass of every step for the same files is recorded.
+  case atARecordedPass
+  /// After it recorded its own pass: what ended it later, as it cleaned up or noted the pass, says nothing of the steps.
+  case onceItsPassWasRecorded
   /// At none of these: it passed, or ended by an error of its own.
   case nowhereItNames
 
@@ -20,6 +26,11 @@ enum WhereAGateStopped: Codable, Equatable {
   func writeForTheStarter() throws {
     guard let file = environmentOfTheGate[Self.variable] else { return }
     try write(to: file)
+  }
+
+  /// What this gate wrote last.
+  fileprivate static func toldTheStarter() throws -> WhereAGateStopped {
+    try environmentOfTheGate[variable].map(read(from:)) ?? .nowhereItNames
   }
 
   /// In a folder made where it is not there, as a step of a container's may have deleted it with the home folder's rest.
@@ -44,9 +55,30 @@ enum WhereAGateStopped: Codable, Equatable {
 
   /// `failed at src/unit`; nil where it names no check and no step.
   var steps: String? {
-    guard case .parts(let ends) = self else { return nil }
+    guard case .parts(let ends, _) = self else { return nil }
     return ends.joined(separator: "; ")
   }
+
+  /// As `parts` has it.
+  var needsARunOfAll: Bool {
+    if case .parts(_, needARunOfAll: true) = self { true } else { false }
+  }
+
+  /// Whether every step had passed for the files, by the gate's own pass or one it found.
+  var isAtAPass: Bool { self == .atARecordedPass || self == .onceItsPassWasRecorded }
+
+  /// What a second try of the gate is to run: the steps that failed, and nil for every step. After a check that failed
+  /// some steps did not run, and a gate that named no step may have run none.
+  var stepsToRunAgain: [String]? {
+    let begins = "\(Self.failedAt) "
+    guard case .parts(let ends, needARunOfAll: false) = self, !ends.isEmpty,
+      ends.allSatisfy({ $0.hasPrefix(begins) })
+    else { return nil }
+    return ends.flatMap { $0.dropFirst(begins.count).split(separator: " ").map(String.init) }
+  }
+
+  /// How an end begins that names the steps that failed, each a word after it.
+  static let failedAt = "failed at"
 }
 
 /// What the steps did that a gate says no pass for once its last part has ended, though each of them passed: a fault of the
@@ -65,11 +97,14 @@ enum StopAfterTheParts: String, CaseIterable, Codable {
 
 /// Runs what a gate does for itself once its parts have ended with `status`: an error there is its own, though the parts
 /// passed with files changed as they ran (`StopAfterTheParts.filesChanged`), which a run that ended with 0 has written.
+/// That a pass is recorded stays said.
 func afterTheParts<Made>(endedWith status: Int32, _ work: () throws -> Made) throws -> Made {
   do {
     return try work()
   } catch {
-    if status == 0 { try WhereAGateStopped.nowhereItNames.writeForTheStarter() }
+    if status == 0, try !WhereAGateStopped.toldTheStarter().isAtAPass {
+      try WhereAGateStopped.nowhereItNames.writeForTheStarter()
+    }
     throw error
   }
 }

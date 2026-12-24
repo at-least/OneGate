@@ -234,11 +234,11 @@ func firstLines(ofFile file: String) -> [Substring] {
 /// How long a check of the standard may take before its time is said.
 package let checkToldOver: Duration = .seconds(1)
 
-/// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own, an
-/// exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a Swift
-/// target built without the standard settings, a Swift target whose dependencies are not what its files import, an Xcode
-/// project held but as a project.yml, and on macOS an Xcode target that resolves to other settings. README's section on
-/// the standard lists them.
+/// Refuses what is not the standard every gate holds a repository to, in `one-gate test`: a configuration of its own,
+/// an exception a file writes for itself, what a language's tools or OneGate's own rules report of it, a package or a
+/// Swift target built without the standard settings, a Swift target whose dependencies are not what its files import, a
+/// Package.resolved made from another manifest than the one beside it, an Xcode project held but as a project.yml, and
+/// on macOS an Xcode target that resolves to other settings. README's section on the standard lists them.
 ///
 /// `frozen` is `one-gate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
@@ -284,6 +284,9 @@ package func refuseWhatIsNotTheStandard(
     nil: {
       try refusePackagesOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
+    },
+    "the Package.resolved files": {
+      try refusePinsOfAnotherManifest(repository: repository, frozen: frozen)
     },
     "Xcode projects": {
       try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen)
@@ -941,7 +944,7 @@ func isFolder(_ path: String) -> Bool {
 
 /// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
 /// versions the README shows to it.
-package let oneGateVersion = "0.45.0"
+package let oneGateVersion = "0.45.1"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

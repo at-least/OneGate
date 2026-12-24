@@ -1,4 +1,5 @@
 #if os(macOS)
+  import CryptoKit
   import Foundation
   import OneGate
   import OneGateFixtures
@@ -88,9 +89,14 @@
             swiftSettings:
       """)
 
+  /// As the standard refuses the pins of another manifest.
+  private let hashOfTheTraitedManifest = SHA256.hash(data: Data(traitedManifest.utf8)).map {
+    ($0 < 16 ? "0" : "") + String($0, radix: 16)
+  }.joined()
+
   private let pins = """
     {
-      "originHash" : "0000000000000000000000000000000000000000000000000000000000000000",
+      "originHash" : "\(hashOfTheTraitedManifest)",
       "pins" : [
         {
           "identity" : "swift-argument-parser",

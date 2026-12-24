@@ -38,11 +38,12 @@ package func fetchedMain(in clone: String, to refs: RefsOfALook) throws -> Strin
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
-package struct MainsNotes {
+package final class MainsNotes: ~Sendable {
   let clone: String
   private let refs: RefsOfALook
   private let refused: (Refused) throws -> Void
-  /// The commits each ref asked for has a note on: one list of a ref holds for the whole look.
+  /// The commits a ref asked for has a note on, where those are no more than `commitsAtOnce`: one list of it holds for the
+  /// whole look.
   private var listed: [String: Set<String>] = [:]
 
   /// `refused` is told where git does not list the notes of a ref, or does not give one it lists, and may throw it: a
@@ -65,67 +66,118 @@ package struct MainsNotes {
     refs.notes + ref.dropFirst("refs/notes/gate".count)
   }
 
-  /// The commits origin's `ref` has a note on; none where origin has no such ref yet.
-  mutating func noted(in ref: String) throws -> Set<String> {
-    if let known = listed[ref] { return known }
-    let list =
-      try answerWhereItPasses(
-        git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone, refused: refused) ?? ""
-    let commits = Set(
-      list.split(separator: "\n").compactMap { $0.split(separator: " ").last.map(String.init) })
-    listed[ref] = commits
-    return commits
+  /// The commits origin's `ref` has a note on, those of `commits` among them at the least, none where origin has no such
+  /// ref yet; and how many notes the ref has. Of a ref with more than `commitsAtOnce` git lists them all at each call, and
+  /// those on `commits` alone are kept.
+  private func noted(
+    _ commits: [String], in ref: String
+  ) throws -> (commits: Set<String>, ofNotes: Int) {
+    if let known = listed[ref] { return (known, known.count) }
+    let asked = Set(commits)
+    var noted: Set<String> = []
+    var all: Set<String> = []
+    var notes = 0
+    do {
+      try eachLine(printedBy: git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone) { line in
+        // <the note's contents> <the commit>
+        guard let space = line.utf8.lastIndex(of: UInt8(ascii: " ")) else { return false }
+        let commit = String(line[line.utf8.index(after: space)...])
+        notes += 1
+        if notes <= commitsAtOnce { all.insert(commit) }
+        if asked.contains(commit) { noted.insert(commit) }
+        return false
+      }
+    } catch let refusal as Refused {
+      try refuseIfInterrupted()
+      guard case .exited? = refusal.end else { throw refusal }
+      try refused(refusal)
+    }
+    if notes > commitsAtOnce { return (noted, notes) }
+    listed[ref] = all
+    return (all, notes)
   }
 
-  /// Nil where the commit has none; one that cannot be read, as where a clone that holds no blobs cannot fetch it, says
-  /// neither, and reads as `noteNotRead` where `refused` lets the look go on.
-  mutating func note(of commit: String, in ref: String) throws -> String? {
-    guard try noted(in: ref).contains(commit) else { return nil }
-    return try answerWhereItPasses(
+  /// Nil where the commit has none.
+  func note(of commit: String, in ref: String) throws -> String? {
+    try noted([commit], in: ref).commits.contains(commit)
+      ? contents(ofTheNoteOn: commit, in: ref) : nil
+  }
+
+  /// Of a note that git lists. One that cannot be read, as where a clone that holds no blobs cannot fetch it, reads as
+  /// `noteNotRead` where `refused` lets the look go on.
+  private func contents(ofTheNoteOn commit: String, in ref: String) throws -> String {
+    try answerWhereItPasses(
       git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone, refused: refused)
       ?? noteNotRead
   }
 
-  /// The failure noted on a commit, by GitHub's run or a machine of one's own.
-  mutating func failure(of commit: String) throws -> FailureNote? {
-    try note(of: commit, in: failuresRef).map(FailureNote.init)
+  /// The failure noted on a commit of `noted`, by GitHub's run or a machine of one's own.
+  private func failure(of commit: String, noted: Set<String>) throws -> FailureNote? {
+    noted.contains(commit)
+      ? FailureNote(try contents(ofTheNoteOn: commit, in: failuresRef)) : nil
   }
 
-  /// Every commit of main, the newest first: by every parent, as main's tip from before is the second one of a merge main
-  /// was fast-forwarded to; each tip of main descends from the one before, and this order gives a commit before those it
-  /// descends from whatever their clocks said.
-  private func commits(ofMainAt tip: String) throws -> [String] {
-    try answer(git(["rev-list", "--date-order", tip]), in: clone)
-      .split(separator: "\n").map(String.init)
+  /// Gives `isAnswered` main's commits, the newest first, `commitsAtOnce` at a time, until it answers true, which it
+  /// does as a rule at the first; none is too far back, as a busy main has hundreds of commits a day. By every parent, as
+  /// main's tip from before is the second one of a merge main was fast-forwarded to; each tip of main descends from the one
+  /// before, and this order gives a commit before those it descends from whatever their clocks said.
+  ///
+  /// Git reads the whole history before it names the first commit in this order, but where the clone has a commit-graph,
+  /// so it is asked once: each page asked of it by itself (`--skip`) would cost that again.
+  private func walkMain(
+    from tip: String, _ isAnswered: (_ commits: [String]) throws -> Bool
+  ) throws {
+    var commits: [String] = []
+    var isOver = false
+    try eachLine(printedBy: git(["rev-list", "--date-order", tip]), in: clone) { commit in
+      commits.append(commit)
+      guard commits.count == commitsAtOnce else { return false }
+      isOver = try isAnswered(commits)
+      commits.removeAll(keepingCapacity: true)
+      return isOver
+    }
+    if !isOver, !commits.isEmpty { _ = try isAnswered(commits) }
   }
 
   /// The newest commit of main with a pass noted on `system`, GitHub's or a machine's of one's own; nil where none has.
-  mutating func newestPassed(on system: GateSystem, tip: String) throws -> String? {
-    let passes = try noted(in: noteRef(of: system))
-    return try commits(ofMainAt: tip).first(where: passes.contains)
+  func newestPassed(on system: GateSystem, tip: String) throws -> String? {
+    var newest: String?
+    try walkMain(from: tip) { commits in
+      let passes = try noted(commits, in: noteRef(of: system)).commits
+      newest = commits.first(where: passes.contains)
+      return newest != nil
+    }
+    return newest
   }
 
   /// What the runs of `system`, which GitHub does not run, came to on main's commits.
-  mutating func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
-    let passes = try noted(in: noteRef(of: system))
-    let commits = try commits(ofMainAt: tip)
-    var failure: OnOwnMachines.Failure?
-    let ended = try newestEnd(of: commits, passed: passes.contains) { commit in
-      let note = try self.failure(of: commit)
-      failure = note?.whatFailed(on: system).map {
-        OnOwnMachines.Failure(
-          commit: commit, what: $0, isOfGitHub: note?.isOfGitHub(on: system) == true)
+  func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
+    var ends = OnOwnMachines()
+    try walkMain(from: tip) { commits in
+      let passes = try noted(commits, in: noteRef(of: system)).commits
+      ends.lastPassed = commits.first(where: passes.contains)
+      // of the commits before the newest end nothing more is asked than which passed last. A pass noted after a failure of
+      // the commit, as of a run begun again, stands over it
+      if ends.failed == nil {
+        let failures = try noted(commits, in: failuresRef).commits
+        let undecided = try noted(commits, in: undecidedRef(of: system)).commits
+        for commit in commits.prefix(while: { $0 != ends.lastPassed }) {
+          let note = try failure(of: commit, noted: failures)
+          if let what = note?.whatFailed(on: system) {
+            ends.failed = OnOwnMachines.Failure(
+              commit: commit, what: what, isOfGitHub: note?.isOfGitHub(on: system) == true)
+            break
+          }
+          // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
+          guard ends.leftUndecided == nil, undecided.contains(commit) else { continue }
+          let runs = undecidedEnds(
+            in: try contents(ofTheNoteOn: commit, in: undecidedRef(of: system)))
+          if runs.count >= undecidedAtMost, let last = runs.last {
+            ends.leftUndecided = (commit, runs.count, last)
+          }
+        }
       }
-      return failure != nil
-    }
-    var ends = OnOwnMachines(failed: failure, lastPassed: commits.first(where: passes.contains))
-    // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
-    for commit in commits.prefix(while: { $0 != ended?.commit }) {
-      let undecided = undecidedEnds(in: try note(of: commit, in: undecidedRef(of: system)))
-      if undecided.count >= undecidedAtMost, let last = undecided.last {
-        ends.leftUndecided = (commit, undecided.count, last)
-        break
-      }
+      return ends.lastPassed != nil
     }
     return ends
   }
@@ -163,19 +215,20 @@ package struct MainsNotes {
   }
 
   /// What GitHub's runs of `systems` came to on main's last commits.
-  package mutating func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
-    let passes = try systems.map { try noted(in: noteRef(of: $0)) }
+  package func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     // by the first parent alone, as a branch's commits that were never main's tip would count as waiting for GitHub
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
     ).split(separator: "\n").map(String.init)
+    let passes = try systems.map { try noted(commits, in: noteRef(of: $0)).commits }
+    let failures = try noted(commits, in: failuresRef).commits
     func passed(_ commit: String) -> Bool {
       !passes.isEmpty && passes.allSatisfy { $0.contains(commit) }
     }
     // the newest end's alone is read, and before it those a machine of one's own left, which are no end of GitHub's
     var noteOfTheEnd: String?
     let ended = try newestEnd(of: commits, passed: passed) { commit in
-      noteOfTheEnd = try failure(of: commit)?.ofGitHub
+      noteOfTheEnd = try failure(of: commit, noted: failures)?.ofGitHub
       return noteOfTheEnd != nil
     }
     return OnGitHub(
@@ -184,17 +237,35 @@ package struct MainsNotes {
   }
 
   /// The last look of `one-gate reads --note` at main's commits, nil where none is noted. However many came after it, as
-  /// the newest commit that passed, which it was at, may lie as far back.
-  mutating func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
-    let looked = try noted(in: readsRef)
-    let commits = try commits(ofMainAt: tip).filter(looked.contains)
-    // git log given no commit would read HEAD's
-    if commits.isEmpty { return nil }
-    let notes = try answer(
-      git(["log", "--no-walk", "--format=%N", "--notes=\(fetched(readsRef))"] + commits), in: clone)
-    return ReadsLook.read(notes).max { $0.at < $1.at }
+  /// the newest commit that passed, which it was at, may lie as far back. The last by its time, which need not be on the
+  /// newest commit, so the walk ends once each commit with a look was met.
+  func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
+    var last: ReadsLook?
+    var met = 0
+    try walkMain(from: tip) { commits in
+      let (looked, ofNotes) = try noted(commits, in: readsRef)
+      let toRead = commits.filter(looked.contains)
+      met += toRead.count
+      for from in stride(from: 0, to: toRead.count, by: looksReadAtOnce) {
+        let these = toRead[from..<min(from + looksReadAtOnce, toRead.count)]
+        let notes = try answer(
+          git(["log", "--no-walk", "--format=%N", "--notes=\(fetched(readsRef))"] + these),
+          in: clone)
+        last = (ReadsLook.read(notes) + (last.map { [$0] } ?? [])).max { $0.at < $1.at }
+      }
+      return met == ofNotes
+    }
+    return last
   }
 }
+
+/// How many of main's commits are in memory at once, and how many of each ref's notes: past them the walk goes on over the
+/// commits, and a ref with more notes is listed anew for each of those pages. So many that a look is answered by the first
+/// page as a rule.
+private let commitsAtOnce = 10_000
+
+/// How many commits' looks at the reads are read by one git, and in memory at once: past them the latest is kept alone.
+private let looksReadAtOnce = 100
 
 /// What GitHub's runs came to on main's last commits.
 package struct OnGitHub {
@@ -225,11 +296,11 @@ struct OnOwnMachines {
   }
 
   /// The newest commit with an end on the system, where that is a failure.
-  let failed: Failure?
+  var failed: Failure?
   /// The newest commit after the newest end that `undecidedAtMost` runs decided nothing of: how many did, and what the
   /// note says of the last.
   var leftUndecided: (commit: String, runs: Int, last: String)?
-  let lastPassed: String?
+  var lastPassed: String?
 }
 
 /// What a note that git lists and does not give is told as.

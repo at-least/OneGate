@@ -72,6 +72,7 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   for end in [
     RunEnd.passed, .failed(at: "failed at a/b"),
     .passedAtTheSecondRun(failed: "failed at a/b"),
+    .foundAPass(failed: "failed at a/b"),
   ] {
     var known = Known()
     known.see("a", at: noon)
@@ -109,18 +110,6 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   known.see("b", at: after(40))
   known.see("a", at: after(50))
   #expect(left(decision(for: known, busy: nil, at: after(900)), saying: "was run already"))
-}
-
-@Test func theStepsAreReadFromTheGatesLastLine() {
-  #expect(
-    failureKey(inEndOf: "p: a failed after 1s: gate: x\ngate: failed at p/a q/b\n")
-      == "failed at p/a q/b")
-  #expect(failureKey(inEndOf: "gate: no swift on the PATH").contains("no swift on the PATH"))
-  // a step's line that quotes the gate's end is no end of this run's
-  #expect(
-    failureKey(
-      inEndOf: "p: a failed after 1s: gate: failed at x/y\ngate: the standard refused it\n")
-      == "no step it names, its last line: gate: the standard refused it")
 }
 
 @Test func theEndOfALongOutputIsToldInWholeLinesAndSaysWhatItLeavesOut() {

@@ -589,13 +589,22 @@ private func text(of line: Line) -> String {
 }
 
 /// So the version that refuses a rule changes its `stage` alone in the code, and what README.md says of it.
-@Test func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone() throws {
-  let isComing = SwiftRule.oneOwner.stage == .coming
-  try inRepository(["Kite.swift": "let state = Mutex(0)\n"]) { folder in
+@Test(arguments: [
+  (SwiftRule.oneOwner, "let state = Mutex(0)\n", "the declaration of state names Mutex"),
+  (
+    .escapeByScalars, "let a = b.replacing(\"'\", with: \"''\")\n",
+    ".replacing(\"'\", with: \"''\") looks for ' by Characters"
+  ),
+])
+func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
+  rule: SwiftRule, source: String, what: String
+) throws {
+  let isComing = rule.stage == .coming
+  try inRepository(["Kite.swift": source]) { folder in
     for words in [["standard"], ["test"]] {
       let (status, said) = gate(words, in: folder)
       #expect(status == (isComing ? 0 : 1), "\(words): \(said)")
-      #expect(said.contains { $0.contains("one-owner") } == !isComing, "\(words): \(said)")
+      #expect(said.contains { $0.contains(rule.rawValue) } == !isComing, "\(words): \(said)")
       #expect(!said.contains { $0.contains("coming") }, "\(words): \(said)")
     }
     // the record of the standard's pass, made above, answers for none of it
@@ -603,7 +612,9 @@ private func text(of line: Line) -> String {
       let (status, said) = gate(["standard", "--coming"], in: folder)
       #expect(status == 1, "\(said)")
       let last = try #require(said.last)
-      #expect(last.contains("Kite.swift:1: the declaration of state names Mutex"), "\(last)")
+      #expect(last.contains("Kite.swift:1: \(what)"), "\(last)")
+      let names = SwiftRule.of(.coming).map(\.rawValue).joined(separator: " and ")
+      #expect(last.contains("by a rule that is coming (\(names))") == isComing, "\(last)")
     }
     try write(["old.sh": "echo  'laid out otherwise'\n"], in: folder)
     let both = gate(["standard", "--coming"], in: folder)

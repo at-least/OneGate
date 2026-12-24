@@ -221,7 +221,7 @@ func aScriptMayNotTurnStrictOptionsOffInAnyForm(body: String) throws {
 
 /// A `'` with a combining mark after it is one Character: were it not escaped, what follows it would be words, and
 /// commands, of the shell's.
-@Test(arguments: ["a'\u{301}; echo b", "'\u{301}'", "\u{301}'", "it's", "a'\r\n'b", ""])
+@Test(arguments: ["a'\u{301}; echo b", "'\u{301}'", "\u{301}'", "it's", "a''b'", "a'\r\n'b", ""])
 func aShellReadsAQuotedTextBackAsItIs(text: String) throws {
   let read = try answer(["/bin/sh", "-c", "printf '<%s>' \(quotedForTheShell(text))"])
   #expect(Array(read.utf8) == Array("<\(text)>".utf8))

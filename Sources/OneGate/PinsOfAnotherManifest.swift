@@ -1,0 +1,356 @@
+import Foundation
+
+/// The version that a manifest's first line or a version-specific manifest's name gives, a number left out as 0.
+typealias SwiftVersionNumbers = (Int, Int, Int)
+
+/// Refuses each `Package.resolved` with a `Package.swift` beside it that SwiftPM does not go by: one whose `originHash`
+/// is not the hash of the manifest SwiftPM reads there, or that has none SwiftPM reads. SwiftPM then says nothing, and a
+/// build whose build folder does not hold the packages resolves anew and asks each one's address, which refuses a
+/// container with no key. One that SwiftPM cannot read, at which it stops, is refused with the words to put it back.
+///
+/// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest. Either
+/// file may be a link, as SwiftPM reads through it. One that git-crypt keeps encrypted here is refused with the words to
+/// unlock it, as a command that makes a file anew would put another in place of one that may be right.
+func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
+  let looked = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
+    .filter {
+      ($0 as NSString).lastPathComponent == "Package.resolved" && !frozen.contains($0)
+        && !isInAFolderLeftOut($0, hiddenFoldersRead: true)
+        && FileManager.default.fileExists(
+          atPath: "\(folder(of: $0, in: repository))/Package.swift")
+    }
+  let locked = try looked.filter { try isLockedByGitCrypt("\(repository)/\($0)") }
+  let stale = try looked.filter { !locked.contains($0) }
+    .compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
+  var refused = locked.map {
+    "\($0): it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is locked: unlock it by "
+      + "git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do not delete it, as what "
+      + "it holds is not known to be wrong"
+  }
+  if !stale.isEmpty {
+    let ofTheVersionsKept =
+      "SwiftPM goes by the versions of a Package.resolved only while its originHash is the SHA-256 of the manifest, a "
+      + "comment's change included: with an older one or none every build whose build folder does not hold the packages "
+      + "yet, as in a clone or a container, resolves anew and asks every package's address for updates, so it fails with "
+      + "no network or key, and where the manifest no longer allows a version there it takes another and says nothing. "
+      + "The command that resolves twice mends it, whatever the build folder holds: each version stays that the manifest "
+      + "and the packages it takes still allow, only what they no longer allow or newly ask for is resolved, and where "
+      + "there is nothing to pin the file goes. "
+    refused += stale.map(\.line)
+    refused.append(
+      (stale.contains(where: \.keepsVersions) ? ofTheVersionsKept : "")
+        + "The commands are for the repository's root. If a command is stopped or fails on its way, run it again. Read "
+        + "what changed in the file before it is committed, as a version may have moved, or the revision of one whose tag "
+        + "was moved")
+  }
+  if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+}
+
+private func folder(of pins: String, in repository: String) -> String {
+  let folder = folderHolding(pins)
+  return folder.isEmpty ? repository : "\(repository)/\(folder)"
+}
+
+/// Each file git-crypt encrypts begins with these bytes.
+private func isLockedByGitCrypt(_ file: String) throws -> Bool {
+  try bytes(ofFile: file).starts(with: Data("\0GITCRYPT\0".utf8))
+}
+
+/// What is wrong with the file `pins` and what mends it, and whether that keeps the file's versions; nil where SwiftPM
+/// goes by it.
+private func whyItsPinsAreNotGoneBy(
+  _ pins: String, repository: String
+) throws -> (line: String, keepsVersions: Bool)? {
+  let package = folder(of: pins, in: repository)
+  let manifest = try manifestSwiftPMReads(in: package)
+  let now = try sha256(of: "\(package)/\(manifest)")
+  let text = try bytes(ofFile: "\(repository)/\(pins)")
+  // a newer SwiftPM's form, whose pins are not known here, passes by its hash alone
+  if let its = try? JSONDecoder().decode(FormAndHash.self, from: text), its.version > 3,
+    its.originHash == now
+  {
+    return nil
+  }
+  let read = originHash(in: text)
+  if case .hash(now) = read { return nil }
+  let version = try toolsVersion(ofManifest: "\(package)/\(manifest)")
+  // SwiftPM writes the form a manifest's tools version had, and the one with the hash came after 5.9
+  let raised =
+    version > (5, 9, 0)
+    ? ""
+    : "raise the swift-tools-version of \(manifest) to 5.10 or later first, as SwiftPM writes no originHash for "
+      + "\(version.0).\(version.1), then "
+  let linkedTo = try? FileManager.default.destinationOfSymbolicLink(
+    atPath: "\(repository)/\(pins)")
+  let ofTheManifest = "and the SHA-256 of the \(manifest) beside it is \(now.prefix(12))…"
+  let found: String
+  switch read {
+  case .notRead(let error):
+    let why =
+      try isASecretOfGitCrypts(pins, repository: repository)
+      ? "the reason is not shown, as git-crypt encrypts the file and the reason may hold a value of a pin"
+      : error
+    let mend = wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo, raised: raised)
+    return (
+      line: "\(pins): it cannot be read, and SwiftPM stops at it (\(why)): \(mend)",
+      keepsVersions: false
+    )
+  case .hash(let hash): found = "its originHash is \(hash.prefix(12))…, \(ofTheManifest)"
+  case .missing:
+    found =
+      "it has no originHash that SwiftPM reads, which only version 3 of the form has, \(ofTheManifest)"
+  }
+  let ofTheLink =
+    linkedTo == nil
+    ? ""
+    : "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
+  let command = commandKeepingTheVersions(of: pins, isALink: linkedTo != nil)
+  return (
+    line: "\(pins): \(found)\(ofTheLink): \(raised)\(raised.isEmpty ? "" : "run: ")\(command)",
+    keepsVersions: true
+  )
+}
+
+/// Whether git-crypt encrypts the file `pins`, or the one it leads to where it is a link, as git gives a link itself to
+/// no filter.
+private func isASecretOfGitCrypts(_ pins: String, repository: String) throws -> Bool {
+  let root = URL(fileURLWithPath: repository).resolvingSymlinksInPath().path + "/"
+  let held = URL(fileURLWithPath: "\(repository)/\(pins)").resolvingSymlinksInPath().path
+  guard held.hasPrefix(root) else { return false }
+  return try !secretsOfGitCrypt(
+    among: [String(held.dropFirst(root.count))], repository: repository
+  ).isEmpty
+}
+
+/// The first resolve goes by the file's versions and leaves them checked out in the build folder. With the file gone the
+/// second finds nothing to choose and writes what is checked out, in the form with the hash and with no package that is
+/// no longer taken. `swift package resolve` alone leaves the old hash where the versions stay. Where the first fails, the
+/// file's text stays as it was. `rm -f`, as SwiftPM itself deletes the file of a package that takes no other any more.
+///
+/// What an earlier run left in the build folder goes first, as SwiftPM changes the pins by it before it resolves. Only
+/// where the file is gone does it stay: that run was stopped after its `rm`, and the folder alone holds the versions.
+///
+/// SwiftPM writes through a link where a version changes, so a link is made a file first: `mv` puts it in the link's
+/// place. The command asks whether it is one still, as by a second run it is a file, or gone.
+private func commandKeepingTheVersions(of pins: String, isALink: Bool) -> String {
+  let file = typedInAShell([pins])
+  let own = "\(pins).own"
+  let madeAFile =
+    "if [ -L \(file) ]; then \(typedInAShell(["cp", "-L", pins, own])) && "
+    + "\(typedInAShell(["mv", "-f", own, pins])); fi"
+  let emptied = typedInAShell(["rm", "-rf", buildFolderOfTheMend(of: pins)])
+  return
+    ((isALink ? [madeAFile] : []) + [
+      "if [ -e \(file) ]; then \(emptied); fi", resolve(pins), typedInAShell(["rm", "-f", pins]),
+      resolve(pins), emptied,
+    ]).joined(separator: " && ")
+}
+
+/// With neither the file nor a build folder SwiftPM takes the newest version of each package.
+private func wordsForPinsThatCannotBeRead(
+  _ pins: String, linkedTo: String?, raised: String
+) -> String {
+  let folder = folderHolding(pins)
+  let held =
+    linkedTo.map { $0.hasPrefix("/") || folder.isEmpty ? $0 : "\(folder)/\($0)" } ?? pins
+  let mend = buildFolderOfTheMend(of: pins)
+  let command = [
+    typedInAShell(["rm", "-rf", mend, pins]), resolve(pins), typedInAShell(["rm", "-rf", mend]),
+  ].joined(separator: " && ")
+  return "put back the text of a commit in which it can be read, and look again: "
+    + typedInAShell(["git", "log", "--oneline", "--", held]) + " names the commits, and "
+    + "git checkout <commit> -- \(typedInAShell([held])) puts back one's"
+    + (linkedTo == nil ? "" : ", in the target of the link that \(pins) is")
+    + ". Only where no commit has a text that can be read, \(raised)take the newest version of each package that the "
+    + "manifest allows"
+    + (linkedTo == nil
+      ? "" : ", in a file that takes the link's place and leaves its target as it is")
+    + ": \(command)"
+}
+
+private func resolve(_ pins: String) -> String {
+  let folder = folderHolding(pins)
+  return typedInAShell([
+    "swift", "package", "--package-path", folder.isEmpty ? "." : folder,
+    "--scratch-path", buildFolderOfTheMend(of: pins), "resolve",
+  ])
+}
+
+/// One of the mend's own, as the package's may hold what changes the result: `swift package edit` leaves a package there
+/// that SwiftPM then keeps out of the file.
+private func buildFolderOfTheMend(of pins: String) -> String {
+  let folder = folderHolding(pins)
+  return folder.isEmpty ? ".build/mend" : "\(folder)/.build/mend"
+}
+
+private enum OriginHash {
+  case hash(String)
+  case missing
+  case notRead(String)
+}
+
+private struct FormAndHash: Decodable {
+  let version: Int
+  let originHash: String?
+}
+
+private func originHash(in pins: Data) -> OriginHash {
+  do {
+    return try JSONDecoder().decode(PinsSwiftPMReads.self, from: pins).originHash
+      .map(OriginHash.hash) ?? .missing
+  } catch {
+    return .notRead("\(error)")
+  }
+}
+
+/// What `ResolvedPackagesStorage` of SwiftPM 6.4.3 asks of a file's three forms; at any other it stops.
+private struct PinsSwiftPMReads: Decodable {
+  let originHash: String?
+
+  private enum Key: CodingKey { case version, object, pins, originHash }
+  private struct OfTheFirstForm: Decodable {
+    struct Pin: Decodable {
+      struct State: Decodable {
+        let version: String?
+        let revision: String
+      }
+      let repositoryURL: String
+      let state: State
+    }
+    let pins: [Pin]
+  }
+  private struct Pin: Decodable {
+    enum Kind: String, Decodable { case localSourceControl, remoteSourceControl, registry }
+    struct State: Decodable { let version, branch, revision: String? }
+    let identity: String
+    let kind: Kind
+    let location: String
+    let state: State
+  }
+
+  init(from decoder: any Decoder) throws {
+    let file = try decoder.container(keyedBy: Key.self)
+    let form = try file.decode(Int.self, forKey: .version)
+    func stops(at key: Key, _ why: String) -> DecodingError {
+      .dataCorruptedError(forKey: key, in: file, debugDescription: why)
+    }
+    let key: Key
+    let pins: [(identity: String, version: String?)]
+    switch form {
+    case 1:
+      key = .object
+      pins = try file.decode(OfTheFirstForm.self, forKey: key).pins.map {
+        (identity(ofThePackageAt: $0.repositoryURL), $0.state.version)
+      }
+    case 2, 3:
+      key = .pins
+      pins = try file.decode([Pin].self, forKey: key).map { pin in
+        // a branch is one only with its revision
+        if pin.state.version == nil, pin.state.revision == nil {
+          throw stops(at: key, "the pin of \(pin.identity) has neither a version nor a revision")
+        }
+        if pin.kind == .localSourceControl, !pin.location.hasPrefix("/") {
+          throw stops(
+            at: key, "the location of \(pin.identity), \(pin.location), is no path from the root")
+        }
+        return (pin.identity, pin.state.version)
+      }
+    default: throw stops(at: .version, "SwiftPM has no form \(form)")
+    }
+    var seen: Set<String> = []
+    for (identity, version) in pins {
+      if !seen.insert(identity.lowercased()).inserted {
+        throw stops(
+          at: key,
+          "two pins have the identity \(identity)"
+            + (form == 1 ? ", the last part of their addresses" : ""))
+      }
+      if let version, !isAVersion(version) {
+        throw stops(
+          at: key,
+          "the version of \(identity) is \(version), and SwiftPM reads three numbers, as 1.0.0")
+      }
+    }
+    originHash = form == 3 ? try file.decodeIfPresent(String.self, forKey: .originHash) : nil
+  }
+}
+
+/// As `PackageIdentityParser` of SwiftPM reads it of an address: its last part with no `.git`.
+private func identity(ofThePackageAt address: String) -> String {
+  let last =
+    (address.hasSuffix("/") ? address.dropLast() : address[...])
+    .split(separator: "/", omittingEmptySubsequences: false).last ?? ""
+  return String(last.hasSuffix(".git") ? last.dropLast(4) : last)
+}
+
+/// As `Version(versionString:)` of swift-tools-support-core parses one: three numbers that an `Int` holds, then what stands
+/// behind a - and a +.
+private func isAVersion(_ text: String) -> Bool {
+  guard
+    let match = text.wholeMatch(
+      of: /([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z.\-]*)?(?:\+[0-9A-Za-z.\-]*)?/)
+  else { return false }
+  return [match.1, match.2, match.3].allSatisfy { Int($0) != nil }
+}
+
+/// The name of the manifest that SwiftPM reads of the package in `folder`, as `ManifestLoader.findManifest` of SwiftPM
+/// 6.4.3 chooses it: the `Package@swift-….swift` of the Swift that runs, by its whole version, its first two numbers or
+/// its first; else the newest one of an older Swift, where its tools version is above `Package.swift`'s or that asks for
+/// a newer Swift; else `Package.swift`. `swift` is the version that runs, asked of it only where there is one to choose.
+func manifestSwiftPMReads(
+  in folder: String,
+  swift: () throws -> SwiftVersionNumbers = versionOfTheSwiftThatRuns
+) throws -> String {
+  let regular = "Package.swift"
+  var ofAVersion: [(version: SwiftVersionNumbers, name: String)] = []
+  for name in try FileManager.default.contentsOfDirectory(atPath: folder).sorted() {
+    guard let match = name.wholeMatch(of: /Package@swift-(\d+(?:\.\d+){0,2})\.swift/) else {
+      continue
+    }
+    ofAVersion.append((version: numbers(of: match.1), name: name))
+  }
+  if ofAVersion.isEmpty { return regular }
+  let running = try swift()
+  for key in [
+    "\(running.0).\(running.1).\(running.2)", "\(running.0).\(running.1)", "\(running.0)",
+  ] {
+    let name = "Package@swift-\(key).swift"
+    if ofAVersion.contains(where: { $0.name == name }) { return name }
+  }
+  guard
+    let newest = ofAVersion.filter({ $0.version <= running }).max(by: { $0.version < $1.version })
+  else { return regular }
+  let its = try toolsVersion(ofManifest: "\(folder)/\(newest.name)")
+  let regulars = try toolsVersion(ofManifest: "\(folder)/\(regular)")
+  return its > regulars || regulars > running ? newest.name : regular
+}
+
+private func versionOfTheSwiftThatRuns() throws -> SwiftVersionNumbers {
+  try versionOfTheSwift(printing: try answer(["swift", "--version"]))
+}
+
+/// A snapshot, `6.5-dev-<commit>` as `swiftVersion` answers it, is 6.5.0, which its SwiftPM goes by.
+func versionOfTheSwift(printing printed: String) throws -> SwiftVersionNumbers {
+  guard let version = try swiftVersion(in: printed) else {
+    throw Refused("swift --version printed no Swift version: \(printed)")
+  }
+  return numbers(of: version[...])
+}
+
+/// The version of a manifest's `// swift-tools-version:`, and 3.1, which SwiftPM takes, where there is none.
+private func toolsVersion(ofManifest file: String) throws -> SwiftVersionNumbers {
+  let text = String(decoding: try bytes(ofFile: file), as: UTF8.self)
+  let first = text.drop(while: \.isWhitespace).prefix { !$0.isNewline }
+  guard
+    let match = first.prefixMatch(
+      of: /\/\/\s*swift-tools-version:\s*(\d+(?:\.\d+){0,2})/.ignoresCase())
+  else { return (3, 1, 0) }
+  return numbers(of: match.1)
+}
+
+/// `6.4.3-dev` is 6.4.3.
+private func numbers(of version: Substring) -> SwiftVersionNumbers {
+  let all = version.split(separator: ".").prefix(3).map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+  let three = all + [0, 0, 0]
+  return (three[0], three[1], three[2])
+}

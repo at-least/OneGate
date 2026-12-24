@@ -450,7 +450,12 @@
   /// key for them stops there. Its docker answers as one that built the image does, and the package does not read, so no
   /// address is asked.
   @Test func aRefusalForThePackagesReadWithAKeyIsToldAsThatLook() throws {
-    let pins = #"{"pins": [{"location": "git@example.com:o/kit.git"}], "version": 3}"#
+    // the SHA-256 of the manifest below, without which the pins are refused before the fetch
+    let hash = "c7c4a4d4046d7a2e12e71d8d2e177fb971902d62522eba32f41e960dbfa0d52b"
+    let state = #"{"revision": "\#(String(repeating: "0", count: 40))", "version": "1.0.0"}"#
+    let pin =
+      #"{"identity": "kit", "kind": "remoteSourceControl", "location": "git@example.com:o/kit.git", "state": \#(state)}"#
+    let pins = #"{"originHash": "\#(hash)", "pins": [\#(pin)], "version": 3}"#
     try inRepository([
       "src/a": "1", "one-gate.json": describedGate([try step("unit", "true")]),
       "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n", "Package.resolved": pins,
@@ -526,8 +531,12 @@
 
   /// A step that fails in the container is named by its gate to the one outside, and by that to the run nobody watches,
   /// whose note names it, and no line of the step's that reads like the gate's.
-  @Test func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep() throws {
-    let gate = describedGate([try step("unit", "echo 'gate: failed at planted/word'; exit 1")])
+  /// The second try runs in the clone, by `one-gate test`: a step of a run of all alone too.
+  @Test(arguments: ["", ", \"only-in-all\": true"])
+  func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep(more: String) throws {
+    let gate = describedGate([
+      try step("unit", "echo 'gate: failed at planted/word'; exit 1", more)
+    ])
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")
