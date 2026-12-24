@@ -1025,20 +1025,49 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
 /// The groups run side by side, so one may read a file that was deleted since it was listed, while another refuses others.
 @Test func aFileDeletedMeanwhileHidesNothingThatIsRefusedAndOneThatStandsUnreadEndsTheLook() {
   func said(isGone: Bool) -> String {
+    func reads(_ file: String) -> () throws -> Void {
+      { throw NotRead(path: file, why: "planted words", isGone: isGone) }
+    }
     let refused = #expect(throws: (any Error).self) {
       try refuseTogether([
-        { throw NotRead(path: "planted", why: "planted words", isGone: isGone) },
-        { throw Refused("off.swift is off the standard") },
+        reads("planted"), { throw Refused("off.swift is off the standard") },
+        // a group that holds checks of its own
+        {
+          try refuseTogether([reads("planted"), reads("other"), { throw Refused("so is off.py") }])
+        },
+        reads("planted"),
       ])
     }
     return refused.map { "\($0)" } ?? ""
   }
-  let gone = said(isGone: true)
-  #expect(gone.contains("planted was not read"), "\(gone)")
-  #expect(gone.contains("off.swift is off the standard"), "\(gone)")
+  #expect(
+    said(isGone: true)
+      == "off.swift is off the standard\n\nso is off.py\n\nother planted were deleted while the files were looked at, so "
+      + "what they held is not judged: run the command again")
   let unread = said(isGone: false)
   #expect(unread.contains("planted was not read"), "\(unread)")
   #expect(!unread.contains("off.swift"), "\(unread)")
+}
+
+/// The rules on Swift's syntax read it after swift-format ran, which deletes it here, and so do other groups that listed it.
+@Test func aFileDeletedOnceItIsListedIsToldOnceByItsPathInTheRepository() async {
+  await #expect(processExitsWith: .success) {
+    try inRepository(["kite.swift": "let kite = 1\n", "off.swift": "let  a=1\n"]) { folder in
+      let system = environmentOfTheGate["PATH"] ?? ""
+      try putOnThePath(
+        "swift", "rm -f '\(folder)/kite.swift'; PATH='\(system)' exec swift \"$@\"",
+        in: "\(folder)/../bin")
+      let refused = #expect(throws: Refused.self) {
+        try refuseWhatIsNotTheStandard(repository: folder)
+      }
+      let said = refused?.description ?? ""
+      let told =
+        "kite.swift was deleted while the files were looked at, so what it held is not judged: run the command again"
+      try #require(said.components(separatedBy: "kite.swift").count == 2, "\(said)")
+      try #require(said.hasSuffix(told), "\(said)")
+      try #require(said.contains("off.swift:"), "\(said)")
+    }
+  }
 }
 
 /// While the packages are asked, each other group at work may have a program too.

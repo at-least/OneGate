@@ -33,33 +33,41 @@ func layOutCopies(
   _ layOut: (_ copies: String) throws -> LayoutOfCopies
 ) throws {
   if files.isEmpty { return }
-  try withCopies(of: files, in: repository, for: formatter) { copies, asCopied in
-    let made = try layOut(copies)
-    try refuseIfInterrupted()
-    try refuseTogether(
-      made.files.map { file in
-        {
-          let laidOut: Data
-          do throws(NotRead) { laidOut = try bytes(ofFile: "\(copies)/\(file)") } catch {
-            throw Refused(
-              "\(file): its copy, which \(formatter) laid out, was not read back, as the system answered \(error.why): the "
-                + "file is left as it was, so run one-gate format again")
+  do {
+    try withCopies(of: files, in: repository, for: formatter) { copies, asCopied in
+      let made = try layOut(copies)
+      try refuseIfInterrupted()
+      try refuseTogether(
+        made.files.map { file in
+          {
+            let laidOut: Data
+            do throws(NotRead) { laidOut = try bytes(ofFile: "\(copies)/\(file)") } catch {
+              throw Refused(
+                "\(file): its copy, which \(formatter) laid out, was not read back, as the system answered \(error.why): the "
+                  + "file is left as it was, so run one-gate format again")
+            }
+            func isAsCopied(_ now: Data) -> Bool { HashOfBytes(now) == asCopied[file] }
+            if isAsCopied(laidOut) {
+              try refuseOneSavedMeanwhile(file, in: repository, while: formatter, isAsCopied)
+            } else {
+              try writeWhole(laidOut, as: file, in: repository, while: formatter, over: isAsCopied)
+              written(file)
+            }
           }
-          func isAsCopied(_ now: Data) -> Bool { HashOfBytes(now) == asCopied[file] }
-          if isAsCopied(laidOut) {
-            try refuseOneSavedMeanwhile(file, in: repository, while: formatter, isAsCopied)
-          } else {
-            try writeWhole(laidOut, as: file, in: repository, while: formatter, over: isAsCopied)
-            written(file)
-          }
-        }
-      } + [{ if let refused = made.refused { throw refused } }])
+        } + [{ if let refused = made.refused { throw refused } }])
+    }
+  } catch let error as NotRead where error.isGone {
+    let file = error.path.replacing("\(repository)/", with: "", maxReplacements: 1)
+    throw Refused(
+      "\(file) was taken away before \(formatter) read it, so \(formatter) read none: run the command again"
+    )
   }
 }
 
 /// `work`'s answer, given a folder of copies of `files` of `repository`, each by its path, and what each file held.
 /// `tool`, which reads them there, is named where one cannot be copied: that is a refusal and no `NotRead`, so that the
-/// files of the other languages are checked and laid out all the same.
+/// files of the other languages are checked and laid out all the same. One that is gone is a `NotRead`, which
+/// `refuseTogether` tells beside what the others refuse.
 func withCopies<Made>(
   of files: [String], in repository: String, for tool: String,
   _ work: (_ copies: String, _ asCopied: [String: HashOfBytes]) throws -> Made
@@ -73,10 +81,8 @@ func withCopies<Made>(
     let hashes = try atOnce(files) { file in
       let held: Data
       do throws(NotRead) { held = try bytes(ofFile: "\(repository)/\(file)") } catch {
-        throw Refused(
-          error.isGone
-            ? "\(file) was taken away before \(tool) read it, so \(tool) read none: run the command again"
-            : "\(error)")
+        if error.isGone { throw error }
+        throw Refused("\(error)")
       }
       do { try makeFile("\(copies)/\(file)", holding: held) } catch {
         throw Refused(

@@ -321,7 +321,11 @@ package func refuseWhatIsNotTheStandard(
   }
   for group in ran { packages.learn(group.answers) }
   for line in ran.flatMap(\.said) { say(line) }
-  try refuseTogether(ran.map { group in { try group.result.get() } })
+  do { try refuseTogether(ran.map { group in { try group.result.get() } }) } catch let error
+    as RefusedAsFilesWent
+  {
+    throw Refused(error.told(in: repository))
+  }
 }
 
 /// What a group of the standard has of its own as it runs beside the others, read once all have ended.
@@ -357,13 +361,18 @@ private final class CheckTimes: ~Sendable {
 /// is to mend.
 func refuseTogether(_ checks: [() throws -> Void]) throws {
   var refused: [Refused] = []
+  var gone: Set<String> = []
   for check in checks {
     do {
       try check()
-    } catch let error as NotRead where !error.isGone {
-      // the other checks read the same files, and would say the same; one deleted meanwhile is this check's alone, as
-      // another may have read it before
-      throw error
+    } catch let error as NotRead {
+      // the other checks read the same files, and would say the same; one deleted meanwhile hides nothing of theirs, as
+      // they may have read it before
+      if !error.isGone { throw error }
+      gone.insert(error.path)
+    } catch let error as RefusedAsFilesWent {
+      refused += error.refused
+      gone.formUnion(error.gone)
     } catch let refusal as Refused {
       refused.append(refusal)
     } catch {
@@ -372,9 +381,32 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
     // what a signal ended says nothing of the files
     try refuseIfInterrupted()
   }
+  if !gone.isEmpty { throw RefusedAsFilesWent(refused: refused, gone: gone) }
   if refused.count == 1, let only = refused.first { throw only }
   if !refused.isEmpty {
     throw Refused(refused.map(\.description).joined(separator: "\n\n"))
+  }
+}
+
+/// What checks refused beside the files that were deleted once one of them had listed them, each of which is told once,
+/// however many checks met it.
+struct RefusedAsFilesWent: Error, CustomStringConvertible {
+  fileprivate let refused: [Refused]
+  /// Their paths.
+  fileprivate let gone: Set<String>
+
+  var description: String { told(in: "") }
+
+  /// Each file by its path in `folder`.
+  fileprivate func told(in folder: String) -> String {
+    let files = gone.map {
+      $0.hasPrefix("\(folder)/") ? String($0.dropFirst(folder.count + 1)) : $0
+    }
+    let one = files.count == 1
+    let told =
+      "\(files.sorted().joined(separator: " ")) \(one ? "was" : "were") deleted while the files were looked at, so what "
+      + "\(one ? "it" : "they") held is not judged: run the command again"
+    return (refused.map(\.description) + [told]).joined(separator: "\n\n")
   }
 }
 
