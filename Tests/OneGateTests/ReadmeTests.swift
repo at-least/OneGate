@@ -235,12 +235,11 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   for sentence in [
     "and `one-gate due` ends with \(notEachLookedAt) for it.",
     "the others are looked at, and `one-gate due` ends with \(notEachLookedAt).",
-    "so there a step that changes files ends with \(atTheSecond) (below)",
+    "so there a step that changes files ends with \(atTheSecond) (above)",
     "A run that decides nothing of the commit is neither, and ends with \(atTheSecond) or \(notSurelyTheCommits) (below).",
     "With \(atTheSecond) the first try failed as a commit's failure does, and the second passed.",
     "It is \(atTheSecond) too where the second try ran nothing",
-    "With \(notSurelyTheCommits) the gate itself did not end by itself at a try",
-    "runs of it ended with \(notSurelyTheCommits) or \(atTheSecond);",
+    "With \(notSurelyTheCommits) nothing is wrong with the commit for all that is known",
     "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where it found nothing and origin "
       + "did not take its note.",
     "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
@@ -252,6 +251,41 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     of: /[^.]*\b(?:6[0-9]|7[0-9])\b/
   ).map { String($0.output) }
   #expect(others == [], "hold each here by the constant it is of")
+}
+
+/// The README says once, in one table, whose a failure is at each place a gate stops at: a place that is added is refused
+/// here until it has its row, and so is one whose failure becomes another's.
+@Test func theREADMESaysOfEachPlaceAGateStopsAtWhoseTheFailureIs() throws {
+  let places: [(said: String, stopped: WhereAGateStopped)] =
+    LookBeforeTheParts.allCases.map { ($0.rawValue, .look($0)) }
+    + [
+      ("a check or a step", .parts(["failed at p/a"])),
+      (
+        "steps that failed for the crash of another repository's test program alone",
+        .parts(["failed at p/a"], isOfAnothersCrash: true)
+      ),
+    ]
+    + StopAfterTheParts.allCases.map {
+      ("after the last part, as \($0.rawValue)", .afterItsLastPart($0))
+    }
+    + [
+      (
+        "nowhere it names: free memory waited for in vain, a pass it could not record, another error of the gate's own",
+        .nowhereItNames
+      )
+    ]
+  let rows = places.map { said, stopped in
+    let run = GateRun(end: .exited(1), log: "", gaveWay: false, stopped: stopped)
+    let failure = Failure(key: "", told: "", isSaidByItsOutput: false, run: run)
+    let whose = isOfTheCommit([failure]) ? "the commit's" : "not surely the commit's"
+    return "| \(said) | \(whose) |"
+  }
+  let table = (["| where a try stopped | whose failure it is |", "| --- | --- |"] + rows)
+    .joined(separator: "\n")
+  #expect(
+    try readme().contains("\n\n\(table)\n\n"),
+    "README.md's table of whose a failure is is to be:\n\(table)"
+  )
 }
 
 /// The README speaks of each subcommand the program has and of what stands in one's place, and of no other.
