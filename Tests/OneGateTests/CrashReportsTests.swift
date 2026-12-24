@@ -101,11 +101,22 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
     [0xcafe_babe, 2, 0, 0, 64, UInt32(one.count), 3, 0, 0, 64 + UInt32(one.count), 64, 3].flatMap(
       big)
   let forTwo = two + [UInt8](repeating: 0, count: 64 - two.count) + one + program(kind: 2)
+  let archive = Array("!<arch>\n".utf8) + [UInt8](repeating: 0, count: one.count - 8)
+  let whole = { (ids: [String]) in IdentifiersOfAProgram(ids: ids) }
+  let lacksOne = { (ids: [String]) in IdentifiersOfAProgram(ids: ids, lacksOne: true) }
   for (bytes, wanted) in [
-    (one, [id]), (program(kind: 2), [id]), (program(kind: 8), [id]), (forTwo, [id, id]),
-    (Array(one.prefix(40)), []), (program(kind: 1), nil), (big(0xcafe_babe) + big(61), nil),
+    (one, whole([id])), (program(kind: 2), whole([id])), (program(kind: 8), whole([id])),
+    (forTwo, whole([id, id])), (Array(one.prefix(40)), lacksOne([])),
+    (Array(one.prefix(20)), lacksOne([])),
+    // the second cut before its UUID, in its header, and whole away; and the table that says where each is
+    (Array(forTwo.dropLast(40)), lacksOne([id])), (Array(forTwo.dropLast(60)), lacksOne([id])),
+    (Array(forTwo.prefix(64 + one.count)), lacksOne([id])),
+    (Array(forTwo.prefix(30)), lacksOne([])),
+    // libraries that the linker takes objects of, for two processors
+    (Array(forTwo.prefix(64)) + archive + archive, nil),
+    (program(kind: 1), nil), (big(0xcafe_babe) + big(61), nil),
     (Array("#!/bin/sh\n".utf8), nil), ([], nil),
-  ] as [([UInt8], [String]?)] {
+  ] as [([UInt8], IdentifiersOfAProgram?)] {
     try inFolder { folder in
       try Data(bytes).write(to: URL(fileURLWithPath: "\(folder)/file"))
       #expect(try identifiers(ofTheProgram: "\(folder)/file") == wanted, "\(bytes.prefix(16))")
@@ -120,7 +131,7 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
       let named = printed.split(separator: "\n").compactMap {
         $0.split(separator: " ").dropFirst().first?.lowercased()
       }
-      #expect(try identifiers(ofTheProgram: file) == named)
+      #expect(try identifiers(ofTheProgram: file) == IdentifiersOfAProgram(ids: named))
     }
   }
 #endif

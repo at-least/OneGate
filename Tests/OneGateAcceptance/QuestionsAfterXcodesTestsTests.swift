@@ -26,6 +26,9 @@ private func program(_ uuid: String?) -> String {
     }.joined() + "'"
 }
 
+/// The words of a shell that print the head of a program for two processors, cut short before it says where each is.
+private let programCutShort = #"printf '\312\376\272\276\000\000\000\002'"#
+
 /// What stands in the program of the tests' bundle.
 private let ownIdentifier = "44bc71dd-0c9e-353e-a260-403979b6ccd2"
 
@@ -236,12 +239,15 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
     "\(ran.text)")
 }
 
-/// A tool that the tests start holds none of them, and no test need tell that it crashed.
-@Test func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed() throws {
-  let id = "649f55ba-16b5-3abc-9f64-824187ce892f"
+private let toolsIdentifier = "649f55ba-16b5-3abc-9f64-824187ce892f"
+
+/// A tool that the tests start holds none of them, and no test need tell that it crashed. Of one that is read in part
+/// alone a report may name a UUID that is not known, and it is told by its name.
+@Test(arguments: [program(toolsIdentifier), programCutShort])
+func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed(built: String) throws {
   let ran = try run([
-    "build-does": "\(program(id)) >dd/Build/Products/kite-tool",
-    "crashed": report(of: "kite-tool", id, process: "kite-tool"),
+    "build-does": "\(built) >dd/Build/Products/kite-tool",
+    "crashed": report(of: "kite-tool", toolsIdentifier, process: "kite-tool"),
   ])
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
@@ -260,12 +266,19 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   ),
   (
     ["crashed": ofTheTests, "build-does": "echo >dd/Build/Products/KiteTests.xctest/KiteTests"],
-    "/KiteTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not\n"
+    "/KiteTests.xctest/KiteTests names no UUID, or none for one of the processors it is for, by which a report is told to be of these tests or not\n"
+  ),
+  (
+    [
+      "crashed": ofTheTests,
+      "build-does": "\(programCutShort) >dd/Build/Products/KiteTests.xctest/KiteTests",
+    ],
+    "/KiteTests.xctest/KiteTests names no UUID, or none for one of the processors it is for, by which a report is told to be of these tests or not\n"
   ),
   (
     // beside another whose program has one
     ["crashed": ofTheTests, "build-does": buildsMoreTests(program(nil))],
-    "/MoreTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not\n"
+    "/MoreTests.xctest/KiteTests names no UUID, or none for one of the processors it is for, by which a report is told to be of these tests or not\n"
   ),
   (
     ["run-does": #"mkdir "$state/reports/KiteTests.ips""#],
@@ -649,7 +662,7 @@ func whatFailedBesideAnothersCrashIsNamedAndStaysAFailureOfTheStep(
   ),
   (
     ["build-does": buildsMoreTests(program(nil))],
-    "/MoreTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not"
+    "/MoreTests.xctest/KiteTests names no UUID, or none for one of the processors it is for, by which a report is told to be of these tests or not"
   ),
   (
     // the one of a crash of the tests found no room, and one of before was dated anew for it

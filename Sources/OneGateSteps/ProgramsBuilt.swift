@@ -7,7 +7,7 @@ struct ProgramsBuilt {
   private var ids: Set<String> = []
   /// Those of the programs of the test bundles among them.
   private var idsOfTheTests: Set<String> = []
-  /// The names of those that hold no UUID, of which a report names the name alone.
+  /// The names of those of which not every processor's UUID is known: a crash in one is told by the name alone.
   private var namesOfThoseWithNone: Set<String> = []
   /// The names of all.
   private(set) var names: Set<String> = []
@@ -23,21 +23,22 @@ struct ProgramsBuilt {
     for path in paths where !isXcodesRunner(path, holding: bundles) {
       let file = "\(products)/\(path)"
       guard try files.attributesOfItem(atPath: file)[.type] as? FileAttributeType == .typeRegular,
-        let ids = try identifiers(ofTheProgram: file)
+        let program = try identifiers(ofTheProgram: file)
       else { continue }
       let name = (path as NSString).lastPathComponent
       names.insert(name)
-      self.ids.formUnion(ids)
-      if ids.isEmpty { namesOfThoseWithNone.insert(name) }
+      ids.formUnion(program.ids)
+      if program.lacksOne { namesOfThoseWithNone.insert(name) }
     }
     for bundle in bundles {
       guard let program = Bundle(path: "\(products)/\(bundle)")?.executablePath else {
         throw Refused("\(products)/\(bundle) holds no program, \(Self.isTold)")
       }
-      guard let ids = try identifiers(ofTheProgram: program), !ids.isEmpty else {
-        throw Refused("\(program) names no UUID, \(Self.isTold)")
+      guard let read = try identifiers(ofTheProgram: program), !read.lacksOne else {
+        throw Refused(
+          "\(program) names no UUID, or none for one of the processors it is for, \(Self.isTold)")
       }
-      idsOfTheTests.formUnion(ids)
+      idsOfTheTests.formUnion(read.ids)
     }
   }
 
@@ -73,12 +74,20 @@ private func isXcodesRunner(_ path: String, holding bundles: [String]) -> Bool {
 /// How much of a program its load commands may take, by far more than any has: past it they are not read.
 private let bytesOfLoadCommandsRead = 1 << 20
 
-/// The UUID a linker gave the program, library or bundle in `file`, one for each processor it is for, in small letters, and
-/// none where it has none; nil for any other file, an object file among them, which no process loads.
+/// The UUIDs a linker gave a program, library or bundle.
+struct IdentifiersOfAProgram: Equatable {
+  /// One for each processor it is for, in small letters.
+  var ids: [String] = []
+  /// Whether it has none for some processor, or that cannot be read, as of a file cut short.
+  var lacksOne = false
+}
+
+/// The UUIDs of the program, library or bundle in `file`; nil for any other file, an object file among them, which no
+/// process loads.
 ///
 /// They are read as <mach-o/loader.h> and <mach-o/fat.h> have them, and not asked of dwarfdump, so that no answer is
 /// waited for, and each file is told apart from one that it says nothing of.
-func identifiers(ofTheProgram file: String) throws -> [String]? {
+func identifiers(ofTheProgram file: String) throws -> IdentifiersOfAProgram? {
   let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
   defer { try? handle.close() }
   func bytes(_ count: Int, at offset: UInt64) throws -> [UInt8]? {
@@ -89,16 +98,14 @@ func identifiers(ofTheProgram file: String) throws -> [String]? {
   func number(_ bytes: some Collection<UInt8>) -> UInt64 {
     bytes.reduce(0) { $0 << 8 | UInt64($1) }
   }
-  /// The program for one processor that begins at `start`.
+  /// The program for one processor that begins at `start`, its UUID nil where it has none or is cut short; nil of what is
+  /// no program.
   func identifier(at start: UInt64) throws -> (isLoaded: Bool, id: String?)? {
-    guard let header = try bytes(28, at: start) else { return nil }
+    guard let magic = try bytes(4, at: start) else { return (true, nil) }
+    guard [0xfeed_facf, 0xfeed_face].contains(number(magic.reversed())) else { return nil }
+    guard let header = try bytes(28, at: start) else { return (true, nil) }
     func field(_ index: Int) -> UInt64 { number(header[index * 4..<index * 4 + 4].reversed()) }
-    let sizeOfHeader: UInt64
-    switch field(0) {
-    case 0xfeed_facf: sizeOfHeader = 32
-    case 0xfeed_face: sizeOfHeader = 28
-    default: return nil
-    }
+    let sizeOfHeader: UInt64 = field(0) == 0xfeed_facf ? 32 : 28
     // a program, a dynamic library and a bundle
     guard [2, 6, 8].contains(field(3)) else { return (false, nil) }
     let size = Int(field(5))
@@ -120,6 +127,8 @@ func identifiers(ofTheProgram file: String) throws -> [String]? {
     }
     return (true, nil)
   }
+  // a file that holds less is no program, and what a table names is one, though it be cut short before it
+  guard try bytes(4, at: 0) != nil else { return nil }
   var starts: [UInt64] = [0]
   if let head = try bytes(8, at: 0) {
     let magic = number(head[0..<4])
@@ -129,10 +138,14 @@ func identifiers(ofTheProgram file: String) throws -> [String]? {
       guard count < 45 else { return nil }
       // of each, the bytes of its entry, and of the offset it has there after two numbers of the processor
       let (size, width) = magic == 0xcafe_babe ? (20, 4) : (32, 8)
-      guard let table = try bytes(count * size, at: 8) else { return nil }
+      guard let table = try bytes(count * size, at: 8) else {
+        return IdentifiersOfAProgram(lacksOne: true)
+      }
       starts = (0..<count).map { number(table[($0 * size + 8)..<($0 * size + 8 + width)]) }
     }
   }
   let found = try starts.compactMap(identifier(at:)).filter(\.isLoaded)
-  return found.isEmpty ? nil : found.compactMap(\.id)
+  if found.isEmpty { return nil }
+  return IdentifiersOfAProgram(
+    ids: found.compactMap(\.id), lacksOne: found.contains { $0.id == nil })
 }
