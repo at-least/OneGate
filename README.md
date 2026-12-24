@@ -425,11 +425,11 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     stop stands where no error can leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that
     does not throw and whose type says what it conforms to or inherits, or that is in an extension, as a protocol may
     hold it to that, but not in a `private` one, which meets no protocol's, nor by `Sendable`, which asks for no
-    function; and in what is no function that can throw any error, as a setter, a `deinit`, a `defer` or one that
-    `rethrows`. Not seen: a stop in a closure or in the value of a stored variable (`let kites: URL = { …
-    fatalError("…") }()`), as the syntax does not tell where an error may leave a closure, and none leaves the other;
-    test support in an Xcode project, a target that no other depends on, and a trap that is no call (`list[9]`). A
-    function made to end the process, which a test calls in `#expect(processExitsWith:)`, is named too, as nothing in
+    function; and in what is no function that can throw any error, as a setter, a getter beside one, a `deinit`, a
+    `defer` or one that `rethrows`. Not seen: a stop in a closure or in the value of a stored variable (`let kites: URL
+    = { … fatalError("…") }()`), as the syntax does not tell where an error may leave a closure, and none leaves the
+    other; test support in an Xcode project, a target that no other depends on, and a trap that is no call (`list[9]`).
+    A function made to end the process, which a test calls in `#expect(processExitsWith:)`, is named too, as nothing in
     its own file tells it from another. Its stop is written in the closure of that `#expect` instead, where
     `no-crash-in-tests` lets it stand; where several tests need the function, it ends by `exit(1)`, or by `abort()`
     where the test is of a signal.

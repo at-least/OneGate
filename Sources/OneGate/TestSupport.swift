@@ -33,8 +33,9 @@ func mendInPlace(of stop: Stop, by ending: String, short: String, told: String =
 
 /// Whether an error thrown where the node stands may leave by the function around it, that being made to throw where it
 /// does not yet. None leaves what is no function's: a closure, as nothing here tells whether it may throw, the value of a
-/// stored variable or of a parameter's default, a `defer`, a `deinit`, an attribute and a setter; nor one that is held to its type, as
-/// `throws(KiteError)`, or to what it is given, by `rethrows`; nor one that something else may have not throw.
+/// stored variable or of a parameter's default, a `defer`, a `deinit`, an attribute and a setter; nor a getter beside a
+/// setter, as Swift takes none beside one that throws; nor one that is held to its type, as `throws(KiteError)`, or to what
+/// it is given, by `rethrows`; nor one that something else may have not throw.
 func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
   func mayThrow(_ declaration: some SyntaxProtocol, _ effects: ThrowsClauseSyntax?) -> Bool {
     guard let effects else { return !mayBeHeldToNotThrow(declaration) }
@@ -50,7 +51,8 @@ func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
       return mayThrow(made, made.signature.effectSpecifiers?.throwsClause)
     }
     if let accessor = here.as(AccessorDeclSyntax.self) {
-      return accessor.accessorSpecifier.tokenKind == .keyword(.get)
+      let beside = accessor.parent?.as(AccessorDeclListSyntax.self)
+      return accessor.accessorSpecifier.tokenKind == .keyword(.get) && beside?.count == 1
         && mayThrow(accessor, accessor.effectSpecifiers?.throwsClause)
     }
     if here.is(AccessorBlockSyntax.self) { return mayThrow(here, nil) }

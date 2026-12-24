@@ -197,6 +197,7 @@ private let placesInWhatGivesAValue: [(text: String, told: String)] = [
   "struct A { static let host = ProcessInfo.processInfo.hostName }",
   "func f(_ host: String = Host.current().name ?? \"mac\") {}",
   "@Test(arguments: [ProcessInfo.processInfo.hostName]) func f(_ host: String) {}",
+  "struct A { var host: String { get { ProcessInfo.processInfo.hostName } set {} } }",
 ])
 func theNameInATestIsTakenOutOfWhatNoErrorLeaves(text: String) {
   let told =
