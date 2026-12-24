@@ -6,7 +6,8 @@ private let reportWriter = "ReportCrashService"
 /// The reports of processes of one name that macOS keeps in a user's folder, whatever their days, as read on macOS
 /// 27.3.1 in what writes them and seen by writing some with it to a folder of a test's own.
 /// (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold more of one name.) Files in the folder
-/// Retired there count for nothing, and removing one makes room at once. Of a crash past them:
+/// Retired there count for nothing. Removing one makes room once the Mac has been restarted, and not at once: a crash
+/// reporter that runs since before was seen to go on counting the files that were removed. Of a crash past them:
 /// - where the same crash is among those kept, it writes nothing, and dates one of these anew;
 /// - where another crash is there more than once, it deletes the oldest report of that one, dates another of it anew, and
 ///   writes the new report;
@@ -239,7 +240,7 @@ struct CrashReportsHeld {
       "\(folder) holds \(all.count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name"
       + (old.isEmpty
         ? ", all written since the run began: once they are read, take some away"
-        : "; this makes room for more, by the oldest: \(typedInAShell(["rm"] + old))")
+        : "; this makes room for more once this Mac has been restarted, by the oldest: \(typedInAShell(["rm"] + old))")
   }
 
   private func of(_ process: String) -> [String] {

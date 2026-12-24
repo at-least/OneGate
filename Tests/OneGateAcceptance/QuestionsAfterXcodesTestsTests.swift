@@ -883,7 +883,8 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
     full.says(
       "tests: whether a process of these tests crashed as it exited is not known, as its report may not have been written: "
         + "\(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name; this makes room for "
-        + "more, by the oldest: rm \(full.reports)/\(process)-"), "\(full.text)")
+        + "more once this Mac has been restarted, by the oldest: rm \(full.reports)/\(process)-"),
+    "\(full.text)")
   for others in [kept(24, of: process), kept(25, of: "Swallow")] {
     let ran = try run(planted.merging(others) { $1 })
     #expect(ran.end == .exited(0), "\(ran.text)")
