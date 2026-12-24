@@ -77,6 +77,14 @@
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
           "reads": ["Package.resolved", "Sources", "Tests/InterruptedGate"],
           "reads-its-sources": true
+        },
+        {
+          "step": "closure-beside-a-macro",
+          "why": "the acceptance step runs this test too, but no gate says again what a test prints: here it says whether this machine's Swift still needs the rule, and fails for no Swift",
+          "run": ["swift", "test", "--skip-build", "--filter", "theRuleStaysWhileThisSwiftMistakesAMacrosClosure"],
+          "says": "closure-beside-a-macro ",
+          "reads": ["Package.resolved", "Package.swift", "Sources", "Tests/Fixtures", "Tests/OneGateAcceptance"],
+          "fix": "mend the look, in Tests/OneGateAcceptance/ClosuresOfMacrosTests.swift, by the error above"
         }
       ]
     }

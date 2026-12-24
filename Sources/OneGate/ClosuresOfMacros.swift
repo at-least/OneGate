@@ -8,8 +8,8 @@ import SwiftSyntax
 // stops with "function type mismatch" instead.
 // https://github.com/swiftlang/swift/issues/93626 and https://github.com/swiftlang/swift/issues/92690 tell of it, the
 // second in Swift 6.2.4 and 6.3.3 too. Its mend is on the branch of 6.5 and not in 6.4.4. What is found here is what
-// trials with 6.4.3 made go wrong. aClosureInAMacrosArgumentIsStillCompiledUnderAnothersName (Tests/OneGateAcceptance)
-// shows the fault, and fails once this machine's Swift has the mend.
+// trials with 6.4.3 made go wrong. theRuleStaysWhileThisSwiftMistakesAMacrosClosure (Tests/OneGateAcceptance) looks
+// whether this machine's Swift still has the fault, and says what is to be done where it has it no more.
 
 /// What the compiler makes a closure of, by what the syntax tells of its type.
 enum KindOfClosure: Equatable {
