@@ -207,7 +207,10 @@ private func failure(of run: GateRun, stopped: WhereAGateStopped) -> Failure {
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
     isSaidByItsOutput = stopped.steps == nil
-    return failureKey(of: stopped.steps, inEndOf: log)
+    let key = failureKey(of: stopped.steps, inEndOf: log)
+    // another failure than the same step's own, which is told though this one was
+    return stopped.isOfAnothersCrash
+      ? "\(key), for the crash of another repository's test program" : key
   }
   return Failure(
     key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,
@@ -311,6 +314,10 @@ package func message(
       + "cause: find which."
     : "So a step's end is left to chance, the machine's load or another run beside it: find which from the "
       + "output, and mend the test or what it waits for."
+  let nothingToMend =
+    run.failures.allSatisfy(\.stopped.isOfAnothersCrash)
+    ? "Nothing of it is to be mended: UI tests failed as another repository's test program crashed on the Mac while they "
+      + "ran, which the lines of their steps name." : nil
   let what: String
   let wanted: String
   switch run.end {
@@ -325,12 +332,12 @@ package func message(
   case .passedAtTheSecondRun:
     what =
       "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
-    wanted = "\(teller.inPlaceOfAMend ?? chance) \(noNoteOfAPass)"
+    wanted = "\(teller.inPlaceOfAMend ?? nothingToMend ?? chance) \(noNoteOfAPass)"
   case .foundAPass:
     let whose = run.failures[0].whosePass
     what = "\(failed), and nothing ran once more, as \(whose)"
     wanted =
-      "\(teller.inPlaceOfAMend ?? chance) This run gives the commit no note of a pass, which a release of it needs: where "
+      "\(teller.inPlaceOfAMend ?? nothingToMend ?? chance) This run gives the commit no note of a pass, which a release of it needs: where "
       + "it has none by now, one-gate test --all --note in this clone notes the pass recorded"
   case .failed:
     what = failed
@@ -345,7 +352,7 @@ package func message(
           : "one-gate test runs those steps until they pass. ")
       + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
       + "git ignores or of the machine, is not seen by it: one-gate test --all --note shows whether main passes then."
-    wanted = teller.inPlaceOfAMend ?? mend
+    wanted = teller.inPlaceOfAMend ?? nothingToMend.map { "\($0) \(noNoteOfAPass)" } ?? mend
   }
   let told = ["\(teller.run) did not pass: \(what).", wanted, teller.also]
   let files = lineOfTheFiles(run.logs)

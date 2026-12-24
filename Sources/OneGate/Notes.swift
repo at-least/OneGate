@@ -14,9 +14,9 @@ package let passedWithNoNote: Int32 = 75
 /// (`isOfTheCommit`), and the second passed, or found a pass of every step recorded meanwhile.
 let passedAtTheSecondRunAlone: Int32 = 76
 
-/// The exit status of `one-gate test --all --note --unattended` where the run failed and the cause may be the machine's or
-/// the network's (`isOfTheCommit`), whether or not it passed when it ran once more, so that a program that starts it asks
-/// for no mend of the commit, as it does at 1.
+/// The exit status of `one-gate test --all --note --unattended` where the run failed and the cause may be the machine's, the
+/// network's or another repository's crash (`isOfTheCommit`), whether or not it passed when it ran once more, so that a
+/// program that starts it asks for no mend of the commit, as it does at 1.
 let notSurelyTheCommits: Int32 = 78
 
 /// The exit status of `one-gate test --all --note --unattended` where no run came to an end, so nothing is known of the

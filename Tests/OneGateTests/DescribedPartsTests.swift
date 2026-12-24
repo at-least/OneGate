@@ -11,15 +11,17 @@ private func described(_ steps: String, checks: String = "") -> String {
     + (steps.isEmpty ? "" : ", \"steps\": [\(steps)]") + "}]}\n"
 }
 
-private func run(_ folder: String, _ run: Run = .changed) throws -> (
-  status: Int32, said: [Line]
-) {
+private func run(
+  _ folder: String, _ run: Run = .changed, clock: @escaping ClockOfBounds = { .now }
+) throws -> (status: Int32, said: [Line]) {
   let repository = try Repository(holding: folder)
   let made = try description(
     reading: try Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
     files: try repository.files())
   var said: [Line] = []
-  let status = runGate(made.gateParts(), repository: folder, run: run) { said.append($0) }
+  let status = runGate(made.gateParts(clock: clock), repository: folder, run: run) {
+    said.append($0)
+  }
   return (status, said)
 }
 
@@ -36,8 +38,10 @@ private func entries(_ said: [Line]) -> [String] {
   }
 }
 
-private func entriesSaid(in folder: String) throws -> [String] {
-  entries(try run(folder).said)
+private func entriesSaid(
+  in folder: String, clock: @escaping ClockOfBounds = { .now }
+) throws -> [String] {
+  entries(try run(folder, clock: clock).said)
 }
 
 /// A step that appends its name to the file `ran`, which git ignores.
@@ -645,21 +649,42 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
-/// One that prints is let run on past the silence it is given.
-@Test func aProgramThatFallsSilentIsEndedAndOneThatPrintsIsNot() throws {
+/// The clock stands still until the line is printed, however long the shell takes to come there, and goes on a minute later.
+@Test func aProgramThatFallsSilentIsEnded() throws {
   let file = described(
-    "{\"step\": \"talks\", \"run\": [\"sh\", \"-c\", \"for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.3; done\"], "
-      + "\"stops-when-silent\": 2, \"always-runs\": true, \"fix\": \"mend it\"},"
-      + "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; sleep 900\"], \"stops-when-silent\": 1, "
-      + "\"always-runs\": true, \"fix\": \"mend it\"}")
-  try inRepository(["a": "1", descriptionFile: file]) { folder in
-    let said = try entriesSaid(in: folder)
+    "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; touch printed; sleep 900\"], "
+      + "\"stops-when-silent\": 1, \"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["a": "1", ".gitignore": "printed\n", descriptionFile: file]) { folder in
+    let start = ContinuousClock.now
+    let said = try entriesSaid(in: folder) {
+      FileManager.default.fileExists(atPath: "\(folder)/printed") ? .now + .seconds(60) : start
+    }
     #expect(
       said == [
-        "p: talks passed",
-        "p: hangs failed: began\nsh -c echo began; sleep 900 printed nothing for 1 s after these lines, so it was ended as "
-          + "hung (where what its last line began takes longer, raise \"stops-when-silent\"): mend it",
+        "p: hangs failed: began\nsh -c echo began; touch printed; sleep 900 printed nothing for 1 s after these lines, so it "
+          + "was ended as hung (where what its last line began takes longer, raise \"stops-when-silent\"): mend it"
       ])
+  }
+}
+
+/// It prints four lines, each once the one before was looked for, and each 1.5 s after it by the clock: none falls silent
+/// for the 2 s it may, and all of them take longer.
+@Test func aProgramThatPrintsRunsOnPastTheSilenceItMayFallIn() throws {
+  let file = described(
+    "{\"step\": \"talks\", \"run\": [\"sh\", \"-c\", \"for i in 1 2 3 4; do echo $i; touch printed-$i; "
+      + "until [ -e looked-$i ]; do sleep 0.05; done; done\"], "
+      + "\"stops-when-silent\": 2, \"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["a": "1", ".gitignore": "*-[0-4]\n", descriptionFile: file]) { folder in
+    let start = ContinuousClock.now
+    let said = try entriesSaid(in: folder) {
+      let printed = (1...4).filter {
+        FileManager.default.fileExists(atPath: "\(folder)/printed-\($0)")
+      }.count
+      _ = FileManager.default.createFile(atPath: "\(folder)/looked-\(printed)", contents: nil)
+      return start + .seconds(1.5) * printed
+    }
+    // its own line, and the part's at the end
+    #expect(said == ["p: talks passed", "p: passed talks"])
   }
 }
 

@@ -493,13 +493,16 @@ func passedInAnEarlierRun(
 
 /// The last line of a run whose parts did not pass, and before it the same for the program that started it. Of `ends`
 /// those that name no check and no step, which `stopped` lacks, are the folders the parts left. `needARunOfAll` is as
-/// `WhereAGateStopped.parts` has it.
+/// `WhereAGateStopped.parts` has it, and so is `isOfAnothersCrash`.
 private func sayTheEnds(
-  _ ends: [String], naming stopped: [String], needARunOfAll: Bool, say: (Line) -> Void
+  _ ends: [String], naming stopped: [String], needARunOfAll: Bool, isOfAnothersCrash: Bool,
+  say: (Line) -> Void
 ) {
   sayToTheStarter(
     stopped.isEmpty
-      ? .afterItsLastPart(.folderLeft) : .parts(stopped, needARunOfAll: needARunOfAll), say: say
+      ? .afterItsLastPart(.folderLeft)
+      : .parts(stopped, needARunOfAll: needARunOfAll, isOfAnothersCrash: isOfAnothersCrash),
+    say: say
   )
   say(.failed("gate: \(ends.joined(separator: "; "))"))
 }
@@ -547,7 +550,9 @@ private func passed(
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll, say: say)
+    sayTheEnds(
+      ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll,
+      isOfAnothersCrash: ran.isOfAnothersCrash, say: say)
     return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
@@ -769,7 +774,9 @@ private func runChanged(
   // before the last line, which names the steps that failed
   began?.sayWhichChanged(asOf: lookAtTheFiles, say)
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll, say: say)
+    sayTheEnds(
+      ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll,
+      isOfAnothersCrash: ran.isOfAnothersCrash, say: say)
     return 1
   }
   // as of a description that a step wrote anew: that is an error of the run's, which says nothing of the commit

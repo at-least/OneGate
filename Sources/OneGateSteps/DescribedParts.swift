@@ -298,6 +298,7 @@ private final class DescribedRun {
     if !failed.isEmpty, step.onlyOn.map({ $0 == .current }) ?? true {
       steps.fail(
         step.name, "not run, as \(failed.joined(separator: " and ")) failed, which it rests on")
+      if failed.allSatisfy(steps.failedForAnothersCrash) { steps.noteAnothersCrash(step.name) }
       ended[step.name] = .failed
       return
     }
@@ -328,6 +329,7 @@ private final class DescribedRun {
     for name in step.needs where ended[name] != .passed {
       guard let needed = part.steps.first(where: { $0.name == name }) else { continue }
       if ended[name] == .failed {
+        if steps.failedForAnothersCrash(name) { steps.noteAnothersCrash(step.name) }
         throw Refused("\(name), which it needs, failed, so it did not run")
       }
       steps.say("\(name), which was skipped, runs first, as \(step.name) needs what it leaves")
@@ -336,6 +338,7 @@ private final class DescribedRun {
         try work(of: needed)
       } catch {
         ended[name] = .failed
+        if steps.failedForAnothersCrash(name) { steps.noteAnothersCrash(step.name) }
         throw Refused("\(error)\n\(name), which it needs, failed, so it did not run")
       }
       ended[name] = .passed
@@ -572,7 +575,16 @@ private final class DescribedRun {
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
       }
     }
-    let start = Date()
+    let build = BuildForTests(
+      derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
+      secondsForAnAnswer: questions.secondsForAnAnswer)
+    // one written late is of a crash before these tests
+    if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+      steps.say(
+        "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
+          + "meanwhile may be taken for one of theirs")
+    }
+    let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
     let (end, log) = try running.attempt(
       tests.words(
         ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
@@ -592,50 +604,91 @@ private final class DescribedRun {
           output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
         end: end == .exited(0) ? nil : end)
     }
-    try running.withFix {
-      // before the tests that failed, which it may be the cause of
-      if let refusal = refusalOfBuildSettings(givenToTheRunOf: output) {
-        throw refused(why(output, marks: xcodeMarks), refusal)
+    func record(_ part: String) throws -> Data {
+      Data(
+        try answer(
+          ["xcrun", "xcresulttool", "get", "test-results", part, "--path", bundle, "--compact"],
+          environment: .ofThisProcess(adding: environment),
+          stoppingAfter: questions.secondsForTheRecord
+        ).utf8)
+    }
+    // before the tests that failed, which it may be the cause of
+    let settings = refusalOfBuildSettings(givenToTheRunOf: output)
+    // read before the run is refused, which moves its record
+    let ran: Result<XcodeTestsRan, any Error>
+    var crash: CrashThatFailedTests?
+    if case .exited(let status) = end, settings == nil,
+      status == 0 || FileManager.default.fileExists(atPath: bundle)
+    {
+      ran = Result { try xcodeTestsRan(record("tests")) }
+      try refuseIfInterrupted()
+      switch ran {
+      case .success(let ran):
+        var asIfTheyPassed = ran
+        for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
+        crash = try ran.crashThatFailedTests(
+          of: build, since: reportsBefore,
+          alsoFailed: [
+            // those xcodebuild ends with where its tests failed, or passed by another try
+            [0, 65].contains(status)
+              ? nil
+              : "the run ended with \(end), and xcodebuild ends with 65 where tests fail: xcodebuild failed otherwise too, "
+                + "or what \"\(DescriptionKey.under.rawValue)\" puts before it did",
+            output.contains(startedAgain)
+              ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
+            tests.refusal(listed: listed.on, ran: asIfTheyPassed),
+          ].compactMap(\.self), began: { try whenXcodesTestsBegan(record("summary")) },
+          asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
+      case .failure(let error):
+        crash = .besideTheFailure(
+          "whether a test failed for the crash of another process is not known, as the run's record could not be read by "
+            + "xcrun xcresulttool: \(error)")
       }
+    } else {
+      ran = .failure(Refused("xcodebuild ended with \(end)"))
+    }
+    let beside = if case .besideTheFailure(let said) = crash { "; \(said)" } else { "" }
+    // with no "fix" of the entry's, which is of what is to be mended here
+    if case .ofAnother(let whose) = crash {
+      steps.noteAnothersCrash(running.entry.name)
+      throw refused(
+        why(output, marks: xcodeMarks),
+        "xcodebuild ended with \(end), as \(whose): nothing in this repository is to be mended for it, run it again"
+      )
+    }
+    try running.withFix {
+      if let settings { throw refused(why(output, marks: xcodeMarks), settings) }
       guard end == .exited(0) else {
         throw refused(
           why(output, marks: xcodeMarks),
-          "xcodebuild ended with \(end): mend what the lines above say")
+          "xcodebuild ended with \(end): mend what the lines above say\(beside)")
       }
       guard !output.contains(startedAgain) else {
         throw refused(
           why(output, marks: xcodeMarks),
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
-            + "mend what the test that ran before the line above does")
+            + "mend what the test that ran before the line above does\(beside)")
       }
-      let ran: XcodeTestsRan
+      let whatRan: XcodeTestsRan
       do {
-        ran = try xcodeTestsRan(
-          Data(
-            try answer(
-              [
-                "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
-                "--compact",
-              ], environment: .ofThisProcess(adding: environment),
-              stoppingAfter: questions.secondsForTheRecord
-            ).utf8))
+        whatRan = try ran.get()
       } catch {
-        try refuseIfInterrupted()
         // nothing else says what each test came to
         throw refused(
           why(output, marks: xcodeMarks),
           "xcodebuild ended with exit status 0, and its record, which alone says what each test came to, could not be read "
             + "by xcrun xcresulttool: \(error)\nthis tells of no test that failed: run it again")
       }
-      if let refusal = tests.refusal(listed: listed.on, ran: ran) {
-        throw refused(why(output, marks: xcodeMarks), refusal)
+      if let refusal = tests.refusal(listed: listed.on, ran: whatRan) {
+        throw refused(why(output, marks: xcodeMarks), "\(refusal)\(beside)")
       }
       // before what is asked of the machine, as no answer to that changes how the tests ended
-      sayWhatRan(ran, listed: listed, of: tests, others: others, named: running.entry.name)
-      let crashes: [String]
+      sayWhatRan(whatRan, listed: listed, of: tests, others: others, named: running.entry.name)
+      let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
-          inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: start, asking: questions,
+          in: build, since: reportsBefore,
+          asking: questions,
           say: { steps.say("\(running.entry.name): \($0)") })
       } catch {
         try refuseIfInterrupted()
@@ -646,9 +699,15 @@ private final class DescribedRun {
       guard crashes.isEmpty else {
         throw refused(
           why(output, marks: xcodeMarks),
-          "xcodebuild ended with exit status 0 and every test passed, but a process that held them crashed as it exited: "
-            + "mend what runs then (what atexit was given, a thread that still runs), which the stack in macOS's report "
-            + "names: \(crashes.joined(separator: ", "))")
+          "xcodebuild ended with exit status 0 and every test passed, but what this run built crashed since they began: mend it "
+            + "by the stack in macOS's report of it: "
+            + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", ")
+            + (crashes.contains(where: \.heldTests)
+              ? "; a process that held tests crashed as it exited, so mend what runs then (what atexit was given, a thread that "
+                + "still runs)" : "")
+            + "; where a test means the crash, have it come in an exit test of Swift Testing "
+            + "(#expect(processExitsWith: .failure)), whose report macOS writes elsewhere, or have the program end with a "
+            + "status, where it is a tool of its own")
       }
     }
   }
@@ -819,8 +878,8 @@ private func lastLine(of file: FileHandle) throws -> String {
   return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
-/// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a test that makes a bound run out at
-/// a moment of its own.
+/// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a
+/// test that makes a bound run out at a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
 /// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's

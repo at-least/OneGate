@@ -5,8 +5,8 @@ import Foundation
 let failuresRef = "refs/notes/gate-failed"
 
 /// The commits with a whole gate that ended as neither a pass nor surely a failure of theirs: its failed steps passed when
-/// they ran once more, a pass of every step was recorded meanwhile, or the cause may be the machine's or the network's (`isOfTheCommit`). A ref for each system, a
-/// line for each such run.
+/// they ran once more, a pass of every step was recorded meanwhile, or the cause may be the machine's, the network's or
+/// another repository's crash (`isOfTheCommit`). A ref for each system, a line for each such run.
 let undecidedFolder = "refs/notes/gate-undecided/"
 
 func undecidedRef(of system: GateSystem) -> String {
@@ -114,7 +114,10 @@ private func published(_ failure: Failure) -> String {
   if case .afterItsLastPart(let why) = failure.stopped {
     return "\(why.said), with exit status \(status)"
   }
-  return failure.stopped.steps
+  return failure.stopped.steps.map {
+    failure.stopped.isOfAnothersCrash
+      ? "\($0), as another repository's test program crashed while its UI tests ran" : $0
+  }
     ?? "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
     + "ran it"
 }
@@ -123,12 +126,14 @@ private func published(_ failure: Failure) -> String {
 /// itself, at a check, a step or a look that is the commit's (`mayStopForTheMachine`), or after its last part for what its
 /// steps did (`StopAfterTheParts`). A try that a signal, its bound or a program's end by a signal ended, or that stopped
 /// nowhere it names, as in vain for free memory or by an error of OneGate's own, a record it could not write among them,
-/// says nothing sure of the commit.
+/// says nothing sure of the commit; nor does one whose steps failed for the crash of another repository's test program
+/// alone, whatever the other try came to.
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
   failures.allSatisfy { failure in
     guard failure.run.ownStatus != nil else { return false }
     return switch failure.stopped {
-    case .parts, .afterItsLastPart: true
+    case .parts: !failure.stopped.isOfAnothersCrash
+    case .afterItsLastPart: true
     case .look(let look): !look.mayStopForTheMachine
     case .atARecordedPass, .onceItsPassWasRecorded, .nowhereItNames: false
     }

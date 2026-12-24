@@ -11,7 +11,7 @@ import Testing
 private func gateStopped(_ end: String) -> String {
   """
   echo 'gate: \(end)'
-  echo '{"parts":{"_0":["\(end)"],"needARunOfAll":false}}' >"$ONE_GATE_STOPPED"
+  echo '{"parts":{"_0":["\(end)"],"needARunOfAll":false,"isOfAnothersCrash":false}}' >"$ONE_GATE_STOPPED"
   exit 1
   """
 }

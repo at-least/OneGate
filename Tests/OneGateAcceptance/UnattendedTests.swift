@@ -575,8 +575,9 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
       ran.last.hasSuffix(", and passed when it ran once more (exit status 78)"), "\(ran.last)")
     #expect(
       ran.text.contains(
-        "\nNothing is wrong with the commit for all that is known, as the machine or the network may have ended the first "
-          + "run, and the second passed: mend nothing of it. The commit has no note of a pass"),
+        "\nNothing is wrong with the commit for all that is known, as the machine, the network or the crash of another "
+          + "repository's test program may have ended the first run, and the second passed: mend nothing of it. The commit has no note of a pass"
+      ),
       "\(ran.text)")
     #expect(!ran.text.contains("left to chance"), "\(ran.text)")
     #expect(sent.note("gate-failed") == nil)
