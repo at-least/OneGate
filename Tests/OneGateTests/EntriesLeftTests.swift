@@ -5,7 +5,7 @@ import Testing
 @testable import OneGateSteps
 
 @Test(arguments: [
-  ("TemporaryDirectory.k3J9xQ", "TemporaryDirectory."), ("gate-kite-412-aB3dE9", "gate-"),
+  ("kite.k3J9xQ", "kite."), ("gate-kite-412-aB3dE9", "gate-"),
   ("_home_kite_.build.lock", "_home_"), ("tmp4821", "tmp4"), ("kite", "kite"), ("42", "42"),
   ("8864D1EC-E253-4FF7-9D28-0E9AC47046B7", "a bare UUID"),
 ])
@@ -29,6 +29,26 @@ private func names(_ counts: [String: Int]) -> NamesInAFolder {
     after.saidOfThoseLeft(since: before, in: "/tmp/x")
       == "left 111 entries in the run's temporary folder /tmp/x: 90 of b.…, 10 of c.…, 5 of d.…: what makes one is to "
       + "delete it")
+}
+
+/// The names as SwiftPM and swiftc left them in runs on Linux and on macOS. Nobody can mend what makes them.
+@Test func whatTheToolchainLeavesIsNotCountedAndIsSaidBesideTheRest() {
+  let ofOneCall = [
+    "TemporaryDirectory.k3J9xQ", "_private_tmp_kite_.build.lock",
+    "_home_kite_.build_workspace-state.json.lock", "swift-generated-sources",
+  ]
+  var after = NamesInAFolder()
+  for _ in 0...entriesLeftUnsaid { for name in ofOneCall { after.add(name) } }
+  #expect(after.count == 0)
+  #expect(after.saidOfThoseLeft(since: names([:]), in: "/tmp/x") == nil)
+
+  let others = ["_kite", "kite.lock", "TemporaryDirectory", "a-TemporaryDirectory.k3J9xQ"]
+  for _ in 0..<entriesLeftUnsaid { for name in others { after.add(name) } }
+  #expect(after.count == others.count * entriesLeftUnsaid)
+  #expect(
+    after.saidOfThoseLeft(since: names([:]), in: "/tmp/x")?.hasPrefix(
+      "left 400 entries in the run's temporary folder /tmp/x, beside 404 of the Swift toolchain's own, which are no "
+        + "fault: 100 of ") == true)
 }
 
 @Test func aLongBeginningIsToldCut() {

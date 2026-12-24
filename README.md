@@ -1169,7 +1169,8 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 - A step that removes the folder itself (`rm -rf "$TMPDIR"`) fails, and each after it is refused by its name: it is not
   made again. So does one that removes the one in the user's cache folder on macOS.
 - Where a check or a step left more entries there than `entriesLeftUnsaid` in Sources/OneGateSteps/EntriesLeft.swift, the
-  part says how many as it ends, with what the most of their names begin with. It fails nothing.
+  part says how many as it ends, with what the most of their names begin with. It fails nothing. What the Swift toolchain
+  itself leaves there, by `namesOfTheToolchain` in that file, is not counted, as nobody but the toolchain can mend it.
 - **A step keeps nothing there from one run to the next**: a cache goes to a folder of its own, as one of `~/.cache`.
 - **A program that a run starts and that goes on after it**, as a server that is left running, loses its temporary folder
   as the run ends: it is given another by its own `TMPDIR`. On macOS it is started without `DIRHELPER_USER_DIR_SUFFIX`

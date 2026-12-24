@@ -1,10 +1,32 @@
 import Foundation
 
-/// How many entries a check or a step may leave in the run's temporary folder with no word said of it: some builds of
-/// SwiftPM's leave less, and a test that leaves its folder more, as it stands beside others that do.
+/// How many entries a check or a step may leave in the run's temporary folder with no word said of it, those of
+/// `namesOfTheToolchain` not counted: a few go with the folder and are no harm, and a test that leaves its folder leaves
+/// more, as it stands beside others that do.
 let entriesLeftUnsaid = 100
 
-/// The names in a folder, counted, and how many of them begin alike.
+/// How the name of an entry of the temporary folder begins and ends, by which it is told whose it is.
+struct NameOfAnEntry {
+  let beginning: String
+  let end: String
+
+  func isThat(of name: String) -> Bool {
+    name.count >= beginning.count + end.count && name.hasPrefix(beginning) && name.hasSuffix(end)
+  }
+}
+
+/// What the Swift toolchain leaves in the temporary folder at each build and test of a package, on Linux and on macOS: no
+/// writer of a step can mend that, and it goes with the run's folder.
+let namesOfTheToolchain = [
+  // SwiftPM's and swiftc's: a folder of one call, with nothing in it but .keep-directory
+  NameOfAnEntry(beginning: "TemporaryDirectory.", end: ""),
+  // SwiftPM's: an empty file by which it locks a path, whose name is that path with each / a _
+  NameOfAnEntry(beginning: "_", end: ".lock"),
+  // swiftc's: the folder of the sources that macros made
+  NameOfAnEntry(beginning: "swift-generated-sources", end: ""),
+]
+
+/// The names in a folder, counted, and how many of them begin alike, those of `namesOfTheToolchain` apart.
 struct NamesInAFolder {
   /// Beginnings past so many are counted with all the names alone, as nothing bounds how many there are.
   static let beginningsKept = 1000
@@ -15,6 +37,7 @@ struct NamesInAFolder {
   static let charactersSaid = 40
 
   private(set) var count = 0
+  private(set) var countOfTheToolchain = 0
   private(set) var byBeginning: [String: Int] = [:]
 
   init() {}
@@ -32,6 +55,10 @@ struct NamesInAFolder {
   }
 
   mutating func add(_ name: String) {
+    if namesOfTheToolchain.contains(where: { $0.isThat(of: name) }) {
+      countOfTheToolchain += 1
+      return
+    }
     count += 1
     let beginning = Self.beginning(of: name)
     if byBeginning[beginning] != nil || byBeginning.count < Self.beginningsKept {
@@ -39,8 +66,7 @@ struct NamesInAFolder {
     }
   }
 
-  /// What a program that makes many gives each: `TemporaryDirectory.` of `TemporaryDirectory.k3J9xQ`, up to what follows
-  /// its first word.
+  /// What a program that makes many gives each: `kite-` of `kite-k3J9xQ`, up to what follows its first word.
   static func beginning(of name: String) -> String {
     if UUID(uuidString: name) != nil { return ofAUUID }
     let word = name.drop { !$0.isLetter }.drop(while: \.isLetter)
@@ -61,8 +87,12 @@ struct NamesInAFolder {
       .sorted { ($1.more, $0.beginning) < ($0.more, $1.beginning) }
       .prefix(Self.beginningsSaid)
       .map { "\($0.more) of \(Self.told($0.beginning))" }
+    let ofTheToolchain = countOfTheToolchain - before.countOfTheToolchain
+    let beside =
+      ofTheToolchain > 0
+      ? ", beside \(ofTheToolchain) of the Swift toolchain's own, which are no fault" : ""
     return
-      "left \(left) entries in the run's temporary folder \(folder): \(most.joined(separator: ", ")): what makes one "
-      + "is to delete it"
+      "left \(left) entries in the run's temporary folder \(folder)\(beside): \(most.joined(separator: ", ")): what makes "
+      + "one is to delete it"
   }
 }

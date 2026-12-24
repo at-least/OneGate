@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e8b06bf489beb37c19d690c05f7ef76bfc2f2f0d67798f80b5375631d764425e"
+package let hashOfWhatRunsAStep = "119d93ca22d3677803946a8c2bd15b2af3e9688730708fe2557339ce7142c47b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "e8b06bf4: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "119d93ca: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -69,6 +69,7 @@ package let whyNoOtherCountIsRaised =
   + "variable by which the tries of an unattended run find their checkout held is taken from what a step's program is"
   + " given, as the others of OneGate's are; beside the second, a folder is removed by this process with no chmod and"
   + " only where it is the one that is meant, a part says which of its steps left many entries in the run's folder, "
+  + "those of the Swift toolchain's own not counted, "
   + "and nested work leaves a signal's last line to the outermost: how a program of any one kind but "
   + "\"xcodebuild-test\" is started, bounded, ended and judged is as before; whose crash failed the tests of a step "
   + "of \"xcodebuild-test\" is told beside the refusal, by one reading of what Xcode holds, which is read only where "

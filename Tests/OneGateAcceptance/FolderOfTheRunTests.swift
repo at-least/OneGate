@@ -245,6 +245,24 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   }
 }
 
+/// What SwiftPM leaves at each run is nothing that a step's writer can mend.
+@Test func whatAStepLeftInTheRunsFolderIsToldButWhatIsTheToolchains() throws {
+  let makes = "i=0; while [ $i -lt 120 ]; do i=$((i + 1)); mkdir "
+  let gate = describedGate(
+    describedStep("swiftpms", "\(makes) $TMPDIR/TemporaryDirectory.k$i $TMPDIR/_a_$i.lock; done"),
+    describedStep("its-own", "\(makes) $TMPDIR/kite-$i; done"))
+  try onAMachine(gate) { machine, repository in
+    let run = try oneGate("test", "src", in: repository, environment: machine.environment)
+    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    let told = run.text.asOneLog.split(separator: "\n").filter {
+      $0.contains(" entries in the run's ")
+    }
+    try #require(told.count == 1, "\(run.text.asOneLog)")
+    #expect(told[0].contains(": its-own left 120 entries "), "\(told[0])")
+    #expect(told[0].hasSuffix(": 120 of kite-…: what makes one is to delete it"), "\(told[0])")
+  }
+}
+
 /// The lock of a killed run is let go by the kernel. The next run, of any repository, removes that one's folder, with a
 /// link in it and not what the link names, and neither one whose run goes on nor anything else of the machine's folder.
 @Test func whatAKilledRunLeftGoesWithTheNextAndNothingElse() throws {
