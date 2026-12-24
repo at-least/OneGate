@@ -229,6 +229,23 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// Its writer would be told to write a file that is there.
+@Test func aDescriptionThatCannotBeReadIsNotSaidToBeMissing() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(folder)/one-gate.json")
+    let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
+    let ran = try oneGate("test", in: folder)
+    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+    #expect(
+      ran.text.asOneLog.contains(
+        "\(root)/one-gate.json was not read, as the system answered Permission denied"),
+      "\(ran.text.asOneLog)")
+    #expect(!ran.text.asOneLog.contains("holds no one-gate.json"), "\(ran.text.asOneLog)")
+  }
+}
+
 @Test func aMistakeInTheDescriptionIsRefusedBeforeAnythingRunsAndItsLayoutIsFormats() throws {
   let wrong = describedGate(describedStep("unit", "touch ran")).replacing(
     "\"reads\"", with: "\"read\"")

@@ -226,7 +226,10 @@ func descriptionOfTheGate(in root: String, asked words: [String]) throws -> Desc
   try refuseTheFormerDescription(in: root, asked: words) {
     FileManager.default.fileExists(atPath: "\(root)/\($0)")
   }
-  guard let text = FileManager.default.contents(atPath: "\(root)/\(descriptionFile)") else {
+  let text: Data
+  do throws(NotRead) { text = try bytes(ofFile: "\(root)/\(descriptionFile)") } catch {
+    // one that is there is not to be written anew for its rights or its volume
+    guard error.isGone else { throw error }
     throw Refused(
       "\(root) holds no \(descriptionFile), which says what its gate runs: write it at the root, as\n"
         + exampleOfADescription)
