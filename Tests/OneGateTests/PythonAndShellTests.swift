@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func refusal(of files: [String: String]) throws -> String? {
   try inRepository(files) { folder in

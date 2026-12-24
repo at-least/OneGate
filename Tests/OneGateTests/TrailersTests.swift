@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
 

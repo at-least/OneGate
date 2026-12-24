@@ -24,10 +24,16 @@ let package = Package(
     .package(url: "https://github.com/jpsim/Yams.git", exact: "6.4.1"),
   ],
   targets: [
+    // what runs a step of a gate and judges how it ended, told apart by the compiler from the standard, the notes, the
+    // reviews and the commands, of which it takes nothing
+    .target(
+      name: "OneGateSteps",
+      dependencies: [.product(name: "ProcessRunner", package: "process-runner")],
+      swiftSettings: strict),
     .target(
       name: "OneGate",
       dependencies: [
-        .product(name: "ProcessRunner", package: "process-runner"),
+        "OneGateSteps",
         .product(name: "SwiftParser", package: "swift-syntax"),
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
@@ -39,8 +45,8 @@ let package = Package(
       name: "one-gate", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
-      name: "interrupted-gate", dependencies: ["OneGate"], path: "Tests/InterruptedGate",
-      swiftSettings: strict),
+      name: "interrupted-gate", dependencies: ["OneGate", "OneGateSteps"],
+      path: "Tests/InterruptedGate", swiftSettings: strict),
     .target(
       name: "OneGateFixtures", dependencies: ["OneGate"], path: "Tests/Fixtures",
       swiftSettings: strict),
@@ -54,7 +60,7 @@ let package = Package(
     .testTarget(
       name: "OneGateTests",
       dependencies: [
-        "OneGate", "OneGateFixtures", "one-gate",
+        "OneGate", "OneGateFixtures", "OneGateSteps", "one-gate",
         .product(name: "ProcessRunner", package: "process-runner"),
         .product(name: "Yams", package: "Yams"),
       ],

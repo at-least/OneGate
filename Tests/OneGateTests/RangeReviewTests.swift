@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let a = "244223365163da12f8783f36063c0f72a01228f6"
 private let b = "3ed36bb0bf64470f4d70035c627361ee76b38ff2"

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 @Test func theRunIsAllWhenAskedForAndAnotherWordIsRefused() throws {
   #expect(try Run.asked(by: []) == Asked(run: .changed))

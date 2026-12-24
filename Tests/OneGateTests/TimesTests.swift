@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func run(
   _ seconds: Int64, at began: Double, passed: Bool = true, commit: String? = nil,

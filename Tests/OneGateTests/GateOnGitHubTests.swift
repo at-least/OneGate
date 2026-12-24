@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let workflowFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .appending(path: "../../.github/workflows/gate-on-github.yml")

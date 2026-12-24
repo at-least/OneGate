@@ -44,24 +44,6 @@ private func inOneLine(_ value: JSONWithLines) -> String {
   }
 }
 
-package func quotedInJSON(_ text: String) -> String {
-  var quoted = "\""
-  for scalar in text.unicodeScalars {
-    switch scalar {
-    case "\"": quoted += "\\\""
-    case "\\": quoted += "\\\\"
-    case "\n": quoted += "\\n"
-    case "\t": quoted += "\\t"
-    case "\r": quoted += "\\r"
-    case "\u{0}"..<" ":
-      let digits = String(scalar.value, radix: 16)
-      quoted += "\\u" + String(repeating: "0", count: 4 - digits.count) + digits
-    default: quoted.unicodeScalars.append(scalar)
-    }
-  }
-  return quoted + "\""
-}
-
 /// Writes the repository's `one-gate.json` as it is laid out, where it stands another way, and answers whether it did; a
 /// repository that has none is left as it is.
 func layOutTheDescription(repository: String) throws -> Bool {

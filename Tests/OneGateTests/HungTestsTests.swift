@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// As Swift 6.4 prints it on Linux.
 private let printedBySwift = """

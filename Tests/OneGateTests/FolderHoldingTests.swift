@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// As NSString's deletingLastPathComponent answers, where that does not end the process and no slashes stand side by side.
 @Test(arguments: [

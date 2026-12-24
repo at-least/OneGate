@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A part whose build step ships `path`, made with `text` and runnable, and whose suite reads it after: or before,
 /// where `suiteFirst`.

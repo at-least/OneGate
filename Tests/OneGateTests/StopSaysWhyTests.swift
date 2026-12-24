@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func fixes(_ line: String, of file: String = "Sources/A/A.swift") -> [String] {
   swiftFindings(in: "\(line)\n", of: file, builtOnMacOS: true)

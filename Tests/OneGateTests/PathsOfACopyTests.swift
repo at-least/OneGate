@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// macOS's temporary folder is a link, `/var/…` to `/private/var/…`, and a program that is given a copy by one of the two
 /// may name it by the other: neither is told, as the copy is gone once the words are read.

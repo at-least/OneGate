@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let bothSystems = describedGate(describedStep("unit", "true"))
 private let linuxAlone = describedGate(describedStep("unit", "true"), systems: ["linux"])
@@ -757,7 +758,7 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
       try write(["log": "\(printed)\n"], in: app.folder)
       let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) {
         _, variables in
-        try stopped.write(to: try #require(variables[WhereAGateStopped.variable]))
+        try stopped.write(to: try #require(variables[whereItStoppedVariable]))
         return GateRun(end: .exited(1), log: log, gaveWay: false)
       }
       let failures = try #require(run).failures

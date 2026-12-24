@@ -1,13 +1,5 @@
 import Foundation
 
-/// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
-package let containerFile = "one-gate.Dockerfile"
-
-/// Set inside the container to what it runs for, so that the gate there runs the steps itself.
-let insideVariable = "ONE_GATE_CONTAINER"
-
-var isInTheContainer: Bool { environmentOfTheGate[insideVariable] != nil }
-
 let ownerLabel = "one-gate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
@@ -350,37 +342,6 @@ func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenD
   }
 }
 
-/// The label of `containerFile` that names the files git ignores for the steps to read.
-let labelOfReads = "one-gate.reads"
-
-/// The paths `containerFile` names by `LABEL one-gate.reads="…"` on a line of its own, the one way it is read without
-/// docker; a full run refuses a file whose image says otherwise. A path is one from the repository's root.
-func readsNamed(repository root: String) throws -> [String] {
-  let file = "\(root)/\(containerFile)"
-  guard FileManager.default.fileExists(atPath: file) else { return [] }
-  let start = "LABEL \(labelOfReads)="
-  let paths = try String(contentsOfFile: file, encoding: .utf8).split(whereSeparator: \.isNewline)
-    .map { $0.trimmingCharacters(in: .whitespaces) }
-    .filter { $0.hasPrefix(start) }
-    .flatMap { line in
-      line.dropFirst(start.count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-        .split(separator: " ").map(String.init)
-    }
-  // each of its names one of a folder or a file: no / at an end, which would ask for a link with a slash after its
-  // name and read a link to a folder as the folder, and no . or ..
-  // split at each byte "/": a mark after a slash would make one character of the two
-  if let path = paths.first(where: { path in
-    path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).contains {
-      $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8)
-    }
-  }) {
-    throw Refused(
-      "\(containerFile) has \(path) in LABEL \(labelOfReads), which is no path from the repository's root: write it as "
-        + "git has it, with no / at an end and no . or .., as data/rom.bin")
-  }
-  return paths
-}
-
 /// A path `LABEL one-gate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
 /// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
 /// the main checkout's ignored files (`one-gate test-main` runs in one).
@@ -524,16 +485,6 @@ private func removeLinks(_ links: [String], say: (Line) -> Void) {
   }
 }
 
-/// Whether the path is a symbolic link itself, whatever it leads to; false where there is nothing.
-func isLink(_ path: String) throws -> Bool {
-  do {
-    return try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
-      == .typeSymbolicLink
-  } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-    return false
-  }
-}
-
 /// The checkout of the clone whose worktree the repository is, by git's own list, where the first is the clone's: nil
 /// for that one itself and for a bare clone, which has none.
 private func mainCheckout(of repository: Repository) throws -> String? {
@@ -597,7 +548,7 @@ private func started(
   var variables = [
     "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
     placeVariable: "\(home)/\(Inside.placeInHome)",
-    WhereAGateStopped.variable: "\(home)/\(Inside.stoppedInHome)",
+    whereItStoppedVariable: "\(home)/\(Inside.stoppedInHome)",
   ]
   // what tells a program that no person is there to answer it
   for variable in ["CI", "GITHUB_ACTIONS"] {
@@ -1180,13 +1131,6 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
 
 /// How long a booted container's systemd has to give its root cgroup the controllers and start the user's manager.
 private let systemdStartsWithin = 60
-
-/// Whether no process has the number `pid`, by which what a killed program left is told from what a running one uses;
-/// what is no number is nobody's.
-func isGone(process pid: Substring?) -> Bool {
-  guard let number = pid.flatMap({ pid_t($0) }) else { return false }
-  return kill(number, 0) == -1 && errno == ESRCH
-}
 
 /// A run the kernel killed deletes neither its container, its image nor its folder.
 func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {

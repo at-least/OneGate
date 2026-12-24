@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// Foundation rounds such a time up to a second's billionth nanosecond, which the system refuses to set.
 @Test func theTreeIsWrittenWhateverTheTimeOfGitsIndex() throws {

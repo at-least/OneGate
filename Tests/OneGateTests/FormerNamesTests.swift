@@ -2,6 +2,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func described(_ description: String) -> PrivateRepository {
   PrivateRepository("owner/heron", description: description, nameMayBeSaid: false)

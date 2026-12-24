@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 // This repository's Makefile run in a folder of the test's own, by make itself; `mac` is refused or printed (-n), so
 // nothing reaches a Mac.

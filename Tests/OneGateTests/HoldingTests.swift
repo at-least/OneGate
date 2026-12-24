@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// The other lets go once it has been said a second time that this one still waits.
 @Test func whatWaitsForAFileSaysSoEachWhileAndThatItHasIt() throws {

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// Each breaks the standard, and so does the plain file beside them.
 private let migration = "-- user decision \("2026-10-12"): one per provider\nselect 1;\n"

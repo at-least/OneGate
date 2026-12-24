@@ -3,6 +3,7 @@ import ProcessRunner
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
 {

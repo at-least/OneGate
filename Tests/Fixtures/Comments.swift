@@ -2,7 +2,7 @@ package import OneGate
 package import Testing
 
 extension Comment.StringInterpolation {
-  /// Refused by the compiler as `DefaultStringInterpolation`'s in Sources/OneGate/Programs.swift is, of which the comment
+  /// Refused by the compiler as `DefaultStringInterpolation`'s in Sources/OneGateSteps/Programs.swift is, of which the comment
   /// of an #expect is none: it would print the type with its text escaped, on one line.
   @available(
     *, deprecated,

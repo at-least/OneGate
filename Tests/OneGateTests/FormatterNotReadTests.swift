@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// As swift-format, shfmt and ruff printed them, ruff as it checks and as it writes, and as a finding of Biome is told.
 private let notOpened = [

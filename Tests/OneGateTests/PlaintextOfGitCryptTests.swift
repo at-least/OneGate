@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// As git-crypt writes a file: what it begins with, then bytes.
 private let encrypted = "\0GITCRYPT\0 of twelve and more"

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What `foundAnswer` gave: its answer, or its refusal's words.
 private enum Read: Equatable {

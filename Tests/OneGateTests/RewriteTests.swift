@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 @Test func aPassThatStillChangesIsRunAgainUntilItChangesNone() throws {
   var said: [String?] = ["changed a", "changed b", nil]

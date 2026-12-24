@@ -44,7 +44,7 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 <subcommand>` the ways of that one; `subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the
 checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
 repository. Whichever it is, `one-gate` first raises the files it may hold open at once from the soft limit to the hard
-one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGate/OpenFiles.swift), and says so only where the
+one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGateSteps/OpenFiles.swift), and says so only where the
 system does not let it.
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
@@ -52,7 +52,7 @@ system does not let it.
   standard. Then every repository, a private one too, is refused a key that gives access to a service in what a push
   would publish, and a public one what would name one of its owner's private ones: `refuseKeysAndPrivateNames` in
   Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
-  `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
+  `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
   the plan has a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer
   failed for its spent quota, where origin's notes could be fetched, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
@@ -84,7 +84,7 @@ system does not let it.
   commit built and tested on this machine, for a deploy that builds nothing again ("What ships", below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
-  tests, as many as `slowestKept` in Sources/OneGate/Times.swift, by the lines Swift Testing and XCTest end a test with.
+  tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
   Every such run that ran a step keeps its times in the clone, whether it passed or failed, and `--note` adds them to
   its commit on origin (`refs/notes/gate-times/linux`), which changes nothing of how the run ended. One that a signal or
   its bound ended keeps none: each step's seconds are in what it printed. Tests run side by side, so a test's time holds
@@ -193,7 +193,7 @@ system does not let it.
 
 Each mistake is refused before anything runs, all of them at once: its line, what stands there and what to write. A key
 that is not in this table is refused with the nearest one that is, and so is one that does not go with the entry's kind,
-naming the kinds it goes with: `kindsOfAnEntry` in Sources/OneGate/DescriptionKinds.swift holds them. A key whose value
+naming the kinds it goes with: `kindsOfAnEntry` in Sources/OneGateSteps/DescriptionKinds.swift holds them. A key whose value
 is `true` is left out where it is not so.
 
 | in | written as |
@@ -273,7 +273,7 @@ is `true` is left out where it is not so.
 - `"systems"` are those the gate runs on; `one-gate test` on another is refused. `"lock"` names the one run at a time of
   the machine that this gate's parts share its cores, its services or its screen by: a run waits for another that holds
   it, and says so. `~/.cache/onegate/locks/<name>.lock` is its file, for `onegate` and `one-gate` alike, as a run of the
-  one waits for the other's while both are on a machine (Sources/OneGate/SharedByBothPrograms.swift).
+  one waits for the other's while both are on a machine (Sources/OneGateSteps/SharedByBothPrograms.swift).
 - `"frozen"` names each file that may never change, by its path from the root, and the SHA-256 it must keep: a migration
   that ran in production, whose database compares its bytes. One that changed or is gone is refused, and it is held to
   nothing else of the standard, as the mend of a finding would change it.
@@ -485,7 +485,7 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       the function declares once, as one of these or by a literal.
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
-    `quotedForTheShell` in Sources/OneGate/Shell.swift has it. It looks for the quote among the scalars, needs no
+    `quotedForTheShell` in Sources/OneGateSteps/WordsInAShell.swift has it. It looks for the quote among the scalars, needs no
     Foundation and gives a String, so that one stands after another, the `\` first; where a Substring is wanted,
     `Substring(…)` goes around it, and where it is an optional chain, `(` goes before the first name of the chain, `)`
     after the mend and `.map { Substring($0) }` after the `)`. Why the scalars' own `replacing` is no mend is said at
@@ -817,7 +817,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the standard checks them with basedpyright, which runs on node, and `npm` where it has a `package-lock.json`, whose
   packages the standard installs. A run with no such file is refused with the text to write, and a program that is not
   there with the line its package belongs in, by the package's own name where it is another than the program's
-  (`debianPackages` in Sources/OneGate/Programs.swift). That is a program a step starts: one a test starts itself the
+  (`debianPackages` in Sources/OneGateSteps/Programs.swift). That is a program a step starts: one a test starts itself the
   gate never sees, and it says its own refusal.
 - It holds the checkout's files as they are, uncommitted ones too, with the clone's history, at the path they have on
   the machine, and the files git ignores that `LABEL one-gate.reads` names (below). Of the machine it sees nothing else:
@@ -903,15 +903,15 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
   it printed is kept, as one waiting for a lock another process holds or for a thread blocked for good would hold the
   gate without end.
-- A program that failed is told by the lines that say why, which `why` in Sources/OneGate/Programs.swift picks, then how
+- A program that failed is told by the lines that say why, which `why` in Sources/OneGateSteps/Programs.swift picks, then how
   it ended and the entry's `"fix"`. All it printed is kept in a file of `~/.cache/one-gate/failures` for as long as
-  `failuresKeptDays` in Sources/OneGate/Failures.swift says, named in the refusal's first line, so a failure is read
+  `failuresKeptDays` in Sources/OneGateSteps/Failures.swift says, named in the refusal's first line, so a failure is read
   after a run that passed. A failed run on GitHub's machines keeps that folder as its artifact `failures-<system>`,
   beside `failed-<system>`, the end of what the run printed.
 - SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `one-gate test | head`) end the gate.
   Every program of its work is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may
   ignore a SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
-  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGate/Programs.swift; what those started
+  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGateSteps/Programs.swift; what those started
   in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
   (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
   the status a shell gives that signal's end. A program that deletes what the gate made (`docker rm`, `simctl delete`) is
@@ -957,15 +957,15 @@ a new simulator is at work of its own for some two minutes, its first touches se
 done that work is not. The first run to need it makes it, which takes some minutes, once, and the others wait; one
 booted since by anyone is deleted and made again, and a run that cannot copy it has a new one, each said. The work is
 given one once `simctl bootstatus -b` has answered and `simctl list` shows it booted: one it shows off is refused, and
-one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGate/Simulator.swift is
+one the work ended with off is said. A `simctl` that has run for `secondsUnsaid` in Sources/OneGateSteps/Simulator.swift is
 said, and one that hangs is ended. A run's own is named `one-gate-<project>-<checkout folder>-<digits of its
 own>`, and held by a lock of that name in `~/.cache/onegate/simulators`, which the kernel lets go when the gate ends, however it ends:
 one a killed gate left is deleted by the next run on the Mac that makes one, and no simulator without such a file ever
 is. `onegate` and `one-gate` share that folder, the settled simulators and the turn below while both are on a machine
-(Sources/OneGate/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
+(Sources/OneGateSteps/SharedByBothPrograms.swift). Apple's service may make one after the `simctl` that asked for it was ended with no answer, by a signal or at its bound:
 the run says that one may be left, in its last line too where a signal ended the run, and a later run that finds it
 deletes it. The last run to look for it is the first later one that finds one of its name, or the first run that finds
-none once `deviceToolBound` in Sources/OneGate/Simulator.swift has passed since it was asked for, or, where `simctl` ended
+none once `deviceToolBound` in Sources/OneGateSteps/Simulator.swift has passed since it was asked for, or, where `simctl` ended
 with no answer, since then: one made after that stays. The run may say that one may be left where none can come, as it
 counts the tries that asked and those with no answer and not whose simulator it deleted; and what a run said may be
 left, no later run finds once that run's file in `~/.cache/onegate/simulators` was removed while it ran. One that cannot
@@ -1314,7 +1314,7 @@ into origin/…: `privateNamesMain` in Sources/OneGate/PrivateNames.swift says w
 status it ends with. It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
 
 A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
-or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind with its
+or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind with its
 form; a body that is one character over and over (`xxxx`) is a placeholder and none either. Keys are refused before any
 name, and a refusal of one names its place and its kind, never the key, and says how it is mended; nothing in
 `one-gate.json` and no comment lets one pass. What one-gate says itself (a commit's subject, a line of a file or the end

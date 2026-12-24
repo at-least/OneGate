@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A Gradle started by its own words would build with the project's own detekt configuration and compiler options.
 @Test func gradleIsStartedByGradleAlone() throws {

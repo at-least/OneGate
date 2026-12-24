@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// As `xcrun simctl list runtimes -j` prints them: the newest runs the iPhone Duo alone, and one is gone.
 private let runtimes = Data(

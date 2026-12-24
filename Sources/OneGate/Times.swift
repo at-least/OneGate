@@ -1,31 +1,6 @@
 import Foundation
-import Synchronization
 
-/// How long one run of every step took: what a later run is compared with, and what says which step or test to make
-/// faster first. It names no machine but by its kind, as a note of it is public where the repository is.
-struct RunTimes: Codable, Equatable {
-  struct Step: Codable, Equatable {
-    let name: String
-    let seconds: Int64
-    let passed: Bool
-  }
-  struct Test: Codable, Equatable {
-    let name: String
-    let seconds: Double
-  }
-
-  let began: Date
-  /// HEAD, nil when the files were not all as it has them.
-  let commit: String?
-  /// `Linux, Swift 6.4.3`.
-  let on: String
-  /// `GitHub's, 4 cores`: the times of one kind say nothing of another's.
-  let machine: String
-  let passed: Bool
-  var seconds: Int64
-  var steps: [Step]
-  let slowestTests: [Test]
-
+extension RunTimes {
   /// The file of this clone that holds a line for each run, the newest last.
   static func file(in repository: Repository) throws -> String {
     try repository.recordFile(of: "times")
@@ -51,62 +26,6 @@ struct RunTimes: Codable, Equatable {
   func keep(in file: String) throws {
     try append(try line(), to: file)
   }
-}
-
-/// What the names of the times that are no part's begin with.
-let ofTheGateItself = "gate/"
-
-/// How many of a run's tests its times name.
-private let slowestKept = 20
-
-/// Takes the times of the run that is under way on this thread; none is, but in a run of every step.
-final class RunTimer: Sendable {
-  @TaskLocal static var current: RunTimer?
-
-  private struct Taken {
-    var steps: [RunTimes.Step] = []
-    var tests: [String: Double] = [:]
-  }
-
-  private let began = Date()
-  private let clock = ContinuousClock.now
-  private let taken = Mutex(Taken())
-
-  func step(_ name: String, since began: ContinuousClock.Instant, passed: Bool) {
-    let step = RunTimes.Step(name: name, seconds: seconds(since: began), passed: passed)
-    taken.withLock { $0.steps.append(step) }
-  }
-
-  /// The tests that swift test or xcodebuild says ended in `output`, each with its own seconds.
-  func tests(in output: String) {
-    for line in output.split(separator: "\n") {
-      guard let (name, time) = testTime(line) else { continue }
-      taken.withLock { $0.tests[name] = max($0.tests[name] ?? 0, time) }
-    }
-  }
-
-  /// Nil when no step ran, as where every one had passed for these files already: such a run has no times.
-  func times(commit: String?, on toolchain: String, passed: Bool) -> RunTimes? {
-    let taken = taken.withLock { $0 }
-    if taken.steps.allSatisfy({ $0.name.hasPrefix(ofTheGateItself) }) { return nil }
-    let slowest = taken.tests.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
-      .prefix(slowestKept)
-    return RunTimes(
-      began: began, commit: commit, on: toolchain,
-      machine:
-        "\(isOnGitHub ? "GitHub's" : "own"), \(ProcessInfo.processInfo.processorCount) cores",
-      passed: passed, seconds: seconds(since: clock), steps: taken.steps,
-      slowestTests: slowest.map { RunTimes.Test(name: $0.key, seconds: $0.value) })
-  }
-}
-
-/// The name and the seconds of the test a line ends; nil of one that was skipped, which took none,
-/// and of one that cancelled itself, whose time is of no whole test.
-func testTime(_ line: Substring) -> (name: String, seconds: Double)? {
-  guard line.contains(" seconds"), case .ended(let name, let seconds) = testLine(line) else {
-    return nil
-  }
-  return (name, seconds)
 }
 
 func timesRef(of system: GateSystem) -> String { "\(timesFolder)\(system.rawValue.lowercased())" }

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func manifest(takingWordsIn words: String, tools: String = "6.2", note: String = "")
   -> String

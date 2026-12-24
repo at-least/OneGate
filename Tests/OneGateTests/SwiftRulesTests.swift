@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func rules(
   _ text: String, of file: String = "Tests/ATests/A.swift", builtOnMacOS macOS: Bool = true

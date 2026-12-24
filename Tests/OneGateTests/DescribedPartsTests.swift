@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func described(_ steps: String, checks: String = "") -> String {
   "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\""

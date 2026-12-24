@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let held = [
   "Sources/a.swift": "let a = 1\nTask.detached {}\n  Task.detached {}\n",

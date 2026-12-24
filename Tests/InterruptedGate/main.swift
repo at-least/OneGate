@@ -1,6 +1,7 @@
 import Foundation
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What `work` makes, and where it throws, the end of this process with the error said.
 func exitOnError<Made>(_ work: () throws -> Made) -> Made {

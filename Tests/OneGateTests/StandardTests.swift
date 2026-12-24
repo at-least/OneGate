@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A rule swift-format adds is off in a configuration that does not name it, so the standard names every rule the
 /// installed swift-format has, and leaves off only the two that ask a doc comment for a human reader's shape.

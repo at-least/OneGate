@@ -1,0 +1,374 @@
+import Foundation
+
+/// What a `swift-test` runs: the built tests of a package, of the targets named where it names any, of their suites named
+/// where it names those.
+package struct DescribedSwiftTest: Equatable, Sendable {
+  /// Its folder from the repository's root, "." for the root itself.
+  package let package: String
+  var targets: [String] = []
+  var suites: [String] = []
+  var oneAtATime = false
+  var testsPerCore: Int?
+  var buildSystem: String?
+  /// Of the tests it runs those alone whose names hold this, as a run by hand asks.
+  package var filter: String?
+
+  /// Those of the build whose tests are run, which the list is read by too.
+  var buildOptions: [String] { buildSystem.map { ["--build-system", $0] } ?? [] }
+
+  func holds(_ test: ListedSwiftTest) -> Bool {
+    (targets.isEmpty || targets.contains(test.target))
+      && (suites.isEmpty || test.suite.map(suites.contains) ?? false)
+      && (filter.map(test.name.contains) ?? true)
+  }
+
+  /// The words that run it, `cores` the machine's, and `picked` those alone of the tests it holds, named one by one.
+  func words(cores: Int, picked: [ListedSwiftTest]? = nil) throws(Refused) -> [String] {
+    var words = ["swift", "test", "--skip-build"] + buildOptions
+    if let picked {
+      let pattern = "^(\(anyOf(picked.map(\.name))))(/|$)"
+      // Linux takes 128 KiB in one word
+      guard pattern.utf8.count < 100_000 else {
+        throw Refused(
+          "\(picked.count) tests have names that hold \"\(filter ?? "")\", too many to name to swift test: give a longer "
+            + "text, or leave \(filterOfARunByHand) out")
+      }
+      words += ["--filter", pattern]
+    } else if !targets.isEmpty {
+      let pattern = suites.isEmpty ? "\\." : "\\.(\(anyOf(suites)))/"
+      words += ["--filter", "^(\(anyOf(targets)))\(pattern)"]
+    }
+    if oneAtATime { words += ["--no-parallel"] }
+    if let testsPerCore {
+      words += ["--experimental-maximum-parallelization-width", "\(testsPerCore * cores)"]
+    }
+    return words
+  }
+
+  private func anyOf(_ names: [String]) -> String {
+    names.map(NSRegularExpression.escapedPattern).joined(separator: "|")
+  }
+}
+
+/// The check OneGate runs before the first `swift-test` of each package: every check that builds it stands before.
+let testList = "test-list"
+
+extension DescribedSwiftTest {
+  /// The name of the check that lists its package's tests, the package at the root having none of its own in it.
+  var listName: String {
+    let folder = package == "." ? "" : "-" + package.replacing("/", with: "-")
+    return testList + folder + (buildSystem.map { "-\($0)" } ?? "")
+  }
+}
+
+/// A path in a package's folder, from the repository's root.
+func inPackage(_ package: String, _ path: String) -> String {
+  package == "." ? path : "\(package)/\(path)"
+}
+
+/// A test as `swift test list` lists it.
+package struct ListedSwiftTest: Equatable {
+  package let target: String
+  /// The outermost type that holds it; nil for a function of the file's own.
+  let suite: String?
+  /// As it is listed, with its target, but for the file that tells two of one name apart.
+  package let name: String
+}
+
+extension Description {
+  /// Every `swift-test` of `package`, of a check or a step of any part, with the system its entry runs on alone.
+  private func swiftTests(of package: String) -> [(
+    entry: String, on: GateSystem?, tests: DescribedSwiftTest
+  )] {
+    parts.flatMap { part in
+      (part.checks + part.steps).compactMap { entry in
+        guard let tests = entry.swiftTest, tests.package == package else { return nil }
+        return ("\(part.name)/\(entry.name)", entry.onlyOn ?? part.onlyOn, tests)
+      }
+    }
+  }
+
+  /// The test targets of `package` that entries name, each of them one of the other system's alone.
+  func targetsLeftToTheOther(than system: GateSystem, of package: String) -> Set<String> {
+    let entries = swiftTests(of: package)
+    let here = entries.filter { $0.on == nil || $0.on == system }
+    // an entry that names no target runs every one
+    if here.contains(where: { $0.tests.targets.isEmpty }) { return [] }
+    return Set(entries.flatMap(\.tests.targets)).subtracting(here.flatMap(\.tests.targets))
+  }
+
+  /// Refuses a test that no entry of any system runs, and a name of an entry that runs on this system which `listed`,
+  /// all the package's tests here, does not hold; answers how many are left to entries of the other system.
+  func refuseTestsNotRun(of package: String, listed: [ListedSwiftTest], on system: GateSystem)
+    throws(Refused) -> [String: Int]
+  {
+    let entries = swiftTests(of: package)
+    var refusals: [String] = []
+    for (entry, on, tests) in entries where on == nil || on == system {
+      let targets = Set(listed.map(\.target))
+      for target in tests.targets where !targets.contains(target) {
+        refusals.append(
+          "\(entry) names the target \(target), and swift test list lists none of its tests on \(system.described): write one "
+            + "of \(targets.sorted().joined(separator: ", ")), or give it \"only-on\" where the target is the other system's"
+        )
+      }
+      let suites = Set(listed.filter { tests.targets.contains($0.target) }.compactMap(\.suite))
+      for suite in tests.suites where !suites.contains(suite) && targets.contains(tests.targets[0])
+      {
+        refusals.append(
+          "\(entry) names the suite \(suite), and swift test list lists none of its tests in \(tests.targets[0]) on "
+            + "\(system.described): "
+            + (suites.isEmpty
+              ? "it has no suite, so put the tests in one"
+              : "write one of \(suites.sorted().joined(separator: ", "))"))
+      }
+    }
+    var left: [String: Int] = [:]
+    for test in listed where !entries.contains(where: { $0.tests.holds(test) }) {
+      let inSuites = entries.contains { $0.tests.targets == [test.target] }
+      left[
+        !inSuites
+          ? "the target \(test.target)"
+          : test.suite.map { "the suite \($0) of \(test.target)" }
+            ?? "\(test.target) that stand in no suite", default: 0] += 1
+    }
+    for (name, count) in left.sorted(by: { $0.key < $1.key }) {
+      refusals.append(
+        "\(name): \(count) tests of the package \(package) that no \"swift-test\" of \(descriptionFile) runs: "
+          + (name.hasSuffix("in no suite")
+            ? "put each in a suite, and name that"
+            : "name it in a step, as \(DescriptionKey.swiftTest.example)"))
+    }
+    if !refusals.isEmpty { throw Refused(refusals.joined(separator: "\n")) }
+    var elsewhere: [String: Int] = [:]
+    let here = entries.filter { $0.on == nil || $0.on == system }
+    for test in listed where !here.contains(where: { $0.tests.holds(test) }) {
+      elsewhere[test.target, default: 0] += 1
+    }
+    return elsewhere
+  }
+
+  /// Refuses a step whose written "reads" leave out what its tests are built from, as the manifest says: a change there
+  /// would not run it.
+  func refuseReadsThatMissSources(of package: SwiftPackageRead, on system: GateSystem) throws {
+    var refusals: [String] = []
+    for part in parts {
+      for step in part.steps where !step.readsItsSources {
+        guard let tests = step.swiftTest, tests.package == package.folder, let reads = step.reads,
+          (step.onlyOn ?? part.onlyOn).map({ $0 == system }) ?? true
+        else { continue }
+        let missing = try package.reads(of: tests.targets)
+          .filter { path in !reads.contains { isInside(path, folder: $0) } }
+        if missing.isEmpty { continue }
+        refusals.append(
+          "\(part.name)/\(step.name) runs tests built from \(missing.joined(separator: " ")), which its \"reads\" do not hold, so a "
+            + "change there would not run it: add \(missing.map { "\"\($0)\"" }.joined(separator: ", ")) to them, or "
+            + DescriptionKey.readsItsSources.example)
+      }
+    }
+    if !refusals.isEmpty { throw Refused(refusals.joined(separator: "\n")) }
+  }
+}
+
+/// Every test of a built package here, as `swift test list` lists them; one with a test target that holds no test is
+/// refused, and one of XCTest's, which no count here would hold. `elsewhere` are the targets that entries of the other
+/// system alone name, whose tests may all be under its `#if`.
+func listedSwiftTests(
+  of tests: DescribedSwiftTest, package: SwiftPackageRead, elsewhere: Set<String>
+) throws
+  -> [ListedSwiftTest]
+{
+  let list = try answer(
+    ["swift", "test", "list", "--skip-build"] + tests.buildOptions, in: package.path)
+  let ofXCTest = xcTests(in: list)
+  guard ofXCTest.isEmpty else {
+    throw Refused(
+      "\(ofXCTest.joined(separator: " "))\nthe tests above are XCTest's, which a \"\(DescriptionKey.swiftTest.rawValue)\" does not "
+        + "count: write them by Swift Testing")
+  }
+  let listed = listedSwiftTests(in: list)
+  let empty = package.targets.filter { target in
+    target.type == "test" && !elsewhere.contains(target.c99name)
+      && !listed.contains { $0.target == target.c99name }
+  }
+  guard !package.targets.contains(where: { $0.type == "test" }) || empty.isEmpty else {
+    throw Refused(
+      "the test targets of the package \(tests.package) that hold no test, "
+        + "\(empty.map { "\($0.name) (\($0.path))" }.joined(separator: ", ")): write a test in each, or delete the target from "
+        + "Package.swift")
+  }
+  guard !listed.isEmpty else {
+    throw Refused(
+      "the package \(tests.package) has no test: add a test target, or take its step out")
+  }
+  return listed
+}
+
+/// What SwiftPM says of a package of the repository.
+struct SwiftPackageRead {
+  struct Target: Equatable {
+    package let name: String
+    package let c99name: String
+    package let type: String
+    /// From the package's own folder.
+    package let path: String
+    let uses: [String]
+  }
+
+  /// From the repository's root, "." for the root itself.
+  let folder: String
+  package let root: String
+  /// As git lists them, from the root.
+  let files: [String]
+  package let targets: [Target]
+  /// The packages of the repository it depends on by path, and those they do, itself left out.
+  let beside: [SwiftPackageRead]
+
+  var path: String { folder == "." ? root : "\(root)/\(folder)" }
+
+  /// What the tests of `named` are built from, all the package's where none is named: the manifests git lists, the
+  /// folders of those targets and of each they depend on, and all a package beside it builds for others.
+  func reads(of named: [String]) throws(Refused) -> [String] {
+    var waiting = named.isEmpty ? targets.filter { $0.type == "test" }.map(\.name) : named
+    var seen: Set<String> = []
+    var read = manifests
+    while let name = waiting.popLast() {
+      guard let target = targets.first(where: { $0.name == name || $0.c99name == name }) else {
+        // a product of another package's name stands among what a target uses
+        if named.contains(name) {
+          throw Refused(
+            "the package \(folder) has no target \(name) that its Package.swift declares")
+        }
+        continue
+      }
+      guard seen.insert(target.name).inserted else { continue }
+      read += tracked(target.path)
+      waiting += target.uses
+    }
+    for package in beside {
+      read += package.manifests
+      for target in package.targets where target.type != "test" {
+        read += package.tracked(target.path)
+      }
+    }
+    return Array(Set(read)).sorted()
+  }
+
+  private var manifests: [String] {
+    let holding = folder == "." ? "" : "\(folder)/"
+    return files.filter { file in
+      guard file.hasPrefix(holding) else { return false }
+      let name = file.dropFirst(holding.count)
+      return name == "Package.swift" || name == "Package.resolved"
+        || name.hasPrefix("Package@swift-") && name.hasSuffix(".swift") && !name.contains("/")
+    }
+  }
+
+  /// The folder of a target, where git lists a file of it: a binary one fetched by its URL has none. One that is the
+  /// repository's root itself is each file and folder there.
+  private func tracked(_ path: String) -> [String] {
+    let within = path.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
+    let whole = folder == "." ? within : within.isEmpty ? folder : "\(folder)/\(within)"
+    if whole.isEmpty {
+      return Array(Set(files.map { String($0.prefix { $0 != "/" }) }))
+    }
+    return files.contains { isInside($0, folder: whole) } ? [whole] : []
+  }
+}
+
+extension SwiftPackageRead {
+  init(_ folder: String, root: String, files: [String]) throws {
+    let root = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+    var seen: Set<String> = [folder]
+    self = try Self.read(folder, root: root, files: files, seen: &seen)
+  }
+
+  private static func read(
+    _ folder: String, root: String, files: [String], seen: inout Set<String>
+  ) throws -> SwiftPackageRead {
+    let path = folder == "." ? root : "\(root)/\(folder)"
+    let described = try JSONDecoder().decode(
+      DescribedPackage.self,
+      from: Data(try answer(["swift", "package", "describe", "--type", "json"], in: path).utf8))
+    // which plugins a target uses is in the manifest's own dump alone
+    let dumped = try JSONDecoder().decode(
+      DumpedPackage.self,
+      from: Data(try answer(["swift", "package", "dump-package"], in: path).utf8))
+    let targets = described.targets.map { target in
+      Target(
+        name: target.name, c99name: target.c99name, type: target.type, path: target.path,
+        uses: (target.targetDependencies ?? [])
+          + (dumped.targets.first { $0.name == target.name }?.plugins ?? []))
+    }
+    var beside: [SwiftPackageRead] = []
+    for dependency in described.dependencies ?? [] {
+      guard let there = dependency.path else { continue }
+      let real = URL(fileURLWithPath: there).resolvingSymlinksInPath().path
+      guard real == root || real.hasPrefix("\(root)/") else {
+        throw Refused(
+          "the package \(folder) depends on the one in \(real), which is outside the repository, so what its tests read is not "
+            + "known: run them by a \"\(DescriptionKey.run.rawValue)\", whose \"reads\" name what they can"
+        )
+      }
+      let its = real == root ? "." : String(real.dropFirst(root.count + 1))
+      guard seen.insert(its).inserted else { continue }
+      let package = try read(its, root: root, files: files, seen: &seen)
+      beside += [package] + package.beside
+    }
+    return SwiftPackageRead(
+      folder: folder, root: root, files: files, targets: targets, beside: beside)
+  }
+}
+
+/// As `swift package describe --type json` writes it, the keys read here alone.
+private struct DescribedPackage: Decodable {
+  package struct Target: Decodable {
+    package let name: String
+    package let c99name: String
+    package let type: String
+    package let path: String
+    package let targetDependencies: [String]?
+
+    enum CodingKeys: String, CodingKey {
+      case name
+      case c99name
+      case type
+      case path
+      case targetDependencies = "target_dependencies"
+    }
+  }
+  package struct Dependency: Decodable {
+    /// Of one by its folder alone.
+    package let path: String?
+  }
+  package let targets: [Target]
+  let dependencies: [Dependency]?
+}
+
+/// As `swift package dump-package` writes it, the keys read here alone.
+private struct DumpedPackage: Decodable {
+  package struct Target: Decodable {
+    let name: String
+    let pluginUsages: [[String: Named]]?
+
+    var plugins: [String] { (pluginUsages ?? []).flatMap(\.values).compactMap(\.name) }
+  }
+
+  /// A usage's value is a list that begins with the plugin's name: ["Lint", null].
+  struct Named: Decodable {
+    let name: String?
+
+    init(from decoder: any Decoder) throws {
+      guard var list = try? decoder.unkeyedContainer() else {
+        name = nil
+        return
+      }
+      name = try? list.decode(String.self)
+    }
+  }
+
+  package let targets: [Target]
+}
+
+/// The word of `one-gate test --step` before the text that the names of the tests to run hold.
+package let filterOfARunByHand = "--filter"

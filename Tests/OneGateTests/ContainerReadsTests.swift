@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// git names a folder by its real path, which a temporary folder on macOS is not (/var is a link to /private/var).
 private func real(_ path: String) throws -> String { try answer(["realpath", path]) }

@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let unit = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}

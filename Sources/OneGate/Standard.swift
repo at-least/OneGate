@@ -772,11 +772,6 @@ func withConfiguration(_ text: String, named name: String, _ work: (String) thro
   }
 }
 
-/// The folder under a user's home of the jars a gate fetches, as a cleaner of the temporary folder deletes old files.
-let jarsFolderInHome = ".cache/one-gate/jars"
-
-var jarFolder: String { "\(NSHomeDirectory())/\(jarsFolderInHome)" }
-
 /// ktfmt's words before the files. It reads an `.editorconfig` only where it is told to, so what it makes of a file is the
 /// same wherever that stands.
 private func ktfmtWords(options: [String]) throws -> [String] {
@@ -936,17 +931,6 @@ private func swiftFiles(of target: [String: Any], package: String) throws -> [St
   }
   return found.sorted()
 }
-
-/// Whether a folder is at the path, a link to one included.
-func isFolder(_ path: String) -> Bool {
-  var folder: ObjCBool = false
-  return unsafe FileManager.default.fileExists(atPath: path, isDirectory: &folder)
-    && folder.boolValue
-}
-
-/// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
-/// versions the README shows to it.
-package let oneGateVersion = "0.45.1"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

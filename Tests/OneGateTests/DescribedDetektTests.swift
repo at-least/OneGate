@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
 /// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would.

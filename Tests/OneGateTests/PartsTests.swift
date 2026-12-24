@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let broken = Part("two") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("unit broke") }

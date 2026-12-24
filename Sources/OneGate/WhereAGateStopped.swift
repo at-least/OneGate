@@ -18,19 +18,15 @@ enum WhereAGateStopped: Codable, Equatable {
   /// At none of these: it passed, or ended by an error of its own.
   case nowhereItNames
 
-  /// The variable that names the file. A gate in a container is given one for the gate outside, and no program of a step
-  /// has it.
-  static let variable = "ONE_GATE_STOPPED"
-
   /// Writes it for the program that started this gate, where that named a file, and else nothing.
   func writeForTheStarter() throws {
-    guard let file = environmentOfTheGate[Self.variable] else { return }
+    guard let file = environmentOfTheGate[whereItStoppedVariable] else { return }
     try write(to: file)
   }
 
   /// What this gate wrote last.
   fileprivate static func toldTheStarter() throws -> WhereAGateStopped {
-    try environmentOfTheGate[variable].map(read(from:)) ?? .nowhereItNames
+    try environmentOfTheGate[whereItStoppedVariable].map(read(from:)) ?? .nowhereItNames
   }
 
   /// In a folder made where it is not there, as a step of a container's may have deleted it with the home folder's rest.
@@ -70,15 +66,12 @@ enum WhereAGateStopped: Codable, Equatable {
   /// What a second try of the gate is to run: the steps that failed, and nil for every step. After a check that failed
   /// some steps did not run, and a gate that named no step may have run none.
   var stepsToRunAgain: [String]? {
-    let begins = "\(Self.failedAt) "
+    let begins = "\(failedAt) "
     guard case .parts(let ends, needARunOfAll: false) = self, !ends.isEmpty,
       ends.allSatisfy({ $0.hasPrefix(begins) })
     else { return nil }
     return ends.flatMap { $0.dropFirst(begins.count).split(separator: " ").map(String.init) }
   }
-
-  /// How an end begins that names the steps that failed, each a word after it.
-  static let failedAt = "failed at"
 }
 
 /// What the steps did that a gate says no pass for once its last part has ended, though each of them passed: a fault of the

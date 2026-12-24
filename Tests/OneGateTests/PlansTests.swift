@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A repository whose origin holds its first commit and `pushed`, each file committed alone and pushed in turn.
 private func withOrigin(pushed: [String: String] = [:], _ work: (String) throws -> Void) throws {

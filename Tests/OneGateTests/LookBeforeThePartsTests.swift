@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What a whole run of the clone at `folder` outside a container says that it stopped at, refused before its first part,
 /// with `listed` as the private repositories GitHub gives. In a process of its own, as it sets a variable of the whole
@@ -11,7 +12,7 @@ private func stopped(
   in folder: String, listed: [PrivateRepository] = [], refusal: String
 ) throws -> WhereAGateStopped {
   let file = "\(folder)/../stopped"
-  unsafe setenv(WhereAGateStopped.variable, file, 1)
+  unsafe setenv(whereItStoppedVariable, file, 1)
   var said: [Line] = []
   let status = gateRun(
     ["test", "--all"], on: [.linux, .macOS], repository: folder, inAContainer: false,
@@ -101,7 +102,7 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
         try steps.step("unit") { throw Refused("no") }
       }
       func ran(sayingItIn file: String) throws -> [Line] {
-        unsafe setenv(WhereAGateStopped.variable, file, 1)
+        unsafe setenv(whereItStoppedVariable, file, 1)
         var said: [Line] = []
         let status = runGate([part], repository: folder, run: .all) { said.append($0) }
         try #require(status == 1, "\(said)")

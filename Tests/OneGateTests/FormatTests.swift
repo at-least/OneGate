@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What `one-gate format` leaves of the files it lays out, whatever comes while it does.
 

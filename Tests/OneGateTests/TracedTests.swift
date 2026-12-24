@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func status(tracedBy process: String) -> String {
   "Name:\tcat\nPid:\t12\nPPid:\t7\nTracerPid:\t\(process)\nUid:\t1000\t1000\t1000\t1000\n"

@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 private let server = Part("server") { (steps) throws(PartStopped) in try steps.step("unit") {} }

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A name stands as a word of its own, in any case: beside a path's slash, an apostrophe or a dot, and not inside a
 /// longer word or a longer name joined by a hyphen.

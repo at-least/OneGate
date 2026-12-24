@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A manifest whose package is named `name`, by the arguments after its platforms.
 private func manifest(_ name: String, _ arguments: String) -> String {

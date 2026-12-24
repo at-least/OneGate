@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 #if os(Linux)
   /// Out of memory, what the gate started dies before the session that started the gate.

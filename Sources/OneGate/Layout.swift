@@ -1,5 +1,12 @@
 import Foundation
 
+extension Jar {
+  static let ktfmt = Jar(
+    url:
+      "https://github.com/Kotlin/ktfmt/releases/download/v0.65.1/ktfmt-0.65.1-with-dependencies.jar",
+    sha256: "97caf2a7f78fe4d129e96b53d6df238d00540c2fc35cb930a86548ebfeb36da1")
+}
+
 /// How many passes of a formatter a file may take before it is left as it is: one pass can leave a file the next pass
 /// changes again.
 private let formatterPasses = 4

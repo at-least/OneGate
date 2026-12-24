@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What `one-owner` says of a file, each as `line: what is there`.
 private func owners(_ text: String, of file: String = "Sources/Kite/Kite.swift") throws -> [String]
