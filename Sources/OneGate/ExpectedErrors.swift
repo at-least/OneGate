@@ -1,0 +1,152 @@
+import SwiftSyntax
+
+/// Each expectation of a test that any error meets, a misspelt file's name among them: `#expect` or `#require` with
+/// `throws: (any Error).self`, however that is written, whose value nothing reads, one whose `throws:` closure takes every
+/// error, and a `do` that records an issue where nothing is thrown and catches all without a word.
+func expectationsOfAnyError(
+  in tree: SourceFileSyntax, converter: SourceLocationConverter
+) -> [FoundInSwift] {
+  let reader = AnyErrorExpected(converter: converter)
+  reader.walk(tree)
+  return reader.found
+}
+
+private final class AnyErrorExpected: SyntaxVisitor {
+  private(set) var found: [FoundInSwift] = []
+  private let converter: SourceLocationConverter
+
+  init(converter: SourceLocationConverter) {
+    self.converter = converter
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  private func add(_ node: some SyntaxProtocol, _ what: String, fix: String) {
+    found.append(
+      (
+        converter.location(for: node.positionAfterSkippingLeadingTrivia).line,
+        "\(what) is met by any error, one of the test's own among them, as of a misspelt file name",
+        fix
+      ))
+  }
+
+  override func visit(_ node: MacroExpansionExprSyntax) -> SyntaxVisitorContinueKind {
+    let macro = "#\(node.macroName.text)"
+    guard ["#expect", "#require"].contains(macro) else { return .visitChildren }
+    if let type = node.arguments.first(where: { $0.label?.text == "throws" })?.expression,
+      isAnyError(type), !isRead(Syntax(node))
+    {
+      let written = type.trimmedDescription
+      add(
+        node, "\(macro)(throws: \(written))",
+        fix:
+          "write KiteError.self in place of \(written), KiteError being the type that the code is to throw, or, where that "
+          + "is Equatable, the case, KiteError.torn. \(whichItIs) \(whatItSays)")
+    } else if let judge = node.additionalTrailingClosures.first(where: { $0.label.text == "throws" }
+    ),
+      takesAll(judge.closure)
+    {
+      add(
+        node, "\(macro) { … } throws: \(judge.closure.trimmedDescription)",
+        fix:
+          "write \(theType(macro)) in place of \(macro), and delete throws: and its closure. \(whichItIs) \(whatItSays)"
+      )
+    }
+    return .visitChildren
+  }
+
+  override func visit(_ node: DoStmtSyntax) -> SyntaxVisitorContinueKind {
+    // no other clause judges the error, and this one says nothing of it
+    guard node.catchClauses.count == 1, let clause = node.catchClauses.first,
+      clause.catchItems.isEmpty, clause.body.statements.isEmpty,
+      node.body.statements.last.map({ isARecordedIssue($0.item) }) == true
+    else { return .visitChildren }
+    add(
+      node, "a do that records an issue where nothing is thrown, with catch {},",
+      fix:
+        "write \(theType("#expect")) { … } in place of the do and its catch, … being what the do holds before the issue. "
+        + "\(whichItIs) \(whatItSays)")
+    return .visitChildren
+  }
+}
+
+private func theType(_ macro: String) -> String {
+  "\(macro)(throws: KiteError.self), KiteError being the type that the code is to throw, or, where that is Equatable, the "
+    + "case, \(macro)(throws: KiteError.torn),"
+}
+
+private let whichItIs =
+  "Which it is, the failure of #expect(throws: Never.self) in its place says."
+
+/// The way out where the type is another module's own: a value that is read is no finding.
+private let whatItSays =
+  "Where the test cannot name the type, hold what the error says: let error = try #require(throws: (any Error).self) "
+  + "{ … }, then #expect(\"\\(error)\".contains(\"no such kite\"))"
+
+/// `(any Error).self` and `Error.self`, with `Swift.` before the name or not.
+private func isAnyError(_ expression: ExprSyntax) -> Bool {
+  guard let member = expression.as(MemberAccessExprSyntax.self),
+    member.declName.baseName.text == "self", let type = member.base
+  else { return false }
+  return type.trimmedDescription.wholeMatch(of: /\(*\s*(?:any\s+)?(?:Swift\.)?Error\s*\)*/) != nil
+}
+
+/// `{ _ in true }` and `{ _ in return true }`.
+private func takesAll(_ closure: ClosureExprSyntax) -> Bool {
+  guard closure.statements.count == 1, let only = closure.statements.first?.item else {
+    return false
+  }
+  let value = only.as(ReturnStmtSyntax.self)?.expression ?? only.as(ExprSyntax.self)
+  return value?.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
+}
+
+/// `Issue.record(…)` and `#expect(Bool(false), …)`, with a `return` after it too.
+private func isARecordedIssue(_ item: CodeBlockItemSyntax.Item) -> Bool {
+  if let call = item.as(FunctionCallExprSyntax.self) {
+    return call.calledExpression.trimmedDescription == "Issue.record"
+  }
+  let macro = item.as(MacroExpansionExprSyntax.self)
+  return macro.map { ["expect", "require"].contains($0.macroName.text) } == true
+    && ["false", "Bool(false)"].contains(macro?.arguments.first?.expression.trimmedDescription)
+}
+
+/// Whether something may read the value of the expression: it is given a name or to a call, returned, or the one
+/// expression of a closure whose own value may be read. `_ =` reads nothing.
+private func isRead(_ node: Syntax) -> Bool {
+  var here = node
+  while let above = here.parent {
+    if above.is(TryExprSyntax.self) || above.is(AwaitExprSyntax.self)
+      || above.is(UnsafeExprSyntax.self) || above.is(ExpressionStmtSyntax.self)
+    {
+      here = above
+      continue
+    }
+    if let row = above.as(ExprListSyntax.self) {
+      return !(row.count == 3 && row.first?.is(DiscardAssignmentExprSyntax.self) == true)
+    }
+    guard above.is(CodeBlockItemSyntax.self) else { return true }
+    guard let list = above.parent?.as(CodeBlockItemListSyntax.self), list.count == 1,
+      let holder = list.parent
+    else { return false }
+    if let closure = holder.as(ClosureExprSyntax.self) {
+      // the call the closure is given to answers what it does, or not: the syntax does not tell
+      var call = closure.parent
+      while let given = call, !given.is(FunctionCallExprSyntax.self) {
+        if given.is(CodeBlockItemSyntax.self) || given.is(MacroExpansionExprSyntax.self) {
+          return true
+        }
+        call = given.parent
+      }
+      guard let call else { return true }
+      here = call
+      continue
+    }
+    // a function gives back its one expression where it says that it gives something
+    if let function = holder.parent?.as(FunctionDeclSyntax.self) {
+      return function.signature.returnClause != nil
+    }
+    // so do an if and a switch that are values themselves
+    guard let choice = holder.parent, choice.is(IfExprSyntax.self) else { return false }
+    here = choice
+  }
+  return false
+}

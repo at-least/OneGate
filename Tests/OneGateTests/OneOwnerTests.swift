@@ -596,6 +596,10 @@ private func text(of line: Line) -> String {
     .escapeByScalars, "let a = b.replacing(\"'\", with: \"''\")\n",
     ".replacing(\"'\", with: \"''\") looks for ' by Characters"
   ),
+  (
+    .errorIsNamed, "#expect(throws: Error.self) { try fly() }\n",
+    "#expect(throws: Error.self) is met by any error"
+  ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
   (
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",

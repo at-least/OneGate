@@ -142,7 +142,7 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 @Test func anIgnoredClaudeMdAtTheRootIsRefused() throws {
   _ = try inRepository([".gitignore": "CLAUDE.md\n", "CLAUDE.md": "a\n", "A.swift": "let a = 1\n"])
   { folder in
-    #expect(throws: (any Error).self) { try refuseWhatIsNotTheStandard(repository: folder) }
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
 }
 

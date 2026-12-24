@@ -385,6 +385,16 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `no-crash-in-tests`: an `x!`, `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure` in a file that
     imports Testing or XCTest, as it ends the process and every other test's result with it. The body of an exit test
     (`#expect(processExitsWith:)`) may.
+  - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
+    name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require` with
+    `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`; and a `do`
+    whose last line records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch {}`, which means the same.
+    The type is named, or the case where the type is Equatable. One whose value something may read stands, as that may
+    judge the error: where it is given a name or to a call, is returned, or is all that a closure holds whose own value
+    is read. That is the way too where a test cannot name the type. Passed over as another thing is a `do` with a
+    `catch {}` that records nothing: it takes away what may be there or not. Not seen: a value given a name that nothing
+    then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error != nil)`), a type
+    given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
     build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0

@@ -61,6 +61,7 @@ enum SwiftRule: String, CaseIterable {
   case oneConditionPerExpect = "one-condition-per-expect"
   case testDecides = "test-decides"
   case noCrashInTests = "no-crash-in-tests"
+  case errorIsNamed = "error-is-named"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
   case entryCatches = "entry-catches"
@@ -81,7 +82,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .noAssert, .entryCatches, .oneOwner, .escapeByScalars: .coming
+    case .errorIsNamed, .noAssert, .entryCatches, .oneOwner, .escapeByScalars: .coming
     default: .refused
     }
   }
@@ -176,6 +177,7 @@ private final class SwiftRules: SyntaxVisitor {
 
   func findWhatWalksByItself(in tree: SourceFileSyntax) {
     let isATest = tests || isInATestsFolder
+    find(.errorIsNamed) { expectationsOfAnyError(in: tree, converter: converter) }
     find(.noAssert) { isATest ? [] : assertsOfADebugBuild(in: tree, converter: converter) }
     find(.entryCatches) {
       errorsThatLeaveTheEntry(in: tree, isMain: isMain, converter: converter)

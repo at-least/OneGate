@@ -54,7 +54,7 @@ private func ran(
       try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: logs)
     }
     try permit(0o555)
-    #expect(throws: (any Error).self) { try removeOldLogs(in: logs, now: Date()) }
+    #expect(throws: CocoaError.self) { try removeOldLogs(in: logs, now: Date()) }
     try permit(0o755)
     try removeOldLogs(in: logs, now: Date())
     #expect(try FileManager.default.contentsOfDirectory(atPath: logs) == ["new.txt"])

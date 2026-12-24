@@ -425,7 +425,7 @@ func theManifestsHashIsGoneByFromForm3On(form: Int) throws {
     try packages.ask(["a": "9.0.0", "b": "1.0.0"])
     let before = try pins(in: repository)
     let stale = try #require(try refusal(in: repository))
-    #expect(throws: (any Error).self) {
+    #expect(throws: Refused.self) {
       try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
     }
     #expect(try pins(in: repository) == before)
