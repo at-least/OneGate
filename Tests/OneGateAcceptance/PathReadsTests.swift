@@ -1,0 +1,328 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+#if os(Linux)
+  private let port = (path: "port/", why: "the port stands still")
+
+  /// What a reviewer does that reads its whole part and raises nothing, once it has kept its prompt and the part's list in the
+  /// home.
+  private let readsItsPart = """
+    printf %s "$last" >"$home/prompt"; cp "$part/files.txt" "$home/files"
+    echo 'Not read: none'; echo 'Points raised: 0'
+    """
+
+  /// One that raises a point about `file` and says that it did not read `unread`.
+  private func raisesOnePoint(about file: String, notReading unread: String) -> String {
+    """
+    cp "$part/files.txt" "$home/files"; rm -f "$home/raised"
+    [ ! -f "$part/raised.txt" ] || cp "$part/raised.txt" "$home/raised"
+    printf '# The wrong word\\n\\nWhere: \(file)\\n' >"$found/1.md"
+    mkdir "$found/1"; echo 'exit 1' >"$found/1/proof.sh"
+    echo 'What I say of it.'; echo 'Not read: \(unread)'; echo 'Points raised: 1'
+    """
+  }
+
+  extension ReviewedRepository {
+    /// A file of the home that the last reviewer wrote, by its lines; empty where it wrote none.
+    fileprivate func kept(_ name: String) throws -> [String] {
+      let file = "\(home)/\(name)"
+      guard FileManager.default.fileExists(atPath: file) else { return [] }
+      defer { try? FileManager.default.removeItem(atPath: file) }
+      return try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").map(
+        String.init)
+    }
+
+    /// The lines noted on `commit` that are of a part.
+    fileprivate func parts(on commit: String) throws -> [String] {
+      try noted(on: commit).filter { $0.contains(" read-part-") }
+    }
+
+    /// The entries of the paths that are not reviewed taken away, `daysAgo`, and that range reviewed: its last commit, and
+    /// what was said.
+    fileprivate func opened(daysAgo: Int = 0) throws -> (commit: String, text: String) {
+      let commit = try pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened", daysAgo: daysAgo)
+      let (end, text) = try review("range", by: findsNothing)
+      try #require(end == .exited(0), "\(text)")
+      return (commit, text)
+    }
+  }
+
+  /// Bytes of which one file is most of a part and no two fit in one.
+  private let large = String(repeating: "a line of the port\n", count: 9000)
+
+  /// What stood unread while nobody was asked about it is read once the entry goes, as no later range holds it: by turns of
+  /// their own after the range's, each with the whole tree, the list of its files, and the commits that were passed over.
+  @Test func aPathIsReadWholeInPartsOnceItsEntryGoes() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let changed = try reviewed.pushed(
+        [
+          "port/a.txt": large, "port/large.txt": large, "port/other.txt": large, "app/c.txt": "d\n",
+        ],
+        "The port moves")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      let (opened, text) = try reviewed.opened()
+      #expect(
+        text.contains(
+          "port/ went from \"not-reviewed\" in \(opened.prefix(12)) and is read whole as it stood there: 3 of 3 parts "
+            + "open, the next due at "), "\(text)")
+      #expect(try reviewed.promptGiven()?.contains("/review/part") == false)
+      #expect(try reviewed.parts(on: opened) == [])
+
+      var given: [[String]] = []
+      for part in 1...3 {
+        let (end, text) = try reviewed.review(
+          "range",
+          by: "[ -f \"$copy/app/c.txt\" ] || exit 8; ls \"$part/commits\" >\"$home/patches\"\n"
+            + "cat \"$part\"/commits/* >\"$home/patch\" 2>/dev/null\n" + readsItsPart)
+        #expect(end == .exited(0), "\(text)")
+        given.append(try reviewed.kept("files"))
+        let prompt = try #require(try reviewed.promptGiven(), "\(text)")
+        #expect(prompt.contains("in 3 parts. Yours is part \(part): "), "\(prompt)")
+        let (patches, patch) = (try reviewed.kept("patches"), try reviewed.kept("patch"))
+        #expect(patches == ["0001-\(changed.prefix(12)).patch"], "\(text)")
+        // of its own files alone
+        #expect(!patch.contains { $0.contains("app/c.txt") })
+        #expect(
+          text.contains(
+            part < 3
+              ? "is read whole as it stood there: \(3 - part) of 3 parts open"
+              : "port/ is read whole by fake as it stood at "), "\(text)")
+      }
+      #expect(
+        given == [
+          ["port/a.txt", "port/deep/b.txt"], ["port/large.txt"], ["port/other.txt"],
+        ])
+      #expect(
+        try reviewed.parts(on: opened)
+          == (1...3).map { "fake a-model read-part-\($0)-of-3 port/ \(opened) 0" })
+      let after = try reviewed.review("range")
+      #expect(after.end == .exited(0), "\(after.text)")
+      #expect(!after.text.contains("port/"), "\(after.text)")
+    }
+  }
+
+  /// A turn that did not read a file is not taken for one that did, whatever it raised: its points are kept, the file is given
+  /// alone the next time with what was raised, and the third turn that leaves it is told to the session and is the last until
+  /// someone asks.
+  @Test func aPartThatWasNotReadWholeIsReadAgainOfWhatIsLeft() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened(daysAgo: 9)
+      let cut = raisesOnePoint(about: "port/a.txt", notReading: "port/deep/b.txt")
+      for turn in 1...3 {
+        let (end, text) = try reviewed.review("range", by: cut)
+        #expect(end == .exited(1), "\(text)")
+        #expect(text.contains("it did not read 1 of the \(turn == 1 ? 2 : 1) files"), "\(text)")
+        #expect(
+          try reviewed.kept("files")
+            == (turn == 1 ? ["port/a.txt", "port/deep/b.txt"] : ["port/deep/b.txt"]))
+        #expect(
+          try reviewed.kept("raised")
+            == Array(repeating: "The wrong word", count: turn - 1), "\(text)")
+        #expect(try reviewed.kept("told").isEmpty == (turn < 3), "\(text)")
+        if turn == 2 {
+          // a day has to pass, though the commit's was long over
+          let waited = try reviewed.review("waiting", "--each", reviewed.folder, by: readsItsPart)
+          #expect(waited.end == .exited(0), "\(waited.text)")
+          #expect(try reviewed.kept("files") == [], "\(waited.text)")
+        }
+      }
+      let lines = try reviewed.parts(on: opened)
+      try #require(lines.count == 3)
+      #expect(lines[0].hasPrefix("fake a-model read-part-1-of-1 port/ \(opened) failed at "))
+      #expect(lines[0].hasSuffix("; not read: [\"port/deep/b.txt\"]"), "\(lines)")
+      #expect(lines[1].hasSuffix("; not read: all"), "\(lines)")
+      let id = "kite/read-\(opened.prefix(12))-fake-"
+      #expect(try reviewed.idsOfTheFindings() == (1...3).map { id + String($0) })
+      let finding = try reviewed.ofTheFindings("show", "main:\(id)1.md")
+      #expect(finding.contains("\nkind: path\n"), "\(finding)")
+      #expect(finding.contains("\npart: 1 of 1\nnote: \(lines[0])\n"), "\(finding)")
+      #expect(try reviewed.ofTheFindings("show", "main:\(id)1/proof.sh") == "exit 1")
+
+      let said = try reviewed.review("range", by: readsItsPart)
+      #expect(said.text.contains("part 1 only once someone asks, as 3 turns left"), "\(said.text)")
+      #expect(said.end == .exited(0), "\(said.text)")
+      #expect(try reviewed.kept("files") == ["port/deep/b.txt"])
+      #expect(said.text.contains("port/ is read whole by fake"), "\(said.text)")
+    }
+  }
+
+  /// The session is told the file by its name, as it alone can say why nobody reads it.
+  @Test func theFileThatNoTurnReadsIsToldByItsName() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      _ = try reviewed.opened()
+      for _ in 1...3 {
+        _ = try reviewed.review("range", by: "echo 'Not read: port/a.txt'; echo 'Points raised: 0'")
+      }
+      let told = try reviewed.kept("told")
+      #expect(told.contains("- port/a.txt"), "\(told)")
+      #expect(!told.contains("- port/deep/b.txt"), "\(told)")
+      // nobody asks, and a year later it is still given none
+      let waited = try reviewed.review("waiting", "--each", reviewed.folder, by: readsItsPart)
+      #expect(waited.text.contains("part 1 only once someone asks"), "\(waited.text)")
+      #expect(try reviewed.kept("files") == [], "\(waited.text)")
+    }
+  }
+
+  /// Where nothing says what was read, nothing was: each file is given again, and what was raised is kept.
+  @Test(arguments: [
+    ("echo 'Points raised: 1'", "its answer has no line that says which files"),
+    ("echo 'Not read: app/c.txt'; echo 'Points raised: 1'", "or one that names none of them"),
+    ("echo 'Not read: none'; exit 9", "the reviewer ended with "),
+    ("echo 'Not read: none'; echo 'Points raised: 2'", "is not what its last line says"),
+  ])
+  func aTurnThatDoesNotSayWhatItReadReadNothing(answer: String, why: String) throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      let (end, text) = try reviewed.review(
+        "range", by: "printf '# A title\\n\\nWhere: port/a.txt\\n' >\"$found/1.md\"; \(answer)")
+      #expect(end == .exited(1), "\(text)")
+      let line = try #require(try reviewed.parts(on: opened).first, "\(text)")
+      #expect(line.contains(why), "\(line)")
+      #expect(line.hasSuffix("; not read: all"), "\(line)")
+      #expect(try reviewed.idsOfTheFindings().count == 1, "\(text)")
+      let again = try reviewed.review("range", by: readsItsPart)
+      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(try reviewed.kept("files") == ["port/a.txt", "port/deep/b.txt"])
+    }
+  }
+
+  /// A spent quota says nothing of a file, so it is none of the three turns.
+  @Test func aSpentQuotaIsNoTurnThatLeftAFile() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      for _ in 1...3 {
+        let (end, text) = try reviewed.review("range", by: "echo 'QUOTA SPENT'; exit 1")
+        #expect(end == .exited(0), "\(text)")
+        #expect(text.contains("1 of 1 part open, the next due at "), "\(text)")
+      }
+      #expect(try reviewed.parts(on: opened).allSatisfy { $0.hasSuffix("fake's quota is spent") })
+      #expect(try reviewed.kept("told") == [])
+    }
+  }
+
+  /// The timer's run gives each reviewer one turn: a range that is due has it, then the parts, one a run, a day after the
+  /// commit they are read at.
+  @Test func aPartHasTheTimersTurnWhereNoRangeIsDue() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let folder = reviewed.folder
+      _ = try reviewed.pushed(["port/a.txt": large, "port/b.txt": large], "The port", daysAgo: 5)
+      let (opened, _) = try reviewed.opened(daysAgo: 4)
+      let tip = try reviewed.pushed(["app/c.txt": "d\n"], "The app", daysAgo: 3)
+      let first = try reviewed.review("waiting", "--each", folder, by: findsNothing)
+      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(try reviewed.noted(on: tip).count == 1, "\(first.text)")
+      #expect(try reviewed.parts(on: opened) == [], "\(first.text)")
+      #expect(first.text.contains(": 2 of 2 parts open"), "\(first.text)")
+      for part in 1...2 {
+        let (end, text) = try reviewed.review("waiting", "--each", folder, by: readsItsPart)
+        #expect(end == .exited(0), "\(text)")
+        #expect(try reviewed.parts(on: opened).count == part, "\(text)")
+        #expect(
+          text.contains(
+            "no range was due, so a part of port/ in \(reviewed.checkout) had the turn"),
+          "\(text)")
+      }
+    }
+  }
+
+  @Test func aPartIsNotDueBeforeADayIsOver() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      let (end, text) = try reviewed.review(
+        "waiting", "--each", reviewed.folder, by: readsItsPart)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.parts(on: opened) == [], "\(text)")
+      #expect(text.contains("1 of 1 part open, the next due at "), "\(text)")
+    }
+  }
+
+  /// What nobody is to review is read by nobody: an entry that comes back ends the parts of its files, and leaves the others.
+  @Test func anEntryThatComesBackEndsThePartsLeft() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      _ = try reviewed.opened()
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [("port/deep/", "it is made")])], "A half")
+      _ = try reviewed.review("range", by: findsNothing)
+      let half = try reviewed.review("range", by: "\(readsItsPart); exit 1")
+      #expect(try reviewed.kept("files") == ["port/a.txt"], "\(half.text)")
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [port])], "The port stands still again")
+      let back = try reviewed.review("range", by: findsNothing)
+      #expect(back.end == .exited(0), "\(back.text)")
+      let (end, text) = try reviewed.review("range")
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains(
+          "and 1 of its 1 part is read by nobody, as \"not-reviewed\" names its files again"),
+        "\(text)")
+    }
+  }
+
+  /// A path that goes again is read as it stands then, with what the read before left.
+  @Test func aPathThatGoesASecondTimeIsReadAsItStandsThen() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let first = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
+      try #require(try reviewed.review("range").end == .exited(0))
+      _ = try reviewed.opened()
+      _ = try reviewed.pushed(["one-gate.json": describedGate(notReviewing: [port])], "Closed")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      let second = try reviewed.pushed(["port/a.txt": "c\n"], "The port again")
+      try #require(try reviewed.review("range").end == .exited(0))
+      let (opened, _) = try reviewed.opened()
+      let patches = "ls \"$part/commits\" >\"$home/patches\"; "
+      let (end, text) = try reviewed.review("range", by: patches + readsItsPart)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.parts(on: opened).count == 1, "\(text)")
+      #expect(
+        try reviewed.kept("patches") == [
+          "0001-\(first.prefix(12)).patch", "0002-\(second.prefix(12)).patch",
+        ])
+      #expect(!(try reviewed.review("range")).text.contains("port/"))
+    }
+  }
+
+  /// A start noted by hand passes over all that stands before it, of which the notes say where it begins: so its commits are
+  /// among those that nobody reviewed.
+  @Test func theCommitsBeforeAStartNotedByHandAreGivenToo() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, first in
+      let skipped = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
+      let start = try reviewed.pushed(["app/c.txt": "d\n"], "The app")
+      try reviewed.note("fake a-model start \(start)", on: start)
+      _ = try reviewed.opened()
+      let (end, text) = try reviewed.review(
+        "range", by: "ls \"$part/commits\" >\"$home/patches\"; \(readsItsPart)")
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.kept("patches") == ["0001-\(skipped.prefix(12)).patch"], "\(text)")
+      let prompt = try #require(try reviewed.promptGiven())
+      #expect(
+        prompt.contains("What was reviewed before \(first.prefix(12)) the notes do not say"),
+        "\(prompt)")
+    }
+  }
+
+  /// The points are pushed first and the line after, so a run that ended between the two left points whose part would be read
+  /// again, and raised twice.
+  @Test func aTurnWhosePointsStandWithNoNoteIsNotedAndNotReadAgain() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      let notes = ["--git-dir", "\(reviewed.folder)/kite.git"]
+      let ref = "refs/notes/commit-review/fake"
+      let before = try gitAnswer(notes + ["rev-parse", ref], in: reviewed.folder)
+      let turn = try reviewed.review(
+        "range", by: raisesOnePoint(about: "port/a.txt", notReading: "none"))
+      try #require(turn.end == .exited(0), "\(turn.text)")
+      _ = try reviewed.kept("files")
+      let noted = try reviewed.parts(on: opened)
+      #expect(noted == ["fake a-model read-part-1-of-1 port/ \(opened) 1"])
+      try git(notes + ["update-ref", ref, before], in: reviewed.folder)
+      let (end, text) = try reviewed.review("range", by: readsItsPart)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.parts(on: opened) == noted, "\(text)")
+      #expect(try reviewed.kept("files") == [], "\(text)")
+      #expect(try reviewed.idsOfTheFindings().count == 1)
+    }
+  }
+#endif

@@ -198,11 +198,19 @@ system does not let it.
   in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
   every commit changes such paths alone starts no reviewer and is noted as finished with 0 points. The note says beside a
   range's end what was passed over and each entry that came or went (`RangeNotReviewed` in
-  Sources/OneGate/NotReviewed.swift). A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
+  Sources/OneGate/NotReviewed.swift). Where an entry went, no later range holds what was passed over, so each reviewer
+  reads its path whole, once, as it stood at that range's end: in parts of at most `partOfAPathBound` bytes
+  (Sources/OneGate/PathReads.swift), each a turn of its own with the whole tree, the list of its files and the patches of
+  the commits that were passed over, noted on the same commit. A turn has to say which files it did not read whole. Where
+  it names one, says nothing of them or fails, its points are kept, and the part is due again a day later with those files
+  alone; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
+  someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
+  entry that comes back ends the parts left of its files, and each run says how many are open. A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
   after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
-  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is), or where none is due one part of a path, a day after
+  the commit it is read at.
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.

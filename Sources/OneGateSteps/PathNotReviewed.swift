@@ -16,11 +16,11 @@ package struct PathNotReviewed: Equatable, Sendable {
   /// sees each change of the entries. By bytes, as git compares paths.
   package func holds(_ file: String) -> Bool {
     if file.utf8.elementsEqual(descriptionFile.utf8) { return false }
-    return holds(path: file)
+    return encloses(file)
   }
 
   /// Whether `other`, a path as an entry gives one, is this one's or inside it.
-  func holds(path other: String) -> Bool {
+  package func encloses(_ other: String) -> Bool {
     if path == Self.everything { return true }
     if path.utf8.last == UInt8(ascii: "/") { return other.utf8.starts(with: path.utf8) }
     return other.utf8.elementsEqual(path.utf8)
@@ -60,7 +60,7 @@ extension DescriptionReader {
     }
     for (index, one) in made.enumerated() {
       for (at, other) in made.enumerated()
-      where at != index && other.entry.holds(path: one.entry.path) {
+      where at != index && other.entry.encloses(one.entry.path) {
         if other.entry.path != one.entry.path {
           refuse(
             one.line,
@@ -94,7 +94,7 @@ extension DescriptionReader {
       return "which is a file: write \"\(bare)\""
     }
     let entry = PathNotReviewed(path: path, why: "")
-    if files.contains(where: { entry.holds(path: $0) }) { return nil }
+    if files.contains(where: { entry.encloses($0) }) { return nil }
     if !isAFolder, files.contains(where: { isInside($0, folder: path) }) {
       return "which is a folder: write it with its /, \"\(path)/\""
     }

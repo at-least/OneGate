@@ -3,17 +3,37 @@ import Foundation
 /// How long a range's turn may run: longer than a plan's, as a range holds more to read.
 let rangeReviewBound = 90 * 60
 
-/// The prompt of a range: the machine's words, then what is given, what is reviewed, and how to answer, which OneGate
-/// reads. The tests are run by the program whose description the tip has in `clone`, as a repository that has not moved
-/// from the former one is reviewed too. `notReviewed` are the entries that count for the range (`RangeNotReviewed`).
+/// The end of the prompt of a review of `commit` of `clone` whose copy the reviewer builds in: what it may do there, and
+/// how each point is written, which OneGate reads. The tests are run by the program whose description the commit has, as a
+/// repository that has not moved from the former one is reviewed too.
+func howToReviewInACopy(of commit: String, in clone: String) throws -> String {
+  let holding = try Repository(holding: clone)
+  let isOfTheFormer = try hasNotMoved { try holding.blob($0, of: commit) != nil }
+  let (program, file) =
+    isOfTheFormer ? (formerProgram, formerDescriptionFile) : ("one-gate", descriptionFile)
+  return """
+    The folder is yours to build and write in, and the tools of this machine are on the PATH. Prove a point by running \
+    it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
+    with a \(file) runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and `\(program) test \
+    --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
+    keys and the services of this machine: a test that fails for want of those is no fault of what you review.
+
+    Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \
+    title>`, then the sections Where, What is wrong, How checked, Proof. Where names each file the point is about by its \
+    whole path from the repository's root, those that the fault breaks too. A proof (a test, a script, a patch) goes \
+    in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
+    a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
+    is left out. Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything \
+    there, as the folder of a point that did not hold, is a failed review.
+    """
+}
+
+/// The prompt of a range: the machine's words, then what is given, what is reviewed, and how to answer
+/// (`howToReviewInACopy`). `notReviewed` are the entries that count for the range (`RangeNotReviewed`).
 func rangePrompt(
   own: String, repository: String, in clone: String, range: ReviewRange, form: RangeCopyForm,
   notReviewed: [PathNotReviewed]
 ) throws -> String {
-  let holding = try Repository(holding: clone)
-  let isOfTheFormer = try hasNotMoved { try holding.blob($0, of: range.tip) != nil }
-  let (program, file) =
-    isOfTheFormer ? (formerProgram, formerDescriptionFile) : ("one-gate", descriptionFile)
   let leftOut = leftOutOfAReview.joined(separator: " ")
   let reviewed = "\(range.excluded.joined(separator: ","))..\(range.tip)"
   let count = "\(range.commits.count) commit\(range.commits.count == 1 ? "" : "s")"
@@ -40,19 +60,7 @@ func rangePrompt(
     The repository is \(repository). Review the range \(reviewed) of its default branch, \(count). \(given) The \
     paths that may hold secrets are left out (\(leftOut)).\(standing)
 
-    The folder is yours to build and write in, and the tools of this machine are on the PATH. Prove a point by running \
-    it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
-    with a \(file) runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and `\(program) test \
-    --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
-    keys and the services of this machine: a test that fails for want of those is no fault of the range.
-
-    Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \
-    title>`, then the sections Where, What is wrong, How checked, Proof. Where names each file the point is about by its \
-    whole path from the repository's root, those that the fault breaks too. A proof (a test, a script, a patch) goes \
-    in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
-    a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
-    is left out. Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything \
-    there, as the folder of a point that did not hold, is a failed review. The last line of your answer is `Points raised: <n>`, the \
+    \(try howToReviewInACopy(of: range.tip, in: clone)) The last line of your answer is `Points raised: <n>`, the \
     number of point files you wrote (0 for nothing found).
     """
 }
@@ -108,6 +116,11 @@ func reviewRange(
         [line] + beside, on: range.tip, of: reviewer, in: clone,
         again: "one-gate review range in \(clone)", say: say)
       for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
+      if case .points = end, !notReviewed.went.isEmpty {
+        try fetchForReviews(clone)
+        try sayWhatIsToBeRead(
+          in: clone, by: [reviewer], of: { $0.commit == range.tip }, say: say)
+      }
       return line
     }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
@@ -161,6 +174,20 @@ func reviewRange(
   }
 }
 
+/// Says what is open of the paths of `clone` that `reviewers` are to read whole, but those `isMeant` is false of.
+private func sayWhatIsToBeRead(
+  in clone: String, by reviewers: [Reviewer],
+  of isMeant: (PathBeingRead) -> Bool = { _ in true }, say: (Line) -> Void
+) throws {
+  for reviewer in reviewers {
+    let (all, said) = try pathsBeingRead(in: clone, by: reviewer.name)
+    let reads = all.filter(isMeant)
+    for line in said + saidOfTheParts(of: reads) {
+      say(.passed("one-gate review: \(clone) by \(reviewer.name): \(line)"))
+    }
+  }
+}
+
 /// What became of a range that a reviewer was given its turn for.
 enum RangeTurn: Equatable {
   /// The reviewer was started on it, now or by the run whose findings stood with no note.
@@ -182,13 +209,18 @@ private struct RangeAnswered {
   /// system does a folder it cannot read, so none are kept that hold one of `values`, which it was given.
   func failed(as error: any Error, withoutValuesOf values: [String: String]) -> RangeAnswered {
     let why = "OneGate could not run it, read its answer or write its points, as its finding says"
-    var failure = "\(error)"
-    if let name = nameOfAValue(in: Data(failure.utf8), of: values) {
-      failure =
-        "the error's words held the value of \(name), which the reviewer was given, so they are kept nowhere"
-    }
-    return RangeAnswered(end: .failed(at: timestamp(), why: why), form: form, failure: failure)
+    return RangeAnswered(
+      end: .failed(at: timestamp(), why: why), form: form,
+      failure: said(of: error, withoutValuesOf: values))
   }
+}
+
+/// The words of an error of a review, or where they hold one of `values`, which its reviewer was given, that they do.
+func said(of error: any Error, withoutValuesOf values: [String: String]) -> String {
+  let words = "\(error)"
+  guard let name = nameOfAValue(in: Data(words.utf8), of: values) else { return words }
+  return
+    "the error's words held the value of \(name), which the reviewer was given, so they are kept nowhere"
 }
 
 /// A range of a clone while a reviewer has it, in the review's folder, in which `found/` is what the reviewer writes.
@@ -300,9 +332,19 @@ private func refusal(ofAFailureAs why: String) -> String {
     + "names it"
 }
 
+/// Refuses the end of a run whose turn of a part failed, a spent quota's left out, as a range's is.
+private func refuseAFailure(of turn: PartTurn?) throws {
+  guard let turn, case .failed(_, let why, let unread) = turn.end else { return }
+  throw Refused(
+    "the turn of \(turn.words) failed, as \(why), which is noted, and "
+      + (unread.map { "the \($0.count) files it left unread are" } ?? "its files are")
+      + " due again a day later" + (turn.failure == why ? "" : ": \(turn.failure)"))
+}
+
 /// `one-gate review range`, in a checkout: its range reviewed now by each of the machine's reviewers, due or not, after
 /// the fetch of origin and its notes, each having ranges of its own; where a reviewer has no finished line the default
-/// branch reaches, a start line is noted on its tip and nothing is reviewed. A failed review is noted and written as a
+/// branch reaches, a start line is noted on its tip and nothing is reviewed, and where the tip is reviewed the next open
+/// part of a path that is read whole has its turn, due or not. A failed review is noted, and a range's written as a
 /// finding. Given are the names of those that failed, each said.
 func reviewRangeOfACheckout(
   in folder: String, by reviewers: [Reviewer], shown: [String], home: String, say: (Line) -> Void
@@ -310,6 +352,7 @@ func reviewRangeOfACheckout(
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
   try fetchForReviews(root)
+  try sayWhatIsToBeRead(in: root, by: reviewers, say: say)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
     for line in said { say(.passed("one-gate review: \(line)")) }
@@ -319,6 +362,12 @@ func reviewRangeOfACheckout(
       say(
         .passed("one-gate review: \(tip.prefix(12)), the default branch's tip, is reviewed already")
       )
+      guard
+        try pathsBeingRead(in: root, by: reviewer.name).reads.contains(where: { !$0.open.isEmpty })
+      else { return }
+      let turn = try readNextPart(
+        of: root, by: reviewer, shown: shown, home: home, dueAt: nil, say: say)
+      try refuseAFailure(of: turn)
     case .range:
       if case .ended(.failed(_, let why))? = try reviewRange(
         of: root, by: reviewer, shown: shown, home: home, say: say)
@@ -369,7 +418,8 @@ func whyNothingIsReviewed(of clone: String, findings: String?, machineFile: Stri
 /// reviews: in each clone, after the fetch of origin and its notes, each plan `plansToReview` finds reviewed, as a plan
 /// holds work back, by each reviewer that has not, and a start noted where a reviewer has none; then by each reviewer one range
 /// alone, of all the clones' that are due, the one due longest, so that a plan waits for one range's turn of each at
-/// most; a range that starts no reviewer takes no turn, and the next one due has it. A spent quota ends that reviewer's reviews of the run, as each turn of it would be spent too, and no other's.
+/// most; a range that starts no reviewer takes no turn, and the next one due has it. Where no range is due the part due
+/// longest of all the paths that are read whole has the turn (`readNextPart`). A spent quota ends that reviewer's reviews of the run, as each turn of it would be spent too, and no other's.
 /// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did.
 func reviewWaiting(
@@ -390,6 +440,7 @@ func reviewWaiting(
   var plansReviewed: [String: Int] = [:]
   var quotaSpent: Set<String> = []
   var waiting: [String: [(clone: String, range: ReviewRange)]] = [:]
+  var looked: [String] = []
   for clone in clones {
     do {
       if let why = try whyNothingIsReviewed(
@@ -430,6 +481,10 @@ func reviewWaiting(
         }
       } catch { try said(error, of: "\(clone) by \(reviewer.name)") }
     }
+    do {
+      try sayWhatIsToBeRead(in: clone, by: reviewers, say: say)
+      looked.append(clone)
+    } catch { try said(error, of: clone) }
   }
   var ends: [String] = []
   for reviewer in reviewers {
@@ -438,6 +493,7 @@ func reviewWaiting(
     // read for each, as the range before may have taken more than an hour
     let now = Date()
     var range = "no range was due"
+    var hadATurn = false
     if quotaSpent.contains(name) {
       range = "no range was reviewed, as its quota is spent"
     } else {
@@ -454,17 +510,27 @@ func reviewWaiting(
             range = "no other range was due"
             continue
           }
+          hadATurn = true
           if turn == nil {
             range = "the range of \(next.clone), due longest, was left, as said above"
           }
           if case .ended(.failed(_, let why))? = turn { throw Refused(refusal(ofAFailureAs: why)) }
         } catch {
+          hadATurn = true
           try said(error, of: "\(next.clone) by \(name)")
         }
         break
       }
       if passedOver > 0 {
         range += ", past \(passedOver) that changed only paths that are not reviewed"
+      }
+      if !hadATurn, let next = try partDueLongestOfAll(looked, by: reviewer, at: now, said: said) {
+        range += ", so \(next.words) in \(next.clone) had the turn"
+        do {
+          try refuseAFailure(
+            of: try readNextPart(
+              of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say))
+        } catch { try said(error, of: "\(next.clone) by \(name)") }
       }
     }
     ends.append(
@@ -477,6 +543,24 @@ func reviewWaiting(
     throw Refused("\(summary); failed: \(failed.joined(separator: ", ")), each said above")
   }
   say(.passed("one-gate review: \(summary)"))
+}
+
+/// Of the open parts of `clones`, the one of `reviewer` due longest at `now`, nil where none is due. A clone that cannot be
+/// looked at is `said`, and the others are.
+private func partDueLongestOfAll(
+  _ clones: [String], by reviewer: Reviewer, at now: Date,
+  said: (_ error: any Error, _ what: String) throws -> Void
+) throws -> (clone: String, words: String)? {
+  var longest: (clone: String, words: String, due: Date)?
+  for clone in clones {
+    do {
+      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+      guard let (read, part) = partDueLongest(reads, at: now) else { continue }
+      if let longest, longest.due <= part.due { continue }
+      longest = (clone, "a part of \(read.path)", part.due)
+    } catch { try said(error, "\(clone) by \(reviewer.name)") }
+  }
+  return longest.map { ($0.clone, $0.words) }
 }
 
 /// The range of a clone that waits for a reviewer, said with when it is due, or nil: where its tip is reviewed, which is

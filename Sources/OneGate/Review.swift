@@ -68,6 +68,9 @@ package struct Finding: Equatable, Sendable {
   }
 }
 
+/// The outcome of a finding that nobody weighed.
+let notTakenUp = "not-taken-up"
+
 /// What a session did about a finding.
 package enum Closing: Equatable, Sendable {
   /// It held, and the commit, whole, mends it.
@@ -85,7 +88,7 @@ package enum Closing: Equatable, Sendable {
     switch self {
     case .mended(let commit): "mended \(commit)"
     case .noFault: "no-fault"
-    case .notTakenUp: "not-taken-up"
+    case .notTakenUp: OneGate.notTakenUp
     case .reviewed(let range): "reviewed \(range)"
     }
   }

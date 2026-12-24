@@ -128,7 +128,7 @@ func listFindings(
     switch asked.which {
     case .toHandle: open.filter { !ids.contains($0.id) }
     case .notReviewed: lying.findings
-    case .notTakenUp: all.filter { !$0.isOpen && $0["outcome"] == "not-taken-up" }
+    case .notTakenUp: all.filter { !$0.isOpen && $0["outcome"] == notTakenUp }
     }
   func counted(_ count: Int, _ kind: String) -> String {
     "\(count) \(kind)finding\(count == 1 ? "" : "s")"
