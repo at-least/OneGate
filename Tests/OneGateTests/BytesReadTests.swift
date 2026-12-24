@@ -33,6 +33,21 @@ func aProgramThatSaysNothingMoreIsStoppedAtItsBoundWhileItsOutputIsRead(first: S
   #expect(refused.end == .stopped(after: 1), "\(refused)")
 }
 
+/// The pipe stands open until the program has ended: closed at the bound, before that, a program that writes then is ended by
+/// SIGPIPE, and the refusal may name that signal and no bound. The program here writes as it is asked to end.
+@Test func aProgramCanWriteUntilItHasEndedAtItsBound() throws {
+  try inFolder { folder in
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let refused = try #require(throws: Refused.self) {
+      try lines(
+        of: "trap 'echo b && echo went >\(folder)/written; exit 0' TERM\n"
+          + "echo a; while :; do sleep 0.1; done", stoppingAfter: 1)
+    }
+    #expect(refused.end == .stopped(after: 1), "\(refused)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/written"))
+  }
+}
+
 /// A line that its reader cannot read may be half of one, as the program was ended within it: what ended it is told then, and
 /// the reader's own words only of a program that ended well. The bytes past the line are more than a pipe holds.
 @Test(

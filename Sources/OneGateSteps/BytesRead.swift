@@ -94,8 +94,8 @@ package struct BytesRead: ~Copyable {
 
 /// Gives `read` what the program `words` prints as it prints it, so that its length is held neither in memory nor on the
 /// disk, and answers what `read` made of it once the program ended with 0. It comes by a pipe that has a name, as a program
-/// is given its output by a path. `read` is to take all of it. Where it throws, the rest is read past, so that the program
-/// ends as it would have, and its error is thrown where that is with 0 alone: at any other end the program's refusal is, as
+/// is given its output by a path. What `read` leaves of it is read past, so that the program
+/// ends as it would have, and an error of `read` is thrown where that is with 0 alone: at any other end the program's refusal is, as
 /// what `read` could not read may be what that end left of a line. The program has `seconds` in all, its output read by then
 /// too: past them it is ended and refused as any other. Once a signal asks this process to end it is asked too, and is killed
 /// `grace` seconds later.
@@ -125,19 +125,15 @@ package func reading<Made>(
       close(descriptor)
       throw error
     }
-    func made() -> Result<Made, any Error> {
-      // the program has opened the pipe by now, so none of its bytes yet is not taken for their end
-      var bytes = BytesRead(
-        from: descriptor, named: "what \(named(words)) prints", until: limit)
-      return Result {
-        do { return try read(&bytes) } catch {
-          // where the rest cannot be read either, the program's end below or this error says enough
-          try? bytes.takeTheRest()
-          throw error
-        }
-      }
-    }
-    let result = made()
+    // the program has opened the pipe by now, so none of its bytes yet is not taken for their end
+    var bytes = BytesRead(from: descriptor, named: "what \(named(words)) prints", until: limit)
+    // open until the program has ended: closed before, it would be ended by its next write, and that told in place of its
+    // bound
+    defer { withExtendedLifetime(bytes) {} }
+    let result: Result<Made, any Error>
+    do { result = .success(try read(&bytes)) } catch { result = .failure(error) }
+    // where the rest cannot be read either, the program's end below or this error says enough
+    try? bytes.takeTheRest()
     let left = ContinuousClock.now.duration(to: limit)
     var end = try program.wait(
       stoppingAfter: left > .zero ? Int(left.components.seconds) + 1 : 0)
