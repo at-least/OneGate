@@ -16,15 +16,22 @@ func placesLeft(
   by rules: [SwiftRule], afterTheStandard refusal: Refused?, repository: String,
   systems: [GateSystem], frozen: Set<String>, describedBy packages: PackagesDescribed
 ) throws -> String {
-  // one that is no text in UTF-8 is refused by the standard
-  let found =
-    rules.isEmpty
-    ? []
-    : try whatTheSwiftRulesFind(
-      rules,
-      in: try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen),
-      repository: repository, builtOnMacOS: systems.contains(.macOS), describedBy: packages
-    ).findings
+  let found: [String]
+  do {
+    // one that is no text in UTF-8 is refused by the standard
+    found =
+      rules.isEmpty
+      ? []
+      : try whatTheSwiftRulesFind(
+        rules,
+        in: try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen),
+        repository: repository, builtOnMacOS: systems.contains(.macOS), describedBy: packages
+      ).findings
+  } catch let unread as NotRead where unread.isGone {
+    // what the standard refused is told all the same, as this look is a later one of the files
+    let went = RefusedAsFilesWent(refused: [refusal].compactMap(\.self), gone: [unread.path])
+    throw Refused(went.told(in: repository), end: refusal?.end)
+  }
   let (places, them) =
     found.count == 1 ? ("1 place is", "it") : ("\(found.count) places are", "them")
   let left =

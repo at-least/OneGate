@@ -708,6 +708,48 @@ private let noneLeft =
   #expect(refused == "old.sh\n\(noRuleIsComing); the standard is not met, for what is said first")
 }
 
+/// SwiftPM, asked which targets tests alone depend on, deletes the file here, which is then read once more.
+@Test func aFileDeletedBeforeTheLookForWhatIsComingHidesNothingThatTheStandardRefused() async {
+  await #expect(processExitsWith: .success) {
+    let manifest = """
+      // swift-tools-version: 6.2
+      import PackageDescription
+
+      let package = Package(
+        name: "Kites",
+        targets: [
+          .target(name: "Support"), .executableTarget(name: "kite"),
+          .testTarget(name: "KitesTests", dependencies: ["Support"]),
+        ])
+
+      """
+    let files = [
+      "Package.swift": manifest, "Sources/kite/main.swift": "print(1)\n",
+      "Sources/Support/a.swift": "func fly() { fatalError(\"no kite\") }\n",
+      "Tests/KitesTests/a.swift": "import Testing\n",
+    ]
+    try inRepository(files) { folder in
+      let system = environmentOfTheGate["PATH"] ?? ""
+      try putOnThePath(
+        "swift",
+        "PATH='\(system)' swift \"$@\"; status=$?; rm -f '\(folder)/Sources/Support/a.swift'; exit $status",
+        in: "\(folder)/../bin")
+      let refused = #expect(throws: Refused.self) {
+        try placesLeft(
+          by: [.noCrashInTestSupport],
+          afterTheStandard: Refused("old.sh is laid out otherwise", end: .exited(3)),
+          repository: folder,
+          systems: [.linux], frozen: [], describedBy: PackagesDescribed())
+      }
+      let told =
+        "old.sh is laid out otherwise\n\nSources/Support/a.swift was deleted while the files were looked at, so what it held "
+        + "is not judged: run the command again"
+      try #require(refused?.description == told, "\(refused?.description ?? "")")
+      guard case .exited(3)? = refused?.end else { exit(1) }
+    }
+  }
+}
+
 /// A file that changes while it is looked at is said before the last line, which stays the count.
 @Test func theCountIsTheLastLineWhereAFileChangedToo() throws {
   try inRepository(["Kite.swift": "let state = 0\n"]) { folder in

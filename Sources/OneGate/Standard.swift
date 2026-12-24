@@ -391,14 +391,14 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
 /// What checks refused beside the files that were deleted once one of them had listed them, each of which is told once,
 /// however many checks met it.
 struct RefusedAsFilesWent: Error, CustomStringConvertible {
-  fileprivate let refused: [Refused]
+  let refused: [Refused]
   /// Their paths.
-  fileprivate let gone: Set<String>
+  let gone: Set<String>
 
   var description: String { told(in: "") }
 
   /// Each file by its path in `folder`.
-  fileprivate func told(in folder: String) -> String {
+  func told(in folder: String) -> String {
     let files = gone.map {
       $0.hasPrefix("\(folder)/") ? String($0.dropFirst(folder.count + 1)) : $0
     }
