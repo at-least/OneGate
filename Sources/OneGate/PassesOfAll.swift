@@ -84,11 +84,11 @@ struct LookForPasses {
 extension Repository {
   /// Looks for the newest of HEAD's last `bound` commits that every step of the parts `names` passed for on the system and
   /// with the Swift of `toolchain`, by the record of its tree or by the note of it, as GitHub's run leaves one, that this
-  /// clone holds: the newest whose counts serve a step of each of `kinds` and which names each of `tools`,
+  /// clone holds: the newest whose counts serve a step of each of `kinds` and which the `tools` of now are served by,
   /// and the newer ones by others.
   func lookForPasses(
     of names: [String], on toolchain: String, servingEach kinds: Set<KindOfAStep>,
-    with tools: Set<String>,
+    with tools: ToolsHere,
     by counts: CountsOfSteps = countsOfSteps, amongTheLast bound: Int = commitsLookedBack
   ) throws -> LookForPasses {
     let history = "HEAD's history in this clone"
@@ -122,7 +122,8 @@ extension Repository {
             counts: line.counts, tools: line.tools))
       }
       if let whole = passes.first(where: {
-        $0.counts.serve(kinds, by: counts) && tools.isSubset(of: $0.tools)
+        $0.counts.serve(kinds, by: counts)
+          && tools.areServed(byAPassWith: $0.tools, leavingOutTheUnknown: true)
       }) {
         return LookForPasses(passes: passes, servingEachStep: whole, among: among)
       }

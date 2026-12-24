@@ -371,7 +371,7 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     #expect(lines.contains { $0.contains("server: any passed") })
 
     func after(_ on: String) throws -> Int? {
-      try there.lookForPasses(of: ["server"], on: on, servingEach: [.run], with: [])
+      try there.lookForPasses(of: ["server"], on: on, servingEach: [.run], with: ToolsHere())
         .servingEachStep?.after
     }
     let own = try toolchain()

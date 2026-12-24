@@ -13,9 +13,17 @@ private func node(in folder: String) -> ToolOfAStep {
 private func run(in folder: String, node version: String, _ run: Run = .changed) throws -> [Line] {
   try version.write(
     toFile: "\(folderHolding(folder))/version", atomically: true, encoding: .utf8)
-  let tool = node(in: folder)
+  return OneGateTests.run(in: folder, with: node(in: folder), run)
+}
+
+/// The step `web`, for which OneGate starts `tool`, and `other`, for which it starts none.
+private func run(
+  in folder: String, with tool: ToolOfAStep, _ run: Run = .changed, failing: Bool = false
+) -> [Line] {
   let part = Part("p", kinds: [.nodeTest, .run], tools: [tool]) { (steps) throws(PartStopped) in
-    try steps.step("web", of: [.nodeTest], with: [tool], reads: ["a"]) {}
+    try steps.step("web", of: [.nodeTest], with: [tool], reads: ["a"]) {
+      if failing { throw Refused("no node") }
+    }
     try steps.step("other", of: [.run], with: [], reads: ["a"]) {}
   }
   var said: [Line] = []
@@ -24,8 +32,8 @@ private func run(in folder: String, node version: String, _ run: Run = .changed)
 }
 
 private let runsWithAnother =
-  "p: web runs again, though nothing it reads changed since it passed by OneGate \(oneGateVersion), as it runs with node "
-  + "v24.0.0 now, and ran with node v22.1.0 (said of the first step alone that runs for it)"
+  "p: web runs again, though nothing it reads changed since it passed by OneGate \(oneGateVersion), as it ran with node "
+  + "v22.1.0, and node v24.0.0 runs here (said of the first step alone that runs for it)"
 
 @Test func aStepRunsAgainWithAnotherVersionOfTheToolOneGateStartsForIt() throws {
   try inRepository(["a": "1"]) { folder in
@@ -95,11 +103,98 @@ private let runsWithAnother =
   }
 }
 
-@Test func aToolThatDoesNotRunIsOfNoKnownVersion() throws {
-  let versions = VersionsOfTools(root: "/")
-  let tools: Set = [
-    ToolOfAStep(.java, askedBy: ["/no/bin/java"], environment: [:], in: nil),
-    ToolOfAStep(.node, askedBy: ["false"], environment: [:], in: nil),
-  ]
-  #expect(try versions.said(of: tools) == ["java unknown", "node unknown"])
+private let notFound = ToolOfAStep(.node, askedBy: ["no-such-node"], environment: [:], in: nil)
+
+/// A shell that no login's file set up has no node on its PATH: nothing of the step changed, and it cannot run there.
+@Test func aPassStandsWhereTheProgramOfItsToolIsNotFoundAndTheLineSaysBy() throws {
+  try inRepository(["a": "1"]) { folder in
+    _ = try run(in: folder, node: "v22.1.0\n", .all)
+    try write(["b": "1"], in: folder)
+    try commit("what no step reads", in: folder)
+    let commit = String(try gitAnswer(["rev-parse", "HEAD~1"], in: folder).prefix(12))
+    let goesBy = "; node is not found here, so it goes by the pass of node v22.1.0"
+    let byItsOwn = run(in: folder, with: notFound)
+    #expect(
+      byItsOwn.contains(
+        .passed(
+          "p: web skipped: it passed for the files it reads, by OneGate \(oneGateVersion)\(goesBy)")
+      ),
+      "\(byItsOwn)")
+    #expect("\(try #require(byItsOwn.last))".contains("1 commits since \(commit)"), "\(byItsOwn)")
+    try FileManager.default.removeItem(atPath: "\(folder)/.git/gate-records/steps")
+    let byTheCommits = run(in: folder, with: notFound)
+    #expect(
+      byTheCommits.contains(
+        .passed(
+          "p: web skipped: nothing it reads changed since \(commit), the last commit every step passed for, by OneGate "
+            + "\(oneGateVersion)\(goesBy)")), "\(byTheCommits)")
+
+    // one that has to run fails as ever, and until it passed, or a node is found that it passed with
+    try write(["a": "2"], in: folder)
+    for _ in 1...2 {
+      let failed = run(in: folder, with: notFound, failing: true)
+      #expect("\(failed)".contains("failed at p/web"), "\(failed)")
+      #expect(!"\(failed)".contains("web skipped"), "\(failed)")
+    }
+  }
+}
+
+/// As where the program a step is `"under"` brings a node that the question does not find.
+@Test func aStepThatPassesWithAToolThatIsNotFoundSaysThatItsPassServesNoLaterRun() throws {
+  try inRepository(["a": "1"]) { folder in
+    for _ in 1...2 {
+      let said = run(in: folder, with: notFound)
+      #expect(
+        said.contains(
+          .passed(
+            "p: web: its pass serves no later run, as node is not found here, so with which version it passed is not known "
+              + "(said of the first step alone)")), "\(said)")
+      #expect("\(said)".contains("p: passed web"), "\(said)")
+    }
+  }
+}
+
+@Test(
+  arguments: [
+    (
+      ["sh", "-c", "echo no such; echo version; exit 3"], [:],
+      "ended with exit status 3, and printed: no such version"
+    ),
+    (["sh", "-c", "echo words"], [:], "ended well and named no version, and printed: words"),
+    (["true"], [:], "ended well and named no version, and printed nothing"),
+    (["node", "--version"], ["PATH": "{folder}/bin"], "the step gives it {folder} by a variable"),
+    (["{udid}/java", "-version"], [:], "the step gives it {udid} by a variable"),
+  ] as [([String], [String: String], String)])
+func aPassWithAToolOfNoKnownVersionServesNoLaterRunAndTheLineSaysWhy(
+  words: [String], environment: [String: String], why: String
+) throws {
+  try inRepository(["a": "1"]) { folder in
+    let unknown = ToolOfAStep(.node, askedBy: words, environment: environment, in: nil)
+    for each in [Run.all, .changed, .changed] {
+      // a run of all for the same files is asked for nothing twice
+      try write(["b": "\(UUID())"], in: folder)
+      let said = run(in: folder, with: unknown, each)
+      let lines = said.map { "\($0)" }.filter { $0.contains("the version of node is not known: ") }
+      #expect(lines.count == 1, "\(said)")
+      #expect(lines.first?.contains(why) == true, "\(lines)")
+      #expect("\(said)".contains("p: web passed"), "\(said)")
+    }
+    let record = try String(
+      contentsOfFile: "\(folder)/.git/gate-records/steps/p/web", encoding: .utf8)
+    #expect(record.contains(", node unknown, "), "\(record)")
+    // and none once a version is known
+    let known = try run(in: folder, node: "v24.0.0\n")
+    #expect(
+      "\(known)".contains(
+        "it ran with a node whose version was not known, and node v24.0.0 runs here"),
+      "\(known)")
+    #expect("\(known)".contains("p: web passed"), "\(known)")
+  }
+}
+
+@Test func whatIsFoundByItsPathAloneIsNotFoundWhereNoFileIs() throws {
+  let java = ToolOfAStep(.java, askedBy: ["/no/bin/java", "-version"], environment: [:], in: nil)
+  let here = try VersionsOfTools(root: "/").here([java, notFound])
+  #expect(here.notFound == ["java", "node"])
+  #expect(here.written == ["java unknown", "node unknown"])
 }

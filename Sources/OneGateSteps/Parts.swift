@@ -261,7 +261,11 @@ package final class Steps: ~Sendable {
       let why: String? =
         if let end {
           // where it failed, whatever changed since the last pass of all: that run may have been the one it failed
-          end.passed ? "it passed for the files it reads, by OneGate \(end.version)" : nil
+          end.passed
+            ? "it passed for the files it reads, by OneGate \(end.version)"
+              + (try known(name) {
+                try passes?.saidOfThoseNotFound(of: recorded, goingBy: end.tools) ?? ""
+              }) : nil
         } else if onlyInAll {
           try known(name, { try passes?.failedForTheLastCommit(recorded) }) == true
             ? nil : "it runs in one-gate test --all alone"
@@ -270,6 +274,9 @@ package final class Steps: ~Sendable {
         {
           "nothing it reads changed since \(last.commit), the last commit every step passed for, by OneGate "
             + last.version
+            + (try known(name) {
+              try passes?.saidOfThoseNotFound(of: recorded, goingBy: last.tools) ?? ""
+            })
         } else {
           nil
         }
@@ -289,6 +296,7 @@ package final class Steps: ~Sendable {
         return nil
       }
     }
+    if let recorded { try sayWhyItsPassServesNone(recorded, name, hasPassed: false) }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
     let began = ContinuousClock.now
     let killed = killedForMemory()
@@ -321,7 +329,10 @@ package final class Steps: ~Sendable {
           (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
       }
       passed.append(name)
-      if let recorded { try passes?.note(recorded, passed: true) }
+      if let recorded {
+        try passes?.note(recorded, passed: true)
+        try sayWhyItsPassServesNone(recorded, name, hasPassed: true)
+      }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -351,6 +362,17 @@ package final class Steps: ~Sendable {
     try all.first {
       try passes?.serves($0, step)
         ?? (step.tools.isEmpty && $0.counts.serve(step.kinds, by: countsOfSteps))
+    }
+  }
+
+  private func sayWhyItsPassServesNone(_ step: StepOfARecord, _ name: String, hasPassed: Bool)
+    throws(PartStopped)
+  {
+    let whys = try known(name) {
+      try passes?.whyItsPassServesNone(step, hasPassed: hasPassed) ?? []
+    }
+    for why in whys {
+      sayLine(.passed("\(part): \(name): \(why) (said of the first step alone)"))
     }
   }
 

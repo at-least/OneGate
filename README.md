@@ -771,19 +771,23 @@ is skipped when what it tests changed. So a gate has two runs:
   one that raised a count of its: a step that runs for that alone says so, with what is stricter now, once for each
   raise. A pass is of the Swift too, and of the version of each tool that OneGate starts itself for the step or for what
   it rests on: the Node of `"node-test"`, the Java that starts Gradle or detekt, the Xcode of `"xcodebuild-test"`. Each
-  is asked once in a run, and a step that runs since one is another says which. What a `"run"` starts nobody knows, nor
-  what an `"under"` puts before a tool: its writer names in `"reads"` the file that pins that version (`.nvmrc`,
-  `mise.toml`, a lock), and where none does, a new version of it runs no step again before `one-gate test --all`. A step
-  with no end kept is skipped too when nothing it reads changed since the last commit every step passed for on this
-  system, by a pass that has its counts and tools, whichever version gave it: the newest of HEAD's last commits, as many
-  as `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its
-  notes being fetched, for some two seconds, where they may tell of a newer one. With none, as on a system the gate was
-  just given, each step runs that has no pass of its own. One that failed when it last ran for the files it reads runs
-  until it passed, a step that says `"always-runs"` runs each time, and a tree that may not be the files runs every
-  step. It records what each step passed for, and no pass of the tree, as a step that names too few paths would be
-  skipped unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two steps
-  share is made by a check, or by whichever of them needs it first. Its last line names the steps it skipped, which the
-  commit's `Untested:` then names, and says how many commits came since that last pass of every step.
+  is asked once in a run, and a step that runs since one is another says which. Where no program of a tool is found, as
+  `node` in a shell that no login's file set up, a pass stands whatever version it names, and the line of the skipped
+  step says so; a step that has to run fails there. Where a tool answers with no version, or its question holds
+  `{folder}` or `{udid}`, which stand for nothing before the step runs, its version is not known: the step runs each
+  time, its pass serves no later run, and its line says why. What a `"run"` starts nobody knows, nor what an `"under"`
+  puts before a tool: its writer names in `"reads"` the file that pins that version (`.nvmrc`, `mise.toml`, a lock), and
+  where none does, a new version of it runs no step again before `one-gate test --all`. A step with no end kept is
+  skipped too when nothing it reads changed since the last commit every step passed for on this system, by a pass that
+  has its counts and tools, whichever version gave it: the newest of HEAD's last commits, as many as `commitsLookedBack`
+  in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes being fetched, for
+  some two seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step
+  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
+  that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
+  step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
+  skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
+  whichever of them needs it first. Its last line names the steps it skipped, which the commit's `Untested:` then names,
+  and says how many commits came since that last pass of every step.
 - `one-gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
   itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone:
   a run takes more later, and several begun together each see the same free memory.

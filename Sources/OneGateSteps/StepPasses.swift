@@ -86,7 +86,7 @@ package final class StepPasses: ~Sendable {
   /// What `idsOfHEAD` answered, nil while no step has asked.
   private var idsOfHEADRead: [String: String]??
   private var ended: [(step: StepOfARecord, end: StepEnd)] = []
-  /// What was said of a count that was raised and of a tool that is another.
+  /// What was said of a count that was raised and of a tool that is another or of no known version.
   private var saidToRunAgain: Set<String> = []
 
   /// `on` is the system and the Swift, `Linux, Swift 6.4.3`, and `versions` answers for the other tools. `program` is
@@ -109,10 +109,13 @@ package final class StepPasses: ~Sendable {
   }
 
   /// How the step ended when it last ran for the files it reads as they are, by the counts and with the tools of now; nil
-  /// when it never did.
+  /// when it never did, and where it passed with a tool whose version was not known.
   func lastEnd(of step: StepOfARecord) throws -> StepEnd? {
-    guard let what = what(step, in: ids) else { return nil }
-    return try lastEnd(of: step, for: what)
+    guard let what = what(step, in: ids), let end = try lastEnd(of: step, for: what) else {
+      return nil
+    }
+    // it may have been with another version than runs now
+    return end.passed && end.tools.contains(where: isOfNoVersion) ? nil : end
   }
 
   /// Whether the step failed when it last ran for the files it reads as the last commit holds them: what changed since
@@ -133,7 +136,28 @@ package final class StepPasses: ~Sendable {
   /// Whether a whole run's pass serves the step: by its counts, and with each tool of its.
   func serves(_ pass: LastPass, _ step: StepOfARecord) throws -> Bool {
     try pass.counts.serve(step.kinds, by: counts)
-      && versions.said(of: step.tools).isSubset(of: pass.tools)
+      && versions.here(step.tools).areServed(byAPassWith: pass.tools)
+  }
+
+  /// The end of the line of a step that is skipped by a pass with `tools`.
+  func saidOfThoseNotFound(of step: StepOfARecord, goingBy tools: Set<String>) throws -> String {
+    try versions.here(step.tools).saidOfThoseNotFound(goingBy: tools)
+  }
+
+  /// Why the pass that the step may come to now serves no later run, each tool told once in a run: a version that is not
+  /// known, before it runs (`hasPassed` is false), as it runs for that whatever it passed for; and once it passed all the
+  /// same, a tool that is not found here, as where the program it is `"under"` brings it.
+  func whyItsPassServesNone(_ step: StepOfARecord, hasPassed: Bool) throws -> [String] {
+    let here = try versions.here(step.tools)
+    let whys =
+      hasPassed
+      ? here.notFound.sorted().map {
+        "its pass serves no later run, as \($0) is not found here, so with which version it passed is not known"
+      }
+      : here.unknown.sorted { $0.key < $1.key }.map {
+        "it runs whatever it passed for, and its pass serves no later run, as the version of \($0) is not known: \($1)"
+      }
+    return whys.filter { saidToRunAgain.insert($0).inserted }
   }
 
   /// Why a step that has no end by the counts and the tools of now runs, where it would be skipped by a pass of before had
@@ -149,12 +173,7 @@ package final class StepPasses: ~Sendable {
       let (counts, tools, version) = own.map({ ($0.counts, $0.tools, $0.version) })
         ?? lastPass.map({ ($0.counts, $0.tools, $0.version) })
     else { return nil }
-    let others = try versions.said(of: step.tools).subtracting(tools).sorted().map { tool in
-      let name = tool.prefix { $0 != " " }
-      let before = tools.filter { $0.hasPrefix("\(name) ") }.sorted()
-      return "it runs with \(tool) now, and ran with "
-        + (before.isEmpty ? "no \(name) that its pass names" : before.joined(separator: " and "))
-    }
+    let others = try versions.here(step.tools).differences(from: tools)
     let whys = (self.counts.raised(since: counts, for: step.kinds) + others)
       .filter { saidToRunAgain.insert($0).inserted }
     if whys.isEmpty { return nil }
@@ -167,7 +186,7 @@ package final class StepPasses: ~Sendable {
     guard !passed || isRecordingPasses, let what = what(step, in: ids) else { return }
     let end = StepEnd(
       passed: passed, version: version, program: program, on: on,
-      tools: try versions.said(of: step.tools),
+      tools: try versions.here(step.tools).written,
       counts: counts.written(of: step.kinds), what: what)
     ended.append((step, end))
   }
@@ -179,9 +198,9 @@ package final class StepPasses: ~Sendable {
   }
 
   private func lastEnd(of step: StepOfARecord, for what: String) throws -> StepEnd? {
-    let (tools, counts) = (try versions.said(of: step.tools), counts.written(of: step.kinds))
+    let (tools, counts) = (try versions.here(step.tools), counts.written(of: step.kinds))
     return ends(of: step).last {
-      $0.on == on && $0.tools == tools && $0.counts == counts && $0.what == what
+      $0.on == on && tools.are(those: $0.tools) && $0.counts == counts && $0.what == what
     }
   }
 

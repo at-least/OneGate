@@ -340,7 +340,7 @@ private func runAll(
   }
   secondTry?.sayWhatItIs(say)
   let versions = VersionsOfTools(root: repository.root)
-  let tools = try versions.said(of: toolsRunHere(by: parts))
+  let tools = try versions.here(toolsRunHere(by: parts))
   let since = try repository.whatChanged(
     since: repository.lookForPasses(
       of: parts.map(\.name), on: on, servingEach: kindsRunHere(by: parts), with: tools), to: tree)
@@ -406,7 +406,7 @@ private func runAll(
         return 1
       }
     }
-    try add(entry + saidOfTools(tools) + leftToAnother(elsewhere), toRecord: record)
+    try add(entry + saidOfTools(tools.written) + leftToAnother(elsewhere), toRecord: record)
     sayToTheStarter(.onceItsPassWasRecorded, say: say)
     tellOfTheRecord("every part, for the tree \(tree)")
   } catch {
@@ -684,7 +684,7 @@ let commitsLookedBack = 1000
 /// Origin's notes are fetched where they may tell of a newer pass than this clone knows, some two seconds: a pass of
 /// GitHub's run is in no clone's record.
 private func lookForPassesFetchingNotes(
-  of parts: [Part], on toolchain: String, with tools: Set<String>, in repository: Repository,
+  of parts: [Part], on toolchain: String, with tools: ToolsHere, in repository: Repository,
   say: (Line) -> Void
 ) throws -> LookForPasses {
   let (names, kinds) = (parts.map(\.name), kindsRunHere(by: parts))
@@ -714,7 +714,7 @@ private func runChanged(
   let entry = entry(of: parts.map(\.name), on: on)
   let versions = VersionsOfTools(root: repository.root)
   let look = try lookForPassesFetchingNotes(
-    of: parts, on: on, with: versions.said(of: toolsRunHere(by: parts)), in: repository, say: say)
+    of: parts, on: on, with: versions.here(toolsRunHere(by: parts)), in: repository, say: say)
   let pass = look.servingEachStep
   // from the last pass, so commits made after it with no run of their own (a merge, a stage committed on main) are
   // changed too

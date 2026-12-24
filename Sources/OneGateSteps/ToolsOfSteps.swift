@@ -64,34 +64,158 @@ extension DescribedEntry {
   }
 }
 
+/// The tools of a step, or of every step of a run, as they are on this machine.
+package struct ToolsHere: Equatable, Sendable {
+  /// Each as a record holds it, `node v22.1.0`.
+  var known: Set<String> = []
+  /// The names of those of which no program is found, as in a shell that no login's file set up: what the step passed with
+  /// is not run here, and nothing says that it is another now.
+  var notFound: Set<String> = []
+  /// Why the version of each other is not known, by its name.
+  var unknown: [String: String] = [:]
+
+  /// As a record holds them: one of no known version as `node unknown`, by which no pass serves.
+  package var written: Set<String> {
+    known.union(notFound.union(unknown.keys).map(withNoVersion))
+  }
+
+  /// Whether a pass with `tools` serves by them: it names each that is known, and some version of one that is not found
+  /// here. None serves a step of whose tools one's version is not known, now or then. A look for a commit that serves every
+  /// step passes over those of now (`leavingOutTheUnknown`), as no commit serves their steps.
+  package func areServed(byAPassWith tools: Set<String>, leavingOutTheUnknown: Bool = false) -> Bool
+  {
+    (leavingOutTheUnknown || unknown.isEmpty) && differences(from: tools).isEmpty
+  }
+
+  /// Whether a step's own end with `tools` was of these: its last one counts, a failure too, whatever version of one that
+  /// is not found here it names.
+  func are(those tools: Set<String>) -> Bool {
+    let others = tools.subtracting(known)
+    return known.isSubset(of: tools)
+      && notFound.union(unknown.keys).allSatisfy { !of($0, in: tools).isEmpty }
+      && others.allSatisfy {
+        notFound.contains(nameOfATool($0)) || (isOfNoVersion($0) && unknown[nameOfATool($0)] != nil)
+      }
+  }
+
+  /// How a pass with `tools` was of others, each as the end of a sentence on it: `it ran with node v22.1.0, and node v24.0.0
+  /// runs here`.
+  package func differences(from tools: Set<String>) -> [String] {
+    Set(known.map(nameOfATool)).union(notFound).subtracting(unknown.keys).sorted().compactMap {
+      name in
+      let here = of(name, in: known)
+      let another = here.filter { !tools.contains($0) }
+      let then = of(name, in: tools)
+      let wasUnknown = then.contains(withNoVersion(name))
+      if another.isEmpty, !wasUnknown, !then.isEmpty { return nil }
+      let before = then.filter { !known.contains($0) }.map {
+        isOfNoVersion($0) ? "a \(name) whose version was not known" : $0
+      }
+      let now = another.isEmpty ? here : another
+      return
+        (before.isEmpty
+        ? "it names no \(name)" : "it ran with \(before.joined(separator: " and "))")
+        + ", and "
+        + (now.isEmpty
+          ? "\(name) is not found here"
+          : "\(now.joined(separator: " and ")) \(now.count == 1 ? "runs" : "run") here")
+    }
+  }
+
+  /// What the line of a step says that is skipped by a pass with `tools`, where one of its own is not found here.
+  func saidOfThoseNotFound(goingBy tools: Set<String>) -> String {
+    notFound.sorted().map {
+      "; \($0) is not found here, so it goes by the pass of \(of($0, in: tools).joined(separator: " and "))"
+    }.joined()
+  }
+
+  private func of(_ name: String, in tools: Set<String>) -> [String] {
+    tools.filter { nameOfATool($0) == name }.sorted()
+  }
+}
+
+/// Of a tool as a record holds it.
+private func nameOfATool(_ tool: String) -> String { String(tool.prefix { $0 != " " }) }
+
+private func withNoVersion(_ name: String) -> String { "\(name) unknown" }
+
+/// Whether a record holds the tool with no version.
+func isOfNoVersion(_ tool: String) -> Bool { tool == withNoVersion(nameOfATool(tool)) }
+
 /// The versions of the tools that the steps of one run are of, each asked once, when the first step of it is looked at.
 package final class VersionsOfTools: ~Sendable {
+  private enum Answer {
+    case version(String)
+    case notFound
+    case unknown(why: String)
+  }
+
   private let root: String
-  private var asked: [ToolOfAStep: String] = [:]
+  private var asked: [ToolOfAStep: Answer] = [:]
 
   package init(root: String) { self.root = root }
 
-  /// Each as a record holds it, `node v22.1.0`. One that does not run here, or prints no version, is `node unknown`: no step
-  /// that OneGate starts with it passes, so no pass is of it, and the step says itself what is wrong.
-  package func said(of tools: Set<ToolOfAStep>) throws -> Set<String> {
-    try Set(tools.map { "\($0.name.rawValue) \(try version(of: $0))" })
+  package func here(_ tools: Set<ToolOfAStep>) throws -> ToolsHere {
+    var here = ToolsHere()
+    for tool in tools {
+      let name = tool.name.rawValue
+      switch try answer(of: tool) {
+      case .version(let version): here.known.insert("\(name) \(version)")
+      case .notFound: here.notFound.insert(name)
+      case .unknown(let why): here.unknown[name] = why
+      }
+    }
+    return here
   }
 
-  private func version(of tool: ToolOfAStep) throws -> String {
+  private func answer(of tool: ToolOfAStep) throws -> Answer {
     if let known = asked[tool] { return known }
-    var version: String?
+    let answer = try ask(tool)
+    asked[tool] = answer
+    return answer
+  }
+
+  private func ask(_ tool: ToolOfAStep) throws -> Answer {
+    // what they stand for is made as the step runs, which is after its passes are looked at
+    for placeholder in ["{folder}", "{udid}"]
+    where (tool.words + tool.environment.values).contains(where: { $0.contains(placeholder) }) {
+      return .unknown(
+        why:
+          "the step gives it \(placeholder) by a variable, which stands for nothing before the step runs"
+      )
+    }
+    let program = tool.words[0]
+    if program.hasPrefix("/"), !FileManager.default.isExecutableFile(atPath: program) {
+      return .notFound
+    }
+    let words = named(tool.words)
     do {
-      let (end, printed) = try attempt(
+      let (end, text) = try attempt(
         tool.words, in: tool.folder.map { "\(root)/\($0)" } ?? root,
         environment: .ofThisProcess(adding: tool.environment),
         stoppingAfter: secondsForAVersion)
-      if end == .exited(0) { version = ToolOfAStep.version(of: tool.name, in: printed.asOneLog) }
+      let printed = text.asOneLog
+      if end == .exited(0), let version = ToolOfAStep.version(of: tool.name, in: printed) {
+        return .version(version)
+      }
+      return .unknown(
+        why: inOneLine(
+          (end == .exited(0)
+            ? "\(words) ended well and named no version" : "\(words) ended with \(end)")
+            + (printed.isEmpty ? ", and printed nothing" : ", and printed: \(printed)")))
     } catch {
       try refuseIfInterrupted()
+      if (error as? Refused)?.notOnThePath?.program == program { return .notFound }
+      return .unknown(why: inOneLine("\(error)"))
     }
-    asked[tool] = version ?? "unknown"
-    return version ?? "unknown"
   }
+}
+
+/// What a program said of its version, or why it said nothing, as part of a line of the gate's.
+private func inOneLine(_ text: String) -> String {
+  cutWithoutKeys(
+    text.split(whereSeparator: \.isNewline).joined(separator: " "), to: .firstCharacters(500)
+  ).text
 }
 
 /// Far more than a tool takes to print its version, on a busy machine too.
