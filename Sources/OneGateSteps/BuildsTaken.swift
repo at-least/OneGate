@@ -71,6 +71,16 @@ private struct PartOfALine {
   var opensASubstitution: Bool { end == "`" || end == "(" && text.hasSuffix("$") }
 }
 
+/// A parenthesis or a pair of backticks that is open in a shell's line, or the line itself.
+private struct OpenInALine {
+  /// The one that its commands start in, from the repository's root; nil where the line does not tell it.
+  var folder: String?
+  /// Whether what its commands print stands in its place in the line.
+  let isPrinted: Bool
+  /// Where among the commands found those are that print where a build lies.
+  var showing: [Int] = []
+}
+
 /// A command that an entry's words start.
 private struct CommandOfAnEntry {
   /// Nil where it is another program's, or does nothing with a build.
@@ -381,38 +391,40 @@ extension DescriptionReader {
   /// `cd` to a place that only the shell knows (`cd "$1"`) are left out.
   private func commands(ofALine line: String, in folder: String) -> [CommandOfAnEntry] {
     var found: [CommandOfAnEntry] = []
-    // one of each parenthesis that is open, nil where it is not known
-    var folders: [String?] = [folder]
+    var open = [OpenInALine(folder: folder, isPrinted: false)]
     var isInBackticks = false
     let parts = partsOfALine(line)
     for (index, part) in parts.enumerated() {
       let words = Self.words(in: part.text)
-      if let here = folders.last.flatMap(\.self), let first = words.first {
+      if let here = open[open.count - 1].folder, let first = words.first {
         if first == "cd" {
           let named = words.dropFirst().filter { $0 != "--" && !$0.contains(">") }
           let isKnown = named.count == 1 && named.first?.contains(/^[$~-]|\$/) == false
-          folders[folders.count - 1] =
+          open[open.count - 1].folder =
             isKnown ? named.first.flatMap { fromTheRoot($0, in: here) } : nil
         } else {
           let at = words.firstIndex(of: "swift")
           let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }
           let others =
             if let at, let swift { Array(words[..<at]) + swift.ofItsProgram } else { words }
-          var command = CommandOfAnEntry(swift: swift, others: others, folder: here)
-          let isPrinted = index > 0 && parts[index - 1].opensASubstitution
-          if swift?.showsItsFolder == true, isPrinted, parts.indices.contains(index + 1) {
-            // what stands right behind it is a path in that folder
-            command.takesOfItsFolder = .product(Self.program(behind: parts[index + 1].text))
-          }
-          found.append(command)
+          if swift?.showsItsFolder == true { open[open.count - 1].showing.append(found.count) }
+          found.append(CommandOfAnEntry(swift: swift, others: others, folder: here))
         }
       }
       let opens = part.end == "(" || part.end == "`" && !isInBackticks
       if part.end == "`" { isInBackticks.toggle() }
       if opens {
-        folders.append(folders.last ?? nil)
-      } else if part.end == ")" || part.end == "`", folders.count > 1 {
-        folders.removeLast()
+        open.append(
+          OpenInALine(folder: open[open.count - 1].folder, isPrinted: part.opensASubstitution))
+      } else if part.end == ")" || part.end == "`", open.count > 1 {
+        let closed = open.removeLast()
+        if closed.isPrinted {
+          // what stands right behind it is a path in that folder
+          let program = Self.program(behind: parts[index + 1].text)
+          for at in closed.showing { found[at].takesOfItsFolder = .product(program) }
+        } else {
+          open[open.count - 1].showing += closed.showing
+        }
       }
     }
     return found

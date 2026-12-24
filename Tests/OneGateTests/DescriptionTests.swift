@@ -175,6 +175,8 @@ private func onABuildOfAnotherPart(
     #""run": ["env", "swift", "test", "--package-path", "scripts"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
     // the folder that swift prints
     #""run": ["sh", "-c", "$(swift build -c release --show-bin-path)/judge --all"], "in": "server""#,
+    #""run": ["sh", "-c", "$(cd server && swift build -c release --show-bin-path)/judge --all"]"#,
+    #""run": ["sh", "-c", "$( (cd server; swift build -c release --show-bin-path | tail -1) )/judge"]"#,
     #""run": ["sh", "-c", "cd server; \"`swift build --show-bin-path -c release`/judge\" --all"]"#,
     #""run": ["sh", "-c", "bin=$(swift build -c release --package-path server --show-bin-path) && $bin/judge"]"#,
   ]
@@ -412,6 +414,8 @@ func aBuildInAFolderThatTheLineDoesNotTellIsPassedOver(line: String) {
   // the folder a build of its own is told to use, one that is printed alone, and one built just before
   #""run": ["swift", "test", "-c", "release", "--package-path", "server", "--scratch-path", "server/.build/release/a"]"#,
   #""run": ["sh", "-c", "swift build -c release --package-path server --show-bin-path"]"#,
+  #""run": ["sh", "-c", "(cd server && swift build -c release --show-bin-path); echo `pwd`/judge"]"#,
+  #""run": ["sh", "-c", "$(cd server && swift build --show-bin-path)/judge"]"#,
   #""run": ["sh", "-c", "cd server && swift build -c release && $(swift build -c release --show-bin-path)/judge"]"#,
   #""run": ["sh", "-c", "$(swift build --package-path server --show-bin-path)/judge"]"#,
   #""run": ["scripts/fuzz.sh", "/server/.build/release/judge", "server/.build"]"#,
