@@ -122,20 +122,22 @@ system does not let it.
   not hold and that stands in a folder with a file git lists, unless another run goes on in the clone or the system gives
   no lock on the clone's folder, by which it would tell, and says so; `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step. Its checks run side by
-  side, those that share something one after another, and what they say stands in one order each time; each that took
-  longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time, once all have ended. Each file that changed, was
-  deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
-  git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
-  reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
-  run of it that failed names none. `one-gate standard --each <folder of clones>` holds the tip of origin's main of each
-  clone there, and of each that a `--repository <folder>` names, to the version that runs it, in a copy, a private
-  repository to having no workflow and a public one to having one, so that what an upgrade refuses of the files is met
-  before it is installed. A folder whose name begins with a dot is looked at where a `--repository` names it alone.
-  `one-gate standard --coming` holds the files to the standard and then to the rules that are coming, those a later
-  version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while either finds something.
-  It looks at the files for them each time, as the pass recorded for a tree is the standard's without them. Its last line
-  says how many places are left, or that none is; where no rule is coming it says that, and ends as `one-gate standard`
-  does. `one-gate standard --coming --each <folder of clones>` does so for the main of each clone.
+  side, with no more programs at once than Sources/OneGate/ProgramsAtOnce.swift allows, those that share something one
+  after another, and what they say stands in one order each time; each that took longer than `checkToldOver` in
+  Sources/OneGate/Standard.swift is said with its time, once all have ended. Each file that changed, was deleted or was
+  added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree;
+  nothing is refused for it. Where git cannot be trusted with the files, from the start or since, the run says that they
+  were not compared, and git's reason. `one-gate test --all` names them where every step passed, as it says that the
+  pass is recorded for no tree; a run of it that failed names none. `one-gate standard --each <folder of clones>` holds
+  the tip of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that
+  runs it, in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade
+  refuses of the files is met before it is installed. A folder whose name begins with a dot is looked at where a
+  `--repository` names it alone. `one-gate standard --coming` holds the files to the standard and then to the rules that
+  are coming, those a later version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while
+  either finds something. It looks at the files for them each time, as the pass recorded for a tree is the standard's
+  without them. Its last line says how many places are left, or that none is; where no rule is coming it says that, and
+  ends as `one-gate standard` does. `one-gate standard --coming --each <folder of clones>` does so for the main of each
+  clone.
 - `one-gate systems` prints the systems the gate runs on, `one-gate version` or `one-gate --version` the program's own version.
 - `one-gate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `onegate` ("Install `one-gate`", below) among them. A run of every step on Linux

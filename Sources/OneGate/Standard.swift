@@ -246,16 +246,20 @@ package let checkToldOver: Duration = .seconds(1)
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
 /// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look.
 ///
-/// The groups run side by side, each on a thread of its own, and what each took and refuses is said in the order of the
-/// list once all have ended; that packages are installed first is said as it begins. Each reads the repository's files
-/// alone, but for the packages that a lock names and that are not installed yet, each kind of which is one group's, as
-/// each tool is that OneGate keeps in the home folder. What two would share is one group's work, one after another.
+/// The groups run side by side, as many at once as `ProgramsAtOnce` gives a machine of `processors`, and what each took
+/// and refuses is said in the order of the list once all have ended; that packages are installed first is said as it
+/// begins. Each reads the repository's files alone, but for the packages that a lock names and that are not installed
+/// yet, each kind of which is one group's, as each tool is that OneGate keeps in the home folder. What two would share is
+/// one group's work, one after another.
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
   frozen sums: [String: String] = [:], simulatorKeepers: [String] = [],
-  tellingOver limit: Duration = checkToldOver, say: @escaping (Line) -> Void = { _ in }
+  tellingOver limit: Duration = checkToldOver,
+  processors: Int = ProcessInfo.processInfo.activeProcessorCount,
+  say: @escaping (Line) -> Void = { _ in }
 ) throws {
   let frozen = Set(sums.keys)
+  let most = ProgramsAtOnce(processors: processors)
   let groups: KeyValuePairs<String?, @Sendable (_ times: CheckTimes) throws -> Void> = [
     "the frozen files": { _ in try refuseFrozenFilesChanged(sums, repository: repository) },
     "\(descriptionFile)'s layout": { _ in try refuseADescriptionNotLaidOut(repository: repository)
@@ -286,7 +290,8 @@ package func refuseWhatIsNotTheStandard(
     "shell": { _ in try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
     nil: { times in
       try refusePackagesOffTheStandard(
-        repository: repository, frozen: frozen, systems: systems, times: times)
+        repository: repository, frozen: frozen, systems: systems, packagesAtOnce: most.packages,
+        times: times)
     },
     "the Package.resolved files": { _ in
       try refusePinsOfAnotherManifest(repository: repository, frozen: frozen)
@@ -302,7 +307,7 @@ package func refuseWhatIsNotTheStandard(
         repository: repository, frozen: frozen, keepers: simulatorKeepers)
     },
   ]
-  let ran = eachOnAThread(Array(groups)) { name, check in
+  let ran = eachOnAThread(Array(groups), atMost: most.groups) { name, check in
     let times = CheckTimes(limit: limit)
     let result = Result {
       if let name { try times.taking(name) { try check(times) } } else { try check(times) }
@@ -541,14 +546,15 @@ func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws 
 
 /// The settings first, and the dependencies where SwiftPM answered of every package: one that it cannot read is told once.
 private func refusePackagesOffTheStandard(
-  repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
+  repository: String, frozen: Set<String>, systems: [GateSystem], packagesAtOnce: Int,
+  times: CheckTimes
 ) throws {
   let manifests = try times.taking("the list of the packages") {
     try filesWrittenByHand(endingIn: ["Package.swift"], repository: repository, frozen: frozen)
       .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
   }
   let off = try times.taking("the packages' settings") {
-    try atOnce(manifests) { manifest in
+    try atOnce(manifests, atMost: packagesAtOnce) { manifest in
       let folder = folderHolding(manifest)
       let off = try swiftTargetsOffTheStandard(
         package: "\(repository)/\(folder)", systems: systems
@@ -574,7 +580,8 @@ private func refusePackagesOffTheStandard(
     },
     {
       try times.taking("the packages' dependencies") {
-        try refuseDependenciesOffTheImports(manifests, repository: repository)
+        try refuseDependenciesOffTheImports(
+          manifests, repository: repository, packagesAtOnce: packagesAtOnce)
       }
     },
   ])

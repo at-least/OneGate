@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -162,7 +163,7 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   let begun = DispatchSemaphore(value: 0)
   let all = DispatchSemaphore(value: 0)
   let inner = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
-  let made = eachOnAThread(Array(0...count)) { item -> Bool in
+  let made = eachOnAThread(Array(0...count), atMost: count + 1) { item -> Bool in
     if item == count {
       for _ in 0..<count where begun.wait(timeout: .now() + 20) != .success { return false }
       for _ in 0..<count { all.signal() }
@@ -175,6 +176,37 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
     return all.wait(timeout: .now() + 20) == .success
   }
   #expect(made == Array(repeating: true, count: count + 1))
+}
+
+/// On threads of the call's own the first four each wait until all four are at work, so fewer at once fail too. `atOnce` has
+/// its threads of the system, which gives it fewer while others use them, so there no item waits for another.
+@Test func noMoreItemsAreWorkedOnAtOnceThanACallAllows() {
+  func answers(
+    waitingFor four: Int, _ call: ([Int], @escaping @Sendable (Int) -> Bool) -> [Bool]
+  ) -> (all: Bool, most: Int) {
+    let begun = Mutex((now: 0, most: 0))
+    let atWork = DispatchSemaphore(value: 0)
+    let made = call(Array(0..<40)) { item in
+      let now = begun.withLock {
+        $0.now += 1
+        $0.most = max($0.most, $0.now)
+        return $0.now
+      }
+      defer { begun.withLock { $0.now -= 1 } }
+      guard item < four else {
+        usleep(1000)
+        return true
+      }
+      if now == four { for _ in 0..<four { atWork.signal() } }
+      return atWork.wait(timeout: .now() + 20) == .success
+    }
+    return (made == Array(repeating: true, count: 40), begun.withLock { $0.most })
+  }
+  let threads = answers(waitingFor: 4) { eachOnAThread($0, atMost: 4, $1) }
+  #expect(threads == (true, 4))
+  let cores = answers(waitingFor: 0) { atOnce($0, atMost: 4, $1) }
+  #expect(cores.all)
+  #expect((1...4).contains(cores.most))
 }
 
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {

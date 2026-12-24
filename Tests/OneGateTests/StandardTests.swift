@@ -1022,6 +1022,45 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
   }
 }
 
+/// While the packages are asked, each other group at work may have a program too.
+@Test func theGroupsOfTheStandardAndThePackagesStartNoMoreProgramsThanThereAreProcessors() {
+  for processors in 1...200 {
+    let atOnce = ProgramsAtOnce(processors: processors)
+    #expect(atOnce.groups >= 1)
+    #expect(atOnce.packages >= 1)
+    #expect(atOnce.groups - 1 + atOnce.packages == processors)
+  }
+}
+
+/// Six packages, and a `swift` and a `git`, which most groups ask, that write a line as they begin and as they end: in a
+/// process of its own on whose PATH they are put.
+@Test func theStandardHasNoMoreProgramsAtOnceThanThereAreProcessors() async {
+  await #expect(processExitsWith: .success) {
+    let packages = (0..<6).map { ("p\($0)/Package.swift", "// swift-tools-version: 6.2\n") }
+    try inRepository(Dictionary(uniqueKeysWithValues: packages)) { folder in
+      let log = "\(folder)/../log"
+      let path = environmentOfTheGate["PATH"] ?? ""
+      func logged(_ work: String) -> String {
+        "echo + >> '\(log)'; \(work); status=$?; echo - >> '\(log)'; exit $status"
+      }
+      try putOnThePath("swift", logged("sleep 0.3; false"), in: "\(folder)/../bin")
+      try putOnThePath(
+        "git", logged("sleep 0.1; PATH='\(path)' git \"$@\""), in: "\(folder)/../bin")
+      do {
+        try refuseWhatIsNotTheStandard(repository: folder, processors: 3)
+      } catch is Refused {}
+      var now = 0
+      var most = 0
+      let written = try textInUTF8(ofFile: log)
+      for line in try #require(written).split(separator: "\n") {
+        now += line == "+" ? 1 : -1
+        most = max(most, now)
+      }
+      try #require((2...3).contains(most))
+    }
+  }
+}
+
 /// SwiftPM is asked of a package for its settings and for its dependencies.
 @Test func aManifestThatSwiftPMDoesNotReadIsToldOnce() throws {
   try inRepository([

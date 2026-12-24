@@ -52,13 +52,17 @@ struct SwiftPackage: Decodable {
 /// import of a target or a product that the target does not depend on, and passes one that a dependency brings along,
 /// and neither tells of a dependency nobody imports. The imports are SwiftPM's to refuse, and this half of the check
 /// goes, once the default build system refuses those that a dependency brings along too.
-func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) throws {
+func refuseDependenciesOffTheImports(
+  _ manifests: [String], repository: String, packagesAtOnce: Int
+) throws {
   var off: [String] = []
   var notJudged: [String] = []
   for manifest in manifests {
     do {
-      off += try dependenciesOffTheImports(ofPackage: manifest, repository: repository)
-        .map { "\(manifest): \($0)" }
+      off += try dependenciesOffTheImports(
+        ofPackage: manifest, repository: repository, packagesAtOnce: packagesAtOnce
+      )
+      .map { "\(manifest): \($0)" }
     } catch let refused as Refused {
       try refuseIfInterrupted()
       notJudged.append(
@@ -79,9 +83,10 @@ func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) 
 
 /// Each import of the package of `manifest`, a path in `repository`, that its target does not depend on, and each
 /// dependency no file of its target imports, with the mend of each, by the targets' names. `kept` is the folder of
-/// `PackagesKept`.
+/// `PackagesKept`, and SwiftPM is asked of `packagesAtOnce` of the packages it takes at the same time.
 func dependenciesOffTheImports(
-  ofPackage manifest: String, repository: String, keptIn kept: String = packagesKeptFolder
+  ofPackage manifest: String, repository: String, packagesAtOnce: Int,
+  keptIn kept: String = packagesKeptFolder
 ) throws -> [String] {
   let within = folderHolding(manifest)
   let folder = within.isEmpty ? repository : "\(repository)/\(within)"
@@ -119,7 +124,7 @@ func dependenciesOffTheImports(
     try Manifest(parsing: manifestGiven).targets.map { ($0.name, $0.dependencies) },
     uniquingKeysWith: { first, _ in first })
   let taken = try PackagesKept.packages(
-    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept)
+    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, atOnce: packagesAtOnce)
   return told(
     by: taken.flatMap { package in package.products.map { ProductTaken($0, of: package) } },
     entries: entries)
@@ -461,7 +466,8 @@ struct PackagesKept: Codable {
   /// The packages that the package in `folder`, whose manifest gives `manifest`, is resolved with. `why` is what they are
   /// resolved for.
   fileprivate static func packages(
-    takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String
+    takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String,
+    atOnce most: Int
   ) throws -> [PackageTaken] {
     let pins = "\(folder)/Package.resolved"
     let isPinned = FileManager.default.fileExists(atPath: pins)
@@ -477,7 +483,7 @@ struct PackagesKept: Codable {
     if FileManager.default.fileExists(atPath: file), try !isOver(file) {
       let read = try reading(file)
       if try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) }) {
-        return try describingFolders(read.packages, from: folder)
+        return try describingFolders(read.packages, from: folder, atOnce: most)
       }
     }
     return try inACopy(ofPackage: folder, resolvedAs: why) { copy in
@@ -488,7 +494,7 @@ struct PackagesKept: Codable {
       // the copy stands at the package's own path under a folder that is gone when a mend is read
       let own = try realPath(folder)
       let copied = resolved.path.hasSuffix(own) ? "\(resolved.path.dropLast(own.count))/" : nil
-      let packages = try atOnce(all) { package, by in
+      let packages = try atOnce(all, atMost: most) { package, by in
         // one taken by its folder has that folder for its URL
         guard package.url == package.path else {
           // SwiftPM makes a path in the copy of a URL that is one from the manifest's folder (`../words`)
@@ -511,7 +517,7 @@ struct PackagesKept: Codable {
       // whole or not at all, as another run may read it now
       try JSONEncoder().encode(PackagesKept(packages: packages))
         .write(to: URL(fileURLWithPath: file), options: .atomic)
-      return try describingFolders(packages, from: folder)
+      return try describingFolders(packages, from: folder, atOnce: most)
     }
   }
 
@@ -546,9 +552,9 @@ struct PackagesKept: Codable {
   }
 
   private static func describingFolders(
-    _ packages: [PackageTaken], from folder: String
+    _ packages: [PackageTaken], from folder: String, atOnce most: Int
   ) throws -> [PackageTaken] {
-    try atOnce(packages) { package in
+    try atOnce(packages, atMost: most) { package in
       guard case .folder(let way) = package.place else { return package }
       var package = package
       package.products = try ProductDescribed.all(ofPackageIn: "\(folder)/\(way)")

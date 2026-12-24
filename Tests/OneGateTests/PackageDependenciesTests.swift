@@ -25,7 +25,8 @@ private func off(
 ) throws -> [String] {
   try inFolder { empty in
     try dependenciesOffTheImports(
-      ofPackage: manifest, repository: folder, keptIn: kept ?? "\(empty)/packages")
+      ofPackage: manifest, repository: folder, packagesAtOnce: 2,
+      keptIn: kept ?? "\(empty)/packages")
   }
 }
 
@@ -935,7 +936,8 @@ private func manifestText(in folder: String) throws -> String {
   ]) { folder in
     let refused = try #require(throws: Refused.self) {
       try refuseDependenciesOffTheImports(
-        ["app/Package.swift", "broken/Package.swift", "server/Package.swift"], repository: folder)
+        ["app/Package.swift", "broken/Package.swift", "server/Package.swift"], repository: folder,
+        packagesAtOnce: 2)
     }
     let parts = refused.description.components(separatedBy: "\n\n")
     #expect(
