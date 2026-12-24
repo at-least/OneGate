@@ -76,11 +76,12 @@ func rangePrompt(
 /// machine, for any range, is refused before the range is begun; any error past that is the range's failure, noted as
 /// one, as a range with no note would be the one due longest at each run, and hold back every other. One whose every commit
 /// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: where that alone is
-/// asked, as such a range takes no place of a run's, any other is left, and nil.
+/// asked, as such a range takes no place of a run's, any other is left, and nil. How far it came is told to `reaches`.
 func reviewRange(
   of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
   dueAt: Date? = nil,
-  startsAReviewer: Bool = true, bound: Int = rangeReviewBound, say: (Line) -> Void
+  startsAReviewer: Bool = true, bound: Int = rangeReviewBound,
+  reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -132,6 +133,7 @@ func reviewRange(
       try appendNote(
         [line] + beside, on: range.tip, of: reviewer, in: clone,
         again: "one-gate review range in \(clone)", answer: answer, say: say)
+      reaches(.noted)
       for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
       return line
     }
@@ -174,7 +176,8 @@ func reviewRange(
           RangeAnswered(end: .points(0))
             .failed(as: notLookedAt, withoutValuesOf: reviewer.values())
         } else {
-          try underReview.answered(shown: shown, home: home, folder: folder, bound: bound, say: say)
+          try underReview.answered(
+            shown: shown, home: home, folder: folder, bound: bound, reaches: reaches, say: say)
         }
       do {
         try underReview.writeFindings(
@@ -282,7 +285,8 @@ private struct RangeUnderReview {
 
   /// The reviewer run on the range; any error but a signal's is the range's failure.
   func answered(
-    shown: [String], home: String, folder: String, bound: Int, say: (Line) -> Void
+    shown: [String], home: String, folder: String, bound: Int, reaches: (StageOfATurn) -> Void,
+    say: (Line) -> Void
   ) throws -> RangeAnswered {
     var answered = RangeAnswered(end: .points(0))
     do {
@@ -305,6 +309,7 @@ private struct RangeUnderReview {
         own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
         repository: repository, in: clone, range: range, form: answered.form,
         notReviewed: notReviewed)
+      reaches(.reviewing)
       let given = try runReviewer(
         reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir, pointsAre: .files,
         bound: bound, home: home, folder: folder, say: say)

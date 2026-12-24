@@ -233,8 +233,10 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
   of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
   says each case). Each line of a review names its repository and its reviewer. A review by hand is counted in no
-  `at-once`, and one of the same reviewer and repository waits for the other. A review whose end could not be noted is made
-  again by the next run alone. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
+  `at-once`, and one of the same reviewer and repository waits for the other. What an error ended
+  is tried again in the same run: after an hour where no reviewer had been started, and where a review was made and its
+  end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
+  the next run, which knows nothing of it, tries it at once. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
   looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. A reviewer whose
   quota is spent begins nothing for `quotaRest` (Sources/OneGate/ReviewsUnderWay.swift), then tries one review, and all of
   its places are free again once that says the quota is back; the others' reviews go on, and a run in which only such a
@@ -246,8 +248,8 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   failure. A stop of the run (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and
   begins nothing more.
   How far each reviewer is behind is one line with the words `is behind by`, as the run begins, after each end and as its
-  last lines: all commits that wait for it, due or not, the first one's time, and what holds it up, as `at-once` or a spent
-  quota (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
+  last lines: all commits that wait for it, due or not, the first one's time, and what holds it up, as `at-once`, a spent
+  quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.

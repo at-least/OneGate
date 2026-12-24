@@ -17,6 +17,7 @@ struct TimesOfARun: Sendable {
   /// Of a range, and of a part of a path.
   var ofARange = rangeReviewBound
   var untilTheNextLook = lookAgainAfter
+  var afterAnError = RestsAfterAnError()
 }
 
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
@@ -106,7 +107,7 @@ private struct RunOfReviews {
 
   private let began = ContinuousClock.now
   private let ends = EndsSent()
-  private var underWay = ReviewsUnderWay()
+  private var underWay: ReviewsUnderWay
   /// Each once, in the order they failed.
   private var failed: [String] = []
   /// What the last look said, of which the next says nothing again.
@@ -139,6 +140,7 @@ private struct RunOfReviews {
     self.times = times
     self.say = say
     self.readAnew = readAnew
+    underWay = ReviewsUnderWay(rests: times.afterAnError)
     known = given.reviewers
   }
 
@@ -297,7 +299,7 @@ private struct RunOfReviews {
     hasEnded = true
     underWay.end(turn, as: end, at: Date())
     switch end {
-    case .failed, .notNoted, .notTold, .answered(.notNoted):
+    case .failed, .notBegun, .notNoted, .failedOnceNoted:
       fails("\(turn.clone) by \(turn.pair.reviewer)")
     case .done, .quotaSpent, .answered: break
     }
@@ -307,18 +309,21 @@ private struct RunOfReviews {
   private mutating func noteWhatWasAnswered() {
     if isInterrupted { return }
     for plan in underWay.plansAnswered(by: given.reviewers.map(\.name)) {
-      underWay.setNoted(plan)
       // one with no note is given each time, as a spent quota is not to speak for it
       let answers = known.compactMap { reviewer in
         (plan.leftToNote[reviewer.name]
           ?? plan.answers[reviewer.name].flatMap { $0 == .notNoted ? $0 : nil })
           .map { (reviewer: reviewer, answer: $0) }
       }
+      var notNoted = Array(plan.leftToNote.keys)
+      defer { underWay.setNoted(plan, but: notNoted, at: Date()) }
       do {
         let toReview = try PlanToReview(
-          plan.commit, in: plan.clone, of: reviewedName(of: plan.clone))
+          plan.commit, in: plan.clone, of: plan.repository)
         let unfinished = try noteWhatDidNotFinish(of: toReview, answers, home: home, say: say)
         for name in unfinished.failed { fails("\(plan.clone) by \(name)") }
+        notNoted = unfinished.notNoted
+        try sayWhatTheGateDoes(with: toReview, say: say)
       } catch {
         // a signal's own line says what it ended
         if isInterrupted { return }
@@ -352,6 +357,7 @@ extension ReviewTurn {
       say(.failed("one-gate review: \(why)"))
       return .failed
     }
+    var stage = StageOfATurn.beforeTheReviewer
     do {
       switch kind {
       case .plan(let commit):
@@ -359,11 +365,11 @@ extension ReviewTurn {
         return .answered(
           try answerOnAPlan(
             plan, by: reviewer, shown: shown, home: home, unlessNoted: true,
-            bound: times.ofAPlan, say: say))
+            bound: times.ofAPlan, reaches: { stage = $0 }, say: say))
       case .range, .rangeOfNoReviewer:
         switch try reviewRange(
           of: clone, by: reviewer, shown: shown, findings: findings, home: home, dueAt: now,
-          startsAReviewer: kind == .range, bound: times.ofARange, say: say)
+          startsAReviewer: kind == .range, bound: times.ofARange, reaches: { stage = $0 }, say: say)
         {
         case .ended(.failed(_, let why)): return failed(refusal(ofAFailureAs: why))
         case .ended(.quotaSpent): return .quotaSpent
@@ -372,24 +378,34 @@ extension ReviewTurn {
       case .part:
         let turn = try readNextPart(
           of: clone, by: reviewer, shown: shown, findings: findings, home: home, .due(at: now),
-          bound: times.ofARange, say: say)
+          bound: times.ofARange, reaches: { stage = $0 }, say: say)
         if let why = refusal(ofAFailureOf: turn) { return failed(why) }
         if case .quotaSpent? = turn?.end { return .quotaSpent }
         return .done
       }
-    } catch let notTold as PointsNotTold {
-      // after a signal too, as nothing else tells anyone to send them
-      say(.failed("one-gate review: \(notTold)"))
-      return .notTold
     } catch {
-      if !isInterrupted {
+      // after a signal the points that were not told are said too, as nothing else tells anyone to send them
+      if !isInterrupted || error is PointsNotTold {
         say(
-          .failed(
-            "one-gate review: \(error); this run does not try it again, as it would at once and without end, and the next "
-              + "one does"))
+          .failed("one-gate review: \(error)\(said(ofWhatFollows: stage, by: times.afterAnError))"))
       }
-      if case .plan = kind { return .answered(.notNoted) }
-      return .notNoted
+      switch stage {
+      case .beforeTheReviewer: return .notBegun
+      case .reviewing: return .notNoted
+      case .noted: return .failedOnceNoted
+      }
     }
+  }
+
+  private func said(ofWhatFollows stage: StageOfATurn, by rests: RestsAfterAnError) -> String {
+    let what: String
+    let rest: TimeInterval
+    switch stage {
+    case .beforeTheReviewer: (what, rest) = ("no reviewer was started", rests.ofNoReview)
+    case .reviewing: (what, rest) = ("the review's end is not on origin", rests.ofALostEnd)
+    case .noted: return "; its end is on origin, so it is not made again"
+    }
+    return
+      "; \(what), so it is tried again in \(Int(rest / 60)) minutes, or by the next run where that begins before"
   }
 }

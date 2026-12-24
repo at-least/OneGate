@@ -66,6 +66,66 @@ import Testing
     }
   }
 
+  /// One fetch that fails, as the network was gone for a moment, costs its repository the turn and no more: the same run, which
+  /// goes on with another review, tries it again once its time has come.
+  @Test func aFetchThatFailsOnceIsTriedAgainInTheSameRun() throws {
+    try withTwoDue { kite, reed, tips in
+      try kite.add(reviewer: "fake", atOnce: 2)
+      // the look's fetch of kite is the first of the run, and its turn's is the second
+      try write(
+        [
+          "bin/git": """
+          #!/bin/sh
+          home=${0%/bin/*}
+          PATH=$(printf %s "$PATH" | sed "s#$home/bin:##g")
+          export PATH
+          case "$PWD $*" in "\(kite.checkout) "*"fetch --quiet --prune origin")
+            echo fetched >>"$home/fetches"
+            if [ "$(wc -l <"$home/fetches")" -eq 2 ]; then
+              echo "fatal: unable to access origin: Could not resolve host" >&2; exit 128
+            fi ;;
+          esac
+          exec git "$@"
+
+          """
+        ], in: kite.home)
+      try makeExecutable("\(kite.home)/bin/git")
+      let (end, text) = try kite.started(
+        [try besideTheTests("interrupted-gate"), "reviews-waiting", kite.folder, "900", "1", "1"],
+        by: """
+          if [ "$of" = kite ]; then touch "$home/kite-begun"
+          else
+            \(until("[ -f \"$home/kite-begun\" ]"))
+          fi
+          echo 'Points raised: 0'
+          """)
+      // the error is said, and the run is refused for it once it ends
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("Could not resolve host"), "\(text)")
+      #expect(text.contains("; no reviewer was started, so it is tried again in "), "\(text)")
+      #expect(try kite.noted(on: tips.kite).last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try reed.noted(on: tips.reed).last?.hasSuffix(" 0") == true, "\(text)")
+    }
+  }
+
+  /// A plan's points that nobody was told of are said, and the plan is not reviewed again, as its note is on origin.
+  @Test func anErrorOnceAPlansReviewIsNotedIsSaidAndTheTurnIsDone() throws {
+    try withTwoDue { kite, reed, _ in
+      let plan = try reed.pushed(["plans/a.md": "# A plan\n"], "A plan")
+      try write(["tell": "#!/bin/sh\nexit 3\n"], in: kite.home)
+      let (end, text) = try kite.waiting(
+        by: """
+          if [ -n "$copy" ]; then echo 'Points raised: 0'; exit 0; fi
+          echo read >>"$home/read"
+          printf '### 1. It breaks\n\nIt.\n\nPoints raised: 1\n'
+          """)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("; its end is on origin, so it is not made again"), "\(text)")
+      #expect(try kite.lines(of: "read").count == 1, "\(text)")
+      #expect(try reed.noted(on: plan).count { $0.contains(" plan ") } == 1, "\(text)")
+    }
+  }
+
   /// The machine's file counts as it stands at each look: more places are taken once it gives them.
   @Test func theMachinesFileIsReadAnewAtEachLook() throws {
     try withTwoDue { kite, reed, tips in

@@ -125,7 +125,8 @@ import Testing
     }
   }
 
-  /// A review whose end cannot be noted is said and is not made again and again by the same run, which ends refused.
+  /// A review whose end cannot be noted is said and is not made again and again by the same run, but a day later; and with
+  /// nothing else under way that run ends, refused.
   @Test func aReviewWhoseEndIsNotNotedIsMadeOnceInARun() throws {
     try withAReviewedRepository { kite in
       try #require(try kite.review("range").end == .exited(0))
@@ -135,7 +136,10 @@ import Testing
       try makeExecutable(hook)
       let (end, text) = try kite.waiting(by: "echo 'Points raised: 0'")
       #expect(end == .exited(1), "\(text)")
-      #expect(text.contains("this run does not try it again"), "\(text)")
+      #expect(
+        text.contains(
+          "the review's end is not on origin, so it is tried again in 1440 minutes, or by the next run"
+        ), "\(text)")
       #expect(text.contains("fake: ranges 1"), "\(text)")
       #expect(try kite.noted(on: tip) == [], "\(text)")
     }

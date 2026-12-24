@@ -487,17 +487,24 @@ if place == "review" {
 }
 if place == "reviews-waiting" {
   // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, and the clones looked
-  // at again after so many
+  // at again after so many; what an error ended before a reviewer was started waits for so many too, where a third is given
   let words = Array(CommandLine.arguments.dropFirst(2))
   exit(
     saidWhenSignalled {
       exitOnError {
-        guard words.count == 3, let bound = Int(words[1]), let next = Int(words[2]) else {
-          throw Refused("reviews-waiting takes <folder of clones> <seconds> <seconds>")
+        guard [3, 4].contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
+        else {
+          throw Refused("reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds>]")
+        }
+        var times = TimesOfARun(ofAPlan: bound, ofARange: bound, untilTheNextLook: next)
+        if words.count == 4 {
+          guard let rest = TimeInterval(words[3]) else {
+            throw Refused("\(words[3]) is no seconds")
+          }
+          times.afterAnError.ofNoReview = rest
         }
         try reviewWaiting(
-          [words[0]], from: words[0], home: NSHomeDirectory(),
-          times: TimesOfARun(ofAPlan: bound, ofARange: bound, untilTheNextLook: next), say: say)
+          [words[0]], from: words[0], home: NSHomeDirectory(), times: times, say: say)
       }
       return 0
     })

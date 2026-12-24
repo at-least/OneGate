@@ -293,6 +293,8 @@ let reviewBound = 45 * 60
 struct ReviewersThatDidNotFinish {
   var quotaSpent: [String] = []
   var failed: [String] = []
+  /// Those of both of whose end no note is on origin.
+  var notNoted: [String] = []
 }
 
 /// `one-gate review plan <commit>`, in a checkout of the repository: the plan the pushed commit adds or changes, in a
@@ -319,15 +321,18 @@ func reviewPlan(
   var answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)] = []
   var unfinished = ReviewersThatDidNotFinish()
   unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
+    var stage = StageOfATurn.beforeTheReviewer
     do {
-      let answer = try answerOnAPlan(plan, by: reviewer, shown: shown, home: home, say: say)
+      let answer = try answerOnAPlan(
+        plan, by: reviewer, shown: shown, home: home, reaches: { stage = $0 }, say: say)
       answers.append((reviewer, answer))
     } catch {
-      answers.append((reviewer, error is PointsNotTold ? .finished : .notNoted))
+      answers.append((reviewer, stage == .noted ? .finished : .notNoted))
       throw error
     }
   }
   let ends = try noteWhatDidNotFinish(of: plan, answers, home: home, say: say)
+  try sayWhatTheGateDoes(with: plan, say: say)
   unfinished.failed += ends.failed
   unfinished.quotaSpent = ends.quotaSpent
   return unfinished
@@ -347,10 +352,11 @@ enum AnswerOnAPlan: Equatable, Sendable {
 
 /// The plan reviewed by one reviewer, under its lock, and a review that finished noted at once, its points then told to the
 /// repository's session. An error past a review that finished is thrown: `PointsNotTold` where the note says so already, and
-/// else one of the note. With `unlessNoted`, one that has a note of the reviewer once the lock is held is not reviewed again.
+/// else one of the note; how far it came is told to `reaches`. With `unlessNoted`, one that has a note of the reviewer once the lock is held is not reviewed again.
 func answerOnAPlan(
   _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String,
-  unlessNoted: Bool = false, bound: Int = reviewBound, say: (Line) -> Void
+  unlessNoted: Bool = false, bound: Int = reviewBound, reaches: (StageOfATurn) -> Void,
+  say: (Line) -> Void
 ) throws -> AnswerOnAPlan {
   try inTurn(of: reviewer, plan.repository, home: home, say: say) {
     if unlessNoted {
@@ -365,6 +371,7 @@ func answerOnAPlan(
       }
     }
     let end: ReviewEnd
+    reaches(.reviewing)
     do {
       end = try reviewed(
         plan, by: reviewer, shown: shown, home: home, bound: bound, say: say)
@@ -383,6 +390,7 @@ func answerOnAPlan(
             "whether the review is noted is not known, as a signal ended that, and its points were not told: send "
             + "\(plan.answer(of: reviewer, home: home)) to the session of \(plan.repository)")
       }
+      reaches(.noted)
       try tell(points, of: plan, by: reviewer, home: home, say: say)
       return .finished
     case .quotaSpent: return .quotaSpent
@@ -394,8 +402,7 @@ func answerOnAPlan(
 }
 
 /// Notes what each reviewer's review of a plan ended with that did not finish, once each that was asked has given one of
-/// `answers`: the failures first, then each spent quota, where no review is without a note that it would speak for; then
-/// says what the gate does with the work on the plan.
+/// `answers`: the failures first, then each spent quota, where no review is without a note that it would speak for.
 func noteWhatDidNotFinish(
   of plan: PlanToReview, _ answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)], home: String,
   say: (Line) -> Void
@@ -411,8 +418,13 @@ func noteWhatDidNotFinish(
       throw Refused("the review failed, which is noted, as \(told)")
     }
   }
+  let failedWithoutANote = Set(unnoted)
+  unfinished.notNoted = answers.filter {
+    $0.answer != .notNoted && failedWithoutANote.contains($0.reviewer.name)
+  }.map(\.reviewer.name)
   for (reviewer, answer) in answers where answer == .quotaSpent {
     unfinished.quotaSpent.append(reviewer.name)
+    unfinished.notNoted.append(reviewer.name)
     unfinished.failed += try failing(of: [reviewer], say: say) {
       guard unnoted.isEmpty else {
         throw Refused(
@@ -421,15 +433,15 @@ func noteWhatDidNotFinish(
             + "\(plan.commit) again")
       }
       try note(.quotaSpent, on: plan, by: $0, home: home, say: say)
+      unfinished.notNoted.removeLast()
     }
   }
-  try sayWhatTheGateDoes(with: plan, say: say)
   return unfinished
 }
 
 /// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
 /// plan, another one where this commit changes it.
-private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
+func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
   try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
   for path in plan.plans {
     let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)

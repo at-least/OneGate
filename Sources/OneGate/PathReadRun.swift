@@ -345,11 +345,11 @@ struct PartTurn: Equatable {
 /// written as findings first, then its line noted on the commit the path is read at. One that a spent quota ended before it
 /// had written a point is noted nowhere, as a range is not. Which part is next is looked for once
 /// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
-/// `turnsOfAPart`th turn is told to the repository's session.
+/// `turnsOfAPart`th turn is told to the repository's session. How far it came is told to `reaches`.
 func readNextPart(
   of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
   _ asked: PartsAsked,
-  bound: Int = rangeReviewBound, say: (Line) -> Void
+  bound: Int = rangeReviewBound, reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -385,6 +385,7 @@ func readNextPart(
         reviewer, part.part, of: read.path, at: read.commit, asked: part.files, end: answered.end)
     }
     let answered = try withAReviewsFolder(home: home, say: say) { folder in
+      reaches(.reviewing)
       let answered = try review.answered(
         shown: shown, home: home, folder: folder, bound: bound, say: say)
       do {
@@ -418,7 +419,7 @@ func readNextPart(
     if case .failed(_, _, let files) = answered.end { unread = files }
     try note(
       try line(of: answered), of: part, in: read, leaving: unread, clone: clone, repository,
-      by: reviewer, answer: review.answer, say: say)
+      by: reviewer, answer: review.answer, reaches: reaches, say: say)
     say(
       .passed("one-gate review: the answer is \(review.answer) (\(seconds(since: began))s)"))
     try sayWhatIsLeft(of: read, in: clone, by: reviewer, say: say)
@@ -433,7 +434,8 @@ func readNextPart(
 /// line, again, and so the message, while a line whose message was lost would be told by nobody.
 private func note(
   _ line: String, of part: OpenPart, in read: PathBeingRead, leaving unread: [String]?,
-  clone: String, _ repository: String, by reviewer: Reviewer, answer: String?, say: (Line) -> Void
+  clone: String, _ repository: String, by reviewer: Reviewer, answer: String?,
+  reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws {
   var notTold: (any Error)?
   if let unread, part.cutShort + 1 == turnsOfAPart {
@@ -445,6 +447,7 @@ private func note(
   try appendNote(
     [line], on: read.commit, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
     answer: answer, say: say)
+  reaches(.noted)
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
   if let notTold { throw notTold }
 }

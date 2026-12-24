@@ -148,15 +148,95 @@ extension ReviewsUnderWay {
   }
 }
 
-/// A review whose end reached no note would be due again at once, and at each look: the run leaves it to the next one. One
-/// that is noted, finished or failed, is begun by what the next look says of it.
-@Test func aReviewWithNoNoteIsNotBegunAgainInTheRun() {
-  let waiting = [waits("x", range: 10, part: 10)]
-  let own = turn("x", .range)
-  for (end, begins) in [(EndOfATurn.notNoted, []), (.failed, [own]), (.done, [own])] {
+/// What an error ended is begun again in the same run, as that goes on for days: after an hour where no reviewer was started,
+/// and after a day where a review was made and its end is on origin nowhere. The rest goes on meanwhile. One whose end is on
+/// origin is begun by what the next look says of it.
+@Test func whatAnErrorEndedIsBegunAgainInTheRunOnceItsTimeHasCome() {
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let hour: TimeInterval = 60 * 60
+  for (end, rest) in [(EndOfATurn.notBegun, hour), (.notNoted, 24 * hour)] {
+    for (kind, waiting) in [
+      (ReviewTurn.Kind.range, waits("x", range: 10)), (.part, waits("x", part: 10)),
+      (plan, waits("x", plans: ["a"])),
+    ] {
+      let own = turn("x", kind)
+      var run = ReviewsUnderWay()
+      run.see([waiting])
+      run.begin(own)
+      run.end(own, as: end, at: time(25))
+      let all = [waiting, waits("y", range: 20)]
+      #expect(
+        run.whatBegins(of: all, places: places(2), at: time(24 + rest)) == [turn("y", .range)],
+        "\(kind), \(end)")
+      #expect(
+        run.whatBegins(of: [waiting], places: places(2), at: time(25 + rest)) == [own],
+        "\(kind), \(end)")
+      // and once it has begun nothing of the error is left
+      run.begin(own)
+      run.end(own, as: .done, at: time(26 + rest))
+      #expect(
+        run.howFarBehind(places(1)[0], waiting: [], at: time(25)) == "fake is behind by nothing")
+    }
+  }
+  for end in [EndOfATurn.failed, .done, .failedOnceNoted] {
+    let own = turn("x", .range)
     var run = ReviewsUnderWay([own])
     run.end(own, as: end, at: time(25))
-    #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == begins, "\(end)")
+    #expect(
+      run.whatBegins(of: [waits("x", range: 10)], places: places(1), at: time(25)) == [own],
+      "\(end)")
+  }
+}
+
+/// An error on a plan leaves the repository's range its turn, and one on the range the plan its.
+@Test func anErrorOnAPlanAndOneOnARangeEachHaveATimeOfTheirOwn() {
+  let waiting = [waits("x", plans: ["a"], range: 10)]
+  let (plan, range) = (turn("x", .plan(commit: "a")), turn("x", .range))
+  for (own, other) in [(plan, range), (range, plan)] {
+    var run = ReviewsUnderWay()
+    run.see(waiting)
+    run.begin(own)
+    run.end(own, as: .notBegun, at: time(25))
+    #expect(run.whatBegins(of: waiting, places: places(1), at: time(26)) == [other])
+  }
+}
+
+/// The review that asks whether the quota is back met an error before it asked: the next one asks, and alone.
+@Test func anErrorBeforeTheReviewerWasAskedSaysNothingOfItsQuota() {
+  let waiting = [waits("x", range: 10), waits("y", range: 20), waits("z", range: 30)]
+  let (own, tried) = (turn("w", .range), turn("x", .range))
+  var run = ReviewsUnderWay([own])
+  run.end(own, as: .quotaSpent, at: time(25))
+  run.begin(tried)
+  run.end(tried, as: .notBegun, at: time(26 + quotaRest))
+  #expect(
+    run.whatBegins(of: waiting, places: places(3), at: time(27 + quotaRest))
+      == [turn("y", .range)])
+}
+
+/// An answer on a plan that was to be noted with the others' and could not be is asked for again: after a day where the
+/// review failed, and after an hour where a spent quota was all of it. The other reviewer waits for that one's new answer.
+@Test func anAnswerThatCouldNotBeNotedIsAskedForAgain() throws {
+  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+  let own = turn("x", .plan(commit: "a"))
+  let ofTheOther = turn("x", .plan(commit: "a"), by: "other")
+  for (answer, rest) in [
+    (AnswerOnAPlan.failed(why: "it broke", told: "it broke"), rangeWait), (.quotaSpent, quotaRest),
+  ] {
+    var run = ReviewsUnderWay()
+    run.see(waiting)
+    for one in [own, ofTheOther] { run.begin(one) }
+    run.end(own, as: .answered(answer), at: time(25))
+    run.end(ofTheOther, as: .answered(.finished), at: time(25))
+    let plan = try #require(run.plansAnswered(by: ["fake", "other"]).first)
+    run.setNoted(plan, but: ["fake"], at: time(25))
+    #expect(run.plansAnswered(by: ["fake", "other"]) == [])
+    #expect(run.whatBegins(of: waiting, places: places(1), at: time(24 + rest)) == [])
+    #expect(run.whatBegins(of: waiting, places: places(1), at: time(25 + rest)) == [own])
+    run.begin(own)
+    run.end(own, as: .answered(answer), at: time(26 + rest))
+    #expect(
+      run.plansAnswered(by: ["fake", "other"]).map(\.leftToNote) == [["fake": answer]], "\(answer)")
   }
 }
 
@@ -178,7 +258,7 @@ extension ReviewsUnderWay {
   run.end(second, as: .answered(.finished), at: time(25))
   let plan = try #require(run.plansAnswered(by: ["fake", "other"]).first)
   #expect(plan.answers == ["fake": .quotaSpent, "other": .finished])
-  run.setNoted(plan)
+  run.setNoted(plan, at: time(25))
   #expect(run.plansAnswered(by: ["fake", "other"]) == [])
 }
 
@@ -199,7 +279,7 @@ extension ReviewsUnderWay {
   #expect(run.plansAnswered(by: ["fake", "other"]).map(\.commit) == ["a"])
   // tried again after its hour, it reads the plan too, and what it answers is noted by itself
   let plan = run.plansAnswered(by: ["fake", "other"])[0]
-  run.setNoted(plan)
+  run.setNoted(plan, at: time(25))
   let late = turn("x", .plan(commit: "a"), by: "other")
   #expect(
     run.whatBegins(of: waiting, places: places(1, of: "other"), at: time(25 + quotaRest)) == [late])
@@ -238,6 +318,13 @@ extension ReviewsUnderWay {
       == "\(commits); 0 of 1 places taken; its quota is spent, and it is tried again at \(since(25 + quotaRest)), or by "
       + "the next run where that begins before")
   #expect(said(ReviewsUnderWay(), [waits("x")]) == "fake is behind by nothing")
+  var afterErrors = ReviewsUnderWay([turn("x", .range), turn("y", .range)])
+  afterErrors.end(turn("x", .range), as: .notBegun, at: time(20))
+  afterErrors.end(turn("y", .range), as: .notNoted, at: time(21))
+  #expect(
+    said(afterErrors, [x, y])
+      == "\(commits); 0 of 1 places taken; 2 repositories wait after an error, which was said as it came, until "
+      + "\(since(21 + rangeWait)) at the latest, or for the next run where that begins before")
   var parts = waits("w", part: 90)
   parts.openParts = 2
   let saidOfParts = "2 open parts of paths that are read whole"
