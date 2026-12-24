@@ -45,7 +45,7 @@
             "among": ["Sources"],
             "except": ["Sources/OneGate/Simulator.swift"]
           },
-          "fix": "write it by writeWhole(_:as:in:while:rest:over:), of Sources/OneGate/FilesWritten.swift"
+          "fix": "write it by writeWhole(_:as:in:while:rest:over:), of Sources/OneGate/FilesWritten.swift; where the line is the second of a copyItem( or a moveItem(, which cut no file, give the place by a variable: let place = \"\\(repository)/…\" above the call, and to: place in it"
         },
         {
           "check": "the-folder-of-a-path-is-ours-to-find",

@@ -935,8 +935,8 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   #expect(ended.text.contains("c.swift:"), "\(ended.text)")
 }
 
-/// A Swift file that is gone, or that may not be read, as the run comes to read it. git, which lists the files, takes it
-/// away once those of Swift are listed.
+/// A Swift file that is gone, or that may not be read, as the run comes to read it. git, which is asked of its attributes
+/// once it is listed, takes it away then.
 @Test(arguments: [
   ("rm -f", "b.swift was taken away before swift-format read it, so swift-format read none"),
   ("chmod 0", "/b.swift was not read, as the system answered Permission denied: "),
@@ -944,10 +944,7 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
 func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says: String) throws {
   let git = """
     PATH=${PATH#*:} git "$@" || exit
-    case "$*" in *literal-pathspecs*ls-files*)
-      echo >>"$repository/.git/lists"
-      [ "$(wc -l <"$repository/.git/lists")" -lt 5 ] || [ ! -e "$repository/b.swift" ] || \(command) "$repository/b.swift"
-    esac
+    case "$*" in *check-attr*b.swift*) [ ! -e "$repository/b.swift" ] || \(command) "$repository/b.swift" ;; esac
     """
   try format(
     ["a.css": "a{}\n", "b.swift": "let b = 1\n"],
