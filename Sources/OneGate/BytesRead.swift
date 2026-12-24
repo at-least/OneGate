@@ -15,16 +15,6 @@ struct BytesRead: ~Copyable {
   /// with O_NONBLOCK, so that no read waits by itself. nil for a file, whose bytes are all there.
   private let limit: ContinuousClock.Instant?
 
-  /// The bytes ended before all that was asked for came.
-  struct EndedEarly: Error, CustomStringConvertible {
-    let description: String
-  }
-
-  /// The limit was over, or a signal had asked this process to end, before the bytes ended.
-  struct GivenUp: Error, CustomStringConvertible {
-    let description: String
-  }
-
   /// Takes the descriptor, which it closes once it is let go of.
   init(from descriptor: Int32, named name: String, until limit: ContinuousClock.Instant? = nil) {
     (self.descriptor, self.name, self.limit) = (descriptor, name, limit)
@@ -48,7 +38,7 @@ struct BytesRead: ~Copyable {
     // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
     while true {
       if let limit, isInterrupted || ContinuousClock.now > limit {
-        throw GivenUp(description: "\(name) had not ended as its reader waited no longer for it")
+        throw Refused("\(name) had not ended as its reader waited no longer for it")
       }
       let count = unsafe read(descriptor, &block, block.count)
       if count >= 0 {
@@ -85,7 +75,7 @@ struct BytesRead: ~Copyable {
     var left = count
     while left > 0 {
       guard try hasMore() else {
-        throw EndedEarly(description: "\(name) ended \(left) bytes before its end")
+        throw Refused("\(name) ended \(left) bytes before its end")
       }
       let start = rest.lowerBound
       let end = min(start + left, rest.upperBound)
@@ -95,13 +85,20 @@ struct BytesRead: ~Copyable {
     }
     return kept
   }
+
+  /// Takes all that is left, and keeps none of it.
+  mutating func takeTheRest() throws {
+    while try hasMore() { rest = rest.upperBound..<rest.upperBound }
+  }
 }
 
 /// Gives `read` what the program `words` prints as it prints it, so that its length is held neither in memory nor on the
 /// disk, and answers what `read` made of it once the program ended with 0. It comes by a pipe that has a name, as a program
-/// is given its output by a path. `read` is to take all of it: where it throws before, the program is ended by its next
-/// write and that error is thrown. The program has `seconds` in all, its output read by then too: past them it is ended and
-/// refused as any other. Once a signal asks this process to end it is asked too, and is killed `grace` seconds later.
+/// is given its output by a path. `read` is to take all of it. Where it throws, the rest is read past, so that the program
+/// ends as it would have, and its error is thrown where that is with 0 alone: at any other end the program's refusal is, as
+/// what `read` could not read may be what that end left of a line. The program has `seconds` in all, its output read by then
+/// too: past them it is ended and refused as any other. Once a signal asks this process to end it is asked too, and is killed
+/// `grace` seconds later.
 func reading<Made>(
   whatIsPrintedBy words: [String], in folder: String, reading input: String = "/dev/null",
   stoppingAfter seconds: Int = programBound,
@@ -132,7 +129,13 @@ func reading<Made>(
       // the program has opened the pipe by now, so none of its bytes yet is not taken for their end
       var bytes = BytesRead(
         from: descriptor, named: "what \(named(words)) prints", until: limit)
-      return Result { try read(&bytes) }
+      return Result {
+        do { return try read(&bytes) } catch {
+          // where the rest cannot be read either, the program's end below or this error says enough
+          try? bytes.takeTheRest()
+          throw error
+        }
+      }
     }
     let result = made()
     let left = ContinuousClock.now.duration(to: limit)
@@ -140,11 +143,6 @@ func reading<Made>(
       stoppingAfter: left > .zero ? Int(left.components.seconds) + 1 : 0)
     // by the whole of its time, and not by what its reader left of that
     if case .stopped = end { end = .stopped(after: seconds) }
-    if case .failure(let error) = result,
-      !(error is BytesRead.EndedEarly || error is BytesRead.GivenUp)
-    {
-      throw error
-    }
     guard end == .exited(0) else {
       throw refusal(
         of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")
