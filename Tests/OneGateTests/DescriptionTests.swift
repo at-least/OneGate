@@ -171,6 +171,7 @@ private func onABuildOfAnotherPart(
     // what a program that is built is given, and its variables
     #""run": ["env", "B=1", "swift", "run", "--package-path", "scripts", "fuzz", "server/.build/release/judge"]"#,
     #""run": ["env", "J=server/.build/release/judge", "swift", "test", "--package-path", "scripts"]"#,
+    #""run": ["env", "J=server/.build/release/judge", "sh", "-c", "exec \"$@\"", "x", "scripts/fuzz.sh"]"#,
     #""run": ["sh", "-c", "swift run fuzz ../server/.build/release/judge"], "in": "scripts""#,
     #""run": ["env", "swift", "test", "--package-path", "scripts"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
     // the folder that swift prints
@@ -394,6 +395,67 @@ func aBuildInTheFolderAShellsLineGoesToIsThatFoldersPackages(line: String) throw
     let mended = onABuildOfAnotherPart(
       buildOfServer, checks: "{\"check\": \"own\", \(own)}", step: step)
     #expect(mended == nil, "\(mended ?? "")")
+  }
+}
+
+/// What the line starts by `"$@"` is started where the line then is.
+@Test(arguments: [
+  (
+    #""run": ["sh", "-c", "cd server && exec \"$@\"", "x", "swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (#""run": ["sh", "-c", "cd server && swift \"$@\"", "x", "build", "-c", "release"]"#, true),
+  (
+    #""run": ["sh", "-c", "cd server && exec \"$0\" \"$@\"", "swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (#""run": ["bash", "-c", "env -C server $*", "x", "sh", "-c", "swift build -c release"]"#, true),
+  (
+    #""run": ["sh", "-c", "(cd scripts); exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "cd server && exec \"$@\"", "x"], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "cd server; \"$0\" \"$@\""], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "exec \"$@\"", "x", "env", "-C", "server"], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["caffeinate", "-i"], "run": ["swift", "build", "-c", "release"], "in": "server""#,
+    true
+  ),
+  (
+    #""run": ["sh", "-c", "cd ../scripts && exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+  (
+    #""run": ["sh", "-c", "cd \"$HOME\" && exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+  (
+    #""under": ["sh", "-c", "cd ../scripts; \"$@\"", "x"], "run": ["swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+])
+func whatALineHandsOnIsStartedInTheFolderThatTheLineWentTo(build: String, isOfServer: Bool) {
+  let refused = onABuildOfAnotherPart(
+    "\(build), \"fix\": \"b\"", step: #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#)
+  #expect(
+    refused?.contains("runs on a build that the check a/build makes") == (isOfServer ? true : nil),
+    "\(refused ?? "")")
+  // and what it takes there
+  let step = build.replacing(
+    #""swift", "build", "-c", "release""#, with: #"".build/release/judge""#)
+  if step != build {
+    let taken = onABuildOfAnotherPart(buildOfServer, step: step)
+    let isRefused = taken?.contains("runs on a build that the check a/build makes") == true
+    #expect(isRefused == isOfServer, "\(taken ?? "")")
   }
 }
 
