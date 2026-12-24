@@ -479,11 +479,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
     `ProcessInfo.processInfo.arguments`, `FileManager.default.currentDirectoryPath` and `URL.currentDirectory()` outside
     the same files, as the default of a parameter too, and `.currentDirectory()` where a URL is made of it or `URL` is
-    written before it (`let folder: URL = .currentDirectory()`). A function that reads them by itself does another thing
-    by who starts the program, and nothing at its call says so. Not seen: the same by a name (`let files =
-    FileManager.default`), as another type may have a property of that name; `.currentDirectory()` given to any other
-    function, or given back by one; `CommandLine.argc` and `unsafeArgv`; `getcwd`; and what hangs on the folder without
-    naming it, as a path that begins with no `/`.
+    written before it (`let folder: URL = .currentDirectory()`), also after `??`, in a `? :` and with calls after it
+    (`.currentDirectory().appending(path: "a")`). A function that reads them by itself does another thing by who starts
+    the program, and nothing at its call says so. Not seen: the same by a name (`let files = FileManager.default`), as
+    another type may have a property of that name; `.currentDirectory()` given to any other function, or given back by
+    one, given to a name declared before (`folder = .currentDirectory()`), in a list, or as the value of an `if` or a
+    `switch`; `CommandLine.argc` and `unsafeArgv`; `getcwd`; and what hangs on the folder without naming it, as a path
+    that begins with no `/`.
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so
