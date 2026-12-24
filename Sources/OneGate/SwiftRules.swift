@@ -483,7 +483,7 @@ private final class SwiftRules: SyntaxVisitor {
       }
     if let asked = node.calledExpression.as(MemberAccessExprSyntax.self),
       asked.declName.baseName.text == "currentDirectory",
-      asked.base.map({ Self.namesAURL($0) }) ?? Self.isWrittenForAURL(node)
+      asked.base.map({ Self.namesAURL($0) }) ?? Self.isWrittenForAURL(node) == true
     {
       refuseArguments(
         node, "\(asked.trimmedDescription)() is read", type: "URL",
@@ -515,21 +515,26 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   /// Whether what stands where the node does is a URL, as `.currentDirectory()` is another type's function elsewhere: an
-  /// argument that a URL is made of, or the value of a variable or of a parameter with that type written.
-  private static func isWrittenForAURL(_ node: FunctionCallExprSyntax) -> Bool {
+  /// argument that a URL is made of, or the value of a variable or of a parameter with that type written. nil where no type
+  /// is seen; `.init(…)` with none written for it is taken for a URL by its label `relativeTo`.
+  private static func isWrittenForAURL(_ node: FunctionCallExprSyntax) -> Bool? {
     if let given = node.parent?.as(LabeledExprSyntax.self),
       let call = given.parent?.parent?.as(FunctionCallExprSyntax.self)
     {
       let made = call.calledExpression.as(MemberAccessExprSyntax.self)
-      return made?.declName.baseName.text == "init"
-        ? made?.base.map(namesAURL) ?? (given.label?.text == "relativeTo")
+      let isOfAURL =
+        made?.declName.baseName.text == "init"
+        ? made?.base.map(namesAURL) ?? isWrittenForAURL(call)
+          ?? (given.label?.text == "relativeTo")
         : namesAURL(call.calledExpression)
+      // what another function or type takes there is not known
+      return isOfAURL ? true : nil
     }
-    guard let value = node.parent?.as(InitializerClauseSyntax.self) else { return false }
+    guard let value = node.parent?.as(InitializerClauseSyntax.self) else { return nil }
     let type =
       value.parent?.as(PatternBindingSyntax.self)?.typeAnnotation?.type
       ?? value.parent?.as(FunctionParameterSyntax.self)?.type
-    return type.map { namesAURL($0.as(OptionalTypeSyntax.self)?.wrappedType ?? $0) } ?? false
+    return type.map { namesAURL($0.as(OptionalTypeSyntax.self)?.wrappedType ?? $0) }
   }
 
   private func refuse(_ stop: Stop, _ node: FunctionCallExprSyntax, in target: String) {
