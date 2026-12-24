@@ -148,8 +148,7 @@ private func refuse(failed: [String]) throws {
   }
 }
 
-/// `one-gate review findings [--newest <n>]` and `one-gate review close <id> mended <commit>|no-fault <why>|not-taken-up
-/// <why>`, run in `folder`, which a checkout holds, with `home` the user's home folder.
+/// `one-gate review` given `words`, run in `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
@@ -197,30 +196,10 @@ package func review(
             + "\(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) "
             + "(\(seconds(since: began))s): handle them before new work. Each is the file "
             + "\(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
-            + "\(closingCommands("<id>"))."
+            + "\(closingCommands("<id>")); several of one outcome take one call, their ids side by side."
         ] + lines + notShown).joined(separator: "\n"))))
-  case "close" where words.count >= 3:
-    let checkout = try ReviewedCheckout(holding: folder)
-    let id = try findingId(words[1], of: checkout.name)
-    let closing = try closingRead(Array(words.dropFirst(2)), in: checkout.root)
-    try withFindings(home: home, say: say) { findings in
-      guard let finding = try findings.finding(id) else {
-        throw Refused(
-          "nothing closed: there is no \(findings.clone)/\(id).md in \(findings.origin) at \(findings.tip): an id is "
-            + "the path of its file there, without .md, as one-gate review findings lists it")
-      }
-      guard finding.isOpen else {
-        throw Refused(
-          "nothing closed: \(id) was closed at \(finding["closed"] ?? "a time not written") as "
-            + "\(finding["outcome"] ?? "no outcome written")")
-      }
-      let pushed = try findings.change(
-        [finding.closed(closing, at: timestamp())], message: "\(id): \(closing.outcome)")
-      say(
-        .passed(
-          "one-gate review: closed \(id) as \(closing.outcome), pushed to \(findings.origin) as \(pushed) "
-            + "(\(seconds(since: began))s)"))
-    }
+  case "close" where words.count >= 2:
+    try close(Array(words.dropFirst()), in: folder, home: home, say: say)
   case "plan" where words.count == 2:
     let machine = try ReviewMachineFile(home: home)
     let unfinished = try reviewPlan(
@@ -238,6 +217,57 @@ package func review(
     throw Refused(
       "one-gate review takes \(usage), and was given \(words.isEmpty ? "nothing" : words.joined(separator: " "))"
     )
+  }
+}
+
+/// `one-gate review close <id> [<id>…] mended <commit>|no-fault <why>|not-taken-up <why>`, given the words after close:
+/// every one of them closed in one commit and one push, or none, where the refusal names each that cannot be.
+private func close(
+  _ words: [String], in folder: String, home: String, say: (Line) -> Void
+) throws {
+  let began = ContinuousClock.now
+  let checkout = try ReviewedCheckout(holding: folder)
+  // an id holds a /, so where no word is an outcome the first with none was meant for one
+  let outcome =
+    words.firstIndex { outcomesOfASession.contains($0) }
+    ?? words.dropFirst().firstIndex { !$0.contains("/") } ?? words.endIndex
+  guard outcome > 0 else {
+    throw Refused(
+      "nothing closed: no finding's id stands before \(words[0]): write one or more, as one-gate review findings lists "
+        + "them")
+  }
+  let closing = try closingRead(Array(words[outcome...]), in: checkout.root)
+  var ids: [String] = []
+  var seen: Set<String> = []
+  var wrong: [String] = []
+  for given in words[..<outcome] {
+    do {
+      let id = try findingId(given, of: checkout.name)
+      if seen.insert(id).inserted { ids.append(id) } else { wrong.append("\(id) is given twice") }
+    } catch let refused as Refused { wrong.append(refused.description) }
+  }
+  try withFindings(home: home, say: say) { findings in
+    var closed: [Finding] = []
+    let time = timestamp()
+    for id in ids {
+      do {
+        closed.append(try findings.toClose(id).closed(closing, at: time))
+      } catch let refused as Refused {
+        try refuseIfInterrupted()
+        wrong.append(refused.description)
+      }
+    }
+    guard wrong.isEmpty else {
+      throw Refused("nothing closed: \(wrong.joined(separator: "\n"))")
+    }
+    let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
+    let pushed = try findings.change(
+      closed, message: "\(closing.outcome): \(count) closed\n\n\(ids.joined(separator: "\n"))")
+    say(
+      .passed(
+        "one-gate review: closed \(ids.count == 1 ? ids[0] : count) as \(closing.outcome), pushed to "
+          + "\(findings.origin) as \(pushed), whose message names \(ids.count == 1 ? "it" : "each") "
+          + "(\(seconds(since: began))s)"))
   }
 }
 
@@ -264,16 +294,19 @@ private func findingId(_ given: String, of repository: String) throws -> String 
   let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
   guard parts.count == 2, parts.allSatisfy(isAName) else {
     throw Refused(
-      "nothing closed: \(given) is no finding's id, which is <repository>/<name>, as one-gate review findings lists it"
+      "\(given) is no finding's id, which is <repository>/<name>, as one-gate review findings lists it"
     )
   }
   guard parts[0] == repository else {
     throw Refused(
-      "nothing closed: \(given) is a finding of \(parts[0]), and this checkout is of \(repository): close it in a "
+      "\(given) is a finding of \(parts[0]), and this checkout is of \(repository): close it in a "
         + "checkout of \(parts[0])")
   }
   return parts.joined(separator: "/")
 }
+
+/// The words by which a session says what it did about a finding.
+private let outcomesOfASession: Set = ["mended", "no-fault", "not-taken-up"]
 
 /// `mended <commit>`, the commit looked up in `root` and given whole, `no-fault <why>` or `not-taken-up <why>`.
 private func closingRead(_ words: [String], in root: String) throws -> Closing {
@@ -314,7 +347,8 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
     throw Refused("nothing closed: not-taken-up takes why nobody weighed it: \(wanted)")
   default:
     throw Refused(
-      "nothing closed: \(words.first.map { "`\($0)`" } ?? "nothing") says no outcome: \(wanted)")
+      "nothing closed: \(words.first.map { "`\($0)` says no outcome" } ?? "no outcome stands after the ids"): \(wanted)"
+    )
   }
 }
 
@@ -401,6 +435,21 @@ struct FindingsClone {
     return finding
   }
 
+  /// The finding of `id`, refused where there is none or it is closed.
+  func toClose(_ id: String) throws -> Finding {
+    guard let finding = try finding(id) else {
+      throw Refused(
+        "there is no \(clone)/\(id).md in \(origin) at \(tip): an id is the path of its file there, without .md, as "
+          + "one-gate review findings lists it")
+    }
+    guard finding.isOpen else {
+      throw Refused(
+        "\(id) was closed at \(finding["closed"] ?? "a time not written") as "
+          + "\(finding["outcome"] ?? "no outcome written")")
+    }
+    return finding
+  }
+
   /// Writes the findings, and each proof, a file of the machine copied to its path in the clone, commits them as
   /// `message` and pushes that to origin's main: the commit's short hash. A push origin refuses (another machine pushed
   /// first) leaves the clone as origin has it, and says that `nothing` was done and to run the command again.
@@ -430,10 +479,17 @@ struct FindingsClone {
       "user.name=one-gate",
       "-c", "user.email=one-gate@localhost",
     ]
-    // by force, as a proof may be a .gitignore that another of them matches
-    _ = try answer(
-      git(own + ["add", "--force", "--"] + findings.map { "\($0.id).md" } + proofs.map(\.to)))
-    _ = try answer(git(own + ["commit", "--quiet", "--message", message]))
+    // by files, as Linux starts no program with a word of 128 KiB, which the message of some thousand ids is
+    try inFolder { folder in
+      let (paths, words) = ("\(folder)/paths", "\(folder)/message")
+      try Data((findings.map { "\($0.id).md" } + proofs.map(\.to)).joined(separator: "\0").utf8)
+        .write(to: URL(fileURLWithPath: paths))
+      try Data(message.utf8).write(to: URL(fileURLWithPath: words))
+      // by force, as a proof may be a .gitignore that another of them matches
+      _ = try answer(
+        git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]))
+      _ = try answer(git(own + ["commit", "--quiet", "--file", words]))
+    }
     let pushed = try attempt(
       git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: 120)
     guard pushed.end == .exited(0) else {

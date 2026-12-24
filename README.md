@@ -153,10 +153,12 @@ system does not let it.
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
   raised, in that same order; its first line says how many are open and how many of them it shows, and its last, which
-  begins as no finding's does, how many it does not. `one-gate review close <id> mended <commit>`, the commit of the
-  checkout that mends it, on a branch of origin, `one-gate review close <id> no-fault "<why>"`, or
-  `one-gate review close <id> not-taken-up "<why>"` closes one of them and pushes that: the first two say whether it held,
-  and the last that nobody weighed it, as a point of a part that stands still. The findings are a private repository,
+  begins as no finding's does, how many it does not.
+- `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
+  `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
+  closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody
+  weighed them, as points of a part that stands still. Where one of the ids cannot be closed none is, and the refusal
+  names each such id. The findings are a private repository,
   which the machine's file `~/.config/one-gate/review.json` names by its key `findings`, the repository's git address,
   and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command; a
   push that origin refuses closes nothing and says to run the command again.
