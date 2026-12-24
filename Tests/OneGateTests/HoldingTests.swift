@@ -7,7 +7,8 @@ import Testing
 /// The other lets go once it has been said a second time that this one still waits.
 @Test func whatWaitsForAFileSaysSoEachWhileAndThatItHasIt() throws {
   try inFolder { folder in
-    let path = "\(folder)/file"
+    // its name has the form of a wait too, as a folder's random name may, and is said as it is
+    let path = "\(folder)/9s"
     let other = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
@@ -23,7 +24,7 @@ import Testing
     }
     #expect(answer != 0, "the file was not held for the work")
     #expect(
-      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+      said.map { $0.replacing(/\ [0-9]+s\ /, with: " 0s ") } == [
         "one-gate: waiting for the other process that holds the kite (\(path))",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",
