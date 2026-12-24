@@ -84,7 +84,8 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
   for passed in [true, false] {
     let end = StepEnd(
       passed: passed, version: "0.1.2", program: "0123456789ab", on: "Linux, Swift 6.4.3",
-      tools: ["java 21.0.9", "node v22.1.0"], counts: counts().written(of: [.run]),
+      tools: ["detekt's java 21.0.9", "node-test's node v22.1.0"],
+      counts: counts().written(of: [.run]),
       what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
     #expect(StepEnd(line: end.line) == end, "\(end.line)")
   }

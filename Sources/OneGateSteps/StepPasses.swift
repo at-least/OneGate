@@ -9,7 +9,7 @@ struct StepEnd: Equatable {
   let program: String
   /// `Linux, Swift 6.4.3`.
   let on: String
-  /// `node v22.1.0`, of what OneGate starts for it (`ToolOfAStep`).
+  /// `node-test's node v22.1.0`, of what OneGate starts for it and what it rests on (`ToolOfAStep`).
   let tools: Set<String>
   let counts: CountsWritten
   let what: String

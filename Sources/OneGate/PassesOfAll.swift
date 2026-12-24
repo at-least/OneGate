@@ -7,7 +7,7 @@ struct LineOfAPass: Equatable {
   let on: String
   let version: String
   let counts: CountsWritten
-  /// Those its steps ran with, `node v22.1.0`.
+  /// Those its steps ran with, `node-test's node v22.1.0`.
   let tools: Set<String>
   /// The parts' names, as the line has them.
   let names: String

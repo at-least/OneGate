@@ -90,9 +90,10 @@ private func ran(in folder: String) -> [String] {
       #""xcodebuild-test": {"project": "A.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
   ]
   // what OneGate starts for one beside Swift, whose version its pass is of
-  let tool: [KindOfAStep: Substring] = [
-    .nodeTest: "node", .gradleTest: "java", .gradleDetekt: "java", .detekt: "java",
-    .xcodebuildTest: "Xcode",
+  let tool: [KindOfAStep: String] = [
+    .nodeTest: "node-test's node", .gradleTest: "gradle-test's java",
+    .gradleDetekt: "gradle-detekt's java", .detekt: "detekt's java",
+    .xcodebuildTest: "xcodebuild-test's Xcode",
   ]
   #expect(Set(kinds.keys).union([.swiftTest]) == Set(KindOfAStep.allCases))
   let steps = kinds.map { kind, entry in
@@ -109,7 +110,9 @@ private func ran(in folder: String) -> [String] {
       let line = try #require(
         try? String(contentsOfFile: record, encoding: .utf8), "\(kind): \(said)")
       #expect(StepEnd(line: line)?.counts.kinds.keys.sorted() == [kind.rawValue], "\(line)")
-      let tools = StepEnd(line: line)?.tools.map { $0.prefix { $0 != " " } }
+      let tools = StepEnd(line: line)?.tools.map {
+        $0.split(separator: " ").prefix(2).joined(separator: " ")
+      }
       #expect(tools == tool[kind].map { [$0] } ?? [], "\(line)")
     }
   }
@@ -131,7 +134,7 @@ private func ran(in folder: String) -> [String] {
     let said = try run(folder).said
     let record = "\(folder)/.git/gate-records/steps/p/sdk"
     let line = try #require(try? String(contentsOfFile: record, encoding: .utf8), "\(said)")
-    #expect(StepEnd(line: line)?.tools == ["java 99.0.1"], "\(line)")
+    #expect(StepEnd(line: line)?.tools == ["gradle-test's java 99.0.1"], "\(line)")
   }
 }
 

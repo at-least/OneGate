@@ -9,19 +9,31 @@ package struct ToolOfAStep: Hashable, Sendable {
     case xcode = "Xcode"
   }
 
-  let name: Name
-  /// The program asked, with the step's own variables and in the folder it runs in, by the root: a version may be chosen by
-  /// either.
-  let words: [String]
-  let environment: [String: String]
-  let folder: String?
+  /// The kind of the step it is started for. Two kinds may start another of one name: Gradle the Java of `JAVA_HOME`, detekt
+  /// the one of the PATH.
+  let kind: KindOfAStep
+  let question: Question
 
-  init(_ name: Name, askedBy words: [String], environment: [String: String], in folder: String?) {
-    self.name = name
-    self.words = words
-    self.environment = environment
-    self.folder = folder
+  /// How the version is asked, the same for two kinds that start the same.
+  struct Question: Hashable {
+    let name: Name
+    /// The program asked, with the step's own variables and in the folder it runs in, by the root: a version may be chosen by
+    /// either.
+    let words: [String]
+    let environment: [String: String]
+    let folder: String?
   }
+
+  init(
+    _ name: Name, for kind: KindOfAStep, askedBy words: [String], environment: [String: String],
+    in folder: String?
+  ) {
+    self.kind = kind
+    question = Question(name: name, words: words, environment: environment, folder: folder)
+  }
+
+  /// As a record names it, before its version: `gradle-test's java`.
+  var named: String { "\(kind.rawValue)'s \(question.name.rawValue)" }
 
   /// The version in what the tool printed; nil where it has none.
   static func version(of name: Name, in printed: String) -> String? {
@@ -42,16 +54,22 @@ extension DescribedEntry {
   /// The tool this entry's kind starts, beside Swift, whose version every record holds; nil of a kind that starts none, and
   /// of `"run"`.
   var tool: ToolOfAStep? {
-    switch kind {
+    let itsKind = kind.kindOfAStep
+    return switch kind {
     case .run, .swiftTest, .refuseLines: nil
     case .nodeTest:
-      ToolOfAStep(.node, askedBy: ["node", "--version"], environment: environment, in: folder)
+      ToolOfAStep(
+        .node, for: itsKind, askedBy: ["node", "--version"], environment: environment, in: folder)
     case .xcodebuildTest:
-      ToolOfAStep(.xcode, askedBy: ["xcodebuild", "-version"], environment: environment, in: nil)
+      ToolOfAStep(
+        .xcode, for: itsKind, askedBy: ["xcodebuild", "-version"], environment: environment,
+        in: nil)
     case .gradleTest(let tests):
       javaOfGradle(running: under + tests.words, in: tests.project)
     case .gradleDetekt(let detekt): javaOfGradle(running: gradle([detekt.task]), in: detekt.project)
-    case .detekt: ToolOfAStep(.java, askedBy: ["java", "-version"], environment: [:], in: nil)
+    case .detekt:
+      ToolOfAStep(
+        .java, for: itsKind, askedBy: ["java", "-version"], environment: [:], in: nil)
     }
   }
 
@@ -59,14 +77,15 @@ extension DescribedEntry {
   private func javaOfGradle(running words: [String], in project: String) -> ToolOfAStep {
     let home = homesOfJava(startedBy: words, environment: environment).first ?? nil
     return ToolOfAStep(
-      .java, askedBy: [home.map { "\($0)/bin/java" } ?? "java", "-version"],
+      .java, for: kind.kindOfAStep, askedBy: [home.map { "\($0)/bin/java" } ?? "java", "-version"],
       environment: environment, in: project)
   }
 }
 
 /// The tools of a step, or of every step of a run, as they are on this machine.
 package struct ToolsHere: Equatable, Sendable {
-  /// Each as a record holds it, `node v22.1.0`.
+  /// Each as a record holds it, `node-test's node v22.1.0`: by the kind of step it is started for, so that a step goes by no
+  /// other's.
   var known: Set<String> = []
   /// The names of those of which no program is found, as in a shell that no login's file set up: what the step passed with
   /// is not run here, and nothing says that it is another now.
@@ -74,7 +93,7 @@ package struct ToolsHere: Equatable, Sendable {
   /// Why the version of each other is not known, by its name.
   var unknown: [String: String] = [:]
 
-  /// As a record holds them: one of no known version as `node unknown`, by which no pass serves.
+  /// As a record holds them: one of no known version as `node-test's node unknown`, by which no pass serves.
   package var written: Set<String> {
     known.union(notFound.union(unknown.keys).map(withNoVersion))
   }
@@ -98,8 +117,8 @@ package struct ToolsHere: Equatable, Sendable {
       }
   }
 
-  /// How a pass with `tools` was of others, each as the end of a sentence on it: `it ran with node v22.1.0, and node v24.0.0
-  /// runs here`.
+  /// How a pass with `tools` was of others, each as the end of a sentence on it: `it ran with node-test's node v22.1.0, and
+  /// node-test's node v24.0.0 runs here`.
   package func differences(from tools: Set<String>) -> [String] {
     Set(known.map(nameOfATool)).union(notFound).subtracting(unknown.keys).sorted().compactMap {
       name in
@@ -109,7 +128,7 @@ package struct ToolsHere: Equatable, Sendable {
       let wasUnknown = then.contains(withNoVersion(name))
       if another.isEmpty, !wasUnknown, !then.isEmpty { return nil }
       let before = then.filter { !known.contains($0) }.map {
-        isOfNoVersion($0) ? "a \(name) whose version was not known" : $0
+        isOfNoVersion($0) ? "\(name), whose version was not known" : $0
       }
       let now = another.isEmpty ? here : another
       return
@@ -134,8 +153,10 @@ package struct ToolsHere: Equatable, Sendable {
   }
 }
 
-/// Of a tool as a record holds it.
-private func nameOfATool(_ tool: String) -> String { String(tool.prefix { $0 != " " }) }
+/// Of a tool as a record holds it, `ToolOfAStep.named`: its first two words, as a version may be of several.
+private func nameOfATool(_ tool: String) -> String {
+  tool.split(separator: " ").prefix(2).joined(separator: " ")
+}
 
 private func withNoVersion(_ name: String) -> String { "\(name) unknown" }
 
@@ -151,15 +172,15 @@ package final class VersionsOfTools: ~Sendable {
   }
 
   private let root: String
-  private var asked: [ToolOfAStep: Answer] = [:]
+  private var asked: [ToolOfAStep.Question: Answer] = [:]
 
   package init(root: String) { self.root = root }
 
   package func here(_ tools: Set<ToolOfAStep>) throws -> ToolsHere {
     var here = ToolsHere()
     for tool in tools {
-      let name = tool.name.rawValue
-      switch try answer(of: tool) {
+      let name = tool.named
+      switch try answer(to: tool.question) {
       case .version(let version): here.known.insert("\(name) \(version)")
       case .notFound: here.notFound.insert(name)
       case .unknown(let why): here.unknown[name] = why
@@ -168,14 +189,14 @@ package final class VersionsOfTools: ~Sendable {
     return here
   }
 
-  private func answer(of tool: ToolOfAStep) throws -> Answer {
-    if let known = asked[tool] { return known }
-    let answer = try ask(tool)
-    asked[tool] = answer
+  private func answer(to question: ToolOfAStep.Question) throws -> Answer {
+    if let known = asked[question] { return known }
+    let answer = try ask(question)
+    asked[question] = answer
     return answer
   }
 
-  private func ask(_ tool: ToolOfAStep) throws -> Answer {
+  private func ask(_ tool: ToolOfAStep.Question) throws -> Answer {
     // what they stand for is made as the step runs, which is after its passes are looked at
     for placeholder in ["{folder}", "{udid}"]
     where (tool.words + tool.environment.values).contains(where: { $0.contains(placeholder) }) {
