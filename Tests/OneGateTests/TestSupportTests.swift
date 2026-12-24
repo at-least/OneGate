@@ -242,6 +242,52 @@ private let whatEndsThere = [
   }
 }
 
+private let passedOn = "catch let wrong as WrongInATest { throw wrong } "
+
+/// Each a function with a `STOP` in the body of a `do`, and `ON` before the first `catch` of each `do` that takes it there.
+private let stopsInADo = [
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error { print(error); return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch is Lost { return 1 } catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { do { STOP; return try up(n) } ON catch { return nil } } catch is Lost { return 2 } }",
+  "func f(_ n: Int) throws -> Int? { do { if n < 9 { STOP }; return try up(n) } ON catch _ where n > 3 { return nil } }",
+  // none takes it there
+  "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch is Lost { return 1 } }",
+  "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch { print(error); throw error } }",
+  "func f(_ n: Int) throws -> Int { do { return try up(n) } catch { STOP; return 1 } }",
+  "func f(_ n: Int) throws -> Int { do { func g() throws { STOP }; try g(); return 1 } catch { return 1 } }",
+]
+
+/// The test would go on where it stopped before, had the `catch` around the throw taken it.
+@Test func aStopWhoseThrowIsCaughtInItsFunctionIsToldToBeThrownOn() throws {
+  let bodies = try stopsInADo.enumerated().map { at, text in
+    let before = text.replacing("STOP", with: "precondition(n > 0, \"no kite\")")
+      .replacing("ON ", with: "")
+    let found = namedInTestSupport(before, by: [.noCrashInTestSupport])
+    let fix = try #require(found.first)
+    let told = ", and before the first catch of each do around it there \(passedOn.dropLast()), as"
+    #expect(fix.contains(told) == text.contains("ON"), "\(text)")
+    return text.replacing("func f(", with: "func f\(at)(").replacing("ON ", with: passedOn)
+      .replacing("STOP", with: "guard n > 0 else { throw WrongInATest(description: \"no kite\") }")
+  }
+  let program = """
+    struct WrongInATest: Error, CustomStringConvertible { let description: String }
+    struct Lost: Error {}
+    func up(_ n: Int) throws -> Int { if n == 7 { throw Lost() }; return n }
+    \(bodies.joined(separator: "\n"))
+    for f in [\((0..<5).map { "f\($0)" }.joined(separator: ", "))] {
+      do { print(try f(0) ?? 0) } catch { print(error) }
+    }
+
+    """
+  try inFolder { folder in
+    try write(["main.swift": program], in: folder)
+    try buildByTheStandard(in: folder)
+    let printed = try answer(["\(folder)/main"], in: folder).split(separator: "\n")
+    #expect(printed == Array(repeating: "no kite", count: 5))
+  }
+}
+
 @Test func aStopOfSeveralLinesInTestSupportIsToldByItsParts() {
   let found = namedInTestSupport(
     "func f(_ n: Int) throws {\n  precondition(\n    n > 0,\n    \"a\"\n      + \"b\")\n}",

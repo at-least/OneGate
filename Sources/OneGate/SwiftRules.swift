@@ -510,7 +510,8 @@ private final class SwiftRules: SyntaxVisitor {
     refuse(
       node,
       "\(stop.function)(…) ends the test process, and with it every other test's result, as tests alone depend on this "
-        + "file's target, \(target)", rule: .noCrashInTestSupport, fix: mendByAnError(of: stop))
+        + "file's target, \(target)", rule: .noCrashInTestSupport,
+      fix: mendByAnError(of: stop, at: node))
   }
 
   /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both. In test support the mend is another,

@@ -1,13 +1,16 @@
 import Foundation
 import SwiftSyntax
 
-/// The mend of a stop in test support: the throw that says the same, by which the one test fails and the others go on.
-func mendByAnError(of stop: Stop) -> String {
+/// The mend of a stop in test support, `node`: the throw that says the same, by which the one test fails and the others go on.
+func mendByAnError(of stop: Stop, at node: some SyntaxProtocol) -> String {
   mendInPlace(
     of: stop, by: stop.thrown(as: "WrongInATest"), short: "throw WrongInATest(description: …)",
     told:
-      ", in a function that throws (a getter is written get throws { … }), which the test calls by try, and once in "
-      + "the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+      ", in a function that throws (a getter is written get throws { … }), which the test calls by try"
+      + (isCaughtInItsFunction(node)
+        ? ", and before the first catch of each do around it there catch let wrong as WrongInATest { throw wrong }, as "
+          + "the test goes on where that catch takes it" : "")
+      + ", and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
   )
 }
 
@@ -29,6 +32,31 @@ func mendInPlace(of stop: Stop, by ending: String, short: String, told: String =
     + (stop.saysWhy
       ? ""
       : "; \(isCut ? "for the message, which is not given, write" : "in place of … write") what was found broken")
+}
+
+/// Whether an error of any type that is thrown where the node stands is taken by a `catch` of its function that throws none
+/// on. One that names a type, or a case of one, takes none but its own.
+private func isCaughtInItsFunction(_ node: some SyntaxProtocol) -> Bool {
+  func takesAny(_ clause: CatchClauseSyntax) -> Bool {
+    clause.catchItems.isEmpty
+      || clause.catchItems.contains { item in
+        let bound = item.pattern?.as(ValueBindingPatternSyntax.self)?.pattern ?? item.pattern
+        return bound?.is(IdentifierPatternSyntax.self) == true
+          || bound?.trimmedDescription == "_"
+      }
+  }
+  var above = node.parent
+  while let here = above, !here.is(FunctionDeclSyntax.self), !here.is(InitializerDeclSyntax.self),
+    !here.is(AccessorBlockSyntax.self)
+  {
+    above = here.parent
+    guard let tried = here.as(DoStmtSyntax.self),
+      node.position < tried.body.endPosition,
+      let taking = tried.catchClauses.first(where: takesAny)
+    else { continue }
+    if taking.body.statements.last?.item.is(ThrowStmtSyntax.self) != true { return true }
+  }
+  return false
 }
 
 /// Whether an error thrown where the node stands may leave by the function around it, that being made to throw where it
