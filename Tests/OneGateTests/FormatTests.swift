@@ -652,7 +652,7 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
     #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.text.asOneLog)")
     // the folder of the files that tell what runs there are, with none in it
     let left = try FileManager.default.subpathsOfDirectory(atPath: "\(beside)/real/temporary")
-    #expect(left.allSatisfy { $0.wholeMatch(of: /og[0-9]*/) != nil }, "\(left)")
+    #expect(left.allSatisfy { $0.wholeMatch(of: /one-gate-runs[-0-9]*/) != nil }, "\(left)")
   }
 }
 

@@ -33,13 +33,14 @@ package enum FolderOfTheRun {
       ? folderHolding(temporary) : temporary
   }
 
-  /// The folder in the same temporary folder that holds a file for each run. On Linux it names the user, as all users have
-  /// one /tmp; macOS gives each a temporary folder of its own.
+  /// The folder in the same temporary folder that holds a file for each run, by a name that says whose it is, as another
+  /// program's of the name would have each run refused. On Linux it names the user, as all users have one /tmp; macOS gives
+  /// each a temporary folder of its own.
   static var nameOfTheFiles: String {
     #if os(macOS)
-      "og"
+      "one-gate-runs"
     #else
-      "og\(getuid())"
+      "one-gate-runs-\(getuid())"
     #endif
   }
 

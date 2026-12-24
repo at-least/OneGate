@@ -18,12 +18,12 @@
       try write(
         [
           "machines/in/file": "kept", "temporary/og-killed/deep/a": "a",
-          "temporary/og0/og-killed": "",
+          "temporary/one-gate-runs-0/og-killed": "",
         ], in: beside)
       // what is left of the killed run's folder is told in brackets, by its paths from there
       let script = """
-        mkdir -p "$2/bound" "$2/deep/memory" && chmod 700 "$3/og0" && chmod 500 "$1/in" || exit 9
-        stat -c "%d %i" "$2" >"$3/og0/og-killed"
+        mkdir -p "$2/bound" "$2/deep/memory" && chmod 700 "$3/one-gate-runs-0" && chmod 500 "$1/in" || exit 9
+        stat -c "%d %i" "$2" >"$3/one-gate-runs-0/og-killed"
         mount --bind "$1" "$2/bound" && mount -t tmpfs none "$2/deep/memory" || exit 9
         : >"$2/deep/file" && mount --bind "$1/in/file" "$2/deep/file" || exit 9
         echo kept >"$2/deep/memory/file"
@@ -32,7 +32,7 @@
         echo "rights [$(stat -c %a "$1/in")] file [$(cat "$1/in/file")]"
         echo "of another subcommand [$(TMPDIR="$3" "$4" systems 2>&1 | grep -c og-)]"
         umount "$2/bound" "$2/deep/memory" "$2/deep/file" && TMPDIR="$3" "$4" test
-        echo "then [$(ls -A "$3" "$3/og0" | tr '\\n' ' ')]"
+        echo "then [$(ls -A "$3" "$3/one-gate-runs-0" | tr '\\n' ' ')]"
         """
       let folder = try answer(["realpath", beside], in: repository)
       let its = "\(folder)/temporary/og-killed"
@@ -51,7 +51,7 @@
         "rights [500] file [kept]", "of another subcommand [0]",
         "whose run has ended, cannot be removed whole: ",
         later, "removed 1 temporary folder of runs that have ended",
-        "then [\(folder)/temporary: og0  \(folder)/temporary/og0: ]",
+        "then [\(folder)/temporary: one-gate-runs-0  \(folder)/temporary/one-gate-runs-0: ]",
       ] {
         #expect(ran.text.contains(said), "\(said): \(ran.text)")
       }
@@ -68,7 +68,7 @@
     try inRepository(["a": "a"]) { repository in
       let temporary = "\(try answer(["realpath", "\(repository)/.."], in: repository))/temporary"
       let its = "\(temporary)/og-killed"
-      try write(["og-killed/a": "a", "og\(getuid())/og-killed": ""], in: temporary)
+      try write(["og-killed/a": "a", "one-gate-runs-\(getuid())/og-killed": ""], in: temporary)
       let version = try answer(["swift", "--version"]).split(separator: " ")
         .first { $0.first?.isNumber == true }
       func asRoot(_ script: String) throws {
@@ -84,7 +84,7 @@
       try run(
         [
           "sh", "-c", #"chmod 700 "$2" && stat -c "%d %i" "$1" >"$2/og-killed""#, "sh", its,
-          "\(temporary)/og\(getuid())",
+          "\(temporary)/one-gate-runs-\(getuid())",
         ],
         output: .ofThisProcess, errors: .ofThisProcess)
       let ran = try attempt(

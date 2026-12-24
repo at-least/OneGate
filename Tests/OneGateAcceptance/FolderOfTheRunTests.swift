@@ -12,9 +12,9 @@ private struct Machine {
   /// The folder that tells what runs there are.
   var ofTheFiles: String {
     #if os(macOS)
-      "\(folder)/og"
+      "\(folder)/one-gate-runs"
     #else
-      "\(folder)/og\(getuid())"
+      "\(folder)/one-gate-runs-\(getuid())"
     #endif
   }
 
@@ -353,6 +353,20 @@ func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: 
     #expect(
       told.first?.hasPrefix("src: leaves left 130 entries in the run's temporary folder ") == true)
     #expect(told.first?.contains(": 130 of Kite.…: ") == true, "\(told)")
+  }
+}
+
+/// Programs have a folder `og` or `og<number>` of their own, open to others, by the name of a package or of a project.
+@Test func aFolderOfAnotherProgramByAShortNameIsNoneOfTheRuns() throws {
+  try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
+    for name in ["og", "og\(getuid())"] {
+      try write(["\(name)/a": "a"], in: machine.folder)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(machine.folder)/\(name)")
+    }
+    let run = try oneGate("test", "src", in: repository, environment: machine.environment)
+    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(isThere("\(machine.folder)/og/a"))
   }
 }
 
