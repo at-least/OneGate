@@ -5,6 +5,8 @@ import Foundation
 struct ProgramsBuilt {
   /// The UUID of each, for each processor it was built for, in small letters, as a report names what a process had loaded.
   private var ids: Set<String> = []
+  /// Those of the programs of the test bundles among them.
+  private var idsOfTheTests: Set<String> = []
   /// The names of those that hold no UUID, of which a report names the name alone.
   private var namesOfThoseWithNone: Set<String> = []
   /// The names of all.
@@ -32,9 +34,10 @@ struct ProgramsBuilt {
       guard let program = Bundle(path: "\(products)/\(bundle)")?.executablePath else {
         throw Refused("\(products)/\(bundle) holds no program, \(Self.isTold)")
       }
-      if try identifiers(ofTheProgram: program)?.isEmpty != false {
+      guard let ids = try identifiers(ofTheProgram: program), !ids.isEmpty else {
         throw Refused("\(program) names no UUID, \(Self.isTold)")
       }
+      idsOfTheTests.formUnion(ids)
     }
   }
 
@@ -44,6 +47,11 @@ struct ProgramsBuilt {
   func hold(_ image: CrashReport.Image) -> Bool {
     if let id = image.uuid?.lowercased(), ids.contains(id) { return true }
     return image.name.map(namesOfThoseWithNone.contains) ?? false
+  }
+
+  /// Whether `image` is the program of a test bundle, and so whether the process that had it loaded held tests.
+  func isOfTheTests(_ image: CrashReport.Image) -> Bool {
+    image.uuid.map { idsOfTheTests.contains($0.lowercased()) } ?? false
   }
 }
 

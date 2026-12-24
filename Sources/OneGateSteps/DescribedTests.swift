@@ -220,9 +220,10 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
       ran.failures["\(bundle)/\(name)", default: []] += node.failures
       return
     }
-    if node.nodeType == "Failure Message" { ran.failuresOfNoTest += node.failures }
-    // a suite or a bundle is "Failed" for what failed in it, and by itself where nothing did
-    if node.result == "Failed", !(node.children ?? []).contains(where: \.hasFailed) {
+    if node.nodeType == "Failure Message" {
+      ran.failuresOfNoTest += node.failures
+    } else if node.result == "Failed", !(node.children ?? []).contains(where: \.hasFailed) {
+      // a suite or a bundle is "Failed" for what failed in it, and by itself where nothing did
       ran.failuresOfNoTest.append(node.failedWithNoText)
     }
     for child in node.children ?? [] { walk(child, in: bundle) }

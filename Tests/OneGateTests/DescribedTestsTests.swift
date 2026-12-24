@@ -279,7 +279,10 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   #expect(try ran("") == ofItself)
   #expect(try ran(test("Expected Failure")) == ofItself)
   #expect(try ran(test("Failed")).isEmpty)
-  #expect(try ran(#"{"name": "no port", "nodeType": "Failure Message"}"#) == ["no port"])
+  #expect(
+    try ran(#"{"name": "no port", "nodeType": "Failure Message", "result": "Failed"}"#) == [
+      "no port"
+    ])
 }
 
 /// A new class of a test target is in the list at once, and in no step until one names it: refused before any test runs.

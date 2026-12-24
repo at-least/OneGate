@@ -539,7 +539,7 @@ private final class DescribedRun {
       }
       // before what is asked of the machine, as no answer to that changes how the tests ended
       sayWhatRan(whatRan, listed: listed, of: tests, others: others, named: running.entry.name)
-      let crashes: [String]
+      let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
           inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: reportsBefore,
@@ -554,9 +554,12 @@ private final class DescribedRun {
       guard crashes.isEmpty else {
         throw refused(
           why(output, marks: xcodeMarks),
-          "xcodebuild ended with exit status 0 and every test passed, but a process that held them crashed as it exited: "
-            + "mend what runs then (what atexit was given, a thread that still runs), which the stack in macOS's report "
-            + "names: \(crashes.joined(separator: ", "))")
+          "xcodebuild ended with exit status 0 and every test passed, but what this run built crashed since they began: mend it "
+            + "by the stack in macOS's report of it"
+            + (crashes.contains(where: \.heldTests)
+              ? "; a process that held tests crashed as it exited, so mend what runs then (what atexit was given, a thread that "
+                + "still runs)" : "") + ": "
+            + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", "))
       }
     }
   }

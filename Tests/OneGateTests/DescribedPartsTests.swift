@@ -360,7 +360,6 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
-/// One that prints is let run on past the silence it is given.
 /// The clock stands still until the line is printed, however long the shell takes to come there, and goes on a minute later.
 @Test func aProgramThatFallsSilentIsEnded() throws {
   let file = described(
@@ -395,7 +394,8 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
       _ = FileManager.default.createFile(atPath: "\(folder)/looked-\(printed)", contents: nil)
       return start + .seconds(1.5) * printed
     }
-    #expect(said.first == "p: talks passed", "\(said)")
+    // its own line, and the part's at the end
+    #expect(said == ["p: talks passed", "p: passed talks"])
   }
 }
 

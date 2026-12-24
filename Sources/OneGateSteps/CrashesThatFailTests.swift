@@ -70,7 +70,7 @@ extension XcodeTestsRan {
             : "\nwhat failed for another reason than that crash:\n\(otherFailures.joined(separator: "\n"))")
       )
     }
-    let own: [CrashReport]
+    let own: [CrashOfTheBuild]
     let reports: [CrashReport]
     let noRoom: String?
     do {
@@ -83,7 +83,7 @@ extension XcodeTestsRan {
     if !own.isEmpty {
       return beside(
         "\(whatFailed): it was a crash of what this run built, to be mended by the stack in macOS's report: "
-          + own.map(\.path).joined(separator: ", "))
+          + own.map(\.report.path).joined(separator: ", "))
     }
     var left = reports
     var others: [CrashReport] = []
@@ -123,12 +123,14 @@ private func named(_ paths: [String], of processes: [String]) -> String {
 private func reportsOfTheCrashes(
   of processes: [String], since before: Result<CrashReportsHeld, any Error>,
   inTestsBuiltIn derivedData: String, asking questions: QuestionsAfterXcodesTests
-) throws -> (own: [CrashReport], reports: [CrashReport], noRoom: String?) {
+) throws -> (own: [CrashOfTheBuild], reports: [CrashReport], noRoom: String?) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
   var paths: [String] = []
-  func notKnown(as why: String) -> Refused {
-    Refused("\(CrashReport.whoseIsNotKnown), as \(why)\(named(paths, of: processes))")
+  func notKnown(as why: String, noRoom: String = "") -> Refused {
+    Refused(
+      "\(CrashReport.whoseIsNotKnown), as \(why)\(named(paths, of: processes))"
+        + (noRoom.isEmpty ? "" : "; \(noRoom)"))
   }
   let now: CrashReportsHeld
   let then: CrashReportsHeld
@@ -140,21 +142,25 @@ private func reportsOfTheCrashes(
   }
   let written = now.written(since: then)
   paths = written.filter { path in processes.contains { isReport(path, ofA: $0) } }
-  let own: [CrashReport]
+  // a process of these tests may have crashed beside those that failed them
+  let mayHaveCrashed = Set(processes).union(
+    OneGateSteps.processes(ofTheTestsBuiltIn: derivedData)
+  ).sorted()
+  let own: [CrashOfTheBuild]
   let others: [CrashReport]
   let mayBeOwn: String?
   do {
     (own, others) = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData)
     mayBeOwn = try whyOneMayBeOfTheTests(
-      among: processes.flatMap { now.renewed(ofA: $0, since: then) }, builtIn: derivedData)
+      among: mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }, builtIn: derivedData)
   } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")
   }
-  let noRoom = processes.compactMap { now.saidOfNoRoom(for: $0, since: then) }
+  let noRoom = mayHaveCrashed.compactMap { now.saidOfNoRoom(for: $0, since: then) }
     .joined(separator: "; ")
   if !own.isEmpty { return (own, [], nil) }
-  if let mayBeOwn { throw notKnown(as: "macOS \(mayBeOwn)") }
-  if let notWhole { throw notKnown(as: notWhole) }
+  if let mayBeOwn { throw notKnown(as: "macOS \(mayBeOwn)", noRoom: noRoom) }
+  if let notWhole { throw notKnown(as: notWhole, noRoom: noRoom) }
   return ([], others.filter { paths.contains($0.path) }, noRoom.isEmpty ? nil : noRoom)
 }

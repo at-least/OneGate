@@ -228,9 +228,27 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   let ran = try run(["pgrep-does": "exit 3", "crashed": ofTheTests])
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
-    ran.says("every test passed, but a process that held them crashed as it exited: "),
+    ran.says("every test passed, but what this run built crashed since they began: "),
     "\(ran.text)")
-  #expect(ran.says("\(ran.reports)/KiteTests.ips"), "\(ran.text)")
+  #expect(
+    ran.says(
+      "(what atexit was given, a thread that still runs): xctest (\(ran.reports)/KiteTests.ips)"),
+    "\(ran.text)")
+}
+
+/// A tool that the tests start holds none of them, and no test need tell that it crashed.
+@Test func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed() throws {
+  let id = "649f55ba-16b5-3abc-9f64-824187ce892f"
+  let ran = try run([
+    "build-does": "\(program(id)) >dd/Build/Products/kite-tool",
+    "crashed": report(of: "kite-tool", id, process: "kite-tool"),
+  ])
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says("every test passed, but what this run built crashed since they began: "),
+    "\(ran.text)")
+  #expect(ran.says("kite-tool (\(ran.reports)/KiteTests.ips)"), "\(ran.text)")
+  #expect(!ran.text.contains("atexit"), "\(ran.text)")
 }
 
 /// What tells a report to be of these tests or not is missing, in the tests' build or in the report itself: it may be of
@@ -642,6 +660,15 @@ func whatFailedBesideAnothersCrashIsNamedAndStaysAFailureOfTheStep(
     ]) { $1 },
     "as macOS may have written no report of it, as it dated an old one of the same crash anew, which names KiteTests: "
   ),
+  (
+    // of the app that hosts these tests, beside the crash that failed them
+    kept(24, of: "Kite").merging([
+      "build-does": buildsAnApp, "reports/\(oldOfTheApp)": report(of: "KiteTests", process: "Kite"),
+      "run-does":
+        #"touch "$state/reports/\#(oldOfTheApp)"; cp "$state/written/"* "$state/reports/"; exit 65"#,
+    ]) { $1 },
+    "as macOS may have written no report of it, as it dated an old one of the same crash anew, which names Kite, KiteTests: "
+  ),
 ])
 func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String], why: String) throws
 {
@@ -652,6 +679,8 @@ func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String],
   #expect(ran.text.contains("it is not known whose crash it was, as "), "\(ran.text)")
   #expect(ran.text.contains(why), "\(ran.text)")
   #expect(ran.text.contains("those written since the run began: "), "\(ran.text)")
+  // where the folder is full
+  #expect(ran.text.contains("by the oldest: rm ") == (more.count >= 25), "\(ran.text)")
   #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
   #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
 }
@@ -717,6 +746,7 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
 }
 
 private let old = "xctest-2025-12-24-140101.ips"
+private let oldOfTheApp = "Kite-2025-12-24-140101.ips"
 
 /// For a crash that macOS has no room for it may date an old report of the same crash anew. That is no report of a crash
 /// of now, and it tells that there was one: of these tests where it names their program, by its name, as another build of
@@ -741,6 +771,35 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(dated: String, why: 
   let command = try #require(
     ran.text.firstMatch(of: /run it again: .* by the oldest: (rm .*)/)?.output.1, "\(ran.text)")
   #expect(!command.contains(old), "\(command)")
+}
+
+/// A report that the run's time brought fills the folder as one of before does, and the app that hosts the tests is theirs
+/// though its old report names a library of another place alone.
+@Test(arguments: [
+  (
+    kept(23, of: "xctest").merging([
+      "reports/\(old)": report(of: "KiteTests"), "crashed": report(),
+      "run-does":
+        #"mv "$state/reports/KiteTests.ips" "$state/reports/\#(first)"; touch "$state/reports/\#(old)""#,
+    ]) { $1 }, "xctest", "names KiteTests"
+  ),
+  (
+    kept(24, of: "Kite").merging([
+      "build-does": buildsAnApp,
+      "reports/\(oldOfTheApp)": report(of: "libkites.dylib", process: "Kite"),
+      "run-does": #"touch "$state/reports/\#(oldOfTheApp)""#,
+    ]) { $1 }, "Kite", "names Kite"
+  ),
+])
+func aReportDatedAnewIsOfTheseTestsToo(planted: [String: String], process: String, why: String)
+  throws
+{
+  let ran = try run(planted)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says(
+      "since they began macOS had a crash of a process named \(process), and it may have written no report of it, as it "
+        + "dated an old one of the same crash anew, which \(why): "), "\(ran.text)")
 }
 
 /// The crash it was dated anew for is the same, and so another repository's as the old one is.
@@ -848,7 +907,7 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(dated: String, why: 
       #expect(crashed.end == .exited(1), "\(crashed.text.asOneLog)")
       #expect(
         crashed.text.asOneLog.contains(
-          "every test passed, but a process that held them crashed as it exited: "),
+          "every test passed, but what this run built crashed since they began: "),
         "\(crashed.text.asOneLog)")
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
@@ -868,7 +927,9 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(dated: String, why: 
         /Library/Logs/DiagnosticReports, as it does for a process that asked for no report: look for \(crasher)-*.ips there
         """)
       #expect(
-        crashed.text.asOneLog.contains("names: \(reports.joined(separator: ", "))"),
+        crashed.text.asOneLog.contains(
+          "(what atexit was given, a thread that still runs): \(crasher) (\(reports.joined(separator: ", ")))"
+        ),
         "\(crashed.text.asOneLog)")
     }
   }

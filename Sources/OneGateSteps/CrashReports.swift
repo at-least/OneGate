@@ -30,8 +30,8 @@ package struct QuestionsAfterXcodesTests: Sendable {
     secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
 }
 
-/// The reports macOS wrote since `before` of a crash of a process that held something of the tests built in `derivedData`,
-/// by the file of each. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
+/// The reports macOS wrote since `before` of a crash of a process that had something loaded of what was built in
+/// `derivedData`. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
 /// with 0, and neither its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on
 /// 2026-12-24 and is held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at
 /// that time. `say` is told where the reports may not be whole. It throws where there are reports and it is not known
@@ -42,7 +42,7 @@ func reportsOfCrashes(
   inTestsBuiltIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
   asking questions: QuestionsAfterXcodesTests,
   say: (String) -> Void
-) throws -> [String] {
+) throws -> [CrashOfTheBuild] {
   if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
     say(
       "\(notWhole): whether a process of these tests crashed as it exited after the last report is not known, and the "
@@ -63,7 +63,7 @@ func reportsOfCrashes(
   let written = now.written(since: then)
   do {
     let own = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData).own
-    if !own.isEmpty { return own.map(\.path) }
+    if !own.isEmpty { return own }
   } catch {
     try refuseIfInterrupted()
     throw Refused(
@@ -89,17 +89,28 @@ func reportsOfCrashes(
   return []
 }
 
+/// A crash of a process that had something loaded of what the run built.
+struct CrashOfTheBuild {
+  let report: CrashReport
+  /// Whether a test bundle was among it: a tool of the tests has none, nor has the app they start.
+  let heldTests: Bool
+}
+
 /// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of the tests built in
 /// `derivedData`, whatever its name was: it is the app where one holds the tests, and it may be a tool of theirs. It
 /// throws why that is not known of each.
 func crashes(
   toldBy reports: [String], ofTheTestsBuiltIn derivedData: String
-) throws -> (own: [CrashReport], others: [CrashReport]) {
+) throws -> (own: [CrashOfTheBuild], others: [CrashReport]) {
   if reports.isEmpty { return ([], []) }
   let built = try ProgramsBuilt(in: derivedData)
   let read = try reports.compactMap(CrashReport.init(readFrom:))
-  let own = read.filter { $0.images.contains(where: built.hold) }
-  return (own, read.filter { report in !own.contains { $0.path == report.path } })
+  let isOwn = { (report: CrashReport) in report.images.contains(where: built.hold) }
+  return (
+    read.filter(isOwn).map {
+      CrashOfTheBuild(report: $0, heldTests: $0.images.contains(where: built.isOfTheTests))
+    }, read.filter { !isOwn($0) }
+  )
 }
 
 /// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
@@ -191,8 +202,8 @@ private let reportsRoomIsMadeFor = 3
 
 /// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests built in
 /// `derivedData`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
-/// names other programs than these the crash was of others, and this is nil. They are told by their names, as an earlier
-/// build of the same has other UUIDs.
+/// names other programs than these the crash was of others, and this is nil. They and the process, which may be the app
+/// that hosts the tests, are told by their names, as an earlier build of the same has other UUIDs.
 func whyOneMayBeOfTheTests(
   among renewed: [String], builtIn derivedData: String
 ) throws -> String? {
@@ -201,9 +212,9 @@ func whyOneMayBeOfTheTests(
   for path in renewed {
     let why: String
     do {
-      guard let programs = try CrashReport(readFrom: path)?.programs else { continue }
-      let these = programs.filter(built.names.contains)
-      if !programs.isEmpty, these.isEmpty { continue }
+      guard let report = try CrashReport(readFrom: path) else { continue }
+      let these = ([report.process] + report.programs).filter(built.names.contains)
+      if !report.programs.isEmpty, these.isEmpty { continue }
       why = these.isEmpty ? "names no program" : "names \(these.joined(separator: ", "))"
     } catch { why = "tells nothing, as \(error)" }
     return
