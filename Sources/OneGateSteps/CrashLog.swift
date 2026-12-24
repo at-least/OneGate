@@ -107,7 +107,7 @@ func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesIn
     let line: Line
     do { line = try decoder.decode(Line.self, from: Data(text)) } catch {
       throw Refused(
-        "a line of it is no JSON of a line of the log: \(String(decoding: text.prefix(200), as: UTF8.self))"
+        "a line of it is no JSON of a line of the log: \(cutWithoutKeys(String(decoding: text, as: UTF8.self), to: .firstCharacters(200)).text)"
       )
     }
     if line.finished == 1 { isWhole = true }
