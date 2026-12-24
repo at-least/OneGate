@@ -256,12 +256,13 @@ private func refusal(
 /// is the program's own standard output: git diff --output=<file> ends with 0 and says nothing.
 func write(
   whatIsPrintedBy words: [String], to path: String, in folder: String,
-  environment: ProgramEnvironment = .ofThisProcess()
+  environment: ProgramEnvironment = .ofThisProcess(), reading input: String = "/dev/null"
 ) throws {
   try inFolder { scratch in
     let errors = "\(scratch)/errors"
     let end = try Running(
-      words, in: folder, environment: environment, output: .file(path), errors: .file(errors)
+      words, in: folder, environment: environment, input: input, output: .file(path),
+      errors: .file(errors)
     ).wait()
     guard end == .exited(0) else {
       throw refusal(

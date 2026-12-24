@@ -1224,8 +1224,8 @@ does a process that is traced already; on macOS it ends with 1, notes nothing an
 ### A commit, or a text to publish
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
-the lines it adds) for keys that give access to a service, in every repository, and for the names of the owner's private
-repositories, in a public one, for a hook before each push; `one-gate
+the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not, in
+every repository, and for the names of the owner's private repositories, in a public one, for a hook before each push; `one-gate
 private-names --text <file>` reads a file's text for both, for a text about to be published where the repository's
 readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name written as the words,
 saying on standard error, as a line of JSON, how many places of each name and how many keys of each kind were. Each runs inside the checkout of the
@@ -1244,6 +1244,12 @@ finding says. Left as they were written are whatever a program that one-gate sta
 straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and
 what is kept on the machine: the logs, a reviewer's answers and all that a failed step printed, which a run on GitHub's
 machines keeps as an artifact.
+
+A file that a commit's own `.gitattributes` gives to git-crypt, by the filter `git-crypt` or `git-crypt-<key>`, and that
+stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, before any
+name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that
+is asked); it needs git 2.41 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
+is not asked, as an unlocked checkout holds its secrets in plaintext.
 
 `one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads
 all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is

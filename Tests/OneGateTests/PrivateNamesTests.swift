@@ -492,7 +492,7 @@ func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool)
     #expect(
       said == [
         .passed(
-          "gate: no key and no private repository's name was looked for, as origin's branch is not fetched, so what a "
+          "gate: no key, no secret in plaintext and no private repository's name was looked for, as origin's branch is not fetched, so what a "
             + "push would publish is not known")
       ])
   }
@@ -514,7 +514,7 @@ func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool)
     ),
     (
       "git@github.com:owner/tool.git", false,
-      "no key and no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
+      "no key, no secret in plaintext and no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
         + "publish is not known"
     ),
   ] as [(String, Bool, String)])

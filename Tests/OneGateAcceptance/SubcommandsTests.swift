@@ -180,6 +180,46 @@ import Testing
   }
 }
 
+/// An older git takes no --source, by which the attributes of a commit are read, and ends as for any wrong word: the look at
+/// a commit with a file of git-crypt's is refused, as a secret in plaintext would pass by it.
+@Test func aGitThatReadsNoAttributesOfACommitIsRefused() throws {
+  try inFolder { home in
+    let files = [".gitattributes": "s/** filter=git-crypt\n", "s/a": "PASSWORD=hunter2\n"]
+    try inRepository(files) { folder in
+      let real = try programOnPath("git")
+      try write(
+        [
+          "bin/git": """
+          #!/bin/sh
+          case " $* " in
+            *" check-attr --source="*) echo "error: unknown option \\`source'" >&2; exit 129 ;;
+            *" --version "*) echo "git version 2.39.5"; exit 0 ;;
+          esac
+          exec \(real) "$@"
+
+          """
+        ], in: home)
+      try makeExecutable("\(home)/bin/git")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+      func look(_ path: String) throws -> (end: End, said: String) {
+        let ran = try oneGate(
+          "private-names", "--commit", "HEAD", in: folder, environment: ["PATH": path])
+        return (ran.end, ran.text.asOneLog)
+      }
+      let old = try look("\(home)/bin:\(path)")
+      #expect(old.end == .exited(1), "\(old.said)")
+      #expect(
+        old.said.contains(
+          "git check-attr --source is of git 2.41 or later, and git version 2.39.5 answered: install git 2.41 or later here"
+        ),
+        "\(old.said)")
+      let new = try look(path)
+      #expect(new.end == .exited(66), "\(new.said)")
+      #expect(new.said.contains(", s/a: in plaintext\n"), "\(new.said)")
+    }
+  }
+}
+
 /// Another program reads what `one-gate due` prints: it is on standard output with nothing beside it, on a machine that has
 /// git and nothing of Swift. A look asks for each list of notes once, as it has one for each of a few refs.
 @Test func dueIsAnsweredWithGitAloneAndItsLinesApartFromWhatItSays() throws {

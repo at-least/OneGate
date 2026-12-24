@@ -1,6 +1,7 @@
 import Foundation
 
-/// What a push would publish holds no key that gives access to a service (`kindsOfKeys`), in any repository, as whoever may
+/// What a push would publish holds no key that gives access to a service (`kindsOfKeys`) and no file in plaintext that a
+/// commit gives to git-crypt (`filesOfGitCrypt`), in any repository, as whoever may
 /// read a repository, now or on the day it is opened, reads its history; and a public repository names none of its owner's
 /// private ones: not in a file, a path or a commit's message. GitHub
 /// gives the names at each run (`privateRepositories`), so no list of them is written anywhere. The private repository itself
@@ -29,14 +30,15 @@ package func refuseKeysAndPrivateNames(
   else {
     return say(
       .passed(
-        "gate: no key and no private repository's name was looked for, as origin's branch is not fetched, so what a "
+        "gate: no key, no secret in plaintext and no private repository's name was looked for, as origin's branch is not fetched, so what a "
           + "push would publish is not known"))
   }
-  guard read.keys.isEmpty else {
-    throw Refused(refusal(ofKeysAt: read.keys, mended: commitMended))
+  guard read.ofGitCrypt.inPlaintext.isEmpty, read.keys.isEmpty else {
+    throw Refused(
+      refusal(ofKeysAt: read.keys, inPlaintext: read.ofGitCrypt.inPlaintext, mended: commitMended))
   }
   let holdsNoKey =
-    "gate: what a push would publish\(saidOfBinary(read.binaryFiles)) \(saidThatNoKeyIsHeld)"
+    "gate: what a push would publish\(saidOfBinary(read.binaryFiles))\(read.ofGitCrypt.said) \(saidThatNoKeyIsHeld)"
   func skipped(_ why: String) {
     say(.passed("\(holdsNoKey); no private repository's name was looked for, as \(why)"))
   }
@@ -59,7 +61,8 @@ package func refuseKeysAndPrivateNames(
 }
 
 /// `one-gate private-names`, run inside the repository the words go to, which reads them as `one-gate test`
-/// reads a commit, for keys (`kindsOfKeys`) in every repository and for private repositories' names in a public one:
+/// reads a commit, for keys (`kindsOfKeys`) in every repository, and in a commit for files of git-crypt's in plaintext
+/// (`filesOfGitCrypt`), and for private repositories' names in a public one:
 /// `--commit <commit>` one commit as a push publishes it (its message, the paths it adds and
 /// the lines it adds), for a hook before each push;
 /// `--text <file>` the text of a file (`textToRead` says how), for a text about to be published where the repository's
@@ -71,7 +74,8 @@ package func refuseKeysAndPrivateNames(
 /// `one-gate.json` is read too. It ends with 0 where no key is found and no name is or none need be looked for (origin is a private
 /// repository, or, for a commit, no repository on GitHub), saying which; `keyFound` where a key is found, before any name is
 /// looked for, telling each place and the kind of the key there and nothing of the key itself, as `<file>:<line>: an Anthropic key`;
-/// it says so of a commit origin holds already too, whose key is revoked with its maker, as no rewording takes it back;
+/// it says so of a commit origin holds already too, whose key is revoked with its maker, as no rewording takes it back,
+/// and it ends so too where a file of git-crypt's is in plaintext, telling its commit and its path;
 /// `privateNameFound` naming each name found at
 /// its line, as `<file>:<line>: <name>` or `commit <short>'s message:<line>: <name>`; `notJudged` where no key is found and GitHub gives no
 /// list or origin's branch is not fetched, saying why (a worktree of a mirror, which has no origin/…, is told what to
@@ -185,12 +189,15 @@ func refuseKeysAndPrivateNamesInTheCommit(
   let short = try answer(git(["rev-parse", "--short", full]), in: repository)
   let (texts, binary) = try textsAdded(by: full, short: short, repository: repository)
   let keys = placesOfKeys(in: texts)
+  let ofGitCrypt = try filesOfGitCrypt(committedBy: [full], repository: repository)
   let isPublished = try !keys.isEmpty && originHolds(full, in: repository)
   // a commit read in a repository off GitHub is published nowhere a public repository on GitHub is
   return try refuseKeysAndPrivateNames(
-    at: "commit \(short)", read: saidOfBinary(binary.count), goesTo: "the commit's repository",
+    at: "commit \(short)", read: saidOfBinary(binary.count) + ofGitCrypt.said,
+    goesTo: "the commit's repository",
     mended: commitMended, offGitHub: nil, repository: repository, privateRepositories: listed,
-    placesOfKeys: keys, mendedOfAKey: isPublished ? nil : commitMended
+    placesOfKeys: keys, inPlaintext: ofGitCrypt.inPlaintext,
+    mendedOfAKey: isPublished ? nil : commitMended
   ) { sought in
     texts.flatMap { read in
       guard case .message = read.at else { return placesOfPrivateNames(in: [read], among: sought) }
@@ -449,11 +456,12 @@ func privateNamesLookedFor(
 private func refuseKeysAndPrivateNames(
   at named: String, read: String, goesTo: String, mended: String, offGitHub: String?,
   repository: String, privateRepositories listed: () throws -> [PrivateRepository],
-  placesOfKeys keys: [String], mendedOfAKey: String?,
+  placesOfKeys keys: [String], inPlaintext: [String] = [], mendedOfAKey: String?,
   placesOfNames: (Set<String>) throws -> [String]
 ) throws -> String {
-  guard keys.isEmpty else {
-    throw KeyFound(description: refusal(ofKeysAt: keys, mended: mendedOfAKey))
+  guard inPlaintext.isEmpty, keys.isEmpty else {
+    throw KeyFound(
+      description: refusal(ofKeysAt: keys, inPlaintext: inPlaintext, mended: mendedOfAKey))
   }
   let place = named + read
   let looked: PrivateNamesLookedFor
@@ -485,6 +493,12 @@ private func refuseKeysAndPrivateNames(
 
 /// What is said of each place of a key, and how it is mended, nil in a commit that origin holds already, which no
 /// rewording takes back: nothing here is a word of a key.
+/// Both where both are found, as what mends the one leaves the other.
+private func refusal(ofKeysAt keys: [String], inPlaintext: [String], mended: String?) -> String {
+  ((inPlaintext.isEmpty ? [] : [refusal(ofPlaintextAt: inPlaintext)])
+    + (keys.isEmpty ? [] : [refusal(ofKeysAt: keys, mended: mended)])).joined(separator: "\n")
+}
+
 private func refusal(ofKeysAt places: [String], mended: String?) -> String {
   let notUndone = "is revoked with its maker"
   return places.joined(separator: "\n")
@@ -502,7 +516,7 @@ private func refusal(ofKeysAt places: [String], mended: String?) -> String {
     + "private repositories' names are looked for once no key is found"
 }
 
-/// `one-gate private-names`' exit status when what it reads holds a key, apart from `privateNameFound`, whose caller takes
+/// `one-gate private-names`' exit status when what it reads holds a key, or a commit a file of git-crypt's in plaintext, apart from `privateNameFound`, whose caller takes
 /// the words after a place for a name to replace, and from every other status of OneGate's.
 let keyFound: Int32 = 66
 
@@ -624,6 +638,8 @@ func privateRepository(listedAs line: Substring) -> PrivateRepository {
 struct FoundUnpublished {
   /// Each place of a key, as `<place>: <kind>`.
   var keys: [String] = []
+  /// The files that the commits give to git-crypt.
+  var ofGitCrypt = FilesOfGitCrypt()
   /// Each place of a name, as `<place>: <name>`.
   var found: [String] = []
   /// Those of the names that origin's tree holds, which are not looked for.
@@ -645,6 +661,7 @@ func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) thro
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
   let sought = names.subtracting(ordinary)
   var all = FoundUnpublished(ordinary: ordinary.sorted())
+  all.ofGitCrypt = try filesOfGitCrypt(committedBy: commits, repository: repository)
   var binary: Set<String> = []
   func look(in read: TextsRead) {
     all.keys += placesOfKeys(in: read.texts)
@@ -721,7 +738,7 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 }
 
 /// The tree that holds no file, which git knows in every repository.
-private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 /// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
 /// made yet. The ref alone is asked for and no object: a commit git cannot read is HEAD all the same, and the command that
