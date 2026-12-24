@@ -17,10 +17,12 @@ package struct Background: Sendable {
   /// Delivers a text to a repository's session of the system whose gate it is about, as sessions are held on machines of
   /// both: `<tell> linux|macos --from one-gate <repository> <text>`.
   let tell: String
-  /// The seconds that the program which tells a session, or the user, has for one message.
+  /// The seconds that `tell` has for one message.
   var boundOfAMessage = 300
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
+  /// The seconds that `alert` has for one text.
+  var boundOfAnAlert = 300
   /// The ssh name of the machine whose schedule this one watches.
   let watched: String?
   /// The clones that are not in the folder, each by its own folder's name.
@@ -486,14 +488,16 @@ package struct Background: Sendable {
         known[keyPath: kept] = message
       }
     }
-    known.tellOfTheMaybeTaken { message in
-      guard tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))]) else {
-        return false
-      }
+    // none is tried past the first that does not go, as the next would wait for the same program, as long again
+    while let message = known.maybeTaken?.first,
+      tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))])
+    {
       log(
         "\(name): the user is told that it is not known whether its session took a message: \(message.why)"
       )
-      return true
+      known.dropTheOldestMaybeTaken()
+      // written before the next is tried, as this program may be killed while that is under way
+      try write(known, of: name)
     }
     if let fault = known.fault {
       known.fault?.alerted = alerted(
@@ -533,7 +537,7 @@ package struct Background: Sendable {
   /// one, is told by its kind.
   private func tried(_ program: [String]) -> Bool {
     do {
-      let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: boundOfAMessage)
+      let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: boundOfAnAlert)
       if end == .exited(0) { return true }
       log("\(program[0]) ended with \(end): \(text.asOneLog)")
     } catch {

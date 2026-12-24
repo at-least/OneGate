@@ -62,3 +62,19 @@ private func look(in folder: String, first: String = "true") throws -> (said: St
     ofTheMany - ofTheFew < (many - few) * listed, "of \(few): \(ofTheFew), of \(many): \(ofTheMany)"
   )
 }
+
+/// git is asked to end by the signal, and one that goes on all the same is killed, though it says nothing more to its reader.
+@Test func aProgramThatIgnoresTheSignalIsKilledWhileItsOutputIsRead() throws {
+  try inRepository([
+    "git": "#!/bin/sh\ntrap '' TERM\necho $$ >pid\necho a line\nexec sleep 900\n"
+  ]) { folder in
+    try makeExecutable("\(folder)/git")
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "reads", "\(folder)/git"], in: folder,
+      stoppingAfter: 60)
+    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+    let written = try String(contentsOfFile: "\(folder)/pid", encoding: .utf8)
+    let pid = try #require(Int32(written.trimmingCharacters(in: .newlines)))
+    #expect(kill(pid, 0) == -1, "the program \(pid) still runs")
+  }
+}

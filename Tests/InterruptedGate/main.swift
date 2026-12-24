@@ -107,6 +107,18 @@ if place == "git-crypt" {
   print("asked for \(found.asked)\nheld at most \(mostMemoryHeld())")
   exit(0)
 }
+if place == "reads" {
+  // what the program named prints, and asks itself to end at the first line: the program has 1 s to end then
+  exitOnError {
+    try reading(
+      whatIsPrintedBy: [CommandLine.arguments.dropFirst(2).first ?? ""],
+      in: FileManager.default.currentDirectoryPath, endingWithin: 1
+    ) { bytes in
+      while try bytes.part(endedBy: UInt8(ascii: "\n")) != nil { kill(getpid(), SIGTERM) }
+    }
+  }
+  exit(0)
+}
 if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
   exit(0)
@@ -315,7 +327,7 @@ if place == "test", !CommandLine.arguments.contains("--all") {
   let end = exitOnError {
     let folder = (try ownProgram() as NSString).deletingLastPathComponent
     return try Running(
-      ["\(folder)/one-gate"] + CommandLine.arguments.dropFirst(),
+      gate: ["\(folder)/one-gate"] + CommandLine.arguments.dropFirst(),
       in: FileManager.default.currentDirectoryPath,
       environment: .ofThisProcess(adding: environmentOfTheGate), output: .ofThisProcess,
       errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd

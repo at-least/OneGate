@@ -112,24 +112,27 @@ package enum Waited: ~Copyable, Sendable {
 package struct Running: ~Copyable, Sendable {
   private let program: ProcessRunner.Running
 
+  static var secondsToEnd: Int { ProcessRunner.Running.secondsToEnd }
+
   private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
   package init(
     _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
     input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
+    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
     atASignal: AtASignal = .endsAsWork
   ) throws {
     program = try started(words, environment: environment) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, input: input, output: output, errors: errors,
-        atASignal: atASignal)
+        endingWithin: grace, atASignal: atASignal)
     }
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has `grace`
   /// seconds. It is given those of `variablesOfOneGate` that `environment` names, which are its own.
   package init(
-    _ words: [String], in folder: String, environment: ProgramEnvironment,
+    gate words: [String], in folder: String, environment: ProgramEnvironment,
     output: OutputDestination, errors: OutputDestination, endingWithin grace: Int
   ) throws {
     program = try started(words, environment: environment, isOwn: true, keepsItsFiles: true) {
