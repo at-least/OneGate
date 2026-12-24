@@ -17,10 +17,12 @@ package struct Background: Sendable {
   /// Delivers a text to a repository's session of the system whose gate it is about, as sessions are held on machines of
   /// both: `<tell> linux|macos --from one-gate <repository> <text>`.
   let tell: String
-  /// The seconds that the program which tells a session, or the user, has for one message.
+  /// The seconds that `tell` has for one message.
   var boundOfAMessage = 300
   /// Delivers a text to the user: `<alert> <text>`.
   let alert: String
+  /// The seconds that `alert` has for one text.
+  var boundOfAnAlert = 300
   /// The ssh name of the machine whose schedule this one watches.
   let watched: String?
   /// The clones that are not in the folder, each by its own folder's name.
@@ -533,7 +535,7 @@ package struct Background: Sendable {
   /// one, is told by its kind.
   private func tried(_ program: [String]) -> Bool {
     do {
-      let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: boundOfAMessage)
+      let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: boundOfAnAlert)
       if end == .exited(0) { return true }
       log("\(program[0]) ended with \(end): \(text.asOneLog)")
     } catch {

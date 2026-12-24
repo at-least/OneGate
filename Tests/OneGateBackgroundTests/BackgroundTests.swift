@@ -496,15 +496,15 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   }
 }
 
-/// One that its bound ended may have sent the message. The bound may be over before the shell has run its first line, on a
-/// machine that is busy, so nothing is held of what it wrote but that it was not begun again.
+/// One that its bound ended may have sent the message. The bound is over at once, before or after the shell has run its first
+/// line, so nothing is held of what it wrote but that it was not begun again. The alert that tells of it has its own bound.
 @Test func aMessageWhoseProgramIsEndedByItsBoundIsNotSentAgain() throws {
   try withApp(gate: gateStopped("failed at p/a")) { folder, background in
-    background.boundOfAMessage = 1
+    background.boundOfAMessage = 0
     try program("echo sent >>'\(folder)/told'; exec sleep 900", at: "\(folder)/tell")
     try runLate(background)
     let (told, alerted) = (text("\(folder)/told"), text("\(folder)/alerted"))
-    #expect(alerted.contains("\(folder)/tell ended with \(End.stopped(after: 1))"), "\(alerted)")
+    #expect(alerted.contains("\(folder)/tell ended with \(End.stopped(after: 0))"), "\(alerted)")
     try background.run()
     #expect(text("\(folder)/told") == told)
     #expect(text("\(folder)/alerted") == alerted)
