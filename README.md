@@ -1007,10 +1007,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.45.1 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.45.1
-swift build --package-path ~/.cache/one-gate/source-0.45.1 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.47.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.47.0
+swift build --package-path ~/.cache/one-gate/source-0.47.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.45.1/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.47.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 `~/.local/bin` has to be on the PATH of whatever starts `one-gate`: your shell, a git hook, a timer. Where
