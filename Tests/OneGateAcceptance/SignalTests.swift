@@ -50,14 +50,18 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(ran.records == [])
 }
 
-/// A script starts what it runs by `&` with SIGINT ignored, and a test run started so hands that on: its gate takes the
-/// signal all the same, as else the program that sent it would spin for good.
-@Test func aGateOfARunThatWasStartedWithSIGINTIgnoredIsEndedByItAllTheSame() throws {
+/// A script starts what it runs by `&` with SIGINT ignored, and nohup with SIGHUP, and a test run started so hands that on:
+/// its gate takes the signal all the same, as else the program that sent it would spin until its bound.
+@Test(arguments: [("INT", SIGINT), ("HUP", SIGHUP)])
+func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: String, signal: Int32)
+  throws
+{
   let ran = try ended(
-    by: "INT", first: ["sh", "-c", #"trap "" INT; exec "$@""#, "sh"],
+    by: name, first: ["sh", "-c", "trap '' \(name); exec \"$@\"", "sh"],
     stoppingAfter: secondsUntilATestGivesUp)
-  #expect(ran.end == .exited(128 + SIGINT), "\(ran.text)")
-  #expect(ran.text.contains("gate: ended by SIGINT, exit status 130, "), "\(ran.text)")
+  #expect(ran.end == .exited(128 + signal), "\(ran.text)")
+  #expect(
+    ran.text.contains("gate: ended by SIG\(name), exit status \(128 + signal), "), "\(ran.text)")
 }
 
 #if os(Linux)

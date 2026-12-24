@@ -55,12 +55,12 @@ func clock(until files: [String], standsStillAgain: Bool = false) -> ClockOfBoun
   }
 }
 
-// A script starts what it runs by `&` with SIGINT ignored, and a run of the tests started so hands that on: no gate here
-// would take the signal, and the program that sent it would spin for good. ProcessRunner reads which signals are ignored
-// before this line, so with the two at their default this program begins anew, by its own words and in the same process.
-// SIGHUP and SIGPIPE are left as they came. No test starts it with one of the two ignored to see it stay so; one that does
-// is to be left out here by its place.
-let wereIgnored = [SIGINT, SIGTERM].filter {
+// A script starts what it runs by `&` with SIGINT ignored, and nohup with SIGHUP, and a run of the tests started so hands
+// that on: no gate here would take the signal, and the program that sent it would spin until its bound. ProcessRunner reads
+// which signals are ignored before this line, so with the three at their default this program begins anew, by its own words
+// and in the same process. SIGPIPE is left as it came. No test starts it with one of the three ignored to see it stay so;
+// one that does is to be left out here by its place.
+let wereIgnored = [SIGINT, SIGTERM, SIGHUP].filter {
   let before = signal($0, SIG_DFL)
   return unsafe unsafeBitCast(before, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self)
 }
