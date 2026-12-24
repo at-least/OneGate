@@ -1087,6 +1087,12 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   that step's programs with the user's own temporary folder, as it does wherever no run gives one.
 - SwiftPM reads a package's manifest anew in the first command of a run, as it keeps what it read by the environment too:
   some tenths of a second for each package. Nothing is compiled anew for it.
+- A step that opens a folder of its own `mktemp -d` to another user of the machine, as for a server that runs as a user
+  of its own, has that user refused ("Permission denied"): the run's folder around it is open to the user of the run
+  alone. Such a step makes it outside, as by `mktemp -d /tmp/kite.XXXXXX`, and removes it itself.
+- macOS's own `mktemp`, `getconf` and `xcrun` go by neither variable, and make theirs in the user's own temporary folder.
+  `mktemp -d "${TMPDIR%/}/kite.XXXXXX"` makes one in the run's on both systems. A program in a simulator has the device's
+  own temporary folder, which goes with the device.
 - What `TMPDIR` does not reach stays as it was. A path that a program writes as `/tmp/…` itself is in the machine's
   `/tmp`, so two steps can still agree on one. Java on Linux reads no `TMPDIR`: Gradle, detekt and ktfmt have `/tmp`
   for theirs, where no `-Djava.io.tmpdir` gives them another.
