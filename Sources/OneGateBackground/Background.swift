@@ -488,16 +488,20 @@ package struct Background: Sendable {
         known[keyPath: kept] = message
       }
     }
-    // none is tried past the first that does not go, as the next would wait for the same program, as long again
-    while let message = known.maybeTaken?.first,
-      tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))])
-    {
-      log(
-        "\(name): the user is told that it is not known whether its session took a message: \(message.why)"
-      )
-      known.dropTheOldestMaybeTaken()
-      // written before the next is tried, as this program may be killed while that is under way
-      try write(known, of: name)
+    trying: for message in known.maybeTaken ?? [] {
+      switch tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))]) {
+      case .went:
+        log(
+          "\(name): the user is told that it is not known whether its session took a message: \(message.why)"
+        )
+        known.dropTheMaybeTaken(message)
+        // written before the next is tried, as this program may be killed while that is under way
+        try write(known, of: name)
+      // for what this text holds, it may be, so that the next may go
+      case .refused: continue
+      // the next would wait for the same program, as long again, or not start it either
+      case .noAnswer: break trying
+      }
     }
     if let fault = known.fault {
       known.fault?.alerted = alerted(
@@ -530,21 +534,32 @@ package struct Background: Sendable {
     if message.alerted || Date().timeIntervalSince(message.since) < alertAfter {
       return message.alerted
     }
-    return tried([alert, alertText(text)])
+    return tried([alert, alertText(text)]) == .went
   }
 
-  /// Whether the program that tells the user took its message, in which a key, as what a gate printed may hold
-  /// one, is told by its kind.
-  private func tried(_ program: [String]) -> Bool {
+  /// What an alert to the user came to.
+  private enum Alerted {
+    case went
+    /// Its program ended by itself, and not with 0.
+    case refused
+    /// Its program came to its bound, did not start, or was kept from its end by a signal to this process.
+    case noAnswer
+  }
+
+  /// Gives the program that tells the user its message, in which a key, as what a gate printed may hold one, is told by its
+  /// kind.
+  private func tried(_ program: [String]) -> Alerted {
     do {
       let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: boundOfAnAlert)
-      if end == .exited(0) { return true }
+      if end == .exited(0) { return .went }
       log("\(program[0]) ended with \(end): \(text.asOneLog)")
+      if case .stopped = end { return .noAnswer }
+      return .refused
     } catch {
       // what a signal ended or kept from its start is tried at the next look
       if !isInterrupted { log("\(error)") }
+      return .noAnswer
     }
-    return false
   }
 
   /// A file with the time, written each minute from here on, the wait for another schedule's run on this machine too: a
@@ -630,11 +645,12 @@ package struct Background: Sendable {
     if let why = known.whyStopped(sign: sign, at: now) {
       log("\(watched): its schedule is taken for stopped: \(why)")
       if !known.alerted {
-        known.alerted = tried([
-          alert,
-          "\(watched) 的背景完整 gate 排程超過 \(inChinese(silentAtMost))沒有動靜，可能停了、連不上，或卡在開檔。"
-            + "如果是 Mac，先看它的螢幕上有沒有等人回答的權限視窗；都沒有，再看它的排程紀錄最後一行",
-        ])
+        known.alerted =
+          tried([
+            alert,
+            "\(watched) 的背景完整 gate 排程超過 \(inChinese(silentAtMost))沒有動靜，可能停了、連不上，或卡在開檔。"
+              + "如果是 Mac，先看它的螢幕上有沒有等人回答的權限視窗；都沒有，再看它的排程紀錄最後一行",
+          ]) == .went
       }
     } else if sign != nil {
       log("\(watched): its schedule is at work")
@@ -695,7 +711,7 @@ package struct Background: Sendable {
   /// Sends the alert and forgets it once it went; one that did not go is kept, to be sent at the next look.
   private func sendTheUnsentAlert(_ unsent: inout String?) {
     guard let text = unsent else { return }
-    if tried([alert, text]) {
+    if tried([alert, text]) == .went {
       unsent = nil
     } else {
       log("an alert to the user did not go, and is sent again at the next look: \(text)")

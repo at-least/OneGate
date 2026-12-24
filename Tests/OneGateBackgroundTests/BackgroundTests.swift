@@ -519,9 +519,9 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   #expect(known.keep(message(0)) == message(1))
   #expect(known.maybeTaken?.first == message(2))
   #expect(known.maybeTaken?.last == message(0))
-  #expect(known.dropTheOldestMaybeTaken() == message(2))
-  #expect(known.maybeTaken?.first == message(3))
-  while known.dropTheOldestMaybeTaken() != nil {}
+  known.dropTheMaybeTaken(message(3))
+  #expect(known.maybeTaken?.prefix(2) == [message(2), message(4)])
+  for left in known.maybeTaken ?? [] { known.dropTheMaybeTaken(left) }
   #expect(known.maybeTaken == nil)
 }
 
@@ -538,18 +538,38 @@ private func threeThatMayBeTaken(in background: Background) throws -> [Known.May
   return messages
 }
 
-/// Each may take the alert's whole bound to fail, and the next would wait for the same program.
-@Test func ofTheAlertsThatWaitNoneIsTriedPastTheFirstThatDoesNotGo() throws {
+/// Its program may refuse a text for what it holds, as at every look after: the texts behind it go all the same.
+@Test func anAlertThatIsRefusedKeepsNoneOfTheLaterOnesFromTheUser() throws {
   try withApp(gate: "exit 0") { folder, background in
     let messages = try threeThatMayBeTaken(in: background)
     try program(
-      "echo \"$*\" >>'\(folder)/alerted'; [ $(grep -c 'the .* message' '\(folder)/alerted') = 1 ]",
+      "case \"$*\" in *'the second message'*) exit 1;; esac; echo \"$*\" >>'\(folder)/alerted'",
       at: "\(folder)/alert")
     try runLate(background)
     let alerted = text("\(folder)/alerted")
-    #expect(alerted.contains("the second message"), "\(alerted)")
-    #expect(!alerted.contains("the third message"), "\(alerted)")
-    #expect(try background.read("app").maybeTaken == Array(messages.dropFirst()))
+    #expect(alerted.contains("the first message"), "\(alerted)")
+    #expect(alerted.contains("the third message"), "\(alerted)")
+    #expect(try background.read("app").maybeTaken == [messages[1]])
+  }
+}
+
+/// The next would wait for the same program, as long again, or not start it either.
+@Test(arguments: ["exec sleep 900", nil])
+func ofTheAlertsThatWaitNoneIsTriedPastOneThatHasNoEndOfItsOwn(alert: String?) throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    background.boundOfAnAlert = 0
+    if let alert {
+      try program(alert, at: "\(folder)/alert")
+    } else {
+      try FileManager.default.removeItem(atPath: "\(folder)/alert")
+    }
+    try runLate(background)
+    let tried = said.lines.withLock { $0 }.filter { $0.contains("\(folder)/alert") }
+    #expect(tried.count == 1, "\(tried)")
+    #expect(try background.read("app").maybeTaken == messages)
   }
 }
 

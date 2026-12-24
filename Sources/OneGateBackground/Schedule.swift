@@ -152,12 +152,11 @@ struct Known: Codable, Equatable {
     return kept
   }
 
-  /// Drops the oldest of them, as the user is told of it, and answers it, or nil where there is none.
-  @discardableResult
-  mutating func dropTheOldestMaybeTaken() -> MaybeTaken? {
-    guard let all = maybeTaken, let oldest = all.first else { return nil }
-    maybeTaken = all.count > 1 ? Array(all.dropFirst()) : nil
-    return oldest
+  /// Drops one of them, as the user is told of it.
+  mutating func dropTheMaybeTaken(_ message: MaybeTaken) {
+    guard let at = maybeTaken?.firstIndex(of: message) else { return }
+    maybeTaken?.remove(at: at)
+    if maybeTaken?.isEmpty == true { maybeTaken = nil }
   }
 
   /// What keeps the repository from being run at all.
