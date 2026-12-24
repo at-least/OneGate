@@ -206,6 +206,60 @@ private let notSaid = "what holds it has not said who it is, "
   }
 }
 
+/// As by one who clears git's folder of each `*.lock` while a gate runs: the file that is made anew is held by nobody, and
+/// the lock is.
+@Test func aLockWhoseFileWasRemovedIsStillItsHolders() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    let holder = try aHolder(of: name, in: folder)
+    let (letGo, process) = (holder.letGo, holder.process)
+    try FileManager.default.removeItem(atPath: lockPath(of: name))
+    var lines: [String] = []
+    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+      lines.append(text($0))
+      if lines.count == 2 {
+        _ = FileManager.default.createFile(atPath: letGo, contents: nil)
+      }
+    }
+    #expect(try holder.program.wait() == .exited(0))
+    try #require(lines.count > 2, "\(lines)")
+    for line in lines.prefix(2) {
+      #expect(line.contains(", process \(process)"), "\(line)")
+    }
+  }
+}
+
+/// The file is removed while a run waits for it, and another holds the new one by then: what the run waited for first is no
+/// lock any more, though it could hold that.
+@Test func aRunThatWaitsGoesOverToTheFileThatWasMadeAnew() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  let path = lockPath(of: name)
+  func held() throws -> Int32 {
+    try write(["\(name).lock": ""], in: folderHolding(path))
+    let file = unsafe open(path, O_RDWR | O_CLOEXEC)
+    #expect(flock(file, LOCK_EX | LOCK_NB) == 0)
+    return file
+  }
+  let first = try held()
+  defer { close(first) }
+  var second: Int32?
+  defer { if let second { close(second) } }
+  var lines: [String] = []
+  try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+    lines.append(text($0))
+    if lines.count == 1 {
+      try? FileManager.default.removeItem(atPath: path)
+      second = try? held()
+      flock(first, LOCK_UN)
+    }
+    if lines.count == 3, let second { flock(second, LOCK_UN) }
+  }
+  #expect(lines.count > 3, "\(lines)")
+  #expect(flock(try #require(second), LOCK_EX | LOCK_NB) != 0, "the run does not hold the new file")
+}
+
 /// The signal comes from within what says the first line, so in the worst moment each time.
 @Test func aSignalAsTheFirstLineIsSaidEndsTheWaitAsOneInIt() throws {
   try inFolder { folder in

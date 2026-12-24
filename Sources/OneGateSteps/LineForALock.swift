@@ -30,6 +30,14 @@ struct FilesOfALock {
   /// The file is whole wherever it is there, as it comes by a rename (`PlaceInTheLine.becomeTheHolder`), and it is believed
   /// only where it is held once it was read: that of a holder that ended, killed or not, is held by nobody.
   func theHolder() throws -> HolderOfALock? {
+    // one of a later version may have another form, and is then one that does not say who it is
+    try saidByTheHolder().flatMap { try? JSONDecoder().decode(HolderOfALock.self, from: $0) }
+  }
+
+  /// Whether a living process says that it holds the lock, in any form.
+  func isSaidToBeHeld() throws -> Bool { try saidByTheHolder() != nil }
+
+  private func saidByTheHolder() throws -> Data? {
     // one that says something new of itself puts another file in the place of this, so each look may find it just let go
     for _ in 0..<100 {
       let descriptor = unsafe open(holder, O_RDONLY | O_CLOEXEC)
@@ -42,10 +50,7 @@ struct FilesOfALock {
       defer { close(descriptor) }
       let said = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
         .read(upToCount: 1 << 16)
-      if try isHeldByAnother(descriptor, holder) {
-        // one of a later version may have another form, and is then one that does not say who it is
-        return try? JSONDecoder().decode(HolderOfALock.self, from: said ?? Data())
-      }
+      if try isHeldByAnother(descriptor, holder) { return said ?? Data() }
       if isStillNamed(holder, descriptor) { return nil }
     }
     return nil

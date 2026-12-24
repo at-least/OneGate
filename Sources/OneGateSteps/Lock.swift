@@ -109,11 +109,32 @@ package func whileHolding<Made>(
 }
 
 /// Takes the lock in its turn, and says beside it that this process holds it.
+///
+/// The lock's file may be removed by anyone, as `*.lock` in git's folder is after a git that was killed, and is made anew by
+/// the next run, which could then hold that one beside whoever holds the first. So a lock that `flock` gave counts only for
+/// the file that has the name still, and where no other living process says that it holds the lock.
 private func holding(
   _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration,
   flock call: CallOfFlock = flock, say: (Line) -> Void
 ) throws -> HeldLock {
-  let descriptor = try opened(lock.path, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
+  while true {
+    let held = try heldForNow(
+      lock, asksOthersToGiveWay: asksOthersToGiveWay, sayingEach: period, flock: call, say: say)
+    // looked at once this one's own words stand beside it, by which another that made the file anew leaves the lock to it
+    if isStillNamed(held.files.lock, held.lock) {
+      LocksHeld.ofThisProcess.add(held)
+      return held
+    }
+    held.letGo()
+  }
+}
+
+/// `holding`, of a file that may have been removed before this one's words stood beside it.
+private func heldForNow(
+  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration,
+  flock call: CallOfFlock = flock, say: (Line) -> Void
+) throws -> HeldLock {
+  var descriptor = try opened(lock.path, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
   var waiting: Int32?
   defer { if let waiting { letGo(of: waiting) } }
   do {
@@ -156,8 +177,19 @@ private func holding(
         },
         takes: {
           before = try place.waitingBefore()
-          return try before.count == 0
-            && takesAtOnce(descriptor, LOCK_EX, files.lock, by: "which \(lock.what) is held")
+          guard before.count == 0 else { return false }
+          if !isStillNamed(files.lock, descriptor) {
+            let another = try opened(
+              files.lock, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
+            letGo(of: descriptor)
+            descriptor = another
+          }
+          guard
+            try takesAtOnce(descriptor, LOCK_EX, files.lock, by: "which \(lock.what) is held")
+          else { return false }
+          if try isStillNamed(files.lock, descriptor) && !files.isSaidToBeHeld() { return true }
+          flock(descriptor, LOCK_UN)
+          return false
         })
       // a later wait may be longer for it, so it is said by one that waited for nothing too
       if let passedOver = before.saidOfThePassedOver {
@@ -168,11 +200,9 @@ private func holding(
       throw error
     }
     let since = Date()
-    let held = HeldLock(
+    return HeldLock(
       files: files, lock: descriptor, since: since,
       holder: try place.becomeTheHolder(saying: .thisProcess(since: since, work: workNow())))
-    LocksHeld.ofThisProcess.add(held)
-    return held
   } catch {
     letGo(of: descriptor)
     throw error
@@ -186,6 +216,14 @@ private struct HeldLock {
   let since: Date
   /// Of the file that says so.
   var holder: Int32
+
+  /// The words beside it go first, so none that waits takes them for those of the next holder.
+  func letGo() {
+    // another's where the lock's own file was removed, and made anew by that one
+    if isStillNamed(files.holder, holder) { unsafe unlink(files.holder) }
+    OneGateSteps.letGo(of: holder)
+    OneGateSteps.letGo(of: lock)
+  }
 }
 
 /// The locks this process holds, whose files tell those that wait what it does.
@@ -197,15 +235,10 @@ private final class LocksHeld: Sendable {
 
   func add(_ lock: HeldLock) { held.withLock { $0.append(lock) } }
 
-  /// The words beside it go first, so none that waits takes them for those of the next holder.
   func letGo(of lock: HeldLock) {
     held.withLock { held in
       guard let at = held.firstIndex(where: { $0.lock == lock.lock }) else { return }
-      let its = held.remove(at: at)
-      // another's where the lock's own file was deleted, and made anew by that one
-      if isStillNamed(its.files.holder, its.holder) { unsafe unlink(its.files.holder) }
-      OneGateSteps.letGo(of: its.holder)
-      OneGateSteps.letGo(of: its.lock)
+      held.remove(at: at).letGo()
     }
   }
 
