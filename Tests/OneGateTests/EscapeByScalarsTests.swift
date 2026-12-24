@@ -101,6 +101,13 @@ func whatEscapesNoQuoteByCharactersIsPassedOver(expression: String) {
       == true, "\(found)")
 }
 
+private let aSubstringIsWanted = "Substring(…) around it where a Substring is wanted"
+
+private func conditionBefore(on text: String) -> String {
+  "; where a condition before it decides whether the text is quoted, that one is asked of \(text)unicodeScalars too, "
+    + "where $0.isWhitespace is $0.properties.isWhitespace"
+}
+
 private let ofASubstring = "with Substring(…) around what is given to"
 
 @Test(arguments: [
@@ -114,9 +121,25 @@ private let ofASubstring = "with Substring(…) around what is given to"
   (#"a?.b.replace("'", with: "")"#, "and the text unwrapped first, in an if let"),
   (#"_ = replacing("'", with: "")"#, "write \(split(#""'""#, "").dropFirst()) in its place"),
   (#"_ = text.replacing("'", with: x)"#, "in its place, with String(x) for x where that is a Sub"),
+  (#"_ = text.replacing("'", with: "")"#, "in its place, with \(aSubstringIsWanted); where a cond"),
+  // … is told of where something was cut, and not where the code has it
+  (
+    #"_ = text.replacing("'", with: "…")"#,
+    #""…") in its place, with \#(aSubstringIsWanted); where"#
+  ),
+  (
+    "text\n  .b.replace(\"'\", with: \"\")",
+    "write … = ….unicodeScalars.split(separator: \"'\", omittingEmptySubsequences: false).map(String.init).joined() in "
+      + "its place, with Substring(…) around what is given to … where that is a Substring, and what stands there now for "
+      + "each …; where a condition before it decides whether the text is quoted, that one is asked of the text's "
+      + "unicodeScalars too"
+  ),
+  // the condition that is asked before the call is not reached
+  (#"_ = a.b.replacing("'", with: "")"#, conditionBefore(on: "a.b.")),
+  (#"_ = replacing("'", with: "")"#, conditionBefore(on: "")),
   (
     "_ = text.replacing(\"'\", with: f {\n  1\n})",
-    "separator: …) in its place, with String(…) for … where that is a Substring, and what stands there now for each …"
+    "separator: …) in its place, with String(…) for … where that is a Substring, and \(aSubstringIsWanted), and what stands there now for each …;"
   ),
 ])
 func theMendIsWrittenForWhereTheCallStands(line: String, fix: String) throws {
@@ -158,6 +181,25 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
   }
   #expect(found(in: function("let text = text.unicodeScalars; \(body)")) == [])
   #expect(found(in: "struct A {\n  let text: String\n  func f() { \(body) }\n}\n") == [])
+}
+
+/// The whole of it, as an agent goes by its words: what of a loop over Characters is not so of one over scalars too.
+@Test func theFindingOfALoopSaysAllThatIsToBeWritten() {
+  let body = #"for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }"#
+  #expect(
+    found(in: function(body)) == [
+      Finding(
+        line: "3",
+        what:
+          "A.swift:3: the loop over text looks for ' by Characters, and one with a combining mark after it (U+0301) "
+          + "is another Character: it is passed over, and what reads the text by bytes, a shell or a database, takes it "
+          + "for a quote or a backslash of its own [escape-by-scalars]",
+        fix:
+          "  fix: go over text.unicodeScalars in place of text, and append c to a String named out by "
+          + "out.unicodeScalars.append(c); String(c) stays as it is, a property of a Character is asked of Character(c) "
+          + "or of c.properties, and what counts Characters is counted apart, over text"
+          + conditionBefore(on: "text."))
+    ])
 }
 
 /// Each reads quotes, or escapes them by scalars.

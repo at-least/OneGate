@@ -40,7 +40,8 @@ func whatTheSwiftRulesFind(
   )
 }
 
-/// The findings of one file, in its order, those of `one-owner` and then of `escape-by-scalars` after the others'. All
+/// The findings of one file, those of `one-owner` and then of `escape-by-scalars` after the others'. Each rule's are in
+/// the order in which the syntax is walked, a call before what it is called on, so not always in that of their lines. All
 /// rules are asked where none are named, those that are coming too.
 func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases

@@ -474,14 +474,18 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
     `quotedForTheShell` in Sources/OneGate/Shell.swift has it. It looks for the quote among the scalars, needs no
-    Foundation and gives a String, so that one stands after another, the `\` first. The scalars' own `replacing` is no
-    mend for a long text: its time grows with the square of the count of quotes (`quotesEscapedByCharacters` in
-    Sources/OneGate/EscapeByScalars.swift has the measures). A loop is mended by going over `text.unicodeScalars`, as
-    what else it does stays then.
+    Foundation and gives a String, so that one stands after another, the `\` first; where a Substring is wanted,
+    `Substring(…)` goes around it. Why the scalars' own `replacing` is no mend is said at `quotesEscapedByCharacters` in
+    Sources/OneGate/EscapeByScalars.swift. A loop is mended by going over `text.unicodeScalars`. A scalar is no
+    Character there: a property of a Character is asked of `Character(c)` or of `c.properties`, and what counts
+    Characters is counted apart.
 
     Passed over as right: a literal of several characters, which escapes nothing, and `replacingOccurrences` with
     `.literal` or `.regularExpression` among its `options:`, which find the quote. Not seen, though it may have the
     fault:
+    - a text that is returned as it is, as a `contains` by Characters found no quote in it (`guard text.contains(where:
+      { $0 == "'" }) else { return text }`): the mend of the call after it is not reached, so that condition is asked of
+      `text.unicodeScalars` too, which the finding of the call says;
     - a replacement with a bound or a range (`maxReplacements:`, `subrange:`, `range:`), or with any `options:` but
       `[]`;
     - a quote given by a name (`replacing(quote, with: x)`), in a list (`replacing(["'"], with: x)`) or in a pattern

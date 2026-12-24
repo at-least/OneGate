@@ -43,10 +43,17 @@ private func quote(in expression: ExprSyntax?) -> Unicode.Scalar? {
   return only
 }
 
-/// The expression on one line, `…` where it has more.
-private func onOneLine(_ expression: some SyntaxProtocol) -> String {
+/// The expression on one line, `…` where it has more, and whether it has.
+private func onOneLine(_ expression: some SyntaxProtocol) -> (text: String, isCut: Bool) {
   let text = expression.trimmedDescription
-  return text.contains(where: \.isNewline) ? "…" : text
+  return text.contains(where: \.isNewline) ? ("…", true) : (text, false)
+}
+
+/// What a mend of the place alone leaves as it was: a text that is given back bare, as a look for quotes by Characters
+/// found none.
+private func conditionBefore(on text: String) -> String {
+  "; where a condition before it decides whether the text is quoted, that one is asked of \(text)unicodeScalars too, "
+    + "where $0.isWhitespace is $0.properties.isWhitespace"
 }
 
 /// One call of a row of replacements.
@@ -61,6 +68,8 @@ private struct Replacement {
   private(set) var mended: String
   /// Whether it changes the text it is called on, and gives none.
   let isInPlace: Bool
+  /// Whether `written` or `mended` has `…` for what stands on more than one line.
+  let isCut: Bool
   /// What the mend takes for granted of the types, which the syntax does not tell.
   private(set) var takenForGranted: [String] = []
 
@@ -74,9 +83,9 @@ private struct Replacement {
     self.name = name
     base = member?.base
     isInPlace = name.text == "replace"
-    let texts = call.arguments.map {
-      ($0.label.map { "\($0.text): " } ?? "") + onOneLine($0.expression)
-    }
+    let arguments = call.arguments.map { (label: $0.label, given: onOneLine($0.expression)) }
+    isCut = call.trailingClosure != nil || arguments.contains(where: \.given.isCut)
+    let texts = arguments.map { ($0.label.map { "\($0.text): " } ?? "") + $0.given.text }
     let dot = base == nil ? "" : "."
     written =
       "\(dot)\(name.text)(\(texts.joined(separator: ", ")))"
@@ -91,7 +100,7 @@ private struct Replacement {
       let quote = OneGate.quote(in: first.expression)
     else { return }
     self.quote = quote
-    let replacement = onOneLine(last.expression)
+    let replacement = onOneLine(last.expression).text
     mended = dot + mend(of: quote, by: replacement).dropFirst()
     if !last.expression.is(StringLiteralExprSyntax.self) {
       takenForGranted.append("String(\(replacement)) for \(replacement) where that is a Substring")
@@ -137,21 +146,26 @@ private final class QuotesEscaped: SyntaxVisitor {
   private func tell(_ row: ArraySlice<Replacement>, from first: Replacement) {
     var mended = row.map(\.mended).joined()
     var notes = row.flatMap(\.takenForGranted)
+    let (text, isCut) = first.base.map(onOneLine) ?? ("self", false)
     if first.isInPlace {
-      let text = first.base.map(onOneLine) ?? "self"
       // m?.replace(…) is m = m?.…
       let changed = text.hasSuffix("?") ? String(text.dropLast()) : text
       mended = "\(changed) = \(first.base == nil ? "" : text)\(mended)"
       notes.append("Substring(…) around what is given to \(changed) where that is a Substring")
       if changed.contains("?") { notes.append("the text unwrapped first, in an if let") }
+    } else if row.last?.name.text == "replacing" {
+      notes.append("Substring(…) around it where a Substring is wanted")
     }
-    if mended.contains("…") { notes.append("what stands there now for each …") }
+    if row.contains(where: \.isCut) || first.isInPlace && isCut {
+      notes.append("what stands there now for each …")
+    }
     let written = row.map(\.written).joined()
     found.append(
       (
         line(of: first.name), "\(written) \(whatIsMissed(row.compactMap(\.quote)))",
         "write \(mended) in its place"
           + (notes.isEmpty ? "" : ", with \(notes.joined(separator: ", and "))")
+          + conditionBefore(on: first.base == nil ? "" : isCut ? "the text's " : "\(text).")
       ))
   }
 
@@ -169,7 +183,9 @@ private final class QuotesEscaped: SyntaxVisitor {
       (
         line(of: node), "the loop over \(source) \(whatIsMissed(escapes.found))",
         "go over \(source).unicodeScalars in place of \(source), and append \(element) to a String named out by "
-          + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is"
+          + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is, a property of a Character is "
+          + "asked of Character(\(element)) or of \(element).properties, and what counts Characters is counted apart, "
+          + "over \(source)" + conditionBefore(on: "\(source).")
       ))
     return .visitChildren
   }
