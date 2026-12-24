@@ -5,25 +5,38 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.what }
+/// What strace's log of the lines `text` tells, read from a file as `one-gate reads` reads it.
+private func openedAsRead(inLog text: String) throws -> [Opened] {
+  try inFolder { folder in
+    let log = "\(folder)/log"
+    try Data(text.utf8).write(to: URL(fileURLWithPath: log))
+    var opened: [Opened] = []
+    try eachOpened(inLog: log) { opened.append($0) }
+    return opened
+  }
+}
 
-@Test func aLineOfStraceTellsTheFileOpenedToBeRead() {
+private func what(_ line: String) throws -> Opened.What? {
+  try openedAsRead(inLog: line).first?.what
+}
+
+@Test func aLineOfStraceTellsTheFileOpenedToBeRead() throws {
   let begun = #"12 1.5 openat(AT_FDCWD</r>, "a", "#
   #expect(
-    opened(inLine: "\(begun)O_RDONLY) = 3</r/a.txt>"[...])
-      == Opened(at: 1.5, what: .file("/r/a.txt")))
+    try openedAsRead(inLog: "\(begun)O_RDONLY) = 3</r/a.txt>")
+      == [Opened(at: 1.5, what: .file("/r/a.txt"))])
   // its end alone, where another process came between
-  #expect(what("12 1.5 <... openat resumed>) = 14</r/a.txt>") == .file("/r/a.txt"))
+  #expect(try what("12 1.5 <... openat resumed>) = 14</r/a.txt>") == .file("/r/a.txt"))
   #expect(
-    what(#"12 1.5 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/\345\255\227 \"q\">"#)
+    try what(#"12 1.5 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/\345\255\227 \"q\">"#)
       == .file("/r/字 \"q\""))
-  #expect(what("\(begun)O_WRONLY|O_CREAT, 0644) = 3</r/a.txt>") == nil)
-  #expect(what("\(begun)O_RDONLY) = -1 ENOENT (No such file or directory)") == nil)
-  #expect(what("\(begun)O_RDONLY <unfinished ...>") == nil)
+  #expect(try what("\(begun)O_WRONLY|O_CREAT, 0644) = 3</r/a.txt>") == nil)
+  #expect(try what("\(begun)O_RDONLY) = -1 ENOENT (No such file or directory)") == nil)
+  #expect(try what("\(begun)O_RDONLY <unfinished ...>") == nil)
 }
 
 /// 1 is the gate and 2 a thread of it; 3 is a program the first step started and left running, and 4 what 3 started.
-@Test func whatAProcessOpensIsChargedToTheStepThatStartedIt() {
+@Test func whatAProcessOpensIsChargedToTheStepThatStartedIt() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
@@ -38,13 +51,13 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     2 14.1 <... openat resumed>) = 3</r/d>
     """
   #expect(
-    opened(inLog: log) == [
+    try openedAsRead(inLog: log) == [
       Opened(at: 3.2, what: .file("/r/a")), Opened(at: 3.2, what: .file("/r/b")),
       Opened(at: 13.0, what: .file("/r/c")),
     ])
 }
 
-@Test func aRunnerTellsTheTestTargetOnlyWhereItRanItsTests() {
+@Test func aRunnerTellsTheTestTargetOnlyWhereItRanItsTests() throws {
   for (words, ran) in [
     ([], true), (["--skip-build", "--filter", #"^AppTests\\."#], true),
     (["--filter", #"^OtherTests\\."#], false), (["--filter", "^AppTests"], true),
@@ -57,26 +70,27 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     let program = "/r/server/.build/out/Debug/AppTests-test-runner"
     let all = ([program] + words).map { "\"\($0)\"" }.joined(separator: ", ")
     let line = "12 1.5 execve(\"\(program)\", [\(all)], 0x7f /* 9 vars */) = 0"
-    #expect(what(line) == (ran ? .tests(of: "AppTests", package: "/r/server") : nil), "\(words)")
+    #expect(
+      try what(line) == (ran ? .tests(of: "AppTests", package: "/r/server") : nil), "\(words)")
   }
   #expect(
-    what(#"12 1.5 execve("/usr/bin/ld", ["ld", "/r/.build/A-test-runner"], 0x7f) = 0"#) == nil)
+    try what(#"12 1.5 execve("/usr/bin/ld", ["ld", "/r/.build/A-test-runner"], 0x7f) = 0"#) == nil)
 }
 
-@Test func aFileAStepOpenedWithinItsTimeAndDoesNotNameIsFound() {
+@Test func aFileAStepOpenedWithinItsTimeAndDoesNotNameIsFound() throws {
   let step = StepRan(
     part: "p", step: "s", isACheck: false, reads: ["Sources", "a.txt"], began: 10, ended: 20)
   let always = StepRan(part: "p", step: "always", isACheck: false, reads: nil, began: 10, ended: 20)
   func open(_ path: String, at time: Double) -> Opened { Opened(at: time, what: .file(path)) }
-  let found = filesNotInReads(
+  let opened = [
+    open("/r/a.txt", at: 11), open("/r/Sources/x", at: 11), open("/r/README.md", at: 12),
+    open("/r/early", at: 9), open("/r/late", at: 21), open("/r/.build/product", at: 12),
+    open("/r/.gitignore", at: 12), open("/other/README.md", at: 12),
+    Opened(at: 13, what: .tests(of: "T", package: "/r")),
+    Opened(at: 14, what: .bundle(package: "/r", words: ["--filter", #"^U\."#])),
+  ]
+  var notInReads = FilesNotInReads(
     [step, always],
-    opened: [
-      open("/r/a.txt", at: 11), open("/r/Sources/x", at: 11), open("/r/README.md", at: 12),
-      open("/r/early", at: 9), open("/r/late", at: 21), open("/r/.build/product", at: 12),
-      open("/r/.gitignore", at: 12), open("/other/README.md", at: 12),
-      Opened(at: 13, what: .tests(of: "T", package: "/r")),
-      Opened(at: 14, what: .bundle(package: "/r", words: ["--filter", #"^U\."#])),
-    ],
     files: [
       "U.swift", "V.swift", "a.txt", "Sources/x", "README.md", "early", "late", ".gitignore",
       "Lib/l.swift",
@@ -84,6 +98,8 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     root: "/r",
     built: { target, _ in target == "T" ? ["Sources/x", "Lib/l.swift"] : ["\(target).swift"] },
     testTargets: { _ in ["U", "V"] })
+  for one in opened { try notInReads.see(one) }
+  let found = notInReads.found
   #expect(found.map(\.step) == [step])
   #expect(
     found.first?.files == ["README.md": nil, "Lib/l.swift": "T", "U.swift": "U"])
@@ -171,13 +187,13 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
   }
 }
 
-@Test func aNativeBuildTestBundleIsReadAsRunningThePackagesTests() {
+@Test func aNativeBuildTestBundleIsReadAsRunningThePackagesTests() throws {
   let line =
     #"12 1.5 execve("/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", ["/r/server/.build/x86_64-unknown-linux-gnu/debug/AppPackageTests.xctest", "--skip-build", "--build-system", "native", "--testing-library", "swift-testing"], 0x7f /* 9 vars */) = 0"#
-  #expect(what(line) != nil)
+  #expect(try what(line) != nil)
 }
 
-@Test func aTestRunnerWhoseExecveWasInterruptedByAnotherProcessIsStillRead() {
+@Test func aTestRunnerWhoseExecveWasInterruptedByAnotherProcessIsStillRead() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 vfork() = 3
@@ -186,18 +202,18 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     3 2.3 <... execve resumed>) = 0
     """
   #expect(
-    opened(inLog: log).contains(
+    try openedAsRead(inLog: log).contains(
       Opened(at: 2.0, what: .tests(of: "AppTests", package: "/r/server"))))
 }
 
-@Test func anUnfinishedWriteOutsideTheRepositoryDoesNotDropALaterResumedRead() {
+@Test func anUnfinishedWriteOutsideTheRepositoryDoesNotDropALaterResumedRead() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 openat(AT_FDCWD</tmp>, "out", O_WRONLY|O_CREAT <unfinished ...>
     1 3.0 openat(AT_FDCWD</r>, "a", O_RDONLY <unfinished ...>
     1 3.1 <... openat resumed>) = 5</r/a>
     """
-  #expect(opened(inLog: log) == [Opened(at: 3.1, what: .file("/r/a"))])
+  #expect(try openedAsRead(inLog: log) == [Opened(at: 3.1, what: .file("/r/a"))])
 }
 
 /// A test target is found by the name C writes it with, which its runner and `testTargets` give: SwiftPM writes one
@@ -225,7 +241,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 }
 
 /// A thread the gate failed to start leaves no mark on the next process it starts, which is a step's.
-@Test func aThreadThatFailedToStartLeavesTheNextProcessAStepsOwn() {
+@Test func aThreadThatFailedToStartLeavesTheNextProcessAStepsOwn() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = -1 EAGAIN (Resource temporarily unavailable)
@@ -233,12 +249,12 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     1 3.2 <... vfork resumed>) = 3
     3 12.0 openat(AT_FDCWD</r>, "b", O_RDONLY) = 3</r/b>
     """
-  #expect(opened(inLog: log) == [Opened(at: 3.2, what: .file("/r/b"))])
+  #expect(try openedAsRead(inLog: log) == [Opened(at: 3.2, what: .file("/r/b"))])
 }
 
 /// A thread of the gate's thread is the gate's, though the line of its start stands before the one that tells of its
 /// starter's: what it opens is charged to when it opens it.
-@Test func aThreadOfAGateThreadIsTheGatesWhicheverLineComesFirst() {
+@Test func aThreadOfAGateThreadIsTheGatesWhicheverLineComesFirst() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
     1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
@@ -246,7 +262,7 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
     1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
     5 13.0 openat(AT_FDCWD</r>, "c", O_RDONLY) = 3</r/c>
     """
-  #expect(opened(inLog: log) == [Opened(at: 13.0, what: .file("/r/c"))])
+  #expect(try openedAsRead(inLog: log) == [Opened(at: 13.0, what: .file("/r/c"))])
 }
 
 /// Such a path's lines are not found in strace's log, so its reads would pass unseen.
@@ -262,10 +278,47 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 }
 
 /// Read as a letter, the name would be of no file of the repository, and the step's reads would pass.
-@Test func aNameWithAControlCharacterIsReadFromStracesLogAsItIs() {
+@Test func aNameWithAControlCharacterIsReadFromStracesLogAsItIs() throws {
   let log = """
     1 1.0 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/a\\tb\\nc\\vd\\fe\\rf\\1g\\"h\\\\i>
     """
   #expect(
-    opened(inLog: log) == [Opened(at: 1.0, what: .file("/r/a\tb\nc\u{b}d\u{c}e\rf\u{1}g\"h\\i"))])
+    try openedAsRead(inLog: log) == [
+      Opened(at: 1.0, what: .file("/r/a\tb\nc\u{b}d\u{c}e\rf\u{1}g\"h\\i"))
+    ])
+}
+
+/// strace writes a `<` of a path itself as `\74`, and its first word as it is.
+@Test func aNameThatReadsAsACallsAnswerIsReadWhole() throws {
+  let line = #"12 1.5 openat(AT_FDCWD</r>, "n/) = 3<b", O_RDONLY) = 3</r/n/) = 3\74b>"#
+  #expect(try what(line) == .file("/r/n/) = 3<b"))
+}
+
+/// Cut, it would be read as another line, and the reads of a step would pass unseen.
+@Test func aLineOfALogLongerThanAnyThatStraceWritesIsRefused() throws {
+  let begun = "1 1.0 execve(\"/r/a\", [\""
+  func refusal(ofALineOf count: Int) throws -> String? {
+    try inFolder { folder in
+      let log = "\(folder)/log"
+      try (Data(begun.utf8) + Data(repeating: UInt8(ascii: "x"), count: count - begun.utf8.count))
+        .write(to: URL(fileURLWithPath: log))
+      do {
+        try eachOpened(inLog: log) { _ in }
+        return nil
+      } catch let refused as NotJudged {
+        return refused.description
+      }
+    }
+  }
+  #expect(try refusal(ofALineOf: mostBytesOfALogsLine) == nil)
+  let said = try #require(try refusal(ofALineOf: mostBytesOfALogsLine + 1))
+  #expect(said.hasPrefix("strace's log holds a line of more than \(mostBytesOfALogsLine) bytes"))
+  #expect(said.contains(begun))
+  #expect(said.utf8.count < 1000)
+}
+
+@Test func theLogIsReadAsBefore() throws {
+  let before = opened(inLog: recordedLogOfStrace)
+  #expect(!before.isEmpty)
+  #expect(try openedAsRead(inLog: recordedLogOfStrace) == before)
 }

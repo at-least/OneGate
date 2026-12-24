@@ -145,7 +145,7 @@ func opened(inLine line: Substring) -> Opened? {
   if call.hasPrefix("execve(") {
     let words = quoted(in: call)
     guard !call.contains(") = -1 "), let program = words.first,
-      let tests = testsRun(by: program, with: words.dropFirst(2))
+      let tests = testsRun(by: program, with: { words.dropFirst(2) })
     else { return nil }
     return Opened(at: at, what: tests)
   }
@@ -155,22 +155,23 @@ func opened(inLine line: Substring) -> Opened? {
   else { return nil }
   return Opened(
     at: at,
-    what: .file(unescaped(call[call.index(after: from)..<call.index(before: call.endIndex)])))
+    what: .file(
+      unescaped(Array(call[call.index(after: from)..<call.index(before: call.endIndex)].utf8)[...]))
+  )
 }
 
 /// swift test starts the runner of every test target, to list its tests and to run them, with the words it was given
 /// itself: the target's tests ran where no `--filter` chose others. With `--build-system native` it starts one bundle of
 /// them all.
-private func testsRun(by program: String, with words: ArraySlice<String>) -> Opened.What? {
+func testsRun(by program: String, with given: () -> ArraySlice<String>) -> Opened.What? {
   let mark = "-test-runner"
-  guard let build = program.range(of: "/.build/"),
-    !words.contains("--dump-tests-json"), !words.contains("--list-tests")
+  let isABundle = program.hasSuffix("PackageTests.xctest")
+  guard isABundle || program.hasSuffix(mark), let build = program.range(of: "/.build/")
   else { return nil }
+  let words = given()
+  guard !words.contains("--dump-tests-json"), !words.contains("--list-tests") else { return nil }
   let package = String(program[..<build.lowerBound])
-  if program.hasSuffix("PackageTests.xctest") {
-    return .bundle(package: package, words: Array(words))
-  }
-  guard program.hasSuffix(mark) else { return nil }
+  if isABundle { return .bundle(package: package, words: Array(words)) }
   let target = String((program as NSString).lastPathComponent.dropLast(mark.count))
   return choose(target, Array(words)) ? .tests(of: target, package: package) : nil
 }
@@ -196,18 +197,18 @@ func choose(_ target: String, _ words: [String]) -> Bool {
 
 /// The texts between quotes, as strace writes them.
 private func quoted(in call: Substring) -> [String] {
-  call.matches(of: /"((?:[^"\\]|\\.)*)"/).map { unescaped($0.output.1) }
+  call.matches(of: /"((?:[^"\\]|\\.)*)"/).map { unescaped(Array($0.output.1.utf8)[...]) }
 }
 
 /// strace writes what is not printable ASCII as `\345`, but five control characters as C does (`\t`), and a quote and a
 /// backslash after a backslash.
-func unescaped(_ text: Substring) -> String {
+func unescaped(_ text: ArraySlice<UInt8>) -> String {
   let controls: [UInt8: UInt8] = [
     UInt8(ascii: "t"): 9, UInt8(ascii: "n"): 10, UInt8(ascii: "v"): 11, UInt8(ascii: "f"): 12,
     UInt8(ascii: "r"): 13,
   ]
   var bytes: [UInt8] = []
-  var rest = text.utf8[...]
+  var rest = text
   while let byte = rest.popFirst() {
     guard byte == UInt8(ascii: "\\"), let next = rest.first else {
       bytes.append(byte)
@@ -241,40 +242,67 @@ func isWrittenAsItIs(_ path: String) -> Bool {
   }
 }
 
-/// The files each step opened, or ran the tests built of, that its reads do not name: by step, each with the test
-/// target it is built into, nil for one opened.
-func filesNotInReads(
-  _ steps: [StepRan], opened: [Opened], files: Set<String>, root: String,
-  built: (_ target: String, _ package: String) throws -> [String],
-  testTargets: (_ package: String) throws -> [String]
-) rethrows -> [(step: StepRan, files: [String: String?])] {
-  var found: [(step: StepRan, files: [String: String?])] = []
-  for step in steps {
-    guard let reads = step.reads else { continue }
+/// Finds the files each step opened, or ran the tests built of, that its reads do not name. It is given what was opened one
+/// after another, as often as it was, and holds of all that each step's files of `files`, each once.
+struct FilesNotInReads {
+  private struct Judged {
+    let step: StepRan
+    let reads: [String]
+    var seen: Set<String> = []
     var missed: [String: String?] = [:]
-    func see(_ file: String, in target: String?) {
-      // git opens .gitignore and its like for itself
-      if files.contains(file), !(file as NSString).lastPathComponent.hasPrefix(".git"),
-        !reads.contains(where: { isInside(file, folder: $0) }), missed[file] == nil
-      {
-        missed[file] = .some(target)
-      }
-    }
-    for one in opened where one.at >= step.began && one.at <= step.ended {
+  }
+
+  private var judged: [Judged]
+  private let files: Set<String>
+  /// The repository's folder, with a slash.
+  private let root: String
+  private let built: (_ target: String, _ package: String) throws -> [String]
+  private let testTargets: (_ package: String) throws -> [String]
+
+  init(
+    _ steps: [StepRan], files: Set<String>, root: String,
+    built: @escaping (_ target: String, _ package: String) throws -> [String],
+    testTargets: @escaping (_ package: String) throws -> [String]
+  ) {
+    judged = steps.compactMap { step in step.reads.map { Judged(step: step, reads: $0) } }
+    self.files = files
+    self.root = "\(root)/"
+    self.built = built
+    self.testTargets = testTargets
+  }
+
+  /// By step, each file with the test target it is built into, nil for one opened.
+  var found: [(step: StepRan, files: [String: String?])] {
+    judged.filter { !$0.missed.isEmpty }.map { ($0.step, $0.missed) }
+  }
+
+  mutating func see(_ one: Opened) throws {
+    for index in judged.indices
+    where one.at >= judged[index].step.began && one.at <= judged[index].step.ended {
       switch one.what {
       case .file(let path):
-        if path.hasPrefix("\(root)/") { see(String(path.dropFirst(root.count + 1)), in: nil) }
+        if path.hasPrefix(root) {
+          see(String(Substring(path.utf8.dropFirst(root.utf8.count))), in: nil, by: index)
+        }
       case .tests(let target, let package):
-        for file in try built(target, package) { see(file, in: target) }
+        for file in try built(target, package) { see(file, in: target, by: index) }
       case .bundle(let package, let words):
         for target in try testTargets(package) where choose(target, words) {
-          for file in try built(target, package) { see(file, in: target) }
+          for file in try built(target, package) { see(file, in: target, by: index) }
         }
       }
     }
-    if !missed.isEmpty { found.append((step, missed)) }
   }
-  return found
+
+  private mutating func see(_ file: String, in target: String?, by index: Int) {
+    // git opens .gitignore and its like for itself
+    if files.contains(file), judged[index].seen.insert(file).inserted,
+      !(file as NSString).lastPathComponent.hasPrefix(".git"),
+      !judged[index].reads.contains(where: { isInside(file, folder: $0) })
+    {
+      judged[index].missed[file] = .some(target)
+    }
+  }
 }
 
 /// The repository's files that a Swift test target is built of: its own, those of each target it links, through the
@@ -428,15 +456,15 @@ func refuseReadsThatMissAFile(
       let began = ContinuousClock.now
       say(
         .passed(
-          "gate: the steps have run, and strace's log of \(size / 1_000_000) MB is read now, some 6 minutes a 1000 MB"
+          "gate: the steps have run, and strace's log of \(size / 1_000_000) MB is read now"
         ))
-      let opened = OneGate.opened(
-        inLog: String(decoding: try Data(contentsOf: URL(fileURLWithPath: log)), as: UTF8.self))
       let built = BuiltOf(root: root, files: files)
-      let found = try filesNotInReads(
-        steps, opened: opened, files: Set(files), root: root,
+      var notInReads = FilesNotInReads(
+        steps, files: Set(files), root: root,
         built: { try built.files(ofTests: $0, inPackage: $1) },
         testTargets: { try built.testTargets(ofPackage: $0) })
+      try eachOpened(inLog: log) { try notInReads.see($0) }
+      let found = notInReads.found
       let judged = saidOfTheJudged(steps.filter { $0.reads != nil })
       say(.passed("gate: the log is read (\(seconds(since: began))s)"))
       let stopped =
