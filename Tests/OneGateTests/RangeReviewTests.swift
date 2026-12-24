@@ -88,6 +88,21 @@ private let reviewer = Reviewer(
   }
 }
 
+/// An older OneGate reads the notes by `RangeLine` and by the forms of a plan's line, as this one does: what stands beside a
+/// range's end is none of either, so its ranges begin where they did, whatever words the path holds.
+@Test func theLinesBesideARangesEndAreNoRangesAndNoPlans() {
+  let beside = [
+    "fake m not-reviewed \(a)..\(b) 3 port/", "fake m not-reviewed-came \(a)..\(b) port/",
+    "fake m not-reviewed-went \(a)..\(b) a range \(a)..\(c) 0",
+  ]
+  for line in beside {
+    #expect(RangeLine(line) == nil, "\(line)")
+    #expect(!isOfAPlan(line), "\(line)")
+  }
+  let range = "fake m range \(a)..\(b) 0"
+  #expect(rangesBeganAfter(by: "fake", lines: [range] + beside) == [b])
+}
+
 /// A range is due a day after the older of its first commit's and its tip's committer times, and one whose tip has a
 /// failed review noted is due a day after the time noted, whatever its commits' times.
 @Test func aRangeIsDueADayAfterItsOlderCommitOrItsFailure() throws {
@@ -560,7 +575,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
-      form: .history)
+      form: .history, notReviewed: [])
     #expect(
       prompt.contains(
         " A repository with a \(program).json runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and "
@@ -577,7 +592,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
-      form: .history)
+      form: .history, notReviewed: [])
     #expect(
       prompt.contains(
         " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "

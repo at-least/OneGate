@@ -143,7 +143,7 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
   }
 
   /// The key with a value of its type, as a refusal shows what to write.
-  var example: String {
+  package var example: String {
     switch self {
     case .systems: #""systems": ["linux", "macOS"]"#
     case .lock: #""lock": "example""#

@@ -583,7 +583,7 @@ private func note(
   let line = planNoteLine(reviewer, commit: plan.commit, isFirst: plan.isFirst, end: end)
   try inTurn(of: reviewer, home: home, say: say) {
     try appendNote(
-      line, on: plan.commit, of: reviewer, in: plan.root,
+      [line], on: plan.commit, of: reviewer, in: plan.root,
       again: "one-gate review plan \(plan.commit)", say: say)
   }
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
@@ -648,11 +648,11 @@ private func tell(
         : "one-gate review: its \(points) points told by \(program)"))
 }
 
-/// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
+/// Appends `lines` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
 /// written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are and a push that
 /// origin refuses leaves none.
 func appendNote(
-  _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String,
+  _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
   say: (Line) -> Void
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
@@ -665,16 +665,21 @@ func appendNote(
       git(["fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)"]), in: root,
       stoppingAfter: networkBound)
   }
-  _ = try answer(
-    git([
-      "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref", writing,
-      "append", "--message", line, commit,
-    ]), in: root)
+  try inFolder { folder in
+    // by a file, as Linux starts no program with a word of 128 KiB, and paths may stand in the lines
+    let words = "\(folder)/lines"
+    try Data(lines.joined(separator: "\n").utf8).write(to: URL(fileURLWithPath: words))
+    _ = try answer(
+      git([
+        "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref",
+        writing, "append", "--file", words, commit,
+      ]), in: root)
+  }
   let pushed = try attempt(
     git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root, stoppingAfter: networkBound)
   guard pushed.end == .exited(0) else {
     throw Refused(
-      "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text.asOneLog)); "
+      "the note \(lines[0]) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text.asOneLog)); "
         + "run \(again) again once that is mended")
   }
 }

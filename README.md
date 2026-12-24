@@ -189,8 +189,12 @@ system does not let it.
   where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
   commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
   finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
-  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. A
-  repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
+  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. The paths
+  that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
+  in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
+  every commit changes such paths alone starts no reviewer and is noted as finished with 0 points. The note says beside a
+  range's end what was passed over and each entry that came or went (`RangeNotReviewed` in
+  Sources/OneGate/NotReviewed.swift). A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
   after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest

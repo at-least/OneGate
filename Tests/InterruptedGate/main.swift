@@ -421,7 +421,7 @@ if place == "review-noted" {
     saidWhenSignalled {
       exitOnError {
         try appendNote(
-          "fake a-model plan 0", on: "HEAD", of: reviewer,
+          ["fake a-model plan 0"], on: "HEAD", of: reviewer,
           in: FileManager.default.currentDirectoryPath, again: "it", say: say)
       }
       return 0
