@@ -165,6 +165,18 @@ private func onABuildOfAnotherPart(
     #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#,
     #""run": ["scripts/fuzz.sh"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
     #""run": ["sh", "-c", "exec server/.build/x86_64-unknown-linux-gnu/release/judge --all"]"#,
+    // the program it runs under
+    #""under": ["swift", "run", "--skip-build", "-c", "release", "judge", "--"], "in": "server", "tested-by": ["t"], "run": ["a"]"#,
+    #""under": ["sh", "-c", "exec server/.build/release/judge \"$@\"", "x"], "run": ["swift", "run", "--package-path", "scripts", "a"]"#,
+    // what a program that is built is given, and its variables
+    #""run": ["env", "B=1", "swift", "run", "--package-path", "scripts", "fuzz", "server/.build/release/judge"]"#,
+    #""run": ["env", "J=server/.build/release/judge", "swift", "test", "--package-path", "scripts"]"#,
+    #""run": ["sh", "-c", "swift run fuzz ../server/.build/release/judge"], "in": "scripts""#,
+    #""run": ["env", "swift", "test", "--package-path", "scripts"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
+    // the folder that swift prints
+    #""run": ["sh", "-c", "$(swift build -c release --show-bin-path)/judge --all"], "in": "server""#,
+    #""run": ["sh", "-c", "cd server; \"`swift build --show-bin-path -c release`/judge\" --all"]"#,
+    #""run": ["sh", "-c", "bin=$(swift build -c release --package-path server --show-bin-path) && $bin/judge"]"#,
   ]
   let tests = [
     #""run": ["swift", "test", "--skip-build"], "in": "server""#,
@@ -335,6 +347,11 @@ func aBuildInAFolderThatTheLineDoesNotTellIsPassedOver(line: String) {
   #""run": ["swift", "test", "-c", "release", "--package-path", "server"]"#,
   #""run": ["swift", "test", "--skip-build", "-c", "release", "--package-path", "server"]"#,
   #""run": ["scripts/fuzz.sh", "scripts/.build/release/judge"]"#,
+  // the folder a build of its own is told to use, one that is printed alone, and one built just before
+  #""run": ["swift", "test", "-c", "release", "--package-path", "server", "--scratch-path", "server/.build/release/a"]"#,
+  #""run": ["sh", "-c", "swift build -c release --package-path server --show-bin-path"]"#,
+  #""run": ["sh", "-c", "cd server && swift build -c release && $(swift build -c release --show-bin-path)/judge"]"#,
+  #""run": ["sh", "-c", "$(swift build --package-path server --show-bin-path)/judge"]"#,
   #""run": ["scripts/fuzz.sh", "/server/.build/release/judge", "server/.build"]"#,
 ])
 func anEntryThatTakesNoBuildOfAnotherPartIsTaken(step: String) {

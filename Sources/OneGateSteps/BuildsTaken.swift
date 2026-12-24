@@ -53,20 +53,38 @@ private struct BuildOfAPackage {
   static let theDefault = "the default"
 }
 
+private struct PartOfALine {
+  let text: Substring
+  /// The character that ends it, nil at the line's end.
+  let end: Character?
+
+  /// Whether what the next one prints stands in its place in the line.
+  var opensASubstitution: Bool { end == "`" || end == "(" && text.hasSuffix("$") }
+}
+
 /// A command that an entry's words start.
 private struct CommandOfAnEntry {
-  let words: [String]
+  /// Nil where it is another program's, or does nothing with a build.
+  let swift: SwiftWords?
+  /// Its words but those that `swift` reads, which may name a build folder as they make it: a path among them is taken.
+  let others: [String]
   /// The folder it starts in, from the repository's root, "" the root itself.
   let folder: String
+  /// What the line takes of the build folder whose path it has the command print, by `$(swift build --show-bin-path)/kite`.
+  var takesOfItsFolder: BuildOfAPackage.What?
 }
 
 /// What the words of one `swift build`, `swift test` or `swift run` say of the build.
 private struct SwiftWords {
   let subcommand: String
   private(set) var skipsTheBuild = false
+  /// It prints where the build lies, and builds nothing.
+  private(set) var showsItsFolder = false
   private(set) var buildsTests = false
   private(set) var options: [String: String] = [:]
   private(set) var names: [String] = []
+  /// What `swift run` gives its program.
+  private(set) var ofItsProgram: [String] = []
 
   /// The options that stand before a value of their own, so that this is not taken for a program's name.
   private static let withAValue: Set = [
@@ -86,6 +104,8 @@ private struct SwiftWords {
     while let word = left.popFirst() {
       if word == "--skip-build" {
         skipsTheBuild = true
+      } else if word == "--show-bin-path" {
+        showsItsFolder = true
       } else if word == "--build-tests" {
         buildsTests = true
       } else if word.hasPrefix("--"), let sign = word.firstIndex(of: "=") {
@@ -94,8 +114,10 @@ private struct SwiftWords {
         options[word] = left.popFirst()
       } else if !word.hasPrefix("-") {
         names.append(word)
-        // what follows is the program's own
-        if first == "run" { break }
+        if first == "run" {
+          ofItsProgram = Array(left)
+          break
+        }
       }
     }
   }
@@ -245,55 +267,66 @@ extension DescriptionReader {
   /// A run that has to fail leaves none to rely on.
   private func buildsMade(by entry: DescribedEntry) -> [BuildOfAPackage] {
     if entry.mustFail { return [] }
-    return swiftWords(of: entry).compactMap { words, folder in
-      if words.skipsTheBuild { return nil }
+    return commands(of: entry).compactMap { command in
+      guard let words = command.swift, !words.skipsTheBuild, !words.showsItsFolder else {
+        return nil
+      }
       return switch words.subcommand {
-      case "test": build(words, .tests, in: folder)
-      case "run": build(words, .product(words.names.first), in: folder)
-      case _ where words.buildsTests: build(words, .tests, in: folder)
+      case "test": build(words, .tests, in: command.folder)
+      case "run": build(words, .product(words.names.first), in: command.folder)
+      case _ where words.buildsTests: build(words, .tests, in: command.folder)
       case _ where words.options["--product"] != nil:
-        build(words, .product(words.options["--product"]), in: folder)
+        build(words, .product(words.options["--product"]), in: command.folder)
       // the modules of a target alone, which no program runs on
       case _ where words.options["--target"] != nil: nil
-      default: build(words, .everything, in: folder)
+      default: build(words, .everything, in: command.folder)
       }
     }
   }
 
-  /// By `--skip-build`, or by a path of a program in a package's build folder, among the words or the variables.
+  /// By `--skip-build`, by the folder that `--show-bin-path` prints, or by a path of a program in a package's build folder,
+  /// among the words or the variables.
   private func buildsTaken(by entry: DescribedEntry) -> [BuildOfAPackage] {
-    let swift = swiftWords(of: entry)
-    let skipping = swift.filter(\.words.skipsTheBuild).compactMap { words, folder in
-      build(words, words.subcommand == "run" ? .product(words.names.first) : .tests, in: folder)
-    }
-    // a build's own words may name its folder
-    if !swift.isEmpty { return skipping }
-    let values = entry.environment.sorted { $0.key < $1.key }.map(\.value)
-    return [(entry.run + values, entry.folder), (entry.under, entry.startsIn)].flatMap {
-      words, folder in
+    func programsBuilt(named words: [String], in folder: String?) -> [BuildOfAPackage] {
       words.flatMap { $0.split { $0.isWhitespace || ";&|()'\"`=:".contains($0) } }
         .compactMap { programBuilt(at: String($0), in: folder) }
     }
+    let taken = commands(of: entry).flatMap { command in
+      let whole: BuildOfAPackage? = command.swift.flatMap { words in
+        let what =
+          words.skipsTheBuild
+          ? words.subcommand == "run" ? .product(words.names.first) : .tests
+          : command.takesOfItsFolder
+        return what.flatMap { build(words, $0, in: command.folder) }
+      }
+      return [whole].compactMap(\.self) + programsBuilt(named: command.others, in: command.folder)
+    }
+    let values = entry.environment.sorted { $0.key < $1.key }.map(\.value)
+    return taken + programsBuilt(named: values, in: entry.startsIn)
   }
 
-  /// Each `swift` that the entry's words start, by itself or in a shell's line, and the folder it starts in.
-  private func swiftWords(of entry: DescribedEntry) -> [(words: SwiftWords, folder: String)] {
-    commands(of: entry.run, in: entry.folder ?? "").compactMap { command in
-      guard let at = command.words.firstIndex(of: "swift"),
-        let words = SwiftWords(Array(command.words[(at + 1)...]))
-      else { return nil }
-      return (words, command.folder)
-    }
+  /// Each command that the entry's words start, and that those of the program do which it runs under.
+  private func commands(of entry: DescribedEntry) -> [CommandOfAnEntry] {
+    [entry.under, entry.run].flatMap { commands(of: $0, in: entry.startsIn ?? "") }
   }
 
   private func commands(of words: [String], in folder: String) -> [CommandOfAnEntry] {
-    started(words).flatMap { started in
+    var before = words
+    var swift: SwiftWords?
+    var ofLines: [CommandOfAnEntry] = []
+    for started in started(words) {
       switch started {
-      case .program(let name, let words, _):
-        [CommandOfAnEntry(words: [name] + words, folder: folder)]
-      case .command(let line): commands(ofALine: line, in: folder)
+      case .program("swift", let its, _):
+        swift = SwiftWords(its)
+        if swift != nil { before = before.dropLast(its.count + 1) }
+      case .program: break
+      case .command(let line):
+        before.removeAll { $0 == line }
+        ofLines += commands(ofALine: line, in: folder)
       }
     }
+    let others = before + (swift?.ofItsProgram ?? [])
+    return [CommandOfAnEntry(swift: swift, others: others, folder: folder)] + ofLines
   }
 
   /// The commands of a shell's line, each in the folder that the `cd` before it names, within its parentheses. Those after a
@@ -303,10 +336,9 @@ extension DescriptionReader {
     // one of each parenthesis that is open, nil where it is not known
     var folders: [String?] = [folder]
     var isInBackticks = false
-    for part in partsOfALine(line) {
-      let words = part.text.split(whereSeparator: \.isWhitespace)
-        .map { $0.trimmingCharacters(in: ["'", "\""]) }
-        .drop { ["!", "{", "if", "then", "else", "do", "while", "until"].contains($0) }
+    let parts = partsOfALine(line)
+    for (index, part) in parts.enumerated() {
+      let words = Self.words(in: part.text)
       if let here = folders.last.flatMap(\.self), let first = words.first {
         if first == "cd" {
           let named = words.dropFirst().filter { $0 != "--" && !$0.contains(">") }
@@ -314,7 +346,18 @@ extension DescriptionReader {
           folders[folders.count - 1] =
             isKnown ? named.first.flatMap { fromTheRoot($0, in: here) } : nil
         } else {
-          found.append(CommandOfAnEntry(words: Array(words), folder: here))
+          let at = words.firstIndex(of: "swift")
+          let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }
+          let others = swift.map { words.prefix(at ?? 0) + $0.ofItsProgram } ?? words
+          var command = CommandOfAnEntry(swift: swift, others: others, folder: here)
+          let isPrinted = index > 0 && parts[index - 1].opensASubstitution
+          if swift?.showsItsFolder == true, isPrinted, parts.indices.contains(index + 1) {
+            // what stands right behind it is a path in that folder
+            let behind = parts[index + 1].text
+            let path = behind.hasPrefix("/") ? Self.words(in: behind).first : nil
+            command.takesOfItsFolder = .product(path.map { ($0 as NSString).lastPathComponent })
+          }
+          found.append(command)
         }
       }
       let opens = part.end == "(" || part.end == "`" && !isInBackticks
@@ -328,16 +371,23 @@ extension DescriptionReader {
     return found
   }
 
-  /// A shell's line cut at what ends a command, each part with the character that ended it. A quoted one is not told from
-  /// another.
-  private func partsOfALine(_ line: String) -> [(text: Substring, end: Character?)] {
-    var parts: [(text: Substring, end: Character?)] = []
+  /// The words of one command of a shell's line, without its quotes and what stands before a command there.
+  private static func words(in command: Substring) -> [String] {
+    Array(
+      command.split(whereSeparator: \.isWhitespace)
+        .map { $0.trimmingCharacters(in: ["'", "\""]) }
+        .drop { ["!", "{", "if", "then", "else", "do", "while", "until"].contains($0) })
+  }
+
+  /// A shell's line cut at what ends a command. A quoted one is not told from another.
+  private func partsOfALine(_ line: String) -> [PartOfALine] {
+    var parts: [PartOfALine] = []
     var rest = line[...]
     while let at = rest.firstIndex(where: { $0.isNewline || ";&|()`".contains($0) }) {
-      parts.append((rest[..<at], rest[at]))
+      parts.append(PartOfALine(text: rest[..<at], end: rest[at]))
       rest = rest[rest.index(after: at)...]
     }
-    return parts + [(rest, nil)]
+    return parts + [PartOfALine(text: rest, end: nil)]
   }
 
   private func build(_ words: SwiftWords, _ what: BuildOfAPackage.What, in folder: String)
