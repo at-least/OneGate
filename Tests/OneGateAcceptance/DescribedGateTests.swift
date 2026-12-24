@@ -36,7 +36,8 @@ import Testing
       "\(again.text.asOneLog)")
     #expect(again.text.asOneLog.contains(", so nothing ran"), "\(again.text.asOneLog)")
 
-    // what a step does is the program's too, so no pass of another build is taken, of the same version or not
+    // a whole pass is of the program that gave it, so that of another build is not taken, and every check runs; a step's
+    // own is of the counts of what runs it, which are the same
     let kept = try gitAnswer(["rev-parse", "--path-format=absolute", "--git-dir"], in: folder)
     try passing(
       [
@@ -45,7 +46,8 @@ import Testing
       ],
       fix: "look at where the records are kept")
     let rebuilt = try oneGate("test", in: folder)
-    #expect(rebuilt.text.asOneLog.contains("src: passed unit more"), "\(rebuilt.text.asOneLog)")
+    #expect(rebuilt.text.asOneLog.contains("src: skipped unit more"), "\(rebuilt.text.asOneLog)")
+    #expect(!rebuilt.text.asOneLog.contains(", so nothing ran"), "\(rebuilt.text.asOneLog)")
 
     try write(["src/a": "2"], in: folder)
     let failed = try oneGate("test", in: folder)

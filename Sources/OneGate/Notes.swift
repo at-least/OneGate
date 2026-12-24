@@ -38,7 +38,7 @@ struct NotNoted: Error, CustomStringConvertible {
 }
 
 /// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
-/// (`Linux, Swift 6.4.3: server; left to macOS: app`), pushed to origin, where `one-gate passed` reads it on any machine.
+/// (`entry(of:on:counts:)`, with what was left to another system, as `; left to macOS: app`), pushed to origin, where `one-gate passed` reads it on any machine.
 func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void

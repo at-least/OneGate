@@ -362,7 +362,7 @@ private func gateAnswer(
     }
     if name == "simulator" {
       // to the errors, as the program's output is the command's
-      return try runOnASimulator(rest) { line in
+      return try runOnASimulator(rest, usage: usage) { line in
         switch line {
         case .passed(let text), .failed(let text): say(.failed(text))
         }

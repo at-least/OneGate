@@ -1,17 +1,20 @@
 import Foundation
 
-let simulatorWords =
+package let simulatorWords =
   "<device> <newest|version> -- <program> <words, one holding \(udidWord)>"
 
 /// `one-gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}`: a program (npm, make, a script, a
 /// run by hand) is given a simulator as a part's work is. Answers the program's status, or 128 and the number
-/// of the signal that ended it, as a shell does.
-func runOnASimulator(_ words: [String], say: (Line) -> Void) throws -> Int32 {
-  let (device, iOS, program) = try simulatorAsked(by: words)
+/// of the signal that ended it, as a shell does. `usage` is its own, for the refusal of words that are not so. It stands
+/// here, as the program a step runs may be this one.
+package func runOnASimulator(
+  _ words: [String], usage: String, say: (Line) -> Void
+) throws -> Int32 {
+  let (device, iOS, program) = try simulatorAsked(by: words, usage: usage)
   return try runOnASimulator(device, iOS: iOS, program, in: .ofThisMachine, say: say)
 }
 
-func runOnASimulator(
+package func runOnASimulator(
   _ device: String, iOS: SimulatorIOS, _ program: [String], in places: SimulatorPlaces,
   say: (Line) -> Void
 ) throws -> Int32 {
@@ -46,7 +49,7 @@ func runOnASimulator(
 }
 
 /// What the words ask for, every mistake in them refused before a simulator is made.
-func simulatorAsked(by words: [String]) throws -> (
+func simulatorAsked(by words: [String], usage: String) throws -> (
   device: String, iOS: SimulatorIOS, program: [String]
 ) {
   guard words.count > 3, words[2] == "--" else {
@@ -56,7 +59,7 @@ func simulatorAsked(by words: [String]) throws -> (
         : "-- after \(at) words (\(words[..<at].joined(separator: ", "))), not after two: quote a device's name that "
           + "has spaces"
     }
-    throw Refused("\(found ?? "no -- among its words"): want \(usage(of: "simulator"))")
+    throw Refused("\(found ?? "no -- among its words"): want \(usage)")
   }
   let iOS: SimulatorIOS
   if words[1] == "newest" {
@@ -66,7 +69,7 @@ func simulatorAsked(by words: [String]) throws -> (
   } else {
     throw Refused(
       "one-gate simulator takes newest or a version (18, 27.2) after the device, not \(words[1]): want "
-        + usage(of: "simulator"))
+        + usage)
   }
   let program = Array(words.dropFirst(3))
   guard program.contains(where: { $0.contains(udidWord) }) else {

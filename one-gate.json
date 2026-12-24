@@ -73,6 +73,7 @@
             "LICENSE",
             "MachineTests",
             "Makefile",
+            "Package.resolved",
             "README.md",
             "Sources",
             "Tests",

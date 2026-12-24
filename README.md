@@ -763,17 +763,20 @@ is skipped when what it tests changed. So a gate has two runs:
   git's folder, by the files' contents, so it holds on every branch and worktree of the clone, and after a run that
   another step failed: once that is mended, only what the mend touches runs. What `one-gate.json` says of the step and
   of those it rests on is read too, and nothing else of that file; but a step with no end kept, below, runs where any of
-  that file changed. A pass is of the program that gave it, so another version of OneGate, or another build of one, runs
-  each step again. A step with no end kept is skipped too when nothing it reads changed since the last commit every step
-  passed for on this system: the newest of HEAD's last commits, as many as `commitsLookedBack` in
-  Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes being fetched, for
-  some two seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step
-  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
-  that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
-  step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
-  skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
-  whichever of them needs it first. Its last line names the steps it skipped, which the commit's `Untested:` then names,
-  and says how many commits came since that last pass of every step.
+  that file changed. A step's pass is of two counts, of what every step goes through and of what one of its kind
+  (`"run"`, `"swift-test"`) does, which stand in Sources/OneGateSteps/TableOfCounts.swift with what their last change
+  made stricter. So it stands under another version of OneGate, which the line of a skipped step names, until one that
+  raised either count: a step that runs for that alone says so, with what is stricter now, once for each kind. A step
+  with no end kept is skipped too when nothing it reads changed since the last commit every step passed for on this
+  system, by a pass that has its two counts, whichever version gave it: the newest of HEAD's last commits, as many as
+  `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes
+  being fetched, for some two seconds, where they may tell of a newer one. With none, as on a system the gate was just
+  given, each step runs that has no pass of its own. One that failed when it last ran for the files it reads runs until
+  it passed, a step that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It
+  records what each step passed for, and no pass of the tree, as a step that names too few paths would be skipped
+  unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two steps share is
+  made by a check, or by whichever of them needs it first. Its last line names the steps it skipped, which the commit's
+  `Untested:` then names, and says how many commits came since that last pass of every step.
 - `one-gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
   itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone:
   a run takes more later, and several begun together each see the same free memory.
@@ -1004,7 +1007,9 @@ Before an upgrade, the new version's program is run from its folder, `one-gate s
 holds every repository of the machine from the moment it is installed, so what it refuses is mended first. What a rule
 that is coming finds is mended before there is such a version, as `one-gate standard --coming --each ~/projects` lists
 it. The way back from a version that turns out faulty is the version before, installed by the same commands with its
-number: a pass names the version that gave it, so what the faulty one passed runs again.
+number. A whole run's pass is of the version that gave it, so `one-gate test --all` runs what the faulty one passed
+again. A step's own pass stands under the version before too where its counts are the same (see "The two runs"), so
+after such a version the run of all is what tells whether each step passes.
 
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
 installed beside it until each repository has moved. You move it in one commit:

@@ -138,7 +138,7 @@ private func text(_ lines: [Line]) -> [String] {
     }
     var said: [Line] = []
     let ran = try runParts(
-      [part], running: .changed(sinceLastPass: nil), files: [], root: folder
+      [part], running: .changed(sinceLastPass: []), files: [], root: folder
     ) { said.append($0) }
     #expect(ran.ends == ["failed at p/build"])
     #expect(ran.shipped.isEmpty)
@@ -156,7 +156,7 @@ private func text(_ lines: [Line]) -> [String] {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     var said: [Line] = []
     let ran = try runParts(
-      [shipping(folder)], running: .changed(sinceLastPass: nil), files: [], root: folder
+      [shipping(folder)], running: .changed(sinceLastPass: []), files: [], root: folder
     ) { said.append($0) }
     #expect(ran.ends.isEmpty, "\(said)")
     #expect(ran.shipped.isEmpty)
@@ -541,7 +541,7 @@ func whatShipsIsAPathOfTheRepositoryTestedByAnotherStep(ships: Shipped, says: St
   let part = Part("p") { (steps) throws(PartStopped) in
     try steps.step("build", ships: ships) {}
   }
-  let ran = try runParts([part], running: .all(sinceLastPass: nil), files: []) { said.append($0) }
+  let ran = try runParts([part], running: .all(sinceLastPass: []), files: []) { said.append($0) }
   #expect(ran.ends == ["stopped at p/build"])
   #expect("\(said)".contains(says), "\(said)")
 }

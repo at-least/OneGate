@@ -2,16 +2,12 @@ import Foundation
 import OneGate
 import OneGateBackground
 
-// first, so that whatever it starts inherits it
-do { try raiseOpenFiles() } catch { say(.failed("one-gate: \(error)")) }
 let folder = FileManager.default.currentDirectoryPath
 let given = ProcessInfo.processInfo.environment
 let home = given["HOME"] ?? NSHomeDirectory()
 let words = Array(CommandLine.arguments.dropFirst())
-// a hook's git variables taken away, and swiftly's folder put on a PATH with no swift: for this process and all it starts
-let (environment, swift) = preparedEnvironment(given, home: home, currentDirectory: folder)
-for name in given.keys where environment[name] == nil { unsafe unsetenv(name) }
-for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
+// first, so that whatever it starts inherits it
+let swift = prepareThisProcess(given: given, home: home, in: folder) { say($0) }
 // a gate that runs steps and is traced names itself to all it starts, by which one started inside it tells that it is
 // (tracerOfThisGate); where whether it is traced cannot be told, a gate is refused with why once it asks that before it
 // records

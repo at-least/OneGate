@@ -12,3 +12,16 @@ package func withoutVariables(startingWith prefix: String, but kept: [String] = 
   let left = environmentOfTheGate.keys.filter { $0.hasPrefix(prefix) && !kept.contains($0) }
   return ["env"] + left.sorted().flatMap { ["-u", $0] }
 }
+
+/// Makes this process's environment and limits those of all it starts, each step's too: how many files may be open at once
+/// (`raiseOpenFiles`), and of the variables it was `given` what `preparedEnvironment` makes. Answers where `swift` is, nil
+/// where there is none.
+package func prepareThisProcess(
+  given: [String: String], home: String, in folder: String, say: (Line) -> Void
+) -> String? {
+  do { try raiseOpenFiles() } catch { say(.failed("one-gate: \(error)")) }
+  let (environment, swift) = preparedEnvironment(given, home: home, currentDirectory: folder)
+  for name in given.keys where environment[name] == nil { unsafe unsetenv(name) }
+  for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
+  return swift
+}

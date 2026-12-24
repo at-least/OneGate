@@ -18,16 +18,19 @@ package enum GateSystem: String, Sendable, CaseIterable {
 package struct Part: Sendable {
   package let name: String
   package let system: GateSystem?
+  /// Those of its steps that run on this system.
+  package let kinds: Set<KindOfAStep>
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
-  /// where a part left out by `#if os(…)` is missed by nobody.
+  /// where a part left out by `#if os(…)` is missed by nobody. `kinds` is `run` where its steps are written in Swift.
   package init(
-    _ name: String, on system: GateSystem? = nil,
+    _ name: String, on system: GateSystem? = nil, kinds: Set<KindOfAStep> = [.run],
     work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
   ) {
     self.name = name
     self.system = system
+    self.kinds = kinds
     self.work = work
   }
 }
@@ -196,11 +199,12 @@ package final class Steps: ~Sendable {
   /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
   /// deploy takes, kept by a run of `one-gate test --all` that passed. `says` is what the description says of the step and
   /// of those it rests on, which is read too, as a change of them is a change of what it does; nothing of a step written
-  /// in Swift, as the tests' are.
+  /// in Swift, as the tests' are. `kind` is that of its entry, whose count its pass is of; `run` of one written in Swift.
   @discardableResult
   package func step<Made>(
-    _ name: String, on system: GateSystem? = nil, reads: [String]? = nil, onlyInAll: Bool = false,
-    ships: Shipped? = nil, saying says: String = "", _ work: () throws -> Made
+    _ name: String, of kind: KindOfAStep = .run, on system: GateSystem? = nil,
+    reads: [String]? = nil, onlyInAll: Bool = false, ships: Shipped? = nil,
+    saying says: String = "", _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     if let why = nameRefusal(name, of: "test step") { throw PartStopped(why, at: name) }
     steps.append(name)
@@ -242,21 +246,27 @@ package final class Steps: ~Sendable {
     if case .changed(let since, let runningAgain) = running, let read,
       !runningAgain.contains("\(part)/\(name)")
     {
+      let end = passes?.lastEnd(of: name, of: part, kind: kind, reading: read, saying: says)
       let why: String? =
-        switch passes?.passed(name, of: part, reading: read, saying: says) {
-        case true?: "it passed for the files it reads"
-        // whatever changed since the last pass of all: that run may have been the one it failed
-        case false?: nil
-        case nil where onlyInAll:
-          try failedForTheLastCommit(name, reading: read, saying: says)
+        if let end {
+          // where it failed, whatever changed since the last pass of all: that run may have been the one it failed
+          end.passed ? "it passed for the files it reads, by OneGate \(end.version)" : nil
+        } else if onlyInAll {
+          try failedForTheLastCommit(name, of: kind, reading: read, saying: says)
             ? nil : "it runs in one-gate test --all alone"
-        case nil:
-          since.flatMap { since in
-            since.paths.contains { readsHold(read + [descriptionFile], $0) }
-              ? nil
-              : "nothing it reads changed since \(since.commit), the last commit every step passed for"
-          }
+        } else if let last = lastPass(serving: kind, of: since), !last.changedWhatIsRead(by: read) {
+          "nothing it reads changed since \(last.commit), the last commit every step passed for, by OneGate "
+            + last.version
+        } else {
+          nil
         }
+      if end == nil, why == nil, !onlyInAll,
+        let raised = passes?.whyAPassOfBeforeIsNone(
+          name, of: part, kind: kind, reading: read, saying: says,
+          lastPass: since.first { !$0.changedWhatIsRead(by: read) })
+      {
+        sayLine(.passed("\(part): \(name) \(raised)"))
+      }
       if let why {
         sayLine(.passed("\(part): \(name) skipped: \(why)"))
         skipped.append(name)
@@ -295,7 +305,9 @@ package final class Steps: ~Sendable {
           (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
       }
       passed.append(name)
-      if let read { passes?.note(name, of: part, reading: read, saying: says, passed: true) }
+      if let read {
+        passes?.note(name, of: part, kind: kind, reading: read, saying: says, passed: true)
+      }
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -303,27 +315,34 @@ package final class Steps: ~Sendable {
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
-      if case .all(let since?) = running, let read,
-        !since.paths.contains(where: { readsHold(read + [descriptionFile], $0) })
+      if case .all(let since) = running, let read, let last = lastPass(serving: kind, of: since),
+        !last.changedWhatIsRead(by: read)
       {
         sayLine(
           .failed(
-            "\(part): \(name) reads none of the files changed since \(since.commit), the last commit every step "
+            "\(part): \(name) reads none of the files changed since \(last.commit), the last commit every step "
               + "passed for, so each run of the changed steps since skipped it: when its failure comes from a file "
               + "of those, add the path its test reads to its reads"))
       }
       failed.append("\(part)/\(name)")
-      if let read { passes?.note(name, of: part, reading: read, saying: says, passed: false) }
+      if let read {
+        passes?.note(name, of: part, kind: kind, reading: read, saying: says, passed: false)
+      }
       return nil
     }
   }
 
+  /// The newest of `passes` whose counts serve a step of the kind: by another's the step may have passed for less.
+  private func lastPass(serving kind: KindOfAStep, of all: [LastPass]) -> LastPass? {
+    all.first { $0.counts.serve(kind, by: passes?.counts ?? countsOfSteps) }
+  }
+
   private func failedForTheLastCommit(
-    _ name: String, reading paths: [String], saying says: String
+    _ name: String, of kind: KindOfAStep, reading paths: [String], saying says: String
   ) throws(PartStopped) -> Bool {
     do {
-      return try passes?.failedForTheLastCommit(name, of: part, reading: paths, saying: says)
-        == true
+      return try passes?.failedForTheLastCommit(
+        name, of: part, kind: kind, reading: paths, saying: says) == true
     } catch {
       throw PartStopped(
         "whether the test step \(name) failed for the last commit is not known: \(error)",
@@ -456,21 +475,25 @@ package func isInside(_ path: String, folder: String) -> Bool {
     || (bytes.starts(with: folder) && bytes.dropFirst(folder.count).first == UInt8(ascii: "/"))
 }
 
-/// The last commit every step passed for and the files changed since, nil when none is known.
-package typealias LastPass = (commit: String, paths: [String])?
-
+/// `sinceLastPass` are the last commits every step passed for, one for each counts such a pass was given by, the newest
+/// first; none where none is known.
 package enum StepsRun: Sendable {
-  case all(sinceLastPass: LastPass)
+  case all(sinceLastPass: [LastPass])
   /// With `runningAgain` each step named there, as `<part>/<step>`, whatever changed.
-  case changed(sinceLastPass: LastPass, runningAgain: Set<String> = [])
+  case changed(sinceLastPass: [LastPass], runningAgain: Set<String> = [])
   /// Every step, its time noted for `one-gate reads`.
   case traced(StepsNoted)
   /// Every step, for work under way: nothing is recorded.
   case byHand
 }
 
-private func readsHold(_ reads: [String], _ path: String) -> Bool {
-  reads.contains { isInside(path, folder: $0) }
+extension LastPass {
+  /// Whether one of `reads` changed since, or what describes the step.
+  fileprivate func changedWhatIsRead(by reads: [String]) -> Bool {
+    changed.contains { path in
+      (reads + [descriptionFile]).contains { isInside(path, folder: $0) }
+    }
+  }
 }
 
 /// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.

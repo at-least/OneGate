@@ -196,7 +196,7 @@ func eachVerbOfOneGatesOwnIsFoundInAFile(verb: String) throws {
   ] as [([String], String)])
 func gateSimulatorRefusesWordsItCannotTakeBeforeItMakesOne(words: [String], says: String) {
   #expect {
-    try simulatorAsked(by: words)
+    try simulatorAsked(by: words, usage: usage(of: "simulator"))
   } throws: {
     "\($0)".hasPrefix(says)
   }

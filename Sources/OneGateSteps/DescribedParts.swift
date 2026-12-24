@@ -8,7 +8,9 @@ extension Description {
     afterXcodesTests questions: QuestionsAfterXcodesTests = .ofThisMachine
   ) -> [Part] {
     parts.map { part in
-      Part(part.name, on: part.onlyOn) { (steps) throws(PartStopped) in
+      let here = part.steps.filter { $0.onlyOn == nil || $0.onlyOn == .current }
+      return Part(part.name, on: part.onlyOn, kinds: Set(here.map(\.kind.kindOfAStep))) {
+        (steps) throws(PartStopped) in
         try DescribedRun(
           of: part, in: whole ?? self, by: steps, simulators: simulators,
           afterXcodesTests: questions
@@ -159,7 +161,8 @@ private final class DescribedRun {
       return
     }
     let passed: Void? = try steps.step(
-      step.name, on: step.onlyOn, reads: reads, onlyInAll: step.onlyInAll,
+      step.name, of: step.kind.kindOfAStep, on: step.onlyOn, reads: reads,
+      onlyInAll: step.onlyInAll,
       ships: step.ships.map { Shipped($0.files, testedBy: $0.testedBy) },
       saying: part.says(of: step)
     ) {
