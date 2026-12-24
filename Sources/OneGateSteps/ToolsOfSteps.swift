@@ -213,9 +213,7 @@ package final class VersionsOfTools: ~Sendable {
 
 /// What a program said of its version, or why it said nothing, as part of a line of the gate's.
 private func inOneLine(_ text: String) -> String {
-  cutWithoutKeys(
-    text.split(whereSeparator: \.isNewline).joined(separator: " "), to: .firstCharacters(500)
-  ).text
+  cutWithoutKeys(onOneLineWithoutKeys(text), to: .firstCharacters(500)).text
 }
 
 /// Far more than a tool takes to print its version, on a busy machine too.
