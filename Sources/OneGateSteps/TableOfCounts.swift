@@ -52,7 +52,8 @@ package let hashOfWhatRunsAStep = "0182e6f411df751878e0da3e3acb5b3ffd160b5930213
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
   "0182e6f4: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
-  + "too, for which the count of every step is raised; beside it a folder is removed by this process with no chmod "
+  + "too, for which the count of every step is raised, and there a step that names TMPDIR is started without the "
+  + "variable that names the run's folder to the system; beside it a folder is removed by this process with no chmod "
   + "and only where it is the one that is meant, a part says which of its steps left many entries in the run's "
   + "folder, and nested work leaves a signal's last line to the outermost: how a program of any one kind is started, "
   + "bounded, ended and judged is as before"
