@@ -124,10 +124,21 @@ private func packages(in root: String) throws -> [String] {
 /// one side's does, it is the oldest, as the hash is of the sources that one held; and HEAD where no commit holds it yet.
 private func commandsThatShow(whatChangedSince written: String) -> [String] {
   [
-    "git diff $(git log --topo-order --format=%h --diff-merges=first-parent --no-patch -S\(written) -- "
-      + "\(folder)/\(table) | tail -1 | grep . || echo HEAD) -- \(folder) Package.swift Package.resolved",
+    "git diff \(commit(thatBroughtIn: written)) -- \(folder) Package.swift Package.resolved",
     "git status --short -- \(folder)",
   ]
+}
+
+/// The command for a hash that was written in a commit which this history does not hold, as one picked or rebased onto it:
+/// the sources it is of are in no commit here, and the one that brought it in may hold others already. So that one's own
+/// change is shown too, from its parent on.
+private func commandThatShows(sinceThePickOf written: String) -> String {
+  "git diff \(commit(thatBroughtIn: written))^ -- \(folder) Package.swift Package.resolved"
+}
+
+private func commit(thatBroughtIn written: String) -> String {
+  "$(git log --topo-order --format=%h --diff-merges=first-parent --no-patch -S\(written) -- "
+    + "\(folder)/\(table) | tail -1 | grep . || echo HEAD)"
 }
 
 /// What the table's sentence is to be replaced with, whose own words are for whoever looked at the change to write.
@@ -147,6 +158,9 @@ private func refusal(in root: String, holding written: String, because why: Stri
     \(folder), its words in Package.swift, or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
     the passes that steps have still hold is not said. These show what changed since the hash there was written, and which files git does not hold yet:
     \(commandsThatShow(whatChangedSince: written).joined(separator: "\n"))
+    Where they show nothing, the hash was written in a commit that this history does not hold, as after a pick or a rebase, \
+    and this shows what changed since the parent of the commit that brought it in here:
+    \(commandThatShows(sinceThePickOf: written))
     Look at each change there, then do one of the two in the table:
     - where a step that passed before could fail now, or is run otherwise: raise its count by one, "everyStep" or that of \
     each kind it is of, write what is stricter now as its words, and write both lines below;
@@ -213,7 +227,8 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
       #expect(now != before)
       for said in [
         "raise its count by one", "write both lines below alone", "\"\(now)\"",
-        "git diff $(git log", "git status --short",
+        "git diff $(git log", "git status --short", "after a pick or a rebase",
+        commandThatShows(sinceThePickOf: before),
       ] {
         #expect(refused.contains(said), "\(refused)")
       }
@@ -294,6 +309,35 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
       ["sh", "-c", commandsThatShow(whatChangedSince: theirs)[0]], in: repository)
     #expect(shown.contains("-one\n+ours\n"), "\(shown)")
     #expect(!shown.contains("+theirs"), "\(shown)")
+  }
+}
+
+/// Two branches that each change a source and write their own hash, one picked onto the other, whose conflict in the table
+/// was resolved by the picked one's hash.
+@Test func theCommandOfTheRefusalForAPickShowsWhatThePickedCommitChanged() throws {
+  let (ours, theirs) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
+  let sources = ["\(folder)/Ours.swift": "one\n", "\(folder)/Theirs.swift": "one\n"]
+  try inRepository(sources.merging(["\(folder)/\(table)": "before\n"]) { $1 }) { repository in
+    let main = try gitAnswer(["branch", "--show-current"], in: repository)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    try git(["switch", "--quiet", "--create", "side"], in: repository)
+    try write(
+      ["\(folder)/Theirs.swift": "theirs\n", "\(folder)/\(table)": "\(theirs)\n"], in: repository)
+    try commit("theirs", in: repository)
+    try git(["switch", "--quiet", main], in: repository)
+    try write(
+      ["\(folder)/Ours.swift": "ours\n", "\(folder)/\(table)": "\(ours)\n"], in: repository)
+    try commit("ours", in: repository)
+    let picked = try attempt(["git", "-C", repository, "cherry-pick", "--no-commit", "side"])
+    try #require(picked.end == .exited(1), "\(picked.text.asOneLog)")
+    try write(["\(folder)/\(table)": "\(theirs)\n"], in: repository)
+    try commit("theirs, picked", in: repository)
+    func shown(_ command: String) throws -> String {
+      try answer(["sh", "-c", command], in: repository)
+    }
+    #expect(try shown(commandsThatShow(whatChangedSince: theirs)[0]) == "")
+    let ofThePick = try shown(commandThatShows(sinceThePickOf: theirs))
+    #expect(ofThePick.contains("-one\n+theirs"), "\(ofThePick)")
   }
 }
 
