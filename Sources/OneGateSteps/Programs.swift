@@ -75,10 +75,10 @@ package let whereItStoppedVariable = "ONE_GATE_STOPPED"
 package let secondTryVariable = "ONE_GATE_SECOND_TRY"
 
 /// What would have a program on macOS pass over the TMPDIR it is `given`, as a step names one: the system answers with the
-/// run's folder by this variable, and puts it into the program's TMPDIR.
+/// run's folder by this variable. Without it the system answers with the user's own.
 private func variablesOverATemporaryFolder(given: [String: String]) -> [String] {
-  given["TMPDIR"] != nil && given[variableOfTheSystemsFolder] == nil
-    ? [variableOfTheSystemsFolder] : []
+  given["TMPDIR"] != nil && given[variableOfTheSystemsFolders] == nil
+    ? [variableOfTheSystemsFolders] : []
 }
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
@@ -583,8 +583,7 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 /// Its path goes through no link, no `..` and no `//`, however the temporary folder is written: swift-format never ends on
 /// a file whose path goes through `..`, and ktfmt names one whose path holds `//` by another path than it was given.
 private func newFolderOfACall() throws -> String {
-  let temporary = temporaryFolder()
-  try FileManager.default.createDirectory(atPath: temporary, withIntermediateDirectories: true)
+  let temporary = try temporaryFolderThatIsThere()
   let wanted = "\(try realPath(temporary))/\(beginningOfAFoldersName())-XXXXXX"
   var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {

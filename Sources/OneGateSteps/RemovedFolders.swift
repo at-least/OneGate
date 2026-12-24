@@ -14,6 +14,27 @@ func keep(_ folder: String) -> String {
     "; it goes as the run ends, as it cannot be marked as one that stays: \(wordsOfTheSystem())"
 }
 
+/// Which folder one is, whatever its name: no other on the machine has both while it is there.
+struct IdentityOfAFolder: Equatable, Sendable, CustomStringConvertible {
+  private let device: UInt64
+  private let inode: UInt64
+
+  init(_ its: stat) {
+    device = UInt64(truncatingIfNeeded: its.st_dev)
+    inode = UInt64(its.st_ino)
+  }
+
+  /// Read back from its `description`.
+  init?(_ text: String) {
+    let numbers = text.split(whereSeparator: \.isWhitespace).map { UInt64($0) }
+    guard numbers.count == 2, let device = numbers[0], let inode = numbers[1] else { return nil }
+    self.device = device
+    self.inode = inode
+  }
+
+  var description: String { "\(device) \(inode)" }
+}
+
 /// Removes `folder` with all it holds, and refuses, naming the first of them, where anything of it is left. One that is
 /// gone is removed. `leavingWhatIsKept` is for the folder of a run: what `keep` marked stays, with the folders around it,
 /// and is no refusal. A folder of one call or one part goes with what is marked in it, as whoever made it read what was told.
@@ -24,12 +45,15 @@ func keep(_ folder: String) -> String {
 /// user's own right to a folder away, as Go's modules are and as a reviewer may: of a folder of its own, no mount and no
 /// link, it gives that back.
 ///
+/// With `only` it is removed where it is that one, and else the one that is meant is gone.
+///
 /// It starts no program and waits for none, so a signal neither ends it nor keeps it from its start. `beforeTheFirst` is
 /// called as it comes to the first thing it removes. Answers whether the folder is gone, which it is but where something was
 /// kept.
 @discardableResult
-package func removeFolder(
-  _ folder: String, givingRightsBack: Bool = false, leavingWhatIsKept: Bool = false,
+func removeFolder(
+  _ folder: String, only identity: IdentityOfAFolder? = nil, givingRightsBack: Bool = false,
+  leavingWhatIsKept: Bool = false,
   beforeTheFirst: @escaping () -> Void = {}
 ) throws -> Bool {
   let holding = folderHolding(folder)
@@ -43,10 +67,15 @@ package func removeFolder(
     givesRightsBack: givingRightsBack, leavesWhatIsKept: leavingWhatIsKept,
     mount: try mount(of: parent), beforeTheFirst: beforeTheFirst)
   let name = Array(URL(fileURLWithPath: folder).lastPathComponent.utf8CString)
-  let isGone = removal.remove(name, in: parent, at: folder)
+  let isGone = removal.remove(name, only: identity, in: parent, at: folder)
   if isGone || removal.countOfLeft == 0 { return isGone }
   let more = removal.countOfLeft - removal.left.count
-  throw Refused(removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : ""))
+  // one command for the whole of it, as a container may have left any number of files
+  let command =
+    removal.isAnotherUsersInPart
+    ? "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it" : ""
+  throw Refused(
+    removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : "") + command)
 }
 
 private func wordsOfTheSystem() -> String { unsafe String(cString: strerror(errno)) }
@@ -130,6 +159,8 @@ private struct Removal {
   private var hasBegun = false
   private(set) var left: [String] = []
   private(set) var countOfLeft = 0
+  /// Whether something is left that another user made, as root alone, or that user, can remove it.
+  private(set) var isAnotherUsersInPart = false
 
   init(
     givesRightsBack: Bool, leavesWhatIsKept: Bool, mount: UInt64,
@@ -151,13 +182,17 @@ private struct Removal {
       beforeTheFirst()
     }
     if unsafe unlinkat(parent, name, flags) == 0 || errno == ENOENT { return true }
-    let isDenied = errno == EACCES || errno == EPERM
+    let (isDenied, isBusy) = (errno == EACCES || errno == EPERM, errno == EBUSY)
     let why = wordsOfTheSystem()
-    return leave(
-      path,
-      isDenied && its.st_uid != geteuid()
-        ? "\(why), as it is the user's of number \(its.st_uid): sudo rm -rf \(quotedForTheShell(path)), where nothing is mounted in it"
-        : why)
+    // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
+    if isBusy, isAMount(name, in: parent) { return leaveTheMount(path) }
+    return isDenied ? leave(path, denied: why, its) : leave(path, why)
+  }
+
+  private mutating func leave(_ path: String, denied why: String, _ its: stat) -> Bool {
+    guard its.st_uid != geteuid() else { return leave(path, why) }
+    isAnotherUsersInPart = true
+    return leave(path, "\(why), as it is the user's of number \(its.st_uid)")
   }
 
   private mutating func leave(_ path: String, _ why: String) -> Bool {
@@ -166,37 +201,32 @@ private struct Removal {
     return false
   }
 
+  private mutating func leaveTheMount(_ path: String) -> Bool {
+    leave(path, "a mount, of which nothing is removed: umount \(quotedForTheShell(path))")
+  }
+
   /// Whether `name`, in the folder that `parent` is of, is gone after it. What stays by its mark is none that is left.
-  mutating func remove(_ name: [CChar], in parent: Int32, at path: String) -> Bool {
+  mutating func remove(
+    _ name: [CChar], only identity: IdentityOfAFolder? = nil, in parent: Int32, at path: String
+  ) -> Bool {
     var its = stat()
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? true : leave(path, wordsOfTheSystem())
     }
+    if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
       return unlink(name, its, in: parent, at: path, flags: 0)
     }
     if leavesWhatIsKept, isMarked(name, in: parent) { return false }
     do {
-      guard try isOfThisMount(name, its, in: parent) else {
-        return leave(path, "a mount, of which nothing is removed: umount it")
+      switch try opened(name, its, in: parent) {
+      case .none: return true
+      case .aMount: return leaveTheMount(path)
+      case .folder(let folder):
+        defer { close(folder) }
+        guard try removeAll(in: folder, at: path) else { return false }
       }
-    } catch { return leave(path, "\(error)") }
-    let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-    var folder = unsafe openat(parent, name, flags)
-    if folder < 0, errno == EACCES, givesRightsBack,
-      unsafe fchmodat(parent, name, 0o700, AT_SYMLINK_NOFOLLOW) == 0
-    {
-      folder = unsafe openat(parent, name, flags)
-    }
-    guard folder >= 0 else {
-      return errno == ENOENT ? true : leave(path, wordsOfTheSystem())
-    }
-    defer { close(folder) }
-    // where it may not, what cannot be removed out of it then says so
-    if givesRightsBack, its.st_mode & 0o700 != 0o700 { _ = fchmod(folder, 0o700) }
-    do {
-      guard try removeAll(in: folder, at: path) else { return false }
-    } catch { return leave(path, "\(error)") }
+    } catch { return leave(path, denied: "\(error)", its) }
     return unlink(name, its, in: parent, at: path, flags: AT_REMOVEDIR)
   }
 
@@ -232,18 +262,84 @@ private struct Removal {
     return isThere(bytes + mark)
   }
 
-  /// Told before anything of the folder is opened or its rights are changed.
-  private func isOfThisMount(_ name: [CChar], _ its: stat, in parent: Int32) throws -> Bool {
+  private enum Opened {
+    case folder(Int32)
+    case aMount
+    case none
+  }
+
+  /// The folder that `its` tells of, opened to be read, its rights given back where they are to be. What is judged is what is
+  /// changed and read: neither a mount nor another folder that takes its place meanwhile is changed.
+  private func opened(_ name: [CChar], _ its: stat, in parent: Int32) throws -> Opened {
+    let rightsAreGivenBack = givesRightsBack && its.st_mode & 0o700 != 0o700
+    let another = Refused("another took its place as it was to be removed")
     #if os(Linux)
+      // its place alone is opened by its name, which asks for no right to it, and the rest goes by that descriptor
       let place = unsafe openat(
         parent, name, openedForItsPlaceAlone | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard place >= 0 else {
+        if errno == ENOENT { return .none }
         throw Refused("its mount cannot be told: \(wordsOfTheSystem())")
       }
       defer { close(place) }
-      return try OneGateSteps.mount(of: place) == mount
+      guard try OneGateSteps.mount(of: place) == mount else { return .aMount }
+      guard try identity(of: place) == IdentityOfAFolder(its) else { throw another }
+      let path = "/proc/self/fd/\(place)"
+      // where it may not, what cannot be removed out of it then says so
+      if rightsAreGivenBack { unsafe chmod(path, 0o700) }
+      let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      guard folder >= 0 else { throw Refused(wordsOfTheSystem()) }
+      return .folder(folder)
     #else
-      return UInt64(bitPattern: Int64(its.st_dev)) == mount
+      guard UInt64(bitPattern: Int64(its.st_dev)) == mount else { return .aMount }
+      let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+      var folder = unsafe openat(parent, name, flags)
+      if folder < 0, errno == EACCES, givesRightsBack,
+        // by its name, as the system opens none that this user may not read
+        unsafe fchmodat(parent, name, 0o700, AT_SYMLINK_NOFOLLOW) == 0
+      {
+        folder = unsafe openat(parent, name, flags)
+      }
+      guard folder >= 0 else {
+        if errno == ENOENT { return .none }
+        throw Refused(wordsOfTheSystem())
+      }
+      do {
+        guard try OneGateSteps.mount(of: folder) == mount else {
+          close(folder)
+          return .aMount
+        }
+        guard try identity(of: folder) == IdentityOfAFolder(its) else { throw another }
+      } catch {
+        close(folder)
+        throw error
+      }
+      if rightsAreGivenBack { _ = fchmod(folder, 0o700) }
+      return .folder(folder)
+    #endif
+  }
+
+  private func identity(of descriptor: Int32) throws -> IdentityOfAFolder {
+    var its = stat()
+    guard unsafe fstat(descriptor, &its) == 0 else {
+      throw Refused("which folder it is cannot be told: \(wordsOfTheSystem())")
+    }
+    return IdentityOfAFolder(its)
+  }
+
+  /// Whether another file or folder is mounted under that name; false where that cannot be told, as what kept it from being
+  /// removed is told then.
+  private func isAMount(_ name: [CChar], in parent: Int32) -> Bool {
+    #if os(Linux)
+      let place = unsafe openat(parent, name, openedForItsPlaceAlone | O_NOFOLLOW | O_CLOEXEC)
+      guard place >= 0 else { return false }
+      defer { close(place) }
+      guard let its = try? OneGateSteps.mount(of: place) else { return false }
+      return its != mount
+    #else
+      var its = stat()
+      return unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0
+        && UInt64(bitPattern: Int64(its.st_dev)) != mount
     #endif
   }
 }

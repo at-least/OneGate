@@ -18,8 +18,9 @@ package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 
   else { return work() }
   return saidWhenSignalled {
     do {
-      // to the errors, as what a subcommand prints may be another program's to read
-      return try inAFolderOfTheRun(say: { say(.failed($0)) }, work)
+      // a gate alone tells of the folders of others, as the errors of another subcommand may be a program's to read too
+      return try inAFolderOfTheRun(
+        say: words.first == "test" ? { say(.failed($0)) } : nil, work)
     } catch {
       if let status = interruptedStatus { return status }
       say(.failed("one-gate: \(error)"))

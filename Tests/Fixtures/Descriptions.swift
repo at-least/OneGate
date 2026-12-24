@@ -66,18 +66,12 @@ package func oneGate(
 ) throws -> (end: End, text: OutputAndErrors) {
   let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
-  // a temporary folder of the call's own, as else the program tells of the moments it waits for another test's to make its
-  // own folder in the one they share
-  return try inFolder { temporary in
-    try attempt(
-      limited + ["env"] + onThisMachine(environment) + [
-        "PATH=\(try folderOfOneGate()):\(path)", "one-gate",
-      ]
-        + words, in: folder,
-      environment: .ofThisProcess(
-        adding: asTheTemporaryFolder(temporary).merging(environment) { $1 }),
-      stoppingAfter: seconds)
-  }
+  return try attempt(
+    limited + ["env"] + onThisMachine(environment) + [
+      "PATH=\(try folderOfOneGate()):\(path)", "one-gate",
+    ]
+      + words, in: folder, environment: .ofThisProcess(adding: environment),
+    stoppingAfter: seconds)
 }
 
 public func folderOfOneGate() throws -> String {

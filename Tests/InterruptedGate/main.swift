@@ -503,7 +503,7 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
   }
   exit(0)
 }
-if place == "deletes-what-killed-runs-left" {
+if place == "deletes-folders-of-ended-runs" {
   // a signal comes as the first removal is told of
   reportSignalsByTheGate()
   handleSignals()
@@ -521,6 +521,19 @@ if place == "deletes-what-killed-runs-left" {
     exit(status)
   }
 }
+#if os(macOS)
+  if place == "says-the-systems-folders" {
+    // the last first, as Foundation may ask for the temporary one, and the system writes what it answers into TMPDIR
+    for name in [_CS_DARWIN_USER_CACHE_DIR, _CS_DARWIN_USER_TEMP_DIR] {
+      var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+      let bytes = unsafe confstr(name, &path, path.count)
+      print(bytes > 0 ? text(ofName: Array(path.prefix(bytes))) : "none")
+    }
+    print(NSTemporaryDirectory())
+    print(environmentOfTheGate["TMPDIR"] ?? "none")
+    exit(0)
+  }
+#endif
 if place == "says" {
   let part = Part("said", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     try steps.check("passes") {}

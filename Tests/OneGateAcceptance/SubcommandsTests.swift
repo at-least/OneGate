@@ -241,10 +241,9 @@ import Testing
       let (lines, said) = ("\(home)/lines", "\(home)/said")
       let end = try Running(
         [try besideTheTests("one-gate"), "due"] + words, in: home,
-        environment: .ofThisProcess(
-          adding: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"].merging(
-            asTheTemporaryFolder(home)
-          ) { $1 }),
+        environment: .ofThisProcess(adding: [
+          "PATH": "\(home)/bin", "HOME": "\(home)/nobody", "TMPDIR": home,
+        ]),
         output: .file(lines), errors: .file(said)
       ).wait()
       return (

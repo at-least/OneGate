@@ -1053,7 +1053,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
   is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
   or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one, and its
-  temporary folder by the next run of any kind.
+  temporary folder by the next run of a subcommand that makes one, which is every one but `test-main` and `version`.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -1064,31 +1064,48 @@ Every run of a subcommand but `test-main` and `version` makes one folder in the 
 starts for theirs, by `TMPDIR`: checks, steps, builds, the tests' own programs, the compiler, and OneGate's own files. As
 the run ends, by a failure or a signal too, the folder goes with all that was left in it, so no test and no SwiftPM fills the
 machine's (each start of `swiftc` leaves a folder `TemporaryDirectory.*` there, and each SwiftPM command some of them and
-lock files). A gate that a step starts makes its own inside that of the gate around it. `inAFolderOfTheRun` in
+lock files). A gate that a step starts makes its own beside that of the gate around it, as it may outlive that one, and
+in a folder that the step names by `TMPDIR` where it does. `inAFolderOfTheRun` in
 Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 
-- Its path is `<temporary folder>/og/<six letters>`, on Linux with the user's number after `og`, as all users have one
-  `/tmp`. It is that short for the sockets that tests make below it, whose paths the system bounds;
-  `aSocketsPathHasRoomBelowTheFolderOfARunAndOfARunInsideIt` holds how many bytes are left.
+- Its path is `<temporary folder>/og+<six letters>`. It is that short for the sockets that tests make below it, whose paths
+  the system bounds; `aSocketsPathHasRoomBelowTheFolderOfARun` holds how many bytes are left.
 - On macOS Foundation asks the system for the temporary folder and reads `TMPDIR` only where the system has no answer, so
-  a run also sets `DIRHELPER_USER_DIR_SUFFIX`, by which the system answers with the run's folder. It is in no manual.
-- A run that was killed leaves its folder. The next run of any repository removes it and says how many it removed: a run
-  holds its folder by a lock that the kernel lets go as the run ends, so one that goes on keeps its own. Nothing else in
-  the machine's temporary folder is looked at.
-- What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it holds
-  and named, and a folder whose rights a program took away is given them back first (`removeFolder` in
-  Sources/OneGateSteps/RemovedFolders.swift).
+  a run also sets `DIRHELPER_USER_DIR_SUFFIX` to its folder's name, by which the system answers with that folder. It is in
+  no manual. The system answers with a folder of that name in the user's cache folder too, which the run makes and removes
+  with the other: `swiftc` keeps modules there, so the first call of a run that takes no other place for them is slower
+  by a second or two. A run in a folder that a step names by `TMPDIR` sets no such name.
+- A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` alone says
+  how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
+  a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
+  somebody runs that. What runs there are is told by a folder beside theirs, `og`, on Linux with the user's number
+  after it, as all users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel
+  lets go as the run ends, with the device and the inode of the folder that the run made. That folder alone is removed,
+  so another program's of the same name stands, and nothing else of the machine's temporary folder is looked at.
+- What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it
+  holds and named, with the `umount` to run, and a folder whose rights a program took away is given them back first
+  (`removeFolder` in Sources/OneGateSteps/RemovedFolders.swift).
 - A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
   until it is deleted by hand.
+- A step that removes the folder itself (`rm -rf "$TMPDIR"`) fails, and each after it is refused by its name: it is not
+  made again.
 - Where a check or a step left more entries there than `entriesLeftUnsaid` in Sources/OneGateSteps/EntriesLeft.swift, the
   part says how many as it ends, with what the most of their names begin with. It fails nothing.
 - **A step keeps nothing there from one run to the next**: a cache goes to a folder of its own, as one of `~/.cache`.
 - **A program that a run starts and that goes on after it**, as a server that is left running, loses its temporary folder
-  as the run ends: it is given another by its own `TMPDIR`.
+  as the run ends: it is given another by its own `TMPDIR`. On macOS it is started without `DIRHELPER_USER_DIR_SUFFIX`
+  too: where it asks the system for its temporary folder after the run, the system makes the run's anew, which root alone
+  can remove then.
 - A step that names `TMPDIR` in its `"environment"` keeps its own, which is not removed. On macOS Foundation then answers
   that step's programs with the user's own temporary folder, as it does wherever no run gives one.
 - SwiftPM reads a package's manifest anew in the first command of a run, as it keeps what it read by the environment too:
   some tenths of a second for each package. Nothing is compiled anew for it.
+- A step that opens a folder of its own `mktemp -d` to another user of the machine, as for a server that runs as a user
+  of its own, has that user refused ("Permission denied"): the run's folder around it is open to the user of the run
+  alone. Such a step makes it outside, as by `mktemp -d /tmp/kite.XXXXXX`, and removes it itself.
+- macOS's own `mktemp`, `getconf` and `xcrun` go by neither variable, and make theirs in the user's own temporary folder.
+  `mktemp -d "${TMPDIR%/}/kite.XXXXXX"` makes one in the run's on both systems. A program in a simulator has the device's
+  own temporary folder, which goes with the device.
 - What `TMPDIR` does not reach stays as it was. A path that a program writes as `/tmp/…` itself is in the machine's
   `/tmp`, so two steps can still agree on one. Java on Linux reads no `TMPDIR`: Gradle, detekt and ktfmt have `/tmp`
   for theirs, where no `-Djava.io.tmpdir` gives them another.

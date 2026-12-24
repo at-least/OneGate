@@ -285,7 +285,7 @@ private func waitUntilHeld(
 
 /// Takes `lock` of the folder at `path`, which guards `what` and beside which no file may stand: so its holder says nowhere
 /// who it is, and those that wait stand in no line.
-func takeAFolder(
+private func takeAFolder(
   _ descriptor: Int32, _ lock: Int32, _ path: String, of what: String,
   sayingEach period: Duration, say: (Line) -> Void
 ) throws {

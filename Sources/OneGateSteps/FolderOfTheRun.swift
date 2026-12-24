@@ -4,12 +4,37 @@ import Foundation
 package enum FolderOfTheRun {
   /// That of the run under way on this thread, none but in the program itself: a test that runs a gate's parts in its own
   /// process has what every other test there makes beside it.
-  @TaskLocal package static var current: String?
+  @TaskLocal static var current: FolderOfARun?
 
-  /// The one folder of a machine's temporary folder that holds the runs' own, a few letters long, as a program makes a
-  /// socket below, whose path has `bytesOfASocketsPath` at the most. On Linux it names the user, as all users have one /tmp;
-  /// macOS gives each a temporary folder of its own.
-  static var nameOfAll: String {
+  /// How each one's name begins, with a character that mkdtemp writes in no name, so that no other program makes one by
+  /// chance. It is short, as a program makes a socket below, whose path has `bytesOfASocketsPath` at the most.
+  static let beginningOfAName = "og+"
+  private static let letters = Array(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+  private static let lettersOfAName = 6
+
+  static func newName() -> String {
+    beginningOfAName
+      + String((0..<lettersOfAName).map { _ in letters[Int.random(in: letters.indices)] })
+  }
+
+  static func isAName(_ name: String) -> Bool {
+    name.hasPrefix(beginningOfAName) && name.count == beginningOfAName.count + lettersOfAName
+      && name.dropFirst(beginningOfAName.count).allSatisfy(letters.contains)
+  }
+
+  /// The machine's temporary folder where `temporary` is what this process has for its own: the one that a run's folder
+  /// stands in, as a run inside a run has its own beside the outer's. It outlives an outer one that is killed, by hours as
+  /// the gate of `--unattended` does its supervisor, and the outer's folder goes then with all that is in it. Any other is
+  /// taken as it is, as one that a step has named.
+  static func machinesFolder(whereItsOwnIs temporary: String) -> String {
+    isAName(URL(fileURLWithPath: temporary).lastPathComponent)
+      ? folderHolding(temporary) : temporary
+  }
+
+  /// The folder in the same temporary folder that holds a file for each run. On Linux it names the user, as all users have
+  /// one /tmp; macOS gives each a temporary folder of its own.
+  static var nameOfTheFiles: String {
     #if os(macOS)
       "og"
     #else
@@ -17,71 +42,123 @@ package enum FolderOfTheRun {
     #endif
   }
 
-  /// How the name of a run's folder ends, in which mkdtemp fills six letters in.
-  static let template = "XXXXXX"
-
-  /// The path of a run's folder in the temporary folder `temporary`, its letters to be filled in.
-  static func path(in temporary: String) -> String { "\(temporary)/\(nameOfAll)/\(template)" }
-
   /// The bytes a socket's path has room for (`sun_path`, its NUL left out).
   static var bytesOfASocketsPath: Int { MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 1 }
 }
 
-/// The folder what this process makes for itself goes in: the run's, where a run of this program made one, in this process
-/// or in one that started it.
-package func temporaryFolder() -> String {
-  #if os(macOS)
-    // the system may have answered this process before the variables were set, and is not asked again then
-    if let inTheSystems = environmentOfTheGate[variableOfTheSystemsFolder],
-      let given = environmentOfTheGate["TMPDIR"].map(withoutTheLastSlash),
-      given.hasSuffix("/\(inTheSystems)")
-    {
-      return given
-    }
-  #endif
-  return withoutTheLastSlash(FileManager.default.temporaryDirectory.path)
+/// A run's folder, and which one it was as the run made it, as another may stand there under its name since.
+struct FolderOfARun: Sendable {
+  let path: String
+  let identity: IdentityOfAFolder
+
+  var isThere: Bool {
+    var its = stat()
+    return unsafe lstat(path, &its) == 0 && IdentityOfAFolder(its) == identity
+  }
 }
 
-private func withoutTheLastSlash(_ path: String) -> String {
-  path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+/// Where a run makes a folder of its name: in the temporary folder first, and on macOS in the user's cache folder too, as the
+/// system answers with both by one name (`variableOfTheSystemsFolders`).
+struct PlacesOfARun {
+  let temporary: String
+  /// None where the temporary folder is not the system's, as one that a step or a test names: the system's answers are the
+  /// user's own folders then.
+  let cache: String?
+
+  var all: [String] { [temporary] + [cache].compactMap { $0 } }
+
+  static func ofThisMachine() -> PlacesOfARun {
+    let machines = FolderOfTheRun.machinesFolder(whereItsOwnIs: temporaryFolder())
+    #if os(macOS)
+      let systems = foldersOfTheSystem()
+      if let temporary = systems.temporary, isOneFolder(temporary, machines) {
+        return PlacesOfARun(temporary: machines, cache: systems.cache)
+      }
+    #endif
+    return PlacesOfARun(temporary: machines, cache: nil)
+  }
+
+  #if os(macOS)
+    /// By what stands there, as one of them may be written through a link (`/var` is one).
+    private static func isOneFolder(_ path: String, _ other: String) -> Bool {
+      let both = [path, other].map { path -> IdentityOfAFolder? in
+        var its = stat()
+        return unsafe stat(path, &its) == 0 ? IdentityOfAFolder(its) : nil
+      }
+      return both[0] != nil && both[0] == both[1]
+    }
+  #endif
+}
+
+/// The folder what this process makes for itself goes in: the run's, where a run of this program made one, in this process
+/// or in one that started it. TMPDIR is read here, as Foundation asks the system first on macOS, which answers no other
+/// folder than one in the user's own.
+package func temporaryFolder() -> String {
+  guard let given = environmentOfTheGate["TMPDIR"], !given.isEmpty else {
+    return FileManager.default.temporaryDirectory.path
+  }
+  return URL(fileURLWithPath: given).path
+}
+
+/// What is told where a run's folder `path` is gone, `after` what, if that is known.
+func isGoneAndNotMadeAgain(_ path: String, after entry: String? = nil) -> String {
+  "the run's temporary folder \(path) is gone\(entry.map { " after \($0)" } ?? ""), and is not made again: let a step "
+    + "remove what it made in $TMPDIR, and not $TMPDIR itself"
+}
+
+/// `temporaryFolder()`, there to make something in. One that a run made and that is gone is not made again: nothing would
+/// remove it, as its run removes the one it made.
+func temporaryFolderThatIsThere() throws -> String {
+  let folder = temporaryFolder()
+  if FolderOfTheRun.isAName(URL(fileURLWithPath: folder).lastPathComponent) {
+    guard FileManager.default.fileExists(atPath: folder) else {
+      throw Refused(isGoneAndNotMadeAgain(folder))
+    }
+  } else {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+  }
+  return folder
 }
 
 /// `work`'s answer, with a temporary folder of this run's own, in the machine's, which this process and all it starts have
 /// for theirs until it ends; then it is removed, whether a signal ended the work or not, but for what `keep` marked in it.
 /// It is called before the process has a second thread, as it sets variables of the environment.
 ///
-/// The run holds it by a lock, which the kernel lets go once this process has ended, however it ended. So what runs left
-/// that were killed is told from what runs under way have, and is removed first. `say` is of standard error, as another
-/// program may read a command's output.
+/// What runs left that have ended is removed first (`FilesOfTheRuns`). `say` is told of that, and has nothing to tell where
+/// there was none; nil for a run whose errors another program may read.
 package func inAFolderOfTheRun(
-  say: @escaping (_ text: String) -> Void, _ work: () -> Int32
+  say: ((_ text: String) -> Void)?, _ work: () -> Int32
 ) throws -> Int32 {
-  let temporary = withoutTheLastSlash(FileManager.default.temporaryDirectory.path)
-  let all = try FolderOfAll(in: temporary)
-  defer { close(all.descriptor) }
-  let its = try all.whileHeld(say: say) { try all.newFolderHeld() }
+  let files = try FilesOfTheRuns(in: PlacesOfARun.ofThisMachine())
+  defer { close(files.descriptor) }
+  let its = try files.newFolder()
   defer { close(its.lock) }
-  giveToAllItStarts(temporaryFolder: its.folder, in: temporary)
-  removeWhatKilledRunsLeft(in: all, say: say)
+  giveToAllItStarts(temporaryFolder: its.folders[0].path, isInTheSystems: its.folders.count > 1)
+  files.removeFoldersOfEndedRuns(say: say)
   if let status = interruptedStatus {
-    remove(its.folder, say: say)
+    remove(its, of: files, say: say)
     return status
   }
-  let status = FolderOfTheRun.$current.withValue(its.folder, operation: work)
-  remove(its.folder, say: say)
+  let status = FolderOfTheRun.$current.withValue(its.folders[0], operation: work)
+  remove(its, of: files, say: say)
   return status
 }
 
+private let whatIsRemovedLater = ": the next run of one-gate removes what then can be"
+
 /// Removes this run's folder as it ends.
-private func remove(_ folder: String, say: (String) -> Void) {
+private func remove(
+  _ its: FilesOfTheRuns.Held, of files: FilesOfTheRuns, say: ((String) -> Void)?
+) {
+  let folder = its.folders[0].path
   do {
-    guard try removeFolder(folder, givingRightsBack: true, leavingWhatIsKept: true) else { return }
+    guard try files.remove(its.name, its.folders.map(\.identity)) else { return }
     tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
   } catch {
-    tellOfWhatIsLeft(
-      "the run's temporary folder \(folder), which cannot be removed whole: \(error)",
-      later: ": the next run of one-gate removes what then can be"
-    ) { line in
+    let left =
+      "the run's temporary folder \(folder), which cannot be removed whole: \(error)"
+    guard let say else { return tellOfTheEnd(left: left) }
+    tellOfWhatIsLeft(left, later: whatIsRemovedLater) { line in
       switch line {
       case .passed(let text), .failed(let text): say(text)
       }
@@ -89,20 +166,30 @@ private func remove(_ folder: String, say: (String) -> Void) {
   }
 }
 
-/// The folder of a machine's temporary folder in which each run has its own.
-private struct FolderOfAll {
+/// The folder that tells which runs have a folder in the temporary folder of `places`: it has a file for each, under the
+/// name of the run's folder, which the run holds by a lock for its life. The kernel lets that go once the process has ended,
+/// however it ended. In the file stand the device and the inode of the folder that the run made in each of
+/// `places`, a line for one, and that one alone is removed for it: a folder of another program's that has the name is none of the run's.
+///
+/// No run waits for another. One that finds the file it made held, or gone from its name, met another that looked for what
+/// ended runs left, and takes another name.
+struct FilesOfTheRuns {
+  /// The folders of a run, that in the temporary folder first, and the descriptor of its file, by which a process holds it.
+  typealias Held = (name: String, folders: [FolderOfARun], lock: Int32)
+
+  let places: PlacesOfARun
   let path: String
   let descriptor: Int32
 
-  private static let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-
-  /// Makes it where it is not there yet, and refuses one that is not this user's alone: on a machine of several users
-  /// another could have made it, to read what this one's programs write there.
-  init(in temporary: String) throws {
-    path = "\(temporary)/\(FolderOfTheRun.nameOfAll)"
+  /// Makes it where it is not there yet, and refuses one that is a link, or that is not this user's alone: on a machine of
+  /// several users another could write there which folders are to be removed.
+  init(in places: PlacesOfARun) throws {
+    self.places = places
+    let temporary = places.temporary
+    path = "\(temporary)/\(FolderOfTheRun.nameOfTheFiles)"
     try FileManager.default.createDirectory(atPath: temporary, withIntermediateDirectories: true)
     guard unsafe mkdir(path, 0o700) == 0 || errno == EEXIST else { throw Self.refused(path) }
-    descriptor = unsafe open(path, Self.flags)
+    descriptor = unsafe open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard descriptor >= 0 else { throw Self.refused(path) }
     do { try refuseWhereItIsNotThisUsersAlone() } catch {
       close(descriptor)
@@ -111,118 +198,173 @@ private struct FolderOfAll {
   }
 
   private func refuseWhereItIsNotThisUsersAlone() throws {
-    var its = stat()
-    guard unsafe fstat(descriptor, &its) == 0 else { throw Self.refused(path) }
+    let its = try status(of: descriptor)
+    let refused =
+      "this run has no temporary folder of its own, as \(path), which tells what runs there are, is"
     guard its.st_uid == geteuid() else {
       throw Refused(
-        "this run has no temporary folder of its own, which it makes in \(path): that is the user's of number "
-          + "\(its.st_uid), who could read what this run's programs write there: run the command again with TMPDIR set to a "
-          + "folder of your own")
-    }
-    guard its.st_mode & 0o022 == 0 else {
-      throw Refused(
-        "this run has no temporary folder of its own, which it makes in \(path): others may write in that, and so put "
-          + "theirs in its place: chmod go-w \(quotedForTheShell(path)), then run the command again"
+        "\(refused) the user's of number \(its.st_uid): run the command again with TMPDIR set to a folder of your own"
       )
     }
+    guard its.st_mode & 0o777 == 0o700 else {
+      throw Refused(
+        "\(refused) not open to its user alone (\(String(its.st_mode & 0o777, radix: 8))): chmod 700 "
+          + "\(quotedForTheShell(path)), then run the command again")
+    }
+  }
+
+  private func status(of descriptor: Int32) throws -> stat {
+    var its = stat()
+    guard unsafe fstat(descriptor, &its) == 0 else { throw Self.refused(path) }
+    return its
   }
 
   private static func refused(_ path: String) -> Refused {
     let why = unsafe String(cString: strerror(errno))
     return Refused(
-      "this run has no temporary folder of its own, which it makes in \(path): \(why): look at that folder and at the one "
-        + "it is in with ls -ld, and at the room left there with df -h")
+      "this run has no temporary folder of its own, for which it makes \(path): \(why): look at what stands there and at the "
+        + "folder it is in with ls -ld, and at the room left there with df -h")
   }
 
-  /// No other run makes its folder or looks for those of killed runs meanwhile, so none takes one that is made and not
-  /// held yet for one that was left.
-  func whileHeld<Made>(say: (String) -> Void, _ work: () throws -> Made) throws -> Made {
-    try takeAFolder(
-      descriptor, LOCK_EX, path, of: "the folder of the runs' temporary folders",
-      sayingEach: .seconds(60)
-    ) { line in
-      switch line {
-      case .passed(let text), .failed(let text): say(text)
+  func newFolder() throws -> Held {
+    while true {
+      try refuseIfInterrupted()
+      let name = FolderOfTheRun.newName()
+      let lock = unsafe openat(
+        descriptor, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+      guard lock >= 0 else {
+        if errno == EEXIST { continue }
+        throw Self.refused("\(path)/\(name)")
       }
-    }
-    defer { flock(descriptor, LOCK_UN) }
-    return try work()
-  }
-
-  /// A folder for this run, and the descriptor by which this process holds it.
-  func newFolderHeld() throws -> (folder: String, lock: Int32) {
-    var template = Array("\(path)/\(FolderOfTheRun.template)".utf8CString)
-    guard let made = unsafe mkdtemp(&template) else { throw Self.refused(path) }
-    let folder = unsafe String(cString: made)
-    let lock = unsafe open(folder, Self.flags)
-    guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw Self.refused(folder) }
-    return (folder, lock)
-  }
-
-  /// Holds the folder `name` where the run it was made for has ended, else answers none.
-  func heldWhereItsRunHasEnded(_ name: [CChar]) -> Int32? {
-    // nothing else is ever made there
-    guard name.count == FolderOfTheRun.template.utf8.count + 1 else { return nil }
-    let lock = unsafe openat(descriptor, name, Self.flags)
-    guard lock >= 0 else { return nil }
-    var its = stat()
-    // one that another run removed after it was opened is gone
-    if flock(lock, LOCK_EX | LOCK_NB) == 0,
-      unsafe fstatat(descriptor, name, &its, AT_SYMLINK_NOFOLLOW) == 0
-    {
-      return lock
-    }
-    close(lock)
-    return nil
-  }
-}
-
-/// Each is held as it is removed and let go before the next, so any number of them can be there. Once a signal has come, no
-/// other is begun. One that holds what a line told its reader to look at stays, and is no news at each run.
-private func removeWhatKilledRunsLeft(in all: FolderOfAll, say: @escaping (String) -> Void) {
-  let began = ContinuousClock.now
-  var removed = 0
-  var isBegun = false
-  func sayTheBeginning() {
-    if isBegun { return }
-    isBegun = true
-    say("one-gate: removing the temporary folders of runs that were killed, in \(all.path)")
-  }
-  do {
-    var stopped: (any Error)?
-    try eachName(inFolderOf: all.descriptor) { name in
-      if isInterrupted { return false }
       do {
-        guard let lock = try all.whileHeld(say: say, { all.heldWhereItsRunHasEnded(name) }) else {
-          return true
+        if try isHeld(lock, name), let folders = try newFolders(name, toldIn: lock) {
+          return (name, folders, lock)
         }
-        defer { close(lock) }
-        let folder = "\(all.path)/\(text(ofName: name))"
+      } catch {
+        close(lock)
+        throw error
+      }
+      close(lock)
+    }
+  }
+
+  /// Nil where the name is another program's folder already. The file is there and held before a folder is, so a run that
+  /// is killed between the two, or before it wrote which folders it made, leaves none but empty ones.
+  private func newFolders(_ name: String, toldIn file: Int32) throws -> [FolderOfARun]? {
+    var made: [FolderOfARun] = []
+    func undone(_ why: Refused) -> Refused {
+      for one in made { unsafe rmdir(one.path) }
+      unsafe unlinkat(descriptor, name, 0)
+      return why
+    }
+    for place in places.all {
+      let folder = "\(place)/\(name)"
+      guard unsafe mkdir(folder, 0o700) == 0 else {
+        let isAnothers = errno == EEXIST
+        let why = undone(Self.refused(folder))
+        if isAnothers { return nil }
+        throw why
+      }
+      var its = stat()
+      guard unsafe lstat(folder, &its) == 0 else { throw undone(Self.refused(folder)) }
+      made.append(FolderOfARun(path: folder, identity: IdentityOfAFolder(its)))
+    }
+    let bytes = Array(made.map { "\($0.identity)\n" }.joined().utf8)
+    guard unsafe write(file, bytes, bytes.count) == bytes.count else {
+      throw undone(Self.refused("\(path)/\(name)"))
+    }
+    return made
+  }
+
+  /// Whether this process holds the file it opened now, and that is the one under its name still.
+  private func isHeld(_ file: Int32, _ name: String) throws -> Bool {
+    guard flock(file, LOCK_EX | LOCK_NB) == 0 else {
+      if errno == EWOULDBLOCK { return false }
+      throw Self.refused("\(path)/\(name)")
+    }
+    var its = stat()
+    guard unsafe fstatat(descriptor, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+    return IdentityOfAFolder(its) == IdentityOfAFolder(try status(of: file))
+  }
+
+  /// Whether the folders that the run `name` made are gone after it, and then its file with them. It is called by who holds
+  /// the file. `identities` are of `places`, in their order; with none the run was killed before it wrote them, and what it
+  /// made is empty.
+  func remove(
+    _ name: String, _ identities: [IdentityOfAFolder], beforeTheFirst: @escaping () -> Void = {}
+  ) throws -> Bool {
+    var isGone = true
+    var left: [String] = []
+    if identities.isEmpty {
+      for place in places.all { unsafe rmdir("\(place)/\(name)") }
+    }
+    for (place, identity) in zip(places.all, identities) {
+      do {
+        let isRemoved = try removeFolder(
+          "\(place)/\(name)", only: identity, givingRightsBack: true, leavingWhatIsKept: true,
+          beforeTheFirst: beforeTheFirst)
+        if !isRemoved { isGone = false }
+      } catch { left.append("\(error)") }
+    }
+    if !left.isEmpty { throw Refused(left.joined(separator: "; ")) }
+    if isGone { unsafe unlinkat(descriptor, name, 0) }
+    return isGone
+  }
+
+  /// Each is held as it is removed and let go before the next, so any number of them can be there. Once a signal has come,
+  /// no other is begun. One that holds what a line told its reader to look at stays, and is no news at each run.
+  func removeFoldersOfEndedRuns(say: ((String) -> Void)?) {
+    let temporary = places.temporary
+    let began = ContinuousClock.now
+    var (begun, removed) = (0, 0)
+    do {
+      try eachName(inFolderOf: descriptor) { bytes in
+        if isInterrupted { return false }
+        let name = text(ofName: bytes)
+        // another program's file there is no run's
+        guard FolderOfTheRun.isAName(name) else { return true }
+        let file = unsafe openat(
+          descriptor, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return true }
+        defer { close(file) }
+        let before = begun
         do {
-          let isGone = try removeFolder(
-            folder, givingRightsBack: true, leavingWhatIsKept: true, beforeTheFirst: sayTheBeginning
-          )
-          if isGone { removed += 1 }
+          guard try status(of: file).st_mode & S_IFMT == S_IFREG, try isHeld(file, name) else {
+            return true
+          }
+          let isGone = try remove(name, identities(toldIn: file)) {
+            if begun == 0 {
+              say?(
+                "one-gate: removing the temporary folders of runs that have ended, in \(temporary)"
+              )
+            }
+            begun += 1
+          }
+          if isGone, begun > before { removed += 1 }
         } catch {
-          say(
-            "one-gate: the temporary folder \(folder), whose run has ended, cannot be removed whole: \(error)"
+          say?(
+            "one-gate: the temporary folder \(temporary)/\(name), whose run has ended, cannot be removed whole: \(error)\(whatIsRemovedLater)"
           )
         }
         return true
-      } catch {
-        stopped = error
-        return false
       }
+    } catch {
+      say?("one-gate: what ended runs left in \(temporary) is not looked for to the end: \(error)")
     }
-    if let stopped { throw stopped }
-  } catch {
-    if !isInterrupted {
-      say("one-gate: what killed runs left in \(all.path) is not looked for to the end: \(error)")
+    if removed > 0 {
+      say?(
+        "one-gate: removed \(removed) temporary \(removed == 1 ? "folder" : "folders") of runs that have ended, "
+          + "in \(temporary) (\(seconds(since: began))s)")
     }
   }
-  if removed > 0 {
-    say(
-      "one-gate: removed \(removed) temporary \(removed == 1 ? "folder" : "folders") of runs that were killed, "
-        + "in \(all.path) (\(seconds(since: began))s)")
+
+  /// None where the run was killed as it wrote them.
+  private func identities(toldIn file: Int32) -> [IdentityOfAFolder] {
+    var bytes = [UInt8](repeating: 0, count: 256)
+    let length = unsafe read(file, &bytes, bytes.count)
+    let told = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
+    guard told.last == "\n" else { return [] }
+    let each = told.split(separator: "\n").map { IdentityOfAFolder(String($0)) }
+    return each.contains(nil) ? [] : each.compactMap { $0 }
   }
 }
