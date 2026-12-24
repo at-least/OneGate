@@ -309,6 +309,14 @@ extension PartAnswered {
   }
 }
 
+/// The name of the file that keeps the answer of one turn of a part, another at each call, as the findings of each turn name
+/// their own: the time says which turn it was, and the last word tells two of one second apart. The path is not in it, as it
+/// may be longer than a file's name.
+func nameOfATurnsAnswer(_ part: RangePart, at commit: String, by reviewer: String) -> String {
+  "\(commit)-read-\(part.index)-of-\(part.of)-\(timestamp())-\(reviewer)-"
+    + "\(UUID().uuidString.prefix(8).lowercased()).txt"
+}
+
 /// What the id of each finding of a path read at `commit` begins with, a number after it that goes on through the paths and
 /// parts read there.
 private func prefixOfPartFindings(_ repository: String, at commit: String, by reviewer: String)
@@ -353,12 +361,12 @@ func readNextPart(
           && $0["part"] == "\(part.part.index) of \(part.part.of)"
       }.map(\.title)
     }
-    // by its time, as the findings of each turn name its own, and a path may be longer than a file's name
-    let place = "\(read.commit)-read-\(part.part.index)-of-\(part.part.of)-\(timestamp())"
     let review = PartUnderReview(
       read: read, part: part, clone: clone, repository: repository, reviewer: reviewer,
       raised: raised,
-      answer: "\(home)/\(reviewsFolderInHome)/\(repository)/\(place)-\(reviewer.name).txt")
+      answer:
+        "\(home)/\(reviewsFolderInHome)/\(repository)/"
+        + nameOfATurnsAnswer(part.part, at: read.commit, by: reviewer.name))
     say(
       .passed(
         "one-gate review: \(review.words) of \(repository), \(part.files.count) files, by \(reviewer.name) "

@@ -53,6 +53,15 @@ private func newLines() throws -> [String] {
   #expect(try newLines().compactMap { PartLine($0, of: "another") }.isEmpty)
 }
 
+/// Two turns may begin in one second, and the second would write over the answer that the first one's findings name.
+@Test func eachTurnsAnswerHasAFileOfItsOwn() {
+  let names = (1...3).map { _ in
+    nameOfATurnsAnswer(RangePart(index: 1, of: 2), at: commit, by: "fake")
+  }
+  #expect(Set(names).count == 3, "\(names)")
+  #expect(names.allSatisfy { $0.hasPrefix("\(commit)-read-1-of-2-20") }, "\(names)")
+}
+
 /// Names that would make the line no whole one are not given up for others: each file of the turn is read again.
 @Test func aFileWhosePathHoldsAKeyIsInNoNote() throws {
   let key = "ghp_" + String(repeating: "aB3dE6gH9", count: 4)
