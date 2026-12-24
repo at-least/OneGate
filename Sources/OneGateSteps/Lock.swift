@@ -80,11 +80,10 @@ package func holdTheCheckout(
 private func endOnceItHasEnded(_ holder: Int32, thatHolds what: String) {
   Thread.detachNewThread {
     while processesAbove().contains(holder) { sleep(1) }
-    say(
-      .passed(
-        "gate: process \(holder), which held \(what) for this run, has ended, so this one ends, as another may work there now"
-      ))
-    kill(getpid(), SIGTERM)
+    endThisRun(
+      saying:
+        "gate: process \(holder), which held \(what) for this run, has ended, so this one ends, as another may "
+        + "work there now")
   }
 }
 
@@ -419,7 +418,18 @@ private func heldWithOthers(_ path: String) throws -> Int32 {
   return descriptor
 }
 
-/// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass.
+/// Set by the first of the threads that end this run by themselves: one watches the checkout, one the gate's lock.
+private let endsByItself = Atomic(false)
+
+/// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass. It is
+/// done once, and not where a signal has come already, as a second SIGTERM ends the cleanup of the first.
+private func endThisRun(saying why: String) {
+  if endsByItself.exchange(true, ordering: .sequentiallyConsistent) || isInterrupted { return }
+  say(.passed(why))
+  kill(getpid(), SIGTERM)
+}
+
+/// Ends this run (`endThisRun`) once another waits for `what`.
 private func endOnceAnotherWaits(for what: String, at path: String) throws {
   let descriptor = try opened(path, by: whichAWaitIsSeen)
   Thread.detachNewThread {
@@ -427,7 +437,6 @@ private func endOnceAnotherWaits(for what: String, at path: String) throws {
       flock(descriptor, LOCK_UN)
       sleep(1)
     }
-    say(.passed("gate: another run waits for \(what), so this one gives way and ends"))
-    kill(getpid(), SIGTERM)
+    endThisRun(saying: "gate: another run waits for \(what), so this one gives way and ends")
   }
 }

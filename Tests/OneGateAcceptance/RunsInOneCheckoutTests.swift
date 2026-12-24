@@ -176,6 +176,39 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
   }
 }
 
+/// One waits for its checkout and one in a clone for its "lock", both by the time it cleans up: its step goes on for two
+/// seconds then, in which each of the two would be seen. A second SIGTERM would end it with its cleanup left undone.
+@Test func aRunThatGivesWayToTwoAtOnceIsEndedOnce() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  let script = """
+    test ! -e $SAID/go || exit 0
+    trap 'until grep -qs "waiting for the checkout" $SAID/second && grep -qs "waiting for the lock" $SAID/third
+      do sleep 0.05; done; sleep 2; touch $SAID/go; exit 1' TERM
+    echo began >>$SAID/began
+    while test -d $SAID; do sleep 0.05; done
+    """
+  let gate = describedGate(describedStep("unit", script)).replacing(
+    "  \"parts\"", with: "  \"lock\": \"\(name)\",\n  \"parts\"")
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    let there = "\(folder)/.git"
+    try git(["clone", "--quiet", ".", "\(folder)/../other"], in: folder)
+    let first = try Run(["--all", "--give-way"], in: folder, as: "first", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 1 }
+    let second = try Run(["src"], in: folder, as: "second", sayingIn: there)
+    let third = try Run(["src"], in: "\(folder)/../other", as: "third", sayingIn: there)
+    #expect(try first.program.wait() == .exited(143), "\(said(in: "\(there)/first"))")
+    let output = said(in: "\(there)/first")
+    #expect(
+      output.components(separatedBy: ", so this one gives way and ends").count == 2, "\(output)")
+    let last = try #require(output.split(separator: "\n").last)
+    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(output)")
+    #expect(last.contains("Deleted: the run's temporary folder "), "\(output)")
+    #expect(try second.program.wait() == .exited(0), "\(said(in: "\(there)/second"))")
+    #expect(try third.program.wait() == .exited(0), "\(said(in: "\(there)/third"))")
+  }
+}
+
 /// As in a sandbox that may read the git folder and not write there. A folder in the file's place is refused to everyone,
 /// where a mark that forbids to write is none for a container's root.
 @Test func aRunThatCannotHoldItsCheckoutSaysByWhichFile() throws {
