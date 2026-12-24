@@ -4,8 +4,8 @@ import Testing
 
 @testable import OneGate
 
-private func findings(_ text: String) -> [String] {
-  swiftFindings(in: text, of: "ATests/A.swift", builtOnMacOS: true, by: [.closureBesideAMacro])
+private func findings(_ text: String, of file: String = "ATests/A.swift") -> [String] {
+  swiftFindings(in: text, of: file, builtOnMacOS: true, by: [.closureBesideAMacro])
 }
 
 /// The lines of `body`, the first of which is 1, that are found where it is the body of `around`, whose `…` it takes.
@@ -101,6 +101,15 @@ func whatStandsInTheMacroAndBesideItSaysWhetherItIsFound(
   // a body whose end is never reached fits any result
   ("{ try $0.a() == 1 }", "{ _ in b(); throw E() }", true),
   ("{ $0 == 1 }", "{ _ in b(); exit(0) }", true),
+  ("{ $0 == 1 }", "{ _ in b(); Foundation.exit(0) }", true),
+  ("{ $0 == 1 }", "{ _ in b(); Glibc.exit(0) }", true),
+  // what an init in it does is not what it does
+  ("{ a($0) }", "{ _ in struct B { init() throws { try b() } } }", true),
+  // the types that it names itself
+  ("{ (row: Row) in row.a }", "{ (name: String) in name.b }", false),
+  ("{ (row: Row) in row.a }", "{ (row: Row) in row.b }", true),
+  ("{ (row: Row) in row.a }", "{ (row: [Row]) in row.b }", true),
+  ("{ (row: Row) in row.a }", "{ row in row.b }", true),
   // whether it may change what it is given
   (".contains { $0 == 1 }", ".withLock { $0 }", false),
 ])
@@ -112,6 +121,74 @@ func twoClosuresOfOtherTypesAreNotFound(one: String, other: String, refused: Boo
 @Test func theStandardLibrarysPredicatesReturnATruth() {
   #expect(lines("#expect(rows.contains { old($0) })\nopen { _ in }") == [])
   #expect(lines("#expect(rows.each { old($0) })\nopen { _ in }") == [1])
+}
+
+/// `#expect(name.hasPrefix("a"))` is expanded to a call that is given `{ $0.hasPrefix($1) }`, by one that may throw, as
+/// the standard library's functions call theirs.
+@Test(arguments: [
+  ("#expect(name.hasPrefix(\"a\"))", "names.sorted { $0.count < $1.count }", true),
+  ("#expect(!name.hasPrefix(\"a\"))", "names.max { $0.count < $1.count }", true),
+  ("try #require(rows.contains(row))", "f(rows, row) { $0.first == $1 }", true),
+  ("#expect(row.isIn(a, b))", "f(row, a, b) { $0.a < $1 + $2 }", true),
+  ("#expect(row.isIn(a, b))", "names.sorted { $0 < $1 }", false),
+  // the macro takes these whole, or gives the first parameter ()
+  ("#expect(rows.contains(row) { $0 })", "f(rows, row) { $0.first == $1 }", false),
+  ("#expect(row.take(&a))", "f(row, a) { $0.a < $1 }", false),
+  ("#expect(isIn(a))", "names.sorted { $0 < $1 }", false),
+  ("#expect(try name.hasPrefix(\"a\"))", "names.sorted { $0 < $1 }", false),
+  // no truth, or another first parameter
+  ("#expect(name.hasPrefix(\"a\"))", "[1, 2].reduce(0) { $0 + $1 }", false),
+  ("#expect(name.hasPrefix(\"a\"))", "[1, 2].reduce(into: a) { $0.insert($1) }", false),
+  ("#expect(name.hasPrefix(\"a\"))", "a.merge(b) { $1 }", false),
+  ("#expect(name.hasPrefix(\"a\"))", "a.merge(b) { old, _ in old }", false),
+  ("#expect(name.hasPrefix(\"a\"))", "f(a, b) { $0.c += $1 }", false),
+  ("#expect(name.hasPrefix(\"a\"))", "let isBefore = { $0 < $1 }", false),
+  // a function given to the call is no value that a comparison is given
+  ("#expect(rows.contains(where: isOld))", "names.sorted { $0 < $1 }", false),
+  ("#expect(rows.allSatisfy(isOld))", "names.sorted { $0 < $1 }", false),
+  ("#expect(rows.contains(where: isOld))", "f(rows, isOld) { $1($0[0]) }", true),
+])
+func theClosureThatAnExpectationMakesOfACallIsFound(one: String, other: String, refused: Bool) {
+  #expect(lines("\(one)\n\(other)") == (refused ? [1] : []))
+}
+
+/// The statements at the top level of a program are numbered as those of a closure, and those of a type or of a
+/// function there are not. A file with none is no program.
+@Test(arguments: [
+  ("\(macro)\n\(ordinary)\nprint(new)", [1]), ("\(ordinary)\n\(macro)\nprint(new)", [2]),
+  ("if a {\n\(ordinary)\n\(macro)\n}", [3]), ("\(macro)\n\(ordinary)", []),
+  ("print(1)\nfunc a() {\n\(macro)\n\(ordinary)\n}", []),
+  ("print(1)\nstruct A {\nlet b = [#kept(c { $0 }), c { $0 }]\n}", []),
+  ("print(1)\nlet b = [#kept(c { $0 }), c { $0 }]", [2]),
+])
+func theTopLevelOfAProgramIsABodyToo(text: String, found: [Int]) {
+  let told = findings(text)
+  #expect(told.compactMap { Int($0.split(separator: ":")[1]) } == found)
+  #expect(told.allSatisfy { $0.contains("stand at the top level of one program: ") })
+}
+
+/// Declarations are statements in a main.swift, and in no other file.
+@Test func aMainFileIsAProgramWithoutAStatement() {
+  let text = "let old = #kept(rows.filter { $0.isOld })\nlet new = rows.filter { $0.isNew }\n"
+  #expect(findings(text, of: "Sources/A/main.swift").count == 1)
+  #expect(findings(text) == [])
+}
+
+/// One that is kept to be run later is of another type than one that is run before the function returns.
+@Test(arguments: [
+  ("#expect(rows.contains { $0.isOld })", "let isNew: (Row) -> Bool = { $0.isNew }", false),
+  ("#expect(rows.contains { $0.isOld })", "kept.isNew = { $0.isNew }", false),
+  ("#expect(rows.contains { $0.isOld })", "f(a ? { $0.isNew } : isOld)", false),
+  ("#expect(until { $0.isOld })", "let isNew: (Row) -> Bool = { $0.isNew }", true),
+  ("#expect(rows.contains { $0.isOld })", "until { $0.isNew }", true),
+  ("#expect(throws: E.self) { try b() }", "Task { try await a() }", false),
+  ("#expect(throws: E.self) { try b() }", "Task.detached { try a() }", false),
+  ("#expect(throws: E.self) { try b() }", "group.addTask { try a() }", false),
+  ("#kept(until { try b() })", "Task { try a() }", true),
+  ("#kept { try b() }", "Task { try a() }", true),
+])
+func aClosureThatIsKeptIsOfAnotherType(one: String, other: String, refused: Bool) {
+  #expect(lines("\(one)\n\(other)") == (refused ? [1] : []))
 }
 
 /// Each closure of a macro that has one beside it is told of, with its own mend; two of one chain are mended by one.
@@ -152,7 +229,16 @@ func whatStandsRightOfAnOperatorIsAClosure(one: String, other: String, refused: 
   ("#expect(row.isOld)", "inRepository(files) { folder in\nlet a = 1\nopen(a)\n}", false),
   ("#expect(row.isOld)", "row.seen = { $0.isNew }", false),
   ("#expect(row.isOld)", "until(row) { try $0.isNew() }", false),
+  // the compiler refuses the two where the call has no argument, as it does those of more than four
   ("#expect(row.isOld())", "until(row) { $0.isNew }", false),
+  ("#expect(row.isOld())", "rows.allSatisfy { $0.isNew }", false),
+  ("#expect(row.has(1, 2, 3, 4, 5))", "f(row) { $0.a($1, $2, $3, $4, $5) }", false),
+  // the macro takes the condition whole where a try or an await stands around it, but a try around #require
+  ("await #expect(row.isOld)", "until(row) { $0.isNew }", false),
+  ("try #expect(row.isOld)", "until(row) { $0.isNew }", false),
+  ("unsafe #expect(row.isOld)", "until(row) { $0.isNew }", false),
+  ("try #require(row.isOld)", "until(row) { $0.isNew }", true),
+  ("try await #require(row.isOld)", "until(row) { $0.isNew }", false),
   ("#expect(isOld)", "until(row) { $0.isNew }", false),
   ("#expect(try row.open().isOld)", "until(row) { $0.isNew }", false),
   ("#expect(a == 1)", "both(1, 2) { $0 == $1() }", true),
@@ -175,7 +261,7 @@ func aClosureThatAnExpectationMakesItselfIsFoundToo(one: String, other: String, 
   #expect(
     findings(text) == [
       "ATests/A.swift:3: the closure in #expect and the closure of line 4 stand in one closure's body: where their "
-        + "types are the same, which the syntax does not tell, Swift 6.4 may compile both under one name, and one's "
+        + "types are the same, which the syntax does not tell, Swift before 6.5 may compile both under one name, and one's "
         + "code is run in place of the other's with no warning [closure-beside-a-macro]\n  fix: write let found = "
         + "rows.filter { $0.isOld } on a line before the statement the macro stands in, under any name the body does not use yet, and in the macro that name: #expect(found.isEmpty)"
     ])
@@ -295,6 +381,8 @@ func aCallThatNothingCoversIsWrittenWithoutAny(one: String, other: String, call:
   ("@MainActor struct A { nonisolated func a() { run {", "} } }", ""),
   ("@MainActor struct A { struct B { func a() { run {", "} } } }", ""),
   ("@MainActor func a() { Task.detached {", "} }", ""), ("actor A { func a() { run {", "} } }", ""),
+  ("print(1); run {", "}", "@MainActor "), ("print(1); func a() { run {", "} }", ""),
+  ("let a = {", "}()", ""),
 ])
 func theFunctionIsOnTheActorOfTheBody(before: String, after: String, actor: String) throws {
   let told = findings(
@@ -302,6 +390,8 @@ func theFunctionIsOnTheActorOfTheBody(before: String, after: String, actor: Stri
   let fix = try #require(told.first?.components(separatedBy: "\n  fix: ").last)
   #expect(told.count == 1)
   #expect(fix.hasPrefix("write \(actor)func found() -> Bool {"), "\(fix)")
+  let isAProgram = before.hasPrefix("print(1); run")
+  #expect(fix.hasSuffix("in the language mode of Swift 5") == isAProgram, "\(fix)")
 }
 
 /// The `let` is written whole where the macro is on several lines, and the macro is not.

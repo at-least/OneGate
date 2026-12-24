@@ -470,10 +470,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     builds stands too: the systems are `appleSystems` in Sources/OneGate/SwiftRules.swift and the conditions it reads
     are `value(of:on:)`'s there, and any other condition counts as built. The Mac builds iOS's as well as its own, so
     the `#else` of an `#if os(macOS)` is refused.
-  - `closure-beside-a-macro`, which is coming as `one-owner` is: in the body of a closure, a macro with a closure in its
-    argument and an ordinary closure beside it, before or after, that may be of the same type. Swift 6.4 may give the two
-    one name, compiles the first alone and runs it for both, in debug and release builds, with no warning
-    ([swiftlang/swift#93626](https://github.com/swiftlang/swift/issues/93626), mended on the branch of 6.5):
+  - `closure-beside-a-macro`, which is coming as `one-owner` is: in the body of a closure, or at the top level of a
+    program (a `main.swift`, or a file with a statement there), a macro with a closure in its argument and an ordinary
+    closure beside it, before or after, that may be of the same type. Swift before 6.5 may give the two one name,
+    compiles the first alone and runs it for both, in debug and release builds, with no warning
+    ([swiftlang/swift#93626](https://github.com/swiftlang/swift/issues/93626) and
+    [swiftlang/swift#92690](https://github.com/swiftlang/swift/issues/92690), one fault, seen in 6.2.4, 6.3.3 and 6.4 and
+    mended on the branch of 6.5):
 
     ```swift
     try inRepository(files) { folder in
@@ -486,21 +489,34 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     The mend, which the refusal writes out, leaves what the code does and in which order: a `let` before the statement
     (`let old = rows.filter { $0.isOld }`, `#expect(old.isEmpty)`) for what runs first and always where it stands, and a
     function of the body, called in its place, for what `? :`, `&&` or an `if` guards or what stands right of a call.
-    Found beside each other are also what stands right of `&&`, `||` or `??` in
-    the macro and outside it, which the compiler makes a closure of, and the closure that an expectation makes itself,
+
+    Found beside each other are also what stands right of `&&`, `||` or `??` in the macro and outside it, which the
+    compiler makes a closure of, and the closure that an expectation makes itself, whose mend moves the other one:
     `{ $0.isOld }` for `#expect(row.isOld)`, where one of its type may be given to a function that throws nothing
-    (`until(row) { $0.isNew }`). Not found is what does not go wrong: a function's own body, a getter's and a `defer`'s;
-    the body of `#expect(throws:)`, but not a closure within it; two macros; `#Predicate`; what stands right of the
-    macro's `==`, and its message.
+    (`until(row) { $0.isNew }`), and `{ $0.hasPrefix($1) }` for `#expect(name.hasPrefix("a"))`, of one to four arguments,
+    where one of its type is given to a function that may throw (`names.sorted { $0.count < $1.count }`).
+
+    Not found is what does not go wrong: a function's own body, a getter's and a `defer`'s; the body of
+    `#expect(throws:)`, but not a closure within it; two macros; `#Predicate`; what stands right of the macro's `==`,
+    and its message, where no `try`, `await` or `unsafe` has the macro take its condition whole; a closure that is kept
+    (`let isNew = { … }`, `Task { … }`) beside one that is run at once. Two closures in one hidden closure, that of an
+    `&&`, `||`, `??` or `async let` or of an argument of `assert(…)`, are found in a function's own body too, as they go
+    wrong there.
 
     Whether the two do meet in one name hangs on how many closures and variables of one name the body has, those that
     the compiler makes too, so the next edit may bring it about: it is not weighed. Nor does the syntax tell the types
-    but in part, by the count of parameters, a `try` and a result that is surely a truth or nothing, so a place may be
-    found whose closures are of two types. What it does not see: a method given by its name (`rows.map(kite.flies)`)
-    and what is given to a function of one's own as an `@autoclosure`, each of which the compiler makes a closure of
-    too; a closure that a function of one's own keeps from its end, as one that returns `Never`; and a method of one's
-    own that has the name of one of the standard library's (`methodsThatRethrow` in
-    Sources/OneGate/ClosuresOfMacros.swift) and calls its closure otherwise.
+    but in part, by the count of parameters and the types that both closures write, a `try` and a result that is surely
+    a truth or nothing, so a place may be found whose closures are of two types. What it does not see:
+
+    - what a macro other than `#expect` and `#require` makes a closure of itself;
+    - a method given by its name (`rows.map(kite.flies)`) and what is given to a function of one's own as an
+      `@autoclosure`, each of which the compiler makes a closure of too;
+    - the closure that `#expect(isIn(a, b))` makes of a call with nothing before a dot, beside one whose first parameter
+      is `()`;
+    - two closures whose parameters are written as two names of one type, by a `typealias`;
+    - a closure that a function of one's own keeps from its end, as one that returns `Never`;
+    - a method of one's own that has the name of one of the standard library's (`methodsThatRethrow` in
+      Sources/OneGate/ClosuresOfMacros.swift) and calls its closure otherwise.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file, `@Suppress`,
   `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is refused on every

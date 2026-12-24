@@ -16,12 +16,13 @@ func described(_ closure: ClosureOfABody, in macro: MacroExpansionExprSyntax? = 
       "what stands right of \(closure.node.trimmedDescription), which the compiler makes a closure of,"
     case .readingAProperty: "the closure that \(expectation) makes to read the property"
     case .comparing: "the closure that \(expectation) makes to compare"
+    case .calling: "the closure that \(expectation) makes of the call"
     }
   guard macro != nil else { return what }
   switch closure.kind {
   case .written: return "the closure in \(expectation)"
   case .condition, .fallback: return "\(what) in \(expectation)"
-  case .readingAProperty, .comparing: return what
+  case .readingAProperty, .comparing, .calling: return what
   }
 }
 
@@ -35,7 +36,7 @@ func mendOfAClosure(
   let value: ValueWithAClosure?
   switch closure.kind {
   // the macro makes it of what the condition says, whose values it prints when it fails, so the condition stays
-  case .readingAProperty, .comparing:
+  case .readingAProperty, .comparing, .calling:
     return mendOfTheOther(other, onLine: line)
       + ". The macro stays as it is, as it prints the values of its condition"
   case .written:
@@ -144,7 +145,7 @@ private func result(_ returns: WrittenType.Returned?) -> String {
   switch returns {
   case .truth: " -> Bool"
   case .nothing: ""
-  case nil: " -> <#the type of its result#>"
+  case .another, nil: " -> <#the type of its result#>"
   }
 }
 

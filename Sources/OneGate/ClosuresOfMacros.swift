@@ -1,13 +1,15 @@
 import SwiftSyntax
 
-// Swift 6.4 numbers a closure by its place among those of the body it stands in, and its name holds that body, the
-// number and the type, but neither what it captures nor what it does. In the body of a closure it numbers what a macro's
-// expansion holds from anew: from 0, or from as many as the body declares of one name (a parameter, a `let`, the hidden
-// variable of a `for`). The first that is compiled under a name is then run for both, with no warning; where the two
-// differ in how they are called or in what they capture, the compiler stops with "function type mismatch" instead.
-// https://github.com/swiftlang/swift/issues/93626 tells of it. Its mend is on the branch of 6.5 and not in 6.4.4.
-// aClosureInAMacrosArgumentIsStillCompiledUnderAnothersName (Tests/OneGateAcceptance) shows the fault, and fails once
-// this machine's Swift has the mend. What is found here is what trials with 6.4.3 made go wrong.
+// Swift before 6.5 numbers a closure by its place among those of the body it stands in, and its name holds that body, the
+// number and the type, but neither what it captures nor what it does. In the body of a closure, and in what stands at the
+// top level of a program's file, it numbers what a macro's expansion holds from anew: from 0, or from as many as the body
+// declares of one name (a parameter, a `let`, the hidden variable of a `for`). The first that is compiled under a name is
+// then run for both, with no warning; where the two differ in how they are called or in what they capture, the compiler
+// stops with "function type mismatch" instead.
+// https://github.com/swiftlang/swift/issues/93626 and https://github.com/swiftlang/swift/issues/92690 tell of it, the
+// second in Swift 6.2.4 and 6.3.3 too. Its mend is on the branch of 6.5 and not in 6.4.4. What is found here is what
+// trials with 6.4.3 made go wrong. aClosureInAMacrosArgumentIsStillCompiledUnderAnothersName (Tests/OneGateAcceptance)
+// shows the fault, and fails once this machine's Swift has the mend.
 
 /// What the compiler makes a closure of, by what the syntax tells of its type.
 enum KindOfClosure: Equatable {
@@ -20,6 +22,9 @@ enum KindOfClosure: Equatable {
   case readingAProperty
   /// The `{ $0 == $1() }` that `#expect(a == b)` is expanded to.
   case comparing
+  /// The `{ $0.hasPrefix($1) }` that `#expect(name.hasPrefix("a"))` is expanded to, of as many parameters as the call has
+  /// arguments and one for what stands before the dot.
+  case calling(parameters: Int, givenAFunction: Bool)
 
   init?(ofOperator text: String) {
     switch text {
@@ -40,16 +45,16 @@ struct ClosureOfABody {
 /// The methods of the standard library that ask their closure for a truth. A method of one's own by one of these names is
 /// taken for the library's, as nothing in the syntax tells whose it is.
 private let methodsOfAPredicate: Set = [
-  "allSatisfy", "contains", "count", "drop", "filter", "first", "firstIndex",
-  "last", "lastIndex", "max", "min", "partition", "prefix",
-  "removeAll", "sort", "sorted", "split",
+  "allSatisfy", "contains", "count", "drop", "elementsEqual", "filter", "first", "firstIndex",
+  "last", "lastIndex", "lexicographicallyPrecedes", "max", "min", "partition", "prefix",
+  "removeAll", "sort", "sorted", "split", "starts",
 ]
 
 /// Those that may throw what their closure throws. A closure given to one is called otherwise
 /// than the one a macro makes to read a property, so of two under one name the compiler refuses the second, and nothing
 /// runs in another's place.
 let methodsThatRethrow = methodsOfAPredicate.union([
-  "compactMap", "flatMap", "forEach", "map", "mapValues",
+  "compactMap", "flatMap", "forEach", "map", "mapValues", "reduce",
 ])
 
 /// Those that give their closure a state it may change, by a parameter that is `inout`.
@@ -58,6 +63,11 @@ private let methodsOfAState: Set = ["withLock", "withLockUnchecked"]
 /// Those of the standard library that take each argument as a hidden closure.
 private let functionsOfHiddenArguments: Set = [
   "assert", "assertionFailure", "fatalError", "precondition", "preconditionFailure",
+]
+
+/// Those that keep their closure to run it later, on whatever they are called.
+private let functionsThatKeepTheirClosure: Set = [
+  "Task", "addTask", "addTaskUnlessCancelled", "detached",
 ]
 
 /// Those that never return, so that a body with one may have any result.
@@ -71,18 +81,19 @@ private let macrosOfAPredicate: Set = ["Predicate", "Expression"]
 let expectations: Set = ["expect", "require"]
 
 /// What the rule `closure-beside-a-macro` finds in a file: each closure in a macro, or made by one, beside which, in the
-/// body of the same closure, one stands that may be of the same type.
+/// body of the same closure or at the top level of the same program, one stands that may be of the same type.
 func closuresBesideAMacro(
-  in tree: SourceFileSyntax, converter: SourceLocationConverter
+  in tree: SourceFileSyntax, of file: String, converter: SourceLocationConverter
 ) -> [(line: Int, what: String, fix: String)] {
-  let reader = ClosuresOfEachBody(viewMode: .sourceAccurate)
+  let reader = ClosuresOfEachBody(of: tree, file: file)
   reader.walk(tree)
   func line(_ node: some SyntaxProtocol) -> Int {
     converter.location(for: node.positionAfterSkippingLeadingTrivia).line
   }
-  let found = reader.closures.values.flatMap { closures in
+  let found = reader.closures.flatMap { body, closures in
     let beside = closures.filter { $0.macro == nil }
     let ofMacros = Dictionary(grouping: closures.filter { $0.macro != nil }) { $0.macro?.id }
+    let place = body == tree.id ? "at the top level of one program" : "in one closure's body"
     return ofMacros.values.flatMap { held -> [(line: Int, what: String, fix: String)] in
       var mends: [String] = []
       return held.sorted { $0.node.position < $1.node.position }.compactMap { one in
@@ -99,8 +110,8 @@ func closuresBesideAMacro(
         mends.append(mend(number: 1))
         return (
           line(macro),
-          "\(described(one, in: macro)) and \(described(other)) of line \(line(other.node)) stand in one closure's body: "
-            + "where their types are the same, which the syntax does not tell, Swift 6.4 may compile both under "
+          "\(described(one, in: macro)) and \(described(other)) of line \(line(other.node)) stand \(place): "
+            + "where their types are the same, which the syntax does not tell, Swift before 6.5 may compile both under "
             + "one name, and one's code is run in place of the other's with no warning",
           mend(number: mends.count)
         )
@@ -116,14 +127,16 @@ private func mayBeOfOneType(_ ofMacro: ClosureOfABody, _ other: ClosureOfABody) 
   }
   guard case .written(let type) = other.kind, let closure = other.node.as(ClosureExprSyntax.self)
   else { return ofMacro.kind == other.kind }
-  // a closure that no call is given is an escaping one, whose type is another
-  guard let taker = taker(of: other.node) else { return false }
   switch ofMacro.kind {
   case .readingAProperty:
     return type.mayBe(WrittenType(ofAnExpectations: 1))
-      && !(taker.method.map(methodsThatRethrow.contains) ?? false)
+      && !(taker(of: other.node)?.method.map(methodsThatRethrow.contains) ?? false)
   case .comparing:
     return type.mayBe(WrittenType(ofAnExpectations: 2)) && callsItsSecondParameter(closure)
+  case .calling(let parameters, let givenAFunction):
+    return type.mayBe(WrittenType(ofAnExpectations: parameters))
+      && !returnsWhatItIsGiven(closure)
+      && (!givenAFunction || callsItsSecondParameter(closure))
   case .written, .condition, .fallback: return false
   }
 }
@@ -171,7 +184,7 @@ func taker(of closure: Syntax) -> (method: String?, call: FunctionCallExprSyntax
 /// What the syntax tells of the type of a closure that is written: nil is what it does not tell. Whether it awaits is
 /// no difference, as each closure given to an async function has an async type.
 struct WrittenType: Equatable {
-  enum Returned { case truth, nothing }
+  enum Returned { case truth, nothing, another }
 
   /// Those it names, or as many as the highest `$1` it says. A closure of two parameters that is given a pair has
   /// another type than one that takes the pair whole.
@@ -180,6 +193,10 @@ struct WrittenType: Equatable {
   let `throws`: Bool?
   /// Whether its first parameter is `inout`.
   let changesWhatItIsGiven: Bool?
+  /// Whether it may be run after the function it is given to returns.
+  let escapes: Bool?
+  /// The types of its parameters where each is written as one name.
+  let namesOfTypes: [String]?
 
   /// Of a closure that an expectation makes itself.
   init(ofAnExpectations parameters: Int) {
@@ -187,6 +204,8 @@ struct WrittenType: Equatable {
     returns = .truth
     `throws` = false
     changesWhatItIsGiven = false
+    escapes = false
+    namesOfTypes = nil
   }
 
   init(of closure: ClosureExprSyntax) {
@@ -197,12 +216,60 @@ struct WrittenType: Equatable {
       case .parameterClause(let clause): clause.parameters.count
       case nil: body.numberedParameters
       }
-    let method = taker(of: Syntax(closure))?.method
+    let taker = taker(of: Syntax(closure))
+    let method = taker?.method
     let asksForATruth = method.map(methodsOfAPredicate.contains) ?? false
     `throws` = closure.signature?.effectSpecifiers?.throwsClause != nil ? true : body.throws
-    changesWhatItIsGiven =
-      method.map(methodsOfAState.contains) ?? false ? true : asksForATruth ? false : nil
+    let isGivenAState =
+      method.map(methodsOfAState.contains) ?? false
+      || (method == "reduce" && taker?.call.arguments.first?.label?.text == "into")
+    changesWhatItIsGiven = isGivenAState ? true : asksForATruth ? false : nil
     returns = asksForATruth ? .truth : Self.returned(by: closure, body)
+    escapes = Self.escapes(closure, givenTo: taker)
+    namesOfTypes = Self.namesOfTypes(of: closure)
+  }
+
+  /// A closure that no call takes, but a variable, an array or a ternary, is one that may be run later.
+  private static func escapes(
+    _ closure: ClosureExprSyntax, givenTo taker: (method: String?, call: FunctionCallExprSyntax)?
+  ) -> Bool? {
+    guard let taker else {
+      guard let macro = macro(thatTakes: closure) else { return true }
+      return expectations.contains(macro.macroName.text) ? false : nil
+    }
+    let name =
+      taker.method ?? taker.call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
+    guard let name else { return nil }
+    if functionsThatKeepTheirClosure.contains(name) { return true }
+    return taker.method != nil && methodsThatRethrow.union(methodsOfAState).contains(name)
+      ? false : nil
+  }
+
+  private static func macro(thatTakes closure: ClosureExprSyntax) -> MacroExpansionExprSyntax? {
+    var above = closure.parent
+    while let here = above {
+      if let macro = here.as(MacroExpansionExprSyntax.self) { return macro }
+      guard
+        here.is(LabeledExprSyntax.self) || here.is(LabeledExprListSyntax.self)
+          || here.is(MultipleTrailingClosureElementSyntax.self)
+          || here.is(MultipleTrailingClosureElementListSyntax.self)
+      else { return nil }
+      above = here.parent
+    }
+    return nil
+  }
+
+  private static func namesOfTypes(of closure: ClosureExprSyntax) -> [String]? {
+    guard case .parameterClause(let clause)? = closure.signature?.parameterClause else {
+      return nil
+    }
+    let names = clause.parameters.map { parameter -> String? in
+      guard let name = parameter.type?.as(IdentifierTypeSyntax.self),
+        name.genericArgumentClause == nil
+      else { return nil }
+      return name.name.text
+    }
+    return names.contains(nil) ? nil : names.compactMap(\.self)
   }
 
   func mayBe(_ other: Self) -> Bool {
@@ -212,6 +279,7 @@ struct WrittenType: Equatable {
     return parameters == other.parameters && mayBe(returns, other.returns)
       && mayBe(`throws`, other.throws)
       && mayBe(changesWhatItIsGiven, other.changesWhatItIsGiven)
+      && mayBe(escapes, other.escapes) && mayBe(namesOfTypes, other.namesOfTypes)
   }
 
   /// A body of several statements with no `return` of a value returns nothing, but where its end is never reached, which
@@ -226,7 +294,18 @@ struct WrittenType: Equatable {
       return body.mayNeverEnd ? nil : .nothing
     }
     guard case .expr(let expression) = only.item else { return nil }
-    return isATruth(expression) ? .truth : nil
+    return isATruth(expression) ? .truth : resultOfItsOperators(expression)
+  }
+
+  /// `{ $0 += $1 }` returns nothing and `{ $0 + $1 }` no truth.
+  private static func resultOfItsOperators(_ expression: ExprSyntax) -> Returned? {
+    guard let sequence = expression.as(SequenceExprSyntax.self) else { return nil }
+    let elements = Array(sequence.elements)
+    if elements.contains(where: isAnAssignment) { return .nothing }
+    let operators = stride(from: 1, to: elements.count, by: 2).map {
+      elements[$0].as(BinaryOperatorExprSyntax.self)?.operator.text ?? ""
+    }
+    return operators.allSatisfy(["+", "-", "*", "/", "%"].contains) ? .another : nil
   }
 
   private static func isATruth(_ expression: ExprSyntax) -> Bool {
@@ -258,12 +337,15 @@ final class BodyOfAClosure: SyntaxVisitor {
 
   override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
   override func visit(_: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+  override func visit(_: InitializerDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+  override func visit(_: DeinitializerDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
   override func visit(_: AccessorBlockSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    let name = node.calledExpression.trimmedDescription
-    called.insert(name)
-    if functionsThatNeverReturn.contains(name) { mayNeverEnd = true }
+    called.insert(node.calledExpression.trimmedDescription)
+    if let name = functionOfTheSystem(called: node), functionsThatNeverReturn.contains(name) {
+      mayNeverEnd = true
+    }
     return .visitChildren
   }
 
@@ -330,15 +412,44 @@ private func callsItsSecondParameter(_ closure: ClosureExprSyntax) -> Bool {
   return name.map(BodyOfAClosure(of: closure).called.contains) ?? false
 }
 
+/// Whether it is `{ $1 }` or `{ old, _ in old }`, as those that say which of two values is kept.
+private func returnsWhatItIsGiven(_ closure: ClosureExprSyntax) -> Bool {
+  guard closure.statements.count == 1,
+    let only = closure.statements.first?.item.as(DeclReferenceExprSyntax.self)?.baseName.text
+  else { return false }
+  let names: [String] =
+    switch closure.signature?.parameterClause {
+    case .simpleInput(let names): names.map(\.name.text)
+    case .parameterClause(let clause):
+      clause.parameters.map { ($0.secondName ?? $0.firstName).text }
+    case nil: ["$0", "$1", "$2", "$3", "$4"]
+    }
+  return names.contains(only)
+}
+
 // MARK: The body that numbers a closure
 
 private final class ClosuresOfEachBody: SyntaxVisitor {
   private(set) var closures: [SyntaxIdentifier: [ClosureOfABody]] = [:]
+  /// Where the file is a program's, what stands at its top level is a body too, and the macros' closures there are
+  /// numbered from anew as in a closure's.
+  private let isAProgram: Bool
+
+  /// A main.swift is one, and a file with a statement at its top level, as a script. A macro there may make a declaration.
+  init(of tree: SourceFileSyntax, file: String) {
+    isAProgram =
+      file.split(separator: "/").last == "main.swift"
+      || itemsOfTheFile(tree.statements).contains {
+        $0.is(StmtSyntax.self)
+          || ($0.is(ExprSyntax.self) && !$0.is(MacroExpansionExprSyntax.self))
+      }
+    super.init(viewMode: .sourceAccurate)
+  }
 
   private func add(
     _ kind: KindOfClosure, _ node: some SyntaxProtocol, makes: MacroExpansionExprSyntax? = nil
   ) {
-    guard let (body, macro) = place(of: Syntax(node)) else { return }
+    guard let (body, macro) = place(of: Syntax(node), isInAProgram: isAProgram) else { return }
     closures[body, default: []].append(
       ClosureOfABody(kind: kind, node: Syntax(node), macro: macro ?? makes))
   }
@@ -363,7 +474,30 @@ private final class ClosuresOfEachBody: SyntaxVisitor {
     {
       add(.comparing, node, makes: node)
     }
+    if let call = condition.as(FunctionCallExprSyntax.self), let kind = KindOfClosure(ofCall: call)
+    {
+      add(kind, node, makes: node)
+    }
     return .visitChildren
+  }
+}
+
+extension KindOfClosure {
+  /// Nil where the macro takes the call whole, as it does one with a trailing closure or with a `&`; and of a call whose
+  /// closure met no other in any trial: one of no argument or of more than four, which the compiler refuses beside
+  /// another of its type, and one with nothing before a dot, whose first parameter is `()`.
+  fileprivate init?(ofCall call: FunctionCallExprSyntax) {
+    guard let method = call.calledExpression.as(MemberAccessExprSyntax.self), method.base != nil,
+      call.trailingClosure == nil, (1...4).contains(call.arguments.count),
+      !call.arguments.contains(where: { $0.expression.is(InOutExprSyntax.self) })
+    else { return nil }
+    self = .calling(
+      parameters: 1 + call.arguments.count,
+      givenAFunction: method.declName.baseName.text == "allSatisfy"
+        || call.arguments.contains {
+          $0.expression.is(ClosureExprSyntax.self)
+            || ["where", "by"].contains($0.label?.text)
+        })
   }
 }
 
@@ -371,7 +505,9 @@ private final class ClosuresOfEachBody: SyntaxVisitor {
 /// its name: in the body of a function, an accessor, a `defer` or a type, which number each closure once; in a closure
 /// that a macro's expansion holds whole, as that of `#expect(throws:)`; and in what a macro gives on as a hidden closure
 /// of its own, a message or what stands right of a comparison.
-private func place(of node: Syntax) -> (SyntaxIdentifier, MacroExpansionExprSyntax?)? {
+private func place(
+  of node: Syntax, isInAProgram: Bool
+) -> (SyntaxIdentifier, MacroExpansionExprSyntax?)? {
   var macro: MacroExpansionExprSyntax?
   var here = node
   while let above = here.parent {
@@ -411,7 +547,7 @@ private func place(of node: Syntax) -> (SyntaxIdentifier, MacroExpansionExprSynt
     }
     here = above
   }
-  return nil
+  return isInAProgram ? (here.id, macro) : nil
 }
 
 /// Whether closures in it are numbered apart from those around it. A `let` is no body, nor is an `#if`, which the parser
@@ -505,10 +641,11 @@ private func indexOfTheTruthsOperator(_ sequence: SequenceExprSyntax) -> Int? {
 }
 
 /// The condition that an expectation takes apart, without the parentheses and the `!` around it: nil where there is
-/// none, as in `#expect(throws:)`, and where a `try` or an `await` stands in it, with which the macro takes it whole.
+/// none, as in `#expect(throws:)`, and where a `try`, an `await` or an `unsafe` stands in it or around the macro, with
+/// which the macro takes it whole. The `try` around a `#require` is the macro's own and counts for nothing.
 private func conditionExpanded(_ macro: MacroExpansionExprSyntax) -> ExprSyntax? {
   guard expectations.contains(macro.macroName.text), let first = macro.arguments.first,
-    first.label == nil
+    first.label == nil, !isCovered(macro)
   else { return nil }
   var condition = first.expression
   while true {
@@ -525,6 +662,17 @@ private func conditionExpanded(_ macro: MacroExpansionExprSyntax) -> ExprSyntax?
   let reader = CoveredCalls(viewMode: .sourceAccurate)
   reader.walk(condition)
   return reader.isCovered ? nil : condition
+}
+
+private func isCovered(_ macro: MacroExpansionExprSyntax) -> Bool {
+  var above = macro.parent
+  while let here = above, !here.is(ClosureExprSyntax.self) {
+    if here.is(DeclSyntax.self), !here.is(VariableDeclSyntax.self) { return false }
+    if here.is(AwaitExprSyntax.self) || here.is(UnsafeExprSyntax.self) { return true }
+    if here.is(TryExprSyntax.self), macro.macroName.text != "require" { return true }
+    above = here.parent
+  }
+  return false
 }
 
 /// Whether a `try`, an `await` or an `unsafe` stands in a condition, those in its closures aside.

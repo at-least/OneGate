@@ -65,6 +65,12 @@ private let mends = [
     printed: "func made() -> \(ofTheResult) { Result { try load(rows) } }",
     filledIn: (ofTheResult, "Result<[Row], any Error>"),
     mended: "#expect(throws: Never.self) { try load(rows) }\nlog.say(\"\\(made())\")"),
+  Mend(
+    "#expect(log.takes(\"b\"))",
+    beside: "log.say(\"\\([\"ab\", \"c\"].max { $0.count < $1.count } ?? \"\")\")",
+    printed: "func made() -> \(ofTheResult) { [\"ab\", \"c\"].max { $0.count < $1.count } }",
+    filledIn: (ofTheResult, "String?"),
+    mended: "#expect(log.takes(\"b\"))\nlog.say(\"\\(made() ?? \"\")\")"),
 ]
 
 /// The rule prints each mend above, which then holds: put in, the body does in the same order what the statements do as

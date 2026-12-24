@@ -86,7 +86,7 @@ enum SwiftRule: String, CaseIterable {
 }
 
 /// What stands in no other declaration, that of each clause of an `#if` too.
-private func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item] {
+func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item] {
   statements.flatMap { statement -> [CodeBlockItemSyntax.Item] in
     guard let condition = statement.item.as(IfConfigDeclSyntax.self) else {
       return [statement.item]
@@ -102,6 +102,15 @@ private func modulesImported(_ tree: SourceFileSyntax) -> [String] {
   itemsOfTheFile(tree.statements).compactMap {
     $0.as(ImportDeclSyntax.self)?.path.first?.name.identifier?.name
   }
+}
+
+/// The name of the function called, `exit` of `exit(1)` and of `Glibc.exit(1)`: nil for a method.
+func functionOfTheSystem(called call: FunctionCallExprSyntax) -> String? {
+  call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
+    ?? call.calledExpression.as(MemberAccessExprSyntax.self).flatMap {
+      ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
+        ? $0.declName.baseName.text : nil
+    }
 }
 
 /// Whether the file is a test's, as swift-format tells one whose force unwraps it lets stand.
@@ -180,7 +189,9 @@ private final class SwiftRules: SyntaxVisitor {
 
   func findClosuresBesideAMacro(in tree: SourceFileSyntax) {
     guard rules.contains(.closureBesideAMacro) else { return }
-    for (line, what, fix) in closuresBesideAMacro(in: tree, converter: converter) {
+    for (line, what, fix) in closuresBesideAMacro(
+      in: tree, of: file, converter: converter)
+    {
       refuse(line: line, what, rule: .closureBesideAMacro, fix: fix)
     }
   }
@@ -322,13 +333,7 @@ private final class SwiftRules: SyntaxVisitor {
           + "the Mac builds iOS's #else of an #if os(macOS)"
       )
     }
-    let called =
-      node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text
-      ?? node.calledExpression.as(MemberAccessExprSyntax.self).flatMap {
-        ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
-          ? $0.declName.baseName.text : nil
-      }
-    guard let called else { return .visitChildren }
+    guard let called = functionOfTheSystem(called: node) else { return .visitChildren }
     if ["getenv", "setenv", "unsetenv", "putenv"].contains(called) {
       refuseEnvironment(node, "\(called)(…) is called")
     }
