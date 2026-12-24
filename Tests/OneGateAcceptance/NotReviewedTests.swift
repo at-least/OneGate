@@ -327,4 +327,15 @@ func aMistakenEntryIsRefusedByTheStandard(
       #expect(try reviewed.promptGiven() != nil, "\(text)")
     }
   }
+
+  /// A plan holds work back until it is reviewed, so it is, whatever the entries say of its path.
+  @Test func aPlanIsReviewedThoughItsPathIsNot() throws {
+    try withRangesBegun(notReviewing: [("./", "it stands still")]) { reviewed, _ in
+      let plan = try reviewed.pushed(["plans/kite.md": "# The kite\n"], "A plan")
+      let (end, text) = try reviewed.review("plan", plan, by: findsNothing)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.promptGiven()?.contains("its plan plans/kite.md") == true, "\(text)")
+      #expect(try reviewed.noted(on: plan) == ["fake a-model plan \(plan)^..\(plan) 0"])
+    }
+  }
 #endif
