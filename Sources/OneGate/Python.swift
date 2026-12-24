@@ -465,7 +465,8 @@ func layOutPython(_ files: [String], repository: String) throws {
       } else {
         said.append("\(run.text)\nruff ended with \(run.end)")
         let named = filesNamed(by: run.text, among: sorted)
-        laidOut = sorted.filter { !named.joined().contains($0) }
+        let leftOut = Set(named.joined())
+        laidOut = sorted.filter { !leftOut.contains($0) }
         said += Set(named.filter { $0.count > 1 }).map {
           "\($0.joined(separator: ", ")): what ruff says above fits each of these files, so none of them was laid out"
         }.sorted()
