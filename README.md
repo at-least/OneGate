@@ -385,6 +385,14 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `no-crash-in-tests`: an `x!`, `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure` in a file that
     imports Testing or XCTest, as it ends the process and every other test's result with it. The body of an exit test
     (`#expect(processExitsWith:)`) may.
+  - `no-crash-in-test-support`, which is coming, as `one-owner` is (below): a `fatalError` in a target that only test
+    targets depend on, in a file that imports neither Testing nor XCTest, by which `no-crash-in-tests` passes it over.
+    It ends the same process. Which targets these are SwiftPM says, asked of a package that names `fatalError` in its
+    code: a library that at least one target depends on, each of these being a test's or such a library itself. One
+    that a program is built of too stands, as the program is a process of its own, and so does one that a product of
+    the package gives, and each of a package with no product and no program, where what is tested is such a target
+    too. A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`. Not seen: test support
+    in an Xcode project, a target that no other depends on, and a trap that is no call (`list[9]`).
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
     name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require` with
     `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`; and a `do`

@@ -30,8 +30,12 @@ func refuseWhatTheSwiftRulesFind(
 func whatTheSwiftRulesFind(
   _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool
 ) throws -> (findings: [String], notRead: [String]) {
+  let support =
+    rules.contains(.noCrashInTestSupport)
+    ? try filesOfTestSupport(among: files, repository: repository) : [:]
   let read = try fromEachText(files, in: repository) {
-    swiftFindings(in: $1, of: $0, builtOnMacOS: builtOnMacOS, by: rules)
+    swiftFindings(
+      in: $1, of: $0, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: support[$0])
   }
   return (
     read.compactMap(\.self).flatMap(\.self)
@@ -44,12 +48,14 @@ func whatTheSwiftRulesFind(
 typealias FoundInSwift = (line: Int, what: String, fix: String)
 
 /// The findings of one file, those of the rules that walk the tree by themselves after the others'. All rules are asked
-/// where none are named, those that are coming too.
+/// where none are named, those that are coming too. `target` is the file's, where only test targets depend on that.
 func swiftFindings(
-  in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases
+  in text: String, of file: String, builtOnMacOS: Bool,
+  by rules: [SwiftRule] = SwiftRule.allCases, onlyTestsDependOn target: String? = nil
 ) -> [String] {
   let tree = Parser.parse(source: text)
-  let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules)
+  let reader = SwiftRules(
+    file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules, onlyTestsDependOn: target)
   reader.walk(tree)
   reader.findWhatWalksByItself(in: tree)
   return reader.findings
@@ -61,6 +67,7 @@ enum SwiftRule: String, CaseIterable {
   case oneConditionPerExpect = "one-condition-per-expect"
   case testDecides = "test-decides"
   case noCrashInTests = "no-crash-in-tests"
+  case noCrashInTestSupport = "no-crash-in-test-support"
   case errorIsNamed = "error-is-named"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
@@ -85,7 +92,8 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry, .oneOwner, .escapeByScalars,
+    case .noCrashInTestSupport, .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry,
+      .oneOwner, .escapeByScalars,
       .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
@@ -133,6 +141,8 @@ private final class SwiftRules: SyntaxVisitor {
   private let converter: SourceLocationConverter
   private let tests: Bool
   private let isInATestsFolder: Bool
+  /// The file's target, where only test targets depend on that.
+  private let targetOfTestsAlone: String?
   /// Whether the file is a main.swift, whose statements are the program.
   private let isMain: Bool
   private let xcTest: Bool
@@ -140,8 +150,12 @@ private final class SwiftRules: SyntaxVisitor {
   private let builtOnMacOS: Bool
   private let rules: [SwiftRule]
 
-  init(file: String, tree: SourceFileSyntax, builtOnMacOS: Bool, rules: [SwiftRule]) {
+  init(
+    file: String, tree: SourceFileSyntax, builtOnMacOS: Bool, rules: [SwiftRule],
+    onlyTestsDependOn target: String?
+  ) {
     self.file = file
+    targetOfTestsAlone = target
     self.rules = rules
     self.builtOnMacOS = builtOnMacOS
     converter = SourceLocationConverter(fileName: file, tree: tree)
@@ -365,7 +379,12 @@ private final class SwiftRules: SyntaxVisitor {
     if ["getenv", "setenv", "unsetenv"].contains(called) {
       refuseEnvironment(node, "\(called)(…) is called")
     }
-    if !tests, let stop = Stop(node) { refuseSilence(of: stop, node) }
+    if !tests, let stop = Stop(node) {
+      refuseSilence(of: stop, node)
+      if let target = targetOfTestsAlone, stop.function == "fatalError" {
+        refuse(stop, node, in: target)
+      }
+    }
     if tests, !isInAnExitTest(node), Stop.functions.contains(called) {
       refuse(
         node, "\(called)(…) ends the test process, and with it every other test's result",
@@ -375,6 +394,19 @@ private final class SwiftRules: SyntaxVisitor {
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
     return .visitChildren
+  }
+
+  /// A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`.
+  private func refuse(_ stop: Stop, _ node: FunctionCallExprSyntax, in target: String) {
+    let why = stop.message.map(onOneLine) ?? (text: "\"…\"", isCut: false)
+    refuse(
+      node,
+      "fatalError(…) ends the test process, and with it every other test's result, as tests alone depend on this file's "
+        + "target, \(target)", rule: .noCrashInTestSupport,
+      fix:
+        "write throw WrongInATest(description: \(why.text)) in place of it, in a function that throws, which the test calls "
+        + "by try, and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+        + (why.isCut ? "; … is the message as it stands now" : ""))
   }
 
   /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both.
