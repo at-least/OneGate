@@ -267,14 +267,18 @@ private func smoke(_ keys: String) -> String {
   #expect(
     refusal(file(steps: "\(unit)\(releaseBuild),\n\(smoke("\"needs\": [\"unit\"], \(reads)"))"))
       == told + "\"release-build\" to its \"needs\", by which it runs first; \(ofAScript)")
+  // one-gate test, which skips the build for its pass, runs such a step where it failed for the last commit's files
+  #expect(
+    refusal(file(steps: "\(releaseBuild),\n\(smoke("\"only-in-all\": true, \(reads)"))"))
+      == told + "\"needs\": [\"release-build\"], by which it runs first; \(ofAScript)")
   let needsIt = #""needs": ["release-build"], "#
   let between = "{\"step\": \"middle\", \"run\": [\"a\"], \(needsIt)\(reads), \"fix\": \"b\"}"
   for steps in [
-    // the mend, by a step between too, a build that is never skipped, and a run that skips nothing
+    // the mend, by a step between too, and a build that is never skipped
     "\(releaseBuild), \(smoke(needsIt + reads))",
     "\(releaseBuild), \(between), \(smoke("\"needs\": [\"middle\"], \(reads)"))",
     "\(releaseBuild.replacing(#""reads": ["server", "scripts"]"#, with: #""always-runs": true"#)), \(smoke(reads))",
-    "\(releaseBuild), \(smoke("\"only-in-all\": true, \(reads)"))",
+    "\(releaseBuild), \(smoke("\"only-in-all\": true, \(needsIt)\(reads)"))",
   ] {
     let refused = refusal(file(steps: steps))
     #expect(refused == nil, "\(steps): \(refused ?? "")")
@@ -300,12 +304,12 @@ private func smoke(_ keys: String) -> String {
 /// One of another part as well, whether that part is skipped or not; one that always runs builds of these files.
 @Test func aStepThatRunsOnTheBuildOfAStepOfAnotherPartIsRefused() {
   let always = #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#
-  func refused(_ build: String) -> String? {
+  func refused(_ build: String, _ keys: String = #""always-runs": true"#) -> String? {
     refusal(
       """
       {"systems": ["linux", "macOS"], "parts": [
       {"part": "a", "steps": [\(build), \(always)]},
-      {"part": "b", "steps": [\(smoke("\"always-runs\": true"))]}]}
+      {"part": "b", "steps": [\(smoke(keys))]}]}
       """)
   }
   #expect(
@@ -315,6 +319,8 @@ private func smoke(_ keys: String) -> String {
       + "it, a check with \"run\": [\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\", in place of a script there that "
       + "builds it, which is not seen, or write it as a step of the "
       + "part a, with \"needs\": [\"release-build\"]")
+  let ofARunOfAll = #""only-in-all": true, "reads": ["server", "scripts"]"#
+  #expect(refused(releaseBuild, ofARunOfAll) == refused(releaseBuild))
   #expect(
     refused(
       releaseBuild.replacing(#""reads": ["server", "scripts"]"#, with: #""always-runs": true"#))

@@ -199,8 +199,8 @@ extension DescriptionReader {
 
   /// What makes `taken` on `system` for the entry at `index` of the part at `at`, nil where nothing does, or where one makes
   /// it of these files each time that entry runs: the entry itself, whose line may build first, a check before it in its
-  /// part, a step before it that it needs, or one of its part or a part before that is not skipped. For an entry of a
-  /// run of all alone none is, as that run skips nothing.
+  /// part, a step before it that it needs, or one of its part or a part before that is not skipped. An `"only-in-all"`
+  /// entry is no other: `one-gate test`, which skips what passed, runs it where it failed for the last commit's files.
   private func maker(
     of taken: BuildOfAPackage, for index: Int, of at: Int, on system: GateSystem,
     in description: Description
@@ -220,7 +220,7 @@ extension DescriptionReader {
     let needed = needs(of: entry, in: part)
     for step in part.steps.prefix(max(0, index - part.checks.count)) {
       guard let build = made(by: step, of: part) else { continue }
-      if step.reads == nil || entry.onlyInAll || needed.contains(step.name) { return nil }
+      if step.reads == nil || needed.contains(step.name) { return nil }
       found =
         found
         ?? Maker(
@@ -238,7 +238,7 @@ extension DescriptionReader {
         if its > at {
           why =
             "and that part stands after this one, so the build that lies there may be another branch's"
-        } else if entry.onlyInAll || !(isAStep ? maker.reads != nil : isSkipped) {
+        } else if !(isAStep ? maker.reads != nil : isSkipped) {
           return nil
         } else {
           why =

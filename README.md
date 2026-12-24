@@ -898,8 +898,9 @@ is skipped when what it tests changed. So a gate has two runs:
   runs on the build of another part's check, which no entry before it in its own part makes, is refused with both named,
   where that part may be skipped, or stands after its own. So is one that runs on the build of an earlier step with
   `"reads"`, of its own part or another, as a step is skipped by itself too: a step of its own part it names in its
-  `"needs"`, by which that one runs first. The builds seen are those that the words of an entry make, in a shell's line
-  too, by the folder that its `cd` goes to; one that a script makes is not, and is written as a check of its own. A
+  `"needs"`, by which that one runs first. An entry with `"only-in-all"` is held to both, as `one-gate test` runs it
+  where it failed for the last commit's files. The builds seen are those that the words of an entry make, in a shell's
+  line too, by the folder that its `cd` goes to; one that a script makes is not, and is written as a check of its own. A
   check with no `"reads"`, or a step that says `"always-runs"`, keeps its part from being skipped; where no step is to
   run, the run names the checks that keep it so. The list of a package's tests (the check `test-list`) goes with the
   part, and is asked again once an entry that runs tests of the package changes, or a file that one of them reads, one
