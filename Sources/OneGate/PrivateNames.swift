@@ -848,7 +848,10 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
   // in under half of one. Without -w, as -w with an alternation tries the longest name at a place alone (kite.js at
   // kite.json) and leaves the line; the lines hold every place a name may stand, and privateNamesIn reads the word
   let alternation = names.sorted().map { name in
-    name.map { "\\.[]()*+?{}|^$".contains($0) ? "\\\($0)" : "\($0)" }.joined()
+    // by scalars, as grep reads the pattern
+    name.unicodeScalars.map {
+      "\\.[]()*+?{}|^$".unicodeScalars.contains($0) ? "\\\($0)" : "\($0)"
+    }.joined()
   }.joined(separator: "|")
   let (end, lines) = try attempt(
     git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository)

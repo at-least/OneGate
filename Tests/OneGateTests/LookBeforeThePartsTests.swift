@@ -79,6 +79,19 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
   }
 }
 
+/// Held in the container alone it would come after the image's build and the fetch of the packages read with a key, whose
+/// failure is told as the machine's. This repository has no Dockerfile, which is refused as the container is begun.
+@Test func aRefusalForPinsOfAnotherManifestIsToldBeforeTheContainerIsBegun() async {
+  await #expect(processExitsWith: .success) {
+    let stale = #"{"originHash": "00", "pins": [], "version": 3}"#
+    let files = ["Package.swift": "// swift-tools-version: 6.2\n", "Package.resolved": stale]
+    try withCloneOfGitHubs(files.merging(workflow) { $1 }) { folder in
+      let at = try stopped(in: folder, refusal: "Package.resolved: its originHash is 00…")
+      try #require(at == .look(.standard))
+    }
+  }
+}
+
 /// A step of a container's may delete the home folder's files, that of the gate's end among them: the step is told all the
 /// same, and where nothing can be written the run ends as it would, and says so.
 @Test func theStepThatFailedIsToldThoughTheFolderOfItsFileIsGone() async {

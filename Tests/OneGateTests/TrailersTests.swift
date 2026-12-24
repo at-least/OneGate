@@ -264,6 +264,8 @@ private let old = "gate"
   "`one-gate test`.", "`one-gate test.`", "one-gate test on builder.", "one-gate test -v",
   "onegate test --all on macOS", "`\(old) test`.", "one-gate\ttest",
   "`one-gate test` on builder", "`one-gate test` on `builder`.",
+  // a ` with a combining mark after it is one Character, which is no "`"
+  "one-gate `\u{301}test`",
   // `passed` is a subcommand too
   "\(old) passed on Linux",
 ])

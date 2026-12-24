@@ -30,11 +30,12 @@ import Testing
   }
 }
 
-/// A gate among the programs would write its own place and its own end over this one's.
-@Test func noProgramIsGivenTheFilesThisGateSaysItsPlaceAndItsEndIn() async {
+/// A gate among the programs would write its own place and its own end over this one's, and in a second try take itself
+/// for one too.
+@Test func noProgramIsGivenWhatThisGateAloneWasTold() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
-      for variable in [placeVariable, WhereAGateStopped.variable] {
+      for variable in [placeVariable, WhereAGateStopped.variable, SecondTry.variable] {
         unsafe setenv(variable, "\(folder)/said", 1)
         let read = ProcessInfo.processInfo.environment
         try #require(read[variable] != nil)

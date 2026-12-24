@@ -107,7 +107,7 @@ private let earliestProgram = "gate"
 private func oneGatesCommandAlone(_ value: String) -> (
   command: String, endsWithTheLineQuoted: Bool
 )? {
-  var bare = value.filter { $0 != "`" }
+  var bare = String(value.unicodeScalars.filter { $0 != "`" })
   if bare.hasSuffix(".") { bare.removeLast() }
   let words = bare.split(whereSeparator: \.isWhitespace).map(String.init)
   guard words.count >= 2, programsOfAGate.contains(words[0]),
