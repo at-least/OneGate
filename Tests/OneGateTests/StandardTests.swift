@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A rule swift-format adds is off in a configuration that does not name it, so the standard names every rule the
 /// installed swift-format has, and leaves off only the two that ask a doc comment for a human reader's shape.
@@ -89,8 +90,8 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
 
 @Test func aConfigurationOfARepositorysOwnIsRefused() throws {
   for name in [
-    ".swift-format", "Sources/Runtime/.swift-format", ".swiftformat", ".swiftlint.yml",
-    "android/detekt.yml",
+    ".swift-format", "Sources/Runtime/.swift-format", ".swift-format-ignore",
+    "Sources/Runtime/.swift-format-ignore", ".swiftformat", ".swiftlint.yml", "android/detekt.yml",
     "android/detekt-local.yml", "detekt-baseline.xml",
   ] {
     _ = try inRepository([name: "{}\n", "A.swift": "let a = 1\n"]) { folder in
@@ -102,6 +103,19 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
           + "and one-gate gradle give the tools: delete these, and a build file's line that names one"
       }
     }
+  }
+}
+
+/// swift-format reads such a file whether git lists it or not, in a folder that holds none of git's files itself too.
+@Test func anIgnoreFileOfSwiftFormatsThatGitIgnoresIsRefused() throws {
+  let ignoring = "Sources/.swift-format-ignore"
+  try inRepository([".gitignore": "\(ignoring)\n", "Sources/Kite/A.swift": "let  a = 1\n"]) {
+    folder in
+    try write([ignoring: "*\n"], in: folder)
+    let refused = try #require(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    #expect(refused.description.hasPrefix("\(ignoring): OneGate holds the one configuration of "))
   }
 }
 
@@ -942,15 +956,16 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     ).write(toFile: "\(folder)/Package.swift", atomically: true, encoding: .utf8)
     let failed = try attempt(["swift", "build", "--build-system", "native"], in: folder)
     #expect(failed.end != .exited(0))
-    #expect(failed.text.contains("'LowType'"), "\(failed.text)")
-    #expect(!failed.text.contains("'HighType'"), "\(failed.text)")
+    #expect(failed.text.asOneLog.contains("'LowType'"), "\(failed.text.asOneLog)")
+    #expect(!failed.text.asOneLog.contains("'HighType'"), "\(failed.text.asOneLog)")
     // it passes, so each is a warning
     let listed = try attempt(typesThatDoNotSaySendable(package: "."), in: folder)
-    #expect(listed.end == .exited(0), "\(listed.text)")
+    #expect(listed.end == .exited(0), "\(listed.text.asOneLog)")
     for type in ["LowType", "HighType"] {
       #expect(
-        listed.text.contains("public struct '\(type)' does not specify whether it is 'Sendable'"),
-        "\(listed.text)")
+        listed.text.asOneLog.contains(
+          "public struct '\(type)' does not specify whether it is 'Sendable'"),
+        "\(listed.text.asOneLog)")
     }
   }
 }

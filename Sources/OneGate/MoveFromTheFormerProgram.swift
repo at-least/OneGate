@@ -56,7 +56,7 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
           + "the move:"))
     for path in uncommitted { say(.passed(path)) }
   }
-  let paths = try Repository(holding: root).files().sorted()
+  let paths = try Repository(holding: root).files().filter { !isANewFile($0) }.sorted()
   let frozen = try frozenByTheFormerDescription(in: root)
   let secrets = try secretsOfGitCrypt(among: paths, repository: root)
   // a macro of git's own, which a repository gives its pictures; what has a NUL is found by its bytes
@@ -103,15 +103,11 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
     }
     if moved.written == 0 { continue }
     if names.standBesideThePresent(in: textOfAnyBytes(bytes)) { speakingOfBoth.append(place) }
-    do {
-      // in one go, so that no end of this run leaves half a file
-      try moved.bytes.write(to: URL(fileURLWithPath: file), options: .atomic)
-    } catch {
-      throw Refused(
-        "\(path) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user has "
-          + "to be allowed to write in its folder) and run one-gate format again, which writes it and the files after it: "
-          + "\(formerDescriptionFile) is renamed once all are written")
-    }
+    try writeWhole(
+      moved.bytes, as: path, in: root, while: "one-gate format",
+      rest:
+        ", which writes it and the files after it: \(formerDescriptionFile) is renamed once all are written"
+    ) { $0 == bytes }
     say(
       .passed(
         "gate: \(path): one-gate written in \(moved.written) line\(moved.written == 1 ? "" : "s")"))

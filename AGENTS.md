@@ -4,7 +4,10 @@
   rule is held against every clone before a version is installed (`one-gate standard --each`), and each is told of a new
   version. What one gate alone needs stays a program of that repository, which its `one-gate.json` runs.
 - The targets share names by `package`, and nothing of OneGate's is public but what the tests' fixtures give, as no
-  other package builds on it. ProcessRunner's names come with `import OneGate`, as Sources/OneGate/Programs.swift says.
+  other package builds on it. ProcessRunner's names come with `import OneGate`, as Sources/OneGateSteps/Programs.swift
+  says.
+- What runs a step and judges how it ended is the target OneGateSteps, which `import OneGate` gives too. It imports
+  nothing of the standard, the notes, the reviews or the commands, which stand in OneGate, above it.
 - This repository is public: no file, test or commit message names a private repository, a customer or their machines.
 - What starts and ends programs is ProcessRunner's (github.com/at-least/process-runner), pinned by Package.swift: a fault
   of it is mended and tagged there first.

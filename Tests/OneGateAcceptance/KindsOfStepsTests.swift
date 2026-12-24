@@ -8,13 +8,16 @@ private func described(_ steps: String...) -> String {
 }
 
 /// Runs the part by hand, as the standard is not what these tests are of.
-private func runs(_ words: String..., in folder: String) throws -> (end: End, text: String) {
+private func runs(_ words: String..., in folder: String) throws -> (end: End, text: OutputAndErrors)
+{
   let words = words.isEmpty ? ["p"] : words
   return try attempt([try besideTheTests("one-gate"), "test"] + words, in: folder)
 }
 
 /// Runs every step with bounds that run out once each of `files` is there, however long the machine takes to come there.
-private func runsUntil(_ files: String..., in folder: String) throws -> (end: End, text: String) {
+private func runsUntil(_ files: String..., in folder: String) throws -> (
+  end: End, text: OutputAndErrors
+) {
   try attempt(
     [try besideTheTests("interrupted-gate"), "steps-that-hang"] + files.map { "\(folder)/\($0)" },
     in: folder, stoppingAfter: secondsUntilATestGivesUp)
@@ -39,11 +42,14 @@ private func runsUntil(_ files: String..., in folder: String) throws -> (end: En
     """,
   ]) { folder in
     let never = try runs(in: folder)
-    #expect(never.end == .exited(1), "\(never.text)")
-    #expect(never.text.contains("ended with its stop past its bound of 1 s"), "\(never.text)")
+    #expect(never.end == .exited(1), "\(never.text.asOneLog)")
     #expect(
-      never.text.contains("no process of its tests was running as it hung, so no stack was read: "),
-      "\(never.text)")
+      never.text.asOneLog.contains("ended with its stop past its bound of 1 s"),
+      "\(never.text.asOneLog)")
+    #expect(
+      never.text.asOneLog.contains(
+        "no process of its tests was running as it hung, so no stack was read: "),
+      "\(never.text.asOneLog)")
   }
 }
 
@@ -108,16 +114,18 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     """,
   ]) { folder in
     let hung = try runsUntil(".build/hangs", ".build/waits", in: folder)
-    #expect(hung.end == .exited(1), "\(hung.text)")
+    #expect(hung.end == .exited(1), "\(hung.text.asOneLog)")
     #expect(
-      hung.text.contains(
+      hung.text.asOneLog.contains(
         "as it hung, a thread stood in waitForTheString() (Sources/Kite/Kite.swift:5), called by InTurn.hangs() "
           + "(Tests/KiteTests/KiteTests.swift:6)\nthe stacks of every thread as it hung: "),
-      "\(hung.text)")
+      "\(hung.text.asOneLog)")
     #expect(
-      hung.text.contains("swift test ended with its stop past its bound of 1 s"), "\(hung.text)")
-    #expect(FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.text)")
-    let lines = hung.text.split(separator: "\n")
+      hung.text.asOneLog.contains("swift test ended with its stop past its bound of 1 s"),
+      "\(hung.text.asOneLog)")
+    #expect(
+      FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.text.asOneLog)")
+    let lines = hung.text.asOneLog.split(separator: "\n")
     #if os(Linux)
       // the last of them swift test holds until the process of the tests has ended
       let stacks = try #require(
@@ -127,9 +135,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #expect(whole.contains("\nBacktrace took "), "\(whole)")
     #endif
     let named = lines.first { $0.hasPrefix("the tests started and not ended: ") }
-    #expect(named?.contains("hangs()") == true, "\(hung.text)")
-    #expect(named?.contains("waits()") == true, "\(hung.text)")
-    #expect(named?.contains("flies()") == false, "\(hung.text)")
+    #expect(named?.contains("hangs()") == true, "\(hung.text.asOneLog)")
+    #expect(named?.contains("waits()") == true, "\(hung.text.asOneLog)")
+    #expect(named?.contains("flies()") == false, "\(hung.text.asOneLog)")
   }
 }
 
@@ -147,18 +155,18 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["web"]}"#),
   ]) { folder in
     let passed = try runs(in: folder)
-    #expect(passed.end == .exited(0), "\(passed.text)")
+    #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
     #expect(
-      passed.text.contains(
+      passed.text.asOneLog.contains(
         "web: 6 tests of 2 files ran, 4 of them skipped: away (the reason given: no server); bare (no reason was given); "
           + "five (the reason given: 5); error (the reason given: Error: refused)"
-      ), "\(passed.text)"
+      ), "\(passed.text.asOneLog)"
     )
     func refuses(_ text: String, _ why: String) throws {
       try write([other: text], in: folder)
       let refused = try runs(in: folder)
       #expect(refused.end == .exited(1), "\(text)")
-      #expect(refused.text.contains(why), "\(refused.text)")
+      #expect(refused.text.asOneLog.contains(why), "\(refused.text.asOneLog)")
     }
     try refuses("\n", "/\(other)\neach file above holds no test or ended before its tests did")
     // node ends with 0, and says the file's one test passed
@@ -171,7 +179,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       test + "test('later', { todo: 'soon' }, () => { throw new Error('b') });\n",
       "later\nthe tests above failed, and node lets each pass")
     try refuses(test + "test('bad', () => { throw new Error('planted') });\n", "- bad")
-    #expect(try runs(in: folder).text.contains("planted"))
+    #expect(try runs(in: folder).text.asOneLog.contains("planted"))
   }
 }
 
@@ -200,20 +208,22 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     ]) { folder in
       try makeExecutable("\(folder)/sdk/gradlew")
       let passed = try runs(in: folder)
-      #expect(passed.end == .exited(0), "\(passed.text)")
+      #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
       #expect(
-        passed.text.contains("unit: 2 tests ran, as sdk/app/src/test declare"), "\(passed.text)")
+        passed.text.asOneLog.contains("unit: 2 tests ran, as sdk/app/src/test declare"),
+        "\(passed.text.asOneLog)")
       try write(["sdk/report": report(1)], in: folder)
       let fewer = try runs(in: folder)
       #expect(fewer.end == .exited(1))
-      #expect(fewer.text.contains("declare 2 tests"), "\(fewer.text)")
-      #expect(fewer.text.contains(":app:test --rerun --console=plain"), "\(fewer.text)")
+      #expect(fewer.text.asOneLog.contains("declare 2 tests"), "\(fewer.text.asOneLog)")
+      #expect(
+        fewer.text.asOneLog.contains(":app:test --rerun --console=plain"), "\(fewer.text.asOneLog)")
 
       // a file of tests that is deleted and not yet committed declares none
       try FileManager.default.removeItem(atPath: "\(folder)/sdk/app/src/test/BTest.java")
       let deleted = try runs(in: folder)
-      #expect(deleted.end == .exited(0), "\(deleted.text)")
-      #expect(deleted.text.contains("unit: 1 tests ran"), "\(deleted.text)")
+      #expect(deleted.end == .exited(0), "\(deleted.text.asOneLog)")
+      #expect(deleted.text.asOneLog.contains("unit: 1 tests ran"), "\(deleted.text.asOneLog)")
       try git(["checkout", "--quiet", "sdk/app/src/test/BTest.java"], in: folder)
 
       // the reports of the run before are still there, and are none of this one's
@@ -223,10 +233,10 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       let none = try runs(in: folder)
       #expect(none.end == .exited(1))
       #expect(
-        none.text.contains(
+        none.text.asOneLog.contains(
           "passed and wrote no JUnit report in sdk/app/build/test-results/test: where the task is a module's"
         ),
-        "\(none.text)")
+        "\(none.text.asOneLog)")
     }
   }
 
@@ -254,12 +264,13 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     ]) { folder in
       try makeExecutable("\(folder)/sdk/gradlew")
       let passed = try runs(in: folder)
-      #expect(passed.end == .exited(0), "\(passed.text)")
+      #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
       try write(["sdk/broken": ""], in: folder)
       let broken = try runs(in: folder)
       #expect(broken.end == .exited(1))
       #expect(
-        broken.text.contains(":b:detekt failed by no finding of detekt's"), "\(broken.text)")
+        broken.text.asOneLog.contains(":b:detekt failed by no finding of detekt's"),
+        "\(broken.text.asOneLog)")
     }
   }
 #endif
@@ -274,8 +285,8 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #"{"step": "use", "run": ["cat", "made"], "needs": ["make"], "reads": ["src"], "fix": "f"}"#),
   ]) { folder in
     let one = try runs("--step", "p/use", in: folder)
-    #expect(one.end == .exited(0), "\(one.text)")
-    #expect(one.text.contains("p: passed make use"), "\(one.text)")
+    #expect(one.end == .exited(0), "\(one.text.asOneLog)")
+    #expect(one.text.asOneLog.contains("p: passed make use"), "\(one.text.asOneLog)")
   }
 }
 
@@ -332,11 +343,11 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
         errors: .ofThisProcess)
       let all = try runs(in: folder)
-      #expect(all.end == .exited(0), "\(all.text)")
+      #expect(all.end == .exited(0), "\(all.text.asOneLog)")
       #expect(
-        all.text.contains(
+        all.text.asOneLog.contains(
           "all: 4 tests ran, as xcodebuild lists them, 1 of them skipped: ProbeTests/Old/testAway() (the reason given: no server); of no test: ProbeTests/Base"
-        ), "\(all.text)")
+        ), "\(all.text.asOneLog)")
 
       try write(
         ["one-gate.json": described(step("old", ", \"only-testing\": [\"ProbeTests/Old\"]"))],
@@ -344,13 +355,14 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       let some = try runs(in: folder)
       #expect(some.end == .exited(1))
       #expect(
-        some.text.contains(
+        some.text.asOneLog.contains(
           "ProbeTests/Outer/one() ProbeTests/numbers(n:)\nno \"xcodebuild-test\" of one-gate.json runs the tests above"
         ),
-        "\(some.text)")
+        "\(some.text.asOneLog)")
       #expect(
-        some.text.contains("this was refused after the build and its listing, before any test ran"),
-        "\(some.text)")
+        some.text.asOneLog.contains(
+          "this was refused after the build and its listing, before any test ran"),
+        "\(some.text.asOneLog)")
 
       try write(
         [
@@ -359,8 +371,10 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         ], in: folder)
       let failed = try runs(in: folder)
       #expect(failed.end == .exited(1))
-      #expect(failed.text.contains("xcodebuild ended with exit status 65"), "\(failed.text)")
-      #expect(failed.text.contains("the run's whole record: "), "\(failed.text)")
+      #expect(
+        failed.text.asOneLog.contains("xcodebuild ended with exit status 65"),
+        "\(failed.text.asOneLog)")
+      #expect(failed.text.asOneLog.contains("the run's whole record: "), "\(failed.text.asOneLog)")
     }
   }
 
@@ -387,15 +401,15 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         errors: .ofThisProcess)
       try makeExecutable("\(folder)/scripts/under.sh")
       let given = try runs(in: folder)
-      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(given.end == .exited(0), "\(given.text.asOneLog)")
 
       try write(["scripts/under.sh": "#!/bin/sh\nexec \"$@\" ADDRESS=here\n"], in: folder)
       let setting = try runs(in: folder)
       #expect(setting.end == .exited(1))
       #expect(
-        setting.text.contains(
+        setting.text.asOneLog.contains(
           "\"under\" gave the run the build settings ADDRESS = here, and the run builds nothing: "),
-        "\(setting.text)")
+        "\(setting.text.asOneLog)")
     }
   }
 
@@ -422,13 +436,17 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
         errors: .ofThisProcess)
       let hung = try runsUntil("dd/hangs", in: folder)
-      #expect(hung.end == .exited(1), "\(hung.text)")
+      #expect(hung.end == .exited(1), "\(hung.text.asOneLog)")
       #expect(
-        hung.text.contains("printed nothing for 1 s after these lines, so it was ended as hung"),
-        "\(hung.text)")
+        hung.text.asOneLog.contains(
+          "printed nothing for 1 s after these lines, so it was ended as hung"),
+        "\(hung.text.asOneLog)")
       #expect(
-        hung.text.contains("no app of the run was running, so no stack was taken"), "\(hung.text)")
-      #expect(hung.text.contains("\nthe tests started and not ended: hangs()"), "\(hung.text)")
+        hung.text.asOneLog.contains("no app of the run was running, so no stack was taken"),
+        "\(hung.text.asOneLog)")
+      #expect(
+        hung.text.asOneLog.contains("\nthe tests started and not ended: hangs()"),
+        "\(hung.text.asOneLog)")
     }
   }
 
@@ -459,9 +477,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
       #expect(again.end == .exited(1))
       #expect(
-        again.text.contains(
+        again.text.asOneLog.contains(
           "xcodebuild ended with exit status 0, and it had started the tests' process again"),
-        "\(again.text)")
+        "\(again.text.asOneLog)")
     }
   }
 
@@ -500,9 +518,9 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         "printed nothing for 1 s after these lines, so it was ended as hung",
         "no app of the run was running, so no stack was taken",
       ] {
-        #expect(hung.text.contains(said), "\(hung.text)")
+        #expect(hung.text.asOneLog.contains(said), "\(hung.text.asOneLog)")
       }
-      #expect(!hung.text.contains("the tests ran"), "\(hung.text)")
+      #expect(!hung.text.asOneLog.contains("the tests ran"), "\(hung.text.asOneLog)")
     }
   }
 #endif

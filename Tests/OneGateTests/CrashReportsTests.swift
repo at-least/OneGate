@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// macOS dates an old report anew where it has no room for the one of a crash that comes later, so a file's date does not
 /// tell a new one, and it writes a report some time after the crash, so the time of that does not either.

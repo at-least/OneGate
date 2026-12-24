@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let unit = Part("clean") { (steps) throws(PartStopped) in
   try steps.step("unit") {}
@@ -248,10 +249,19 @@ private func ran(_ said: [Line]) -> [String] {
 }
 
 /// Notes that every step passed for HEAD, as another machine does, and answers the commit: no step's own pass is kept.
-private func noteThePass(of names: [String], in folder: String) throws -> String {
+/// With `by` the pass is of those counts, by OneGate 0.1.0, whose program was another.
+private func noteThePass(
+  of names: [String], by counts: CountsWritten? = nil, in folder: String
+) throws -> String {
   let ref = noteRef(of: .current)
-  try git(
-    ["notes", "--ref=\(ref)", "add", "-m", entry(of: names, on: try toolchain())], in: folder)
+  let on = try toolchain()
+  let line =
+    counts.map {
+      entry(
+        of: names, on: on.replacing(#/OneGate .*/#, with: "OneGate 0.1.0 (000000000000)"),
+        counts: $0)
+    } ?? entry(of: names, on: on)
+  try git(["notes", "--ref=\(ref)", "add", "--force", "-m", line], in: folder)
   return String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
 }
 
@@ -265,7 +275,8 @@ private func noteThePass(of names: [String], in folder: String) throws -> String
     let changed = gateIn([declared], in: folder, .changed)
     #expect(changed.status == 0)
     #expect(ran(changed.said) == ["b", "any"])
-    let reason = "nothing it reads changed since \(passed), the last commit every step passed for"
+    let reason =
+      "nothing it reads changed since \(passed), the last commit every step passed for, by OneGate \(oneGateVersion)"
     #expect(changed.said.contains(.passed("p: a skipped: \(reason)")))
     #expect(
       changed.said.last
@@ -279,6 +290,91 @@ private func noteThePass(of names: [String], in folder: String) throws -> String
       ran(gateIn([declared], in: "\(folder)/a", .changed).said) == ["b", "any"])
 
     #expect(ran(gateIn([declared], in: folder, .all).said) == ["a", "b", "any"])
+  }
+}
+
+/// The counts of now, but that of `"run"`, which was raised since.
+private func countsBeforeRunWasRaised() -> CountsWritten {
+  let now = countsOfSteps.written
+  return CountsWritten(
+    everyStep: now.everyStep,
+    kinds: now.kinds.merging([KindOfAStep.run.rawValue: countsOfSteps.of(.run).count - 1]) { $1 })
+}
+
+private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(PartStopped) in
+  try steps.step("one", reads: ["a"]) {}
+  try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+}
+
+@Test func eachStepGoesByTheNewestCommitWhosePassHasItsCounts() throws {
+  try inRepository(["a": "1", "b": "1"]) { folder in
+    let whole = try noteThePass(of: ["p"], by: countsOfSteps.written, in: folder)
+    try write(["b": "2"], in: folder)
+    try commit("what no step reads", in: folder)
+    let before = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: folder)
+    let said = gateIn([ofTwoKinds], in: folder, .changed).said
+    #expect(
+      said == [
+        .passed(
+          "p: one skipped: nothing it reads changed since \(whole), the last commit every step passed for, by OneGate 0.1.0"
+        ),
+        .passed(
+          "p: tests skipped: nothing it reads changed since \(before), the last commit every step passed for, by OneGate 0.1.0"
+        ),
+        .passed("p: skipped one tests"),
+        .passed(
+          "gate: passed, skipped p/one p/tests, each for the reason on its line; 1 commits since \(whole), the last one "
+            + "every step passed for"),
+      ])
+  }
+}
+
+/// A gate that has no step of the kind whose count was raised goes by the pass as by one of now.
+@Test func thatNoCommitPassedByTheCountsOfNowIsSaidWhereAStepOfTheGateIsOfOneThatWasRaised() throws
+{
+  try inRepository(["a": "1"]) { folder in
+    let before = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: folder)
+    let noCommit = " by the counts of now, the last one before being \(before), by OneGate 0.1.0"
+    let tests = Part("p", kinds: [.swiftTest]) { (steps) throws(PartStopped) in
+      try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+    }
+    let ofOne = gateIn([tests], in: folder, .changed).said
+    #expect(!ofOne.contains { "\($0)".contains(noCommit) }, "\(ofOne)")
+    #expect(
+      ofOne.last
+        == .passed(
+          "gate: passed, skipped p/tests, each for the reason on its line; \(before), HEAD, is the last commit every step "
+            + "passed for"))
+
+    let ofTwo = gateIn([ofTwoKinds], in: folder, .changed).said
+    #expect(
+      ofTwo.first
+        == .passed(
+          "gate: no commit of HEAD's history in this clone has every step passed for it on this system\(noCommit): a step "
+            + "whose counts are the same goes by that one, and each other runs that has not passed for the files it reads, "
+            + "whatever changed"), "\(ofTwo)")
+    #expect(ran(ofTwo) == ["one"])
+    #expect(
+      ofTwo.last
+        == .passed(
+          "gate: passed, skipped p/tests, each for the reason on its line; before this run no commit of HEAD's history in "
+            + "this clone had every step passed for it on this system\(noCommit)"), "\(ofTwo)")
+  }
+}
+
+@Test func originsNotesAreFetchedWhereThePassThisCloneKnowsIsOfCountsBefore() throws {
+  try inRepository(["a": "1"]) { origin in
+    _ = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: origin)
+    let clone = "\(folderHolding(origin))/clone"
+    try git(["clone", "--quiet", origin, clone], in: origin)
+    try Repository(holding: clone).fetchNotes()
+    let commit = try noteThePass(of: ["p"], by: countsOfSteps.written, in: origin)
+    let said = gateIn([ofTwoKinds], in: clone, .changed).said
+    #expect(
+      said.last
+        == .passed(
+          "gate: passed, skipped p/one p/tests, each for the reason on its line; \(commit), HEAD, is the last commit every "
+            + "step passed for"), "\(said)")
   }
 }
 
@@ -336,7 +432,9 @@ private let twoStepsFiles = [
     try commit("mended", in: folder)
     let mended = gateIn([twoSteps()], in: folder, .changed)
     #expect(ran(mended.said) == ["b"])
-    #expect(mended.said.contains(.passed("p: a skipped: it passed for the files it reads")))
+    #expect(
+      mended.said.contains(
+        .passed("p: a skipped: it passed for the files it reads, by OneGate \(oneGateVersion)")))
 
     let worktree = "\(folder)/../work"
     try git(["worktree", "add", "--quiet", "-b", "work", worktree], in: folder)
@@ -376,7 +474,9 @@ private let twoStepsFiles = [
     }
     let failed = again(["b"])
     #expect(failed.status == 1)
-    #expect(failed.said.contains(.passed("p: a skipped: it passed for the files it reads")))
+    #expect(
+      failed.said.contains(
+        .passed("p: a skipped: it passed for the files it reads, by OneGate \(oneGateVersion)")))
     #expect(ran(again([]).said) == ["b"])
     #expect(ran(again([]).said) == [])
   }
@@ -493,8 +593,9 @@ private let twoStepsFiles = [
     for (bound, among) in [
       (1, "the last 1"), (2, "the last 2"), (3, "HEAD's history in this clone"),
     ] {
-      let look = try repository.lastPass(entry: "of no run", amongTheLast: bound)
-      #expect(look.pass == nil)
+      let look = try repository.lookForPasses(
+        of: ["p"], on: try toolchain(), servingEach: [.run], amongTheLast: bound)
+      #expect(look.passes.isEmpty)
       #expect(look.among == among, "of 2 commits, looked among the last \(bound)")
     }
     let said = gateIn([declared], in: folder, .changed).said
@@ -584,8 +685,8 @@ private let twoStepsFiles = [
       said == [
         .passed("p: build passed (0s)"),
         .passed(
-          "p: a skipped: nothing it reads changed since \(passed), the last commit every step passed for"
-        ),
+          "p: a skipped: nothing it reads changed since \(passed), the last commit every step passed for, by OneGate "
+            + oneGateVersion),
         .passed("p: b passed (0s)"),
         .passed("p: passed build b; skipped a"),
         .passed("q: passed, with no check or test step"),
@@ -607,7 +708,7 @@ private let twoStepsFiles = [
     #expect(ran(changed.said) == ["a", "any"])
     #expect(
       changed.said.contains(
-        .passed("p: b skipped: it passed for the files it reads")))
+        .passed("p: b skipped: it passed for the files it reads, by OneGate \(oneGateVersion)")))
     #expect(
       changed.said.last
         == .passed(

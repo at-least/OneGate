@@ -10,12 +10,12 @@ func withCommittedBytes<Made>(
   let common = try answer(
     git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: clone)
   return try inFolder { folder in
-    let repository = "\(folder)/borrowed"
+    let borrowed = "\(folder)/borrowed"
     _ = try answer(
-      git(["init", "--quiet", repository]), environment: .ofThisProcess(adding: noConfigOfTheUser))
+      git(["init", "--quiet", borrowed]), environment: .ofThisProcess(adding: noConfigOfTheUser))
     try Data("\(common)/objects\n".utf8).write(
-      to: URL(fileURLWithPath: "\(repository)/.git/objects/info/alternates"))
-    return try work(repository, noConfigOfTheUser)
+      to: URL(fileURLWithPath: "\(borrowed)/.git/objects/info/alternates"))
+    return try work(borrowed, noConfigOfTheUser)
   }
 }
 

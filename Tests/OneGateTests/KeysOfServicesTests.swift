@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 // No key stands whole in this file, a made-up one neither, as GitHub refuses a push of one: each is put together as the
 // tests run, of what it begins with and a body.

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// Of a tree that has no pass.
 private let nothingRecorded = RecordBefore(tree: "", lines: 0)
@@ -18,7 +19,7 @@ private func ran(
     let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, variables in
       began += 1
       try stopped.dropFirst(began - 1).first?.write(
-        to: try #require(variables[WhereAGateStopped.variable]))
+        to: try #require(variables[whereItStoppedVariable]))
       return GateRun(end: ends[began - 1], log: "\(folder)/log", gaveWay: false)
     }
     return (try #require(run), began)
@@ -122,8 +123,8 @@ private func ran(
     ] as [(WhereAGateStopped, String, (words: [String], steps: [String]?))] {
       var ran: [(words: [String], told: String?)] = []
       let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { words, variables in
-        ran.append((words, variables[SecondTry.variable]))
-        try stopped.write(to: try #require(variables[WhereAGateStopped.variable]))
+        ran.append((words, variables[secondTryVariable]))
+        try stopped.write(to: try #require(variables[whereItStoppedVariable]))
         return GateRun(end: .exited(1), log: "\(folder)/log", gaveWay: false)
       }
       #expect(run?.end == .failed(at: key))
@@ -167,12 +168,12 @@ private func ran(
       (try ofSteps.value(), Run.all), (try ofEveryStep.value(), .changed),
       (try ofNone.value(), .changed), ("p/a", .changed), ("", .all),
     ] {
-      unsafe setenv(SecondTry.variable, value, 1)
+      unsafe setenv(secondTryVariable, value, 1)
       let refused = #expect(throws: Refused.self) { try SecondTry.ofThisRun(run) }
       try #require("\(try #require(refused))".contains("env -u ONE_GATE_SECOND_TRY one-gate test"))
     }
     for (run, told) in [(Run.changed, ofSteps), (.all, ofEveryStep)] {
-      unsafe setenv(SecondTry.variable, try told.value(), 1)
+      unsafe setenv(secondTryVariable, try told.value(), 1)
       let read = try SecondTry.ofThisRun(run)
       try #require(read == told)
     }

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A finding's file as the repository of findings holds it.
 private func findingFile(
@@ -110,6 +111,22 @@ private func reviewed(
       "- kite/range-a-agy-1 (range, linux, raised 2026-12-20T10:00:00+0800): Older",
       "- kite/range-c-agy (failed, linux, raised 2026-12-01T10:00:00+0800): A review failed",
     ])
+}
+
+/// Each machine writes the time in its own zone, so the later of two may be the lesser as text.
+@Test func theNewestFindingIsTheOneRaisedLastWhateverTheZoneOfItsMachine() throws {
+  func finding(_ id: String, raised: String) throws -> Finding {
+    try #require(Finding(id: "kite/\(id)", file: findingFile(raised: raised, title: id)))
+  }
+  let given = [
+    try finding("a-day-before", raised: "2026-12-20T10:00:00+0800"),
+    // 01:30 and 02:00 of the 21st in UTC
+    try finding("first", raised: "2026-12-21T09:30:00+0800"),
+    try finding("second", raised: "2026-12-21T02:00:00+0000"),
+    try finding("with-no-time", raised: "some day"),
+  ]
+  #expect(
+    inTheOrderToHandle(given).map(\.title) == ["second", "first", "a-day-before", "with-no-time"])
 }
 
 /// `count` open findings of `kite`, one raised each minute, the last of them a review that failed.
@@ -272,6 +289,42 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
       .replacingOccurrences(
         of: "A run that shows it.\n",
         with: "A run that shows it.\n\n## Closed\n\nHeld, and mended in commit \(mending).\n"))
+}
+
+/// Git warns of a folder of objects the checkout borrows from that is gone, and names the commit all the same.
+@Test func aFindingIsClosedByACommitOfACheckoutOfWhichGitWarns() throws {
+  let id = "kite/range-a-agy-1"
+  var mending = ""
+  let (said, refused, back) = try reviewed(
+    ["close", id, "mended", "HEAD"],
+    findings: ["\(id).md": findingFile(raised: "2026-12-20T10:00:00+0800", title: "Older")],
+    readBack: "\(id).md"
+  ) { folders in
+    mending = try gitAnswer(["rev-parse", "HEAD"], in: folders.checkout)
+    try write(
+      [".git/objects/info/alternates": "\(folders.home)/gone\n"], in: folders.checkout)
+  }
+  #expect(refused == nil, "\(refused ?? "")")
+  #expect(said.last?.contains("closed \(id) as mended \(mending), pushed to ") == true, "\(said)")
+  #expect(back.contains("\noutcome: mended \(mending)\n"), "\(back)")
+}
+
+/// The commit may stand in the folder of objects that is gone, so it is not said to be none.
+@Test func aFindingIsNotClosedByACommitThatMayBeInABorrowedFolderThatIsGone() throws {
+  let id = "kite/range-a-agy-1"
+  let (_, refused, back) = try reviewed(
+    ["close", id, "mended", "abcdef1"],
+    findings: ["\(id).md": findingFile(raised: "2026-12-20T10:00:00+0800", title: "Older")],
+    readBack: "\(id).md"
+  ) { folders in
+    try write(
+      [".git/objects/info/alternates": "\(folders.home)/gone\n"], in: folders.checkout)
+  }
+  let said = refused ?? ""
+  #expect(
+    said.hasPrefix("nothing closed: whether abcdef1 is a commit is not known in "), "\(said)")
+  #expect(said.contains("/gone"), "\(said)")
+  #expect(!back.contains("outcome:"), "\(back)")
 }
 
 /// A finding closed as no fault says why at its end, the words given after no-fault joined.

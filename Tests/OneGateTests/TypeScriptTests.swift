@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A tsconfig.json with the standard's options but those named, and what is given beside them.
 private func tsconfig(without left: String = "", and more: String = "") -> String {

@@ -144,11 +144,10 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   again: the checks of its part, and the steps its `needs` and `tested-by` name.
 - A program of the repository that a step starts, in `run` or `under`, and that stands outside its `reads` is refused,
   with the path to add.
-- A step's pass, and a whole run's, holds for the program that ran it, as what a kind does is the installed program's:
-  OneGate's version and the start of the program's own SHA-256 stand in the record beside Swift's. So the first run
-  after an upgrade runs every step once, and so does one by another build of the same version, as in stage 2, where
-  kinds are mended with nothing tagged. A note on origin is taken by the version alone: it is made by an installed
-  program or by GitHub's run, each built from the version's tag, and the builds of two machines differ in their bytes.
+- A whole run's pass holds for the program that ran it, as the standard and the checks are the installed program's:
+  OneGate's version and the start of the program's own SHA-256 stand in the record beside Swift's. A step's pass holds
+  for the counts of what every step and one of its kind goes through, which stand in
+  Sources/OneGateSteps/TableOfCounts.swift, whichever version gave it, and a note on origin serves a step by them too.
 - `one-gate passed --here`, and `one-gate shipped` where it says why it gives nothing, take the pass of a whole run on
   Linux whatever its Swift, and the first says which, as that run is in a container, whose image may have another Swift
   than the machine. On a Mac the Swift counts, as the run is the machine's own. `one-gate test` takes a whole run's pass

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A program whose Debian package has another name is named by that package, node by nodejs.
 @Test func aProgramTheContainerLacksIsToldByItsDebianPackagesOwnName() {

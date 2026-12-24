@@ -4,6 +4,7 @@ import Testing
 import Yams
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let meeting = Dictionary(
   uniqueKeysWithValues: standardXcodeSettings.map { ($0.key, $0.value) })

@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// The words docker is given, by the cgroup driver it answers.
 @Test func aContainerStandsInItsUsersSliceWhereDockersDriverTakesOne() {

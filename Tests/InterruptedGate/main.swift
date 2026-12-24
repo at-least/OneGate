@@ -1,6 +1,7 @@
 import Foundation
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What `work` makes, and where it throws, the end of this process with the error said.
 func exitOnError<Made>(_ work: () throws -> Made) -> Made {
@@ -13,6 +14,25 @@ func exitOnError<Made>(_ work: () throws -> Made) -> Made {
     }
     say(.failed("gate: \(error)"))
     exit(1)
+  }
+}
+
+/// The most memory this process has held, in bytes.
+func mostMemoryHeld() -> Int {
+  exitOnError {
+    #if os(Linux)
+      // of this program alone: getrusage tells of the process it was started from too
+      let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
+      let line = status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") }
+      guard let words = line?.split(whereSeparator: \.isWhitespace), words.count == 3,
+        let kilobytes = Int(words[1])
+      else { throw Refused("/proc/self/status names no VmHWM: \(status)") }
+      return kilobytes * 1024
+    #else
+      var usage = rusage()
+      guard unsafe getrusage(RUSAGE_SELF, &usage) == 0 else { throw Refused("getrusage failed") }
+      return usage.ru_maxrss
+    #endif
   }
 }
 
@@ -85,23 +105,19 @@ if place == "due" {
       Array(CommandLine.arguments.dropFirst(2)), from: FileManager.default.currentDirectoryPath,
       say: say)
   }
-  let peak = exitOnError {
-    #if os(Linux)
-      // of this program alone: getrusage tells of the process it was started from too
-      let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
-      let line = status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") }
-      guard let words = line?.split(whereSeparator: \.isWhitespace), words.count == 3,
-        let kilobytes = Int(words[1])
-      else { throw Refused("/proc/self/status names no VmHWM: \(status)") }
-      return kilobytes * 1024
-    #else
-      var usage = rusage()
-      guard unsafe getrusage(RUSAGE_SELF, &usage) == 0 else { throw Refused("getrusage failed") }
-      return usage.ru_maxrss
-    #endif
-  }
-  print("held at most \(peak)")
+  print("held at most \(mostMemoryHeld())")
   exit(ended)
+}
+if place == "git-crypt" {
+  // the places of the commit's files of git-crypt's in plaintext, how many files were asked for, then the most memory
+  let found = exitOnError {
+    try filesOfGitCrypt(
+      committedBy: [CommandLine.arguments.dropFirst(2).first ?? ""],
+      repository: FileManager.default.currentDirectoryPath)
+  }
+  for place in found.inPlaintext { print(place) }
+  print("asked for \(found.asked)\nheld at most \(mostMemoryHeld())")
+  exit(0)
 }
 if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
@@ -359,7 +375,8 @@ if place == "review" {
       let answered = exitOnError {
         try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
           let answer = try runReviewer(
-            reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 900,
+            reviewer, prompt: "", shown: [], mounts: [], workdir: "/",
+            pointsAre: .files, bound: 900,
             home: NSHomeDirectory(), folder: folder, say: say)
           say(.passed("the reviewer answered"))
           return answer

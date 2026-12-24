@@ -33,9 +33,25 @@
           "refuse-lines": {
             "pattern": "(\\b(?!(bytes|indices)\\.)\\w+\\??\\.(prefix|suffix)\\((?!64\\)|while:|upTo:|through:|from:)(([2-9][0-9]|[0-9_]{3,})|[A-Za-z][^()]*)\\)|[\\])]\\??\\.(prefix|suffix)\\((?!64\\))(([2-9][0-9]|[0-9_]{3,})|[a-z]\\w*)\\)|(\\}\\??|^\\s*)\\.(prefix|suffix)\\((?!64\\))([2-9][0-9]|[0-9_]{3,})\\))(?!\\.(joined|map))|(\\blines|(\\.isNewline|separator: \"\\\\n\"[^()]*)\\)(\\.map\\(String\\.init\\))?)\\.last( \\?\\?|\\?|\\.map)|(\\.isNewline|separator: \"\\\\n\"[^()]*)\\)(\\.map\\(String\\.init\\))?\\.joined",
             "among": ["Sources"],
-            "except": ["Sources/OneGate/KeysOfServices.swift"]
+            "except": ["Sources/OneGateSteps/KeysOfServices.swift"]
           },
-          "fix": "cut a text by cutWithoutKeys(_:to:), and join its lines by onOneLineWithoutKeys(_:), both of Sources/OneGate/KeysOfServices.swift, which mask its keys first; cut a list in the expression that joins or maps it: list.prefix(20).joined(separator: \", \")"
+          "fix": "cut a text by cutWithoutKeys(_:to:), and join its lines by onOneLineWithoutKeys(_:), both of Sources/OneGateSteps/KeysOfServices.swift, which mask its keys first; cut a list in the expression that joins or maps it: list.prefix(20).joined(separator: \", \")"
+        },
+        {
+          "check": "no-file-is-cut-to-be-written",
+          "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line, or the line that begins with its to:, holds \\(repository) alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
+          "refuse-lines": {
+            "pattern": "truncate\\(atOffset:|(\\.write\\(|^\\s*)to: .*\\\\\\(repository\\)",
+            "among": ["Sources"],
+            "except": ["Sources/OneGateSteps/Simulator.swift"]
+          },
+          "fix": "write it by writeWhole(_:as:in:while:rest:over:), of Sources/OneGate/FilesWritten.swift; where the line is the second of a copyItem( or a moveItem(, which cut no file, give the place by a variable: let place = \"\\(repository)/…\" above the call, and to: place in it"
+        },
+        {
+          "check": "the-folder-of-a-path-is-ours-to-find",
+          "why": "NSString's deletingLastPathComponent ends the process, with no word, on a path of one letter on Linux; URL's, which is a call, does not",
+          "refuse-lines": { "pattern": "\\.deletingLastPathComponent(?!\\()", "among": ["Sources"] },
+          "fix": "write folderHolding(path), of Sources/OneGateSteps/Files.swift"
         },
         {
           "check": "machine-tests-are-apart",
@@ -57,6 +73,7 @@
             "LICENSE",
             "MachineTests",
             "Makefile",
+            "Package.resolved",
             "README.md",
             "Sources",
             "Tests",

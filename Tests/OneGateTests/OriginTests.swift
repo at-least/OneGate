@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// A repository whose origin is on GitHub, and whose git connects to a folder of this machine in its place.
 private func mirrored(_ work: (_ folder: String) throws -> Void) throws {

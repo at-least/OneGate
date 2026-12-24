@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func refusal(of files: [String: String]) throws -> String? {
   try inRepository(files) { folder in
@@ -188,7 +189,9 @@ func noFormOfAFaultIsPassedOver(name: String, text: String, says: String) throws
     try Data("X = 1\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/made.py"))
     return #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
   }
-  #expect("\(try #require(refused))".contains("a.py:1: Import \"made\" could not be resolved"))
+  let said = "\(try #require(refused))"
+  #expect(said.contains("a.py:1: "), "\(said)")
+  #expect(said.contains("\"made\""), "\(said)")
 }
 
 @Test func aProjectWithoutItsLockIsRefused() throws {

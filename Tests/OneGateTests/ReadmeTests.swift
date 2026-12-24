@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 // The README says a value once by naming the code that holds it, as `name` in Sources/…/File.swift; what it must show
 // (a tag, a block to paste) these tests hold to the code.
@@ -56,13 +57,13 @@ func pointersAstray(in text: String, root: URL) -> [String] {
 /// A name moved or renamed leaves the README's pointer naming nothing, which is told with its line.
 @Test func aPointerToANameNoLongerThereIsTold() {
   let text =
-    "a line\nas many as `slowestKept` in Sources/OneGate/Times.swift, and `gone` in Sources/OneGate/Times.swift\n"
-    + "`x` in Sources/OneGate/Nowhere.swift, `slowestKept` or `away` in\n  Sources/OneGate/Times.swift\n"
+    "a line\nas many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, and `gone` in Sources/OneGateSteps/RunTimer.swift\n"
+    + "`x` in Sources/OneGate/Nowhere.swift, `slowestKept` or `away` in\n  Sources/OneGateSteps/RunTimer.swift\n"
   #expect(
     pointersAstray(in: text, root: root) == [
-      "README.md:2 names `gone` in Sources/OneGate/Times.swift, which declares none: name where it is declared",
+      "README.md:2 names `gone` in Sources/OneGateSteps/RunTimer.swift, which declares none: name where it is declared",
       "README.md:3 names Sources/OneGate/Nowhere.swift, which is no file: name the file that holds `x`",
-      "README.md:3 names `away` in Sources/OneGate/Times.swift, which declares none: name where it is declared",
+      "README.md:3 names `away` in Sources/OneGateSteps/RunTimer.swift, which declares none: name where it is declared",
     ])
 }
 
@@ -318,7 +319,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     naming.sorted()
       == [
         "README.md", "Sources/OneGate/FormerProgram.swift",
-        "Sources/OneGate/SharedByBothPrograms.swift",
+        "Sources/OneGateSteps/SharedByBothPrograms.swift",
       ],
     "write one-gate, and ONE_GATE in a variable's name")
 }

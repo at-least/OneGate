@@ -1,35 +1,4 @@
 import Foundation
-import ProcessRunner
-
-/// One test step of a run whose programs' opened files are written down, by the machine's clock.
-struct StepRan: Codable, Equatable {
-  let part: String
-  let step: String
-  /// Nil for a step that declares none and always runs.
-  let reads: [String]?
-  let began: Double
-  let ended: Double
-}
-
-/// Where a run under strace notes when each of its steps ran. It reads and writes no record: a program may end
-/// otherwise when it is traced, so the run is no pass and no failure.
-final class StepsNoted: Sendable {
-  private let file: String
-
-  init(file: String) {
-    self.file = file
-  }
-
-  func note(_ ran: StepRan) throws {
-    try append(String(decoding: try JSONEncoder().encode(ran), as: UTF8.self), to: file)
-  }
-
-  static func read(_ file: String) throws -> [StepRan] {
-    try Data(contentsOf: URL(fileURLWithPath: file)).split(separator: UInt8(ascii: "\n")).map {
-      try JSONDecoder().decode(StepRan.self, from: $0)
-    }
-  }
-}
 
 /// How a traced run ended, in a file beside the steps' own once its last part did: what `runParts` says ended it.
 struct TracedEnd: Codable {

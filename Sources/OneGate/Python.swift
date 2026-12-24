@@ -107,37 +107,57 @@ private func refuseExceptionsInPython(_ python: [String], repository: String) th
   }
 }
 
-func refuseWhatRuffReports(_ python: [String], repository: String) throws {
-  struct Finding: Decodable {
-    struct Place: Decodable { let row: Int }
-    struct Fix: Decodable { let message: String? }
-    let filename: String
-    let location: Place
-    let code: String?
-    let message: String
-    let fix: Fix?
-  }
-  if python.isEmpty { return }
+private struct FindingOfRuff: Decodable {
+  struct Place: Decodable { let row: Int }
+  struct Fix: Decodable { let message: String? }
+  /// From the repository's root, as `findingsOfRuff` gives it.
+  var filename: String
+  let location: Place
+  let code: String?
+  let message: String
+  let fix: Fix?
+}
+
+/// What ruff, which the words `started` start, finds in `files` as its `options` have it look: it runs in the repository,
+/// where it tells a module of the repository from an installed one by what stands there, and writes nothing.
+private func findingsOfRuff(
+  _ started: [String], _ options: [String], configuration: String, in files: [String],
+  of repository: String
+) throws -> [FindingOfRuff] {
   let root = try answer(["pwd", "-P"], in: repository).trimmingCharacters(in: .newlines)
-  try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
-    let ruff = try PinnedTool.ruff.fetched()
-    let files = python.map(asAPath)
-    let (end, output) = try attempt(
-      withoutVariables(startingWith: "RUFF_") + [
-        ruff, "check", "--config", configuration, "--no-cache", "--ignore-noqa", "--quiet",
-        "--output-format=json",
-      ] + files, in: repository)
-    guard let start = output.firstIndex(of: "["),
-      let findings = try? JSONDecoder().decode([Finding].self, from: Data(output[start...].utf8)),
-      !findings.isEmpty || end == .exited(0)
+  let words =
+    started + ["check", "--config", configuration, "--no-cache", "--quiet", "--output-format=json"]
+    + options
+  return try portions(of: files.map(asAPath), after: words).flatMap { some in
+    let (end, output, errors) = try attemptWithErrorsApart(
+      words + some, in: repository, stoppingAfter: programBound)
+    try refuseARunThatDidNotRead(
+      "ruff", (end, errors), files: some.count, openAtOnce: try openFilesAllowed())
+    guard
+      let findings = try? JSONDecoder().decode([FindingOfRuff].self, from: Data(output.utf8)),
+      end == .exited(findings.isEmpty ? 0 : 1)
     else {
-      throw Refused("\(output)\nruff ended with \(end) and no finding it reports as JSON")
+      throw Refused(
+        "\(output)\n\(errors)\nruff ended with \(end) and no finding it reports as JSON")
     }
-    var said = findings.map { finding in
-      let file =
-        finding.filename.hasPrefix("\(root)/")
-        ? String(finding.filename.dropFirst(root.count + 1)) : finding.filename
-      return "\(file):\(finding.location.row): \(finding.message) [\(finding.code ?? "syntax")]"
+    return findings.map { finding in
+      var finding = finding
+      if finding.filename.hasPrefix("\(root)/") {
+        finding.filename = String(finding.filename.dropFirst(root.count + 1))
+      }
+      return finding
+    }
+  }
+}
+
+func refuseWhatRuffReports(_ python: [String], repository: String) throws {
+  if python.isEmpty { return }
+  try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
+    let started = withoutVariables(startingWith: "RUFF_") + [try PinnedTool.ruff.fetched()]
+    var said = try findingsOfRuff(
+      started, ["--ignore-noqa"], configuration: configuration, in: python, of: repository
+    ).map { finding in
+      "\(finding.filename):\(finding.location.row): \(finding.message) [\(finding.code ?? "syntax")]"
         + (finding.fix?.message.map { "\n  fix: \($0)" } ?? "")
     }.sorted()
     if !said.isEmpty {
@@ -148,18 +168,18 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
     do {
       let (laidOut, changed) = try attemptLayout(
         by: "ruff",
-        withoutVariables(startingWith: "RUFF_") + [
-          ruff, "format", "--check", "--quiet", "--output-format=concise", "--config",
+        started + [
+          "format", "--check", "--quiet", "--color=never", "--output-format=concise", "--config",
           configuration, "--no-cache",
-        ] + files, files: files.count, in: repository)
+        ], on: python, in: repository)
       switch laidOut {
       case .exited(0): break
       case .exited(1):
         said.append(
-          "\(withoutThePath(changed))\nruff would change the layout of the files above: one-gate format rewrites it"
+          "\(changed)\nruff would change the layout of the files above: one-gate format rewrites it"
         )
       default:
-        said.append("\(withoutThePath(changed))\nruff cannot read a file above: mend it there")
+        said.append("\(changed)\nruff cannot read a file above: mend it there")
       }
     } catch let refused as Refused {
       // beside its findings, which stand though this run did not read each file
@@ -174,9 +194,9 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
 /// Python git lists, as a module git ignores is in no other checkout.
 private func refuseWhatBasedpyrightReports(_ python: [String], repository: String) throws {
   let root = try answer(["pwd", "-P"], in: repository).trimmingCharacters(in: .newlines)
-  let projects = Set(try files(named: "pyproject.toml", repository: repository).map(folder(of:)))
-  let locks = Set(try files(named: "uv.lock", repository: repository).map(folder(of:)))
-  let byProject = Dictionary(grouping: python) { nearest(of: projects, above: $0) }
+  let projects = Set(try files(named: "pyproject.toml", repository: repository).map(folderHolding))
+  let locks = Set(try files(named: "uv.lock", repository: repository).map(folderHolding))
+  let byProject = Dictionary(grouping: python) { nearest(of: projects, from: folderHolding($0)) }
   var said: [String] = []
   // a lock's packages are installed, or refused, once for all the projects that share it
   var locksInstalled: [String: Bool] = [:]
@@ -198,7 +218,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
       var environment: String?
       var workspace: [String] = []
       if let project {
-        guard let lock = nearest(of: locks, above: "\(project)/a") else {
+        guard let lock = nearest(of: locks, from: project) else {
           let place = project.isEmpty ? "the repository's root" : project
           said.append(
             "\(project.isEmpty ? "" : "\(project)/")pyproject.toml has no uv.lock beside it or above, so which packages it "
@@ -217,7 +237,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
         }
         if locksInstalled[lock] == false { continue }
         environment = lock.isEmpty ? root : "\(root)/\(lock)"
-        workspace = projects.filter { nearest(of: locks, above: "\($0)/a") == lock }.sorted()
+        workspace = projects.filter { nearest(of: locks, from: $0) == lock }.sorted()
       }
       said += try basedpyright(
         files, project: project, workspace: workspace, environment: environment, copy: copy,
@@ -234,19 +254,14 @@ private func files(named name: String, repository: String) throws -> [String] {
     .filter { $0.split(separator: "/").last.map(String.init) == name }
 }
 
-/// The folder a path from the repository's root is in, "" the root. NSString's deletingLastPathComponent ends the process
-/// on a path of one letter, on Linux.
-private func folder(of path: String) -> String {
-  path.split(separator: "/").dropLast().joined(separator: "/")
-}
-
-private func nearest(of folders: Set<String>, above file: String) -> String? {
-  var above = file
-  while !above.isEmpty {
-    above = folder(of: above)
-    if folders.contains(above) { return above }
+/// The one of `folders` that is `folder`, a path from the repository's root, "" the root, or else the nearest above it.
+private func nearest(of folders: Set<String>, from folder: String) -> String? {
+  var folder = folder
+  while !folders.contains(folder) {
+    if folder.isEmpty { return nil }
+    folder = folderHolding(folder)
   }
-  return nil
+  return folder
 }
 
 private func basedpyright(
@@ -278,7 +293,7 @@ private func basedpyright(
     to: URL(fileURLWithPath: "\(scratch)/none/pyvenv.cfg"))
   // Python finds a script's neighbours in the script's folder, the deepest folder named first as the first that holds
   // the file is taken
-  let folders = Set(files.map { inCopy(folder(of: $0)) })
+  let folders = Set(files.map { inCopy(folderHolding($0)) })
     .sorted { ($0.count, $0) > ($1.count, $1) }
   var configuration: [String: Any] = [
     "typeCheckingMode": "all", "pythonVersion": pythonVersion, "enableTypeIgnoreComments": false,
@@ -290,7 +305,7 @@ private func basedpyright(
   for check in pyrightChecksLeftOut { configuration[check] = "none" }
   let file = "\(scratch)/pyrightconfig.json"
   try JSONSerialization.data(withJSONObject: configuration).write(to: URL(fileURLWithPath: file))
-  let (end, output) = try attempt(
+  let (end, output, errors) = try attemptWithErrorsApart(
     [
       "node", try PinnedTool.basedpyright.fetched(), "--project", file, "--outputjson",
       "--warnings",
@@ -299,7 +314,8 @@ private func basedpyright(
     let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
     !report.generalDiagnostics.isEmpty || end == .exited(0)
   else {
-    throw Refused("\(output)\nbasedpyright ended with \(end) and no finding it reports as JSON")
+    throw Refused(
+      "\(output)\n\(errors)\nbasedpyright ended with \(end) and no finding it reports as JSON")
   }
   guard report.summary.filesAnalyzed >= files.count else {
     throw Refused(
@@ -388,15 +404,15 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     switch lockEnd {
     case .exited(0):
       throw Refused(
-        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+        "\(output.asOneLog)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
           + install)
     case .exited(1):
       throw Refused(
-        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+        "\(lockSaid.asOneLog)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
       )
     default:
       throw Refused(
-        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+        "\(lockSaid.asOneLog)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
           + "\(lockEnd): mend what uv says above, in \(place)")
     }
   }
@@ -417,17 +433,141 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     ))
 }
 
+/// Sorts the imports of those files and lays them out, by ruff. It tells a module of the repository from an installed one
+/// by what stands in the folder it runs in, so it is asked there, where `one-gate test` runs it too, which files are to be
+/// sorted, and is given those alone by their standard input: it writes nothing then, and prints what it made of the file.
+/// The layout hangs on nothing beside a file, so one run lays out every copy.
 func layOutPython(_ files: [String], repository: String) throws {
-  if files.isEmpty { return }
-  try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
-    let ruff = try PinnedTool.ruff.fetched()
-    let words = ["--config", configuration, "--no-cache"] + files.map(asAPath)
-    let clean = withoutVariables(startingWith: "RUFF_")
-    // a finding it cannot mend is one-gate test's to say, and a file it cannot read is the layout's, next
-    _ = try attempt(clean + [ruff, "check", "--select", "I", "--fix"] + words, in: repository)
-    try layOut(
-      by: "ruff", clean + [ruff, "format"] + words, files: files.count, in: repository,
-      fix: "it laid out every file it can read: mend those above")
+  try layOutCopies(of: files, in: repository, by: "ruff") { copies in
+    let started = withoutVariables(startingWith: "RUFF_") + [try PinnedTool.ruff.fetched()]
+    let openAtOnce = try openFilesAllowed()
+    var laidOut: [String] = []
+    var said: [String] = []
+    var leftUnsorted: [String] = []
+    try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
+      let (toBeSorted, withoutAFix) = try filesNotSorted(
+        files, started, configuration: configuration, of: repository, openAtOnce: openAtOnce)
+      let refusals = try atOnce(toBeSorted) { file in
+        try refusalToSort(
+          file, started, configuration: configuration, copy: "\(copies)/\(file)", in: repository,
+          openAtOnce: openAtOnce)
+      }
+      said = refusals.compactMap(\.self)
+      let notSorted = Set(zip(toBeSorted, refusals).filter { $1 != nil }.map(\.0))
+      let sorted = files.filter { !notSorted.contains($0) }
+      // told to be quiet, it says nothing of a file it cannot read
+      let run = try attemptLayout(
+        by: "ruff",
+        started + ["format", "--color=never", "--config", configuration, "--no-cache"],
+        on: sorted, in: copies)
+      if run.end == .exited(0) {
+        laidOut = sorted
+      } else {
+        said.append("\(run.text)\nruff ended with \(run.end)")
+        let named = filesNamed(by: run.text, among: sorted)
+        let leftOut = Set(named.joined())
+        laidOut = sorted.filter { !leftOut.contains($0) }
+        said += Set(named.filter { $0.count > 1 }).map {
+          "\($0.joined(separator: ", ")): what ruff says above fits each of these files, so none of them was laid out"
+        }.sorted()
+      }
+      leftUnsorted = withoutAFix.filter(laidOut.contains)
+    }
+    var refusals: [String] = []
+    if !said.isEmpty {
+      refusals.append(
+        "\(said.joined(separator: "\n"))\n"
+          + (laidOut.isEmpty
+            ? "no Python file was laid out: mend what ruff says above"
+            : "ruff laid out the other files: mend those above"))
+    }
+    if !leftUnsorted.isEmpty {
+      refusals.append(
+        "\(leftUnsorted.joined(separator: "\n"))\nruff found imports in each file above that are not sorted and that it cannot "
+          + "sort, as they shared a line with another statement or ended in a \\. The file is laid out, which gives each "
+          + "statement a line of its own: run one-gate format again, which sorts them there")
+    }
+    return LayoutOfCopies(
+      files: laidOut,
+      refused: refusals.isEmpty ? nil : Refused(refusals.joined(separator: "\n\n")))
+  }
+}
+
+/// The files whose copies `ruff format`, which ended with `said`, did not lay out, by each of its errors: it names each
+/// one in an error of its own. An error fits several where the name of one goes on as the error of another does (`a:3`
+/// beside line 3 of `a`): which of them it did not lay out is not told, so all are answered. Where an error names none,
+/// or there is none, any may be cut short, and all of `files` are answered, each by itself.
+private func filesNamed(by said: String, among files: [String]) -> [[String]] {
+  var named: [[String]] = []
+  // the name is looked for in all that follows, as it may hold a line feed
+  for start in said.ranges(of: "error: Failed to ").map(\.upperBound)
+    + (said.contains(/(?m)^error: (?!Failed to )/) ? [said.endIndex] : [])
+  {
+    let rest = said[start...].drop { $0 != " " }.dropFirst()
+    let its = files.filter { rest.hasPrefix("\($0):") }
+    if its.isEmpty { return files.map { [$0] } }
+    named.append(its)
+  }
+  return named.isEmpty ? files.map { [$0] } : named
+}
+
+/// Those of `files` in which ruff finds imports not sorted: the ones where it can sort some, and the ones where it has no
+/// fix for some, a file that holds both among each. One it cannot parse, or that is no UTF-8, is told by its layout, and
+/// one that was taken away meanwhile by the look before it is written.
+private func filesNotSorted(
+  _ files: [String], _ started: [String], configuration: String, of repository: String,
+  openAtOnce: rlim_t
+) throws -> (toBeSorted: [String], withoutAFix: [String]) {
+  // of a file it cannot open it says nothing where it is asked of the imports alone
+  let findings = try findingsOfRuff(
+    started, ["--select", "I,E902"], configuration: configuration, in: files, of: repository)
+  let unread = findings.filter { finding in
+    finding.code == "E902"
+      && FileManager.default.fileExists(atPath: "\(repository)/\(finding.filename)")
+  }
+  try refuseARunThatDidNotRead(
+    "ruff",
+    (.exited(1), unread.map { "\($0.filename): io: \($0.message)" }.joined(separator: "\n")),
+    files: files.count, openAtOnce: openAtOnce)
+  let unsorted = findings.filter { $0.code == "I001" }
+  let toBeSorted = Set(unsorted.filter { $0.fix != nil }.map(\.filename))
+  let withoutAFix = Set(unsorted.filter { $0.fix == nil }.map(\.filename))
+  return (files.filter(toBeSorted.contains), files.filter(withoutAFix.contains))
+}
+
+/// Sorts the imports of `copy`, of `file`, by ruff, which the words `started` start, and answers what it says where it
+/// cannot.
+private func refusalToSort(
+  _ file: String, _ started: [String], configuration: String, copy: String, in repository: String,
+  openAtOnce: rlim_t
+) throws -> String? {
+  // ruff prints a last line with no end as it exits, and exits with 0 where it could not: the layout ends that line too
+  var text = try Data(contentsOf: URL(fileURLWithPath: copy))
+  if let last = text.last, last != UInt8(ascii: "\n") {
+    text.append(UInt8(ascii: "\n"))
+    try text.write(to: URL(fileURLWithPath: copy))
+  }
+  return try inFolder { scratch in
+    let (printed, errors) = ("\(scratch)/printed", "\(scratch)/errors")
+    let whole =
+      started + [
+        "check", "--select", "I", "--fix", "--config", configuration, "--no-cache",
+        "--stdin-filename=\(file)", "-",
+      ]
+    let end = try Running(
+      whole, in: repository, input: copy, output: .file(printed), errors: .file(errors)
+    ).wait(stoppingAfter: programBound)
+    let said = try OneGate.printed(by: whole, to: errors, whichEndedWith: end)
+    try refuseARunThatDidNotRead(
+      "ruff on \(file)", (end, said), files: 1, openAtOnce: openAtOnce)
+    // with 1 it has printed the file with what it could mend, and the rest is told of the file already
+    guard end == .exited(0) || end == .exited(1) else {
+      return [said, "ruff on \(file) ended with \(end)"].filter { !$0.isEmpty }
+        .joined(separator: "\n")
+    }
+    try FileManager.default.removeItem(atPath: copy)
+    try FileManager.default.moveItem(atPath: printed, toPath: copy)
+    return nil
   }
 }
 

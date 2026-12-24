@@ -132,7 +132,8 @@ let settingsBeyondTheStandard = [
 
 /// A configuration a repository would keep beside OneGate's, which is the one.
 private let configurationsOfTheStandard = [
-  ".swift-format", ".swiftformat", ".swiftlint.yml", "detekt.yml", "detekt-local.yml",
+  ".swift-format", swiftFormatIgnore, ".swiftformat", ".swiftlint.yml", "detekt.yml",
+  "detekt-local.yml",
   "detekt-baseline.xml", "biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc", "sgconfig.yml",
   ".oxlintrc.json", ".oxlintrc.jsonc", ".eslintignore", ".prettierignore", ".stylelintignore",
   "ruff.toml", ".ruff.toml", "pyrightconfig.json", "mypy.ini", ".mypy.ini", ".flake8", ".pylintrc",
@@ -147,7 +148,7 @@ private let configurationsOfTheStandardByStart = [
 ]
 
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
-/// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
+/// those no one writes by hand: a new file of `writeWhole`'s, one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
 /// (`.min.js`, `.min.css`), a submodule or a clone within, which git lists as one name, nor one of `frozen`, which no mend may change, nor a secret of git-crypt's, a line of which
 /// a refusal would print where the checkout is unlocked.
@@ -161,6 +162,8 @@ func filesWrittenByHand(
   let secrets = try secretsOfGitCrypt(among: listed, repository: repository)
   return
     listed.filter { path in
+      // one is made and gone while a run of one-gate format goes on
+      if isANewFile(path) { return false }
       // before anything opens the file
       if secrets.contains(path) || isFolder("\(repository)/\(path)") { return false }
       return !frozen.contains(path)
@@ -183,10 +186,12 @@ func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool) -> Bool {
 }
 
 /// The filter of a key with a name (`git-crypt init -k me`) is `git-crypt-me`.
+func isAFilterOfGitCrypt(_ filter: some StringProtocol) -> Bool {
+  filter == "git-crypt" || filter.hasPrefix("git-crypt-")
+}
+
 func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
-  try filesOf("filter", among: paths, repository: repository) {
-    $0 == "git-crypt" || $0.hasPrefix("git-crypt-")
-  }
+  try filesOf("filter", among: paths, repository: repository) { isAFilterOfGitCrypt($0) }
 }
 
 /// Those of `paths` whose attribute `name` in .gitattributes has a value `isAsked` takes. Asked of git for each path, as
@@ -195,11 +200,10 @@ func filesOf(
   _ name: String, among paths: [String], repository: String, where isAsked: (Substring) -> Bool
 ) throws -> Set<String> {
   var found: Set<String> = []
-  // a command takes 2 MB of words on Linux, and 1 MB on macOS
-  for start in stride(from: 0, to: paths.count, by: 2000) {
-    let some = paths[start..<min(start + 2000, paths.count)]
+  let words = git(["check-attr", "-z", name, "--"])
+  for some in portions(of: paths, after: words) {
     // path, attribute, value, each ended by a NUL
-    let said = try answer(git(["check-attr", "-z", name, "--"] + some), in: repository)
+    let said = try answer(words + some, in: repository)
       .split(separator: "\0", omittingEmptySubsequences: false)
     for at in stride(from: 0, to: said.count - 2, by: 3)
     where isAsked(said[at + 2]) { found.insert(String(said[at])) }
@@ -256,6 +260,7 @@ package func refuseWhatIsNotTheStandard(
   try each([
     "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
     "\(descriptionFile)'s layout": { try refuseADescriptionNotLaidOut(repository: repository) },
+    "what a killed run left": { try refuseNewFilesLeft(repository: repository) },
     "\(containerFile)": { try refuseADockerfileThatCopies(repository: repository) },
     "\(containerFile)'s Swift": { try refuseASwiftImageThatMoves(repository: repository) },
     "configurations of a repository's own": {
@@ -343,11 +348,14 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
 }
 
 private func refuseConfigurationsOfItsOwn(repository: String) throws {
-  // the root's are read from the folder too, as one git ignores configures a tool all the same
+  let listed = try files(under: ["."], endingIn: "", repository: repository)
+  // the root's are read from the folder too, as one git ignores configures a tool all the same; swift-format reads its
+  // own in every folder above a file
+  let ignoring = foldersAbove(listed).map { "\($0)/\(swiftFormatIgnore)" }
+    .filter { FileManager.default.fileExists(atPath: "\(repository)/\($0)") }
   let own =
-    try
-    (files(under: ["."], endingIn: "", repository: repository)
-    + FileManager.default.contentsOfDirectory(atPath: repository)).filter { file in
+    try (listed + ignoring + FileManager.default.contentsOfDirectory(atPath: repository)).filter {
+      file in
       let name = (file as NSString).lastPathComponent
       return configurationsOfTheStandard.contains(name)
         || configurationsOfTheStandardByStart.contains { name.hasPrefix($0) }
@@ -373,10 +381,10 @@ private func refuseInstructionsOfOneAgent(repository: String) throws {
   guard named.isEmpty else {
     // .claude/CLAUDE.md is the instructions of the folder that holds .claude
     let homes = named.sorted().map { file -> String in
-      let folder = (file as NSString).deletingLastPathComponent
+      let folder = folderHolding(file)
       let home =
         (folder as NSString).lastPathComponent == ".claude"
-        ? (folder as NSString).deletingLastPathComponent : folder
+        ? folderHolding(folder) : folder
       return "\(file) to \(home.isEmpty ? "" : "\(home)/")AGENTS.md"
     }
     throw Refused(
@@ -458,13 +466,14 @@ private func refuseSwiftOffTheStandard(
   ])
 }
 
-private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
+func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
+  if !swift.isEmpty { try refuseAnIgnoreFileOfSwiftFormats(above: repository) }
   try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
     if !swift.isEmpty {
       let (end, output) = try attemptLayout(
         by: "swift-format",
-        ["swift", "format", "lint", "--strict", "--parallel", "--configuration", configuration]
-          + swift, files: swift.count, in: repository)
+        ["swift", "format", "lint", "--strict", "--parallel", "--configuration", configuration],
+        on: swift, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
           "\(output)\nthe files above are not as swift-format's standard has them: one-gate format rewrites the layout, "
@@ -474,7 +483,7 @@ private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String)
   }
 }
 
-private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws {
+func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws {
   let handKotlin = try filesWrittenByHand(
     endingIn: [".kt", ".kts"], repository: repository, frozen: frozen)
   // detekt's configuration leaves a file of that name out, as generated
@@ -486,25 +495,35 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
         + "(// Code generated … DO NOT EDIT.), or name a file written by hand another way")
   }
   let suppressing = try handKotlin.flatMap { file in
-    suppressions(in: try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)).map {
+    // one that is no UTF-8 is told below
+    suppressions(in: try textInUTF8(ofFile: "\(repository)/\(file)") ?? "").map {
       "\(file):\($0)"
     }
   }
-  if !suppressing.isEmpty {
-    throw Refused(
-      "\(suppressing.joined(separator: "\n"))\nthe standard takes no rule suppressed in a file: delete each name above "
-        + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
-        + "configuration to change, and a compiler warning is named in capitals")
-  }
-  let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
-  if !kotlin.isEmpty {
-    let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
-    if let changed = try ktfmtChanged(
-      attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+  let (given, notGiven) = try givenToKtfmt(handKotlin, in: repository)
+  try refuseTogether([
+    { if let notGiven { throw notGiven } },
     {
-      throw Refused("\(changed)\nktfmt would change the files above: one-gate format rewrites them")
-    }
-  }
+      if !suppressing.isEmpty {
+        throw Refused(
+          "\(suppressing.joined(separator: "\n"))\nthe standard takes no rule suppressed in a file: delete each name above "
+            + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
+            + "configuration to change, and a compiler warning is named in capitals")
+      }
+    },
+    {
+      // none on macOS
+      let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
+        .filter(Set(given).contains)
+      if kotlin.isEmpty { return }
+      let words = try ktfmtWords(options: ["--dry-run", "--set-exit-if-changed"])
+      let run = try attemptLayout(by: "ktfmt", words, on: kotlin, in: repository)
+      if let changed = try ktfmtChanged(run, files: kotlin) {
+        throw Refused(
+          "\(changed)\nktfmt would change the files above: one-gate format rewrites them")
+      }
+    },
+  ])
 }
 
 private func refusePackagesOffTheStandard(
@@ -516,7 +535,7 @@ private func refusePackagesOffTheStandard(
   }
   let off = try times.taking("the packages' settings") {
     try manifests.flatMap { manifest in
-      let folder = (manifest as NSString).deletingLastPathComponent
+      let folder = folderHolding(manifest)
       let off = try swiftTargetsOffTheStandard(
         package: "\(repository)/\(folder)", systems: systems
       )
@@ -573,110 +592,158 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `one-gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
-/// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
-/// changes the code and not its layout alone, and once of what to do with them.
+/// Answers the files that changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
+/// changes the code and not its layout alone, and once of what to do with them. A run that ends in an error tells `say`
+/// of the files that changed before it throws, as one language's error leaves the others laid out.
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   let web = try scriptsAndStylesheets(repository: repository, frozen: frozen)
-  func bytes(_ file: String) -> Data? {
-    FileManager.default.contents(atPath: "\(repository)/\(file)")
+  func held(_ file: String) -> HashOfBytes? {
+    FileManager.default.contents(atPath: "\(repository)/\(file)").map { HashOfBytes($0) }
   }
   let python = try pythonWrittenByHand(repository: repository, frozen: frozen)
   let shell = try shellWrittenByHand(repository: repository, frozen: frozen)
   let all = swift + kotlin + web + python + shell
   let before = Dictionary(
-    all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
+    all.map { ($0, held($0)) }, uniquingKeysWith: { first, _ in first })
   var describedAnew = false
+  func changed() -> [String] {
+    all.filter { before[$0] != held($0) } + (describedAnew ? [descriptionFile] : [])
+  }
   // a file one tool cannot parse leaves the other languages laid out
-  try refuseTogether([
-    {
-      if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
-    },
-    {
-      if !kotlin.isEmpty {
-        let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
-        try rewriteUntilUnchanged(by: "ktfmt") {
-          try ktfmtChanged(
-            attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+  do {
+    try refuseTogether([
+      {
+        if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
+      },
+      {
+        if !kotlin.isEmpty {
+          let words = try ktfmtWords(options: ["--set-exit-if-changed"])
+          try layOutCopies(of: kotlin, in: repository, by: "ktfmt") { copies in
+            try layOutByKtfmt(kotlin, copies: copies, words: words)
+          }
         }
-      }
-    },
-    { try layOut(web, repository: repository) },
-    { try layOutPython(python, repository: repository) },
-    { try layOutShell(shell, repository: repository) },
-    { describedAnew = try layOutTheDescription(repository: repository) },
-  ])
-  return all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
+      },
+      { try layOut(web, repository: repository) },
+      { try layOutPython(python, repository: repository) },
+      { try layOutShell(shell, repository: repository) },
+      { describedAnew = try layOutTheDescription(repository: repository) },
+    ])
+  } catch {
+    let files = changed()
+    if !files.isEmpty { say(.passed(whatChanged(files))) }
+    throw error
+  }
+  return changed()
 }
 
-/// A file whose stops are written is laid out as a copy with a mark at each (`StopsWritten`), and replaced by that once
-/// swift-format has laid out every file. Where swift-format fails, whatever the cause, none is replaced, and once a signal
-/// has come no further one is: the next run finds the stops of those left.
-private func layOutSwift(_ files: [String], repository: String, say: (Line) -> Void) throws {
-  let written = zip(files, try fromEachText(files, in: repository) { withStopsThatSayWhy($1) })
-    .compactMap { file, stops in stops?.map { (file: file, stops: $0) } }
-  try inFolder { folder in
-    for (file, stops) in written {
-      let copy = URL(fileURLWithPath: "\(folder)/\(file)")
-      try FileManager.default.createDirectory(
-        at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(stops.marked.utf8).write(to: copy)
+/// What a run of `one-gate format` says of the files that changed, one that is refused and one that passes: another may
+/// save a file once it is laid out, so not that they are laid out.
+func whatChanged(_ files: [String]) -> String {
+  "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
+}
+
+/// The file by which swift-format leaves out what stands in its folder and those below: it looks for one in every folder
+/// above a file, and says nothing of what it leaves out.
+private let swiftFormatIgnore = ".swift-format-ignore"
+
+/// Every folder that `paths`, none with a slash at its beginning, stand in, but the root they are written from.
+private func foldersAbove(_ paths: [String]) -> Set<String> {
+  var folders: Set<String> = []
+  for path in paths {
+    var folder = folderHolding(path)
+    while !folder.isEmpty, folders.insert(folder).inserted { folder = folderHolding(folder) }
+  }
+  return folders
+}
+
+/// Refuses the file by which swift-format would leave out what stands in one of `places`, in any folder above it: it is of
+/// no repository, whose own `refuseConfigurationsOfItsOwn` refuses, and `one-gate test`, which reads the files where they
+/// stand, and `one-gate format`, which lays out copies in the temporary folder, would go by different ones.
+private func refuseAnIgnoreFileOfSwiftFormats(above places: String...) throws {
+  var found: Set<String> = []
+  for place in places {
+    var above = try realPath(place)
+    while above != "/" {
+      above = folderHolding(above)
+      let file = above == "/" ? "/\(swiftFormatIgnore)" : "\(above)/\(swiftFormatIgnore)"
+      if FileManager.default.fileExists(atPath: file) { found.insert(file) }
     }
-    let copied = Set(written.map(\.file))
-    do {
-      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-        try layOut(
-          by: "swift-format",
-          [
-            "swift", "format", "format", "--in-place", "--parallel", "--configuration",
-            configuration,
-          ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
-          files: files.count, in: repository, copies: folder,
-          fix: "mend what swift-format says above"
-        )
-      }
-    } catch let refused as Refused where !written.isEmpty {
-      // the other files are laid out, so nothing else would tell that these are not
-      throw Refused(
-        "\(refused)\n\(written.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
-          + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
-          + "the above and run one-gate format again", end: refused.end)
-    }
-    var isAStopNamed = false
-    defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
-    for (file, stops) in written {
-      try refuseIfInterrupted()
-      let path = "\(repository)/\(file)"
-      let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
-      let places = try stops.places(in: laidOut, of: file)
-      let now = FileManager.default.fileExists(atPath: path) ? try textInUTF8(ofFile: path) : nil
-      guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
-        throw Refused(
-          "\(file) was changed or taken away while swift-format ran, and is left so: run one-gate format again, as each "
-            + "precondition and preconditionFailure in it, and in the files after it, is not written yet"
-        )
-      }
-      do {
-        // in one go, so that no end of this run leaves half a file
-        try Data(stops.withoutMarks(laidOut).utf8).write(
-          to: URL(fileURLWithPath: path), options: .atomic)
-      } catch {
-        throw Refused(
-          "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
-            + "has to be allowed to write in its folder) and run one-gate format again, as each precondition and "
-            + "preconditionFailure in it, and in the files after it, is as it was")
-      }
-      // before the next file, as no later run finds a stop that is written
-      for (line, message) in places {
-        say(
-          .passed(
-            "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)"))
-      }
+  }
+  if !found.isEmpty {
+    throw Refused(
+      "\(found.sorted().joined(separator: " ")): swift-format leaves out what this file names, as it looks for one in every folder "
+        + "above a file: remove it, as one-gate test and one-gate format would else judge by different files"
+    )
+  }
+}
+
+/// The stops of a file are written in its copy, with a mark at each (`StopsWritten`), before swift-format lays the copies
+/// out. Where it refuses one, no file with a stop is replaced: whether it laid that one's copy out, its marks do not tell.
+/// The next run finds the stops of each file left.
+private func layOutSwift(
+  _ files: [String], repository: String, say: @escaping (Line) -> Void
+) throws {
+  var places: [String: [(line: Int, message: String)]] = [:]
+  var isAStopNamed = false
+  defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
+  func sayStops(of file: String) {
+    for (line, message) in places[file] ?? [] {
+      say(
+        .passed(
+          "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)")
+      )
       isAStopNamed = true
     }
+  }
+  // each file's before the next is written, as no later run finds a stop that is written
+  try layOutCopies(
+    of: files, in: repository, by: "swift-format", written: sayStops
+  ) { copies in
+    try refuseAnIgnoreFileOfSwiftFormats(above: repository, copies)
+    func text(ofCopy file: String) throws -> String {
+      String(
+        decoding: try Data(contentsOf: URL(fileURLWithPath: "\(copies)/\(file)")), as: UTF8.self)
+    }
+    let marked = try atOnce(files) { file -> (file: String, stops: StopsWritten)? in
+      let copy = URL(fileURLWithPath: "\(copies)/\(file)")
+      guard let text = String(data: try Data(contentsOf: copy), encoding: .utf8),
+        let (marked, stops) = withStopsThatSayWhy(text)
+      else { return nil }
+      try Data(marked.utf8).write(to: copy)
+      return (file, stops)
+    }.compactMap(\.self)
+    var refused: Refused?
+    // it runs in the repository, where a file may choose the toolchain
+    try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+      refused = try refusalOfALayout(
+        by: "swift-format",
+        [
+          "swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration,
+        ],
+        on: files, in: repository, copies: copies,
+        fix: "mend what swift-format says above")
+    }
+    if let refused, !marked.isEmpty {
+      let withStops = Set(marked.map(\.file))
+      return LayoutOfCopies(
+        files: files.filter { !withStops.contains($0) },
+        // the other files are laid out, so nothing else would tell that these are not
+        refused: Refused(
+          "\(refused)\n\(marked.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
+            + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
+            + "the above and run one-gate format again", end: refused.end))
+    }
+    for (file, stops) in marked {
+      let laidOut = try text(ofCopy: file)
+      places[file] = try stops.places(in: laidOut, of: file)
+      try Data(stops.withoutMarks(laidOut).utf8).write(
+        to: URL(fileURLWithPath: "\(copies)/\(file)"))
+    }
+    return LayoutOfCopies(files: files, refused: refused)
   }
 }
 
@@ -705,14 +772,10 @@ func withConfiguration(_ text: String, named name: String, _ work: (String) thro
   }
 }
 
-/// The folder under a user's home of the jars a gate fetches, as a cleaner of the temporary folder deletes old files.
-let jarsFolderInHome = ".cache/one-gate/jars"
-
-var jarFolder: String { "\(NSHomeDirectory())/\(jarsFolderInHome)" }
-
-private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
+/// ktfmt's words before the files. It reads an `.editorconfig` only where it is told to, so what it makes of a file is the
+/// same wherever that stands.
+private func ktfmtWords(options: [String]) throws -> [String] {
   ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options
-    + files
 }
 
 /// Each Swift target of the package in `package` built with other settings than the standard's, as why: one missing,
@@ -868,17 +931,6 @@ private func swiftFiles(of target: [String: Any], package: String) throws -> [St
   }
   return found.sorted()
 }
-
-/// Whether a folder is at the path, a link to one included.
-func isFolder(_ path: String) -> Bool {
-  var folder: ObjCBool = false
-  return unsafe FileManager.default.fileExists(atPath: path, isDirectory: &folder)
-    && folder.boolValue
-}
-
-/// This version, which the standard's record names, as a later one may hold the files to more. A test holds the
-/// versions the README shows to it.
-package let oneGateVersion = "0.45.1"
 
 /// Each suppression a Kotlin file writes that takes away a rule's finding, as `line: what it names`: an `@Suppress`,
 /// `@SuppressWarnings` or `@kotlin.Suppress`, of any use-site target (`@file:`, `@get:`), its names on one line or

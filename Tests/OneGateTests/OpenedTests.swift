@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.what }
 

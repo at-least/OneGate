@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// In a process of its own, as each sets a variable of the whole process.
 @Test func aProgramIsFoundInTheContainerAsItIsOutside() async {
@@ -35,7 +36,7 @@ import Testing
 @Test func noProgramIsGivenWhatThisGateAloneWasTold() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
-      for variable in [placeVariable, WhereAGateStopped.variable, SecondTry.variable] {
+      for variable in [placeVariable, whereItStoppedVariable, secondTryVariable] {
         unsafe setenv(variable, "\(folder)/said", 1)
         let read = ProcessInfo.processInfo.environment
         try #require(read[variable] != nil)

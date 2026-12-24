@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
 private let server = Part("server") { (steps) throws(PartStopped) in try steps.step("unit") {} }
@@ -104,8 +105,11 @@ private func refusal(_ work: () throws -> Void) -> String? {
 }
 
 /// Every step passed for the files, which are HEAD's: a commit or a tree that git has lost is no reason to commit them.
-@Test(arguments: ["HEAD", "HEAD^{tree}"])
-func aPassWhoseCommitGitHasLostIsNotNotedAndNoFaultOfTheFiles(lost: String) throws {
+@Test(arguments: [
+  ("HEAD", "whether HEAD is a commit is not known in "),
+  ("HEAD^{tree}", "git gives no commit or no tree of the HEAD of "),
+])
+func aPassWhoseCommitGitHasLostIsNotNotedAndNoFaultOfTheFiles(lost: String, says: String) throws {
   try withPassedClone(of: [server]) { clone, _ in
     let toolchain = try toolchain()
     try loseTheObject(try gitAnswer(["rev-parse", lost], in: clone.root), in: clone.root)
@@ -113,7 +117,7 @@ func aPassWhoseCommitGitHasLostIsNotNotedAndNoFaultOfTheFiles(lost: String) thro
       try notePass(of: ["server"], on: toolchain, for: [.current], in: clone) { _ in }
     }
     #expect(
-      refused?.description.contains("git gives no commit or no tree of the HEAD of ") == true,
+      refused?.description.contains(says) == true,
       "\(refused?.description ?? "")")
   }
 }
@@ -366,19 +370,15 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     #expect(lines.contains { $0.contains("server: a skipped: nothing it reads changed since") })
     #expect(lines.contains { $0.contains("server: any passed") })
 
-    // the program of another machine, or of GitHub's run, is of other bytes, though of one version
+    func after(_ on: String) throws -> Int? {
+      try there.lookForPasses(of: ["server"], on: on, servingEach: [.run]).servingEachStep?.after
+    }
     let own = try toolchain()
-    let program = try #require(own.firstMatch(of: #/ \(([0-9a-f]{12})\)$/#)).output.0
-    let another = own.replacing(program, with: " (000000000000)")
-    #expect(try there.lastPass(entry: entry(of: ["server"], on: another)).pass?.after == 0)
-    #expect(
-      try there.lastPass(
-        entry: entry(of: ["server"], on: another.replacing("OneGate ", with: "OneGate 9"))
-      ).pass == nil)
+    #expect(try after(own.replacing(#/Swift [^,]+/#, with: "Swift 0.1")) == nil)
 
     // origin gone, as with no network: what was fetched before still counts
     try git(["remote", "set-url", "origin", "\(folder)/gone"], in: there.root)
-    #expect(try there.lastPass(entry: entry(of: ["server"], on: try toolchain())).pass?.after == 0)
+    #expect(try after(own) == 0)
   }
 }
 

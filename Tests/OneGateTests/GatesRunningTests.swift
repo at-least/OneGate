@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// What starts a gate, another program's test, names one or reads for one is none: a run that nobody watches
 /// is the line of the gate it started. The gates of a repository that has not moved are the former program's, and count

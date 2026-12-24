@@ -5,10 +5,9 @@ import Foundation
 /// the text. Each step runs whatever passed, on this machine and in no container, and no pass is recorded.
 struct RunByHand {
   static let step = "--step"
-  static let filter = "--filter"
   static let here = "--here"
   static let ofParts = "<part>..."
-  static let ofAStep = "\(step) <part>/<step> [\(filter) <text>]"
+  static let ofAStep = "\(step) <part>/<step> [\(filterOfARunByHand) <text>]"
 
   let described: Description
   private let whole: Description
@@ -27,7 +26,8 @@ struct RunByHand {
   init?(asked words: [String], of description: Description) throws(Refused) {
     guard words.first == "test" else { return nil }
     let rest = Array(words.dropFirst())
-    guard rest.contains(where: { !$0.hasPrefix("--") || [Self.step, Self.filter].contains($0) })
+    guard
+      rest.contains(where: { !$0.hasPrefix("--") || [Self.step, filterOfARunByHand].contains($0) })
     else { return nil }
     self.words = words
     let systems = "\(GateSystem.current.described)"
@@ -54,10 +54,10 @@ struct RunByHand {
       return
     }
     guard rest.count == 2 || rest.count == 4, rest[0] == Self.step,
-      rest.count == 2 || rest[2] == Self.filter, !rest[rest.count - 1].isEmpty
+      rest.count == 2 || rest[2] == filterOfARunByHand, !rest[rest.count - 1].isEmpty
     else {
       throw Refused(
-        "one-gate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(Self.filter) <text>, or --all "
+        "one-gate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(filterOfARunByHand) <text>, or --all "
           + "and its own, and was given \(rest.joined(separator: " "))")
     }
     let names = rest[1].split(separator: "/", maxSplits: 1).map(String.init)
@@ -74,7 +74,7 @@ struct RunByHand {
     if rest.count == 4 {
       guard case .swiftTest(var tests) = asked.kind else {
         throw Refused(
-          "\(Self.filter) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\", and \(rest[1]) is none: leave it "
+          "\(filterOfARunByHand) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\", and \(rest[1]) is none: leave it "
             + "out")
       }
       tests.filter = rest[3]

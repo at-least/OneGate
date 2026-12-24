@@ -347,13 +347,14 @@ private func gateAnswer(
     }
     if name == "format" {
       if let word = rest.first { throw Refused("one-gate format takes no \(word): \(usage)") }
-      let changed = try rewriteToTheStandard(
-        repository: repository, frozen: Set(frozen.keys), say: say)
+      let changed = try clearingWhatAKilledRunLeft(in: repository, say: say) {
+        try rewriteToTheStandard(repository: repository, frozen: Set(frozen.keys), say: say)
+      }
       say(
         .passed(
           changed.isEmpty
             ? "gate: the layout changed no file, as every one was laid out as the standard has it already"
-            : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
+            : whatChanged(changed)))
       return 0
     }
     if name == "gradle" {
@@ -361,7 +362,7 @@ private func gateAnswer(
     }
     if name == "simulator" {
       // to the errors, as the program's output is the command's
-      return try runOnASimulator(rest) { line in
+      return try runOnASimulator(rest, usage: usage) { line in
         switch line {
         case .passed(let text), .failed(let text): say(.failed(text))
         }

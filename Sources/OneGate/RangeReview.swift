@@ -185,25 +185,48 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
     .split(separator: "\n").map(String.init)
 }
 
-private let lookAtTheClone =
-  "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+/// What mends a clone that lacks a thing git was asked of, a sentence of its own on the last line of a refusal. A partial
+/// clone lacks what it did not fetch yet, in which git fsck finds no fault: it asks origin for each thing as it is read.
+func mendOfWhatIsLacking(in clone: String) throws -> String {
+  let partial = try answerWhereItPasses(
+    git(["config", "--get-regexp", #"^(remote\..*\.promisor|extensions\.partialclone)$"#]),
+    in: clone)
+  return partial == nil
+    ? "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+    : "this is a partial clone, which asks origin for what it lacks as it is read, and origin did not give this: git "
+      + "fetch origin there says whether it answers: mend that, then run the command again"
+}
 
-/// The commit `name` names, whole, nil where it names none that `clone` holds. Whatever else git ends with, as where it
-/// cannot read the commit, is no such answer, and is refused with `what` as what is not known.
-private func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
+/// The commit `name` names, whole, nil where it names none that `clone` holds: the one way a commit is looked up, for a
+/// command that is given one too. What git warns of beside the commit is no part of it. Where git cannot read the commit,
+/// or tells of a fault that may be why it finds none, that is no such answer, and is refused with `what` as what is not
+/// known and with git's words. The name of a file's or a tree's object is refused as that, as nothing is wrong with the clone
+/// then.
+func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
   -> String?
 {
-  let words = git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
-  let (end, text) = try attempt(words, in: clone)
-  switch end {
-  // asked again for the commit alone, as `text` has what git warns of too
-  case .exited(0): return try answer(words, in: clone)
-  case .exited(1): return nil
-  default:
+  let (end, commit, errors) = try attemptWithErrorsApart(
+    git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"]), in: clone)
+  if end == .exited(0) { return commit }
+  let named = try answerWhereItPasses(
+    git(["rev-parse", "--verify", "--quiet", "\(name)^{}"]), in: clone)
+  if let named, !named.isEmpty,
+    let kind = try answerWhereItPasses(git(["cat-file", "-t", named]), in: clone), kind != "commit"
+  {
     throw Refused(
-      "\(what) is not known in \(clone), as git rev-parse ended with \(end): \(text)\n\(lookAtTheClone)"
+      "\(name) names a \(kind) in \(clone), and no commit: give the id of a commit, as git log names them"
     )
   }
+  var why = "git rev-parse ended with \(end): \(errors)"
+  // of a name of nothing it ends with 1 and prints nothing, and so it does of a ref that stands and its commit does not
+  if end == .exited(1), errors.isEmpty {
+    let ref = try answerWhereItPasses(
+      git(["rev-parse", "--verify", "--quiet", "--symbolic-full-name", name]), in: clone)
+    guard let ref, !ref.isEmpty else { return nil }
+    why = "the ref stands there and its commit does not: \(ref)"
+  }
+  throw Refused(
+    "\(what) is not known in \(clone), as \(why)\n\(try mendOfWhatIsLacking(in: clone))")
 }
 
 /// Whether `tip`, which a refusal calls `name`, reaches `commit`, both of them commits that `clone` holds (`commitNamed`).
@@ -217,7 +240,7 @@ func isReached(_ commit: String, by tip: String, called name: String, in clone: 
   default:
     throw Refused(
       "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
-        + "\(end): \(text)\n\(lookAtTheClone)")
+        + "\(end): \(text.asOneLog)\n\(try mendOfWhatIsLacking(in: clone))")
   }
 }
 
@@ -259,7 +282,7 @@ func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> 
   let times = try commits.map { try timeCommitted($0, in: clone) }
   guard let first = times.min() else {
     throw Refused(
-      "no commit of \(ref) in \(clone) wrote the line \(line), so when it was noted is not known\n\(lookAtTheClone)"
+      "no commit of \(ref) in \(clone) wrote the line \(line), so when it was noted is not known\n\(try mendOfWhatIsLacking(in: clone))"
     )
   }
   return first
@@ -273,19 +296,12 @@ private func defaultBranch(of clone: String) throws -> (branch: String, tip: Str
       "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
         + "set-head origin --auto, then run the command again")
   }
-  let head = try attempt(git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
-  guard head.end == .exited(0), head.text.hasPrefix("refs/remotes/origin/") else {
-    throw unknown("none")
-  }
-  let last = "the last commit of \(head.text)"
-  if let tip = try commitNamed(head.text, whichTells: last, in: clone) { return (head.text, tip) }
-  // git rev-parse ends the same for a ref that is gone and for one whose commit the clone lacks, which naming the branch
-  // again does not mend
-  let ref = try attempt(git(["show-ref", "--verify", "--quiet", head.text]), in: clone)
-  if ref.end == .exited(1) { throw unknown("\(head.text), which is gone there") }
-  throw Refused(
-    "\(last) is not known in \(clone), as the ref stands there and its commit does not"
-      + "\(ref.text.isEmpty ? "" : ": \(ref.text)")\n\(lookAtTheClone)")
+  let head = try answerWhereItPasses(
+    git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
+  guard let head, head.hasPrefix("refs/remotes/origin/") else { throw unknown("none") }
+  let last = "the last commit of \(head)"
+  if let tip = try commitNamed(head, whichTells: last, in: clone) { return (head, tip) }
+  throw unknown("\(head), which is gone there")
 }
 
 /// Those of `rangesBeganAfter` that count, whole: the commits of the clone that `tip` of `branch` reaches, as the old
@@ -432,25 +448,24 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
   try withCommittedBytes(of: clone) { repository, environment in
     for excluded in range.excluded {
-      let diff = try answer(
-        git(["diff", "--no-color", excluded, range.tip] + leftOut), in: repository,
+      // by git itself, as a text of this program's would hold no byte that is no UTF-8
+      try write(
+        whatIsPrintedBy: git(["diff", "--no-color", excluded, range.tip] + leftOut),
+        to: "\(beside)/whole-from-\(excluded.prefix(12)).diff", in: repository,
         environment: .ofThisProcess(adding: environment))
-      try Data((diff + "\n").utf8).write(
-        to: URL(fileURLWithPath: "\(beside)/whole-from-\(excluded.prefix(12)).diff"))
     }
     for (index, commit) in range.commits.enumerated() {
-      let patch = try answer(
-        git(
-          [
-            "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
-            commit,
-          ]
-            + leftOut), in: repository, environment: .ofThisProcess(adding: environment))
       let number = String(index + 1)
       let name =
         String(repeating: "0", count: max(0, 4 - number.count)) + number
         + "-\(commit.prefix(12)).patch"
-      try Data((patch + "\n").utf8).write(to: URL(fileURLWithPath: "\(beside)/commits/\(name)"))
+      try write(
+        whatIsPrintedBy: git(
+          [
+            "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
+            commit,
+          ] + leftOut), to: "\(beside)/commits/\(name)", in: repository,
+        environment: .ofThisProcess(adding: environment))
     }
   }
   return .lastTree(why: why)

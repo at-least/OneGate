@@ -32,7 +32,7 @@
           "\(folder)/output",
         ]
           + more, in: folder, stoppingAfter: secondsUntilATestGivesUp)
-      try work(end, text)
+      try work(end, text.asOneLog)
     }
   }
 
@@ -87,10 +87,11 @@
           "\(folder)/file",
         ], in: folder, environment: .ofThisProcess(adding: ["TMPDIR": folder]),
         stoppingAfter: secondsUntilATestGivesUp)
-      #expect(end == .exited(1), "\(text)")
-      #expect(text.contains("the last line before it hung\n"), "\(text)")
-      #expect(text.contains(" printed nothing for 5 s after these lines"), "\(text)")
-      #expect(text.contains("\nno stack was read as it hung, as "), "\(text)")
+      #expect(end == .exited(1), "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("the last line before it hung\n"), "\(text.asOneLog)")
+      #expect(
+        text.asOneLog.contains(" printed nothing for 5 s after these lines"), "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("\nno stack was read as it hung, as "), "\(text.asOneLog)")
     }
   }
 

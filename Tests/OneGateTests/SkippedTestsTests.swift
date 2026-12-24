@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func saidOfTheSkipped(in output: String) -> String {
   saidSkipped(swiftTestsSkipped(output), noReason: noReasonGiven)

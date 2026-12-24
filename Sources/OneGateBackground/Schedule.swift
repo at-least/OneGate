@@ -103,6 +103,12 @@ struct Known: Codable, Equatable {
     }
   }
 
+  /// A message of which it is not known whether its session took it, and why.
+  struct MaybeTaken: Codable, Equatable {
+    var text: String
+    var why: String
+  }
+
   var tip = ""
   var tipSince = Date.distantPast
   /// When the first commit no full run has ended for was seen.
@@ -125,6 +131,33 @@ struct Known: Codable, Equatable {
   static var messages: [WritableKeyPath<Known, Undelivered?>] {
     [\.undelivered, \.undeliveredNoEnd, \.undeliveredReads]
   }
+  /// The messages that are not sent again, as their session may have them, the oldest first: each stands until the user is
+  /// told of it, whatever failure or pass comes after, which may take the place of one that waits to be sent. An older
+  /// version's file holds none.
+  private(set) var maybeTaken: [MaybeTaken]?
+  /// How many of those are kept at the most: past them the oldest is dropped, as where the program that alerts the user has
+  /// failed for weeks.
+  static let maybeTakenAtMost = 20
+
+  /// Keeps `message`, and answers the one that is dropped for it.
+  mutating func keep(_ message: MaybeTaken) -> MaybeTaken? {
+    maybeTaken = (maybeTaken ?? []) + [message]
+    return maybeTaken.map(\.count) ?? 0 > Self.maybeTakenAtMost ? maybeTaken?.removeFirst() : nil
+  }
+
+  /// This, with `message` kept beside all the others, for the file to hold while it is under way.
+  func keeping(_ message: MaybeTaken) -> Known {
+    var kept = self
+    kept.maybeTaken = (maybeTaken ?? []) + [message]
+    return kept
+  }
+
+  /// Leaves those of which `isTold` says that the user was not told.
+  mutating func tellOfTheMaybeTaken(_ isTold: (MaybeTaken) -> Bool) {
+    let left = maybeTaken?.filter { !isTold($0) } ?? []
+    maybeTaken = left.isEmpty ? nil : left
+  }
+
   /// What keeps the repository from being run at all.
   var fault: Undelivered?
   /// The newest commit GitHub's runs ended for.
@@ -292,6 +325,16 @@ func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> St
 /// How much of a message an alert to the user holds: Telegram refuses a text of over 4096 characters, and an alert
 /// refused for its length would be refused at each look.
 let charactersOfAnAlert = 3500
+
+/// What the user is told of a message that a session may have taken and may not.
+func textOfNotKnown(_ message: String, of name: String, _ why: String) -> String {
+  """
+  \(name) 的背景 gate 有事要修，但不知道它的 session 有沒有收到通知，所以不會再送一次。請先看那個 session 是不是已經在處理，還沒有的話再把通知轉給它。
+  送通知的程式說：\(why)
+  通知內容：
+  \(message)
+  """
+}
 
 /// The start of an alert's text, where a message names what failed and the files that hold the output, and that the
 /// rest is left out.

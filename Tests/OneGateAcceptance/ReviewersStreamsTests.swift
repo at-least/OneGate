@@ -93,9 +93,9 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
       environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text)")
-    let printed = try #require(text.range(of: "ended: "), "\(text)")
-    #expect(text[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
+    #expect(end == .exited(0), "\(text.asOneLog)")
+    let printed = try #require(text.asOneLog.range(of: "ended: "), "\(text.asOneLog)")
+    #expect(text.asOneLog[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
   }
 }
 
@@ -109,8 +109,22 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 
     var folder: String { (checkout as NSString).deletingLastPathComponent }
 
-    func run(_ reviewer: String) throws -> (end: End, text: String) {
+    /// With `key` the reviewer is given it as the variable A_KEY.
+    func run(_ reviewer: String, givenAKey key: String? = nil) throws -> (
+      end: End, text: OutputAndErrors
+    ) {
       try write(["reviewer": reviewer + "\n"], in: home)
+      var environment = environment
+      if let key {
+        let file = "\(home)/.config/one-gate/review.json"
+        let machine = try String(contentsOfFile: file, encoding: .utf8)
+        try write(
+          [
+            ".config/one-gate/review.json": machine.replacing(
+              #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
+          ], in: home)
+        environment["KEY_OF_THE_TEST"] = key
+      }
       return kind == "plan"
         ? try oneGate("review", "plan", "HEAD", in: checkout, environment: environment)
         : try oneGate("review", "range", in: checkout, environment: environment)
@@ -168,7 +182,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       if kind == "range" {
         // the first look notes where the reviewer's ranges begin, and reviews nothing
         let start = try reviewed.run("exit 9")
-        try #require(start.end == .exited(0), "\(start.text)")
+        try #require(start.end == .exited(0), "\(start.text.asOneLog)")
       }
       try write([kind == "plan" ? "plans/a.md" : "kite.txt": "# A kite\n"], in: checkout)
       try commit("A kite", in: checkout)
@@ -181,11 +195,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   @Test func aKeyInAnAnswerIsToldByItsKind() throws {
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run(
-        "echo '### Of \(madeUpToken)'; echo 'Points raised: 1'")
+        "echo '### 1. Of \(madeUpToken)'; echo 'Points raised: 1'")
       #expect(ran.end == .exited(0))
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
-      #expect(told.hasSuffix("Its answer:\n\n### Of <a GitHub token>\nPoints raised: 1\n"))
-      #expect(!showsAnyOfTheToken(ran.text + told))
+      #expect(told.hasSuffix("Its answer:\n\n### 1. Of <a GitHub token>\nPoints raised: 1\n"))
+      #expect(!showsAnyOfTheToken(ran.text.asOneLog + told))
     }
   }
 
@@ -195,13 +209,221 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     try withWhatWaits(for: kind) { reviewed in
       let points = kind == "plan" ? 1 : 0
       let ran = try reviewed.run(
-        "echo '### The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2")
-      #expect(ran.end == .exited(0), "\(ran.text)")
-      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text)")
-      #expect(try reviewed.kept() == "### The answer\nPoints raised: \(points)", "\(ran.text)")
+        "echo '### 1. The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2"
+      )
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text.asOneLog)")
+      #expect(
+        try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.text.asOneLog)"
+      )
       guard kind == "plan" else { return }
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
-      #expect(told.hasSuffix("Its answer:\n\n### The answer\nPoints raised: 1\n"), "\(told)")
+      #expect(told.hasSuffix("Its answer:\n\n### 1. The answer\nPoints raised: 1\n"), "\(told)")
+    }
+  }
+
+  /// Linux starts no program with a word of 128 KiB, so of a long answer the beginning is told, with the file that holds it
+  /// whole.
+  @Test func aLongAnswerIsToldByItsBeginningAndItsFile() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let ran = try reviewed.run(
+        """
+        echo '### 1. A kite'
+        i=0; while [ $i -lt 3000 ]; do echo "line $i of the point, which says the same over and over é"; i=$((i+1)); done
+        echo 'Points raised: 1'
+        """)
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
+      #expect(told.contains("\n### 1. A kite\nline 0 of the point"), "\(told.prefix(1000))")
+      #expect(told.utf8.count < 128 * 1024)
+      let file = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      #expect(
+        told.contains(
+          "read the file \(file) on \(ProcessInfo.processInfo.hostName), which begins:\n\n### 1. A kite\n"
+        ),
+        "\(told.prefix(1000))")
+      #expect(
+        ran.text.asOneLog.contains(
+          "of the answer with its 1 points the beginning alone was told by \(reviewed.home)/tell, as it is too long, with "
+            + "the file that holds it whole, \(file)"), "\(ran.text.asOneLog)")
+      #expect(try reviewed.kept().hasSuffix("Points raised: 1"))
+    }
+  }
+
+  /// A script whose interpreter no sandbox holds would fail at each plan and range, which would be noted as failed reviews:
+  /// it is refused as what is wrong with the machine, before any review. The systemd-run here runs what it is given.
+  @Test(arguments: ["plan", "range"])
+  func aReviewerWhoseInterpreterIsNotInTheSandboxIsRefused(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let file = "\(reviewed.home)/.config/one-gate/review.json"
+      let machine = try String(contentsOfFile: file, encoding: .utf8)
+      let program = "\(reviewed.home)/script"
+      try write(
+        [
+          ".config/one-gate/review.json": machine.replacing(
+            #""program": "/bin/sh""#, with: "\"program\": \"\(program)\""),
+          "bin/systemd-run": """
+          #!/bin/sh
+          while [ "$1" != catatonit ]; do shift; done
+          shift 2
+          case $1 in
+            fake) echo began >>"${0%/bin/*}/began"; echo 'Points raised: 0' ;;
+            *) exec "$@" ;;
+          esac
+          """,
+        ], in: reviewed.home)
+      for (line, missing) in [
+        ("#!/no/such/node --x", "/no/such/node"), ("#!/usr/bin/env no-such-node", "no-such-node"),
+      ] {
+        try write(["script": "\(line)\n"], in: reviewed.home)
+        try makeExecutable(program)
+        let ran = try reviewed.run("")
+        #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+        #expect(
+          ran.text.asOneLog.contains(
+            "gives the reviewer fake the program \(program), whose first line names \(missing) to run it, which is not in "
+              + "a review's sandbox: install it"), "\(ran.text.asOneLog)")
+      }
+      #expect(!FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
+      try write(["script": "#!/usr/bin/env sh\n"], in: reviewed.home)
+      try makeExecutable(program)
+      let ran = try reviewed.run("")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
+    }
+  }
+
+  /// A program that cannot be started tells nobody, which is said as of one that failed, with the answer's file to send.
+  @Test func aTellThatDoesNotStartIsSaidWithTheAnswersFile() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      try FileManager.default.removeItem(atPath: "\(reviewed.home)/tell")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      #expect(
+        ran.text.asOneLog.contains("the review is noted, and its points were not told: "),
+        "\(ran.text.asOneLog)")
+      #expect(
+        ran.text.asOneLog.contains(
+          "; send \(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt to the session of kite"
+        ),
+        "\(ran.text.asOneLog)")
+    }
+  }
+
+  /// Points told twice have the same work done twice, so they are to be sent by hand where the program that tells says that
+  /// nothing was sent, and elsewhere only after a look at whether the session has them; a signal says so too, before its
+  /// own last line.
+  @Test(arguments: [
+    ("echo 'two are open'; exit 3", 1, "exit status 3: two are open", false),
+    ("echo 'see the inbox'; exit 75", 1, "exit status 75: see the inbox", true),
+    ("echo 'broken pipe'; exit 255", 1, "exit status 255: broken pipe", true),
+    ("echo 'on its way'; kill -9 $$", 1, "signal 9: on its way", true),
+    ("kill -TERM $PPID; sleep 900", 128 + SIGTERM, "", true),
+  ])
+  func pointsThatMayHaveBeenToldAreNotAskedToBeSent(
+    tell: String, status: Int32, said: String, mayHaveThem: Bool
+  ) throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      try write(["tell": "#!/bin/sh\n\(tell)\n"], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/tell")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      #expect(ran.end == .exited(status), "\(ran.text.asOneLog)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      let program = said.isEmpty ? "" : "\(reviewed.home)/tell ended with \(said)"
+      let log = ran.text.asOneLog
+      #expect(
+        log.contains(
+          "the review is noted, and its points were not told: \(program); send \(answer) to the session of kite"
+        )
+          == !mayHaveThem, "\(log)")
+      #expect(
+        log.contains(
+          "the review is noted, and whether its points were told is not known: \(program)")
+          == mayHaveThem,
+        "\(log)")
+      #expect(
+        log.contains(
+          "; look first whether the session of kite has them, and send it \(answer) only where it has not"
+        ) == mayHaveThem,
+        "\(log)")
+    }
+  }
+
+  /// A review that is noted is not made again, so a signal that comes once its note is on origin, and before the program
+  /// that tells has begun, leaves nobody but the user to send its points.
+  @Test(arguments: [
+    (
+      push: "\"$git\" \"$@\"; kill -TERM $PPID; sleep 900", delete: "",
+      says:
+        "whether the review is noted is not known, as a signal ended that, and its points were not told"
+    ),
+    (
+      // the first of the two is before the push; the signal has come to one-gate once it is pending no more
+      push: "touch \"$0.pushed\"",
+      delete: """
+      if [ -e "$0.pushed" ]; then
+        kill -TERM $PPID
+        while grep -q '^ShdPnd:.*[4567cdef]...$' /proc/$PPID/status; do :; done
+      fi
+      """, says: "the review is noted, and its points were not told"
+    ),
+  ])
+  func pointsThatASignalKeptFromBeingToldAreAskedToBeSent(
+    push: String, delete: String, says: String
+  ) throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let git = try answer(["sh", "-c", "command -v git"], in: reviewed.home)
+      try write(
+        [
+          "tell": "#!/bin/sh\nexit 3\n",
+          "bin/git": """
+          #!/bin/sh
+          git=\(git.trimmingCharacters(in: .newlines))
+          case "$*" in
+            *" push "*|"push "*) \(push) ;;
+            *"update-ref -d "*) :; \(delete) ;;
+          esac
+          exec "$git" "$@"
+
+          """,
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/git")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      let log = ran.text.asOneLog
+      #expect(ran.end == .exited(128 + SIGTERM), "\(log)")
+      #expect(try reviewed.noted().hasSuffix(" 1"), "\(log)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      #expect(log.contains("one-gate review: fake: \(says)"), "\(log)")
+      #expect(log.contains(" send \(answer) to the session of kite"), "\(log)")
+    }
+  }
+
+  /// A plan about quotas may be quoted in its review: one that a signal ended then is no spent quota, by which the work on
+  /// the plan would pass, nor is a range's.
+  @Test(arguments: ["plan", "range"])
+  func aReviewCutShortAfterItQuotedTheWordsOfASpentQuotaFailed(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let ran = try reviewed.run("echo 'The plan says QUOTA SPENT'; kill -9 $$")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(
+        try reviewed.noted().hasSuffix(": the reviewer ended with signal 9"), "\(ran.text.asOneLog)"
+      )
+    }
+  }
+
+  /// A reviewer that is told of a point by its heading alone, and of none by its count, is no finished review.
+  @Test func aPlansReviewWhoseCountItsHeadingsContradictFailed() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 0'")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(
+        try reviewed.noted().hasSuffix(
+          " failed: its last line says 0 points, and it holds 1 headings ### <n>. <title>"),
+        "\(ran.text.asOneLog)")
     }
   }
 
@@ -210,14 +432,15 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   func aReviewerThatAnswersOnStandardErrorFailsAndIsNotedSo(kind: String) throws {
     try withWhatWaits(for: kind) { reviewed in
       let ran = try reviewed.run("echo 'a private word' >&2; echo 'Points raised: 0' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.noted().hasSuffix(
           ": the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: what "
-            + "it wrote is on standard error alone"), "\(ran.text)")
+            + "it wrote is on standard error alone"), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.kept().hasSuffix(
-          "which is no part of its answer:\na private word\nPoints raised: 0\n"), "\(ran.text)")
+          "which is no part of its answer:\na private word\nPoints raised: 0\n"),
+        "\(ran.text.asOneLog)")
     }
   }
 
@@ -233,11 +456,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         mkdir 1 2; echo '# A kite' >1.md; echo '# A string' >2.md
         echo 'KEY=\(madeUpToken)' >1/run.sh; echo 'true' >2/run.sh; echo 'Points raised: 2'
         """)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
       let findings = ["--git-dir", "\(reviewed.folder)/findings.git"]
       let patches = try gitAnswer(
         findings + ["log", "--format=%B", "--patch", "main"], in: reviewed.folder)
-      #expect(!showsAnyOfTheToken(patches + ran.text))
+      #expect(!showsAnyOfTheToken(patches + ran.text.asOneLog))
       #expect(patches.contains("\n+# A kite\n"), "\(patches)")
       #expect(patches.contains("\n+# A string\n"), "\(patches)")
       #expect(patches.contains("found/1/run.sh, which holds a GitHub token, "), "\(patches)")
@@ -252,7 +475,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   @Test func aRangeThatFailsByItsPointFilesKeepsStandardErrorToo() throws {
     try withWhatWaits(for: "range") { reviewed in
       let ran = try reviewed.run("echo 'Points raised: 1'; echo 'found/ is full' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.kept() == """
           Points raised: 1
@@ -260,30 +483,45 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
           What the reviewer wrote on standard error, which is no part of its answer:
           found/ is full
 
-          """, "\(ran.text)")
+          """, "\(ran.text.asOneLog)")
     }
   }
 
   /// A value the reviewer was given is looked for in what it wrote on standard error too.
   @Test func aGivenValueOnStandardErrorIsKeptNowhere() throws {
     try withWhatWaits(for: "plan") { reviewed in
-      let file = "\(reviewed.home)/.config/one-gate/review.json"
-      let machine = try String(contentsOfFile: file, encoding: .utf8)
-      try write(
-        [
-          ".config/one-gate/review.json": machine.replacing(
-            #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
-        ], in: reviewed.home)
-      try write(
-        ["reviewer": "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2\n"], in: reviewed.home)
-      var environment = reviewed.environment
-      environment["KEY_OF_THE_TEST"] = "a-value-of-its-own"
-      let ran = try oneGate(
-        "review", "plan", "HEAD", in: reviewed.checkout, environment: environment)
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.text.contains("its standard error held the value of A_KEY"), "\(ran.text)")
-      #expect(!ran.text.contains("a-value-of-its-own"), "\(ran.text)")
+      let ran = try reviewed.run(
+        "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2", givenAKey: "a-value-of-its-own")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(
+        ran.text.asOneLog.contains("its standard error held the value of A_KEY"),
+        "\(ran.text.asOneLog)")
+      #expect(!ran.text.asOneLog.contains("a-value-of-its-own"), "\(ran.text.asOneLog)")
       #expect(!(try reviewed.kept().contains("a-value-of-its-own")))
+    }
+  }
+
+  /// A folder of proofs that cannot be read is named by the system in its error, which goes into the failed finding: it is
+  /// pushed without the value where the reviewer gave the folder that name.
+  @Test func aGivenValueInTheSystemsErrorIsPushedNowhere() throws {
+    try withWhatWaits(for: "range") { reviewed in
+      let ran = try reviewed.run(
+        """
+        for word; do
+          case $word in BindPaths=*:/review/found) found=${word#BindPaths=} ;; esac
+        done
+        cd "${found%:*}" || exit 9
+        echo '# A kite' >1.md; mkdir -p "1/$A_KEY"; chmod 0 "1/$A_KEY"; echo 'Points raised: 1'
+        """, givenAKey: "a-value-of-its-own")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      let patches = try gitAnswer(
+        ["--git-dir", "\(reviewed.folder)/findings.git", "log", "--format=%B", "--patch", "main"],
+        in: reviewed.folder)
+      #expect(
+        patches.contains("held the value of A_KEY, which the reviewer was given"), "\(patches)")
+      for said in [patches, ran.text.asOneLog, try reviewed.noted()] {
+        #expect(!said.contains("a-value-of-its-own"), "\(said)")
+      }
     }
   }
 #endif

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let a = "244223365163da12f8783f36063c0f72a01228f6"
 private let b = "3ed36bb0bf64470f4d70035c627361ee76b38ff2"
@@ -195,6 +196,53 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
   }
 }
 
+/// What is left of a range that was due: none, as another run reviewed it or no noted line is reached any more, or one that
+/// is not due any more, as one that failed waits for a day.
+@Test func aRangeLeftToNoReviewIsSaidToBeReviewedOrNotDueYet() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let home = "\(clone)/../home"
+    let ref = "refs/notes/commit-review/fake"
+    let reviewer = Reviewer(
+      name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+      environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "q",
+      tell: ["true", "{repository}", "{message}"])
+    func said(after line: String?, on commit: String) throws -> String {
+      if let line {
+        try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)
+        try git(["push", "--quiet", "origin", ref], in: clone)
+      }
+      var said: [String] = []
+      let end = try reviewRange(
+        of: clone, by: reviewer, shown: [], home: home, dueAt: Date(timeIntervalSince1970: 0)
+      ) { said.append("\($0)") }
+      #expect(end == nil)
+      return said.joined(separator: "\n")
+    }
+    let unknown = try said(after: nil, on: commits[0])
+    #expect(
+      unknown.contains(
+        "has no range to review now, as no line of fake is noted that \(commits[1].prefix(12)) reaches any more"
+      ), "\(unknown)")
+    _ = try said(after: "fake m start \(commits[0])", on: commits[0])
+    let failed = try said(
+      after:
+        "fake m range \(commits[0])..\(commits[1]) failed at 2026-12-22T07:00:00+0000: it broke",
+      on: commits[1])
+    let due = reviewTimeFormat().string(
+      from: try #require(rangeLineTime("2026-12-23T07:00:00+0000")))
+    #expect(
+      failed.contains(
+        "has no range to review now, as the one up to \(commits[1].prefix(12)) is not due before \(due)"
+      ), "\(failed)")
+    #expect(!failed.contains("another run"), "\(failed)")
+    let reviewed = try said(
+      after: "fake m range \(commits[0])..\(commits[1]) 0", on: commits[1])
+    #expect(
+      reviewed.contains("has no range to review now, as another run reviewed it meanwhile"),
+      "\(reviewed)")
+  }
+}
+
 /// Every byte the reviewer is given of a copy: each object of its repository, and each file under `folders`, its
 /// repository's folder among them.
 private func everythingGiven(copy: String, folders: [String]) throws -> String {
@@ -301,6 +349,58 @@ private func copied(
     #expect(!given.contains("ONLY-BEFORE-A"))
   }
 }
+
+/// The differences and the patches are git's to the byte: a byte that is no UTF-8 and the CR of a last line that ends in
+/// CR LF, both of which a text of this program's would lose.
+@Test func aRangesDifferencesAreGivenToTheByte() throws {
+  try inRepository(["README.md": "a\n", "secrets/key": "k\n"]) { folder in
+    let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let line = Data([UInt8(ascii: "k"), 0xE9, UInt8(ascii: "\r"), UInt8(ascii: "\n")])
+    try line.write(to: URL(fileURLWithPath: "\(folder)/latin.txt"))
+    try commit("A line of Latin 1", in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let range = ReviewRange(
+      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+    let beside = "\(folder)/../range"
+    let form = try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
+    try #require(form != .history)
+    for given in [
+      "whole-from-\(a.prefix(12)).diff", "commits/0001-\(tip.prefix(12)).patch",
+    ] {
+      let written = try Data(contentsOf: URL(fileURLWithPath: "\(beside)/\(given)"))
+      #expect(
+        written.suffix(line.count + 1) == Data("+".utf8) + line,
+        "\(given): \(String(decoding: written, as: UTF8.self).debugDescription)")
+    }
+  }
+}
+
+#if os(Linux)
+  /// A difference or a patch that is not written whole is refused, as a full disk leaves it: a reviewer of a part of a range
+  /// would be noted as one of the whole. /dev/full takes no byte, which macOS has no file for.
+  @Test(arguments: ["whole-from-<A>.diff", "commits/0001-<tip>.patch"])
+  func aRangesDifferenceThatIsNotWrittenWholeIsRefused(file: String) throws {
+    try inRepository(["README.md": "a\n", "secrets/key": "k\n"]) { folder in
+      let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      try write(["kite.txt": "a kite\n"], in: folder)
+      try commit("Add a kite", in: folder)
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      let range = ReviewRange(
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+      let beside = "\(folder)/../range"
+      try FileManager.default.createDirectory(
+        atPath: "\(beside)/commits", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(beside)/"
+          + file.replacing("<A>", with: a.prefix(12)).replacing("<tip>", with: tip.prefix(12)),
+        withDestinationPath: "/dev/full")
+      let refused = #expect(throws: Refused.self) {
+        try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
+      }
+      #expect(refused?.end == .exited(128), "\(refused?.description ?? "")")
+    }
+  }
+#endif
 
 /// The path that keeps a range from being given as its history is said as the file is named, not as git quotes it.
 @Test func aSecretsPathOutsideASCIIIsSaidAsItIsNamed() throws {
@@ -468,8 +568,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
   }
 }
 
-/// A proof that holds a key is left out (`foundAnswer`), so the reviewer is told how to write one that needs a key.
-@Test func thePromptOfARangeSaysHowAProofHoldsAMadeUpKey() throws {
+/// A proof that holds a key is left out, and 0 points beside anything in found/ are a failed review (`foundAnswer`), so the
+/// reviewer is told how to write a proof that needs a key, and to leave nothing where it found nothing.
+@Test func thePromptOfARangeSaysWhatIsLeftOutAndWhatFails() throws {
   try inRepository(["a": "1"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let prompt = try rangePrompt(
@@ -482,5 +583,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
         " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "
           + "pieces as the proof runs, and a proof that holds a whole one is left out. "),
       "\(prompt)")
+    #expect(
+      prompt.contains(
+        " Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything there, as the "
+          + "folder of a point that did not hold, is a failed review. "), "\(prompt)")
   }
 }

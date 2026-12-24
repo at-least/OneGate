@@ -1,6 +1,7 @@
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 @Test func aFailureInTheLastOfManyReportsIsSaidBeforeTheClassesCounts() {
   let passed = (1...30).map { #"<testsuite name="app.T\#($0)" tests="1" failures="0">"# }

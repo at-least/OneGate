@@ -49,7 +49,7 @@ private func besideStandIns(
           "CFFIXED_USER_HOME": home,
         ]),
         stoppingAfter: secondsUntilATestGivesUp)
-      return Ended(end: end, text: text)
+      return Ended(end: end, text: text.asOneLog)
     }
   }
 }
@@ -278,7 +278,7 @@ private func names(in folder: String) throws -> [String] {
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.last.hasSuffix(" git and 3 more words ended with signal 9"), "\(ran.text)")
+      #expect(ran.last.hasSuffix(" git and 4 more words ended with signal 9"), "\(ran.text)")
       #expect(!(try names(in: home).contains { $0.hasPrefix("container-") }), "\(ran.text)")
     }
   }
@@ -395,8 +395,7 @@ private func names(in folder: String) throws -> [String] {
   }
 #endif
 
-/// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed. A
-/// signal may come while the ref is pushed, whose git it then ends, and in its deletion, whose git goes on to its end.
+/// The note of a review is built in a ref of the checkout's own, which nothing else would delete. A signal may come while the ref is pushed, whose git it then ends, and in its deletion, whose git goes on to its end.
 @Test(arguments: ["push", "deletion"])
 func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
   let git = """

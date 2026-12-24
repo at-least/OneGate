@@ -12,9 +12,6 @@ struct SecondTry: Codable, Equatable {
   /// for another Swift: with nothing run again they would hide what failed. Nil where the first try ran nothing for them.
   let notCounted: RecordBefore?
 
-  /// The variable that tells a gate that it is one, in JSON. No program of a step has it.
-  static let variable = "ONE_GATE_SECOND_TRY"
-
   /// The words after `one-gate`.
   var words: [String] { steps == nil ? ["test", "--all"] : ["test"] }
 
@@ -26,15 +23,15 @@ struct SecondTry: Codable, Equatable {
 
   /// What this gate was told, nil where it is no second try.
   static func ofThisRun(_ run: Run) throws -> SecondTry? {
-    guard let value = environmentOfTheGate[variable] else { return nil }
+    guard let value = environmentOfTheGate[secondTryVariable] else { return nil }
     let told = try? JSONDecoder().decode(SecondTry.self, from: Data(value.utf8))
     switch (told?.steps, run) {
     case (nil, .all) where told != nil: return told
     case (let steps?, .changed) where !steps.isEmpty: return told
     default:
       throw Refused(
-        "\(variable) is \"\(value)\", which one-gate test-main and one-gate test --all --note \(Run.unattended) alone give the "
-          + "second try of a gate, with its words, and these are others: run it with none, env -u \(variable) one-gate test"
+        "\(secondTryVariable) is \"\(value)\", which one-gate test-main and one-gate test --all --note \(Run.unattended) alone give the "
+          + "second try of a gate, with its words, and these are others: run it with none, env -u \(secondTryVariable) one-gate test"
       )
     }
   }

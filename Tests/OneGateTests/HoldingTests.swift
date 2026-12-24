@@ -3,11 +3,13 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// The other lets go once it has been said a second time that this one still waits.
 @Test func whatWaitsForAFileSaysSoEachWhileAndThatItHasIt() throws {
   try inFolder { folder in
-    let path = "\(folder)/file"
+    // its name has the form of a wait too, as a folder's random name may, and is said as it is
+    let path = "\(folder)/9s"
     let other = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
@@ -23,7 +25,7 @@ import Testing
     }
     #expect(answer != 0, "the file was not held for the work")
     #expect(
-      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+      said.map { $0.replacing(/\ [0-9]+s\ /, with: " 0s ") } == [
         "one-gate: waiting for the other process that holds the kite (\(path))",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",
@@ -33,6 +35,34 @@ import Testing
     // it runs
     #expect(openForTheWork == 2, "this one's and the test's own")
     #expect(try descriptorsOfThisProcess(onTheFileOf: other) == 1, "the test's own alone")
+  }
+}
+
+/// Another run that looks for what a killed one left holds the folder alone for that time, which a clone with many folders
+/// makes long.
+@Test func whatWaitsForTheFolderThatFormatWritesInSaysSo() throws {
+  try inFolder { folder in
+    let other = unsafe open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    defer { close(other) }
+    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
+    var said: [String] = []
+    try whileWriting(in: folder, sayingEach: .milliseconds(1)) { line in
+      if case .passed(let text) = line { said.append(text) }
+      if said.count == 3 { flock(other, LOCK_UN) }
+    } first: { alone in
+      said.append("\(alone)")
+    } work: {
+      said.append("worked")
+    }
+    let what = "the folder one-gate format writes in"
+    #expect(
+      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+        "one-gate: waiting for the other process that holds \(what) (\(folder))",
+        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
+        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
+        "one-gate: waited 0s for \(what), and holds it now",
+        "\(FolderHeld.withOthers)", "worked",
+      ])
   }
 }
 

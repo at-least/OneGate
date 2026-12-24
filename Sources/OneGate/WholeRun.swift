@@ -126,8 +126,8 @@ package func wholeRun(
   ) {
     try inFolder { folder in
       let file = "\(folder)/stopped"
-      var variables = [WhereAGateStopped.variable: file]
-      if let secondTry { variables[SecondTry.variable] = try secondTry.value() }
+      var variables = [whereItStoppedVariable: file]
+      if let secondTry { variables[secondTryVariable] = try secondTry.value() }
       return (try run([oneGate] + words, variables), try WhereAGateStopped.read(from: file))
     }
   }

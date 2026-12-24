@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 @Test func theSwiftVersionIsReadFromBothSystemsTextOfSwiftVersion() throws {
   // Linux, swift 6.4.3: its line alone

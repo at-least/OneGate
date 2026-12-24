@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let files = [
   "README.md", "one-gate.json", "server/Package.swift", "server/Sources/Server/a.swift",
@@ -417,7 +418,7 @@ private func manifest(_ name: String, _ rest: String) -> String {
         reading: Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
         files: Repository(holding: folder).files())
       var said: [String] = []
-      let words = ["test", RunByHand.step, "p/b", RunByHand.filter, filter]
+      let words = ["test", RunByHand.step, "p/b", filterOfARunByHand, filter]
       let status = try #require(try RunByHand(asked: words, of: made))
         .run(in: folder, lock: nil) { said.append("\($0)") }
       return (status, said)

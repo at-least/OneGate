@@ -1,0 +1,131 @@
+package import Foundation
+import Synchronization
+
+/// The files under `folders` of `repository` whose names end in `suffix`, each as a path in `repository`: those git
+/// tracks and those it would add, so what a .gitignore holds (a build's folders, node_modules) is never among them. A
+/// folder may be a file itself. A build's output, Gradle's JUnit reports among it, is never listed: it is read where
+/// the build wrote it.
+package func files(under folders: [String], endingIn suffix: String, repository: String) throws
+  -> [String]
+{
+  for folder in folders where !FileManager.default.fileExists(atPath: "\(repository)/\(folder)") {
+    throw Refused("\(folder) is not in \(repository): give the gate the path it moved to")
+  }
+  // git lists every file where it is given no folder
+  if folders.isEmpty { return [] }
+  let listed = try answer(
+    git(
+      ["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]
+        + folders),
+    in: repository)
+  return Set(listed.split(separator: "\0").map(String.init))
+    // a file deleted and not yet committed is listed too
+    .filter {
+      $0.hasSuffix(suffix) && FileManager.default.fileExists(atPath: "\(repository)/\($0)")
+    }
+    .sorted()
+}
+
+/// The folder that holds what `path` names: "" where the path has no folder, "/" for one at the root. On Linux
+/// NSString's `deletingLastPathComponent` ends the process, with no word, on a path of one letter ("a", "a/"). It
+/// answers as this does but where slashes stand side by side: this leaves those in the folder's name as they are, "a//b"
+/// for "a//b/c" where it answers "a/b", and "//" is the root here, where it answers "".
+package func folderHolding(_ path: String) -> String {
+  let slash = UInt8(ascii: "/")
+  func withoutSlashesAtItsEnd(_ part: Substring.UTF8View) -> Substring.UTF8View {
+    part.prefix(upTo: part.lastIndex { $0 != slash }.map(part.index(after:)) ?? part.startIndex)
+  }
+  let named = withoutSlashesAtItsEnd(path[...].utf8)
+  guard let last = named.lastIndex(of: slash) else {
+    return named.isEmpty && !path.isEmpty ? "/" : ""
+  }
+  let folder = withoutSlashesAtItsEnd(named.prefix(upTo: last))
+  return folder.isEmpty ? "/" : String(Substring(folder))
+}
+
+/// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
+/// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
+package struct NotRead: Error, CustomStringConvertible {
+  package let path: String
+  package let why: String
+  /// Nothing stands at the path, as another took it away.
+  package let isGone: Bool
+
+  package var description: String {
+    "\(path) was not read, as the system answered \(why): nothing is known of what the file holds, so mend what keeps this "
+      + "process from it, its rights or the volume it is on, and run the command again"
+  }
+}
+
+package func bytes(ofFile path: String) throws(NotRead) -> Data {
+  do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
+    let isGone = [.ENOENT, .ENOTDIR].contains(systemsCode(of: error))
+    throw NotRead(path: path, why: systemsWords(of: error), isGone: isGone)
+  }
+}
+
+private func systemsCode(of error: any Error) -> POSIXErrorCode? {
+  (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
+}
+
+/// What the system says of an error of its own or of one Foundation gives for a file ("Permission denied"), or the error
+/// as it stands where it holds none of the system's.
+package func systemsWords(of error: any Error) -> String {
+  systemsCode(of: error).map { unsafe String(cString: strerror($0.rawValue)) } ?? "\(error)"
+}
+
+/// The text of a file, nil where its bytes are no UTF-8.
+package func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
+  String(data: try bytes(ofFile: path), encoding: .utf8)
+}
+
+/// What `read` makes of the text of each of `files`, paths in `folder`, in their order: nil for one that is no text in
+/// UTF-8. The files are read at once, on every core.
+package func fromEachText<Answer: Sendable>(
+  _ files: [String], in folder: String,
+  _ read: @Sendable (_ file: String, _ text: String) -> Answer
+) throws(NotRead) -> [Answer?] {
+  let answers = Mutex<[Int: Answer]>([:])
+  let notGiven = Mutex<NotRead?>(nil)
+  DispatchQueue.concurrentPerform(iterations: files.count) { index in
+    do throws(NotRead) {
+      guard let text = try textInUTF8(ofFile: "\(folder)/\(files[index])") else { return }
+      let answer = read(files[index], text)
+      answers.withLock { $0[index] = answer }
+    } catch {
+      notGiven.withLock { $0 = error }
+    }
+  }
+  if let error = notGiven.withLock({ $0 }) { throw error }
+  return answers.withLock { answers in files.indices.map { answers[$0] } }
+}
+
+/// What `work` makes of each of `items`, in their order, as many at once as the machine has cores. It throws the first
+/// one's error, in that order.
+package func atOnce<Item: Sendable, Answer: Sendable>(
+  _ items: [Item], _ work: @Sendable (Item) throws -> Answer
+) throws -> [Answer] {
+  let answers = Mutex<[Int: Result<Answer, any Error>]>([:])
+  DispatchQueue.concurrentPerform(iterations: items.count) { index in
+    let answer = Result { try work(items[index]) }
+    answers.withLock { $0[index] = answer }
+  }
+  return try answers.withLock { answers in try items.indices.compactMap { try answers[$0]?.get() } }
+}
+
+/// Whether a folder is at the path, a link to one included.
+package func isFolder(_ path: String) -> Bool {
+  var folder: ObjCBool = false
+  return unsafe FileManager.default.fileExists(atPath: path, isDirectory: &folder)
+    && folder.boolValue
+}
+
+/// Whether the path is a symbolic link itself, whatever it leads to; false where there is nothing.
+package func isLink(_ path: String) throws -> Bool {
+  do {
+    return try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+      == .typeSymbolicLink
+  } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+    return false
+  }
+}

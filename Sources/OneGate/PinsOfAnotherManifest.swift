@@ -47,7 +47,7 @@ func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws
 }
 
 private func folder(of pins: String, in repository: String) -> String {
-  let folder = (pins as NSString).deletingLastPathComponent
+  let folder = folderHolding(pins)
   return folder.isEmpty ? repository : "\(repository)/\(folder)"
 }
 
@@ -150,7 +150,7 @@ private func commandKeepingTheVersions(of pins: String, isALink: Bool) -> String
 private func wordsForPinsThatCannotBeRead(
   _ pins: String, linkedTo: String?, raised: String
 ) -> String {
-  let folder = (pins as NSString).deletingLastPathComponent
+  let folder = folderHolding(pins)
   let held =
     linkedTo.map { $0.hasPrefix("/") || folder.isEmpty ? $0 : "\(folder)/\($0)" } ?? pins
   let mend = buildFolderOfTheMend(of: pins)
@@ -169,7 +169,7 @@ private func wordsForPinsThatCannotBeRead(
 }
 
 private func resolve(_ pins: String) -> String {
-  let folder = (pins as NSString).deletingLastPathComponent
+  let folder = folderHolding(pins)
   return typedInAShell([
     "swift", "package", "--package-path", folder.isEmpty ? "." : folder,
     "--scratch-path", buildFolderOfTheMend(of: pins), "resolve",
@@ -179,7 +179,7 @@ private func resolve(_ pins: String) -> String {
 /// One of the mend's own, as the package's may hold what changes the result: `swift package edit` leaves a package there
 /// that SwiftPM then keeps out of the file.
 private func buildFolderOfTheMend(of pins: String) -> String {
-  let folder = (pins as NSString).deletingLastPathComponent
+  let folder = folderHolding(pins)
   return folder.isEmpty ? ".build/mend" : "\(folder)/.build/mend"
 }
 

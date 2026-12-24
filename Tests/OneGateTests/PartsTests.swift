@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let broken = Part("two") { (steps) throws(PartStopped) in
   try steps.step("unit") { throw Refused("unit broke") }
@@ -26,7 +27,7 @@ private let clean = Part("clean") { (steps) throws(PartStopped) in
 /// How a run ended and its lines, each as `withoutTheMachine` gives it.
 private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   var said: [Line] = []
-  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) {
+  let ran = try runParts(parts, running: .all(sinceLastPass: []), files: []) {
     said.append(withoutTheMachine($0))
   }
   return (ran.ends, said)
@@ -92,7 +93,12 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   }
   var said: [Line] = []
   let ran = try runParts(
-    [part, Part("empty") { _ in }], running: .changed(sinceLastPass: (commit: "1", paths: ["a/x"])),
+    [part, Part("empty") { _ in }],
+    running: .changed(
+      sinceLastPass: [
+        LastPass(
+          commit: "1", version: oneGateVersion, counts: countsOfSteps.written, changed: ["a/x"])
+      ]),
     files: ["a/x", "b/x"]
   ) {
     said.append($0)
@@ -134,7 +140,7 @@ func aRunIsOfAnothersCrashWhereEachStepThatFailedIs(
       if let check { try steps.check(check) { throw Refused("broke") } }
     },
   ]
-  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) { _ in }
+  let ran = try runParts(parts, running: .all(sinceLastPass: []), files: []) { _ in }
   #expect(ran.isOfAnothersCrash == isOfAnothersCrash)
 }
 
@@ -152,7 +158,7 @@ func aStepWhoseShippedFilesASuiteThatFailedForAnothersCrashTestsFailsForThatCras
       try steps.step("ui") { throw Refused("broke") }
       if suites.contains("unit") { try steps.step("unit") { throw Refused("broke") } }
     }
-    let ran = try runParts([part], running: .all(sinceLastPass: nil), files: [], root: folder) {
+    let ran = try runParts([part], running: .all(sinceLastPass: []), files: [], root: folder) {
       _ in
     }
     #expect(ran.ends.first?.contains("p/build") == true, "\(ran.ends)")

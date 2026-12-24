@@ -3,8 +3,13 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-@Test func aPassingProgramAnswersItsOutputAndItsErrors() throws {
-  #expect(try passing(["sh", "-c", "echo out; echo err >&2"], fix: "unused") == "out\nerr")
+@Test func aProgramIsJudgedToHavePassedByItsOutputAndItsErrors() throws {
+  var judged = ""
+  try passing(["sh", "-c", "echo out; echo err >&2"], fix: "unused") {
+    judged = $0
+    return true
+  }
+  #expect(judged == "out\nerr")
 }
 
 @Test func aProgramThatFailsIsRefusedWithTheLinesThatSayWhyAndTheFix() {
@@ -33,10 +38,9 @@ import Testing
   } throws: {
     afterTheFileNamed(in: "\($0)") == "Test run with 0 tests passed\nwrite a test"
   }
-  #expect(
-    try passing(["echo", "Test run with 2 tests passed"], fix: "write a test") {
-      !$0.contains("with 0 tests")
-    } == "Test run with 2 tests passed")
+  try passing(["echo", "Test run with 2 tests passed"], fix: "write a test") {
+    !$0.contains("with 0 tests")
+  }
 }
 
 @Test func whyKeepsTheLinesOfSwiftsAndGosFailures() {

@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func described(_ steps: String, checks: String = "") -> String {
   "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\""
@@ -64,7 +65,8 @@ private func ran(in folder: String) -> [String] {
     try write([descriptionFile: second], in: folder)
     let said = try entriesSaid(in: folder)
     #expect(
-      said.first == "p: one skipped: it passed for the files it reads")
+      said.first == "p: one skipped: it passed for the files it reads, by OneGate \(oneGateVersion)"
+    )
     #expect(ran(in: folder) == ["one", "two", "two"])
     try write(["a": "2"], in: folder)
     _ = try run(folder)

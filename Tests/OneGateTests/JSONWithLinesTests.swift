@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func read(_ text: String) throws(JSONRefused) -> JSONWithLines {
   try jsonWithLines(Data(text.utf8))

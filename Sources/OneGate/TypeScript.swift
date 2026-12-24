@@ -65,10 +65,12 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
       }
     },
     {
-      let laidOut = try biome(all, in: repository, words: ["check", "--max-diagnostics=none"])
-      if !laidOut.isEmpty {
+      let findings = try withCopies(of: all, in: repository, for: "Biome") { copies, _ in
+        try findingsOfBiome(in: all, copies: copies, words: ["check", "--max-diagnostics=none"])
+      }
+      if !findings.isEmpty {
         throw Refused(
-          "\(laidOut.joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
+          "\(findings.map(\.said).joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
         )
       }
     },
@@ -103,34 +105,37 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.
 private func refuseWhatOxlintReports(_ files: [String], repository: String) throws {
   try withConfiguration(oxlintConfiguration, named: "oxlint.json") { configuration in
-    let (end, output) = try attempt(
-      [
-        try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
-        "--type-aware", "--no-ignore", "--format=json",
-      ] + files, in: repository,
-      environment: .ofThisProcess(adding: [
-        "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
-      ]))
-    let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
-    guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
-      !read.diagnostics.isEmpty || end == .exited(0)
-    else {
-      throw Refused("\(output)\noxlint ended with \(end) and no finding it reports as JSON")
-    }
-    if read.diagnostics.isEmpty {
-      guard read.numberOfFiles == files.count else {
+    let words = [
+      try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
+      "--type-aware", "--no-ignore", "--format=json",
+    ]
+    let environment = ProgramEnvironment.ofThisProcess(adding: [
+      "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
+    ])
+    let diagnostics = try portions(of: files.map(asAPath), after: words).flatMap { files in
+      let (end, output, errors) = try attemptWithErrorsApart(
+        words + files, in: repository, environment: environment)
+      let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
+      guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
+        !read.diagnostics.isEmpty || end == .exited(0)
+      else {
+        throw Refused(
+          "\(output)\n\(errors)\noxlint ended with \(end) and no finding it reports as JSON")
+      }
+      guard !read.diagnostics.isEmpty || read.numberOfFiles == files.count else {
         throw Refused(
           "oxlint read \(read.numberOfFiles) of the \(files.count) files it was given, so some were not checked: it "
-            + "skips some by their names\n\(files.joined(separator: "\n"))")
+            + "skips some by their names\n\(withoutThePath(files.joined(separator: "\n")))")
       }
-      return
+      return read.diagnostics
     }
-    let findings = read.diagnostics.map { finding in
+    if diagnostics.isEmpty { return }
+    let findings = diagnostics.map { finding in
       // `typescript(no-explicit-any)`
       let rule = finding.code?.split(separator: "(").last?.dropLast() ?? "parse"
       let fix = oxlintFixes[String(rule)] ?? finding.help
       return
-        "\(finding.filename ?? "?"):\(finding.labels?.first?.span.line ?? 0): \(finding.message) [\(rule)]"
+        "\(finding.filename.map(withoutThePath) ?? "?"):\(finding.labels?.first?.span.line ?? 0): \(finding.message) [\(rule)]"
         + (fix.map { "\n  fix: \($0)" } ?? "")
     }
     throw Refused("\(findings.sorted().joined(separator: "\n"))\noxlint reports the above")
@@ -150,20 +155,23 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
   let ignored = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap {
     ["--no-ignore", $0]
   }
-  let (end, output) = try attempt(
+  let words =
     [try PinnedTool.astGrep.fetched(), "scan", "--inline-rules", astGrepRules, "--json=compact"]
-      + ignored + files, in: repository)
-  // its report is one line, and what it says of it to standard error comes after
-  let report = Data((output.split(separator: "\n").first { $0.hasPrefix("[") } ?? "").utf8)
-  guard let findings = try? JSONDecoder().decode([Finding].self, from: report) else {
-    throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
+    + ignored
+  let findings = try portions(of: files.map(asAPath), after: words).flatMap { some in
+    let (end, output, errors) = try attemptWithErrorsApart(words + some, in: repository)
+    guard let findings = try? JSONDecoder().decode([Finding].self, from: Data(output.utf8)) else {
+      throw Refused(
+        "\(output)\n\(errors)\nast-grep ended with \(end) and no report of its findings as JSON")
+    }
+    return findings
   }
   if findings.isEmpty { return }
   let shown = findings.map { finding in
     // each rule's id is its name and the language it reads, `assert-with-a-message-tsx`
     let rule = astGrepFixes.keys.first { finding.ruleId.hasPrefix("\($0)-") } ?? finding.ruleId
     return
-      "\(finding.file):\(finding.range.start.line + 1): \(finding.text): \(finding.message) [\(rule)]"
+      "\(withoutThePath(finding.file)):\(finding.range.start.line + 1): \(finding.text): \(finding.message) [\(rule)]"
       + (astGrepFixes[rule].map { "\n  fix: \($0)" } ?? "")
   }
   throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
@@ -205,12 +213,16 @@ private func refuseWhatStylelintReports(_ stylesheets: [String], repository: Str
   let text = String(
     decoding: try JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
   try withConfiguration(text, named: "stylelint.json") { configuration in
-    let (end, output) = try attempt(
-      [
-        "node", try stylelintFetched(), "--config", configuration, "--formatter", "unix",
-        "--disable-default-ignores",
-      ] + stylesheets, in: repository)
-    guard end == .exited(0) else {
+    let words = [
+      "node", try stylelintFetched(), "--config", configuration, "--formatter", "unix",
+      "--disable-default-ignores",
+    ]
+    let refused = try portions(of: stylesheets.map(asAPath), after: words).compactMap { some in
+      let run = try attempt(words + some, in: repository)
+      return run.end == .exited(0) ? nil : run
+    }
+    if let end = refused.first?.end {
+      let output = refused.map(\.text.asOneLog).joined(separator: "\n")
       throw Refused(
         "\(output.replacingOccurrences(of: "\(root)/", with: ""))\nStylelint ended with \(end): each finding above is "
           + "what a browser drops with no word; a custom property no stylesheet defines, as a script or a style "
@@ -228,7 +240,7 @@ func importedStylesheets(from files: [String]) -> [String] {
     guard FileManager.default.fileExists(atPath: file), reached.insert(file).inserted,
       let text = try? String(contentsOfFile: file, encoding: .utf8)
     else { continue }
-    let folder = (file as NSString).deletingLastPathComponent
+    let folder = folderHolding(file)
     for name in imports(in: text) where !name.contains("://") {
       if name.hasPrefix(".") || name.hasPrefix("/") {
         left.append(URL(fileURLWithPath: "\(folder)/\(name)").standardizedFileURL.path)
@@ -239,7 +251,7 @@ func importedStylesheets(from files: [String]) -> [String] {
       while above.count > 1 {
         let package = "\(above)/node_modules/\(name)"
         left.append(name.hasSuffix(".css") ? package : "\(package)/index.css")
-        above = (above as NSString).deletingLastPathComponent
+        above = folderHolding(above)
       }
     }
   }
@@ -263,69 +275,60 @@ func scriptsAndStylesheets(repository: String, frozen: Set<String>) throws -> [S
 
 /// Lays out those files as Biome does, and sorts their imports.
 func layOut(_ files: [String], repository: String) throws {
-  if files.isEmpty { return }
-  let left = try biome(
-    files, in: repository,
-    words: ["check", "--write", "--max-diagnostics=none"], rewriting: true
-  )
-  if !left.isEmpty {
-    throw Refused(
-      "\(left.joined(separator: "\n"))\nBiome cannot lay out the files above: mend them")
+  try layOutCopies(of: files, in: repository, by: "Biome") { copies in
+    let findings = try findingsOfBiome(
+      in: files, copies: copies, words: ["check", "--write", "--max-diagnostics=none"])
+    if findings.isEmpty { return LayoutOfCopies(files: files, refused: nil) }
+    let refused = Set(findings.map(\.file))
+    return LayoutOfCopies(
+      // one that names no file may be of any
+      files: refused.contains(nil) ? [] : files.filter { !refused.contains($0) },
+      refused: Refused(
+        "\(findings.map(\.said).joined(separator: "\n"))\nBiome cannot lay out the files above: mend them"
+      ))
   }
 }
 
-/// Biome's findings, `file:line: message [category]` each. It runs on a copy of the files alone with the
-/// configuration at their root: given one from elsewhere it reads no Tailwind directive, and says so only of CSS that
-/// has one. `rewriting` writes back each file it changed.
-private func biome(
-  _ files: [String], in repository: String, words: [String], rewriting: Bool = false
-) throws -> [String] {
+/// What Biome finds in `files`, which stand in `copies`, a folder of them alone. It is given its configuration at the
+/// root of that folder: given one from elsewhere it reads no Tailwind directive, and says so only of CSS that has one.
+private func findingsOfBiome(
+  in files: [String], copies: String, words: [String]
+) throws -> [(file: String?, said: String)] {
   let program = try PinnedTool.biome.fetched()
+  try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copies)/biome.json"))
   return try inFolder { scratch in
-    let copy = "\(scratch)/files"
-    for file in files {
-      let to = URL(fileURLWithPath: "\(copy)/\(file)")
-      try FileManager.default.createDirectory(
-        at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(contentsOf: URL(fileURLWithPath: "\(repository)/\(file)")).write(to: to)
-    }
-    try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copy)/biome.json"))
     let report = "\(scratch)/report.json"
-    let (end, output) = try attemptLayout(
-      by: "Biome",
-      [program] + words + ["--reporter=json", "--reporter-file=\(report)"] + files,
-      files: files.count, in: copy)
-    guard let written = FileManager.default.contents(atPath: report),
-      let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
-    else {
-      throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
-    }
-    let findings = read.diagnostics.map {
-      "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
-        + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
-        + " [\($0.category ?? "biome")]"
-    }
-    // its report alone holds a file it could not open
-    try refuseARunThatDidNotRead(
-      "Biome", (end, findings.joined(separator: "\n")), files: files.count,
-      openAtOnce: try openFilesAllowed())
-    if findings.isEmpty, end != .exited(0) {
-      throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
-    }
-    if rewriting {
-      for file in files {
-        let laidOut = FileManager.default.contents(atPath: "\(copy)/\(file)")
-        let path = "\(repository)/\(file)"
-        if let laidOut, laidOut != FileManager.default.contents(atPath: path) {
-          // written through, so the file keeps its mode
-          let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-          defer { try? handle.close() }
-          try handle.truncate(atOffset: 0)
-          try handle.write(contentsOf: laidOut)
-        }
+    let words = [program] + words + ["--reporter=json", "--reporter-file=\(report)"]
+    // each command writes a report of its own
+    return try portions(of: files.map(asAPath), after: words).flatMap { files in
+      let (end, log) = try attempt(words + files, in: copies)
+      // its report is in a file of its own, so what it prints is told to a reader alone
+      let output = log.asOneLog
+      try refuseARunThatDidNotRead(
+        "Biome", (end, output), files: files.count, openAtOnce: try openFilesAllowed())
+      guard let written = FileManager.default.contents(atPath: report),
+        let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
+      else {
+        throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
       }
+      let findings = read.diagnostics.map {
+        (
+          file: $0.location?.path,
+          said: "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
+            + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
+            + " [\($0.category ?? "biome")]"
+        )
+      }
+      // its report alone holds a file it could not open
+      try refuseARunThatDidNotRead(
+        "Biome", (end, findings.map(\.said).joined(separator: "\n")), files: files.count,
+        openAtOnce: try openFilesAllowed())
+      if findings.isEmpty, end != .exited(0) {
+        throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
+      }
+      try FileManager.default.removeItem(atPath: report)
+      return findings
     }
-    return findings
   }
 }
 
@@ -356,11 +359,13 @@ private func refuseWhatTscReports(
   let tsc = try PinnedTool.tsc.fetched()
   var withoutDeclarations: [String] = []
   let off = try projects.flatMap { project in
-    let shown = try attempt([tsc, "--project", project, "--showConfig"], in: repository)
-    guard shown.end == .exited(0) else {
-      throw Refused("\(shown.text)\ntsc cannot read \(project): mend it")
+    let (end, shown, errors) = try attemptWithErrorsApart(
+      [tsc, "--project", project, "--showConfig"], in: repository)
+    guard end == .exited(0) else {
+      // tsc writes what it finds wrong on its output
+      throw Refused("\(shown)\n\(errors)\ntsc cannot read \(project): mend it")
     }
-    let shownOptions = try ShownConfiguration(shown.text)
+    let shownOptions = try ShownConfiguration(shown)
     if shownOptions.options["skipLibCheck"] as? Bool == true { withoutDeclarations.append(project) }
     if shownOptions.hasReferences {
       throw Refused(
@@ -395,7 +400,7 @@ private func refuseWhatTscReports(
   var read: Set<String> = []
   var reported: [String] = []
   for project in projects {
-    let (end, output) = try attempt(
+    let (end, output, errors) = try attemptWithErrorsApart(
       [tsc, "--project", project, "--pretty", "false", "--listFiles"], in: repository)
     // --listFiles prints each file of the program by its absolute path, and a finding starts with a relative one
     let lines = output.split(separator: "\n").map(String.init)
@@ -411,7 +416,10 @@ private func refuseWhatTscReports(
     }
     if end != .exited(0) {
       let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
-      if findings.isEmpty { reported.append("tsc --project \(project) ended with \(end)") }
+      if findings.isEmpty {
+        reported.append(
+          "tsc --project \(project) ended with \(end)\(errors.isEmpty ? "" : ": \(errors)")")
+      }
       // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
       reported += findings.filter {
         !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
@@ -468,7 +476,7 @@ private func findingsInJavaScript(
   of importing: [String], codes: some RegexComponent, project: String, tsc: String,
   repository: String
 ) throws -> [String] {
-  let (_, output) = try attempt(
+  let (_, output, _) = try attemptWithErrorsApart(
     [tsc, "--project", project, "--checkJs", "--pretty", "false"], in: repository)
   return output.split(separator: "\n").map(String.init).filter { line in
     importing.contains { line.hasPrefix("\($0)(") }
@@ -535,7 +543,7 @@ func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
 private func installPackages(for checked: [String], repository: String) throws {
   let locked = try files(under: ["."], endingIn: "package-lock.json", repository: repository)
     .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
-    .map { ($0 as NSString).deletingLastPathComponent }
+    .map(folderHolding)
     .filter { folder in folder.isEmpty || checked.contains { $0.hasPrefix("\(folder)/") } }
   for folder in locked {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"

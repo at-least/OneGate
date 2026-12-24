@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 /// Which Swift a whole run on Linux is of, by its Dockerfile alone or by the image built from it, and which recorded
 /// passes count for it.

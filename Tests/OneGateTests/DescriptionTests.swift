@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private let files = [
   "README.md", "one-gate.json", "scripts/fuzz.sh", "scripts/with-db.sh", "server/Package.swift",

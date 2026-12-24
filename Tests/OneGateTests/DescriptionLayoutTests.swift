@@ -3,6 +3,7 @@ import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func laidOutAgain(_ text: String) throws -> String {
   laidOut(try jsonWithLines(Data(text.utf8)))

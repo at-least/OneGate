@@ -1,0 +1,150 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGateSteps
+
+private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  .deletingLastPathComponent().deletingLastPathComponent().path
+
+private let folder = "Sources/OneGateSteps"
+private let table = "TableOfCounts.swift"
+
+/// The files the hash leaves out, as a change of a count, of the hash itself or of the version changes no step's run,
+/// each with the names it declares, and it may declare no other.
+private let leftOut = [
+  table: ["countsOfSteps", "hashOfWhatRunsAStep"], "Version.swift": ["oneGateVersion"],
+]
+
+/// The SHA-256 of all that runs and judges a step in the checkout `root`: the target's Swift files by their names, but those of
+/// `leftOut`, and the versions of the packages it is built of.
+private func hash(ofWhatRunsAStepIn root: String) throws -> String {
+  var whole = Data()
+  let files = try FileManager.default.subpathsOfDirectory(atPath: "\(root)/\(folder)").sorted()
+  for file in files where file.hasSuffix(".swift") && leftOut[file] == nil {
+    let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(root)/\(folder)/\(file)"))
+    whole.append(Data("\(file) \(bytes.count)\n".utf8) + bytes)
+  }
+  for package in try packages(in: root) { whole.append(Data("\(package)\n".utf8)) }
+  return try inFolder { scratch in
+    try whole.write(to: URL(fileURLWithPath: "\(scratch)/whole"))
+    return try sha256(of: "\(scratch)/whole")
+  }
+}
+
+/// Each package the target is built of, as `process-runner 0.9.0 <its commit>`.
+private func packages(in root: String) throws -> [String] {
+  struct Resolved: Decodable {
+    struct Pin: Decodable {
+      struct State: Decodable {
+        let revision: String
+        let version: String?
+      }
+      let identity: String
+      let state: State
+    }
+    let pins: [Pin]
+  }
+  let manifest = try String(contentsOfFile: "\(root)/Package.swift", encoding: .utf8)
+  let target = try #require(
+    manifest.firstMatch(
+      of: #/name: "OneGateSteps",\s*dependencies: \[(?<these>.*?)\],\s*swiftSettings/#
+        .dotMatchesNewlines()), "Package.swift has no target OneGateSteps written as before")
+  let named = target.output.these.matches(of: #/\.product\(name: "\w+", package: "([\w-]+)"\)/#)
+  // a target of this package that it took would be hashed by nothing
+  let others = target.output.these.replacing(#/\.product\([^)]*\)/#, with: "").filter {
+    !$0.isWhitespace && $0 != ","
+  }
+  try #require(
+    others.isEmpty, "OneGateSteps is built of \(others) too, whose sources no hash holds")
+  let pins = try JSONDecoder().decode(
+    Resolved.self, from: Data(contentsOf: URL(fileURLWithPath: "\(root)/Package.resolved"))
+  ).pins
+  return try named.map { String($0.output.1) }.sorted().map { name in
+    let pin = try #require(pins.first { $0.identity == name }, "Package.resolved pins no \(name)")
+    return "\(name) \(pin.state.version ?? "") \(pin.state.revision)"
+  }
+}
+
+/// Why the checkout `root` is refused, whose table holds `written`; nil where the hash is that.
+private func refusal(in root: String, holding written: String) throws -> String? {
+  let now = try hash(ofWhatRunsAStepIn: root)
+  if now == written { return nil }
+  return """
+    \(folder), or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
+    the passes that steps have still hold is not said. Do one of the two there:
+    - where a step that passed before could fail now, or is run otherwise: raise its count by one, "everyStep" or that of \
+    each kind it is of, write what is stricter now as its words, and write the hash below;
+    - where no step that passed before could fail now and none is run otherwise: write the hash below alone.
+    package let hashOfWhatRunsAStep =
+      "\(now)"
+    """
+}
+
+@Test func aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone() throws {
+  if let refused = try refusal(in: root, holding: hashOfWhatRunsAStep) {
+    Issue.record("\(refused)")
+  }
+}
+
+/// A copy of what the hash is of, in a folder of its own, which `work` changes.
+private func inACopy(_ work: (_ root: String) throws -> Void) throws {
+  try inFolder { copy in
+    try FileManager.default.createDirectory(
+      atPath: "\(copy)/Sources", withIntermediateDirectories: true)
+    for path in [folder, "Package.swift", "Package.resolved"] {
+      try FileManager.default.copyItem(atPath: "\(root)/\(path)", toPath: "\(copy)/\(path)")
+    }
+    try work(copy)
+  }
+}
+
+@Test func aPlantedChangeOfASourceIsRefusedWithTheTwoWaysToGoAndTheHashToWrite() throws {
+  let before = try hash(ofWhatRunsAStepIn: root)
+  func change(_ file: String, _ text: String, _ other: String, in copy: String) throws {
+    let held = try String(contentsOfFile: "\(copy)/\(file)", encoding: .utf8)
+    try #require(held.contains(text), "\(file) holds no \(text)")
+    try write([file: held.replacingOccurrences(of: text, with: other)], in: copy)
+  }
+  let revision = try #require(packages(in: root).first?.split(separator: " ").last.map(String.init))
+  for (file, text, other) in [
+    ("\(folder)/Parts.swift", "failed after", "ended after"),
+    ("Package.resolved", revision, String(revision.reversed())),
+  ] {
+    try inACopy { copy in
+      #expect(try refusal(in: copy, holding: before) == nil)
+      try change(file, text, other, in: copy)
+      let refused = try #require(try refusal(in: copy, holding: before), "\(file)")
+      let now = try hash(ofWhatRunsAStepIn: copy)
+      #expect(now != before)
+      for said in ["raise its count by one", "write the hash below alone", "\"\(now)\""] {
+        #expect(refused.contains(said), "\(refused)")
+      }
+    }
+  }
+  // a new file, and a file under another name
+  try inACopy { copy in
+    try write(["\(folder)/New.swift": ""], in: copy)
+    #expect(try refusal(in: copy, holding: before) != nil)
+    try FileManager.default.removeItem(atPath: "\(copy)/\(folder)/New.swift")
+    #expect(try refusal(in: copy, holding: before) == nil)
+  }
+  // a count that is raised and the next version change no source it is of
+  try inACopy { copy in
+    try change("\(folder)/\(table)", "StepCount(1", "StepCount(2", in: copy)
+    try change("\(folder)/Version.swift", "\(oneGateVersion)", "9.9.9", in: copy)
+    #expect(try refusal(in: copy, holding: before) == nil)
+  }
+}
+
+/// Else a change of what runs a step could stand in one of them unseen.
+@Test func theFilesTheHashLeavesOutDeclareTheirOwnNamesAlone() throws {
+  for (file, names) in leftOut {
+    let code = try String(contentsOfFile: "\(root)/\(folder)/\(file)", encoding: .utf8)
+      .split(separator: "\n").filter { !$0.hasPrefix("//") }.joined(separator: "\n")
+    let declared = code.matches(
+      of: #/\b(?:func|var|let|struct|class|enum|extension|actor|typealias|protocol|import)\s+(\w+)/#
+    ).map { String($0.output.1) }
+    #expect(declared == names, "\(file)")
+  }
+}

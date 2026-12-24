@@ -3,6 +3,7 @@ import ProcessRunner
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
 {
@@ -48,7 +49,7 @@ func aPathASandboxCannotNameIsRefused(path: String) {
 /// is told what one needs.
 @Test func aMachineThatCannotStartASandboxIsRefused() {
   let refused = #expect(throws: Refused.self) {
-    try refuseUnlessASandboxStarts(shown: ["/no/such/tool"])
+    _ = try programsNotInASandbox([], shown: ["/no/such/tool"])
   }
   #if os(Linux)
     #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
