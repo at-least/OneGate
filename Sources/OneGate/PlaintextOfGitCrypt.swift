@@ -14,8 +14,8 @@ private let headerOfGitCrypt = Data("\0GITCRYPT\0".utf8)
 /// is locked, so each file in plaintext beneath it is told; a .gitattributes in plaintext is as git-crypt asks for it. An
 /// empty file holds nothing, and some versions of git-crypt leave it empty.
 ///
-/// A repository of which no commit asked for names git-crypt in a .gitattributes costs three programs, however many the
-/// commits are, and one that does some four more for each commit.
+/// Where no commit asked for names git-crypt in a .gitattributes, each 500 commits cost four programs, and one that does
+/// costs some four more.
 func filesOfGitCrypt(committedBy commits: [String], repository: String) throws -> FilesOfGitCrypt {
   var found = FilesOfGitCrypt()
   // a first push publishes a whole history, of which so many commits are held at a time
@@ -166,7 +166,7 @@ private struct LookForPlaintext {
     return published
   }
 
-  /// What each commit's .gitattributes say of git-crypt, all of them read by three programs.
+  /// What each commit's .gitattributes say of git-crypt, all of them read by four programs.
   private func attributes(of commits: [String]) throws -> [Attributes] {
     let trees = try printed(
       by: ["cat-file", "--batch-check=%(objectname)"],
