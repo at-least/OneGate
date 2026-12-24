@@ -8,6 +8,26 @@ let versionFlag = "--version"
 /// program's, as Gradle's in `one-gate gradle android --help`.
 package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
 
+/// `work`'s status, which runs the subcommand `words` name, with a temporary folder of the run's own (`inAFolderOfTheRun`)
+/// where the subcommand starts a program. `test-main` has none: it goes on for hours, and each gate it starts makes its
+/// own.
+package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 {
+  let startsNone = ["test-main", "version"]
+  guard !asksForItsUsage(words),
+    subcommands.contains(where: { $0.name == words.first && !startsNone.contains($0.name) })
+  else { return work() }
+  return saidWhenSignalled {
+    do {
+      // to the errors, as what a subcommand prints may be another program's to read
+      return try inAFolderOfTheRun(say: { say(.failed($0)) }, work)
+    } catch {
+      if let status = interruptedStatus { return status }
+      say(.failed("one-gate: \(error)"))
+      return statusWhereNothingRan(words)
+    }
+  }
+}
+
 /// The program `one-gate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.

@@ -53,21 +53,14 @@ public func write(_ files: [String: String], in folder: String) throws {
   }
 }
 
-/// A build folder inside `folder`, as SwiftPM leaves one, and the lock files SwiftPM writes for it in the temporary
-/// folder, named by its path.
-public func swiftPMLocks(beside folder: String) throws -> [String] {
-  let build = "\(folder)/linux/.build"
-  try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
-  try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
-  let temporary = FileManager.default.temporaryDirectory.path
-  // on macOS the folder's path begins with it already
-  let bare = build.hasPrefix("/private/") ? String(build.dropFirst("/private".count)) : build
-  let locks = [bare, "/private\(bare)"].flatMap { path in
-    let mangled = path.replacingOccurrences(of: "/", with: "_")
-    return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
-  }
-  for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
-  return locks
+/// The variables by which `folder`, one that `inFolder` gave, is a program's temporary folder. macOS's Foundation asks the
+/// system for the user's own temporary folder and reads TMPDIR only where it has no answer. The system answers with the
+/// folder in there that the other variable names, by its path from there: the run of the gate that these tests are in has
+/// its own folder there, and `folder` stands in that.
+public func asTheTemporaryFolder(_ folder: String) -> [String: String] {
+  let variable = "DIRHELPER_USER_DIR_SUFFIX"
+  let outer = ProcessInfo.processInfo.environment[variable].map { "\($0)/" } ?? ""
+  return ["TMPDIR": folder, variable: outer + URL(fileURLWithPath: folder).lastPathComponent]
 }
 
 /// One whose name is refused in a public repository, by its `owner/name`.

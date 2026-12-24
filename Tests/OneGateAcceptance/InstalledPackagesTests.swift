@@ -45,8 +45,9 @@ private func withUv(
     #expect(stopped.end == .exited(128 + SIGTERM), "\(stopped.text.asOneLog)")
     #expect(
       stopped.text.asOneLog.contains(
-        "Deleted: \(made), whose install did not finish. Left: nothing"),
+        "Deleted: \(made), whose install did not finish; the run's temporary folder "),
       "\(stopped.text.asOneLog)")
+    #expect(stopped.text.asOneLog.contains(" Left: nothing"), "\(stopped.text.asOneLog)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/\(made)"))
   }
   func failed(_ made: String, _ folder: String, _ environment: [String: String]) throws {

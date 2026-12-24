@@ -386,12 +386,19 @@ package func tellOfTheRecord(_ what: String, isOfTheGateItself: Bool = false) {
   }
 }
 
+/// Whether a call of `saidWhenSignalled` is under way on this thread, which says how a signal ended the whole of it.
+private enum EndOfASignal {
+  @TaskLocal static var isSaidByACaller = false
+}
+
 /// Runs a gate's work, which answers its exit status. When a signal ended it, says so last, once all is cleaned up, and
-/// answers the status a shell gives that signal's end.
+/// answers the status a shell gives that signal's end. Inside another call it runs the work alone, as that one says it
+/// once what is around this work is cleaned up too.
 package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
+  if EndOfASignal.isSaidByACaller { return work() }
   reportSignalsByTheGate()
   handleSignals()
-  let status = work()
+  let status = EndOfASignal.$isSaidByACaller.withValue(true, operation: work)
   // a reader that went once it had what it wanted (one-gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {
     return status

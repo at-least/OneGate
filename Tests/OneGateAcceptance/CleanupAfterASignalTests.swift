@@ -27,9 +27,9 @@ private struct Ended {
 }
 
 /// Gives the work a repository and the folder beside it that is the home: `programs` stand first on the PATH, out of its
-/// bin, and may write beside that folder.
+/// bin, and may write beside that folder. `under` are words before the program's own.
 private func besideStandIns(
-  _ programs: [String: String], files: [String: String] = ["a": "a"],
+  _ programs: [String: String], files: [String: String] = ["a": "a"], under: [String] = [],
   _ work: (_ folder: String, _ home: String, _ run: (_ place: String) throws -> Ended) throws ->
     Void
 ) throws {
@@ -42,7 +42,7 @@ private func besideStandIns(
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try work(folder, home) { place in
       let (end, text) = try attempt(
-        [try besideTheTests("interrupted-gate"), place], in: folder,
+        under + [try besideTheTests("interrupted-gate"), place], in: folder,
         environment: .ofThisProcess(adding: [
           "PATH": "\(home)/bin:\(path)", "HOME": home,
           // by which Foundation finds the home, and by no HOME
@@ -61,6 +61,10 @@ private func names(in folder: String) throws -> [String] {
 }
 
 #if os(Linux)
+  /// Whether this user may make a mount of its own, as one in a container or on Ubuntu may not.
+  private let mayMount =
+    (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
+
   /// A docker whose one image is the file `image` of the home and whose containers are files `container-<name>`. The run
   /// of the gate makes its container, but where there is a file `makes-none`, and a folder of no rights in the run's own,
   /// and signals the gate. Its cgroup driver is what the file `cgroup-driver` says.
@@ -283,57 +287,49 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
-  /// The chmod that gives a folder's rights back before the review's folder is deleted runs as the signal comes, and goes on
-  /// to its end, so that the folder goes, a copy of a sign-in in it. It goes too where chmod refuses and no right was taken;
-  /// where one was and is not given back the folder is left, and the last line names it.
-  @Test(arguments: [
-    (isLocked: true, chmod: #"exec /bin/chmod "$@""#, isLeft: false),
-    (isLocked: false, chmod: "exit 1", isLeft: false),
-    (isLocked: true, chmod: "exit 1", isLeft: true),
-  ])
-  func aSignalInTheDeletionOfAReviewsFolderLeavesNoneUnsaid(
-    isLocked: Bool, chmod then: String, isLeft: Bool
-  ) throws {
+  /// The reviewer mounted a folder of the machine's in the review's, which is no part of it: the folder is left with that
+  /// alone, the last line names it, and what is mounted there is as it was, its rights too. A signal keeps no deletion from
+  /// its start, nor a folder of no rights from having them back.
+  @Test(.enabled(if: mayMount))
+  func aReviewsFolderWithAMountIsLeftWithTheMountAloneAndSaid() throws {
     let systemdRun = """
       for word; do
         case $word in
           BindPaths=*:/tmp)
             place=${word#BindPaths=}
-            mkdir -p "${place%:/tmp}/locked/inside"
-            \(isLocked ? #"/bin/chmod 0 "${place%:/tmp}/locked""# : ":") ;;
+            place=${place%:/tmp}
+            mkdir -p "$place/mounted" "$place/locked/inside" && chmod 0 "$place/locked"
+            mount --bind "$home/machines" "$place/mounted" || echo "no mount" ;;
         esac
       done
-      """
-    let chmod = """
-      echo chmod >>"$home/signalled"
       kill -TERM $PPID
-      sleep 1
-      \(then)
+      sleep 900
       """
-    try besideStandIns(["systemd-run": systemdRun, "systemctl": ":", "chmod": chmod]) {
-      _, home, run in
-      let running = "\(home)/.cache/one-gate/reviews/.running"
-      // else the test's own folder could not be deleted
-      defer { _ = try? attempt(["chmod", "-R", "u+rwX", home]) }
-      let ran = try run("review")
-      try #require(try names(in: home).contains("signalled"), "\(ran.text)")
-      #expect(try String(contentsOfFile: "\(home)/signalled", encoding: .utf8) == "chmod\n")
-      // the work ends there, though the deletion goes on
-      #expect(ran.text.contains("the reviewer answered"), "\(ran.text)")
-      #expect(!ran.text.contains("kept: "), "\(ran.text)")
-      let left = try names(in: running)
-      if !isLeft {
-        #expect(ran.wrong == [], "\(ran.text)")
-        #expect(left == [], "\(ran.text)")
-        #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
-      } else {
-        #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
-        let folder = "\(running)/\(try #require(left.first, "\(ran.text)"))"
-        #expect(
-          ran.last.contains(" Left: the folder \(folder), which cannot be deleted: "),
-          "\(ran.text)")
-        #expect(ran.text.contains("\(folder) is not deleted, delete it by hand: "), "\(ran.text)")
+    try besideStandIns(
+      ["systemd-run": systemdRun, "systemctl": ":"],
+      under: ["unshare", "--user", "--map-root-user", "--mount"]
+    ) { _, home, run in
+      try write(["machines/file": "kept"], in: home)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o500], ofItemAtPath: "\(home)/machines")
+      defer {
+        try? FileManager.default.setAttributes(
+          [.posixPermissions: 0o700], ofItemAtPath: "\(home)/machines")
       }
+      let ran = try run("review")
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      let folder = "\(running)/\(try #require(try names(in: running).first, "\(ran.text)"))"
+      let why = "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount it"
+      #expect(
+        ran.last.contains(" Left: the folder \(folder), which cannot be deleted: \(why). "),
+        "\(ran.text)")
+      #expect(ran.text.contains("\(folder) is not deleted, delete it by hand: "), "\(ran.text)")
+      #expect(try names(in: folder) == ["tmp"], "\(ran.text)")
+      #expect(try names(in: "\(folder)/tmp") == ["mounted"], "\(ran.text)")
+      #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")
+      let rights = try FileManager.default.attributesOfItem(atPath: "\(home)/machines")
+      #expect(rights[.posixPermissions] as? Int == 0o500)
     }
   }
 
@@ -358,8 +354,8 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
-  /// What killed runs and reviews left is deleted before the work. The deletion of a folder under way as a signal
-  /// comes is done to its end, and none is begun after it: the next run deletes the rest.
+  /// What killed runs and reviews left is deleted before the work. A signal that comes as one folder is told of, before it
+  /// goes or after, has no other begun: the next run deletes the rest.
   @Test(arguments: [
     ("deletes-what-ended-runs-left", "containers", "gate-2147483000"),
     ("deletes-what-ended-reviews-left", "reviews/.running", "2147483000"),
@@ -367,30 +363,23 @@ private func names(in folder: String) throws -> [String] {
   func noDeletionOfWhatEndedRunsLeftIsBegunAfterASignal(place: String, kept: String, by: String)
     throws
   {
-    let chmod = """
-      echo "$3" >>"$home/calls"
-      kill -TERM $PPID
-      sleep 1
-      exec /bin/chmod "$@"
-      """
-    try besideStandIns(["chmod": chmod, "docker": ":"]) { _, home, run in
+    try besideStandIns(["docker": ":"]) { _, home, run in
       let folder = "\(home)/.cache/one-gate/\(kept)"
       try write(["\(by)-a/file": "", "\(by)-b/file": ""], in: folder)
-      // which nothing is deleted out of before chmod gave the right back
       for name in ["a", "b"] {
         try FileManager.default.setAttributes(
           [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/\(by)-\(name)")
       }
-      // else the test's own folder could not be deleted
-      defer { _ = try? attempt(["/bin/chmod", "-R", "u+rwX", home]) }
       let ran = try run(place)
       #expect(ran.wrong == [], "\(ran.text)")
       #expect(!ran.text.contains("began the work"), "\(ran.text)")
-      let begun = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
-        .split(separator: "\n")
-      let notBegun = ["\(by)-a", "\(by)-b"].filter { !begun.contains("\(folder)/\($0)") }
-      #expect(begun.count == 1, "\(begun)")
-      #expect(try names(in: folder) == notBegun, "\(ran.text)")
+      let left = try names(in: folder)
+      #expect(left.count == 1, "\(left): \(ran.text)")
+      for name in left {
+        #expect(!ran.text.contains("\(folder)/\(name)"), "\(ran.text)")
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/\(name)")
+      }
     }
   }
 #endif

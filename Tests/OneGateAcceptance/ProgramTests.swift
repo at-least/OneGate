@@ -174,6 +174,12 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   }
 #endif
 
+/// What a run left in the temporary folder it was given, but for the folder that holds the runs' own.
+private func filesLeft(in temporary: String) throws -> [String] {
+  try FileManager.default.subpathsOfDirectory(atPath: temporary)
+    .filter { $0.wholeMatch(of: /og[0-9]*/) == nil }
+}
+
 /// launchd starts a job that names no folder in `/`, and each program a gate asks prints into a folder of its call. On a
 /// Mac, whose Foundation may ask the system for the temporary folder and not read TMPDIR, the answer alone may tell.
 @Test func aCallFromTheRootFolderHasAFolderAndLeavesNothing() throws {
@@ -185,8 +191,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       text.asOneLog.hasPrefix(
         "one-gate: no git repository holds /: run one-gate trailers in the commits' (git rev-parse ended with exit status "
           + "128: fatal: "), "\(text.asOneLog)")
-    #expect(
-      try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text.asOneLog)")
+    #expect(try filesLeft(in: temporary) == [], "\(text.asOneLog)")
   }
 }
 
@@ -204,8 +209,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       ], in: gone, environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
     #expect(end == .exited(1), "\(text.asOneLog)")
     #expect(text.asOneLog.hasPrefix("one-gate: cannot start "), "\(text.asOneLog)")
-    #expect(
-      try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text.asOneLog)")
+    #expect(try filesLeft(in: temporary) == [], "\(text.asOneLog)")
   }
 }
 
@@ -518,35 +522,6 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   #expect(
     refused?.description
       == "sh -c exit 1 1 2 3 4 5 6 7 8 9 and 2 more words ended with exit status 1")
-}
-
-@Test func theLocksSwiftPMLeftForAFolderAreRemovedWithIt() throws {
-  var made = ""
-  try inFolder { folder in
-    made = folder
-    try FileManager.default.createDirectory(
-      atPath: "\(folder)/Sources/L", withIntermediateDirectories: true)
-    try Data(
-      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"L\", targets: [.target(name: \"L\")])\n"
-        .utf8
-    ).write(to: URL(fileURLWithPath: "\(folder)/Package.swift"))
-    try Data("let l = 1\n".utf8).write(to: URL(fileURLWithPath: "\(folder)/Sources/L/L.swift"))
-    try run(
-      ["swift", "build", "--quiet", "--scratch-path", "\(folder)/linux/.build"], in: folder,
-      output: .ofThisProcess, errors: .ofThisProcess)
-    #expect(!locksOf(folder).isEmpty)
-  }
-  #expect(locksOf(made) == [])
-}
-
-/// The lock files in the temporary folder whose name holds `folder`'s.
-private func locksOf(_ folder: String) -> [String] {
-  let name = URL(fileURLWithPath: folder).lastPathComponent
-  return
-    ((try? FileManager.default.contentsOfDirectory(
-      atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter {
-      $0.contains(name) && $0.hasSuffix(".lock")
-    }
 }
 
 @Test func aFolderIsRemovedWhenItsWorkThrows() {

@@ -593,16 +593,6 @@ private func toBeSorted(_ files: [String]) -> String {
   #expect(ended.text.asOneLog.contains("ruff on b.py ended with "), "\(ended.text.asOneLog)")
 }
 
-/// The variables by which `folder`, one that `inFolder` gave, is a program's temporary folder. macOS's Foundation asks the
-/// system for the user's own temporary folder, in which `folder` stands, and reads TMPDIR only where it has no answer. The
-/// system answers with the folder in there that the other variable names, by its name alone.
-private func asTheTemporaryFolder(_ folder: String) -> [String: String] {
-  [
-    "TMPDIR": folder,
-    "DIRHELPER_USER_DIR_SUFFIX": URL(fileURLWithPath: folder).lastPathComponent,
-  ]
-}
-
 /// swift-format leaves out what a `.swift-format-ignore` names, and looks for one in every folder above a file. One above
 /// the repository would have `one-gate test` pass what is not laid out, and one above the copies would keep `one-gate
 /// format` from laying anything out, each with no word: swift-format is not begun, and the other languages are laid out.
@@ -660,7 +650,9 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
       stoppingAfter: 600)
     #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
     #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.text.asOneLog)")
-    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(beside)/real/temporary") == [])
+    // the folder that holds the runs' own, with none in it
+    let left = try FileManager.default.subpathsOfDirectory(atPath: "\(beside)/real/temporary")
+    #expect(left.allSatisfy { $0.wholeMatch(of: /og[0-9]*/) != nil }, "\(left)")
   }
 }
 

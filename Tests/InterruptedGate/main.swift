@@ -443,17 +443,42 @@ if place == "stops-what-ended-reviews-left" {
   exit(0)
 }
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
-  // under the home, and then goes on with its work, which starts a program after what starts none
+  // under the home, a signal coming as the first is told of, and then goes on with its work, which starts a program after
+  // what starts none
+  reportSignalsByTheGate()
+  handleSignals()
+  func sayAndSignal(_ line: Line) {
+    say(line)
+    kill(getpid(), SIGTERM)
+  }
   exitOnError {
     if place == "deletes-what-ended-runs-left" {
-      try removeWhatEndedRunsLeft(say: say)
+      try removeWhatEndedRunsLeft(say: sayAndSignal)
     } else {
-      try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: say)
+      try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: sayAndSignal)
     }
     say(.passed("began the work"))
     try run(["echo", "went on"], output: .ofThisProcess, errors: .ofThisProcess)
   }
   exit(0)
+}
+if place == "deletes-what-killed-runs-left" {
+  // a signal comes as the first removal is told of
+  reportSignalsByTheGate()
+  handleSignals()
+  exitOnError {
+    let status = try inAFolderOfTheRun(
+      say: {
+        say(.failed($0))
+        // a second would end the process at once
+        if !isInterrupted { kill(getpid(), SIGTERM) }
+      },
+      {
+        say(.passed("began the work"))
+        return 0
+      })
+    exit(status)
+  }
 }
 if place == "says" {
   let part = Part("said", kinds: [.run], tools: []) { (steps) throws(PartStopped) in

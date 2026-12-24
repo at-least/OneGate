@@ -1,0 +1,125 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+@testable import OneGateSteps
+
+private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+
+private func rights(of path: String) throws -> Int? {
+  try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int
+}
+
+/// The copy of a package that SwiftPM resolves holds links to every folder beside its way, so to `/` too. A folder that a
+/// link names keeps its rights as well: this one lacks one that the removed folder's own are given back.
+@Test func whatALinkNamesIsThereAfterItsFolderIsRemoved() throws {
+  try inFolder { folder in
+    let (removed, other) = ("\(folder)/removed", "\(folder)/other")
+    try write(["deep/in/a": "a", "locked/b": "b"], in: removed)
+    try write(["kept": "kept"], in: other)
+    for (name, named) in [
+      "to-a-folder": other, "deep/to-a-file": "\(other)/kept", "locked/to-the-root": "/",
+      "to-none": "nowhere",
+    ] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(removed)/\(name)", withDestinationPath: named)
+    }
+    for (path, its) in [(other, 0o500), ("\(removed)/locked", 0o500), ("\(removed)/deep", 0)] {
+      try FileManager.default.setAttributes([.posixPermissions: its], ofItemAtPath: path)
+    }
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: other)
+    }
+    try removeFolder(removed, givingRightsBack: true)
+    #expect(!isThere(removed))
+    #expect(try String(contentsOfFile: "\(other)/kept", encoding: .utf8) == "kept")
+    #expect(try rights(of: other) == 0o500)
+    #expect(isThere("/"))
+  }
+}
+
+/// The folder itself may be a link, as one that took its place: the link goes, and what it names stays.
+@Test func aLinkInThePlaceOfTheFolderIsRemovedAlone() throws {
+  try inFolder { folder in
+    try write(["other/kept": "kept"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/link", withDestinationPath: "\(folder)/other")
+    try removeFolder("\(folder)/link", givingRightsBack: true)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder) == ["other"])
+    #expect(isThere("\(folder)/other/kept"))
+  }
+}
+
+/// The rights are given back where that is asked for alone, and the refusal names what is left and why.
+@Test func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["locked/a": "a", "b": "b"], in: removed)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o500], ofItemAtPath: "\(removed)/locked")
+    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+    #expect(refused?.description == "\(removed)/locked/a: Permission denied")
+    #expect(!isThere("\(removed)/b"), "what may go is gone")
+    try removeFolder(removed, givingRightsBack: true)
+    #expect(!isThere(removed))
+  }
+}
+
+/// More names than are read at once, and one that is no UTF-8, which would be no file's name once it is made text.
+@Test func aFolderOfManyEntriesAndOfANameThatIsNoTextIsRemoved() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try FileManager.default.createDirectory(atPath: removed, withIntermediateDirectories: true)
+    try run(
+      [
+        "sh", "-c",
+        #"cd "$1" && i=0; while [ $i -lt 2500 ]; do : >kite.$i; i=$((i + 1)); done; [ "$(uname)" = Darwin ] || : >"$(printf 'a\377b')""#,
+        "sh", removed,
+      ], output: .ofThisProcess, errors: .ofThisProcess)
+    try removeFolder(removed)
+    #expect(!isThere(removed))
+  }
+}
+
+@Test func aFolderThatIsGoneIsRemoved() throws {
+  try inFolder { folder in
+    try removeFolder("\(folder)/none")
+    try removeFolder("\(folder)/none/in/it")
+  }
+}
+
+/// One that a line told its reader to look into, however deep it stands, as in the folder of a run inside a run; it goes
+/// with the rest once its reader has deleted it.
+@Test func aFolderKeptStaysAndAllBesideItGoes() throws {
+  try inFolder { folder in
+    let run = "\(folder)/run"
+    try write(["a/b": "b", "inner/told/output": "said", "inner/c": "c"], in: run)
+    #expect(keep("\(run)/inner/told") == "")
+    try removeFolder(run, leavingWhatIsKept: true)
+    #expect(isThere("\(run)/inner/told/output"))
+    for gone in ["a", "inner/c"] { #expect(!isThere("\(run)/\(gone)")) }
+    try FileManager.default.removeItem(atPath: "\(run)/inner/told")
+    try removeFolder(run, leavingWhatIsKept: true)
+    #expect(!isThere(run))
+  }
+}
+
+/// A test that has a folder kept, in a folder of its own, would leave both in the folder of every run of its gate.
+@Test func whatIsKeptInTheFolderOfACallGoesWithIt() throws {
+  try inFolder { folder in
+    try write(["told/output": "said"], in: "\(folder)/call")
+    #expect(keep("\(folder)/call/told") == "")
+    try removeFolder("\(folder)/call")
+    #expect(!isThere("\(folder)/call"))
+  }
+}
+
+@Test func aFolderThatCannotBeMarkedIsSaidToGoWithTheRun() throws {
+  try inFolder { folder in
+    #expect(
+      keep("\(folder)/none/told")
+        == "; it goes as the run ends, as it cannot be marked as one that stays: No such file or directory"
+    )
+  }
+}

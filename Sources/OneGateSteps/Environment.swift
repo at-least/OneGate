@@ -30,3 +30,19 @@ package func prepareThisProcess(
   for (name, value) in environment where given[name] != value { unsafe setenv(name, value, 1) }
   return swift
 }
+
+/// Has the system's own functions on macOS answer with a folder of that name in the user's temporary folder, in place of
+/// that folder: Foundation asks them, and reads TMPDIR only where they answer nothing.
+let variableOfTheSystemsFolder = "DIRHELPER_USER_DIR_SUFFIX"
+
+/// Makes `folder`, which stands in the system's temporary folder `machines`, the temporary folder of this process and of
+/// all it starts. It is called before the process has a second thread, as another could be reading a variable meanwhile.
+func giveToAllItStarts(temporaryFolder folder: String, in machines: String) {
+  unsafe setenv("TMPDIR", folder, 1)
+  #if os(macOS)
+    // inside another run's folder the system has that one's name before this one's
+    let outer = environmentOfTheGate[variableOfTheSystemsFolder].map { "\($0)/" } ?? ""
+    unsafe setenv(
+      variableOfTheSystemsFolder, outer + folder.dropFirst(machines.count + 1), 1)
+  #endif
+}

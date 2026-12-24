@@ -100,6 +100,8 @@ package final class Steps: ~Sendable {
   private let passes: StepPasses?
   private let sayLine: (Line) -> Void
   private var ownFolder: String?
+  /// What is said, once the part ends, of each check and step that left many entries in the run's temporary folder.
+  fileprivate private(set) var saidOfWhatWasLeft: [String] = []
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
@@ -145,18 +147,36 @@ package final class Steps: ~Sendable {
     sayLine(.passed("\(part): \(text)"))
   }
 
+  /// The names in the run's temporary folder now, none where this process has none (`FolderOfTheRun.current`).
+  private func namesLeft(by entry: String) -> NamesInAFolder {
+    guard let folder = FolderOfTheRun.current else { return NamesInAFolder() }
+    do { return try NamesInAFolder(in: folder) } catch {
+      saidOfWhatWasLeft.append(
+        "what \(entry) left in the run's temporary folder is not counted: \(error)")
+      return NamesInAFolder()
+    }
+  }
+
+  private func note(whatIsLeftBy entry: String, since before: NamesInAFolder) {
+    guard let folder = FolderOfTheRun.current,
+      let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder)
+    else { return }
+    saidOfWhatWasLeft.append("\(entry) \(said)")
+  }
+
   /// The root of the checkout the parts run for.
   package var repository: String { root }
 
   fileprivate func removeFolder() -> (folder: String, why: String)? {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
     do {
-      try removeTemporary(ownFolder)
+      try OneGateSteps.removeFolder(ownFolder)
       tellOfTheEnd(deleted: "the folder \(ownFolder)")
       return nil
     } catch {
+      let amiss = keep(ownFolder)
       tellOfTheEnd(left: "the folder \(ownFolder), which cannot be removed: \(error)")
-      return (ownFolder, "\(error)")
+      return (ownFolder, "\(error)\(amiss)")
     }
   }
 
@@ -165,6 +185,8 @@ package final class Steps: ~Sendable {
     if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
     let began = ContinuousClock.now
     let killed = killedForMemory()
+    let there = namesLeft(by: name)
+    defer { note(whatIsLeftBy: name, since: there) }
     let made: Made
     do {
       try refuseIfInterrupted()
@@ -301,7 +323,9 @@ package final class Steps: ~Sendable {
     let began = ContinuousClock.now
     let killed = killedForMemory()
     let beganAt = Date().timeIntervalSince1970
+    let there = namesLeft(by: name)
     defer {
+      note(whatIsLeftBy: name, since: there)
       if case .traced(let noted) = running {
         do {
           try noted.note(
@@ -568,6 +592,7 @@ package func runParts(
     } catch {
       stopped = error
     }
+    for left in steps.saidOfWhatWasLeft { say(.passed("\(part.name): \(left)")) }
     let unremoved = steps.removeFolder()
     // said though a signal ended the run: the folder is left either way
     if let unremoved {

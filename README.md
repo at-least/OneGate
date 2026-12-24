@@ -45,7 +45,8 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
 repository. Whichever it is, `one-gate` first raises the files it may hold open at once from the soft limit to the hard
 one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGateSteps/OpenFiles.swift), and says so only where the
-system does not let it.
+system does not let it. Each run of one but `test-main` and `version` has a temporary folder of its own, which all it
+starts is given and which goes with the run ("The temporary folder of a run", below).
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
   repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the
@@ -1034,14 +1035,52 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
-  simulators, containers, images, folders of parts and of runs in a container and packages half installed were deleted;
+  simulators, containers, images, folders of parts and of runs, and packages half installed were deleted;
   which of these are left, and which refs a note was built in, folders of reviews and units of reviews, with why or with
   the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
   is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
-  or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one.
+  or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one, and its
+  temporary folder by the next run of any kind.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
+
+### The temporary folder of a run
+
+Every run of a subcommand but `test-main` and `version` makes one folder in the machine's temporary folder and gives it to all it
+starts for theirs, by `TMPDIR`: checks, steps, builds, the tests' own programs, the compiler, and OneGate's own files. As
+the run ends, by a failure or a signal too, the folder goes with all that was left in it, so no test and no SwiftPM fills the
+machine's (each start of `swiftc` leaves a folder `TemporaryDirectory.*` there, and each SwiftPM command some of them and
+lock files). A gate that a step starts makes its own inside that of the gate around it. `inAFolderOfTheRun` in
+Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
+
+- Its path is `<temporary folder>/og/<six letters>`, on Linux with the user's number after `og`, as all users have one
+  `/tmp`. It is that short for the sockets that tests make below it, whose paths the system bounds;
+  `aSocketsPathHasRoomBelowTheFolderOfARunAndOfARunInsideIt` holds how many bytes are left.
+- On macOS Foundation asks the system for the temporary folder and reads `TMPDIR` only where the system has no answer, so
+  a run also sets `DIRHELPER_USER_DIR_SUFFIX`, by which the system answers with the run's folder. It is in no manual.
+- A run that was killed leaves its folder. The next run of any repository removes it and says how many it removed: a run
+  holds its folder by a lock that the kernel lets go as the run ends, so one that goes on keeps its own. Nothing else in
+  the machine's temporary folder is looked at.
+- What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it holds
+  and named, and a folder whose rights a program took away is given them back first (`removeFolder` in
+  Sources/OneGateSteps/RemovedFolders.swift).
+- A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
+  until it is deleted by hand.
+- Where a check or a step left more entries there than `entriesLeftUnsaid` in Sources/OneGateSteps/EntriesLeft.swift, the
+  part says how many as it ends, with what the most of their names begin with. It fails nothing.
+- **A step keeps nothing there from one run to the next**: a cache goes to a folder of its own, as one of `~/.cache`.
+- **A program that a run starts and that goes on after it**, as a server that is left running, loses its temporary folder
+  as the run ends: it is given another by its own `TMPDIR`.
+- A step that names `TMPDIR` in its `"environment"` keeps its own, which is not removed. On macOS Foundation then answers
+  that step's programs with the user's own temporary folder, as it does wherever no run gives one.
+- SwiftPM reads a package's manifest anew in the first command of a run, as it keeps what it read by the environment too:
+  some tenths of a second for each package. Nothing is compiled anew for it.
+- What `TMPDIR` does not reach stays as it was. A path that a program writes as `/tmp/…` itself is in the machine's
+  `/tmp`, so two steps can still agree on one. Java on Linux reads no `TMPDIR`: Gradle, detekt and ktfmt have `/tmp`
+  for theirs, where no `-Djava.io.tmpdir` gives them another.
+- In the container of a whole run the machine's temporary folder is the container's own `/tmp`, which goes with it. The
+  gate there makes its folder in that, for the same count of what a step leaves.
 
 ### Gradle and detekt
 
