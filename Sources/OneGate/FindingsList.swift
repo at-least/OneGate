@@ -109,7 +109,9 @@ func listFindings(
 ) throws {
   let began = ContinuousClock.now
   let asked = try FindingsAsked(by: words)
-  let (all, from, clone) = try withFindings(home: home, say: say) { findings in
+  let (all, from, clone) = try withFindings(
+    at: ReviewMachineFile(home: home).findingsOrigin(), home: home, say: say
+  ) { findings in
     (
       try findings.of(checkout.name), "\(findings.origin) at \(findings.tip)", findings.clone
     )

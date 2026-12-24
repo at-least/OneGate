@@ -163,9 +163,9 @@ struct ReviewsUnderWay: Equatable {
     }
   }
 
-  /// The plans that every reviewer has answered that was asked and still can: what did not finish is to be noted now. One
-  /// whose quota was spent on another review is not waited for.
-  func plansAnswered() -> [PlanOfARun] {
+  /// The plans that every one of `reviewers` has answered that was asked and still can: what did not finish is to be noted now.
+  /// One whose quota was spent on another review is not waited for, nor one that the machine's file gives no more.
+  func plansAnswered(by reviewers: [String]) -> [PlanOfARun] {
     plans.filter { plan in
       !plan.isNoted && !plan.answers.isEmpty
         && plan.asked.allSatisfy { reviewer in
@@ -173,8 +173,17 @@ struct ReviewsUnderWay: Equatable {
             $0.clone == plan.clone && $0.pair.reviewer == reviewer
               && $0.kind == .plan(commit: plan.commit)
           }
-          return plan.answers[reviewer] != nil || (quotaSpent.contains(reviewer) && !isUnderWay)
+          return plan.answers[reviewer] != nil
+            || ((quotaSpent.contains(reviewer) || !reviewers.contains(reviewer)) && !isUnderWay)
         }
+    }
+  }
+
+  /// The plans that a reviewer read without finishing and another was still to read: nothing says so on origin, as what is
+  /// noted of the first would speak for the other.
+  func plansLeftUnnoted() -> [PlanOfARun] {
+    plans.filter { plan in
+      !plan.isNoted && plan.answers.values.contains { $0 != .finished && $0 != .notNoted }
     }
   }
 

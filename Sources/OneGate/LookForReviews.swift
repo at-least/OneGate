@@ -75,7 +75,9 @@ func look(
   if isTheFirst {
     tried(clone) {
       var said: [String] = []
-      try sayPointsNotTakenUp(of: read, in: clone, home: home) { said.append($0.ofTheReviews) }
+      try sayPointsNotTakenUp(
+        of: read, in: clone, findings: machine.findingsOrigin(), home: home
+      ) { said.append($0.ofTheReviews) }
       return said
     }
   }

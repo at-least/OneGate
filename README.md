@@ -227,7 +227,11 @@ system does not let it.
   of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
   says each case). Each line of a review names its repository and its reviewer. A review by hand is counted in no
   `at-once`, and one of the same reviewer and repository waits for the other. A review whose end could not be noted is made
-  again by the next run alone.
+  again by the next run alone. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
+  looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. The machine's
+  file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
+  run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
+  since the run began, but that the run says so and ends well, so that the timer starts the new one.
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.

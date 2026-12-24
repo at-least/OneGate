@@ -78,7 +78,8 @@ func rangePrompt(
 /// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: where that alone is
 /// asked, as such a range takes no place of a run's, any other is left, and nil.
 func reviewRange(
-  of clone: String, by reviewer: Reviewer, shown: [String], home: String, dueAt: Date? = nil,
+  of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
+  dueAt: Date? = nil,
   startsAReviewer: Bool = true, bound: Int = rangeReviewBound, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
@@ -138,10 +139,11 @@ func reviewRange(
     func sayWhatWent() throws {
       guard !notReviewed.went.isEmpty else { return }
       try fetchForReviews(clone, say: say)
-      try sayWhatIsToBeRead(in: clone, by: [reviewer], home: home, wentIn: range.tip, say: say)
+      try sayWhatIsToBeRead(
+        in: clone, by: [reviewer], findings: findings, home: home, wentIn: range.tip, say: say)
     }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
-    let standing = try withFindings(home: home, say: say) { findings in
+    let standing = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository).filter {
         $0.id.hasPrefix(prefix) && $0["reviewer"] == reviewer.name
       }
@@ -175,13 +177,15 @@ func reviewRange(
           try underReview.answered(shown: shown, home: home, folder: folder, bound: bound, say: say)
         }
       do {
-        try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
+        try underReview.writeFindings(
+          of: answered, findings: findings, home: home, folder: folder, say: say)
       } catch {
         try refuseIfInterrupted()
         guard case .points = answered.end, !(error is LostEveryRace) else { throw error }
         // as a range with no note is reviewed again at each run, before every other
         answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
-        try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
+        try underReview.writeFindings(
+          of: answered, findings: findings, home: home, folder: folder, say: say)
       }
       return answered.end
     }
@@ -205,7 +209,7 @@ func reviewRange(
 /// Says what is open of the paths of `clone` that `reviewers` are to read whole, or of those alone that went in `ofARange`,
 /// the end of one, then how many points nobody weighed name each.
 private func sayWhatIsToBeRead(
-  in clone: String, by reviewers: [Reviewer], home: String,
+  in clone: String, by reviewers: [Reviewer], findings: String, home: String,
   wentIn ofARange: String? = nil, say: (Line) -> Void
 ) throws {
   var paths: [(path: String, commit: String)] = []
@@ -225,7 +229,7 @@ private func sayWhatIsToBeRead(
       paths.append((read.path, read.commit))
     }
   }
-  try sayPointsNotTakenUp(of: paths, in: clone, home: home, say: say)
+  try sayPointsNotTakenUp(of: paths, in: clone, findings: findings, home: home, say: say)
 }
 
 /// What became of a range that a reviewer was given its turn for.
@@ -333,7 +337,7 @@ private struct RangeUnderReview {
   /// What a review gave written as findings, its proofs from the review's folder, in one commit pushed; none for a
   /// spent quota.
   func writeFindings(
-    of answered: RangeAnswered, home: String, folder: String, say: (Line) -> Void
+    of answered: RangeAnswered, findings: String, home: String, folder: String, say: (Line) -> Void
   ) throws {
     let subjects = try OneGate.answer(
       git(["log", "--format=%h %s", range.tip] + range.excluded.map { "^\($0)" }), in: clone
@@ -342,7 +346,7 @@ private struct RangeUnderReview {
       repository: repository, range: range, reviewer: reviewer, form: answered.form,
       commits: subjects, machine: shortHostName(), answer: answer,
       raised: timestamp())
-    try withFindings(home: home, say: say) { findings in
+    try withFindings(at: findings, home: home, say: say) { findings in
       let proofs = answered.given.points.flatMap { point in
         let id = rangeFindingId(
           repository: repository, tip: range.tip, reviewer: reviewer.name, number: point.number)
@@ -394,12 +398,13 @@ func refusal(ofAFailureOf turn: PartTurn?) -> String? {
 /// part of a path that is read whole has its turn, due or not. A failed review is noted, and a range's written as a
 /// finding, and a range's spent quota is said alone (`reviewRange`). Given are the names of those that failed, each said.
 func reviewRangeOfACheckout(
-  in folder: String, by reviewers: [Reviewer], shown: [String], home: String, say: (Line) -> Void
+  in folder: String, by reviewers: [Reviewer], shown: [String], findings: String, home: String,
+  say: (Line) -> Void
 ) throws -> [String] {
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
   try fetchForReviews(root, say: say)
-  try sayWhatIsToBeRead(in: root, by: reviewers, home: home, say: say)
+  try sayWhatIsToBeRead(in: root, by: reviewers, findings: findings, home: home, say: say)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
     for line in said { say(.passed("one-gate review: \(line)")) }
@@ -413,11 +418,11 @@ func reviewRangeOfACheckout(
         try pathsBeingRead(in: root, by: reviewer.name).reads.contains(where: { !$0.open.isEmpty })
       else { return }
       let turn = try readNextPart(
-        of: root, by: reviewer, shown: shown, home: home, .anyNow, say: say)
+        of: root, by: reviewer, shown: shown, findings: findings, home: home, .anyNow, say: say)
       if let why = refusal(ofAFailureOf: turn) { throw Refused(why) }
     case .range:
       if case .ended(.failed(_, let why))? = try reviewRange(
-        of: root, by: reviewer, shown: shown, home: home, say: say)
+        of: root, by: reviewer, shown: shown, findings: findings, home: home, say: say)
       {
         throw Refused(refusal(ofAFailureAs: why))
       }

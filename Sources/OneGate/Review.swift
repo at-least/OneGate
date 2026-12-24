@@ -140,8 +140,8 @@ package func review(
     let machine = try ReviewMachineFile(home: home)
     try refuse(
       failed: try reviewRangeOfACheckout(
-        in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown, home: home,
-        say: say))
+        in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown,
+        findings: machine.findingsOrigin(), home: home, say: say))
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
@@ -178,7 +178,9 @@ private func close(
       if seen.insert(id).inserted { ids.append(id) } else { wrong.append("\(id) is given twice") }
     } catch let refused as Refused { wrong.append(refused.description) }
   }
-  try withFindings(home: home, say: say) { findings in
+  try withFindings(
+    at: ReviewMachineFile(home: home).findingsOrigin(), home: home, say: say
+  ) { findings in
     // by the outcome's word alone, as each commit that mends one is another
     var before: [String: Int] = [:]
     let time = timestamp()
@@ -314,12 +316,12 @@ func reviewTimeFormat() -> DateFormatter {
 /// Now, in `reviewTimeFormat`.
 func timestamp() -> String { reviewTimeFormat().string(from: Date()) }
 
-/// `work`'s answer, given OneGate's clone of the findings made origin's main again, which no other process changes
+/// `work`'s answer, given OneGate's clone of the findings made main of `origin`, the machine's file's address, again, which no other process changes
 /// while it works.
 func withFindings<Made>(
-  home: String, say: (Line) -> Void, _ work: (FindingsClone) throws -> Made
+  at origin: String, home: String, say: (Line) -> Void,
+  _ work: (FindingsClone) throws -> Made
 ) throws -> Made {
-  let origin = try findingsOrigin(home: home)
   let clone = "\(home)/\(findingsCloneInHome)"
   try FileManager.default.createDirectory(
     atPath: folderHolding(clone), withIntermediateDirectories: true)
@@ -644,9 +646,4 @@ struct ReviewMachineFile {
     }
     return reviewers
   }
-}
-
-/// The address of the findings, from the machine's file.
-private func findingsOrigin(home: String) throws -> String {
-  try ReviewMachineFile(home: home).findingsOrigin()
 }

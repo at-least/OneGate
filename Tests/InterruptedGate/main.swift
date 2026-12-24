@@ -416,6 +416,21 @@ if place == "review" {
       return 0
     })
 }
+if place == "reviews-waiting" {
+  // one-gate review waiting for the clones of the folder given, looking again after so many seconds
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        guard words.count == 2, let seconds = Int(words[1]) else {
+          throw Refused("reviews-waiting takes <folder of clones> <seconds>")
+        }
+        try reviewWaiting(
+          [words[0]], from: words[0], home: NSHomeDirectory(), lookingAgainAfter: seconds, say: say)
+      }
+      return 0
+    })
+}
 if place == "review-noted" {
   // on HEAD of the folder's checkout
   exit(

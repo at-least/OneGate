@@ -439,7 +439,8 @@ hold where this says nothing.
   repository by a reviewer at a time, under the lock R1 has. A run of `one-gate review waiting
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, has as many
   reviews of a reviewer under way as the machine's file says, the plans waiting first, as a plan holds work back, then the
-  ranges, the one due longest first, and goes on until nothing is due; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
+  ranges, the one due longest first, and goes on until nothing is due, its machine's file changes to one that is refused, or the
+  program is replaced by another version; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
   checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
   wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
   its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,

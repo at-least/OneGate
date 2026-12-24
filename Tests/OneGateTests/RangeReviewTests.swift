@@ -267,7 +267,8 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
       }
       var said: [String] = []
       let end = try reviewRange(
-        of: clone, by: reviewer, shown: [], home: home, dueAt: Date(timeIntervalSince1970: 0)
+        of: clone, by: reviewer, shown: [], findings: "none", home: home,
+        dueAt: Date(timeIntervalSince1970: 0)
       ) { said.append("\($0)") }
       #expect(end == nil)
       return said.joined(separator: "\n")

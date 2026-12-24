@@ -69,16 +69,27 @@ struct ReviewedRepository {
   func review(_ words: String..., by reviewer: String = "exit 9") throws -> (
     end: End, text: String
   ) {
+    try started([try besideTheTests("one-gate"), "review"] + words, by: reviewer)
+  }
+
+  /// A program with its words in the checkout, on this machine as the stand-ins have it.
+  func started(_ command: [String], by reviewer: String) throws -> (end: End, text: String) {
     try write(["reviewer": reviewer + "\n"], in: home)
     let (end, text) = try attempt(
-      ["env"] + onThisMachine(environment) + [try besideTheTests("one-gate"), "review"] + words,
-      in: checkout,
+      ["env"] + onThisMachine(environment) + command, in: checkout,
       environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
     return (end, text.asOneLog)
   }
 
   /// `files` committed `daysAgo` and pushed: the commit.
   func pushed(_ files: [String: String], _ message: String, daysAgo: Int = 0) throws -> String {
+    let commit = try committed(files, message, daysAgo: daysAgo)
+    try git(["push", "--quiet", "origin", "main"], in: checkout)
+    return commit
+  }
+
+  /// The same, not pushed.
+  func committed(_ files: [String: String], _ message: String, daysAgo: Int = 0) throws -> String {
     try write(files, in: checkout)
     try git(["add", "--all"], in: checkout)
     let when = Int(Date().timeIntervalSince1970) - daysAgo * 86400
@@ -88,7 +99,6 @@ struct ReviewedRepository {
         "commit.gpgsign=false", "commit", "--quiet", "--message", message,
       ], in: checkout,
       environment: .ofThisProcess(adding: ["GIT_COMMITTER_DATE": "@\(when) +0000"]))
-    try git(["push", "--quiet", "origin", "main"], in: checkout)
     return try gitAnswer(["rev-parse", "HEAD"], in: checkout)
   }
 
@@ -118,6 +128,12 @@ struct ReviewedRepository {
 
   /// The machine's file as it stands with `name` a reviewer too, beside those it has, alike but for its `at-once`.
   func add(reviewer name: String, atOnce: Int) throws {
+    try machine(with: name, atOnce: atOnce).write(
+      to: URL(fileURLWithPath: "\(home)/\(machineFile)"))
+  }
+
+  /// That file, not written.
+  func machine(with name: String, atOnce: Int) throws -> Data {
     let file = "\(home)/\(machineFile)"
     var machine = try #require(
       try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))
@@ -128,7 +144,14 @@ struct ReviewedRepository {
     one["at-once"] = atOnce
     reviewers.removeAll { $0["name"] as? String == name }
     machine["reviewers"] = reviewers + [one]
-    try JSONSerialization.data(withJSONObject: machine).write(to: URL(fileURLWithPath: file))
+    return try JSONSerialization.data(withJSONObject: machine)
+  }
+
+  /// A file of the home that the reviewers write, by its lines in order; empty where none wrote it.
+  func lines(of name: String) throws -> [String] {
+    let file = "\(home)/\(name)"
+    guard FileManager.default.fileExists(atPath: file) else { return [] }
+    return try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").map(String.init)
   }
 
   /// The lines `reviewer` noted on `commit`, as origin has them.

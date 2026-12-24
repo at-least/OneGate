@@ -153,14 +153,14 @@ extension ReviewsUnderWay {
   run.begin(first)
   run.begin(second)
   run.end(first, as: .answered(.quotaSpent))
-  #expect(run.plansAnswered() == [])
+  #expect(run.plansAnswered(by: ["fake", "other"]) == [])
   // a look while the other still answers lists it for both, as neither has a note
   run.see(waiting)
   run.end(second, as: .answered(.finished))
-  let plan = try #require(run.plansAnswered().first)
+  let plan = try #require(run.plansAnswered(by: ["fake", "other"]).first)
   #expect(plan.answers == ["fake": .quotaSpent, "other": .finished])
   run.setNoted(plan)
-  #expect(run.plansAnswered() == [])
+  #expect(run.plansAnswered(by: ["fake", "other"]) == [])
 }
 
 /// A reviewer whose quota was spent on another review is not waited for, as it does not read the plan in this run.
@@ -171,7 +171,10 @@ extension ReviewsUnderWay {
   run.see(waiting)
   run.end(
     turn("x", .plan(commit: "a")), as: .answered(.failed(why: "it broke", told: "it broke")))
-  #expect(run.plansAnswered() == [])
+  #expect(run.plansAnswered(by: ["fake", "other"]) == [])
+  #expect(run.plansLeftUnnoted().map(\.commit) == ["a"])
+  // nor is one that the machine's file gives no more
+  #expect(run.plansAnswered(by: ["fake"]).map(\.commit) == ["a"])
   run.end(elsewhere, as: .quotaSpent)
-  #expect(run.plansAnswered().map(\.commit) == ["a"])
+  #expect(run.plansAnswered(by: ["fake", "other"]).map(\.commit) == ["a"])
 }

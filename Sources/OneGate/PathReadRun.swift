@@ -225,13 +225,14 @@ extension PartUnderReview {
   /// The points of a turn written as findings with their proofs, in one commit pushed, each with `line`, the turn's own,
   /// by which a run that ended before it noted that is completed; none where there is no point.
   func writeFindings(
-    of answered: PartAnswered, line: String, home: String, folder: String, say: (Line) -> Void
+    of answered: PartAnswered, line: String, findings: String, home: String, folder: String,
+    say: (Line) -> Void
   ) throws {
     guard !answered.given.points.isEmpty else {
       for left in answered.given.leftOut { say(.passed("one-gate review: left out: \(left)")) }
       return
     }
-    try withFindings(home: home, say: say) { findings in
+    try withFindings(at: findings, home: home, say: say) { findings in
       let prefix = prefixOfPartFindings(repository, at: read.commit, by: reviewer.name)
       let pushed = try findings.change(
         nothing: "the turn's findings were not written; its answer is \(answer)", say: say
@@ -346,20 +347,22 @@ struct PartTurn: Equatable {
 /// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
 /// `turnsOfAPart`th turn is told to the repository's session.
 func readNextPart(
-  of clone: String, by reviewer: Reviewer, shown: [String], home: String, _ asked: PartsAsked,
+  of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
+  _ asked: PartsAsked,
   bound: Int = rangeReviewBound, say: (Line) -> Void
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
   return try inTurn(of: reviewer, repository, home: home, say: say) {
     try fetchForReviews(clone, say: say)
-    try noteTheTurnsThatStand(of: clone, repository, by: reviewer, home: home, say: say)
+    try noteTheTurnsThatStand(
+      of: clone, repository, by: reviewer, findings: findings, home: home, say: say)
     let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
     guard let (read, part) = partDueLongest(reads, asked) else {
       say(.passed("one-gate review: \(clone) has no part of a path to be read now"))
       return nil
     }
-    let raised = try withFindings(home: home, say: say) { findings in
+    let raised = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository).filter {
         $0["kind"] == "path" && $0["reviewer"] == reviewer.name
           && $0["reviewed"] == "\(read.path) at \(read.commit)"
@@ -386,7 +389,8 @@ func readNextPart(
         shown: shown, home: home, folder: folder, bound: bound, say: say)
       do {
         try review.writeFindings(
-          of: answered, line: try line(of: answered), home: home, folder: folder, say: say)
+          of: answered, line: try line(of: answered), findings: findings, home: home,
+          folder: folder, say: say)
         return answered
       } catch {
         try refuseIfInterrupted()
@@ -447,11 +451,12 @@ private func note(
 
 /// Notes each turn whose findings stand with no line of it, as a run ended between its two pushes: each finding holds the line.
 private func noteTheTurnsThatStand(
-  of clone: String, _ repository: String, by reviewer: Reviewer, home: String, say: (Line) -> Void
+  of clone: String, _ repository: String, by reviewer: Reviewer, findings: String, home: String,
+  say: (Line) -> Void
 ) throws {
   let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
   guard !reads.isEmpty else { return }
-  let standing = try withFindings(home: home, say: say) { try $0.of(repository) }
+  let standing = try withFindings(at: findings, home: home, say: say) { try $0.of(repository) }
   let noted = Set(try linesNoted(by: reviewer.name, in: clone))
   var added: Set<String> = []
   for finding in standing where finding["kind"] == "path" && finding["reviewer"] == reviewer.name {
@@ -534,11 +539,12 @@ private let filesTold = 20
 /// Says, for each path of `paths` read at a commit, how many findings that name files of it were closed as not taken up, as
 /// their points stand unweighed in a path that is reviewed again, and how to list them.
 func sayPointsNotTakenUp(
-  of paths: [(path: String, commit: String)], in clone: String, home: String, say: (Line) -> Void
+  of paths: [(path: String, commit: String)], in clone: String, findings: String, home: String,
+  say: (Line) -> Void
 ) throws {
   guard !paths.isEmpty else { return }
   let repository = try reviewedName(of: clone)
-  let closed = try withFindings(home: home, say: say) { findings in
+  let closed = try withFindings(at: findings, home: home, say: say) { findings in
     try findings.of(repository).filter { !$0.isOpen && $0["outcome"] == notTakenUp }
   }
   guard !closed.isEmpty else { return }

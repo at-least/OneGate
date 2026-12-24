@@ -6,16 +6,6 @@ import Testing
 // Whole runs of one-gate review waiting with several reviews under way at once, by the stand-ins of ReviewedRepository.
 
 #if os(Linux)
-  /// A file of the home that the reviewers write, by its lines in order; empty where none wrote it.
-  extension ReviewedRepository {
-    fileprivate func lines(of name: String) throws -> [String] {
-      let file = "\(home)/\(name)"
-      guard FileManager.default.fileExists(atPath: file) else { return [] }
-      return try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").map(
-        String.init)
-    }
-  }
-
   /// Shell that goes on once `condition` holds, and has the review fail where it does not within a minute.
   func until(_ condition: String) -> String {
     """

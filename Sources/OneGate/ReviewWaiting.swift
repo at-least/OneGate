@@ -6,25 +6,51 @@ import Synchronization
 /// counts the fetches and pushes of the reviews under way.
 let clonesLookedAtAtOnce = 6
 
+/// How long a run waits for a review's end before it looks at the clones again all the same, in seconds: a plan pushed while
+/// one long review is under way finds a free place then. As long as the timer waited between two runs, which each looked once.
+let lookAgainAfter = 10 * 60
+
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
 /// reviews: what waits in the clones is reviewed side by side, each review on a thread of its own, as many of a reviewer at
 /// once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
-/// what `ReviewsUnderWay.whatBegins` gives, waits until a review ends, takes its end as a value and looks again, until
-/// nothing is under way and nothing begins. A spent quota ends that reviewer's reviews of the run, as each turn of it would
-/// be spent too, and no other's.
+/// what `ReviewsUnderWay.whatBegins` gives, waits until a review ends, or for `lookAgainAfter`, takes its end as a value and
+/// looks again, until nothing is under way and nothing begins. A spent quota ends that reviewer's reviews of the run, as
+/// each turn of it would be spent too, and no other's.
+///
+/// The machine's file is read anew at each look, and the clones are listed anew: where one is refused nothing more begins,
+/// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
+/// another version by then: the run says so and ends well, and the timer starts the new one.
+///
 /// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did. After a signal
 /// nothing more begins, and the run ends once each review under way has.
 func reviewWaiting(
-  _ words: [String], from folder: String, home: String, say: @escaping @Sendable (Line) -> Void
+  _ words: [String], from folder: String, home: String, lookingAgainAfter: Int = lookAgainAfter,
+  say: @escaping @Sendable (Line) -> Void
 ) throws {
-  let machine = try ReviewMachineFile(home: home)
-  let reviewers = try machine.reviewersWithinTheMemory()
-  try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
-  let clones = try clones(named: words, from: folder, command: "one-gate review waiting")
   var run = RunOfReviews(
-    machine: machine, reviewers: reviewers, clones: clones, home: home, say: say)
+    given: try WhatARunIsGiven(words, from: folder, home: home), program: try ProgramOfARun(),
+    home: home, lookingAgainAfter: lookingAgainAfter, say: say
+  ) { try WhatARunIsGiven(words, from: folder, home: home) }
   try run.goOn()
+}
+
+/// What the machine gives a run, by its file and the command's words, as it stands at one look.
+private struct WhatARunIsGiven {
+  let machine: ReviewMachineFile
+  let reviewers: [Reviewer]
+  let clones: [String]
+  /// The address of the findings, which each review is given as it begins, so that it writes them though the machine's file is
+  /// refused by then.
+  let findings: String
+
+  init(_ words: [String], from folder: String, home: String) throws {
+    machine = try ReviewMachineFile(home: home)
+    findings = try machine.findingsOrigin()
+    reviewers = try machine.reviewersWithinTheMemory()
+    try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
+    clones = try OneGate.clones(named: words, from: folder, command: "one-gate review waiting")
+  }
 }
 
 /// What the threads of a run send to the thread that runs the command, which alone takes it out. Its lock is held for one
@@ -39,10 +65,11 @@ private final class EndsSent: Sendable {
     came.signal()
   }
 
-  /// Each that came since the last call, one at the least, for which it waits.
-  func next() -> [EndSent] {
+  /// Each that came since the last call, one at the least, for which it waits, or none after so many `seconds`.
+  func next(within seconds: Int) -> [EndSent] {
+    let limit = DispatchTime.now() + .seconds(seconds)
     while true {
-      came.wait()
+      guard came.wait(timeout: limit) == .success else { return [] }
       let all = sent.withLock { sent in
         defer { sent = [] }
         return sent
@@ -60,11 +87,13 @@ private struct EndSent: Sendable {
 
 /// A run of `one-gate review waiting`, owned by the thread that runs the command.
 private struct RunOfReviews {
-  let machine: ReviewMachineFile
-  let reviewers: [Reviewer]
-  let clones: [String]
-  let home: String
-  let say: @Sendable (Line) -> Void
+  /// As it was at the last look that was not refused.
+  private var given: WhatARunIsGiven
+  private var program: ProgramOfARun
+  private let home: String
+  private let lookingAgainAfter: Int
+  private let say: @Sendable (Line) -> Void
+  private let readAnew: () throws -> WhatARunIsGiven
 
   private let began = ContinuousClock.now
   private let ends = EndsSent()
@@ -76,33 +105,81 @@ private struct RunOfReviews {
   private var looks = 0
   /// How many turns each reviewer had, by what they were of.
   private var turnsHad: [String: [String: Int]] = [:]
+  /// Each reviewer the machine's file gave at a look, as it gave it last, by when it first did.
+  private var known: [Reviewer]
+  /// Why nothing more begins, nil while it does.
+  private var stops: WhyItStops?
+
+  private enum WhyItStops {
+    /// Of the machine's file, or of what it names.
+    case refused(any Error)
+    case replaced(String)
+  }
 
   init(
-    machine: ReviewMachineFile, reviewers: [Reviewer], clones: [String], home: String,
-    say: @escaping @Sendable (Line) -> Void
+    given: WhatARunIsGiven, program: ProgramOfARun, home: String, lookingAgainAfter: Int,
+    say: @escaping @Sendable (Line) -> Void, readAnew: @escaping () throws -> WhatARunIsGiven
   ) {
-    self.machine = machine
-    self.reviewers = reviewers
-    self.clones = clones
+    self.given = given
+    self.program = program
     self.home = home
+    self.lookingAgainAfter = lookingAgainAfter
     self.say = say
+    self.readAnew = readAnew
+    known = given.reviewers
   }
 
   /// Throws once nothing is under way any more, and never before.
   mutating func goOn() throws {
     while true {
-      lookAndBegin()
+      if looks > 0 { readWhatIsGiven() }
+      if stops == nil { lookAndBegin() }
       // what a signal ends is waited for too, as each deletes what it made
       guard !underWay.turns.isEmpty else { break }
-      for one in ends.next() { take(one.end, of: one.turn) }
+      for one in ends.next(within: lookingAgainAfter) { take(one.end, of: one.turn) }
       noteWhatWasAnswered()
     }
     if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
     try sayTheEnd()
   }
 
+  /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, or anything
+  /// refused, is said and has nothing more begin.
+  private mutating func readWhatIsGiven() {
+    guard stops == nil, !isInterrupted else { return }
+    let ending = "nothing more is begun, and the run ends once what is under way has"
+    do {
+      if let why = try program.whyReplaced() {
+        stops = .replaced(why)
+        return say(
+          .passed("one-gate review: \(why), so \(ending): the next run is the new version's"))
+      }
+      given = try readAnew()
+      for reviewer in given.reviewers {
+        if let at = known.firstIndex(where: { $0.name == reviewer.name }) {
+          known[at] = reviewer
+        } else {
+          known.append(reviewer)
+        }
+      }
+    } catch {
+      if isInterrupted { return }
+      stops = .refused(error)
+      say(.failed("one-gate review: \(ending), as \(error)"))
+    }
+  }
+
   private func sayTheEnd() throws {
-    let had = reviewers.map { reviewer in
+    for plan in underWay.plansLeftUnnoted() {
+      let unfinished = plan.answers.filter { $0.value != .finished }.keys.sorted()
+      let left = plan.asked.filter { plan.answers[$0] == nil }
+      say(
+        .passed(
+          "one-gate review: that the review of the plan \(plan.commit.prefix(12)) of \(plan.clone) by "
+            + "\(unfinished.joined(separator: ", ")) did not finish is noted nowhere, as \(left.joined(separator: ", ")) "
+            + "has not read it yet: the next run has each of them review it"))
+    }
+    let had = known.map { reviewer in
       let turns = (turnsHad[reviewer.name] ?? [:]).sorted { $0.key < $1.key }
         .map { "\($0.key) \($0.value)" }.joined(separator: ", ")
       return "\(reviewer.name): \(turns.isEmpty ? "nothing begun" : turns)"
@@ -110,11 +187,14 @@ private struct RunOfReviews {
           ? ", and its quota is spent, so the next run tries again" : "")
     }
     let summary =
-      "\(clones.count) clones looked at \(looks) time\(looks == 1 ? "" : "s"); \(had.joined(separator: "; ")) "
+      "\(given.clones.count) clones looked at \(looks) time\(looks == 1 ? "" : "s"); \(had.joined(separator: "; ")) "
       + "(\(seconds(since: began))s)"
-    guard failed.isEmpty else {
-      throw Refused("\(summary); failed: \(failed.joined(separator: ", ")), each said above")
+    let withFailures =
+      failed.isEmpty ? "" : "; failed: \(failed.joined(separator: ", ")), each said above"
+    if case .refused(let error) = stops {
+      throw Refused("\(summary)\(withFailures); nothing more was begun, as \(error)")
     }
+    guard failed.isEmpty else { throw Refused(summary + withFailures) }
     say(.passed("one-gate review: \(summary)"))
   }
 
@@ -127,9 +207,9 @@ private struct RunOfReviews {
     if isInterrupted { return }
     looks += 1
     let (machine, reviewers, home, isTheFirst, now) = (
-      machine, reviewers, home, looks == 1, Date()
+      given.machine, given.reviewers, home, looks == 1, Date()
     )
-    let looked = eachOnAThread(clones, atMost: clonesLookedAtAtOnce) { clone in
+    let looked = eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
       look(
         at: clone, for: reviewers, of: machine, home: home, now: now, isTheFirst: isTheFirst)
     }
@@ -151,17 +231,21 @@ private struct RunOfReviews {
     saidLast = saidNow
     let waiting = looked.flatMap(\.waiting)
     underWay.see(waiting)
-    let places = reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
+    let places = given.reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
     for turn in underWay.whatBegins(of: waiting, places: places, at: now) { begin(turn, at: now) }
   }
 
   private mutating func begin(_ turn: ReviewTurn, at now: Date) {
-    guard let reviewer = reviewers.first(where: { $0.name == turn.pair.reviewer }) else { return }
+    guard let reviewer = given.reviewers.first(where: { $0.name == turn.pair.reviewer }) else {
+      return
+    }
     underWay.begin(turn)
     turnsHad[reviewer.name, default: [:]][turn.kind.counted, default: 0] += 1
-    let (shown, home, ends, say) = (machine.shown, home, ends, naming(turn.pair, say))
+    let (shown, findings, home) = (given.machine.shown, given.findings, home)
+    let (ends, say) = (ends, naming(turn.pair, say))
     let thread = Thread {
-      let end = turn.made(by: reviewer, shown: shown, home: home, dueAt: now, say: say)
+      let end = turn.made(
+        by: reviewer, shown: shown, findings: findings, home: home, dueAt: now, say: say)
       ends.send(EndSent(turn: turn, end: end))
     }
     // the main thread's, on which a call by hand reviews, and macOS gives others 512 KB
@@ -181,9 +265,9 @@ private struct RunOfReviews {
   /// What did not finish of each plan that every reviewer has answered is noted, by this thread, as that takes seconds.
   private mutating func noteWhatWasAnswered() {
     if isInterrupted { return }
-    for plan in underWay.plansAnswered() {
+    for plan in underWay.plansAnswered(by: given.reviewers.map(\.name)) {
       underWay.setNoted(plan)
-      let answers = reviewers.compactMap { reviewer in
+      let answers = known.compactMap { reviewer in
         plan.answers[reviewer.name].map { (reviewer: reviewer, answer: $0) }
       }
       do {
@@ -217,7 +301,8 @@ extension ReviewTurn {
   /// The turn had, on the thread that calls: every error of it is said here and is its end, a signal's too, whose own last
   /// line is the command's.
   fileprivate func made(
-    by reviewer: Reviewer, shown: [String], home: String, dueAt now: Date, say: (Line) -> Void
+    by reviewer: Reviewer, shown: [String], findings: String, home: String, dueAt now: Date,
+    say: (Line) -> Void
   ) -> EndOfATurn {
     func failed(_ why: String) -> EndOfATurn {
       say(.failed("one-gate review: \(why)"))
@@ -232,7 +317,7 @@ extension ReviewTurn {
             plan, by: reviewer, shown: shown, home: home, unlessNoted: true, say: say))
       case .range, .rangeOfNoReviewer:
         switch try reviewRange(
-          of: clone, by: reviewer, shown: shown, home: home, dueAt: now,
+          of: clone, by: reviewer, shown: shown, findings: findings, home: home, dueAt: now,
           startsAReviewer: kind == .range, say: say)
         {
         case .ended(.failed(_, let why)): return failed(refusal(ofAFailureAs: why))
@@ -241,7 +326,8 @@ extension ReviewTurn {
         }
       case .part:
         let turn = try readNextPart(
-          of: clone, by: reviewer, shown: shown, home: home, .due(at: now), say: say)
+          of: clone, by: reviewer, shown: shown, findings: findings, home: home, .due(at: now),
+          say: say)
         if let why = refusal(ofAFailureOf: turn) { return failed(why) }
         if case .quotaSpent? = turn?.end { return .quotaSpent }
         return .done
