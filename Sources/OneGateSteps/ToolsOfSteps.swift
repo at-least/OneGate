@@ -1,7 +1,7 @@
 import Foundation
 
 /// A tool that OneGate itself starts for a step of a kind, and how its version is asked: a step's pass is of it, as it is of
-/// the Swift. What a `"run"` starts nobody knows, and README's "What it runs" says what its writer does.
+/// the Swift. What a `"run"` starts nobody knows, and README's "The two runs" says what its writer does.
 package struct ToolOfAStep: Hashable, Sendable {
   package enum Name: String, Sendable {
     case java
