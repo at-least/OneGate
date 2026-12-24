@@ -185,8 +185,9 @@ private func onABuildOfAnotherPart(
       let refused = onABuildOfAnotherPart(build, step: step)
       #expect(
         refused?.contains(
-          "one-gate.json:4: the step b/smoke runs on a build that the check a/build makes, which has \"reads\", so its part "
-            + "may be skipped, and the build that lies there then be another branch's: add to the part b, before it, a check "
+          "one-gate.json:4: the step b/smoke runs on a build that the check a/build makes, and that part may be skipped, as "
+            + "each check and step of it has \"reads\", and the build that lies there then be another branch's: add to the part "
+            + "b, before it, a check "
             + "with \"run\": \(words), or write this step in the part a") == true,
         "\(step): \(refused ?? "nothing was refused")")
       // where the part runs each time, its build is of these files
@@ -198,6 +199,37 @@ private func onABuildOfAnotherPart(
       #expect(mended?.contains("runs on a build") != true, "\(step): \(mended ?? "")")
     }
   }
+}
+
+/// A part that runs whole each time builds of these files, but where it does so too late.
+@Test(arguments: [
+  // a check with no reads beside the one that builds, and a step that always runs
+  (#", {"check": "lint", "run": ["a"], "fix": "b"}"#, "", false, false),
+  ("", #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#, false, false),
+  ("", #"{"step": "unit", "run": ["a"], "reads": ["server"], "fix": "b"}"#, false, true),
+  (
+    "", #"{"step": "all", "run": ["a"], "reads": ["server"], "only-in-all": true, "fix": "b"}"#,
+    false, true
+  ),
+  // which runs on the other system alone, so on this one the part is skipped
+  (#", {"check": "lint", "run": ["a"], "only-on": "macOS", "fix": "b"}"#, "", false, true),
+  (#", {"check": "lint", "run": ["a"], "fix": "b"}"#, "", true, true),
+])
+func anotherPartsBuildCountsWhereThatPartMayBeSkippedOrRunsLater(
+  checks: String, steps: String, isAfter: Bool, isRefused: Bool
+) {
+  let maker =
+    "{\"part\": \"a\", \"checks\": [{\"check\": \"build\", \(buildOfServer), \"reads\": [\"server\"]}\(checks)], "
+    + "\"steps\": [\(steps)]}"
+  let taker =
+    #"{"part": "b", "checks": [{"check": "smoke", "run": ["scripts/fuzz.sh", "server/.build/release/judge"], "fix": "b"}]}"#
+  let parts = (isAfter ? [taker, maker] : [maker, taker]).joined(separator: ",\n")
+    .replacing(#", "steps": []"#, with: "")
+  let refused = refusal("{\"systems\": [\"linux\", \"macOS\"], \"parts\": [\n\(parts)]}")
+  #expect((refused != nil) == isRefused, "\(refused ?? "")")
+  #expect(
+    refused?.contains(isAfter ? "stands after this one" : "each check and step of it has \"reads\"")
+      ?? true, "\(refused ?? "")")
 }
 
 /// What another part's check makes and this entry does not take, or makes itself, is none of its concern.

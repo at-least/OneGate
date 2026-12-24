@@ -78,18 +78,20 @@ private struct SwiftWords {
 
 extension DescriptionReader {
   /// Refuses an entry that takes the build of a package which no entry before it in its own part makes, while a check of
-  /// another part with `"reads"` makes it. That part is skipped on a branch where it passed before, and the build that
-  /// then lies there is of whatever branch was built last: the entry would run on that one, and its pass be kept for
-  /// files it never ran on. A `"swift-test"` is held to a check of its own part already (`refuseTestsNoCheckBuilds`).
+  /// another part makes it that may not have run on these files. Where each check and step of that part has `"reads"`, it
+  /// is skipped on a branch where it passed before, and the build that then lies there is of whatever branch was built
+  /// last: the entry would run on that one, and its pass be kept for files it never ran on. Where the part stands after the
+  /// entry's, its build is made too late. A `"swift-test"` is held to a check of its own part already
+  /// (`refuseTestsNoCheckBuilds`).
   mutating func refuseBuildsOfAnotherPart(in made: Description) {
-    for part in made.parts {
+    for (at, part) in made.parts.enumerated() {
       let entries = part.checks + part.steps
       for (index, entry) in entries.enumerated() {
         for taken in buildsTaken(by: entry) {
           let maker = GateSystem.allCases.filter {
             made.systems.contains($0) && runs(entry, of: part, on: $0)
           }.compactMap { system in
-            self.maker(of: taken, for: part, upTo: entries[...index], on: system, in: made)
+            self.maker(of: taken, for: at, upTo: entries[...index], on: system, in: made)
           }.first
           guard let maker else { continue }
           let words = maker.check.run.map { "\"\($0)\"" }.joined(separator: ", ")
@@ -98,32 +100,49 @@ extension DescriptionReader {
           let kind = index < part.checks.count ? "check" : "step"
           refuse(
             entry.line,
-            "the \(kind) \(part.name)/\(entry.name) runs on a build that the check \(maker.part)/\(maker.check.name) makes, which "
-              + "has \"\(DescriptionKey.reads.rawValue)\", so its part may be skipped, and the build that lies there then be another "
-              + "branch's: add to the part \(part.name), before it, a check with \"\(DescriptionKey.run.rawValue)\": [\(words)]\(folder), "
-              + "or write this \(kind) in the part \(maker.part)")
+            "the \(kind) \(part.name)/\(entry.name) runs on a build that the check \(maker.part)/\(maker.check.name) makes, "
+              + "\(maker.why): add to the part \(part.name), before it, a check with "
+              + "\"\(DescriptionKey.run.rawValue)\": [\(words)]\(folder), or write this \(kind) in the part \(maker.part)"
+          )
           break
         }
       }
     }
   }
 
-  /// The check with `"reads"` of another part that makes `taken` on `system`, nil where one of `own` makes it too:
-  /// the entry that takes it, whose line may build first, and those before it in its part.
+  /// A check of a part that makes a build, and why that may not be of the files the entry is given that takes it.
+  private struct Maker {
+    let part: String
+    let check: DescribedEntry
+    let why: String
+  }
+
+  /// The check of another part than the one at `at` that makes `taken` on `system`, nil where something makes it of these
+  /// files: one of `own`, which are the entry that takes it, whose line may build first, and those before it in its part;
+  /// or a check of a part before that runs whole each time.
   private func maker(
-    of taken: BuildOfAPackage, for part: DescribedPart, upTo own: ArraySlice<DescribedEntry>,
+    of taken: BuildOfAPackage, for at: Int, upTo own: ArraySlice<DescribedEntry>,
     on system: GateSystem, in made: Description
-  ) -> (part: String, check: DescribedEntry)? {
+  ) -> Maker? {
     func makes(_ entry: DescribedEntry, of its: DescribedPart) -> Bool {
       runs(entry, of: its, on: system) && buildsMade(by: entry).contains { $0.gives(taken) }
     }
-    if own.contains(where: { makes($0, of: part) }) { return nil }
-    for other in made.parts where other.name != part.name {
-      if let check = other.checks.first(where: { $0.reads != nil && makes($0, of: other) }) {
-        return (other.name, check)
+    if own.contains(where: { makes($0, of: made.parts[at]) }) { return nil }
+    var found: Maker?
+    for (its, other) in made.parts.enumerated() where its != at {
+      guard let check = other.checks.first(where: { makes($0, of: other) }) else { continue }
+      let isSkipped = (other.checks + other.steps).allSatisfy {
+        $0.reads != nil || !runs($0, of: other, on: system)
       }
+      if its < at, !isSkipped { return nil }
+      let why =
+        its > at
+        ? "and that part stands after this one, so the build that lies there may be another branch's"
+        : "and that part may be skipped, as each check and step of it has \"\(DescriptionKey.reads.rawValue)\", and the "
+          + "build that lies there then be another branch's"
+      found = found ?? Maker(part: other.name, check: check, why: why)
     }
-    return nil
+    return found
   }
 
   private func runs(_ entry: DescribedEntry, of part: DescribedPart, on system: GateSystem) -> Bool
