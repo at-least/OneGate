@@ -683,15 +683,16 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
       files,
       by: [
         "biome": "for file in *.css; do echo >>\"$file\"; done",
-        "shfmt": "grep VmHWM /proc/$PPID/status >\"$repository/.git/peak\"",
+        "shfmt": "grep -E '^(Name|VmHWM):' /proc/$PPID/status >\"$repository/.git/peak\"",
       ]
     ) { folder, ended in
       #expect(ended.end == .exited(0), "\(ended.text)")
       #expect(ended.text.contains(" a\(count).css"), "\(ended.text)")
       return try String(contentsOfFile: "\(folder)/.git/peak", encoding: .utf8)
     }
-    let kilobytes = try #require(
-      peak.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }.first)
+    let said = peak.split(whereSeparator: \.isWhitespace)
+    #expect(said.prefix(2) == ["Name:", "one-gate"], "\(peak)")
+    let kilobytes = try #require(said.compactMap { Int($0) }.first, "\(peak)")
     #expect(
       kilobytes < count * megabytes << 10, "\(kilobytes) kB, of files of \(count * megabytes) MB")
   }

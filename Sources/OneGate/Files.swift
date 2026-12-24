@@ -27,7 +27,9 @@ package func files(under folders: [String], endingIn suffix: String, repository:
 }
 
 /// The folder that holds what `path` names: "" where the path has no folder, "/" for one at the root. On Linux
-/// NSString's `deletingLastPathComponent` ends the process, with no word, on a path of one letter ("a", "a/").
+/// NSString's `deletingLastPathComponent` ends the process, with no word, on a path of one letter ("a", "a/"). It
+/// answers as this does but where slashes stand side by side: this leaves those in the folder's name as they are, "a//b"
+/// for "a//b/c" where it answers "a/b", and "//" is the root here, where it answers "".
 func folderHolding(_ path: String) -> String {
   let slash = UInt8(ascii: "/")
   func withoutSlashesAtItsEnd(_ part: Substring.UTF8View) -> Substring.UTF8View {
