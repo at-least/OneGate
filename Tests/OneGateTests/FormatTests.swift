@@ -437,14 +437,32 @@ func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
   }
 }
 
-/// One block of imports that ruff cannot sort leaves the others sorted, as `one-gate test` names those as format's to mend.
-@Test func importsAreSortedBesideABlockThatRuffCannotSort() throws {
-  let rest =
-    "print(os, sys)\n\n\ndef f() -> None:\n    import b; import a; x = 1\n    print(a, b, x)\n"
-  try inRepository(["a.py": "import sys\nimport os\n\n\(rest)"]) { folder in
-    try layOutPython(["a.py"], repository: folder)
-    let left = try String(contentsOfFile: "\(folder)/a.py", encoding: .utf8)
-    #expect(left.hasPrefix("import os\nimport sys\n"), "\(left)")
+/// ruff has no fix for imports that share a line with another statement, and one-gate test refuses them. Such a block
+/// leaves the others sorted, and the file is laid out, by which the next run can sort that block too.
+@Test func importsThatRuffCannotSortAreToldAndSortedByTheNextRun() throws {
+  let inAFunction =
+    "import sys\nimport os\n\nprint(os, sys)\n\n\ndef f() -> None:\n    import b; import a; x = 1\n    print(a, b, x)\n"
+  let files = [
+    "a.py": inAFunction, "b.py": "x = 1; import os, abc\n\nprint(x, os, abc)\n",
+    "c.py": "print( 1 )\n",
+  ]
+  try inRepository(files) { folder in
+    let refused = try #require(throws: Refused.self) {
+      try layOutPython(files.keys.sorted(), repository: folder)
+    }.description
+    #expect(
+      refused.hasPrefix("a.py\nb.py\nruff found imports in each file above that are not sorted"),
+      "\(refused)")
+    let left = try texts(["a.py", "b.py", "c.py"], in: folder)
+    #expect(left[0]?.hasPrefix("import os\nimport sys\n") == true, "\(left)")
+    #expect(left[1] == "x = 1\nimport os, abc\n\nprint(x, os, abc)\n")
+    #expect(left[2] == "print(1)\n")
+    try layOutPython(files.keys.sorted(), repository: folder)
+    #expect(
+      try texts(["b.py"], in: folder)
+        == ["x = 1\nimport abc\nimport os\n\nprint(x, os, abc)\n"])
+    let sorted = try #require(try texts(["a.py"], in: folder)[0])
+    #expect(sorted.contains("    import a\n    import b\n"), "\(sorted)")
   }
 }
 

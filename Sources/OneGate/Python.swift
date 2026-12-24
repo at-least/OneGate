@@ -443,8 +443,9 @@ func layOutPython(_ files: [String], repository: String) throws {
     let openAtOnce = try openFilesAllowed()
     var laidOut: [String] = []
     var said: [String] = []
+    var leftUnsorted: [String] = []
     try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
-      let toBeSorted = try filesToBeSorted(
+      let (toBeSorted, withoutAFix) = try filesNotSorted(
         files, started, configuration: configuration, of: repository, openAtOnce: openAtOnce)
       let refusals = try atOnce(toBeSorted) { file in
         try refusalToSort(
@@ -469,15 +470,25 @@ func layOutPython(_ files: [String], repository: String) throws {
           "\($0.joined(separator: ", ")): what ruff says above fits each of these files, so none of them was laid out"
         }.sorted()
       }
+      leftUnsorted = withoutAFix.filter(laidOut.contains)
     }
-    if said.isEmpty { return LayoutOfCopies(files: laidOut, refused: nil) }
-    return LayoutOfCopies(
-      files: laidOut,
-      refused: Refused(
+    var refusals: [String] = []
+    if !said.isEmpty {
+      refusals.append(
         "\(said.joined(separator: "\n"))\n"
           + (laidOut.isEmpty
             ? "no Python file was laid out: mend what ruff says above"
-            : "ruff laid out the other files: mend those above")))
+            : "ruff laid out the other files: mend those above"))
+    }
+    if !leftUnsorted.isEmpty {
+      refusals.append(
+        "\(leftUnsorted.joined(separator: "\n"))\nruff found imports in each file above that are not sorted and that it cannot "
+          + "sort, as they shared a line with another statement or ended in a \\. The file is laid out, which gives each "
+          + "statement a line of its own: run one-gate format again, which sorts them there")
+    }
+    return LayoutOfCopies(
+      files: laidOut,
+      refused: refusals.isEmpty ? nil : Refused(refusals.joined(separator: "\n\n")))
   }
 }
 
@@ -499,12 +510,13 @@ private func filesNamed(by said: String, among files: [String]) -> [[String]] {
   return named.isEmpty ? files.map { [$0] } : named
 }
 
-/// Those of `files` in which ruff finds imports not sorted that it can sort. One it cannot parse, or that is no UTF-8, is
-/// told by its layout, and one that was taken away meanwhile by the look before it is written.
-private func filesToBeSorted(
+/// Those of `files` in which ruff finds imports not sorted: the ones where it can sort some, and the ones where it has no
+/// fix for some, a file that holds both among each. One it cannot parse, or that is no UTF-8, is told by its layout, and
+/// one that was taken away meanwhile by the look before it is written.
+private func filesNotSorted(
   _ files: [String], _ started: [String], configuration: String, of repository: String,
   openAtOnce: rlim_t
-) throws -> [String] {
+) throws -> (toBeSorted: [String], withoutAFix: [String]) {
   // of a file it cannot open it says nothing where it is asked of the imports alone
   let findings = try findingsOfRuff(
     started, ["--select", "I,E902"], configuration: configuration, in: files, of: repository)
@@ -516,8 +528,10 @@ private func filesToBeSorted(
     "ruff",
     (.exited(1), unread.map { "\($0.filename): io: \($0.message)" }.joined(separator: "\n")),
     files: files.count, openAtOnce: openAtOnce)
-  let found = Set(findings.filter { $0.code == "I001" && $0.fix != nil }.map(\.filename))
-  return files.filter(found.contains)
+  let unsorted = findings.filter { $0.code == "I001" }
+  let toBeSorted = Set(unsorted.filter { $0.fix != nil }.map(\.filename))
+  let withoutAFix = Set(unsorted.filter { $0.fix == nil }.map(\.filename))
+  return (files.filter(toBeSorted.contains), files.filter(withoutAFix.contains))
 }
 
 /// Sorts the imports of `copy`, of `file`, by ruff, which the words `started` start, and answers what it says where it
@@ -545,7 +559,7 @@ private func refusalToSort(
     let said = try OneGate.printed(by: whole, to: errors, whichEndedWith: end)
     try refuseARunThatDidNotRead(
       "ruff on \(file)", (end, said), files: 1, openAtOnce: openAtOnce)
-    // with 1 it has printed the file with what it could mend, and the rest is one-gate test's to say
+    // with 1 it has printed the file with what it could mend, and the rest is told of the file already
     guard end == .exited(0) || end == .exited(1) else {
       return [said, "ruff on \(file) ended with \(end)"].filter { !$0.isEmpty }
         .joined(separator: "\n")
