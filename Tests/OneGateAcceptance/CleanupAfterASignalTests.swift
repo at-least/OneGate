@@ -320,7 +320,8 @@ private func names(in folder: String) throws -> [String] {
       #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
       let running = "\(home)/.cache/one-gate/reviews/.running"
       let folder = "\(running)/\(try #require(try names(in: running).first, "\(ran.text)"))"
-      let why = "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount it"
+      let why =
+        "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'"
       #expect(
         ran.last.contains(" Left: the folder \(folder), which cannot be deleted: \(why). "),
         "\(ran.text)")

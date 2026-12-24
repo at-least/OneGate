@@ -175,8 +175,10 @@ private struct Removal {
       beforeTheFirst()
     }
     if unsafe unlinkat(parent, name, flags) == 0 || errno == ENOENT { return true }
-    let isDenied = errno == EACCES || errno == EPERM
+    let (isDenied, isBusy) = (errno == EACCES || errno == EPERM, errno == EBUSY)
     let why = wordsOfTheSystem()
+    // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
+    if isBusy, isAMount(name, in: parent) { return leaveTheMount(path) }
     return leave(
       path,
       isDenied && its.st_uid != geteuid()
@@ -188,6 +190,10 @@ private struct Removal {
     countOfLeft += 1
     if left.count < Self.named { left.append("\(path): \(why)") }
     return false
+  }
+
+  private mutating func leaveTheMount(_ path: String) -> Bool {
+    leave(path, "a mount, of which nothing is removed: umount \(quotedForTheShell(path))")
   }
 
   /// Whether `name`, in the folder that `parent` is of, is gone after it. What stays by its mark is none that is left.
@@ -204,25 +210,13 @@ private struct Removal {
     }
     if leavesWhatIsKept, isMarked(name, in: parent) { return false }
     do {
-      guard try isOfThisMount(name, its, in: parent) else {
-        return leave(path, "a mount, of which nothing is removed: umount it")
+      switch try opened(name, its, in: parent) {
+      case .none: return true
+      case .aMount: return leaveTheMount(path)
+      case .folder(let folder):
+        defer { close(folder) }
+        guard try removeAll(in: folder, at: path) else { return false }
       }
-    } catch { return leave(path, "\(error)") }
-    let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-    var folder = unsafe openat(parent, name, flags)
-    if folder < 0, errno == EACCES, givesRightsBack,
-      unsafe fchmodat(parent, name, 0o700, AT_SYMLINK_NOFOLLOW) == 0
-    {
-      folder = unsafe openat(parent, name, flags)
-    }
-    guard folder >= 0 else {
-      return errno == ENOENT ? true : leave(path, wordsOfTheSystem())
-    }
-    defer { close(folder) }
-    // where it may not, what cannot be removed out of it then says so
-    if givesRightsBack, its.st_mode & 0o700 != 0o700 { _ = fchmod(folder, 0o700) }
-    do {
-      guard try removeAll(in: folder, at: path) else { return false }
     } catch { return leave(path, "\(error)") }
     return unlink(name, its, in: parent, at: path, flags: AT_REMOVEDIR)
   }
@@ -259,18 +253,84 @@ private struct Removal {
     return isThere(bytes + mark)
   }
 
-  /// Told before anything of the folder is opened or its rights are changed.
-  private func isOfThisMount(_ name: [CChar], _ its: stat, in parent: Int32) throws -> Bool {
+  private enum Opened {
+    case folder(Int32)
+    case aMount
+    case none
+  }
+
+  /// The folder that `its` tells of, opened to be read, its rights given back where they are to be. What is judged is what is
+  /// changed and read: neither a mount nor another folder that takes its place meanwhile is changed.
+  private func opened(_ name: [CChar], _ its: stat, in parent: Int32) throws -> Opened {
+    let rightsAreGivenBack = givesRightsBack && its.st_mode & 0o700 != 0o700
+    let another = Refused("another took its place as it was to be removed")
     #if os(Linux)
+      // its place alone is opened by its name, which asks for no right to it, and the rest goes by that descriptor
       let place = unsafe openat(
         parent, name, openedForItsPlaceAlone | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard place >= 0 else {
+        if errno == ENOENT { return .none }
         throw Refused("its mount cannot be told: \(wordsOfTheSystem())")
       }
       defer { close(place) }
-      return try OneGateSteps.mount(of: place) == mount
+      guard try OneGateSteps.mount(of: place) == mount else { return .aMount }
+      guard try identity(of: place) == IdentityOfAFolder(its) else { throw another }
+      let path = "/proc/self/fd/\(place)"
+      // where it may not, what cannot be removed out of it then says so
+      if rightsAreGivenBack { unsafe chmod(path, 0o700) }
+      let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      guard folder >= 0 else { throw Refused(wordsOfTheSystem()) }
+      return .folder(folder)
     #else
-      return UInt64(bitPattern: Int64(its.st_dev)) == mount
+      guard UInt64(bitPattern: Int64(its.st_dev)) == mount else { return .aMount }
+      let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+      var folder = unsafe openat(parent, name, flags)
+      if folder < 0, errno == EACCES, givesRightsBack,
+        // by its name, as the system opens none that this user may not read
+        unsafe fchmodat(parent, name, 0o700, AT_SYMLINK_NOFOLLOW) == 0
+      {
+        folder = unsafe openat(parent, name, flags)
+      }
+      guard folder >= 0 else {
+        if errno == ENOENT { return .none }
+        throw Refused(wordsOfTheSystem())
+      }
+      do {
+        guard try OneGateSteps.mount(of: folder) == mount else {
+          close(folder)
+          return .aMount
+        }
+        guard try identity(of: folder) == IdentityOfAFolder(its) else { throw another }
+      } catch {
+        close(folder)
+        throw error
+      }
+      if rightsAreGivenBack { _ = fchmod(folder, 0o700) }
+      return .folder(folder)
+    #endif
+  }
+
+  private func identity(of descriptor: Int32) throws -> IdentityOfAFolder {
+    var its = stat()
+    guard unsafe fstat(descriptor, &its) == 0 else {
+      throw Refused("which folder it is cannot be told: \(wordsOfTheSystem())")
+    }
+    return IdentityOfAFolder(its)
+  }
+
+  /// Whether another file or folder is mounted under that name; false where that cannot be told, as what kept it from being
+  /// removed is told then.
+  private func isAMount(_ name: [CChar], in parent: Int32) -> Bool {
+    #if os(Linux)
+      let place = unsafe openat(parent, name, openedForItsPlaceAlone | O_NOFOLLOW | O_CLOEXEC)
+      guard place >= 0 else { return false }
+      defer { close(place) }
+      guard let its = try? OneGateSteps.mount(of: place) else { return false }
+      return its != mount
+    #else
+      var its = stat()
+      return unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0
+        && UInt64(bitPattern: Int64(its.st_dev)) != mount
     #endif
   }
 }
