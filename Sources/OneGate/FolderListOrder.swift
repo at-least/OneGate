@@ -235,9 +235,12 @@ private func isAddedTo(_ name: Syntax) -> Bool {
 }
 
 /// Whether all that is asked of the text that `row` adds to by `+=` is what it holds. Its `var` stands before, in a block
-/// around the row: a text of any other kind may be read where the syntax does not see it.
+/// around the row: a text of any other kind may be read where the syntax does not see it. How much it holds hangs on the
+/// order while the loop still adds to it, as `if all.count > 1000 { break }` there leaves out other names each time.
 private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
-  guard let text = row.first?.as(DeclReferenceExprSyntax.self)?.baseName.text else { return false }
+  guard let text = row.first?.as(DeclReferenceExprSyntax.self)?.baseName.text,
+    !isCounted(text, inALoopAround: row)
+  else { return false }
   var above = row.parent
   while let here = above {
     above = here.parent
@@ -250,6 +253,22 @@ private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
       else { continue }
       return isOnlySearched(byTheName: text, in: statements(after: Syntax(declaration)))
     }
+  }
+  return false
+}
+
+private func isCounted(_ text: String, inALoopAround row: ExprListSyntax) -> Bool {
+  var above = row.parent
+  while let here = above, !here.is(DeclSyntax.self), !here.is(ClosureExprSyntax.self) {
+    above = here.parent
+    guard here.is(ForStmtSyntax.self) else { continue }
+    let reader = NamesRead(of: text)
+    reader.walk(here)
+    let isCounted = reader.found.contains { name in
+      let member = name.parent?.as(MemberAccessExprSyntax.self)
+      return member?.declName.baseName.text == "count" && !isInAnExpectation(name)
+    }
+    if isCounted { return true }
   }
   return false
 }

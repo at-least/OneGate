@@ -118,6 +118,11 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }\n#expect(all.contains(\"a\"))",
     "a loop writes its names into a text"
   ),
+  // which names it holds hangs on the order where the loop asks how much it holds yet
+  (
+    "var all = \"\"\nfor name in try \(names) { if all.count > 9 { break }; all += name + \"\\n\" }\n#expect(all.contains(\"a\"))",
+    "a loop writes its names into a text"
+  ),
   (
     "for url in try \(urls) where url.standardizedFileURL.pathExtension == \"a\" { print(url) }",
     "a loop prints its names"
@@ -149,6 +154,7 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "let all = try \(names).joined()\nlet a = more || nil != all.range(of: \"a\")",
   "var all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }\n#expect(all.contains(\"a\"))\n#expect(all.range(of: \"b\") == nil)",
   "var all = \"\"\nif more { for name in try \(names) { all += name + \" \" } }\nall += \"-\"\nif all.isEmpty { g() }",
+  "var all = \"\"\nfor name in try \(names) { if !all.isEmpty { all += \", \" }; all += name + \".\" }\n#expect(all.count == 9)",
   "let a = try \(urls).filter { $0.standardizedFileURL == u }.first",
   "let a = try \(urls).filter { u.path == $0.resolvingSymlinksInPath().path }.first",
   "for url in try \(urls) where url.resolvingSymlinksInPath() == u { print(url) }",
