@@ -597,6 +597,10 @@ private func text(of line: Line) -> String {
     ".replacing(\"'\", with: \"''\") looks for ' by Characters"
   ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
+  (
+    .entryCatches, "@main struct Kite { static func main() throws {} }\n",
+    "main() throws, and an error that it throws ends the program as a crash"
+  ),
 ])
 func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
   rule: SwiftRule, source: String, what: String

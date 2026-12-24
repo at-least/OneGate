@@ -395,6 +395,16 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     where the program cannot go on, and a line to the errors where it can. One in the clause of an `#if DEBUG`
     stands, as it says itself that it is of a debug build alone, and is the place for a check too slow for a release;
     so does one in a file that declares a function of that name. Not seen: one given as a value (`let check = assert`).
+  - `entry-catches`, which is coming, as `one-owner` is: an error that leaves the program's entry, in a test's program
+    too. That is a `main()` that throws, of a type that is `@main` in the file, and in a `main.swift` a `try`, a `throw`
+    or a `for try` at the top level. Swift then ends the program as a crash: its user reads `Fatal error: Error raised at
+    top level` and a stack around what the error says, which is a refusal with its fix. The mend prints the error to the
+    errors and ends with 1. The finding writes it: for a `main()` that throws, a second one that catches; for an
+    expression, a function to copy once, as its value is still needed after a `do`. What stands in a `do` with a `catch`,
+    in a function, a type or a closure is passed over, and so is an `async let`, whose error is thrown where it is
+    awaited. Not seen: an error that no `catch` of its `do` takes (`catch let error as KiteError`), as the syntax does not
+    tell which errors there are; a `main()` that throws in another file than the `@main`; and a script of another name
+    whose statements are the program.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
     `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
     target that starts programs has.

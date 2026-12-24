@@ -63,6 +63,7 @@ enum SwiftRule: String, CaseIterable {
   case noCrashInTests = "no-crash-in-tests"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
+  case entryCatches = "entry-catches"
   case environmentAtEntry = "environment-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
@@ -80,7 +81,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .noAssert, .oneOwner, .escapeByScalars: .coming
+    case .noAssert, .entryCatches, .oneOwner, .escapeByScalars: .coming
     default: .refused
     }
   }
@@ -89,7 +90,7 @@ enum SwiftRule: String, CaseIterable {
 }
 
 /// What stands in no other declaration, that of each clause of an `#if` too.
-private func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item] {
+func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSyntax.Item] {
   statements.flatMap { statement -> [CodeBlockItemSyntax.Item] in
     guard let condition = statement.item.as(IfConfigDeclSyntax.self) else {
       return [statement.item]
@@ -98,6 +99,13 @@ private func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlock
       guard case .statements(let inside)? = clause.elements else { return [] }
       return itemsOfTheFile(inside)
     }
+  }
+}
+
+func named(_ name: String, in attributes: AttributeListSyntax) -> Bool {
+  attributes.contains {
+    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last
+      == name[...]
   }
 }
 
@@ -119,6 +127,8 @@ private final class SwiftRules: SyntaxVisitor {
   private let converter: SourceLocationConverter
   private let tests: Bool
   private let isInATestsFolder: Bool
+  /// Whether the file is a main.swift, whose statements are the program.
+  private let isMain: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
   private let builtOnMacOS: Bool
@@ -134,6 +144,7 @@ private final class SwiftRules: SyntaxVisitor {
     tests = importsATestFramework(tree)
     let folders = file.split(separator: "/").map(String.init)
     let name = folders.last ?? file
+    isMain = name == "main.swift"
     isInATestsFolder = folders.dropLast().contains { $0.hasSuffix("Tests") }
     readsTheEnvironment =
       tests || isInATestsFolder
@@ -147,13 +158,6 @@ private final class SwiftRules: SyntaxVisitor {
       guard let attributes = item.asProtocol((any WithAttributesSyntax).self)?.attributes
       else { return false }
       return named("main", in: attributes)
-    }
-  }
-
-  private static func named(_ name: String, in attributes: AttributeListSyntax) -> Bool {
-    attributes.contains {
-      $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last
-        == name[...]
     }
   }
 
@@ -173,6 +177,9 @@ private final class SwiftRules: SyntaxVisitor {
   func findWhatWalksByItself(in tree: SourceFileSyntax) {
     let isATest = tests || isInATestsFolder
     find(.noAssert) { isATest ? [] : assertsOfADebugBuild(in: tree, converter: converter) }
+    find(.entryCatches) {
+      errorsThatLeaveTheEntry(in: tree, isMain: isMain, converter: converter)
+    }
     find(.oneOwner) { locksWithNoOneOwner(in: tree, isATest: isATest, converter: converter) }
     find(.escapeByScalars) { quotesEscapedByCharacters(in: tree, converter: converter) }
   }
@@ -578,7 +585,7 @@ private final class SwiftRules: SyntaxVisitor {
     var helper: String?
     while let here = above {
       if let function = here.as(FunctionDeclSyntax.self) {
-        if Self.named("Test", in: function.attributes) { return }
+        if named("Test", in: function.attributes) { return }
         helper = function.name.text
       }
       above = here.parent

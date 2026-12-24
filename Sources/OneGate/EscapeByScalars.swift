@@ -1,3 +1,4 @@
+import Foundation
 import SwiftParser
 import SwiftSyntax
 
@@ -44,8 +45,13 @@ private func quote(in expression: ExprSyntax?) -> Unicode.Scalar? {
 }
 
 /// The expression on one line, `…` where it has more, and whether it has.
-private func onOneLine(_ expression: some SyntaxProtocol) -> (text: String, isCut: Bool) {
-  let text = expression.trimmedDescription
+func onOneLine(_ expression: some SyntaxProtocol) -> (text: String, isCut: Bool) {
+  onOneLine(expression.trimmedDescription)
+}
+
+/// The code on one line as above, without the space around it.
+func onOneLine(_ code: String) -> (text: String, isCut: Bool) {
+  let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
   return text.contains(where: \.isNewline) ? ("…", true) : (text, false)
 }
 
