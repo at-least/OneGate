@@ -591,8 +591,8 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
   }
 }
 
-/// swift-format never ends on a copy whose path goes through `..`, and ktfmt names such a copy by another path than it was
-/// given. One of the folders is a link, after which `..` is not the folder the path was written in.
+/// swift-format never ends on a copy whose path goes through `..`, and ktfmt names one whose path holds `//` by another path
+/// than it was given. One of the folders is a link, after which `..` is not the folder the path was written in.
 @Test func theTemporaryFolderMayBeWrittenThroughAnother() throws {
   var files = ["a.swift": "let  a = 1\n"]
   var laidOut = ["let a = 1\n"]

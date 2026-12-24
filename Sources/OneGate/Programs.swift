@@ -428,7 +428,7 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 /// Made by mkdtemp, whose names differ with no file left to open too, where each `UUID()` is the same one.
 ///
 /// Its path goes through no link, no `..` and no `//`, however the temporary folder is written: swift-format never ends on
-/// a file whose path goes through `..`, and ktfmt names such a file by another path than it was given.
+/// a file whose path goes through `..`, and ktfmt names one whose path holds `//` by another path than it was given.
 private func newFolderOfACall() throws -> String {
   let temporary = FileManager.default.temporaryDirectory
   try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
