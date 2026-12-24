@@ -3,15 +3,16 @@ import Foundation
 /// What each file that git-crypt encrypted begins with.
 private let headerOfGitCrypt = Data("\0GITCRYPT\0".utf8)
 
-/// The files that the commits give to git-crypt, with each that a commit publishes in plaintext though its own .gitattributes gives it to git-crypt, as one
-/// committed where git-crypt was not unlocked, or where its filter was not set, by which git takes the file as it is: by
-/// its path, with nothing of what it holds. Of a commit those it changes are asked for, and where it changes a
-/// .gitattributes all that it holds; of a merge, those a parent does not publish so already.
+/// The files that the commits give to git-crypt, with each that a commit publishes in plaintext though its own
+/// .gitattributes gives it to git-crypt, as one committed where git-crypt was not unlocked, or where its filter was not
+/// set, by which git takes the file as it is: by its path, with nothing of what it holds. Of a commit those it changes are
+/// asked for, and where it changes a .gitattributes all that it holds; of a merge, those a parent does not publish so
+/// already.
 ///
 /// The attributes are those of the commit, not the checkout's nor those this clone or this machine adds, which would hide
 /// a file from the look (`-filter`). A .gitattributes that is encrypted itself is one git reads nothing in where git-crypt
-/// is locked, so each file in plaintext beneath it is told, and one in plaintext is as it is to be. An empty file holds nothing, and some versions of git-crypt
-/// leave it empty.
+/// is locked, so each file in plaintext beneath it is told; a .gitattributes in plaintext is as git-crypt asks for it. An
+/// empty file holds nothing, and some versions of git-crypt leave it empty.
 ///
 /// A repository of which no commit asked for names git-crypt in a .gitattributes costs three programs, however many the
 /// commits are, and one that does some four more for each commit.
