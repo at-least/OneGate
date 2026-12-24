@@ -16,20 +16,52 @@ private let leftOut = [
   table: ["countsOfSteps", "hashOfWhatRunsAStep"], "Version.swift": ["oneGateVersion"],
 ]
 
-/// The SHA-256 of all that runs and judges a step in the checkout `root`: the target's Swift files by their names, but those of
-/// `leftOut`, and the versions of the packages it is built of.
+/// The SHA-256 of all that runs and judges a step in the checkout `root`: the target's files by their names, but those of
+/// `leftOut`, the versions of the packages it is built of, and how Package.swift says that it is built. A file that is no
+/// Swift is hashed too, as SwiftPM would take one as a resource or refuse it; a hidden one it passes over.
 private func hash(ofWhatRunsAStepIn root: String) throws -> String {
   var whole = Data()
   let files = try FileManager.default.subpathsOfDirectory(atPath: "\(root)/\(folder)").sorted()
-  for file in files where file.hasSuffix(".swift") && leftOut[file] == nil {
+  for file in files
+  where leftOut[file] == nil && !file.split(separator: "/").contains(where: { $0.hasPrefix(".") })
+    && !isFolder("\(root)/\(folder)/\(file)")
+  {
     let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(root)/\(folder)/\(file)"))
     whole.append(Data("\(file) \(bytes.count)\n".utf8) + bytes)
   }
   for package in try packages(in: root) { whole.append(Data("\(package)\n".utf8)) }
+  for text in try howItIsBuilt(in: root) { whole.append(Data("\(text)\n".utf8)) }
   return try inFolder { scratch in
     try whole.write(to: URL(fileURLWithPath: "\(scratch)/whole"))
     return try sha256(of: "\(scratch)/whole")
   }
+}
+
+/// What Package.swift says of how the target is built: the version of the tools that read it, the target's own words, its
+/// settings and plugins among them, and each constant of the file that those name (`strict`).
+private func howItIsBuilt(in root: String) throws -> [String] {
+  let manifest = try String(contentsOfFile: "\(root)/Package.swift", encoding: .utf8)
+  let tools = try #require(
+    manifest.split(separator: "\n").first.map(String.init), "Package.swift is empty")
+  let begin = try #require(
+    manifest.firstRange(of: #/\.target\(\s*name: "OneGateSteps"/#),
+    "Package.swift has no target OneGateSteps written as before"
+  ).lowerBound
+  var open = 0
+  let end = try #require(
+    manifest[begin...].firstIndex {
+      if $0 == "(" { open += 1 }
+      if $0 == ")" { open -= 1 }
+      return $0 == ")" && open == 0
+    }, "the target OneGateSteps of Package.swift does not end")
+  let target = String(manifest[begin...end])
+  // each from its let to the line before the next word that stands at the start of one
+  let constants = manifest.matches(
+    of: #/^let (?<name>\w+)\b.*?(?=^[\w\/])/#.anchorsMatchLineEndings().dotMatchesNewlines()
+  ).filter { constant in
+    target.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.contains(constant.output.name)
+  }.map { String($0.output.0) }
+  return [tools, target] + constants
 }
 
 /// Each package the target is built of, as `process-runner 0.9.0 <its commit>`.
@@ -71,7 +103,7 @@ private func refusal(in root: String, holding written: String) throws -> String?
   let now = try hash(ofWhatRunsAStepIn: root)
   if now == written { return nil }
   return """
-    \(folder), or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
+    \(folder), its words in Package.swift, or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
     the passes that steps have still hold is not said. Do one of the two there:
     - where a step that passed before could fail now, or is run otherwise: raise its count by one, "everyStep" or that of \
     each kind it is of, write what is stricter now as its words, and write the hash below;
@@ -110,6 +142,12 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
   for (file, text, other) in [
     ("\(folder)/Parts.swift", "failed after", "ended after"),
     ("Package.resolved", revision, String(revision.reversed())),
+    ("Package.swift", "  .strictMemorySafety(),\n", ""),
+    ("Package.swift", "tools-version: ", "tools-version: 1"),
+    (
+      "Package.swift", "\"process-runner\")],\n      swiftSettings: strict)",
+      "\"process-runner\")],\n      swiftSettings: strict, plugins: [\"Words\"])"
+    ),
   ] {
     try inACopy { copy in
       #expect(try refusal(in: copy, holding: before) == nil)
@@ -122,12 +160,15 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
       }
     }
   }
-  // a new file, and a file under another name
+  // a new file, of Swift or not, but one that SwiftPM passes over
   try inACopy { copy in
-    try write(["\(folder)/New.swift": ""], in: copy)
-    #expect(try refusal(in: copy, holding: before) != nil)
-    try FileManager.default.removeItem(atPath: "\(copy)/\(folder)/New.swift")
-    #expect(try refusal(in: copy, holding: before) == nil)
+    for name in ["New.swift", "words.json", ".DS_Store"] {
+      try write(["\(folder)/\(name)": ""], in: copy)
+      #expect(
+        try (refusal(in: copy, holding: before) == nil) == name.hasPrefix("."), "\(name)")
+      try FileManager.default.removeItem(atPath: "\(copy)/\(folder)/\(name)")
+      #expect(try refusal(in: copy, holding: before) == nil)
+    }
   }
   // a count that is raised and the next version change no source it is of
   try inACopy { copy in

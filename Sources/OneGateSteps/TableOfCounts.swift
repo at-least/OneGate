@@ -1,7 +1,8 @@
 // The counts a step's pass is of, and the hash of the sources they speak for. This file and Version.swift are left out of
 // that hash, and hold nothing else.
 //
-// A change of any other file of this target, or of the version of a package it is built of, is refused by the test
+// A change of any other file of this target, of its words in Package.swift, or of the version of a package it is built of
+// is refused by the test
 // `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone` until one of two things is done here:
 // - Where a step that passed before could fail now, or is run otherwise, its count is raised by one, with what is stricter
 //   now in place of the words that stand there, and the digits of those words' SHA-256 that their test prints: `everyStep` for what each step goes through, whatever it runs (its
@@ -37,4 +38,4 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e506b643c205e2123e2be27f6aa5f636709473be69890e571d2f067cddc51819"
+package let hashOfWhatRunsAStep = "10fdd1d64c1de8d879190de6198e832ce9a99dfdb7540c30325ea397bf652801"
