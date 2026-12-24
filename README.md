@@ -337,8 +337,10 @@ is `true` is left out where it is not so.
     and so is a run since whose start macOS dated an old report of a process of the tests' name anew, as it does for the
     same crash where it has no room for another report (`reportsMacOSKeeps` in Sources/OneGateSteps/CrashReports.swift),
     but where the old one names programs and none of these tests. Where it is not known whether macOS was still writing
-    one, or its folder has no room for one more of that name, the run says so, the second with the command that makes
-    room by the oldest, and passes. A run whose result bundle cannot be read is refused, as nothing else says what each
+    one, or its folder holds as many of that name as macOS keeps, the run says so and passes. macOS goes on counting the
+    reports that somebody deleted until the Mac is started anew, so deleting some makes no room by itself, and a crash of
+    which it wrote no report, and for which it dated none anew, is not seen, nor said where fewer than those it keeps
+    stand there. A run whose result bundle cannot be read is refused, as nothing else says what each
     test came to, and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of
     its plan and was skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A
     test the build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such
@@ -356,7 +358,7 @@ is `true` is left out where it is not so.
     that report, or that it is not known whose it was, with the reports there are, as where macOS wrote none, or still
     writes one, or where the app that runs UI tests crashed before it had loaded any, which is Xcode's in each
     repository's build. Where macOS wrote none, run yours again: it writes none past those it keeps of one name, and
-    moves old ones to the folder `Retired` there. That the folder has no room for one more of that name is said beside
+    moves old ones to the folder `Retired` there. That the folder holds as many of that name as macOS keeps is said beside
     it, and keeps no crash that has its report from being told as another's.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.

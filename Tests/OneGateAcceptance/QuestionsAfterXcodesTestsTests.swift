@@ -881,7 +881,8 @@ func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String],
   #expect(ran.text.contains(why), "\(ran.text)")
   #expect(ran.text.contains("those written since the run began: "), "\(ran.text)")
   // where the folder is full
-  #expect(ran.text.contains("by the oldest: rm ") == (more.count >= 25), "\(ran.text)")
+  #expect(ran.text.contains(hasRoomOnce) == (more.count >= 25), "\(ran.text)")
+  #expect(!ran.text.contains("rm "), "\(ran.text)")
   #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
   #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
 }
@@ -893,6 +894,10 @@ private let buildsAnApp = """
   sed s/KiteTests/Kite/ "$state/Info.plist" >dd/Build/Products/Kite.app/Info.plist
   \(program("15782d52-688c-3bad-9c36-8ac6c6fbbfe5")) >dd/Build/Products/Kite.app/Kite
   """
+
+/// What is said of a folder that holds as many reports of one name as macOS keeps.
+private let hasRoomOnce =
+  "it has room for more once some are deleted and the Mac was started anew after that"
 
 /// `count` reports of crashes of before the run, by their names.
 private func kept(_ count: Int, of process: String) -> [String: String] {
@@ -913,8 +918,10 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
   #expect(
     full.says(
       "tests: whether a process of these tests crashed as it exited is not known, as its report may not have been written: "
-        + "\(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name; this makes room for "
-        + "more, by the oldest: rm \(full.reports)/\(process)-"), "\(full.text)")
+        + "\(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name: \(hasRoomOnce)"
+    ),
+    "\(full.text)")
+  #expect(!full.text.contains("rm "), "\(full.text)")
   for others in [kept(24, of: process), kept(25, of: "Swallow")] {
     let ran = try run(planted.merging(others) { $1 })
     #expect(ran.end == .exited(0), "\(ran.text)")
@@ -935,8 +942,6 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
       "tests: whether another process crashed as these tests ran may not have been reported: \(ran.reports) holds 25 "
     ),
     "\(ran.text)")
-  let command = try #require(ran.text.firstMatch(of: /by the oldest: (rm .*)/)?.output.1)
-  #expect(!command.contains(first), "\(command)")
   // the one of a second failure found no room
   let missing = try runOfTestsThatFail(
     ["flies()": [crash()], "lands()": [crash()]], reports: [first: report()], adding: fills([:]))
@@ -951,7 +956,7 @@ private let oldOfTheApp = "Kite-2025-12-24-140101.ips"
 
 /// For a crash that macOS has no room for it may date an old report of the same crash anew. That is no report of a crash
 /// of now, and it tells that there was one: of these tests where it names their program, by its name, as another build of
-/// it has another UUID, or names none.
+/// it has another UUID, or names none. It does so with fewer reports there than it keeps too, as it counts those deleted.
 @Test(arguments: [
   (report(of: "KiteTests"), "names KiteTests"),
   (report(of: "KiteTests", ownIdentifier), "names KiteTests"),
@@ -959,19 +964,21 @@ private let oldOfTheApp = "Kite-2025-12-24-140101.ips"
 ])
 func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(dated: String, why: String) throws {
   let anew = ["run-does": #"touch "$state/reports/\#(old)""#, "reports/\(old)": dated]
-  // another thing dated it, as it had room for a new one
-  let withRoom = try run(anew.merging(kept(23, of: "xctest")) { $1 })
-  #expect(withRoom.end == .exited(0), "\(withRoom.text)")
-  let ran = try run(anew.merging(kept(24, of: "xctest")) { $1 })
-  #expect(ran.end == .exited(1), "\(ran.text)")
-  #expect(
-    ran.says(
-      "every test passed, but a process that held them may have crashed as it exited: since they began macOS had a crash of "
-        + "a process named xctest, and it may have written no report of it, as it dated an old one of the same crash anew, "
-        + "which \(why)"), "\(ran.text)")
-  let command = try #require(
-    ran.text.firstMatch(of: /run it again: .* by the oldest: (rm .*)/)?.output.1, "\(ran.text)")
-  #expect(!command.contains(old), "\(command)")
+  for others in [0, 24] {
+    let ran = try run(anew.merging(kept(others, of: "xctest")) { $1 })
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      ran.says(
+        "every test passed, but a process that held them may have crashed as it exited: since they began macOS had a crash of "
+          + "a process named xctest, and it may have written no report of it, as it dated an old one of the same crash anew, "
+          + "which \(why)"), "\(ran.text)")
+    #expect(
+      ran.says(
+        "the old report has the stack of that crash: mend it where it is of these tests, and run it again where it is not"
+      ), "\(ran.text)")
+    #expect(ran.text.contains(hasRoomOnce) == (others == 24), "\(ran.text)")
+    #expect(!ran.text.contains("rm "), "\(ran.text)")
+  }
 }
 
 /// A report that the run's time brought fills the folder as one of before does, and the app that hosts the tests is theirs

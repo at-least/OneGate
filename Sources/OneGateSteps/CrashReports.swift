@@ -4,9 +4,17 @@ import Foundation
 private let reportWriter = "ReportCrashService"
 
 /// The reports of processes of one name that macOS keeps in a user's folder, whatever their days, as read on macOS
-/// 27.3.1 in what writes them and seen by writing some with it to a folder of a test's own.
-/// (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold more of one name.) Files in the folder
-/// Retired there count for nothing, and removing one makes room at once. Of a crash past them:
+/// 27.3.1 in what writes them (OSAnalytics.framework, which the system's osanalyticshelper calls) and seen by having it
+/// count files in a folder of a test's own. (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold
+/// more of one name.) Files in the folder Retired there count for nothing.
+///
+/// macOS holds the count in the memory of osanalyticshelper, one process that runs for days, and a file that somebody
+/// deletes goes on counting: 25 were counted where 15 files stood, and where none did. It counts the files again as that
+/// process starts, so as the Mac does, and where one single file is gone, the first that it met as it counted last, whose
+/// name it writes to its log as private. Nobody can tell that file, which may be of another name, so deleting some makes
+/// room for certain only once the Mac was started anew, and fewer files than these do not tell that there is room.
+///
+/// Of a crash past them:
 /// - where the same crash is among those kept, it writes nothing, and dates one of these anew;
 /// - where another crash is there more than once, it deletes the oldest report of that one, dates another of it anew, and
 ///   writes the new report;
@@ -82,13 +90,13 @@ func reportsOfCrashes(
         + "run it again: \(told.joined(separator: ", "))")
   }
   for process in processes {
-    let noRoom = now.saidOfNoRoom(for: process, since: then)
+    let noRoom = now.saidOfNoRoom(for: process)
     let renewed = now.renewed(ofA: process, since: then)
     if let why = built.flatMap({ whyOneMayBeOfTheTests(among: renewed, of: $0) }) {
       throw Refused(
         "a process that held them may have crashed as it exited: since they began macOS had a crash of a process named "
-          + "\(process), and it \(why)\nmake room for its next report, and run it again"
-          + (noRoom.map { ": \($0)" } ?? ""))
+          + "\(process), and it \(why)\nthe old report has the stack of that crash: mend it where it is of these tests, and "
+          + "run it again where it is not" + (noRoom.map { "; \($0)" } ?? ""))
     }
     if let noRoom {
       say(
@@ -216,39 +224,30 @@ struct CrashReportsHeld {
     dates.keys.filter { before.dates[$0] == nil }.sorted()
   }
 
-  /// Those of `process` that were there at `before` and that macOS dated anew since, as a crash came for which it had no room
-  /// (`reportsMacOSKeeps`): so none where fewer stood there than it keeps, where something else dated them.
+  /// Those of `process` that were there at `before` and that macOS dated anew since, as a crash came for which it had no
+  /// room, or for which it had to make some. How many stand there tells nothing of that, as macOS counts those deleted
+  /// too (`reportsMacOSKeeps`), and nothing else of what writes them dates one anew.
   func renewed(ofA process: String, since before: CrashReportsHeld) -> [String] {
-    let written = written(since: before).count { isReport($0, ofA: process) }
-    guard before.of(process).count + written >= reportsMacOSKeeps else { return [] }
-    return of(process).filter { path in
+    of(process).filter { path in
       before.dates[path].map { $0 < dates[path] ?? .distantPast } ?? false
     }
   }
 
-  /// What is said of a folder that has no room for a report of `process`, with the command that makes some; nil where there
-  /// is room. That takes the oldest away, one of them being enough for one report, and none that bears a date since
-  /// `before`, which may be what tells of a crash of the run's time.
-  func saidOfNoRoom(for process: String, since before: CrashReportsHeld) -> String? {
-    let all = of(process)
-    if all.count < reportsMacOSKeeps { return nil }
-    let old = all.filter { before.dates[$0] != nil && before.dates[$0] == dates[$0] }
-      .sorted { (dates[$0] ?? .distantPast, $0) < (dates[$1] ?? .distantPast, $1) }
-      .prefix(all.count - reportsMacOSKeeps + reportsRoomIsMadeFor)
+  /// What is said of a folder that is known to have no room for a report of `process`, as macOS keeps no more than stand
+  /// there. Nil tells of no room, as macOS may count more than stand there. No command is told, as none makes room.
+  func saidOfNoRoom(for process: String) -> String? {
+    let count = of(process).count
+    if count < reportsMacOSKeeps { return nil }
     return
-      "\(folder) holds \(all.count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name"
-      + (old.isEmpty
-        ? ", all written since the run began: once they are read, take some away"
-        : "; this makes room for more, by the oldest: \(typedInAShell(["rm"] + old))")
+      "\(folder) holds \(count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name: it has "
+      + "room for more once some are deleted and the Mac was started anew after that, as until then it goes on counting "
+      + "those deleted"
   }
 
   private func of(_ process: String) -> [String] {
     dates.keys.filter { isReport($0, ofA: process) }.sorted()
   }
 }
-
-/// How many reports the command has room for that takes the oldest away.
-private let reportsRoomIsMadeFor = 3
 
 /// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests of
 /// `built`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
