@@ -277,7 +277,7 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     try git(["push", "--quiet", "origin", ref, other], in: folder)
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     #expect(
       Set(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit)) == [waiting, onASide])
   }
@@ -294,7 +294,7 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     try commit("Plan é", in: folder)
     let added = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     #expect(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit) == [added])
     #expect(try PlanToReview(added, in: folder, of: "app").plans == ["plans/é.md"])
   }
@@ -329,7 +329,7 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
     try git(["fetch", "--quiet", "origin"], in: folder)
     // as git clone leaves it
     try git(["remote", "set-head", "origin", "main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     let (plans, said) = try plansToReview(in: folder, by: ["old", "new"])
     #expect(Set(plans.map(\.commit)) == (isNoted ? [unread, after] : [unread]))
     #expect(plans.allSatisfy { $0.by == ["new"] })
@@ -401,7 +401,7 @@ private func git(_ words: [String], onDay day: Int, in folder: String) throws {
         ["push", "--quiet", "origin", "main", "side", "refs/notes/commit-review/*"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
       try git(["remote", "set-head", "origin", "main"], in: folder)
-      try fetchForReviews(folder)
+      try fetchForReviews(folder, say: { _ in })
       let (plans, said) = try plansToReview(in: folder, by: ["new"])
       return (Set(plans.map(\.commit)), said)
     }
@@ -470,7 +470,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     }
     try git(["fetch", "--quiet", "origin"], in: folder)
     try git(["remote", "set-head", "origin", "main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     let plans = try plansToReview(in: folder, by: ["old", "new"]).plans
     #expect(plans.map(\.commit) == (hasBegun ? [built] : []))
     let range = try rangeToReview(in: folder, by: "new").found

@@ -351,8 +351,8 @@ func readNextPart(
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  return try inTurn(of: reviewer, home: home, say: say) {
-    try fetchForReviews(clone)
+  return try inTurn(of: reviewer, repository, home: home, say: say) {
+    try fetchForReviews(clone, say: say)
     try noteTheTurnsThatStand(of: clone, repository, by: reviewer, home: home, say: say)
     let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
     guard let (read, part) = partDueLongest(reads, asked) else {
@@ -474,7 +474,7 @@ private func noteTheTurnsThatStand(
       answer: nil,
       say: say)
   }
-  if !added.isEmpty { try fetchForReviews(clone) }
+  if !added.isEmpty { try fetchForReviews(clone, say: say) }
 }
 
 /// Says how much of `read` is open once a turn of it is noted.
@@ -483,7 +483,7 @@ private func sayWhatIsLeft(
 ) throws {
   let reads: [PathBeingRead]
   do {
-    try fetchForReviews(clone)
+    try fetchForReviews(clone, say: say)
     reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
   } catch {
     try refuseIfInterrupted()

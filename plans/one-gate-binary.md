@@ -436,7 +436,7 @@ hold where this says nothing.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
   first commit is 24 hours old, as the old program waited for no commit to come on top for a day; where more commits
   wait than one review is given, the range waits for none and is due at once. One range of a
-  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
+  repository by a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
   plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan
   waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
@@ -598,8 +598,8 @@ What its own plan has to answer, found by a review of this one:
   stays `refs/notes/commit-review/`, as the notes of the standing plans are there; the command a refusal names is
   `one-gate review plan <commit>`.
 - All that a review may write is in one folder of its own on the machine: the copy of a range, the agent's home and
-  session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One turn of a reviewer
-  runs at a time, under a lock of that reviewer whose file stays.
+  session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One review of a
+  repository by a reviewer runs at a time, under a lock of the two whose file stays.
 - The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that
   file taken out of the checkout still gives it. Where the range is a line of commits on from its first one's parent, as
   most are, and no tree of it or of that parent holds such a file, the copy is a shallow clone cut at that parent, with

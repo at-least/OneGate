@@ -171,7 +171,7 @@ system does not let it.
   push that origin refuses for another reason closes nothing, and is refused with git's words.
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
-  Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time. An entry's `at-once` is how
+  Sources/OneGate/PlanReview.swift says the keys of one), one review of a repository by a reviewer at a time. An entry's `at-once` is how
   many reviews of ranges and plans that reviewer has under way at the most in a run of `one-gate review waiting` (below); a
   command by hand is not counted in it. Each runs in a sandbox of
   its own, a unit of the user's systemd that holds of the machine the system's programs, the tools the file's `shown`

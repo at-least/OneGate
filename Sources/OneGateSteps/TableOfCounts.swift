@@ -49,13 +49,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "5db34796c182cf127fa54d1357af3248873aa838eb6fd01831754b818f4d0b1c"
+package let hashOfWhatRunsAStep = "88e5acdf672aaa7dc22a34cbfd4818a5a0c68b3934a18e30842d15d9a2f10c88"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "5db34796: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
+  "88e5acdf: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
   + "by one reading of what Xcode holds, which is read only where macOS wrote or dated a report since the "
   + "tests began, and with the libraries of a simulator left out, and which run is refused is as the "
   + "raised count says; a check has reads and passes of its own beside the steps, a part that every check "
@@ -69,5 +69,6 @@ package let whyNoOtherCountIsRaised =
   + "one of a run of all too; the paths that no reviewer is asked about are read with the description, "
   + "which refuses a mistake in them before a step runs, and no step is given them; OneGate's own work "
   + "starts no more programs at once than there are processors, and the folder the gate is in is asked in "
-  + "Environment.swift alone; a step that runs is started, ended and judged as before, for the same "
+  + "Environment.swift alone; the wait for a lock that a review holds names a thread or a program, and no "
+  + "step takes one; a step that runs is started, ended and judged as before, for the same "
   + "reads, words, counts and tools"

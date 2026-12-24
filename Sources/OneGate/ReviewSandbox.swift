@@ -256,8 +256,18 @@ func withAReviewsFolder<Made>(
 private let runningReviews = ".running"
 
 /// Deletes what reviews left whose program was killed, by any reviewer: their units, which run on, and their folders.
-/// One of a program that still runs stays. What cannot be deleted is said, and holds no review back.
+/// One of a program that still runs stays. What cannot be deleted is said, and holds no review back. Under a lock of its own,
+/// as each review begins with it, and two at once would fail over the files that the other deletes.
 func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
+  let locks = "\(home)/\(locksFolderInHome)"
+  try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
+  try whileHolding(
+    "\(locks)/ended-reviews.lock", what: "the deletion of what ended reviews left",
+    heldBy: threadOrProgramOfAReview, say: say
+  ) { try removeWhatEndedReviewsLeftWithTheLockHeld(home: home, say: say) }
+}
+
+private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line) -> Void) throws {
   let listed = try answer([
     "systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "\(unitsOfReviews)*",
   ])

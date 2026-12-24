@@ -82,8 +82,8 @@ func reviewRange(
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  return try inTurn(of: reviewer, home: home, say: say) {
-    try fetchForReviews(clone)
+  return try inTurn(of: reviewer, repository, home: home, say: say) {
+    try fetchForReviews(clone, say: say)
     func none(as why: String) -> RangeTurn? {
       say(.passed("one-gate review: \(clone) has no range to review now, as \(why)"))
       return nil
@@ -133,7 +133,7 @@ func reviewRange(
     /// Said last, so that a fault of it hides nothing of how the range ended.
     func sayWhatWent() throws {
       guard !notReviewed.went.isEmpty else { return }
-      try fetchForReviews(clone)
+      try fetchForReviews(clone, say: say)
       try sayWhatIsToBeRead(in: clone, by: [reviewer], home: home, wentIn: range.tip, say: say)
     }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
@@ -394,7 +394,7 @@ func reviewRangeOfACheckout(
 ) throws -> [String] {
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
-  try fetchForReviews(root)
+  try fetchForReviews(root, say: say)
   try sayWhatIsToBeRead(in: root, by: reviewers, home: home, say: say)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
@@ -496,7 +496,7 @@ func reviewWaiting(
       }
       // refused here, so that a clone whose name no review can be filed by is never the range chosen
       _ = try reviewedName(of: clone)
-      try fetchForReviews(clone)
+      try fetchForReviews(clone, say: say)
     } catch {
       try said(error, of: clone)
       continue

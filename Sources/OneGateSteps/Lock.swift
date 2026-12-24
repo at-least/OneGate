@@ -38,35 +38,37 @@ package func holdTheGateLock(named name: String, in folder: String, say: (Line) 
 }
 
 /// `work`'s answer, with the file `path` held for it, after waiting for another that holds it, which is said
-/// (`takeAndSayTheWait`); `what` names what the file guards. The kernel lets the file go once this process has ended,
+/// (`takeAndSayTheWait`); `what` names what the file guards, and `holder` who may hold it. Two threads of one process wait
+/// for each other as two processes do, and one that holds it already waits for itself without end. The kernel lets the file go once this process has ended,
 /// however it ended.
 package func whileHolding<Made>(
-  _ path: String, what: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void,
-  _ work: () throws -> Made
+  _ path: String, what: String, heldBy holder: String = "the other process",
+  sayingEach period: Duration = .seconds(60), say: (Line) -> Void, _ work: () throws -> Made
 ) throws -> Made {
   let descriptor = try opened(path, what: "the lock of \(what)")
   defer { close(descriptor) }
-  try takeAndSayTheWait(descriptor, LOCK_EX, path, of: what, sayingEach: period, say: say)
+  try takeAndSayTheWait(
+    descriptor, LOCK_EX, path, of: what, heldBy: holder, sayingEach: period, say: say)
   return try work()
 }
 
-/// Takes `lock` of what is at `path`, which guards `what`. Where another process holds it, the wait is said as it begins,
+/// Takes `lock` of what is at `path`, which guards `what`. Where another, `holder`, holds it, the wait is said as it begins,
 /// each `period` it lasts, and as it ends.
 private func takeAndSayTheWait(
   _ descriptor: Int32, _ lock: Int32, _ path: String, of what: String,
-  sayingEach period: Duration, say: (Line) -> Void
+  heldBy holder: String = "the other process", sayingEach period: Duration, say: (Line) -> Void
 ) throws {
   let named = "the lock of \(what)"
   if try takesAtOnce(descriptor, lock, path, what: named) { return }
   let began = ContinuousClock.now
-  say(.passed("one-gate: waiting for the other process that holds \(what) (\(path))"))
+  say(.passed("one-gate: waiting for \(holder) that holds \(what) (\(path))"))
   try during("the wait for \(what)") {
     var next = began + period
     try take(descriptor, lock, path, what: named) {
       guard ContinuousClock.now >= next else { return }
       say(
         .passed(
-          "one-gate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
+          "one-gate: still waiting, for \(seconds(since: began))s now, for \(holder) that holds \(what)"
         ))
       next = .now + period
     }

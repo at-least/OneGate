@@ -306,8 +306,9 @@ func reviewPlan(
 ) throws -> ReviewersThatDidNotFinish {
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
-  let fetched = try attempt(
-    git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+  let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
+    try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+  }
   guard fetched.end == .exited(0) else {
     throw Refused(
       "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
@@ -370,7 +371,7 @@ func reviewPlan(
 /// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
 /// plan, another one where this commit changes it.
 private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
-  try fetchReviewNotes(repository: plan.root, bound: networkBound)
+  try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
   for path in plan.plans {
     let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)
     let short = added.prefix(12)
@@ -476,15 +477,18 @@ func failing(
   return failed
 }
 
-/// `work` as the one review of `reviewer` at a time on this machine, as each of them shares its sign-in.
+/// `work` as the one review of `repository` by `reviewer` at a time on this machine, so that a call by hand and the timer's
+/// run never review one range twice. Reviews of other repositories go on beside it.
 func inTurn<Made>(
-  of reviewer: Reviewer, home: String, say: (Line) -> Void, _ work: () throws -> Made
+  of reviewer: Reviewer, _ repository: String, home: String, say: (Line) -> Void,
+  _ work: () throws -> Made
 ) throws -> Made {
   let locks = "\(home)/\(locksFolderInHome)"
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   return try whileHolding(
-    "\(locks)/review-\(reviewer.name).lock", what: "the reviews of \(reviewer.name)", say: say, work
-  )
+    "\(locks)/review-\(reviewer.name)@\(repository).lock",
+    what: "the reviews of \(repository) by \(reviewer.name)", heldBy: threadOrProgramOfAReview,
+    say: say, work)
 }
 
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
@@ -558,7 +562,7 @@ private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
 private func reviewed(
   _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, say: (Line) -> Void
 ) throws -> ReviewEnd {
-  try inTurn(of: reviewer, home: home, say: say) {
+  try inTurn(of: reviewer, plan.repository, home: home, say: say) {
     let began = ContinuousClock.now
     say(
       .passed(
@@ -596,12 +600,10 @@ private func note(
   say: (Line) -> Void
 ) throws {
   let line = planNoteLine(reviewer, commit: plan.commit, isFirst: plan.isFirst, end: end)
-  try inTurn(of: reviewer, home: home, say: say) {
-    try appendNote(
-      [line], on: plan.commit, of: reviewer, in: plan.root,
-      again: "one-gate review plan \(plan.commit)", answer: plan.answer(of: reviewer, home: home),
-      say: say)
-  }
+  try appendNote(
+    [line], on: plan.commit, of: reviewer, in: plan.root,
+    again: "one-gate review plan \(plan.commit)", answer: plan.answer(of: reviewer, home: home),
+    say: say)
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
 
@@ -684,6 +686,16 @@ func appendNote(
   _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
   answer file: String?, say: (Line) -> Void
 ) throws {
+  try holdingTheRefsOfReviews(of: root, say: say) {
+    try appendNoteWithTheRefsHeld(
+      lines, on: commit, of: reviewer, in: root, again: again, answer: file, say: say)
+  }
+}
+
+private func appendNoteWithTheRefsHeld(
+  _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
+  answer file: String?, say: (Line) -> Void
+) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/one-gate-review-writing/\(reviewer.name)"
   func onOrigin() throws -> String {
@@ -740,10 +752,17 @@ func appendNote(
 }
 
 /// Origin's branches and its review notes fetched into `clone`, so that the reviews read what origin holds.
-func fetchForReviews(_ clone: String) throws {
-  _ = try answer(
-    git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
-  try fetchReviewNotes(repository: clone, bound: networkBound)
+func fetchForReviews(_ clone: String, say: (Line) -> Void) throws {
+  try fetchBranches(of: clone, say: say)
+  try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
+}
+
+/// Origin's branches fetched into `clone`.
+private func fetchBranches(of clone: String, say: (Line) -> Void) throws {
+  _ = try holdingTheRefsOfReviews(of: clone, say: say) {
+    try answer(
+      git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
+  }
 }
 
 /// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, each with
