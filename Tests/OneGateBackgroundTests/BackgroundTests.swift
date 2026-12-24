@@ -844,6 +844,44 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
   }
 }
 
+/// No program runs a gate there until somebody deletes the old file, so the user is told, once, though an earlier fault was
+/// told by then; a repository that has not moved yet is the former program's, and nobody is told.
+@Test func theUserIsToldOfARepositoryThatHoldsBothDescriptions() throws {
+  for holdsBoth in [true, false] {
+    let files = ["onegate.json": "{}"].merging(holdsBoth ? ["one-gate.json": "{}"] : [:]) { $1 }
+    try withApp(gate: "exit 0", files: files) { folder, background in
+      var known = Known()
+      known.fault = .init(text: "origin does not answer", since: Date())
+      known.fault?.alerted = true
+      known.undelivered = .init(text: "The gate failed", since: Date())
+      try FileManager.default.createDirectory(
+        atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+      try background.write(known, of: "app")
+      try background.run()
+      known = try background.read("app")
+      #expect((known.fault != nil) == holdsBoth)
+      #expect(text("\(folder)/alerted").isEmpty)
+      known.fault?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      for _ in 1...2 { try background.run() }
+      let alerted = text("\(folder)/alerted")
+      let told =
+        "app 的背景完整 gate 已經 \(inChinese(alertAfter))無法執行：\nit has moved to one-gate: its main has one-gate.json, "
+        + "and onegate.json still: "
+      #expect(alerted.components(separatedBy: told).count == (holdsBoth ? 2 : 1), "\(alerted)")
+      #expect(alerted.contains("(git rm onegate.json)") == holdsBoth, "\(alerted)")
+      // what its session has not taken yet stays kept, and a mend ends the fault
+      #expect(text("\(folder)/told").isEmpty)
+      #expect(try background.read("app").undelivered == known.undelivered)
+      try git(["rm", "--quiet", "onegate.json"], in: "\(folder)/repository")
+      try write(["one-gate.json": "{}"], in: "\(folder)/repository")
+      try commit("the mend", in: "\(folder)/repository")
+      try background.run()
+      #expect(try background.read("app").fault == nil)
+    }
+  }
+}
+
 @Test func aGateThatRunsOnAnotherSystemAloneIsLeftToIt() throws {
   let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
   try withApp(gate: "exit 1", systems: other.rawValue) { folder, background in

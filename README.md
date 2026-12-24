@@ -1285,8 +1285,10 @@ installed beside it until each repository has moved. You move it in one commit:
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
 runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and
 `one-gate standard --each` leave such a clone out and say so, and what `one-gate test-main` has not told of it yet is
-kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one,
-and `one-gate due` ends with 75 for it.
+kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one.
+No program runs a gate there until that is done: `one-gate test-main` tells the user of it after `alertAfter` in
+Sources/OneGateBackground/Schedule.swift, as of each repository it cannot look at, and `one-gate due` ends with 75 for
+it.
 What goes by no description (`one-gate private-names`, `one-gate trailers`, `one-gate review`) runs there as anywhere.
 
 ### Where the full gate runs
