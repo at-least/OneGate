@@ -245,68 +245,81 @@ package let checkToldOver: Duration = .seconds(1)
 /// `frozen` is `one-gate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
 /// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look.
+///
+/// The groups run side by side, each on a thread of its own, and what each took and refuses is said in the order of the
+/// list once all have ended; that packages are installed first is said as it begins. Each reads the repository's files
+/// alone, but for the packages that a lock names and that are not installed yet, each kind of which is one group's, as
+/// each tool is that OneGate keeps in the home folder. What two would share is one group's work, one after another.
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
   frozen sums: [String: String] = [:], simulatorKeepers: [String] = [],
   tellingOver limit: Duration = checkToldOver, say: @escaping (Line) -> Void = { _ in }
 ) throws {
   let frozen = Set(sums.keys)
-  let times = CheckTimes(limit: limit, say: say)
-  /// One of no name says the times of what it holds itself.
-  func each(_ checks: KeyValuePairs<String?, () throws -> Void>) throws {
-    try refuseTogether(
-      checks.map { name, check in name.map { name in { try times.taking(name, check) } } ?? check })
-  }
-  try each([
-    "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
-    "\(descriptionFile)'s layout": { try refuseADescriptionNotLaidOut(repository: repository) },
-    "what a killed run left": { try refuseNewFilesLeft(repository: repository) },
-    "\(containerFile)": { try refuseADockerfileThatCopies(repository: repository) },
-    "\(containerFile)'s Swift": { try refuseASwiftImageThatMoves(repository: repository) },
-    "configurations of a repository's own": {
+  let groups: KeyValuePairs<String?, @Sendable (_ times: CheckTimes) throws -> Void> = [
+    "the frozen files": { _ in try refuseFrozenFilesChanged(sums, repository: repository) },
+    "\(descriptionFile)'s layout": { _ in try refuseADescriptionNotLaidOut(repository: repository)
+    },
+    "what a killed run left": { _ in try refuseNewFilesLeft(repository: repository) },
+    "\(containerFile)": { _ in try refuseADockerfileThatCopies(repository: repository) },
+    "\(containerFile)'s Swift": { _ in try refuseASwiftImageThatMoves(repository: repository) },
+    "configurations of a repository's own": { _ in
       try refuseConfigurationsOfItsOwn(repository: repository)
     },
-    "instructions of one agent": { try refuseInstructionsOfOneAgent(repository: repository) },
-    "decisions told by who made them": {
+    "instructions of one agent": { _ in try refuseInstructionsOfOneAgent(repository: repository) },
+    "decisions told by who made them": { _ in
       try refuseDecisionsToldByWhoMadeThem(repository: repository, frozen: frozen)
     },
-    nil: {
+    // it says the times of what it holds itself, as that of the packages' settings does
+    nil: { times in
       try refuseSwiftOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
     },
-    "Kotlin": { try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
-    "TypeScript, JavaScript and CSS": {
+    "Kotlin": { _ in try refuseKotlinOffTheStandard(repository: repository, frozen: frozen) },
+    "TypeScript, JavaScript and CSS": { _ in
       try refuseTypeScriptAndCSSOffTheStandard(repository: repository, frozen: frozen)
     },
-    "configurations of Python's tools": {
+    "configurations of Python's tools": { _ in
       try refusePythonToolsConfigured(repository: repository)
     },
-    "Python": { try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
-    "shell": { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
-    nil: {
+    "Python": { _ in try refusePythonOffTheStandard(repository: repository, frozen: frozen) },
+    "shell": { _ in try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
+    nil: { times in
       try refusePackagesOffTheStandard(
         repository: repository, frozen: frozen, systems: systems, times: times)
     },
-    "the Package.resolved files": {
+    "the Package.resolved files": { _ in
       try refusePinsOfAnotherManifest(repository: repository, frozen: frozen)
     },
-    "Xcode projects": {
+    "Xcode projects": { _ in
       try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen)
     },
-    "GitHub's workflow": {
+    "GitHub's workflow": { _ in
       try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems)
     },
-    "simulators of a repository's own": {
+    "simulators of a repository's own": { _ in
       try refuseSimulatorsOfItsOwn(
         repository: repository, frozen: frozen, keepers: simulatorKeepers)
     },
-  ])
+  ]
+  let ran = eachOnAThread(Array(groups)) { name, check in
+    let times = CheckTimes(limit: limit)
+    let result = Result {
+      if let name { try times.taking(name) { try check(times) } } else { try check(times) }
+    }
+    return (said: times.said, result: result)
+  }
+  for line in ran.flatMap(\.said) { say(line) }
+  try refuseTogether(ran.map { group in { try group.result.get() } })
 }
 
-/// Says how long each check of the standard took, of those that took longer than `limit`.
-private struct CheckTimes {
-  let limit: Duration
-  let say: (Line) -> Void
+/// How long each check of one group of the standard took, of those that took longer than `limit`: said once every group
+/// has ended, as they run side by side.
+private final class CheckTimes: ~Sendable {
+  private let limit: Duration
+  private(set) var said: [Line] = []
+
+  init(limit: Duration) { self.limit = limit }
 
   func taking<Result>(_ check: String, _ work: () throws -> Result) rethrows -> Result {
     let began = ContinuousClock.now
@@ -316,7 +329,7 @@ private struct CheckTimes {
         let seconds = (took / .seconds(1)).formatted(
           .number.precision(.fractionLength(1)).grouping(.never).locale(Locale(identifier: "en_US"))
         )
-        say(.passed("gate: the standard: \(check) took \(seconds) s"))
+        said.append(.passed("gate: the standard: \(check) took \(seconds) s"))
       }
     }
     return try work()
@@ -526,6 +539,7 @@ func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws 
   ])
 }
 
+/// The settings first, and the dependencies where SwiftPM answered of every package: one that it cannot read is told once.
 private func refusePackagesOffTheStandard(
   repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
 ) throws {
@@ -534,7 +548,7 @@ private func refusePackagesOffTheStandard(
       .filter { ($0 as NSString).lastPathComponent == "Package.swift" }
   }
   let off = try times.taking("the packages' settings") {
-    try manifests.flatMap { manifest in
+    try atOnce(manifests) { manifest in
       let folder = folderHolding(manifest)
       let off = try swiftTargetsOffTheStandard(
         package: "\(repository)/\(folder)", systems: systems
@@ -547,7 +561,7 @@ private func refusePackagesOffTheStandard(
           + "\(typesThatDoNotSaySendable(package: folder.isEmpty ? "." : folder).joined(separator: " ")) names those "
           + "of every target at once, as warnings"
       ]
-    }
+    }.flatMap(\.self)
   }
   try refuseTogether([
     {
@@ -784,7 +798,7 @@ private func ktfmtWords(options: [String]) throws -> [String] {
 func swiftTargetsOffTheStandard(
   package: String, systems: [GateSystem] = GateSystem.allCases
 ) throws -> [String] {
-  let dump = try answer(["swift", "package", "dump-package"], in: package)
+  let dump = try Manifest.text(in: package)
   guard let described = try JSONSerialization.jsonObject(with: Data(dump.utf8)) as? [String: Any],
     let targets = described["targets"] as? [[String: Any]]
   else {
@@ -896,13 +910,14 @@ private func systemsOffTheStandard(
 private func firstFileForIOS(_ targets: [[String: Any]], package: String) throws -> String? {
   for target in targets
   where ["regular", "executable"].contains(target["type"] as? String ?? "") {
-    let file = try swiftFiles(of: target, package: package).first { file in
+    let files = try swiftFiles(of: target, package: package)
+    let isForIOS = try atOnce(files) { file in
       try String(contentsOfFile: "\(package)/\(file)", encoding: .utf8)
         .split(whereSeparator: \.isNewline).contains {
           $0.contains(/^\s*(?:#(?:if|elseif)\s.*\bos\(iOS\)|(?:\w+\s+)?import\s+UIKit\b)/)
         }
     }
-    if let file { return file }
+    if let first = zip(files, isForIOS).first(where: \.1) { return first.0 }
   }
   return nil
 }

@@ -156,6 +156,27 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   }
 }
 
+/// More of them than there are cores, and in one of them `atOnce` has cores of its own, which it has not in another `atOnce`.
+@Test func eachOnAThreadOfItsOwnBeginsAtOnceAndMayWorkAtOnceItself() {
+  let count = 2 * ProcessInfo.processInfo.activeProcessorCount
+  let begun = DispatchSemaphore(value: 0)
+  let all = DispatchSemaphore(value: 0)
+  let inner = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+  let made = eachOnAThread(Array(0...count)) { item -> Bool in
+    if item == count {
+      for _ in 0..<count where begun.wait(timeout: .now() + 20) != .success { return false }
+      for _ in 0..<count { all.signal() }
+      return atOnce([0, 1]) { index in
+        inner[index].signal()
+        return inner[1 - index].wait(timeout: .now() + 20) == .success
+      } == [true, true]
+    }
+    begun.signal()
+    return all.wait(timeout: .now() + 20) == .success
+  }
+  #expect(made == Array(repeating: true, count: count + 1))
+}
+
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {
   #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
 }

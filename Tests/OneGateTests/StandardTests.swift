@@ -1008,13 +1008,31 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     }
     let each = told(over: .zero)
     #expect(each.allSatisfy { $0.contains(/^gate: the standard: .+ took \d+\.\d s$/) }, "\(each)")
-    for check in [
-      "the list of the Swift files", "swift-format", "the rules on Swift's syntax",
-      "the list of the packages", "the packages' settings",
-    ] {
-      #expect(each.contains { $0.hasPrefix("gate: the standard: \(check) took ") }, "\(each)")
+    // side by side, and told in the order of the list
+    let names = each.compactMap {
+      $0.firstMatch(of: #/the standard: (.+) took/#).map { String($0.1) }
     }
+    let inOrder = [
+      "the frozen files", "the list of the Swift files", "swift-format",
+      "the rules on Swift's syntax", "Python", "the list of the packages", "the packages' settings",
+      "simulators of a repository's own",
+    ]
+    #expect(names.filter(inOrder.contains) == inOrder, "\(each)")
     #expect(told(over: .seconds(3600)) == [])
+  }
+}
+
+/// SwiftPM is asked of a package for its settings and for its dependencies.
+@Test func aManifestThatSwiftPMDoesNotReadIsToldOnce() throws {
+  try inRepository([
+    "Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(planted: \"x\")\n"
+  ]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    let told = "\(refused?.description ?? "")".components(separatedBy: "Invalid manifest")
+    #expect(told.count == 2, "\(told)")
   }
 }
 

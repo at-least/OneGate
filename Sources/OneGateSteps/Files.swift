@@ -101,7 +101,9 @@ package func fromEachText<Answer: Sendable>(
 }
 
 /// What `work` makes of each of `items`, in their order, as many at once as the machine has cores. It throws the first
-/// one's error, in that order, and nothing where `work` throws nothing.
+/// one's error, in that order, and nothing where `work` throws nothing. The items are alike: one called by the work of
+/// another gets the cores divided by the items of that one, so of 20 on 24 cores each works on its own files one after
+/// another. What takes unlike times is given to `eachOnAThread`.
 package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
   _ items: [Item], _ work: @Sendable (Item) throws(Failure) -> Answer
 ) throws(Failure) -> [Answer] {
@@ -119,6 +121,36 @@ package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
     made.append(try answer.get())
   }
   return made
+}
+
+/// What `work` makes of each of `items`, in their order, all at once, each on a thread of its own: for a list that is
+/// written in the code, as nothing else bounds the threads. They mostly wait for programs, and `atOnce` in one of them has
+/// every core.
+package func eachOnAThread<Item: Sendable, Answer: Sendable>(
+  _ items: [Item], _ work: @escaping @Sendable (Item) -> Answer
+) -> [Answer] {
+  // the function's own: each thread leaves its answer in it, and all have ended before it is read
+  let answers = Mutex<[Int: Answer]>([:])
+  let running = DispatchGroup()
+  for (index, item) in items.enumerated() {
+    running.enter()
+    let thread = Thread {
+      let answer = work(item)
+      answers.withLock { $0[index] = answer }
+      running.leave()
+    }
+    // the main thread's, as what reads Swift's syntax goes as deep as the code is nested, and macOS gives others 512 KB
+    thread.stackSize = 8 << 20
+    thread.start()
+  }
+  running.wait()
+  let all = answers.withLock { $0 }
+  return items.indices.map { index in
+    guard let answer = all[index] else {
+      fatalError("the thread of item \(index) of \(items.count) ended with no answer")
+    }
+    return answer
+  }
 }
 
 /// Whether a folder is at the path, a link to one included.

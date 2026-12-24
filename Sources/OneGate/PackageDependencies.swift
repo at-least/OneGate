@@ -270,7 +270,7 @@ extension SwiftPackage {
 }
 
 /// What a manifest says that `swift package describe` leaves out.
-private struct Manifest: Decodable {
+struct Manifest: Decodable {
   struct Target: Decodable {
     let name: String
     let publicHeadersPath: String?

@@ -121,8 +121,9 @@ system does not let it.
   a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
   not hold and that stands in a folder with a file git lists, unless another run goes on in the clone or the system gives
   no lock on the clone's folder, by which it would tell, and says so; `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
-  standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
-  took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
+  standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step. Its checks run side by
+  side, those that share something one after another, and what they say stands in one order each time; each that took
+  longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time, once all have ended. Each file that changed, was
   deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
   git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
   reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
