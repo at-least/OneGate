@@ -123,7 +123,10 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   holds what was read, whole or not at all, as a new file put in its place (`writeWhole` in
   Sources/OneGate/FilesWritten.swift says what that changes of it). One saved or taken away meanwhile is left so and
   refused. One language's refusal leaves the others laid out. A run says at its end, before what it refuses, which files
-  changed during it, by the layout or by another's save. One that is killed may leave its new file beside a file, under
+  changed during it, by the layout or by another's save. Where a manifest is among them, or the move wrote one, it
+  then says which `Package.resolved` is stale for that, as SwiftPM goes by one only while it is of the manifest beside
+  it, and which was stale before, each with the command that mends it. It runs none of them, as SwiftPM may ask the
+  packages' addresses then. One that is killed may leave its new file beside a file, under
   a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
   not hold and that stands in a folder with a file git lists, unless another run goes on in the clone or the system gives
   no lock on the clone's folder, by which it would tell, and says so; `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
@@ -1280,7 +1283,9 @@ installed beside it until each repository has moved. You move it in one commit:
    and write by hand what is to say `one-gate` there. An "an" before the word is written "a", but not one that ends the
    line before: look at those. Read the whole diff of each file it names as one where `one-gate` stood already, as a line
    of it that was about the program before alone was written too.
-3. Run `one-gate test`, then `git add -A` and one commit of it all: `one-gate format` staged the renames alone.
+3. Run the command it gives for each `Package.resolved` whose manifest it wrote, as `one-gate test` refuses its pins until
+   then.
+4. Run `one-gate test`, then `git add -A` and one commit of it all: `one-gate format` staged the renames alone.
 
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
 runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and

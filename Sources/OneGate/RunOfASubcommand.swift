@@ -142,6 +142,8 @@ private func ending(_ work: () throws -> Int32) -> Int32 {
 private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32 {
   // whether the move left anything, once it is made
   var leftByTheMove: Bool?
+  // as they were before one-gate format wrote anything, by the move or by the layout
+  var pins: PinsBeforeALayout?
   let status = ending {
     let root = try Repository(holding: folder).root
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
@@ -153,6 +155,8 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     if moves {
       let status = saidWhenSignalled {
         ending {
+          pins = try PinsBeforeALayout(
+            in: root, frozen: Set(try frozenByTheFormerDescription(in: root).keys))
           leftByTheMove = try clearingWhatAKilledRunLeft(in: root, say: say) {
             try moveFromTheFormerProgram(repository: root, say: say)
           }
@@ -163,6 +167,9 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     }
     let described = try looking(at: .description) {
       try descriptionOfTheGate(in: root, asked: words)
+    }
+    if words == ["format"], pins == nil {
+      pins = try PinsBeforeALayout(in: root, frozen: Set(described.frozen.keys))
     }
     if words.first == "test" {
       say(.passed("gate: one-gate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
@@ -194,10 +201,21 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       return described.gateParts()
     }
   }
+  var arePinsStale = false
+  let ofThePins =
+    isInterrupted
+    ? 0
+    : ending {
+      // whether the layout came to its end or not, as a manifest may be written by then
+      if let pins { arePinsStale = try pins.sayWhichAreStaleNow(say: say) }
+      return 0
+    }
   if let leftByTheMove {
-    say(whatIsNextAfterTheMove(isLaidOut: status == 0, leftAnything: leftByTheMove))
+    say(
+      whatIsNextAfterTheMove(
+        isLaidOut: status == 0, leftAnything: leftByTheMove, arePinsStale: arePinsStale))
   }
-  return status
+  return status == 0 ? ofThePins : status
 }
 
 /// What the description says under a key, as a refusal names it.
