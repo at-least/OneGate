@@ -225,6 +225,23 @@ func theNameInATestIsTakenOutOfWhatNoErrorLeaves(text: String) {
   }
 }
 
+/// A `main()` that throws is what `entry-catches` names, so none is asked for.
+@Test func theNameInAProgramWithATypeThatIsMainAmongTestsIsReadByTheFunctionThatStopsIt() throws {
+  let shape =
+    "@main struct Server { static func main() { print(ProcessInfo.processInfo.hostName) } }"
+  let file = "Tests/ServerForTests/Server.swift"
+  let mended = try mended(shape, of: file)
+  #expect(mended.text == "@main struct Server { static func main() { print(shortHostName()) } }")
+  let program = "import Foundation\n\(mended.function)\n\(mended.text)\n"
+  #expect(swiftFindings(in: program, of: file, builtOnMacOS: true) == [])
+  let printed = try inFolder { folder in
+    try write(["Server.swift": program], in: folder)
+    try buildByTheStandard(["Server.swift"], options: ["-parse-as-library"], in: folder)
+    return try answer(["\(folder)/main"], in: folder)
+  }
+  #expect(printed == (try kernelsName()))
+}
+
 /// What a default names has to be as open as the function is.
 @Test func aNameThatIsAnOpenDefaultIsReadByAFunctionAsOpen() throws {
   let shapes = [

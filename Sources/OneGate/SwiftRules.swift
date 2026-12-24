@@ -293,7 +293,8 @@ private final class SwiftRules: SyntaxVisitor {
       // a program that stands among tests is none: it has no function that uses it, and may end itself
       hostNamesAskedOfFoundation(
         in: tree,
-        isOfTests: tests || isInATestsFolder && !isMain || targetOfTestsAlone != nil,
+        isOfTests: tests || isInATestsFolder && !isMain && !Self.holdsAnEntry(tree)
+          || targetOfTestsAlone != nil,
         converter: converter)
     }
   }
