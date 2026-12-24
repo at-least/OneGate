@@ -29,8 +29,8 @@ struct QuestionsAfterXcodesTests: Sendable {
     secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
 }
 
-/// The reports of macOS of a crash since `start` of a process that held one of the test bundles built in `derivedData`, by
-/// the file of each. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
+/// The reports macOS wrote since `before` of a crash of a process that held one of the test bundles built in `derivedData`,
+/// by the file of each. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
 /// with 0, and neither its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on
 /// 2026-12-24 and is held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at
 /// that time. `say` is told where the reports may not be whole. It throws where there are reports and it is not known
@@ -38,7 +38,7 @@ struct QuestionsAfterXcodesTests: Sendable {
 /// folder that is full is said and no more, as that alone tells of no crash: refused for it, every commit would fail on
 /// that Mac until somebody emptied the folder.
 func reportsOfCrashes(
-  inTestsBuiltIn derivedData: String, since start: Date,
+  inTestsBuiltIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
   asking questions: QuestionsAfterXcodesTests,
   say: (String) -> Void
 ) throws -> [String] {
@@ -49,22 +49,31 @@ func reportsOfCrashes(
   }
   let folder = questions.reports
   let processes = processes(ofTheTestsBuiltIn: derivedData)
-  let found: CrashReportsSince
-  let full: [FullOfReports]
+  let now: CrashReportsHeld
+  let written: [String]
+  let allRenewed: [String]
   do {
-    found = try crashReports(in: folder, since: start)
-    full = try processes.compactMap {
-      try FullOfReports(ofA: $0, in: folder)
-    }
+    let before = try before.get()
+    now = try CrashReportsHeld(in: folder)
+    written = now.written(since: before)
+    allRenewed = now.renewed(since: before)
   } catch {
     throw Refused(
       "whether a process that held them crashed as it exited is not known, as macOS's reports of crashes in "
         + "\(folder) cannot be read: \(error)")
   }
-  let own = try ofTheTests(built: derivedData, among: found.written, asking: questions)
-  if !own.isEmpty { return own }
+  do {
+    let own = try reportsOfTheTests(builtIn: derivedData, among: written, asking: questions)
+    if !own.isEmpty { return own }
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and "
+        + "\(error)\nread whether one of the reports is of these tests, and where none is, run it again: "
+        + written.joined(separator: ", "))
+  }
   for process in processes {
-    let renewed = found.renewed.filter { isReport($0, ofA: process) }
+    let renewed = allRenewed.filter { isReport($0, ofA: process) }
     guard renewed.isEmpty else {
       throw Refused(
         "a process that held them may have crashed as it exited: since they began macOS had a crash of a process named "
@@ -72,30 +81,21 @@ func reportsOfCrashes(
           + removingReports(ofA: process, in: folder))
     }
   }
-  for one in full {
+  for process in processes where now.count(ofA: process) >= reportsMacOSKeeps {
     say(
-      "\(one): whether a process of these tests crashed as it exited is not known, as its report may not have been "
+      "\(saidOfFull(now, ofA: process, in: folder)): whether a process of these tests crashed as it exited is not known, as its report may not have been "
         + "written")
   }
   return []
 }
 
-/// Those of `reports` that name a program of the tests built in `derivedData`.
-private func ofTheTests(
-  built derivedData: String, among reports: [String], asking questions: QuestionsAfterXcodesTests
+/// Those of `reports` that name a program of the tests built in `derivedData`, whatever the process was named: it is the
+/// app where one holds the tests. It throws why that is not known of each.
+func reportsOfTheTests(
+  builtIn derivedData: String, among reports: [String], asking questions: QuestionsAfterXcodesTests
 ) throws -> [String] {
   if reports.isEmpty { return [] }
-  func whoseTheyAreIsNotKnown(as why: String) -> Refused {
-    Refused(
-      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and \(why)\n"
-        + "read whether one of the reports is of these tests, and where none is, run it again: "
-        + reports.joined(separator: ", "))
-  }
-  let ids: [String]
-  do { ids = try identifiersOfTheTests(builtIn: derivedData, asking: questions) } catch {
-    try refuseIfInterrupted()
-    throw whoseTheyAreIsNotKnown(as: "\(error)")
-  }
+  let ids = try identifiersOfTheTests(builtIn: derivedData, asking: questions)
   return try reports.filter { report in
     let text: String
     do {
@@ -104,7 +104,7 @@ private func ofTheTests(
     } catch {
       // one may be put away meanwhile
       if !FileManager.default.fileExists(atPath: report) { return false }
-      throw whoseTheyAreIsNotKnown(as: "\(report) cannot be read: \(error)")
+      throw Refused("\(report) cannot be read: \(error)")
     }
     return ids.contains { text.contains($0) }
   }
@@ -169,49 +169,32 @@ func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) t
   }
 }
 
-/// The reports of crashes in a folder that bear a date since some time.
-struct CrashReportsSince: Equatable {
-  /// Of a crash since then, or of one whose time cannot be read.
-  var written: [String] = []
-  /// Of a crash before it, dated anew by macOS as a later one came for which it had no room (`reportsMacOSKeeps`).
-  var renewed: [String] = []
-}
+/// The reports of crashes a folder of macOS's holds at a time, each with the file's date. A Mac that never wrote one has no
+/// such folder.
+struct CrashReportsHeld {
+  private var dates: [String: Date] = [:]
 
-/// The files of `folder` that hold a crash and bear a date since `start`. A Mac that never wrote one has no such folder.
-func crashReports(in folder: String, since start: Date) throws -> CrashReportsSince {
-  let files = FileManager.default
-  return try filesOfReports(in: folder).reduce(into: CrashReportsSince()) { found, path in
-    // one may be put away meanwhile
-    guard let dated = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date,
-      dated >= start
-    else { return }
-    if let crashed = timeOfTheCrash(in: path), crashed < start {
-      found.renewed.append(path)
-    } else {
-      found.written.append(path)
+  init(in folder: String) throws {
+    let files = FileManager.default
+    guard files.fileExists(atPath: folder) else { return }
+    for name in try files.contentsOfDirectory(atPath: folder) where name.hasSuffix(".ips") {
+      let path = "\(folder)/\(name)"
+      // one may be put away meanwhile
+      dates[path] = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date
     }
   }
-}
 
-private func filesOfReports(in folder: String) throws -> [String] {
-  guard FileManager.default.fileExists(atPath: folder) else { return [] }
-  return try FileManager.default.contentsOfDirectory(atPath: folder).filter {
-    $0.hasSuffix(".ips")
-  }.map { "\(folder)/\($0)" }.sorted()
-}
+  /// Those that were not there at `before`. The time of a crash tells less, as its report is written some time after it.
+  func written(since before: CrashReportsHeld) -> [String] {
+    dates.keys.filter { before.dates[$0] == nil }.sorted()
+  }
 
-/// When the process of a report crashed, as the report says: `2026-12-24 14:01:01.6116 +0800`.
-private func timeOfTheCrash(in path: String) -> Date? {
-  struct Body: Decodable { let captureTime: String }
-  // the report is a JSON of its own after a line of what it is
-  guard let text = FileManager.default.contents(atPath: path),
-    let line = text.firstIndex(of: UInt8(ascii: "\n")),
-    let body = try? JSONDecoder().decode(Body.self, from: Data(text[line...]))
-  else { return nil }
-  let format = DateFormatter()
-  format.locale = Locale(identifier: "en_US_POSIX")
-  format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSS Z"
-  return format.date(from: body.captureTime)
+  /// Those of `before` that macOS dated anew since, as a crash came for which it had no room (`reportsMacOSKeeps`).
+  func renewed(since before: CrashReportsHeld) -> [String] {
+    dates.filter { path, date in before.dates[path].map { $0 < date } ?? false }.keys.sorted()
+  }
+
+  func count(ofA process: String) -> Int { dates.keys.count { isReport($0, ofA: process) } }
 }
 
 /// The end of a sentence that begins with macOS and a crash it had.
@@ -220,18 +203,10 @@ func saidOfRenewed(_ reports: [String]) -> String {
     + "name: \(reports.joined(separator: ", "))"
 }
 
-/// A folder that holds as many reports of processes of one name as macOS keeps.
-struct FullOfReports: CustomStringConvertible {
-  let description: String
-
-  /// Nil where there is room.
-  init?(ofA process: String, in folder: String) throws {
-    let kept = try filesOfReports(in: folder).filter { isReport($0, ofA: process) }.count
-    if kept < reportsMacOSKeeps { return nil }
-    description =
-      "\(folder) holds \(kept) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name "
-      + "(\(removingReports(ofA: process, in: folder)) makes room)"
-  }
+/// Of a folder that holds as many reports of processes of one name as macOS keeps, or more.
+func saidOfFull(_ held: CrashReportsHeld, ofA process: String, in folder: String) -> String {
+  "\(folder) holds \(held.count(ofA: process)) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of "
+    + "one name (\(removingReports(ofA: process, in: folder)) makes room)"
 }
 
 /// Whether macOS named the file for a crash of a process of the name `process`: `xctest-2026-12-24-101500.ips`, a part of
@@ -243,9 +218,9 @@ func isReport(_ path: String, ofA process: String) -> Bool {
     .wholeMatch(of: /\d{4}-\d\d-\d\d-\d{6}(?:\.\d+)?\.ips/) != nil
 }
 
-/// The command that removes the reports `isReport` takes for a process of the name.
+/// The command that removes the reports of a process of the name.
 private func removingReports(ofA process: String, in folder: String) -> String {
-  "rm \"\(folder)/\(process)-\"[0-9]*.ips"
+  "rm \"\(folder)/\(process)-\"[0-9][0-9][0-9][0-9]-*.ips"
 }
 
 /// The names of the processes that run the test bundles built in `derivedData`, by which macOS names their reports: of a

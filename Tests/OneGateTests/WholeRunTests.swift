@@ -214,6 +214,22 @@ private func ran(
   }
 }
 
+/// The commit is run again, and is not said to need no mend where a try failed for itself.
+@Test func anUndecidedRunThatFailedForItselfAtOneTryIsNotToldToNeedNoMend() throws {
+  let step = WhereAGateStopped.parts(["failed at p/a"])
+  let crash = WhereAGateStopped.parts(["failed at p/a"], isOfAnothersCrash: true)
+  for (tries, mayBeTheCommits) in [
+    ([crash, step], true), ([step, crash], true), ([crash, crash], false),
+    ([crash, .nowhereItNames], false),
+  ] {
+    let run = try ran([.exited(1), .exited(1)], stopped: tries).run
+    #expect(!isOfTheCommit(run.failures), "\(tries)")
+    let said = saidInPlaceOfAMend(ofUndecided: run.failures)
+    #expect(said.contains("mend nothing of it") == !mayBeTheCommits, "\(said)")
+    #expect(said.contains("which may be the commit's") == mayBeTheCommits, "\(said)")
+  }
+}
+
 /// Of a run by a program that runs the commit again by itself, which says nothing in place of a mend: one try that failed
 /// for a reason of its own asks for a mend all the same.
 @Test func aFailureForAnotherRepositorysCrashAloneAsksForNoMend() throws {

@@ -107,11 +107,12 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
 }
 
-/// Of a run in which any step failed for another reason, or that a check stopped, the failure is the commit's.
+/// Of a run in which any step failed for another reason, or that a check stopped for one, the failure is the commit's.
 @Test(
   arguments: [
     (["ui"], [], nil, true), (["ui"], ["unit"], nil, false), ([], ["unit"], nil, false),
-    ([], [], nil, false), (["ui"], [], "layout", false),
+    ([], [], nil, false), (["ui"], [], "layout", false), ([], [], "crashed", true),
+    (["ui"], [], "crashed", true), ([], ["unit"], "crashed", false),
   ] as [([String], [String], String?, Bool)])
 func aRunIsOfAnothersCrashWhereEachStepThatFailedIs(
   crash: [String], own: [String], check: String?, isOfAnothersCrash: Bool
@@ -129,6 +130,7 @@ func aRunIsOfAnothersCrashWhereEachStepThatFailedIs(
     },
     Part("q") { (steps) throws(PartStopped) in
       for name in own { try fails(steps, name) }
+      steps.noteAnothersCrash("crashed")
       if let check { try steps.check(check) { throw Refused("broke") } }
     },
   ]

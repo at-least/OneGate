@@ -37,10 +37,11 @@ extension XcodeTestsRan {
     }
   }
 
-  /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since `start`; nil where the
+  /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since `before`; nil where the
   /// record names no such crash. `hasFailedOtherwise` is whether anything but these tests' failures is wrong with the run.
   func crashThatFailedTests(
-    builtIn derivedData: String, since start: Date, hasFailedOtherwise: Bool,
+    builtIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
+    hasFailedOtherwise: Bool,
     asking questions: QuestionsAfterXcodesTests
   ) throws -> CrashThatFailedTests? {
     let crashes = crashes
@@ -50,19 +51,19 @@ extension XcodeTestsRan {
     let whatFailed =
       "\(tests) failed as \(processes.joined(separator: " and ")) crashed while a test ran, which XCTest fails each UI test "
       + "for, whichever repository's tests the process held"
+    let own: [String]
     let reports: [CrashReport]
     do {
-      reports = try reportsOfTheCrashes(
-        of: processes, since: start, inTestsBuiltIn: derivedData, asking: questions)
+      (own, reports) = try reportsOfTheCrashes(
+        of: processes, since: before, inTestsBuiltIn: derivedData, asking: questions)
     } catch let refused as Refused {
       try refuseIfInterrupted()
       return .besideTheFailure("\(whatFailed): \(refused)")
     }
-    let own = reports.filter(\.isOfThisRun)
     if !own.isEmpty {
       return .besideTheFailure(
         "\(whatFailed): it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: "
-          + own.map(\.path).joined(separator: ", "))
+          + own.joined(separator: ", "))
     }
     var left = reports
     var others: [CrashReport] = []
@@ -70,7 +71,7 @@ extension XcodeTestsRan {
       guard let its = left.firstIndex(where: { $0.tells(of: crash) }) else {
         return .besideTheFailure(
           "\(whatFailed): \(CrashReport.whoseIsNotKnown), as no report of its own tells of the crash of \(crash.process)"
-            + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(CrashReport.named(reports))"
+            + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
         )
       }
       others.append(left.remove(at: its))
@@ -98,11 +99,8 @@ struct CrashReport {
   let symbols: Set<String>
   /// What the process had loaded that is neither the system's nor Xcode's: of a process that runs tests, their programs.
   let programs: [String]
-  /// Whether it names a program built for the run it is asked of.
-  let isOfThisRun: Bool
-
   /// `text` is a line of what the report is and then the report, each a JSON of its own.
-  init(_ text: Data, at path: String, builtForThisRun ids: [String]) throws {
+  init(_ text: Data, at path: String) throws {
     struct Body: Decodable {
       struct Thread: Decodable {
         struct Frame: Decodable { let symbol: String? }
@@ -131,8 +129,6 @@ struct CrashReport {
       return !["/System/", "/usr/lib/", "/Library/", "/Applications/"].contains(
         where: path.hasPrefix)
     }.compactMap(\.name)
-    let lowercased = String(decoding: text, as: UTF8.self).lowercased()
-    isOfThisRun = ids.contains { lowercased.contains($0) }
   }
 
   func tells(of crash: CrashNamedByXCTest) -> Bool {
@@ -140,58 +136,61 @@ struct CrashReport {
     // one that names no program of tests does not tell that it was another's
     return process == crash.process && symbols.contains(symbol) && !programs.isEmpty
   }
-
-  /// The end of a sentence that names the reports there are.
-  static func named(_ reports: [CrashReport]) -> String { named(paths: reports.map(\.path)) }
-
-  fileprivate static func named(paths: [String]) -> String {
-    paths.isEmpty
-      ? "; macOS wrote none since the run began"
-      : "; those written since the run began: \(paths.joined(separator: ", "))"
-  }
 }
 
-/// The reports of crashes of `processes` that macOS wrote since `start`. It throws a refusal that begins with
-/// `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run.
+/// The end of a sentence that names the reports there are of `processes`.
+private func named(_ paths: [String], of processes: [String]) -> String {
+  paths.isEmpty
+    ? "; macOS wrote none of a process named \(processes.joined(separator: " or ")) since the run began"
+    : "; those written since the run began: \(paths.joined(separator: ", "))"
+}
+
+/// Of the reports macOS wrote since `before`, those of this run's own tests, by the file of each, and where there is none,
+/// those of `processes`. It throws a refusal that begins with `CrashReport.whoseIsNotKnown` where they do not tell of each
+/// crash, or not whether it was of this run.
 private func reportsOfTheCrashes(
-  of processes: [String], since start: Date, inTestsBuiltIn derivedData: String,
-  asking questions: QuestionsAfterXcodesTests
-) throws -> [CrashReport] {
+  of processes: [String], since before: Result<CrashReportsHeld, any Error>,
+  inTestsBuiltIn derivedData: String, asking questions: QuestionsAfterXcodesTests
+) throws -> (own: [String], reports: [CrashReport]) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
   var paths: [String] = []
   func notKnown(as why: String) -> Refused {
-    Refused("\(CrashReport.whoseIsNotKnown), as \(why)\(CrashReport.named(paths: paths))")
+    Refused("\(CrashReport.whoseIsNotKnown), as \(why)\(named(paths, of: processes))")
   }
+  func ofThese(_ reports: [String]) -> [String] {
+    reports.filter { path in processes.contains { isReport(path, ofA: $0) } }
+  }
+  let now: CrashReportsHeld
+  let written: [String]
+  let renewed: [String]
   do {
-    let found = try crashReports(in: folder, since: start)
-    func ofThese(_ reports: [String]) -> [String] {
-      reports.filter { path in processes.contains { isReport(path, ofA: $0) } }
-    }
-    paths = ofThese(found.written)
-    let renewed = ofThese(found.renewed)
-    if !renewed.isEmpty { throw notKnown(as: "macOS \(saidOfRenewed(renewed))") }
-    for process in processes {
-      if let full = try FullOfReports(ofA: process, in: folder) { throw notKnown(as: "\(full)") }
-    }
-  } catch let refused as Refused {
-    throw refused
+    let before = try before.get()
+    now = try CrashReportsHeld(in: folder)
+    written = now.written(since: before)
+    renewed = ofThese(now.renewed(since: before))
   } catch {
     throw notKnown(as: "macOS's reports of crashes in \(folder) cannot be read: \(error)")
   }
-  if let notWhole { throw notKnown(as: notWhole) }
-  if paths.isEmpty { return [] }
-  let ids: [String]
-  do { ids = try identifiersOfTheTests(builtIn: derivedData, asking: questions) } catch {
+  paths = ofThese(written)
+  let own: [String]
+  do {
+    own = try reportsOfTheTests(builtIn: derivedData, among: written, asking: questions)
+  } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")
   }
-  return try paths.map { path in
-    do {
-      return try CrashReport(
-        try Data(contentsOf: URL(fileURLWithPath: path)), at: path, builtForThisRun: ids)
-    } catch {
+  if !own.isEmpty { return (own, []) }
+  if !renewed.isEmpty { throw notKnown(as: "macOS \(saidOfRenewed(renewed))") }
+  for process in processes where now.count(ofA: process) >= reportsMacOSKeeps {
+    throw notKnown(as: saidOfFull(now, ofA: process, in: folder))
+  }
+  if let notWhole { throw notKnown(as: notWhole) }
+  let reports = try paths.map { path in
+    do { return try CrashReport(try Data(contentsOf: URL(fileURLWithPath: path)), at: path) } catch
+    {
       throw notKnown(as: "\(path) cannot be read: \(error)")
     }
   }
+  return ([], reports)
 }

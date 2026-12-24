@@ -5,8 +5,8 @@ import Foundation
 let failuresRef = "refs/notes/gate-failed"
 
 /// The commits with a whole gate that ended as neither a pass nor surely a failure of theirs: its failed steps passed when
-/// they ran once more, a pass of every step was recorded meanwhile, or the cause may be the machine's, the network's or another repository's crash (`isOfTheCommit`). A ref for each system, a
-/// line for each such run.
+/// they ran once more, a pass of every step was recorded meanwhile, or the cause may be the machine's, the network's or
+/// another repository's crash (`isOfTheCommit`). A ref for each system, a line for each such run.
 let undecidedFolder = "refs/notes/gate-undecided/"
 
 func undecidedRef(of system: GateSystem) -> String {
@@ -124,9 +124,10 @@ private func published(_ failure: Failure) -> String {
 
 /// Whether a run that failed is the commit's failure, by where each of its tries stopped: at each the gate ended by
 /// itself, at a check, a step or a look that is the commit's (`mayStopForTheMachine`), or after its last part for what its
-/// steps did (`StopAfterTheParts`), but where its steps failed for the crash of another repository's test program alone. A try that a signal, its bound or a program's end by a signal ended, or that stopped
+/// steps did (`StopAfterTheParts`). A try that a signal, its bound or a program's end by a signal ended, or that stopped
 /// nowhere it names, as in vain for free memory or by an error of OneGate's own, a record it could not write among them,
-/// says nothing sure of the commit.
+/// says nothing sure of the commit; nor does one whose steps failed for the crash of another repository's test program
+/// alone, whatever the other try came to, as the commit is run again then.
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
   failures.allSatisfy { failure in
     guard failure.run.ownStatus != nil else { return false }

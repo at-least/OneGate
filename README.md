@@ -1180,15 +1180,15 @@ for each clone, with what is left out and why. Each object has the first three k
   be the machine's or the network's: at the container's image and at the fetch of the packages read with a key
   (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). A program of a step that is killed, by the kernel for memory
   too, or that reaches its own bound is a failed step, and so the commit's failure. A try whose steps failed for the
-  crash of another repository's test program alone (`"xcodebuild-test"`, above) is not. The look at the standard
-  downloads as well (OneGate's pinned tools and jars, a project's npm packages), and so may a step: a download that
-  fails there at both tries is the commit's failure by its exit status, 1, though nothing of the commit may be at fault,
-  as the gate does not tell it from another failure there. A look that asks GitHub is the commit's though the mend may
-  be there: a `gh` signed in as an account that does not see a private repository, or a description whose `(formerly` is
-  refused ("A commit, or a text to publish", below). The commit is not due again until it has a pass, and the failure is
-  printed until then or until a later commit ended. `one-gate test --all --note`, run by hand in a clone with that
-  commit checked out, gives the commit its pass. GitHub's run notes each failure of its gate as the commit's, one at the
-  container's image too, as nobody runs it again there.
+  crash of another repository's test program alone (`"xcodebuild-test"`, above) is not. The
+  look at the standard downloads as well (OneGate's pinned tools and jars, a project's npm packages), and so may a step:
+  a download that fails there at both tries is the commit's failure by its exit status, 1, though nothing of the commit
+  may be at fault, as the gate does not tell it from another failure there. A look that asks GitHub is the commit's
+  though the mend may be there: a `gh` signed in as an account that does not see a private repository, or a description
+  whose `(formerly` is refused ("A commit, or a text to publish", below). The commit is not due again until it has a
+  pass, and the failure is printed until then or until a later commit ended. `one-gate test --all --note`, run by hand
+  in a clone with that commit checked out, gives the commit its pass. GitHub's run notes each failure of its gate as the
+  commit's, one at the container's image too, as nobody runs it again there.
 - Though every step passed, the gate gives no pass, and the commit fails, where a step changed files of the checkout in
   a container, where a later part wrote or deleted a file that a step before it ships, and where a step left a folder
   that cannot be removed (`StopAfterTheParts` in Sources/OneGate/WhereAGateStopped.swift): each run of the commit ends
@@ -1206,15 +1206,16 @@ for each clone, with what is left out and why. Each object has the first three k
   not, as exit status 0 would tell nobody of the failure. With 78 the gate itself did not end by itself at a try,
   whether or not a second passed: a signal ended it, as the kernel's for memory, or the bound of the whole run did, or
   its status was over 128, as that of a container a signal ended; or its steps failed for the crash of another
-  repository's test program alone; or it stopped at the container's image (a docker that
-  went away, a mirror that did not answer), at the fetch of the packages read with a key, or at no check, step or look
-  at all (free memory waited for in vain, a pass it could not record, another error of the gate's own). It is noted by
-  itself, a line for each such run in `refs/notes/gate-undecided/<system>`, and the commit stays due, while it is main's
-  tip, until `undecidedAtMost` in Sources/OneGate/Due.swift such runs of it are noted. So each night a test that fails
-  now and then fails first, the run's exit status and last lines tell of it; a night it does not gives the commit its
-  pass; and no commit is run each night for ever. A fault of `one-gate.Dockerfile` that keeps its image from being built
-  or its container from starting, or that it is missing, ends so too: once those runs have ended, `one-gate due` prints
-  `undecidedOnOwnMachine` at each look, and somebody is to read the output.
+  repository's test program alone; or it stopped at the
+  container's image (a docker that went away, a mirror that did not answer), at the fetch of the packages read with a
+  key, or at no check, step or look at all (free memory waited for in vain, a pass it could not record, another error of
+  the gate's own). It is noted by itself, a line for each such run in `refs/notes/gate-undecided/<system>`, and the
+  commit stays due, while it is main's tip, until `undecidedAtMost` in Sources/OneGate/Due.swift such runs of it are
+  noted. So each night a test that fails now and then fails first, the run's exit status and last lines tell of it; a
+  night it does not gives the commit its pass; and no commit is run each night for ever. A fault of
+  `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing,
+  ends so too: once those runs have ended, `one-gate due` prints `undecidedOnOwnMachine` at each look, and somebody is
+  to read the output.
 - `one-gate reads --note` is due of the newest commit of main that has a pass noted on Linux, the tip or one before it,
   as a main that moves each day may have a tip with no pass at every look. It is due where that commit's `one-gate.json`
   is another than the last look's, or `readsHoldFor` in Sources/OneGate/MainsNotes.swift went by since, or
@@ -1274,9 +1275,9 @@ status says the same:
 | --- | --- | --- |
 | 0 | every step passed | the pass, in `refs/notes/gate/<system>` |
 | 75 | every step passed, and origin has no note of it, as it did not take it or git could not read HEAD or the record of the pass | nothing: `one-gate test --all --note` in the same clone notes it once that is mended, and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step does |
-| 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
+| 1 | the commit failed, and is to be mended: the gate ended by itself at each of its two tries, stopped at a check, at a step, after its last part for what a step did, or at a look that is the commit's (above). A step's program that is killed or reaches its own bound is such a step. At both tries a download that fails in a step or in the look at the standard, and on macOS a crash report of which nothing tells whether it is of the tests, or an old one dated anew (`"xcodebuild-test"`), end with 1 too, though nothing of the commit may be at fault: the output says so | the failure, in `refs/notes/gate-failed` |
 | 76 | it failed first as a commit's failure does (1, above), at a check, at a step, after its last part for what a step did, or at a look that is the commit's, and passed when it ran once more: each step that failed where it named steps, else every step. Or nothing ran once more, as a pass of every step was recorded meanwhile, as the last line then says. A step that changed files of the checkout in the first run, which is given no pass for that, is to write them elsewhere, though the second passed | that, in `refs/notes/gate-undecided/<system>` |
-| 78 | it failed, and the machine, the network or another repository may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or each step that failed at a try failed for the crash of another repository's test program alone, on macOS (`"xcodebuild-test"`); or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |
+| 78 | it failed, and the machine, the network or another repository may be the cause: at a try the gate itself was ended by a signal, as the kernel's for memory, or at the bound of the whole run, or ended with a status over 128; or all that failed at a try did so for the crash of another repository's test program, on macOS (`"xcodebuild-test"`), whatever the other try came to; or it stopped at the container's image, at the fetch of the packages read with a key, or at no check, step or look at all, as where it waited for free memory in vain, could not record its pass or met another error of its own. Nothing is wrong with the commit for all that is known, so no mend of it is wanted, unless the last lines say that the other try beside such a crash failed for itself, or the output says that a file of it is at fault: a fault of `one-gate.Dockerfile` that keeps its image from being built or its container from starting, or that it is missing, ends so too. While the commit is main's tip it stays due, and `one-gate due` names it again, until `undecidedAtMost` in Sources/OneGate/Due.swift runs of it ended with 78 or 76; from then on `one-gate due` prints `undecidedOnOwnMachine` for it, and somebody is to read the output. | that, in `refs/notes/gate-undecided/<system>` |
 | 77 | nothing is known of the commit, as its last lines say why: something it needs (above) is lacking, its words are refused, or OneGate met an error of its own | nothing: where a need is lacking, it may run on another machine |
 | 128 and a signal's number | a signal ended it | nothing |
 

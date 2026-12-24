@@ -983,6 +983,9 @@ func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
       for (name, reads) in [("a", ["a"]), ("b", ["b"]), ("any", nil)] as [(String, [String]?)] {
         try steps.step(name, reads: reads) { if broken.entries != nil { throw Refused("broke") } }
       }
+      // nothing of the repository made it fail, so no path is missing
+      steps.noteAnothersCrash("ui")
+      try steps.step("ui", reads: ["a"]) { if broken.entries != nil { throw Refused("broke") } }
     }
     #expect(gateIn([part], in: folder, .all).status == 0)
     let last = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))

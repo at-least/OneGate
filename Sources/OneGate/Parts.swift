@@ -300,7 +300,7 @@ package final class Steps: ~Sendable {
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
-      if case .all(let since?) = running, let read,
+      if case .all(let since?) = running, let read, !failedForAnothersCrash(name),
         !since.paths.contains(where: { readsHold(read + [descriptionFile], $0) })
       {
         sayLine(
@@ -334,12 +334,13 @@ package final class Steps: ~Sendable {
     elsewhere.append((name, system))
   }
 
-  /// A step that cannot run, for a reason of another entry: the part fails by it too.
-  /// Said of a step that fails so, as the run says of a failure of such steps alone that nothing is to be mended for it.
+  /// Said of a check or a step that fails for the crash of another repository's test program, as the run says of a failure
+  /// of such alone that nothing is to be mended for it.
   func noteAnothersCrash(_ name: String) { ofAnothersCrash.insert(name) }
 
   func failedForAnothersCrash(_ name: String) -> Bool { ofAnothersCrash.contains(name) }
 
+  /// A step that cannot run, for a reason of another entry: the part fails by it too.
   func fail(_ name: String, _ why: String) {
     sayLine(.failed("\(part): \(name) \(why)"))
     // a step of the part all the same, which another may name as its suite
@@ -522,7 +523,12 @@ func runParts(
     passed += steps.passed.map { "\(part.name)/\($0)" }
     if steps.failedForWhatShips || unremoved != nil { needARunOfAll = true }
     if let stopped {
-      isOfAnothersCrash = false
+      let failedSteps = steps.failed.map { String($0.dropFirst(part.name.count + 1)) }
+      if stopped.at.isEmpty
+        || !(stopped.at + failedSteps).allSatisfy(steps.failedForAnothersCrash)
+      {
+        isOfAnothersCrash = false
+      }
       say(.failed("\(part.name): \(stopped)"))
       ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
@@ -549,7 +555,7 @@ func runParts(
   ends += left.map { "left \($0), which cannot be removed: delete it" }
   return (
     ends, named, passed, skipped, elsewhere, shipped, needARunOfAll,
-    isOfAnothersCrash: isOfAnothersCrash && !failed.isEmpty && !needARunOfAll
+    isOfAnothersCrash: isOfAnothersCrash && !ends.isEmpty && !needARunOfAll
   )
 }
 

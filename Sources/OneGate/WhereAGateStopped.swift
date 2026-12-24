@@ -8,8 +8,8 @@ enum WhereAGateStopped: Codable, Equatable {
   /// At the checks and the steps it names, each as its last line has them: `failed at src/unit`, `stopped at src/build`.
   /// `needARunOfAll` is said where a step did what a run of those steps by `one-gate test` need not show again: it failed
   /// for a file it ships, though its program passed, or left a folder that cannot be removed, though it passed itself.
-  /// `isOfAnothersCrash` is said where no check stopped it and each step failed as another repository's test program crashed
-  /// on the Mac while its UI tests ran, or as it rests on one that did: nothing of the commit.
+  /// `isOfAnothersCrash` is said where each of them failed as another repository's test program crashed on the Mac while its
+  /// UI tests ran, or as it rests on one that did: nothing of the commit.
   case parts([String], needARunOfAll: Bool = false, isOfAnothersCrash: Bool = false)
   /// After its last part, with no check and no step that failed, for what its steps did.
   case afterItsLastPart(StopAfterTheParts)
