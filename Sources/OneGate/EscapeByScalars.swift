@@ -12,7 +12,7 @@ private let quotes = "'\"\\`".unicodeScalars
 /// shorter, took 1.7 s on 0.64 MB and 8.4 s on 1.28 MB, as its time grows with the square of the count of quotes.
 func quotesEscapedByCharacters(
   in tree: SourceFileSyntax, converter: SourceLocationConverter
-) -> [(line: Int, what: String, fix: String)] {
+) -> [FoundInSwift] {
   let reader = QuotesEscaped(converter: converter)
   reader.walk(tree)
   return reader.found
@@ -142,7 +142,7 @@ private struct Replacement {
 }
 
 private final class QuotesEscaped: SyntaxVisitor {
-  private(set) var found: [(line: Int, what: String, fix: String)] = []
+  private(set) var found: [FoundInSwift] = []
   private let converter: SourceLocationConverter
   /// The calls told of with one that stands after them in their row.
   private var toldOf: Set<SyntaxIdentifier> = []

@@ -596,6 +596,7 @@ private func text(of line: Line) -> String {
     .escapeByScalars, "let a = b.replacing(\"'\", with: \"''\")\n",
     ".replacing(\"'\", with: \"''\") looks for ' by Characters"
   ),
+  (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
 ])
 func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
   rule: SwiftRule, source: String, what: String

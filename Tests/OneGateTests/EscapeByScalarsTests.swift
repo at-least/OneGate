@@ -539,17 +539,11 @@ private func program(_ bodies: [String]) -> String {
     """
 }
 
-/// What a shell prints of each text by each function, each by itself, the program built with this repository's settings.
+/// What a shell prints of each text by each function, each by itself, the program built by the standard's settings.
 private func readBack(_ bodies: [String], after imported: String = "") throws -> [[String]] {
   try inFolder { folder in
     try write(["main.swift": imported + program(bodies)], in: folder)
-    _ = try answer(
-      [
-        "swiftc", "-swift-version", "6", "-warnings-as-errors", "-strict-memory-safety",
-        "-enable-upcoming-feature", "ExistentialAny", "-enable-upcoming-feature",
-        "MemberImportVisibility", "-enable-upcoming-feature", "InternalImportsByDefault",
-        "main.swift", "-o", "main",
-      ], in: folder)
+    try buildByTheStandard(in: folder)
     return try atOnce(Array(bodies.indices)) { body in
       try texts.indices.map { text in
         let script = try answer(["\(folder)/main", "\(body)", "\(text)"], in: folder)

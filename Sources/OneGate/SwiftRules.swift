@@ -40,7 +40,10 @@ func whatTheSwiftRulesFind(
   )
 }
 
-/// The findings of one file, those of `one-owner` and then of `escape-by-scalars` after the others'. All rules are asked
+/// A finding before its file and its rule are written beside it: its line, what is wrong there, and its mend.
+typealias FoundInSwift = (line: Int, what: String, fix: String)
+
+/// The findings of one file, those of the rules that walk the tree by themselves after the others'. All rules are asked
 /// where none are named, those that are coming too.
 func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases
@@ -48,8 +51,7 @@ func swiftFindings(
   let tree = Parser.parse(source: text)
   let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules)
   reader.walk(tree)
-  reader.findLocks(in: tree)
-  reader.findQuotesEscapedByCharacters(in: tree)
+  reader.findWhatWalksByItself(in: tree)
   return reader.findings
 }
 
@@ -60,6 +62,7 @@ enum SwiftRule: String, CaseIterable {
   case testDecides = "test-decides"
   case noCrashInTests = "no-crash-in-tests"
   case stopSaysWhy = "stop-says-why"
+  case noAssert = "no-assert"
   case environmentAtEntry = "environment-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
@@ -77,7 +80,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .oneOwner, .escapeByScalars: .coming
+    case .noAssert, .oneOwner, .escapeByScalars: .coming
     default: .refused
     }
   }
@@ -165,24 +168,18 @@ private final class SwiftRules: SyntaxVisitor {
     findings.append("\(file):\(line): \(what) [\(rule.rawValue)]\n  fix: \(fix)")
   }
 
-  // MARK: Locks
+  // MARK: The rules of a file of their own
 
-  func findLocks(in tree: SourceFileSyntax) {
-    guard rules.contains(.oneOwner) else { return }
-    for (line, what, fix) in locksWithNoOneOwner(
-      in: tree, isATest: tests || isInATestsFolder, converter: converter)
-    {
-      refuse(line: line, what, rule: .oneOwner, fix: fix)
-    }
+  func findWhatWalksByItself(in tree: SourceFileSyntax) {
+    let isATest = tests || isInATestsFolder
+    find(.noAssert) { isATest ? [] : assertsOfADebugBuild(in: tree, converter: converter) }
+    find(.oneOwner) { locksWithNoOneOwner(in: tree, isATest: isATest, converter: converter) }
+    find(.escapeByScalars) { quotesEscapedByCharacters(in: tree, converter: converter) }
   }
 
-  // MARK: Escapes
-
-  func findQuotesEscapedByCharacters(in tree: SourceFileSyntax) {
-    guard rules.contains(.escapeByScalars) else { return }
-    for (line, what, fix) in quotesEscapedByCharacters(in: tree, converter: converter) {
-      refuse(line: line, what, rule: .escapeByScalars, fix: fix)
-    }
+  private func find(_ rule: SwiftRule, _ found: () -> [FoundInSwift]) {
+    guard rules.contains(rule) else { return }
+    for (line, what, fix) in found() { refuse(line: line, what, rule: rule, fix: fix) }
   }
 
   // MARK: XCTest

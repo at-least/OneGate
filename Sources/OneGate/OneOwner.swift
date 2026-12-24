@@ -77,12 +77,12 @@ private struct Fault {
 /// `isATest` has the exceptions alone judged, as a test may hold a lock.
 func locksWithNoOneOwner(
   in tree: SourceFileSyntax, isATest: Bool, converter: SourceLocationConverter
-) -> [(line: Int, what: String, fix: String)] {
+) -> [FoundInSwift] {
   let reader = PlacesOfLocks(converter: converter)
   reader.walk(tree)
   let exceptions = exceptions(in: tree, converter: converter)
   var places = reader.places
-  var found: [(line: Int, what: String, fix: String)] = []
+  var found: [FoundInSwift] = []
   for exception in exceptions {
     // it answers for one lock, so of two on its line the second is found
     let under = places.firstIndex { $0.line == exception.line + 1 }.map { places.remove(at: $0) }

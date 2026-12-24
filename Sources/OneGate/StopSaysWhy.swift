@@ -6,7 +6,8 @@ import SwiftSyntax
 /// The rule `stop-says-why` wants each to be a `fatalError` with its reason, as a release build prints the message of no
 /// other: with Swift 6.4.3 on Linux, a program built by `swiftc -O stop.swift -o stop` printed `Fatal error: said` for
 /// `fatalError("said")`, and for `precondition(a == b, "said")` and `preconditionFailure("said")` ended by the same signal
-/// and printed nothing. Built by `swiftc -Onone` it printed all three. `assert` and `assertionFailure` stop no release build.
+/// and printed nothing. Built by `swiftc -Onone` it printed all three. `assert` and `assertionFailure` stop no release
+/// build, and are the rule `no-assert`'s, which reads them as a `Stop` too, as its mend is the same.
 struct Stop {
   /// The function, without `Swift.`.
   let function: String
@@ -15,12 +16,12 @@ struct Stop {
   private let call: FunctionCallExprSyntax
   /// `Swift.` where it is written.
   private let module: String
-  /// What a `precondition` holds.
+  /// What a `precondition` or an `assert` holds.
   private let condition: LabeledExprSyntax?
   /// The message where one is given, and `file:` and `line:`.
   private let rest: ArraySlice<LabeledExprSyntax>
 
-  init?(_ call: FunctionCallExprSyntax) {
+  init?(_ call: FunctionCallExprSyntax, among functions: Set<String> = Self.functions) {
     let name: String
     if let member = call.calledExpression.as(MemberAccessExprSyntax.self) {
       guard member.base?.trimmedDescription == "Swift" else { return nil }
@@ -29,23 +30,30 @@ struct Stop {
       name = call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text ?? ""
       module = ""
     }
-    guard Self.functions.contains(name), call.leftParen != nil, call.trailingClosure == nil else {
+    guard functions.contains(name), call.leftParen != nil, call.trailingClosure == nil else {
       return nil
     }
     self.call = call
     function = name
     isAStatement = call.parent?.is(CodeBlockItemSyntax.self) == true
     let given = Array(call.arguments)
-    condition = name == "precondition" ? given.first : nil
+    condition = ["precondition", "assert"].contains(name) ? given.first : nil
     rest = given.dropFirst(condition == nil ? 0 : 1)
   }
 
-  /// Whether it is a `precondition(false, …)` with statements after it, as one the compiler wants for a value to return:
-  /// it warns of each that stands after a `fatalError`, which it knows never returns.
+  /// Whether it is a `precondition(false, …)` or an `assertionFailure` with statements after it, as one the compiler wants
+  /// for a value to return: it warns of each that stands after a `fatalError`, which it knows never returns.
   var stopsWhatFollows: Bool {
-    condition?.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.false)
-      && Self.isFollowed(call.parent)
+    (holdsNothing || function == "assertionFailure") && Self.isFollowed(call.parent)
   }
+
+  /// Whether its condition is `false`.
+  private var holdsNothing: Bool {
+    condition?.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.false)
+  }
+
+  /// The condition whose failure it tells of, nil where it is reached only once something failed.
+  var held: String? { holdsNothing ? nil : condition?.expression.trimmedDescription }
 
   /// Whether `one-gate format` writes it: the rest are the refusal's to tell.
   var isWrittenByTheFormat: Bool {

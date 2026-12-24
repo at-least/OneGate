@@ -388,7 +388,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
     build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
-    else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, stand.
+    else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, are the next rule's.
+  - `no-assert`, which is coming, as `one-owner` is (below): `assert` and `assertionFailure` outside a test and a folder
+    whose name ends in `Tests`, `Swift.` before them or not. A release build leaves both out, so the state they tell of
+    goes on there and nobody is told. The finding writes both ways out: the `fatalError` that `stop-says-why` wants,
+    where the program cannot go on, and a line to the errors where it can. One in the clause of an `#if DEBUG`
+    stands, as it says itself that it is of a debug build alone, and is the place for a check too slow for a release;
+    so does one in a file that declares a function of that name. Not seen: one given as a value (`let check = assert`).
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
     `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
     target that starts programs has.
