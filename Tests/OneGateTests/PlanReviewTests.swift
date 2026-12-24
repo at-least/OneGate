@@ -572,6 +572,24 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
   }
 }
 
+/// It is no fault of the clone's, which git fsck would name.
+@Test func theIdOfAFileOrOfATreeIsToldAsNoCommits() throws {
+  try inRepository(["a": "1"]) { folder in
+    let file = try gitAnswer(["rev-parse", "HEAD:a"], in: folder)
+    let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+    try git(["tag", "--annotate", "--message", "a file", "of-a-file", file], in: folder)
+    for (name, kind) in [(file, "blob"), (tree, "tree"), ("of-a-file", "blob")] {
+      let refused = #expect(throws: Refused.self) {
+        try commitNamed(name, whichTells: "whether \(name) is a commit", in: folder)
+      }
+      #expect(
+        refused?.description
+          == "\(name) names a \(kind) in \(folder), and no commit: give the id of a commit, as git log names them"
+      )
+    }
+  }
+}
+
 /// A commit of a finished line that git cannot read is no answer that the clone lacks it, by which a reviewer that has
 /// begun would be taken for one that has not; one the clone lacks is passed over.
 @Test func aCommitGitCannotReadIsNoAnswerThatTheCloneLacksIt() throws {

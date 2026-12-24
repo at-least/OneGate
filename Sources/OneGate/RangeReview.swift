@@ -200,13 +200,23 @@ func mendOfWhatIsLacking(in clone: String) throws -> String {
 /// The commit `name` names, whole, nil where it names none that `clone` holds: the one way a commit is looked up, for a
 /// command that is given one too. What git warns of beside the commit is no part of it. Where git cannot read the commit,
 /// or tells of a fault that may be why it finds none, that is no such answer, and is refused with `what` as what is not
-/// known and with git's words.
+/// known and with git's words. The name of a file's or a tree's object is refused as that, as nothing is wrong with the clone
+/// then.
 func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
   -> String?
 {
   let (end, commit, errors) = try attemptWithErrorsApart(
     git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"]), in: clone)
   if end == .exited(0) { return commit }
+  let named = try answerWhereItPasses(
+    git(["rev-parse", "--verify", "--quiet", "\(name)^{}"]), in: clone)
+  if let named, !named.isEmpty,
+    let kind = try answerWhereItPasses(git(["cat-file", "-t", named]), in: clone), kind != "commit"
+  {
+    throw Refused(
+      "\(name) names a \(kind) in \(clone), and no commit: give the id of a commit, as git log names them"
+    )
+  }
   var why = "git rev-parse ended with \(end): \(errors)"
   // of a name of nothing it ends with 1 and prints nothing, and so it does of a ref that stands and its commit does not
   if end == .exited(1), errors.isEmpty {
