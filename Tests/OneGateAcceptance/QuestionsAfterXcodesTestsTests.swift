@@ -96,6 +96,7 @@ private let xcrun = """
 /// The Xcode in use is the one DEVELOPER_DIR names, or the folder `Xcode` beside this.
 private let xcodeSelect = #"""
   #!/bin/sh
+  echo "$*" >>"${0%/*}/xcode-asked"
   echo "${DEVELOPER_DIR:-${0%/*}/Xcode}"
   """#
 
@@ -122,6 +123,8 @@ private struct Ran {
   let reports: String
   /// What pgrep was asked.
   let asked: String
+  /// What xcode-select was asked, once for each time that what Xcode holds was read.
+  let xcodeAsked: String
   /// What the run's record holds, where a refusal names it.
   let record: String?
   /// Where the gate stopped, as it tells the program that started it.
@@ -174,7 +177,8 @@ private func run(
       "xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep, "xcode-select": xcodeSelect,
     ],
     planted: [
-      "asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": "", "Xcode/Toolchains/.keep": "",
+      "asked": "", "xcode-asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": "",
+      "Xcode/Toolchains/.keep": "",
     ].merging(planted) {
       $1
     }, and: moreSteps,
@@ -196,6 +200,7 @@ private func run(
     return Ran(
       end: end, text: text.asOneLog, reports: "\(state)/reports",
       asked: try String(contentsOfFile: "\(state)/asked", encoding: .utf8),
+      xcodeAsked: try String(contentsOfFile: "\(state)/xcode-asked", encoding: .utf8),
       record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) },
       stopped: (try? String(contentsOfFile: "\(state)/stopped", encoding: .utf8)) ?? "")
   }
@@ -329,7 +334,7 @@ func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: St
   #expect(
     ran.says(
       "every test passed, but a process that held them may have crashed as it exited: macOS wrote reports of crashes since "
-        + "they began, and "), "\(ran.text)")
+        + "they began, or dated old ones anew, and "), "\(ran.text)")
   #expect(ran.says(why), "\(ran.text)")
   #expect(
     ran.says("and where none is, run it again: \(ran.reports)/\(first)"), "\(ran.text)")
@@ -970,6 +975,26 @@ func aCrashOfBeforeTheTestsBeganFailedNoneOfThem(second: String, began: String, 
     #expect(ran.text.contains("it is not known whose crash it was, as "), "\(ran.text)")
     #expect(ran.text.contains(notKnown.replacing("/REPORTS", with: ran.reports)), "\(ran.text)")
   }
+}
+
+/// What Xcode holds is some ten thousand files, read to tell its own from what was built.
+@Test func whatXcodeHoldsIsReadOnceAStepAndOnlyWhereAReportAsksForIt() throws {
+  // one report written since, and one dated anew
+  let both = kept(24, of: "xctest").merging([
+    "reports/\(old)": report(),
+    "run-does":
+      #"touch "$state/reports/\#(old)"; cp "$state/written/"* "$state/reports/"; [ ! -e "$state/fails" ] || exit 65"#,
+  ]) { $1 }
+  let passed = try run(both.merging(["written/\(first)": report()]) { $1 })
+  #expect(passed.end == .exited(0), "\(passed.text)")
+  let failed = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report()], adding: both.merging(["fails": ""]) { $1 })
+  #expect(failed.text.contains(nothingIsToBeMended), "\(failed.text)")
+  for ran in [passed, failed] { #expect(ran.xcodeAsked == "-p\n", "\(ran.text)") }
+  let withNone = try run([:])
+  #expect(withNone.end == .exited(0), "\(withNone.text)")
+  let failedWithNone = try runOfTestsThatFail(["flies()": [crash()]], reports: [:])
+  for ran in [withNone, failedWithNone] { #expect(ran.xcodeAsked == "", "\(ran.text)") }
 }
 
 /// The crash it was dated anew for is the same, and so another repository's as the old one is.

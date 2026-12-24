@@ -160,13 +160,16 @@ private func reportsOfTheCrashes(
   let mayHaveCrashed = Set(processes).union(
     OneGateSteps.processes(ofTheTestsBuiltIn: build.derivedData)
   ).sorted()
-  let own: [CrashOfTheBuild]
-  let others: [CrashNotOfTheBuild]
-  let mayBeOwn: String?
+  let renewed = mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }
+  var own: [CrashOfTheBuild] = []
+  var others: [CrashNotOfTheBuild] = []
+  var mayBeOwn: String?
   do {
-    (own, others) = try crashes(toldBy: written, of: build, runBy: mayHaveCrashed, say: say)
-    mayBeOwn = try whyOneMayBeOfTheTests(
-      among: mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }, of: build)
+    if !(written + renewed).isEmpty {
+      let built = try ProgramsBuilt(of: build)
+      (own, others) = try crashes(toldBy: written, of: built, runBy: mayHaveCrashed, say: say)
+      mayBeOwn = whyOneMayBeOfTheTests(among: renewed, of: built)
+    }
   } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")

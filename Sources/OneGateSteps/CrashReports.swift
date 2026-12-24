@@ -66,20 +66,25 @@ func reportsOfCrashes(
         + "\(folder) cannot be read: \(error)")
   }
   let written = now.written(since: then)
+  let told = written + processes.flatMap { now.renewed(ofA: $0, since: then) }
+  let built: ProgramsBuilt?
   do {
-    let own = try crashes(toldBy: written, of: build, runBy: processes, say: say).own
-    if !own.isEmpty { return own }
+    built = try told.isEmpty ? nil : ProgramsBuilt(of: build)
+    let own = try built.map {
+      try crashes(toldBy: written, of: $0, runBy: processes, say: say).own
+    }
+    if let own, !own.isEmpty { return own }
   } catch {
     try refuseIfInterrupted()
     throw Refused(
-      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, and "
-        + "\(error)\nread whether one of the reports is of these tests, and where none is, run it again: "
-        + written.joined(separator: ", "))
+      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, or "
+        + "dated old ones anew, and \(error)\nread whether one of the reports is of these tests, and where none is, "
+        + "run it again: \(told.joined(separator: ", "))")
   }
   for process in processes {
     let noRoom = now.saidOfNoRoom(for: process, since: then)
     let renewed = now.renewed(ofA: process, since: then)
-    if let why = try whyOneMayBeOfTheTests(among: renewed, of: build) {
+    if let why = built.flatMap({ whyOneMayBeOfTheTests(among: renewed, of: $0) }) {
       throw Refused(
         "a process that held them may have crashed as it exited: since they began macOS had a crash of a process named "
           + "\(process), and it \(why)\nmake room for its next report, and run it again"
@@ -116,16 +121,14 @@ struct CrashNotOfTheBuild {
   }
 }
 
-/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `build`, whatever its
+/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `built`, whatever its
 /// name was: it is the app where one holds the tests, and it may be a tool of theirs. It throws why that is not known of
 /// one that macOS named for a process of `processes` or for a program built. `say` is told of any other that cannot be
 /// read, as each crash on the Mac leaves one and no run is to be refused for it.
 func crashes(
-  toldBy reports: [String], of build: BuildForTests, runBy processes: [String],
+  toldBy reports: [String], of built: ProgramsBuilt, runBy processes: [String],
   say: (String) -> Void
 ) throws -> (own: [CrashOfTheBuild], others: [CrashNotOfTheBuild]) {
-  if reports.isEmpty { return ([], []) }
-  let built = try ProgramsBuilt(of: build)
   let read = try reports.compactMap { path in
     do { return try CrashReport(readFrom: path) } catch {
       let process = process(ofTheReport: path)
@@ -236,16 +239,14 @@ struct CrashReportsHeld {
 private let reportsRoomIsMadeFor = 3
 
 /// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests of
-/// `build`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
+/// `built`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
 /// names other programs than these the crash was of others, and this is nil. They and the process, which may be the
 /// app that hosts the tests, are told by their names, as an earlier build of the same has other UUIDs. A copy of a
 /// library of Xcode's is a program of others here: a process that ran these tests to their end names their bundle
 /// beside it.
 func whyOneMayBeOfTheTests(
-  among renewed: [String], of build: BuildForTests
-) throws -> String? {
-  if renewed.isEmpty { return nil }
-  let built = try ProgramsBuilt(of: build)
+  among renewed: [String], of built: ProgramsBuilt
+) -> String? {
   for path in renewed {
     let why: String
     do {

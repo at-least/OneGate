@@ -44,7 +44,8 @@ private func filesIn(_ folder: String) -> [String] {
 
 /// The programs, libraries and bundles that a build for tests left, but for Xcode's own, by which a report of a crash is
 /// told to be of it: a process may crash in any of them, and one of this build may hold no test bundle, as a tool of its
-/// own.
+/// own. Making one reads each file that Xcode holds for tests, so a step makes one, and only where a report is there to
+/// be told.
 struct ProgramsBuilt {
   /// The UUID of each, for each processor it was built for, in small letters, as a report names what a process had loaded.
   private var ids: Set<String> = []
