@@ -112,6 +112,22 @@ private func reviewed(
     ])
 }
 
+/// Each machine writes the time in its own zone, so the later of two may be the lesser as text.
+@Test func theNewestFindingIsTheOneRaisedLastWhateverTheZoneOfItsMachine() throws {
+  func finding(_ id: String, raised: String) throws -> Finding {
+    try #require(Finding(id: "kite/\(id)", file: findingFile(raised: raised, title: id)))
+  }
+  let given = [
+    try finding("a-day-before", raised: "2026-12-20T10:00:00+0800"),
+    // 01:30 and 02:00 of the 21st in UTC
+    try finding("first", raised: "2026-12-21T09:30:00+0800"),
+    try finding("second", raised: "2026-12-21T02:00:00+0000"),
+    try finding("with-no-time", raised: "some day"),
+  ]
+  #expect(
+    inTheOrderToHandle(given).map(\.title) == ["second", "first", "a-day-before", "with-no-time"])
+}
+
 /// `count` open findings of `kite`, one raised each minute, the last of them a review that failed.
 private func findingsRaisedEachMinute(_ count: Int) -> [String: String] {
   Dictionary(

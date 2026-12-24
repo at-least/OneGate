@@ -97,15 +97,22 @@ func closingCommands(_ id: String) -> String {
 /// The open findings in the order a session is shown them: the points, the newest first, then the reviews that failed,
 /// whose fault is the review's and not the repository's.
 package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
-  findings.sorted { a, b in
-    let (x, y) = (a["kind"] == "failed", b["kind"] == "failed")
-    return x != y ? y : isNewer(a, b)
-  }
+  let newest = newestFirst(findings)
+  return newest.filter { $0["kind"] != "failed" } + newest.filter { $0["kind"] == "failed" }
 }
 
-private func isNewer(_ a: Finding, _ b: Finding) -> Bool {
-  let (s, t) = (a["raised"] ?? "", b["raised"] ?? "")
-  return s != t ? s > t : a.id.compare(b.id, options: .numeric) == .orderedAscending
+/// By the time each was raised, which each machine writes in its own zone, so never by the text of it; one that gives no
+/// time (`reviewTimeFormat`) is the oldest. Those of one time are in the order of their ids.
+private func newestFirst(_ findings: [Finding]) -> [Finding] {
+  let format = reviewTimeFormat()
+  let timed = findings.map { finding -> (finding: Finding, raised: Date) in
+    let raised = finding["raised"].flatMap { format.date(from: $0) }
+    return (finding, raised ?? .distantPast)
+  }
+  return timed.sorted { a, b in
+    guard a.raised == b.raised else { return a.raised > b.raised }
+    return a.finding.id.compare(b.finding.id, options: .numeric) == .orderedAscending
+  }.map(\.finding)
 }
 
 /// How many of the open findings `one-gate review findings`, given the words after it, is asked for: the newest so many,
@@ -164,7 +171,7 @@ package func review(
     }
     let shown = inTheOrderToHandle(
       // a failed review is as new as a point raised then
-      Array(open.sorted(by: isNewer).prefix(asked ?? open.count)))
+      Array(newestFirst(open).prefix(asked ?? open.count)))
     let left = open.count - shown.count
     let lines = shown.map { finding in
       let of = [finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" }]
