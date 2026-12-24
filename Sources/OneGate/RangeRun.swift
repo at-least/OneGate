@@ -40,7 +40,8 @@ func rangePrompt(
     title>`, then the sections Where, What is wrong, How checked, Proof. A proof (a test, a script, a patch) goes \
     in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
     a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
-    is left out. Nothing found is a normal answer. The last line of your answer is `Points raised: <n>`, the \
+    is left out. Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything \
+    there, as the folder of a point that did not hold, is a failed review. The last line of your answer is `Points raised: <n>`, the \
     number of point files you wrote (0 for nothing found).
     """
 }
@@ -185,9 +186,8 @@ private struct RangeUnderReview {
       switch given.end {
       case .points(let count):
         do {
-          let read = try foundAnswer(in: found, raised: count)
-          try read.refuseAValue(of: reviewer.values(), under: found)
-          answered.given = read
+          answered.given = try foundAnswer(
+            in: found, raised: count, withoutValuesOf: reviewer.values())
         } catch {
           // the review failed after all, by the points it wrote
           try Data(given.keptOfAFailure.utf8).write(to: URL(fileURLWithPath: answer))

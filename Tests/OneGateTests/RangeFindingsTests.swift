@@ -27,7 +27,7 @@ private func read(
     try write(files, in: found)
     try more(found)
     do {
-      return .answer(try foundAnswer(in: found, raised: count))
+      return .answer(try foundAnswer(in: found, raised: count, withoutValuesOf: [:]))
     } catch let refused as Refused {
       return .refused("\(refused)")
     }
@@ -84,6 +84,20 @@ private func read(
   .get()
   #expect(big.points.first?.proofs == [])
   #expect(big.leftOut == ["found/1/, of 1048577 bytes, past the 1048576 a point's proofs may hold"])
+}
+
+/// An answer that raised no point beside a file in found/ is refused with the file's name, as any other answer its files
+/// contradict: what the reviewer wrote there would be read by nobody.
+@Test(arguments: [
+  (["notes.txt": "n\n"], "found/notes.txt, which is no point's file <n>.md or folder <n>/"),
+  (["01.md": "# One\n"], "found/01.md, which is no point's file <n>.md or folder <n>/"),
+  (["1/run.sh": "true\n"], "found/1/, of no point"),
+])
+func whatIsFoundBesideNoPointIsRefused(files: [String: String], named: String) throws {
+  #expect(
+    try read(files, raised: 0)
+      == .refused("its last line says 0 points, and found/ holds \(named)"))
+  #expect(try read([:], raised: 0) == .answer(FoundAnswer(points: [], leftOut: [])))
 }
 
 private let range = ReviewRange(
@@ -196,17 +210,22 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 /// variable the reviewer was given; an answer without one is taken.
 @Test func aPointThatHoldsAValueTheReviewerWasGivenIsRefused() throws {
   let values = ["A_KEY": "the-key"]
-  for (files, held) in [
-    (["1.md": "# A kite\n\nthe key\n"], false), (["1.md": "# A kite\n\nit is the-key\n"], true),
-    (["1.md": "# the-key\n"], true),
-    (["1.md": "# A kite\n", "1/env.txt": "A_KEY=the-key\n"], true),
-    (["1.md": "# A kite\n", "1/the-key": "\n"], true),
+  for (files, raised, held) in [
+    (["1.md": "# A kite\n\nthe key\n"], 1, false),
+    (["1.md": "# A kite\n\nit is the-key\n"], 1, true),
+    (["1.md": "# the-key\n"], 1, true),
+    (["1.md": "# A kite\n", "1/env.txt": "A_KEY=the-key\n"], 1, true),
+    (["1.md": "# A kite\n", "1/the-key": "\n"], 1, true),
+    (["1.md": "# A kite\n", "the-key": "\n"], 1, true),
+    // of which the refusal of what stands beside no point would name the file
+    (["the-key": "\n"], 0, true),
   ] {
     try inFolder { found in
       try write(files, in: found)
-      let answer = try foundAnswer(in: found, raised: 1)
       var said = ""
-      do { try answer.refuseAValue(of: values, under: found) } catch { said = "\(error)" }
+      do {
+        _ = try foundAnswer(in: found, raised: raised, withoutValuesOf: values)
+      } catch { said = "\(error)" }
       #expect(said.contains("held the value of A_KEY") == held, "\(files)")
       #expect(!said.contains("the-key"))
     }

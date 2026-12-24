@@ -468,8 +468,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
   }
 }
 
-/// A proof that holds a key is left out (`foundAnswer`), so the reviewer is told how to write one that needs a key.
-@Test func thePromptOfARangeSaysHowAProofHoldsAMadeUpKey() throws {
+/// A proof that holds a key is left out, and 0 points beside anything in found/ are a failed review (`foundAnswer`), so the
+/// reviewer is told how to write a proof that needs a key, and to leave nothing where it found nothing.
+@Test func thePromptOfARangeSaysWhatIsLeftOutAndWhatFails() throws {
   try inRepository(["a": "1"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let prompt = try rangePrompt(
@@ -482,5 +483,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
         " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "
           + "pieces as the proof runs, and a proof that holds a whole one is left out. "),
       "\(prompt)")
+    #expect(
+      prompt.contains(
+        " Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything there, as the "
+          + "folder of a point that did not hold, is a failed review. "), "\(prompt)")
   }
 }

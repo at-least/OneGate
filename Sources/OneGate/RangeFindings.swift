@@ -16,10 +16,15 @@ struct FoundAnswer: Equatable {
 
   /// Refused where what is to be written to the findings' repository, the proofs under `found` too, holds the value of
   /// a variable the reviewer was given.
-  func refuseAValue(of values: [String: String], under found: String) throws {
+  fileprivate func refuseAValue(of values: [String: String], under found: String) throws {
+    if let name = nameOfAValue(in: Data(leftOut.joined(separator: "\n").utf8), of: values) {
+      throw Refused(
+        "a name in found/ held the value of \(name), which the reviewer was given, so nothing of it is kept"
+      )
+    }
     for point in points {
       let proofs = point.proofs.map { "\(point.number)/\($0)" }
-      let words = ([point.title, point.text] + proofs + leftOut).joined(separator: "\n")
+      let words = ([point.title, point.text] + proofs).joined(separator: "\n")
       let files = try proofs.map { try Data(contentsOf: URL(fileURLWithPath: "\(found)/\($0)")) }
       for data in [Data(words.utf8)] + files {
         guard let name = nameOfAValue(in: data, of: values) else { continue }
@@ -39,9 +44,12 @@ let proofsBound = 1 << 20
 /// a link would bring a file of the machine into the findings' repository: a link or anything else is left out and
 /// named, and so is a name that is no point's file `<n>.md` or folder `<n>/`, a folder of proofs past
 /// `proofsBound`, and a proof that holds a key, or whose path does (`whyLeftOutForAKey`). Refused, with why, where
-/// the point files are not `1.md` to `<count>.md`, or one is past `proofsBound`, no UTF-8 or has no title line, as
-/// then the last line or the files are wrong.
-func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
+/// the point files are not `1.md` to `<count>.md`, where anything stands there beside a count of 0, whose review writes no
+/// finding to name it in, or where a point's file is past `proofsBound`, no UTF-8 or has no title line, as then the last
+/// line or the files are wrong; and where any of it holds one of `values`, which the reviewer was given.
+func foundAnswer(
+  in found: String, raised count: Int, withoutValuesOf values: [String: String]
+) throws -> FoundAnswer {
   var leftOut: [String] = []
   var files: [Int: String] = [:]
   var folders: Set<Int> = []
@@ -112,7 +120,14 @@ func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
   for number in folders.subtracting(numbers).sorted() {
     leftOut.append("found/\(number)/, of no point")
   }
-  return FoundAnswer(points: points, leftOut: leftOut)
+  let answer = FoundAnswer(points: points, leftOut: leftOut)
+  // before the refusal below, which names what is left out
+  try answer.refuseAValue(of: values, under: found)
+  guard count > 0 || leftOut.isEmpty else {
+    throw Refused(
+      "its last line says 0 points, and found/ holds \(leftOut.joined(separator: "; "))")
+  }
+  return answer
 }
 
 /// Why the proof at `path` in `folder`, which the reviewer knows as `called`, is left out for a key (`kindsOfKeys`) in it or
