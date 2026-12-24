@@ -49,17 +49,12 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "7ded0f7d7303bd6791ec9239ef768a98576f8f88fb3435d771753287b7cde386"
+package let hashOfWhatRunsAStep = "ad6d294f4ebfb51e89c88fed3d77c07437675f99189847f8867c2686e2894efb"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "7ded0f7d: since the first counts were written, what a record holds, what is said of it and which passes "
-  + "serve a step changed, a tool being named there by the part and the step it is started for, where this "
-  + "system runs that, and one that is not found being told as such in a container too, and where the "
-  + "variables, limits and rights of a container stand, the bound and the end of `reading`, by which OneGate "
-  + "asks git and runs no step, and a clock that tests alone give; and a step of \"xcodebuild-test\" that fails"
-  + " for the crash of another repository's test program alone is told as one for which nothing is to be "
-  + "mended here, while what such a step is refused for that was no failure before is what its own count is "
-  + "raised for; a step of any other kind is started, ended and judged as before"
+  "ad6d294f: which refusal a step of \"xcodebuild-test\" gets that failed for a crash changed: a report that "
+  + "names the system's and Xcode's own programs alone tells no more that the crash was another repository's;"
+  + " such a step failed before as it does now, and no step that passes is judged by it"

@@ -30,13 +30,14 @@ package struct QuestionsAfterXcodesTests: Sendable {
     secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
 }
 
-/// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
-/// with 0, and neither its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on
-/// 2026-12-24 and is held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at
-/// that time. `say` is told where the reports may not be whole. It throws where there are reports and it is not known
-/// whose they are, and where macOS had a crash of a process of the tests' name and may have written no report of it. A
-/// folder that is full is said and no more, as that alone tells of no crash: refused for it, every commit would fail on
-/// that Mac until somebody emptied the folder.
+/// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process
+/// that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends with 0, and neither
+/// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24 and is
+/// held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
+/// `say` is told where the reports may not be whole. It throws where there are reports and it is not known whose they
+/// are, and where macOS had a crash of a process of the tests' name and may have written no report of it. A folder
+/// that is full is said and no more, as that alone tells of no crash: refused for it, every commit would fail on that
+/// Mac until somebody emptied the folder.
 ///
 /// None of them is of an exit test that crashes as it is to. Swift Testing takes the port away from its child by which a
 /// process asks for a report, and macOS wrote the one of such a crash to /Library/Logs/DiagnosticReports, as was seen with
@@ -100,6 +101,21 @@ struct CrashOfTheBuild {
   let heldTests: Bool
 }
 
+/// A crash of a process that had nothing loaded of what the run built.
+struct CrashNotOfTheBuild {
+  let report: CrashReport
+  /// The names of what it had loaded that is neither the system's nor Xcode's, by which it was another repository's. Where
+  /// there is none nothing tells whose it was: the app that runs UI tests is Xcode's, as are the libraries it holds, and it
+  /// may crash before it has loaded the tests, this run's as any other's.
+  let programs: [String]
+
+  /// Whether it is `crash`, and another repository's.
+  func tells(of crash: CrashNamedByXCTest) -> Bool {
+    guard let symbol = crash.symbol else { return false }
+    return report.process == crash.process && report.symbols.contains(symbol) && !programs.isEmpty
+  }
+}
+
 /// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `build`, whatever its
 /// name was: it is the app where one holds the tests, and it may be a tool of theirs. It throws why that is not known of
 /// one that macOS named for a process of `processes` or for a program built. `say` is told of any other that cannot be
@@ -107,7 +123,7 @@ struct CrashOfTheBuild {
 func crashes(
   toldBy reports: [String], of build: BuildForTests, runBy processes: [String],
   say: (String) -> Void
-) throws -> (own: [CrashOfTheBuild], others: [CrashReport]) {
+) throws -> (own: [CrashOfTheBuild], others: [CrashNotOfTheBuild]) {
   if reports.isEmpty { return ([], []) }
   let built = try ProgramsBuilt(of: build)
   let read = try reports.compactMap { path in
@@ -124,7 +140,11 @@ func crashes(
   return (
     read.filter(isOwn).map {
       CrashOfTheBuild(report: $0, heldTests: $0.images.contains(where: built.isOfTheTests))
-    }, read.filter { !isOwn($0) }
+    },
+    read.filter { !isOwn($0) }.map {
+      CrashNotOfTheBuild(
+        report: $0, programs: $0.programs.filter { !built.isXcodes($0) }.compactMap(\.name))
+    }
   )
 }
 
@@ -217,8 +237,10 @@ private let reportsRoomIsMadeFor = 3
 
 /// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests of
 /// `build`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
-/// names other programs than these the crash was of others, and this is nil. They and the process, which may be the app
-/// that hosts the tests, are told by their names, as an earlier build of the same has other UUIDs.
+/// names other programs than these the crash was of others, and this is nil. They and the process, which may be the
+/// app that hosts the tests, are told by their names, as an earlier build of the same has other UUIDs. A copy of a
+/// library of Xcode's is a program of others here: a process that ran these tests to their end names their bundle
+/// beside it.
 func whyOneMayBeOfTheTests(
   among renewed: [String], of build: BuildForTests
 ) throws -> String? {
@@ -228,7 +250,8 @@ func whyOneMayBeOfTheTests(
     let why: String
     do {
       guard let report = try CrashReport(readFrom: path) else { continue }
-      let these = ([report.process] + report.programs).filter(built.names.contains)
+      let these = ([report.process] + report.programs.compactMap(\.name))
+        .filter(built.names.contains)
       if !report.programs.isEmpty, these.isEmpty { continue }
       why = these.isEmpty ? "names no program" : "names \(these.joined(separator: ", "))"
     } catch { why = "tells nothing, as \(error)" }

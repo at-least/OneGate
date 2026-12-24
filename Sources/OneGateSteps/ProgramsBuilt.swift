@@ -54,6 +54,8 @@ struct ProgramsBuilt {
   private var namesOfThoseWithNone: Set<String> = []
   /// The names of all.
   private(set) var names: Set<String> = []
+  /// The UUIDs of what the Xcode in use copies into a build.
+  private let xcodesOwn: Set<String>
 
   /// Of `build`. It throws where a test bundle has no program or its program no UUID, as nothing tells then whether a crash
   /// was of it, and where one cannot be read or nothing tells which are Xcode's.
@@ -63,7 +65,6 @@ struct ProgramsBuilt {
     let paths = files.enumerator(atPath: products)?.compactMap { $0 as? String } ?? []
     let bundles = paths.filter { $0.hasSuffix(".xctest") }
     if bundles.isEmpty { throw Refused("\(products) holds no test bundle, \(Self.isTold)") }
-    let xcodesOwn: Set<String>
     do { xcodesOwn = try build.identifiersOfXcodesOwn() } catch {
       try refuseIfInterrupted()
       throw Refused(
@@ -96,6 +97,11 @@ struct ProgramsBuilt {
   func hold(_ image: CrashReport.Image) -> Bool {
     if let id = image.uuid?.lowercased(), ids.contains(id) { return true }
     return image.name.map(namesOfThoseWithNone.contains) ?? false
+  }
+
+  /// Whether `image` is Xcode's, whatever folder it stands in.
+  func isXcodes(_ image: CrashReport.Image) -> Bool {
+    image.uuid.map { xcodesOwn.contains($0.lowercased()) } ?? false
   }
 
   /// Whether `image` is the program of a test bundle, and so whether the process that had it loaded held tests.

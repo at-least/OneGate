@@ -353,10 +353,12 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
 }
 
 /// A report as macOS writes one, of a process named xctest that ran the tests of `program` and crashed in `symbol`, on the
-/// second of its threads.
+/// second of its threads. `library` is the UUID of XCTestCore, where the process had loaded a copy of it that stood in its
+/// own app.
 private func report(
   of program: String = "OtherTests", _ identifier: String = "0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5",
-  in symbol: String = "steps(on:)", process: String = "xctest", at second: String = "01.6116"
+  in symbol: String = "steps(on:)", process: String = "xctest", at second: String = "01.6116",
+  library: String? = nil
 ) -> String {
   """
   {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
@@ -368,7 +370,9 @@ private func report(
       {"id":2,"triggered":true,"frames":[{"imageOffset":8,"imageIndex":2},{"imageOffset":4,"symbol":"\(symbol)","imageIndex":1}]}],
     "usedImages" : [
       {"name":"\(process)","path":"/Applications/Xcode.app/*/\(process)","uuid":"4781697b-5ab5-3cae-8b8b-06d6a7da2d07"},
-      {"name":"\(program)","path":"/Users/USER/*/\(program)","uuid":"\(identifier)"},
+      {"name":"\(program)","path":"/Users/USER/*/\(program)","uuid":"\(identifier)"},\(library.map {
+        #"{"name":"XCTestCore","path":"/Users/USER/*/XCTestCore","uuid":"\#($0)"},"#
+      } ?? "")
       {"name":"libsystem_c.dylib","path":"/usr/lib/system/libsystem_c.dylib","uuid":"7b6dca0c-d1b5-3bf8-8782-aa82e1aae770"}]
   }
   """
@@ -462,7 +466,8 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
 
 /// The app under test, a tool of the tests and what either loads are this repository's, though a report of theirs names no
 /// bundle of tests. What Xcode copies into the apps that run or host tests is not, by the UUID it has in the Xcode in use:
-/// the program of the app that runs UI tests, under the target's name, and the libraries of tests.
+/// the program of the app that runs UI tests, under the target's name, and the libraries of tests. A crash with no more
+/// loaded than these may be of this run's own app before it loaded its tests, and it is not known whose it was.
 @Test(arguments: [
   ("Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", nil),
   ("Tools/kite-tool", "kite-tool", "xctest", nil),
@@ -509,7 +514,29 @@ func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
     adding: ["build-does": builds])
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains("it was a crash of what this run built") == isOwn, "\(ran.text)")
-  #expect(ran.text.contains(nothingIsToBeMended) == !isOwn, "\(ran.text)")
+  #expect(ran.text.contains("it is not known whose crash it was") == !isOwn, "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+}
+
+/// What Xcode copied into the app of another repository's tests takes nothing from what tells that they are another's, and
+/// is not named as theirs.
+@Test func aCrashOfAnothersTestsIsToldByTheirsAloneThoughTheyLoadedACopyOfXcodesLibrary() throws {
+  let library =
+    "$state/Xcode/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks/XCTestCore"
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report(library: toolsIdentifier)],
+    adding: [
+      "build-does": """
+      mkdir -p "$(dirname "\(library)")"
+      \(program(toolsIdentifier)) >"\(library)"
+      """
+    ])
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      ": it held OtherTests (\(ran.reports)/\(first)), which this run did not build: \(nothingIsToBeMended)"
+    ),
+    "\(ran.text)")
 }
 
 /// A sound run is refused for no crash of another's that had loaded what Xcode copies into each build, of the Xcode that the

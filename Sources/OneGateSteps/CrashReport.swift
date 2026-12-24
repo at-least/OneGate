@@ -24,14 +24,14 @@ struct CrashReport {
   let symbols: Set<String>
   let images: [Image]
 
-  /// Those that are neither the system's nor Xcode's nor the process's own program: of a process that runs tests, what
-  /// holds them.
-  var programs: [String] {
+  /// Those that stand in no folder of the system's or of Xcode, but for the process's own program: of a process that runs
+  /// tests, what holds them, and the copies an app has of Xcode's libraries.
+  var programs: [Image] {
     images.filter { image in
       guard let path = image.path, image.name != process else { return false }
       return !["/System/", "/usr/lib/", "/Library/", "/Applications/"].contains(
         where: path.hasPrefix)
-    }.compactMap(\.name)
+    }
   }
 
   /// Nil of a report that tells of no crash, as one of the memory's end, and of one put away meanwhile.
@@ -88,12 +88,6 @@ struct CrashReport {
     captured = body.captureTime.flatMap(date(ofACrash:))
     symbols = Set((crashed?.frames ?? []).compactMap(\.symbol))
     images = body.usedImages
-  }
-
-  func tells(of crash: CrashNamedByXCTest) -> Bool {
-    guard let symbol = crash.symbol else { return false }
-    // one that names no program of tests does not tell that it was another's
-    return process == crash.process && symbols.contains(symbol) && !programs.isEmpty
   }
 }
 

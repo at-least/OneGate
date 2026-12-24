@@ -72,7 +72,7 @@ extension XcodeTestsRan {
       )
     }
     let own: [CrashOfTheBuild]
-    let reports: [CrashReport]
+    let reports: [CrashNotOfTheBuild]
     let noRoom: String?
     do {
       (own, reports, noRoom) = try reportsOfTheCrashes(
@@ -91,20 +91,21 @@ extension XcodeTestsRan {
       try refuseIfInterrupted()
       return beside(
         "\(whatFailed): \(CrashReport.whoseIsNotKnown), as it is not known when the tests began, and a crash before that "
-          + "failed none of them: \(error)\(named(reports.map(\.path), of: processes))")
+          + "failed none of them: \(error)\(named(reports.map(\.report.path), of: processes))")
     }
-    var left = reports.filter { $0.captured.map { $0 >= start } ?? false }
-    let early = reports.filter { report in !left.contains { $0.path == report.path } }
-    var others: [CrashReport] = []
+    let paths = reports.map(\.report.path)
+    var left = reports.filter { $0.report.captured.map { $0 >= start } ?? false }
+    let early = paths.filter { path in !left.contains { $0.report.path == path } }
+    var others: [CrashNotOfTheBuild] = []
     for (test, crash) in crashes {
       guard let its = left.firstIndex(where: { $0.tells(of: crash) }) else {
         return beside(
           "\(whatFailed): \(CrashReport.whoseIsNotKnown), as no report of its own tells of the crash of \(crash.process)"
-            + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
+            + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(paths, of: processes))"
             + (early.isEmpty
               ? ""
               : "; those that tell of no crash since the tests began, at \(start.formatted(.iso8601)): "
-                + early.map(\.path).joined(separator: ", "))
+                + early.joined(separator: ", "))
             + (noRoom.map { "; \($0)" } ?? "")
         )
       }
@@ -115,7 +116,7 @@ extension XcodeTestsRan {
       say(
         "whether another process crashed as these tests ran may not have been reported: \(noRoom)")
     }
-    let whose = others.map { "\($0.programs.joined(separator: ", ")) (\($0.path))" }
+    let whose = others.map { "\($0.programs.joined(separator: ", ")) (\($0.report.path))" }
       .joined(separator: " and ")
     let itWasAnothers = "\(whatFailed): it held \(whose), which this run did not build"
     return otherFailures.isEmpty
@@ -136,7 +137,7 @@ private func named(_ paths: [String], of processes: [String]) -> String {
 private func reportsOfTheCrashes(
   of processes: [String], since before: Result<CrashReportsHeld, any Error>,
   in build: BuildForTests, asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
-) throws -> (own: [CrashOfTheBuild], reports: [CrashReport], noRoom: String?) {
+) throws -> (own: [CrashOfTheBuild], reports: [CrashNotOfTheBuild], noRoom: String?) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
   var paths: [String] = []
@@ -160,7 +161,7 @@ private func reportsOfTheCrashes(
     OneGateSteps.processes(ofTheTestsBuiltIn: build.derivedData)
   ).sorted()
   let own: [CrashOfTheBuild]
-  let others: [CrashReport]
+  let others: [CrashNotOfTheBuild]
   let mayBeOwn: String?
   do {
     (own, others) = try crashes(toldBy: written, of: build, runBy: mayHaveCrashed, say: say)
@@ -175,5 +176,5 @@ private func reportsOfTheCrashes(
   if !own.isEmpty { return (own, [], nil) }
   if let mayBeOwn { throw notKnown(as: "macOS \(mayBeOwn)", noRoom: noRoom) }
   if let notWhole { throw notKnown(as: notWhole, noRoom: noRoom) }
-  return ([], others.filter { paths.contains($0.path) }, noRoom.isEmpty ? nil : noRoom)
+  return ([], others.filter { paths.contains($0.report.path) }, noRoom.isEmpty ? nil : noRoom)
 }
