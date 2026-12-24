@@ -644,9 +644,10 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
     }
     try FileManager.default.createSymbolicLink(
       atPath: "\(beside)/link", withDestinationPath: "real/in")
+    // a net for a swift-format that never ends, and no measure of a run that may first fetch ktfmt on a busy machine
     let ended = try oneGate(
       "format", in: folder, environment: ["TMPDIR": "\(beside)//link/../temporary"],
-      stoppingAfter: 90)
+      stoppingAfter: 600)
     #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
     #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.text.asOneLog)")
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(beside)/real/temporary") == [])
