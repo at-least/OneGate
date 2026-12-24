@@ -453,3 +453,27 @@ private func sayWhatIsLeft(
 
 /// How many files a message names.
 private let filesTold = 20
+
+/// Says, for each path of `paths` read at a commit, how many findings that name files of it were closed as not taken up, as
+/// their points stand unweighed in a path that is reviewed again, and how to list them.
+func sayPointsNotTakenUp(
+  of paths: [(path: String, commit: String)], in clone: String, home: String, say: (Line) -> Void
+) throws {
+  guard !paths.isEmpty else { return }
+  let repository = try reviewedName(of: clone)
+  let closed = try withFindings(home: home, say: say) { findings in
+    try findings.of(repository).filter { !$0.isOpen && $0["outcome"] == notTakenUp }
+  }
+  guard !closed.isEmpty else { return }
+  for (path, commit) in paths {
+    let tree = try FilesOfATree(of: commit, in: clone)
+    let entry = PathNotReviewed(path: path, why: "")
+    let count = closed.count { tree.named(by: $0).files.contains(where: entry.holds) }
+    guard count > 0 else { continue }
+    say(
+      .passed(
+        "one-gate review: \(path), which is reviewed again, is named by \(count) "
+          + "finding\(count == 1 ? " that was" : "s that were") closed as not taken up: one-gate review findings "
+          + "\(listsNotTakenUp) in the checkout lists the repository's"))
+  }
+}

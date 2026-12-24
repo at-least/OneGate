@@ -9,6 +9,8 @@ private let files = [
 ]
 private let port = (path: "port/", why: "the port stands still")
 
+private let notWeighed = "not-taken-up"
+
 /// A finding as OneGate writes one: the point is `says`, and what stands around it names a file of the app.
 private func finding(
   _ says: String, kind: String = "range", closed: String? = nil
@@ -136,7 +138,7 @@ private func withFindings(
 @Test func theFindingsThatWereNotTakenUpAreListedWhereAskedFor() throws {
   try withFindings([
     "open": finding("Where: app/c.txt"),
-    "not-taken-up": finding("Where: port/a.txt", closed: "not-taken-up"),
+    "not-taken-up": finding("Where: port/a.txt", closed: notWeighed),
     "no-fault": finding("Where: port/a.txt", closed: "no-fault"),
   ]) { reviewed in
     let (end, text) = try reviewed.review("findings", "--not-taken-up")
@@ -148,3 +150,35 @@ private func withFindings(
     #expect(text.contains("closed 2026-12-21T10:00:00+0800): A title"), "\(text)")
   }
 }
+
+#if os(Linux)
+  /// A path that is reviewed again brings back the points that nobody weighed while it stood still: how many name its files is
+  /// said where the path is said to be due, and in each run while a part of it is open.
+  @Test func aPathThatIsReadAgainSaysHowManyOfItsPointsNobodyWeighed() throws {
+    try withFindings([
+      "one": finding("Where: port/a.txt", closed: notWeighed),
+      "both": finding("port/a.txt breaks app/c.txt.", closed: notWeighed),
+      "of-the-app": finding("Where: app/c.txt", closed: notWeighed),
+      "no-fault": finding("Where: port/a.txt", closed: "no-fault"),
+      "open": finding("Where: port/a.txt"),
+    ]) { reviewed in
+      let said =
+        "port/, which is reviewed again, is named by 2 findings that were closed as not taken up: one-gate review findings "
+        + "--not-taken-up in the checkout lists the repository's"
+      let start = try reviewed.review("range")
+      try #require(start.end == .exited(0), "\(start.text)")
+      #expect(!start.text.contains("taken up"), "\(start.text)")
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
+      let opened = try reviewed.review("range", by: findsNothing)
+      #expect(opened.end == .exited(0), "\(opened.text)")
+      #expect(opened.text.contains(said), "\(opened.text)")
+      let waited = try reviewed.review("waiting", "--each", reviewed.folder)
+      #expect(waited.text.contains(said), "\(waited.text)")
+      let read = try reviewed.review("range", by: "echo 'Not read: none'; \(findsNothing)")
+      #expect(read.end == .exited(0), "\(read.text)")
+      let after = try reviewed.review("range")
+      #expect(!after.text.contains("taken up"), "\(after.text)")
+    }
+  }
+#endif

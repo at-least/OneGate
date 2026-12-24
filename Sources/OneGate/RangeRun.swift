@@ -119,7 +119,7 @@ func reviewRange(
       if case .points = end, !notReviewed.went.isEmpty {
         try fetchForReviews(clone)
         try sayWhatIsToBeRead(
-          in: clone, by: [reviewer], of: { $0.commit == range.tip }, say: say)
+          in: clone, by: [reviewer], home: home, of: { $0.commit == range.tip }, say: say)
       }
       return line
     }
@@ -174,18 +174,24 @@ func reviewRange(
   }
 }
 
-/// Says what is open of the paths of `clone` that `reviewers` are to read whole, but those `isMeant` is false of.
+/// Says what is open of the paths of `clone` that `reviewers` are to read whole, but those `isMeant` is false of, then how
+/// many points nobody weighed name each.
 private func sayWhatIsToBeRead(
-  in clone: String, by reviewers: [Reviewer],
+  in clone: String, by reviewers: [Reviewer], home: String,
   of isMeant: (PathBeingRead) -> Bool = { _ in true }, say: (Line) -> Void
 ) throws {
+  var paths: [(path: String, commit: String)] = []
   for reviewer in reviewers {
     let (all, said) = try pathsBeingRead(in: clone, by: reviewer.name)
     let reads = all.filter(isMeant)
     for line in said + saidOfTheParts(of: reads) {
       say(.passed("one-gate review: \(clone) by \(reviewer.name): \(line)"))
     }
+    for read in reads where !read.open.isEmpty && !paths.contains(where: { $0.path == read.path }) {
+      paths.append((read.path, read.commit))
+    }
   }
+  try sayPointsNotTakenUp(of: paths, in: clone, home: home, say: say)
 }
 
 /// What became of a range that a reviewer was given its turn for.
@@ -352,7 +358,7 @@ func reviewRangeOfACheckout(
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
   try fetchForReviews(root)
-  try sayWhatIsToBeRead(in: root, by: reviewers, say: say)
+  try sayWhatIsToBeRead(in: root, by: reviewers, home: home, say: say)
   return try failing(of: reviewers, say: say) { reviewer in
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
     for line in said { say(.passed("one-gate review: \(line)")) }
@@ -482,7 +488,7 @@ func reviewWaiting(
       } catch { try said(error, of: "\(clone) by \(reviewer.name)") }
     }
     do {
-      try sayWhatIsToBeRead(in: clone, by: reviewers, say: say)
+      try sayWhatIsToBeRead(in: clone, by: reviewers, home: home, say: say)
       looked.append(clone)
     } catch { try said(error, of: clone) }
   }

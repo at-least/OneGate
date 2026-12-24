@@ -205,7 +205,8 @@ system does not let it.
   it names one, says nothing of them or fails, its points are kept, and the part is due again a day later with those files
   alone; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
   someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
-  entry that comes back ends the parts left of its files, and each run says how many are open. A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
+  entry that comes back ends the parts left of its files, and each run says how many are open, and how many
+  findings that name files of the path were closed as not taken up. A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
   after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
