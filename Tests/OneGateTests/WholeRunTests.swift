@@ -104,7 +104,8 @@ private func ran(
       ),
       (.parts(["failed at p/a"], needARunOfAll: true), "failed at p/a", everyStep),
       (
-        .parts(["failed at p/a"], isOfAnothersCrash: true), "failed at p/a",
+        .parts(["failed at p/a"], isOfAnothersCrash: true),
+        "failed at p/a, for the crash of another repository's test program",
         (["one-gate", "test"], ["p/a"])
       ),
       (

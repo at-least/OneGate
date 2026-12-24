@@ -159,7 +159,9 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   let ran = try run(["pgrep-does": does], seconds: Seconds(forAnAnswer: seconds))
   #expect(ran.end == .exited(0), "\(ran.text)")
   // the one that never answers may be ended before it has written what it was asked
-  if seconds == secondsUntilATestGivesUp { #expect(ran.asked == "-x ReportCrashService\n") }
+  if seconds == secondsUntilATestGivesUp {
+    #expect(ran.asked == "-x ReportCrashService\n-x ReportCrashService\n")
+  }
   #expect(
     ran.says(
       "tests: pgrep -x ReportCrashService, asked whether macOS was still writing the report of a crash, gave no answer ("
@@ -168,6 +170,18 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
     ran.says(
       "): whether a process of these tests crashed as it exited after the last report is not known, and the reports "
         + "that are there are read\n"), "\(ran.text)")
+}
+
+/// A report still being written as the tests begin is of a crash before them, though it be of the same bundle, as where
+/// two entries share a build.
+@Test func aReportOfACrashBeforeTheTestsIsWaitedForAndIsNoneOfTheirs() throws {
+  let ran = try run([
+    // written once it is asked, before the tests begin, and there from then on
+    "pgrep-does":
+      #"[ -e "$state/reports/late.ips" ] || { echo "$(cat "$state/late")" >"$state/reports/late.ips"; exit 0; }"#,
+    "late": report(of: "KiteTests", ownIdentifier),
+  ])
+  #expect(ran.end == .exited(0), "\(ran.text)")
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
@@ -359,6 +373,19 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
   let forItself = try ran(record.replacing(crash(), with: "Kite.swift:3: XCTAssertTrue failed"))
   #expect(forItself.end == .exited(1), "\(forItself.text)")
   #expect(!forItself.text.contains(nothingIsToBeMended), "\(forItself.text)")
+}
+
+/// The app under test is this repository's, though its report names no bundle of tests.
+@Test func aCrashOfAnAppThisRunBuiltIsNotToldAsAnothers() throws {
+  let ran = try runOfTestsThatFail(
+    ["flies()": ["Critical process Kite crashed in steps(on:)"]],
+    reports: ["Kite-2126-12-24-140101.ips": report(of: "Kite.debug.dylib", process: "Kite")],
+    adding: ["build-does": buildsAnApp])
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains("as this run built an app whose program is named Kite; those written"),
+    "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
 }
 
 /// A step that rests on it did not run for that crash alone, and one that failed itself is the commit's to mend.

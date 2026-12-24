@@ -127,7 +127,7 @@ private func published(_ failure: Failure) -> String {
 /// steps did (`StopAfterTheParts`). A try that a signal, its bound or a program's end by a signal ended, or that stopped
 /// nowhere it names, as in vain for free memory or by an error of OneGate's own, a record it could not write among them,
 /// says nothing sure of the commit; nor does one whose steps failed for the crash of another repository's test program
-/// alone, whatever the other try came to, as the commit is run again then.
+/// alone, whatever the other try came to.
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
   failures.allSatisfy { failure in
     guard failure.run.ownStatus != nil else { return false }

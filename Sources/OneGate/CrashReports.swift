@@ -3,9 +3,10 @@ import Foundation
 /// The program macOS starts to write the report of a crash, and only for as long as it writes it.
 private let reportWriter = "ReportCrashService"
 
-/// The reports of processes of one name that macOS keeps in a folder, whatever their days, as read on macOS 27.3.1 in what
-/// writes them and seen by writing some with it to a folder of a test's own. Files in the folder Retired there count for
-/// nothing, and removing one makes room at once. Of a crash past them:
+/// The reports of processes of one name that macOS keeps in a user's folder, whatever their days, as read on macOS
+/// 27.3.1 in what writes them and seen by writing some with it to a folder of a test's own.
+/// (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold more of one name.) Files in the folder
+/// Retired there count for nothing, and removing one makes room at once. Of a crash past them:
 /// - where the same crash is among those kept, it writes nothing, and dates one of these anew;
 /// - where another crash is there more than once, it deletes the oldest report of that one, dates another of it anew, and
 ///   writes the new report;
@@ -235,6 +236,15 @@ func processes(ofTheTestsBuiltIn derivedData: String) -> [String] {
         ?? (path as NSString).lastPathComponent
     }
   ).sorted()
+}
+
+/// The names of the programs of the apps built in `derivedData`.
+func appsBuilt(in derivedData: String) -> [String] {
+  let products = "\(derivedData)/Build/Products"
+  let paths = FileManager.default.enumerator(atPath: products)?.compactMap { $0 as? String } ?? []
+  return paths.filter { $0.hasSuffix(".app") }.compactMap {
+    Bundle(path: "\(products)/\($0)")?.executableURL?.lastPathComponent
+  }
 }
 
 private func bundlesOfTests(in folder: String) -> [String] {

@@ -207,7 +207,10 @@ private func failure(of run: GateRun, stopped: WhereAGateStopped) -> Failure {
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
     isSaidByItsOutput = stopped.steps == nil
-    return failureKey(of: stopped.steps, inEndOf: log)
+    let key = failureKey(of: stopped.steps, inEndOf: log)
+    // another failure than the same step's own, which is told though this one was
+    return stopped.isOfAnothersCrash
+      ? "\(key), for the crash of another repository's test program" : key
   }
   return Failure(
     key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,

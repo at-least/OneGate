@@ -65,6 +65,12 @@ extension XcodeTestsRan {
         "\(whatFailed): it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: "
           + own.joined(separator: ", "))
     }
+    // the app under test, or one that holds tests, whose report names no test bundle where it is not the tests' own
+    if let app = processes.first(where: appsBuilt(in: derivedData).contains) {
+      return .besideTheFailure(
+        "\(whatFailed): \(CrashReport.whoseIsNotKnown), as this run built an app whose program is named \(app)"
+          + named(reports.map(\.path), of: processes))
+    }
     var left = reports
     var others: [CrashReport] = []
     for (test, crash) in crashes {

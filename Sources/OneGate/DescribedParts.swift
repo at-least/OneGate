@@ -423,6 +423,12 @@ private final class DescribedRun {
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
       }
     }
+    // one written late is of a crash before these tests
+    if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+      steps.say(
+        "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
+          + "meanwhile may be taken for one of theirs")
+    }
     let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
     let (end, output) = try running.attempt(
       tests.words(

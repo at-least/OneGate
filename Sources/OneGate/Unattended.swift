@@ -165,8 +165,8 @@ func saidInPlaceOfAMend(ofUndecided failures: [Failure]) -> String {
   let ofItsOwn = failures.filter { isOfTheCommit([$0]) }
   if !ofItsOwn.isEmpty, failures.contains(where: \.stopped.isOfAnothersCrash) {
     return
-      "One try of it failed for the crash of another repository's test program alone, and the other for what the lines of "
-      + "its steps say, which may be the commit's: the commit is run again, which decides."
+      "One try of it failed for the crash of another repository's test program alone, and the other for what the "
+      + "output above says, which may be the commit's: read it."
   }
   return
     nothingIsWrong
