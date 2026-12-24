@@ -2,16 +2,17 @@
 // that hash, and hold nothing else.
 //
 // A change of any other file of this target, of its words in Package.swift, or of the version of a package it is built of
-// is refused by the test
-// `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone` until one of two things is done here:
+// is refused by the test `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone`, which names the command that shows it, until one
+// of two things is done here:
 // - Where a step that passed before could fail now, or is run otherwise, its count is raised by one, with what is stricter
-//   now in place of the words that stand there, and the digits of those words' SHA-256 that their test prints: `everyStep` for what each step goes through, whatever it runs (its
-//   environment, its simulator, the program it is `"under"`, how a program is started, bounded and ended, how its entry
-//   is read, the form of the records), and a kind's own for what is done of that kind (its words, and how what it printed
-//   or wrote is judged), or each one's where several share it, as Detekt's. Then the hash is written anew too. Every pass
-//   of those steps is void with it, and of each that rests on one of them (`kinds(of:)` in DescribedParts.swift).
+//   now in place of the words that stand there, and the digits of those words' SHA-256 that their test prints:
+//   `everyStep` for what each step goes through, whatever it runs (its environment, its simulator, the program it is
+//   `"under"`, how a program is started, bounded and ended, how its entry is read, the form of the records), and a kind's
+//   own for what is done of that kind (its words, and how what it printed or wrote is judged), or each one's where several
+//   share it, as Detekt's. Then the hash is written anew too, with its sentence. Every pass of those steps is void with it,
+//   and of each that rests on one of them (`kinds(of:)` in DescribedParts.swift).
 // - Where no step that passed before could fail now and none is run otherwise, as for a refusal's words, the hash alone is
-//   written anew.
+//   written anew, with the sentence that says so of the change (`whyNoOtherCountIsRaised`).
 //
 // What of a step's surroundings is not in this target, so that no test asks for a count when it changes: how the container
 // of a whole run gets its files, its user, its devices and its place among the machine's cgroups, and which units a booted
@@ -39,3 +40,11 @@ package let countsOfSteps = CountsOfSteps(
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
 package let hashOfWhatRunsAStep = "10fdd1d64c1de8d879190de6198e832ce9a99dfdb7540c30325ea397bf652801"
+
+/// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
+/// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
+/// is refused that nobody wrote a sentence for.
+package let whyNoOtherCountIsRaised =
+  "10fdd1d6: since the first counts were written, what a record holds changed, and where the variables, limits "
+  + "and rights of a container stand, the bound and the end of `reading`, by which OneGate asks git and runs no "
+  + "step, and a clock that tests alone give; a step is started, ended and judged as before"

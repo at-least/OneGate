@@ -13,7 +13,8 @@ private let table = "TableOfCounts.swift"
 /// The files the hash leaves out, as a change of a count, of the hash itself or of the version changes no step's run,
 /// each with the names it declares, and it may declare no other.
 private let leftOut = [
-  table: ["countsOfSteps", "hashOfWhatRunsAStep"], "Version.swift": ["oneGateVersion"],
+  table: ["countsOfSteps", "hashOfWhatRunsAStep", "whyNoOtherCountIsRaised"],
+  "Version.swift": ["oneGateVersion"],
 ]
 
 /// The SHA-256 of all that runs and judges a step in the checkout `root`: the target's files by their names, but those of
@@ -98,23 +99,40 @@ private func packages(in root: String) throws -> [String] {
   }
 }
 
-/// Why the checkout `root` is refused, whose table holds `written`; nil where the hash is that.
-private func refusal(in root: String, holding written: String) throws -> String? {
+/// What the table's sentence is to be replaced with, whose own words are for whoever looked at the change to write.
+private let toBeWritten = "<what changed, and why>"
+
+/// Why the checkout `root` is refused, whose table holds `written` and `why`; nil where the hash is that and the sentence is
+/// of it.
+private func refusal(in root: String, holding written: String, because why: String) throws
+  -> String?
+{
   let now = try hash(ofWhatRunsAStepIn: root)
-  if now == written { return nil }
+  let ofNow = "\(now.prefix(8)): "
+  if now == written, why.hasPrefix(ofNow), why.count > ofNow.count, !why.contains(toBeWritten) {
+    return nil
+  }
   return """
     \(folder), its words in Package.swift, or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
-    the passes that steps have still hold is not said. Do one of the two there:
+    the passes that steps have still hold is not said. This shows what changed since the table was last written:
+    git diff $(git log -1 --format=%h -- \(folder)/\(table)) -- \(folder) Package.swift Package.resolved
+    Look at each change there, then do one of the two in the table:
     - where a step that passed before could fail now, or is run otherwise: raise its count by one, "everyStep" or that of \
-    each kind it is of, write what is stricter now as its words, and write the hash below;
-    - where no step that passed before could fail now and none is run otherwise: write the hash below alone.
+    each kind it is of, write what is stricter now as its words, and write both lines below;
+    - where no step that passed before could fail now and none is run otherwise: write both lines below alone.
+    In the second line stands, in one sentence, what changed and why no step, or none of another count than those raised, \
+    could fail by it that passed before, nor runs otherwise.
     package let hashOfWhatRunsAStep =
       "\(now)"
+    package let whyNoOtherCountIsRaised =
+      "\(ofNow)\(toBeWritten)"
     """
 }
 
 @Test func aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone() throws {
-  if let refused = try refusal(in: root, holding: hashOfWhatRunsAStep) {
+  if let refused = try refusal(
+    in: root, holding: hashOfWhatRunsAStep, because: whyNoOtherCountIsRaised)
+  {
     Issue.record("\(refused)")
   }
 }
@@ -133,6 +151,7 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
 
 @Test func aPlantedChangeOfASourceIsRefusedWithTheTwoWaysToGoAndTheHashToWrite() throws {
   let before = try hash(ofWhatRunsAStepIn: root)
+  let why = "\(before.prefix(8)): only a comment changed"
   func change(_ file: String, _ text: String, _ other: String, in copy: String) throws {
     let held = try String(contentsOfFile: "\(copy)/\(file)", encoding: .utf8)
     try #require(held.contains(text), "\(file) holds no \(text)")
@@ -150,12 +169,15 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     ),
   ] {
     try inACopy { copy in
-      #expect(try refusal(in: copy, holding: before) == nil)
+      #expect(try refusal(in: copy, holding: before, because: why) == nil)
       try change(file, text, other, in: copy)
-      let refused = try #require(try refusal(in: copy, holding: before), "\(file)")
+      let refused = try #require(try refusal(in: copy, holding: before, because: why), "\(file)")
       let now = try hash(ofWhatRunsAStepIn: copy)
       #expect(now != before)
-      for said in ["raise its count by one", "write the hash below alone", "\"\(now)\""] {
+      for said in [
+        "raise its count by one", "write both lines below alone", "\"\(now)\"",
+        "git diff $(git log",
+      ] {
         #expect(refused.contains(said), "\(refused)")
       }
     }
@@ -165,17 +187,31 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     for name in ["New.swift", "words.json", ".DS_Store"] {
       try write(["\(folder)/\(name)": ""], in: copy)
       #expect(
-        try (refusal(in: copy, holding: before) == nil) == name.hasPrefix("."), "\(name)")
+        try (refusal(in: copy, holding: before, because: why) == nil) == name.hasPrefix("."),
+        "\(name)")
       try FileManager.default.removeItem(atPath: "\(copy)/\(folder)/\(name)")
-      #expect(try refusal(in: copy, holding: before) == nil)
+      #expect(try refusal(in: copy, holding: before, because: why) == nil)
     }
   }
   // a count that is raised and the next version change no source it is of
   try inACopy { copy in
     try change("\(folder)/\(table)", "StepCount(1", "StepCount(2", in: copy)
     try change("\(folder)/Version.swift", "\(oneGateVersion)", "9.9.9", in: copy)
-    #expect(try refusal(in: copy, holding: before) == nil)
+    #expect(try refusal(in: copy, holding: before, because: why) == nil)
   }
+}
+
+/// Else a new hash alone would be the shortest way past the refusal, with nobody having looked at what changed.
+@Test func theHashAloneIsRefusedWithoutTheSentenceOnTheSourcesItIsOf() throws {
+  let now = try hash(ofWhatRunsAStepIn: root)
+  for why in [
+    "00000000: only a comment changed", "only a comment changed", "", "\(now.prefix(8)): ",
+    "\(now.prefix(8)): \(toBeWritten)",
+  ] {
+    #expect(try refusal(in: root, holding: now, because: why) != nil, "\(why)")
+  }
+  let said = "\(now.prefix(8)): only a comment changed"
+  #expect(try refusal(in: root, holding: now, because: said) == nil)
 }
 
 @Test func theDigitsBesideEachCountAreThoseOfItsWords() throws {
