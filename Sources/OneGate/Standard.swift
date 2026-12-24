@@ -348,8 +348,9 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
   for check in checks {
     do {
       try check()
-    } catch let error as NotRead {
-      // the other checks read the same files, and would say the same
+    } catch let error as NotRead where !error.isGone {
+      // the other checks read the same files, and would say the same; one deleted meanwhile is this check's alone, as
+      // another may have read it before
       throw error
     } catch let refusal as Refused {
       refused.append(refusal)

@@ -1022,6 +1022,25 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
   }
 }
 
+/// The groups run side by side, so one may read a file that was deleted since it was listed, while another refuses others.
+@Test func aFileDeletedMeanwhileHidesNothingThatIsRefusedAndOneThatStandsUnreadEndsTheLook() {
+  func said(isGone: Bool) -> String {
+    let refused = #expect(throws: (any Error).self) {
+      try refuseTogether([
+        { throw NotRead(path: "planted", why: "planted words", isGone: isGone) },
+        { throw Refused("off.swift is off the standard") },
+      ])
+    }
+    return refused.map { "\($0)" } ?? ""
+  }
+  let gone = said(isGone: true)
+  #expect(gone.contains("planted was not read"), "\(gone)")
+  #expect(gone.contains("off.swift is off the standard"), "\(gone)")
+  let unread = said(isGone: false)
+  #expect(unread.contains("planted was not read"), "\(unread)")
+  #expect(!unread.contains("off.swift"), "\(unread)")
+}
+
 /// While the packages are asked, each other group at work may have a program too.
 @Test func theGroupsOfTheStandardAndThePackagesStartNoMoreProgramsThanThereAreProcessors() {
   for processors in 1...200 {
