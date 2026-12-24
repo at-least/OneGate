@@ -194,14 +194,19 @@ private func remove(
 }
 
 /// What is told of folders that have a run's name and are not the ones it made, with the command that removes them, which
-/// nothing else does.
+/// nothing else does. One that macOS made as a program asked for it has a flag by which root alone can remove it.
 private func saidOfOthers(at paths: [String]) -> String {
   let (which, it) =
     paths.count == 1 ? ("which is another folder", "it") : ("which are other folders", "them")
+  #if os(macOS)
+    let byRoot = ", with sudo before it where the system made \(it), as root alone may then"
+  #else
+    let byRoot = ""
+  #endif
   return
     "\(paths.joined(separator: " and ")), \(which) than the run of that name made, by the device and the inode, as after a "
     + "restart of the machine that numbered its devices anew, or where a program made \(it) again: look into \(it), and "
-    + "rm -rf \(paths.map(quotedForTheShell).joined(separator: " ")) removes \(it)"
+    + "rm -rf \(paths.map(quotedForTheShell).joined(separator: " ")) removes \(it)\(byRoot)"
 }
 
 /// The folder that tells which runs have a folder in the temporary folder of `places`: it has a file for each, under the

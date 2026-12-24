@@ -68,17 +68,65 @@ func removeFolder(
     mount: try mount(of: parent), beforeTheFirst: beforeTheFirst)
   let name = Array(URL(fileURLWithPath: folder).lastPathComponent.utf8CString)
   let isGone = removal.remove(name, only: identity, in: parent, at: folder)
-  if isGone || removal.countOfLeft == 0 { return isGone }
-  let more = removal.countOfLeft - removal.left.count
-  // one command for the whole of it, as a container may have left any number of files
-  let command =
-    removal.isAnotherUsersInPart
-    ? "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it" : ""
-  throw Refused(
-    removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : "") + command)
+  if isGone || removal.left.count == 0 { return isGone }
+  throw Refused(removal.left.said(of: folder))
 }
 
 private func wordsOfTheSystem() -> String { unsafe String(cString: strerror(errno)) }
+
+/// A call that the system refused as this user has no right to it, in its words after what was asked.
+struct DeniedByTheSystem: Error, CustomStringConvertible {
+  let description: String
+
+  /// Of the call that has just failed: any other failure is a `Refused` in the same words.
+  static func orRefused(_ beginning: String = "") -> any Error {
+    let isDenied = errno == EACCES || errno == EPERM
+    let words = beginning + wordsOfTheSystem()
+    return isDenied ? DeniedByTheSystem(description: words) : Refused(words)
+  }
+}
+
+/// What the removal of a folder left, of which so many are named, the mounts first: the command that removes all of it at
+/// once is safe only where none is there any more.
+struct LeftByARemoval {
+  static let named = 10
+
+  private(set) var count = 0
+  private var mounts: [String] = []
+  private var others: [String] = []
+  /// Whether something is left that another user made, as root alone, or that user, can remove it.
+  private var isAnotherUsersInPart = false
+
+  mutating func add(mount path: String) {
+    count += 1
+    if mounts.count < Self.named {
+      mounts.append(
+        "\(path): a mount, of which nothing is removed: umount \(quotedForTheShell(path))")
+    }
+  }
+
+  /// Its owner is named where that is another user and the system denied it, as a program that ran as root in a container
+  /// leaves files; any other error is no fault of that user's.
+  mutating func add(_ path: String, because error: any Error, of owner: uid_t) {
+    count += 1
+    var why = "\(error)"
+    if error is DeniedByTheSystem, owner != geteuid() {
+      isAnotherUsersInPart = true
+      why += ", as it is the user's of number \(owner)"
+    }
+    if others.count < Self.named { others.append("\(path): \(why)") }
+  }
+
+  func said(of folder: String) -> String {
+    let told = (mounts + others).prefix(Self.named)
+    // one command for the whole of it, as a container may have left any number of files
+    let command =
+      isAnotherUsersInPart
+      ? "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it" : ""
+    return told.joined(separator: "; ")
+      + (count > told.count ? "; and \(count - told.count) more" : "") + command
+  }
+}
 
 /// Tells the mount that what the descriptor is of stands in from every other: by its number on Linux, as a folder bound
 /// into another (`mount --bind`) is of the same device, and by the device on macOS, which binds none.
@@ -112,7 +160,7 @@ private func mount(of descriptor: Int32) throws -> UInt64 {
 func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   // a description of its own, which begins at the first name
   let own = unsafe openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-  guard own >= 0 else { throw Refused("it cannot be opened: \(wordsOfTheSystem())") }
+  guard own >= 0 else { throw DeniedByTheSystem.orRefused("it cannot be opened: ") }
   guard let listing = unsafe fdopendir(own) else {
     let why = wordsOfTheSystem()
     close(own)
@@ -148,8 +196,7 @@ func text(ofName name: [CChar]) -> String {
 #endif
 
 private struct Removal {
-  /// How many of what is left are named, and how many names of a folder are in memory at once.
-  static let named = 10
+  /// How many names of a folder are in memory at once.
   static let atOnce = 1000
 
   let givesRightsBack: Bool
@@ -157,10 +204,7 @@ private struct Removal {
   let mount: UInt64
   let beforeTheFirst: () -> Void
   private var hasBegun = false
-  private(set) var left: [String] = []
-  private(set) var countOfLeft = 0
-  /// Whether something is left that another user made, as root alone, or that user, can remove it.
-  private(set) var isAnotherUsersInPart = false
+  private(set) var left = LeftByARemoval()
 
   init(
     givesRightsBack: Bool, leavesWhatIsKept: Bool, mount: UInt64,
@@ -172,8 +216,7 @@ private struct Removal {
     self.beforeTheFirst = beforeTheFirst
   }
 
-  /// Whether the name is gone after it. Its owner is named where that is another user, as a program that ran as root in a
-  /// container leaves files: they are that user's to remove, or root's.
+  /// Whether the name is gone after it.
   private mutating func unlink(
     _ name: [CChar], _ its: stat, in parent: Int32, at path: String, flags: Int32
   ) -> Bool {
@@ -182,27 +225,21 @@ private struct Removal {
       beforeTheFirst()
     }
     if unsafe unlinkat(parent, name, flags) == 0 || errno == ENOENT { return true }
-    let (isDenied, isBusy) = (errno == EACCES || errno == EPERM, errno == EBUSY)
-    let why = wordsOfTheSystem()
+    let isBusy = errno == EBUSY
+    let error = DeniedByTheSystem.orRefused()
     // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
-    if isBusy, isAMount(name, in: parent) { return leaveTheMount(path) }
-    return isDenied ? leave(path, denied: why, its) : leave(path, why)
+    if isBusy, isAMount(name, in: parent) { return leave(mount: path) }
+    return leave(path, because: error, of: its.st_uid)
   }
 
-  private mutating func leave(_ path: String, denied why: String, _ its: stat) -> Bool {
-    guard its.st_uid != geteuid() else { return leave(path, why) }
-    isAnotherUsersInPart = true
-    return leave(path, "\(why), as it is the user's of number \(its.st_uid)")
-  }
-
-  private mutating func leave(_ path: String, _ why: String) -> Bool {
-    countOfLeft += 1
-    if left.count < Self.named { left.append("\(path): \(why)") }
+  private mutating func leave(_ path: String, because error: any Error, of owner: uid_t) -> Bool {
+    left.add(path, because: error, of: owner)
     return false
   }
 
-  private mutating func leaveTheMount(_ path: String) -> Bool {
-    leave(path, "a mount, of which nothing is removed: umount \(quotedForTheShell(path))")
+  private mutating func leave(mount path: String) -> Bool {
+    left.add(mount: path)
+    return false
   }
 
   /// Whether `name`, in the folder that `parent` is of, is gone after it. What stays by its mark is none that is left.
@@ -211,7 +248,9 @@ private struct Removal {
   ) -> Bool {
     var its = stat()
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
-      return errno == ENOENT ? true : leave(path, wordsOfTheSystem())
+      // whose it is cannot be told
+      return errno == ENOENT
+        ? true : leave(path, because: Refused(wordsOfTheSystem()), of: geteuid())
     }
     if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
@@ -221,12 +260,12 @@ private struct Removal {
     do {
       switch try opened(name, its, in: parent) {
       case .none: return true
-      case .aMount: return leaveTheMount(path)
+      case .aMount: return leave(mount: path)
       case .folder(let folder):
         defer { close(folder) }
         guard try removeAll(in: folder, at: path) else { return false }
       }
-    } catch { return leave(path, denied: "\(error)", its) }
+    } catch { return leave(path, because: error, of: its.st_uid) }
     return unlink(name, its, in: parent, at: path, flags: AT_REMOVEDIR)
   }
 
@@ -279,7 +318,7 @@ private struct Removal {
         parent, name, openedForItsPlaceAlone | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard place >= 0 else {
         if errno == ENOENT { return .none }
-        throw Refused("its mount cannot be told: \(wordsOfTheSystem())")
+        throw DeniedByTheSystem.orRefused("its mount cannot be told: ")
       }
       defer { close(place) }
       guard try OneGateSteps.mount(of: place) == mount else { return .aMount }
@@ -288,7 +327,7 @@ private struct Removal {
       // where it may not, what cannot be removed out of it then says so
       if rightsAreGivenBack { unsafe chmod(path, 0o700) }
       let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-      guard folder >= 0 else { throw Refused(wordsOfTheSystem()) }
+      guard folder >= 0 else { throw DeniedByTheSystem.orRefused() }
       return .folder(folder)
     #else
       guard UInt64(bitPattern: Int64(its.st_dev)) == mount else { return .aMount }
@@ -302,7 +341,7 @@ private struct Removal {
       }
       guard folder >= 0 else {
         if errno == ENOENT { return .none }
-        throw Refused(wordsOfTheSystem())
+        throw DeniedByTheSystem.orRefused()
       }
       do {
         guard try OneGateSteps.mount(of: folder) == mount else {

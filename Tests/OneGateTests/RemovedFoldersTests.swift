@@ -66,6 +66,37 @@ private func rights(of path: String) throws -> Int? {
   }
 }
 
+/// Only what the system denied is told as another user's, with the command of root's that removes it.
+@Test func anErrorOnAnotherUsersFolderIsToldByItsOwnReason() {
+  let another = geteuid() + 1
+  var left = LeftByARemoval()
+  left.add("/a/b", because: Refused("another took its place as it was to be removed"), of: another)
+  left.add("/a/c", because: DeniedByTheSystem(description: "Permission denied"), of: geteuid())
+  #expect(
+    left.said(of: "/a")
+      == "/a/b: another took its place as it was to be removed; /a/c: Permission denied")
+  left.add("/a/d", because: DeniedByTheSystem(description: "Permission denied"), of: another)
+  #expect(
+    left.said(of: "/a").hasSuffix(
+      "; /a/d: Permission denied, as it is the user's of number \(another); sudo rm -rf \(quotedForTheShell("/a")) "
+        + "removes it, once nothing is mounted in it"), "\(left.said(of: "/a"))")
+}
+
+/// The command that removes the rest at once would remove what is mounted there too.
+@Test func theMountsThatAreLeftAreNamedBeforeAllElse() {
+  var left = LeftByARemoval()
+  for at in 1...12 {
+    left.add("/a/\(at)", because: Refused("busy"), of: geteuid())
+    if at > 10 { left.add(mount: "/a/mount\(at)") }
+  }
+  let said = left.said(of: "/a").components(separatedBy: "; ")
+  #expect(said.count == LeftByARemoval.named + 1, "\(said)")
+  #expect(said[0].hasPrefix("/a/mount11: a mount, "), "\(said)")
+  #expect(said[1].hasPrefix("/a/mount12: a mount, "), "\(said)")
+  #expect(said[2] == "/a/1: busy", "\(said)")
+  #expect(said.last == "and 4 more", "\(said)")
+}
+
 /// More names than are read at once, and one that is no UTF-8, which would be no file's name once it is made text.
 @Test func aFolderOfManyEntriesAndOfANameThatIsNoTextIsRemoved() throws {
   try inFolder { folder in
