@@ -96,27 +96,29 @@ private func holdToTheEnd(_ lock: Lock, sayingEach period: Duration, say: (Line)
 }
 
 /// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the file
-/// guards.
+/// guards. `flock` is the system's, which a test gives another of.
 package func whileHolding<Made>(
-  _ path: String, what: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void,
-  _ work: () throws -> Made
+  _ path: String, what: String, sayingEach period: Duration = .seconds(60),
+  flock: CallOfFlock = flock, say: (Line) -> Void, _ work: () throws -> Made
 ) throws -> Made {
   let held = try holding(
-    Lock(path: path, what: what), asksOthersToGiveWay: false, sayingEach: period, say: say)
+    Lock(path: path, what: what), asksOthersToGiveWay: false, sayingEach: period, flock: flock,
+    say: say)
   defer { LocksHeld.ofThisProcess.letGo(of: held) }
   return try work()
 }
 
 /// Takes the lock in its turn, and says beside it that this process holds it.
 private func holding(
-  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration, say: (Line) -> Void
+  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration,
+  flock call: CallOfFlock = flock, say: (Line) -> Void
 ) throws -> HeldLock {
   let descriptor = try opened(lock.path, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
   var waiting: Int32?
   defer { if let waiting { letGo(of: waiting) } }
   do {
     let files = try FilesOfALock(of: lock.path)
-    let place = try PlaceInTheLine(for: files)
+    let place = try PlaceInTheLine(for: files, flock: call)
     var before = PlaceInTheLine.Before()
     func refuseToWaitForWhatStartedThis(_ holder: HolderOfALock) throws {
       guard holder.isNumberedAsHere, processesAbove().contains(holder.process) else { return }
@@ -315,7 +317,7 @@ package enum FolderHeld: Equatable {
 /// `lock` is `flock`, which a test gives another of.
 package func whileWriting<Made>(
   in repository: String, sayingEach period: Duration = .seconds(60),
-  lock: (Int32, Int32) -> Int32 = flock, say: (Line) -> Void,
+  lock: CallOfFlock = flock, say: (Line) -> Void,
   first: (FolderHeld) throws -> Void, work: () throws -> Made
 ) throws -> Made {
   let what = "the folder one-gate format writes in"

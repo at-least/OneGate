@@ -52,6 +52,9 @@ struct FilesOfALock {
   }
 }
 
+/// `flock`, or what a test gives in its place.
+package typealias CallOfFlock = (Int32, Int32) -> Int32
+
 /// The place in the line for a lock of a process that wants it, by a file of its own that it holds by `flock`, so that the
 /// kernel lets go of the place of one that was killed. The file's name says when it began to want the lock, and whoever did
 /// first is given it first. Once it has the lock, the file becomes the one that says who holds it.
@@ -82,8 +85,8 @@ struct PlaceInTheLine {
   private let path: String
   let descriptor: Int32
 
-  /// At the line's end.
-  init(for files: FilesOfALock) throws {
+  /// At the line's end. `flock` is the system's, which a test gives another of.
+  init(for files: FilesOfALock, flock: CallOfFlock = flock) throws {
     self.files = files
     guard unsafe mkdir(files.line, 0o755) == 0 || errno == EEXIST else {
       throw Self.refused(files.line)
@@ -91,6 +94,7 @@ struct PlaceInTheLine {
     began = .now()
     var tries = 0
     while true {
+      try refuseIfInterrupted()
       // never a name that was there before, so that whoever removes a file that nobody holds removes that one alone
       let path = "\(files.line)/\(began.nanoseconds)-\(began.process)-\(tries)"
       tries += 1
@@ -100,19 +104,23 @@ struct PlaceInTheLine {
         if errno == EEXIST { continue }
         throw Self.refused(path)
       }
+      let isHeld = flock(descriptor, LOCK_EX | LOCK_NB) == 0
       // another that looked at it before it was held took it for one that nobody holds, and removes it
-      if flock(descriptor, LOCK_EX | LOCK_NB) == 0, isStillNamed(path, descriptor) {
+      let wasLookedAt = !isHeld && errno == EWOULDBLOCK
+      let refused = isHeld || wasLookedAt ? nil : Self.refused(path, "hold")
+      if isHeld, isStillNamed(path, descriptor) {
         (self.path, self.descriptor) = (path, descriptor)
         return
       }
       close(descriptor)
       unsafe unlink(path)
+      if let refused { throw refused }
     }
   }
 
-  private static func refused(_ path: String) -> Refused {
+  private static func refused(_ path: String, _ does: String = "make") -> Refused {
     Refused(
-      "cannot make \(path), by which a run has its place among those that wait for a lock: \(systemsWords()): where this runs in a sandbox, let it write in the folder of the lock"
+      "cannot \(does) \(path), by which a run has its place among those that wait for a lock: \(systemsWords()): where this runs in a sandbox, let it write in the folder of the lock"
     )
   }
 

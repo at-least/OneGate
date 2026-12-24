@@ -108,6 +108,53 @@ private func real(_ path: String, whichIs made: () throws -> Void) throws -> Str
   }
 }
 
+/// As on a disk of another machine's that has no locks: each other failure than a file that another holds ends the run,
+/// where to look again would be to look for ever.
+@Test(arguments: [ENOTSUP, ENOLCK])
+func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
+  try inFolder { folder in
+    var said: [Line] = []
+    let refused = #expect(throws: Refused.self) {
+      try whileHolding(
+        "\(folder)/a.lock", what: "the kite",
+        flock: { _, _ in
+          errno = why
+          return -1
+        }, say: { said.append($0) }
+      ) { said.append(.passed("worked")) }
+    }
+    let words = unsafe String(cString: strerror(why))
+    #expect(
+      refused?.description.contains(/cannot hold [^ ]*\/a\.line\/[0-9]+-/) == true, "\(refused)")
+    #expect(refused?.description.contains(": \(words): ") == true, "\(refused)")
+    #expect(said == [])
+    let left = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/a.line")
+    #expect(left == [])
+  }
+}
+
+/// One that looked at the new file in the moment before it was held is no such failure.
+@Test func aPlaceThatAnotherLookedAtAsItWasMadeIsMadeAgain() throws {
+  try inFolder { folder in
+    try write(["a.lock": ""], in: folder)
+    var looks = 2
+    let place = try PlaceInTheLine(
+      for: FilesOfALock(of: "\(folder)/a.lock"),
+      flock: { descriptor, how in
+        looks -= 1
+        if looks >= 0 {
+          errno = EWOULDBLOCK
+          return -1
+        }
+        return flock(descriptor, how)
+      })
+    defer { place.leave() }
+    let names = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/a.line")
+    #expect(names.count == 1)
+    #expect(names.first?.hasSuffix("-2") == true, "\(names)")
+  }
+}
+
 /// The lock is free, and one that began to wait before has not taken it yet: it is that one's, and nobody is said to hold it.
 @Test func aFreeLockIsLeftToTheOneThatBeganToWaitBefore() throws {
   try inFolder { folder in
