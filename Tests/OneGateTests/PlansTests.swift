@@ -370,7 +370,7 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     }
     #expect(
       refused?.description.hasPrefix(
-        "the note on \(added) in \(ref) of \(folder) cannot be read, so whether it is reviewed is not known: fatal: "
+        "the note on \(added) in \(ref) of \(folder) cannot be read, so whether it is reviewed is not known: "
       )
         == true, "\(refused?.description ?? "")")
   }

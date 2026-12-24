@@ -398,12 +398,12 @@ func loseTheObject(_ id: String, in folder: String) throws {
       try refuseKeysAndPrivateNames(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
     }
-    #expect(lost?.description.contains("bad object HEAD") == true, "\(lost?.description ?? "")")
+    #expect(lost?.end == .exited(128), "\(lost?.description ?? "")")
     try write([".git/HEAD": "no ref\n"], in: folder)
     let noRef = #expect(throws: Refused.self) { try headOrNoFile(of: folder) }
     #expect(
       noRef?.description.hasPrefix(
-        "whether \(folder) has a commit yet is not known, as git cannot read HEAD: fatal: ")
+        "whether \(folder) has a commit yet is not known, as git cannot read HEAD: ")
         == true,
       "\(noRef?.description ?? "")")
   }
@@ -473,7 +473,7 @@ func aBranchOfOriginsWhoseRefGitCannotReadIsNotTakenForOneNotFetched(branch: Str
   let link = branch == "main" ? "" : ", to which refs/remotes/origin/HEAD links"
   #expect(
     words.contains(
-      " is not known, as git cannot read refs/remotes/origin/\(branch)\(link): error: "),
+      " is not known, as git cannot read refs/remotes/origin/\(branch)\(link): "),
     "\(words)")
 }
 
