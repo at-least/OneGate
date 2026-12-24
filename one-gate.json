@@ -39,9 +39,9 @@
         },
         {
           "check": "no-file-is-cut-to-be-written",
-          "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line holds \\(repository)/ alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
+          "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line, or the line that begins with its to:, holds \\(repository) alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
           "refuse-lines": {
-            "pattern": "truncate\\(atOffset:|\\.write\\(to: .*\\\\\\(repository\\)",
+            "pattern": "truncate\\(atOffset:|(\\.write\\(|^\\s*)to: .*\\\\\\(repository\\)",
             "among": ["Sources"],
             "except": ["Sources/OneGate/Simulator.swift"]
           },
