@@ -1,5 +1,14 @@
 import Foundation
 
+/// What `swift package` answers to `words` of the package in `folder`, asked in a build folder of this call's own: in the
+/// package's own it would wait for the lock of a build or a test that runs there. It is for a question that needs nothing
+/// a build made or fetched, as `describe` and `dump-package` do not.
+package func answerOfSwiftPackage(_ words: [String], in folder: String) throws -> String {
+  try inFolder { scratch in
+    try answer(["swift", "package", "--scratch-path", scratch] + words, in: folder)
+  }
+}
+
 /// `options` are the build's, the build system's among them: the list reads what that build made. `seconds` bound each
 /// of the two programs it runs.
 package func swiftTests(
@@ -7,6 +16,7 @@ package func swiftTests(
 )
   throws -> [String: Int]
 {
+  // asked in the package's build folder, as the list after it needs that folder and waits for a build there itself
   let targets = try swiftTestTargets(
     description: try answer(
       ["swift", "package", "describe", "--type", "json"], in: package, stoppingAfter: seconds))

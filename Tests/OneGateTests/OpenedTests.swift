@@ -64,8 +64,9 @@ private func what(_ line: String) -> Opened.What? { opened(inLine: line[...])?.w
 }
 
 @Test func aFileAStepOpenedWithinItsTimeAndDoesNotNameIsFound() {
-  let step = StepRan(part: "p", step: "s", reads: ["Sources", "a.txt"], began: 10, ended: 20)
-  let always = StepRan(part: "p", step: "always", reads: nil, began: 10, ended: 20)
+  let step = StepRan(
+    part: "p", step: "s", isACheck: false, reads: ["Sources", "a.txt"], began: 10, ended: 20)
+  let always = StepRan(part: "p", step: "always", isACheck: false, reads: nil, began: 10, ended: 20)
   func open(_ path: String, at time: Double) -> Opened { Opened(at: time, what: .file(path)) }
   let found = filesNotInReads(
     [step, always],

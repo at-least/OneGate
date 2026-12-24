@@ -41,13 +41,17 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "8a836effdb57e617483f3ef81cbd02c275cb25a7e532cfb167063d1d654b9504"
+package let hashOfWhatRunsAStep = "63d04aed1215339b5fba66f9be5cf1986b7ff37af4362b9b4bbb6c801f45ab99"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "8a836eff: the folder the gate is in as it is asked, the checkout's root once a subcommand has entered it, is read in "
-  + "Environment.swift alone, as the environment is, and is given from there to the names of the folders and "
-  + "simulators that OneGate makes and of the outputs it keeps, which are as before; a step is started, ended "
-  + "and judged as before"
+  "63d04aed: a check has reads and passes of its own beside the steps, a part that every check and step "
+  + "of has passed is left out whole, the refuse-lines that stand together run at once, each beside the "
+  + "others, on the files listed after the check before them, the list of a package's tests is kept by "
+  + "all that a step reads, and what they read is asked in a build folder of the call's own; an entry "
+  + "that runs on another part's build is refused as the description is read; OneGate's own work starts "
+  + "no more programs at once than there are processors, and the folder the gate is in is asked in "
+  + "Environment.swift alone; a step that runs is started, ended and judged as before, for the same "
+  + "reads, words, counts and tools"

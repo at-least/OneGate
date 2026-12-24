@@ -1008,13 +1008,89 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     }
     let each = told(over: .zero)
     #expect(each.allSatisfy { $0.contains(/^gate: the standard: .+ took \d+\.\d s$/) }, "\(each)")
-    for check in [
-      "the list of the Swift files", "swift-format", "the rules on Swift's syntax",
-      "the list of the packages", "the packages' settings",
-    ] {
-      #expect(each.contains { $0.hasPrefix("gate: the standard: \(check) took ") }, "\(each)")
+    // side by side, and told in the order of the list
+    let names = each.compactMap {
+      $0.firstMatch(of: #/the standard: (.+) took/#).map { String($0.1) }
     }
+    let inOrder = [
+      "the frozen files", "the list of the Swift files", "swift-format",
+      "the rules on Swift's syntax", "Python", "the list of the packages", "the packages' settings",
+      "simulators of a repository's own",
+    ]
+    #expect(names.filter(inOrder.contains) == inOrder, "\(each)")
     #expect(told(over: .seconds(3600)) == [])
+  }
+}
+
+/// The groups run side by side, so one may read a file that was deleted since it was listed, while another refuses others.
+@Test func aFileDeletedMeanwhileHidesNothingThatIsRefusedAndOneThatStandsUnreadEndsTheLook() {
+  func said(isGone: Bool) -> String {
+    let refused = #expect(throws: (any Error).self) {
+      try refuseTogether([
+        { throw NotRead(path: "planted", why: "planted words", isGone: isGone) },
+        { throw Refused("off.swift is off the standard") },
+      ])
+    }
+    return refused.map { "\($0)" } ?? ""
+  }
+  let gone = said(isGone: true)
+  #expect(gone.contains("planted was not read"), "\(gone)")
+  #expect(gone.contains("off.swift is off the standard"), "\(gone)")
+  let unread = said(isGone: false)
+  #expect(unread.contains("planted was not read"), "\(unread)")
+  #expect(!unread.contains("off.swift"), "\(unread)")
+}
+
+/// While the packages are asked, each other group at work may have a program too.
+@Test func theGroupsOfTheStandardAndThePackagesStartNoMoreProgramsThanThereAreProcessors() {
+  for processors in 1...200 {
+    let atOnce = ProgramsAtOnce(processors: processors)
+    #expect(atOnce.groups >= 1)
+    #expect(atOnce.packages >= 1)
+    #expect(atOnce.groups - 1 + atOnce.packages == processors)
+  }
+}
+
+/// Six packages, and a `swift` and a `git`, which most groups ask, that write a line as they begin and as they end: in a
+/// process of its own on whose PATH they are put.
+@Test func theStandardHasNoMoreProgramsAtOnceThanThereAreProcessors() async {
+  await #expect(processExitsWith: .success) {
+    let packages = (0..<6).map { ("p\($0)/Package.swift", "// swift-tools-version: 6.2\n") }
+    try inRepository(Dictionary(uniqueKeysWithValues: packages)) { folder in
+      let log = "\(folder)/../log"
+      let path = environmentOfTheGate["PATH"] ?? ""
+      func logged(_ work: String) -> String {
+        "echo + >> '\(log)'; \(work); status=$?; echo - >> '\(log)'; exit $status"
+      }
+      try putOnThePath("swift", logged("sleep 0.3; false"), in: "\(folder)/../bin")
+      try putOnThePath(
+        "git", logged("sleep 0.1; PATH='\(path)' git \"$@\""), in: "\(folder)/../bin")
+      do {
+        try refuseWhatIsNotTheStandard(repository: folder, processors: 3)
+      } catch is Refused {}
+      var now = 0
+      var most = 0
+      let written = try textInUTF8(ofFile: log)
+      for line in try #require(written).split(separator: "\n") {
+        now += line == "+" ? 1 : -1
+        most = max(most, now)
+      }
+      try #require((2...3).contains(most))
+    }
+  }
+}
+
+/// SwiftPM is asked of a package for its settings and for its dependencies.
+@Test func aManifestThatSwiftPMDoesNotReadIsToldOnce() throws {
+  try inRepository([
+    "Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(planted: \"x\")\n"
+  ]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    let told = "\(refused?.description ?? "")".components(separatedBy: "Invalid manifest")
+    #expect(told.count == 2, "\(told)")
   }
 }
 

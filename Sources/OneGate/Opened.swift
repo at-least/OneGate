@@ -377,9 +377,9 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
   #endif
 }
 
-/// `one-gate reads`: runs every step once more under strace and refuses a step that opened a file, or ran tests built of
-/// one, that its reads do not name, as `one-gate test` would skip it when that file alone changed. `words` are
-/// none or `--give-way`; `program` is the file of this one.
+/// `one-gate reads`: runs every check and step once more under strace and refuses a step, or a check that has
+/// `"reads"`, that opened a file, or ran tests built of one, that its reads do not name, as `one-gate test` would skip
+/// it when that file alone changed. `words` are none or `--give-way`; `program` is the file of this one.
 func refuseReadsThatMissAFile(
   words: [String], program: String, repository folder: String, say: (Line) -> Void
 ) throws -> Int32 {
@@ -437,7 +437,7 @@ func refuseReadsThatMissAFile(
         steps, opened: opened, files: Set(files), root: root,
         built: { try built.files(ofTests: $0, inPackage: $1) },
         testTargets: { try built.testTargets(ofPackage: $0) })
-      let judged = steps.filter { $0.reads != nil }.count
+      let judged = saidOfTheJudged(steps.filter { $0.reads != nil })
       say(.passed("gate: the log is read (\(seconds(since: began))s)"))
       let stopped =
         ended.map {
@@ -465,8 +465,8 @@ func refuseReadsThatMissAFile(
       guard found.isEmpty else {
         throw ReadsMissAFile(
           description:
-            "one-gate test skips each step above when only such a file changed: add the file, or the folder it is in, "
-            + "to the step's reads; "
+            "one-gate test skips each step above when only such a file changed, and a check's part by what its checks and "
+            + "steps name, each of them the files it opens itself: add the file, or the folder it is in, to its reads; "
             + (try placesOfTheSteps(found.map(\.0), repository: repository)))
       }
       if !stopped.isEmpty {
@@ -475,18 +475,25 @@ func refuseReadsThatMissAFile(
             "the traced run \(stopped.joined(separator: "; ")), so no step after it ran or is judged; the \(judged) before "
             + "it opened no file that their reads do not name: the lines above say why it ended")
       }
-      say(.passed("gate: \(judged) test steps opened no file that their reads do not name"))
+      say(.passed("gate: \(judged) opened no file that their reads do not name"))
       return 0
     }
   #endif
 }
 
-/// Where `one-gate.json` says each step's reads.
+/// How many steps, and checks that have `"reads"`, were judged.
+private func saidOfTheJudged(_ judged: [StepRan]) -> String {
+  let checks = judged.filter(\.isACheck).count
+  return (checks == 0 ? "" : "\(checks) checks and ") + "\(judged.count - checks) test steps"
+}
+
+/// Where `one-gate.json` says each step's reads, and each check's.
 private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws -> String {
   let described = try descriptionOfTheGate(in: repository.root, asked: [])
   return "they stand at "
     + steps.compactMap { ran in
-      described.parts.first { $0.name == ran.part }?.steps.first { $0.name == ran.step }
+      described.parts.first { $0.name == ran.part }
+        .flatMap { part in (part.checks + part.steps).first { $0.name == ran.step } }
         .map { "\(descriptionFile):\($0.line) (\(ran.part)/\(ran.step))" }
     }.joined(separator: ", ")
 }

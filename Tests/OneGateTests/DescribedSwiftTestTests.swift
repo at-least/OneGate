@@ -317,21 +317,42 @@ private func manifest(_ name: String, _ rest: String) -> String {
     #expect(try package.reads(of: []).contains("server/Tests/BTests"))
     #expect(throws: Refused.self) { try package.reads(of: ["CTests"]) }
 
-    // reads copied from another step
-    let described = try description(
-      reading: Data(
-        """
-        {"systems": ["linux", "macOS"], "parts": [{"part": "p",
-          "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}],
-          "steps": [{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"]},
-            "reads": ["server/Package.swift", "server/Sources", "server/Tests/a-tests"]}]}]}
-        """.utf8), files: Repository(holding: folder).files())
-    #expect {
-      try described.refuseReadsThatMissSources(of: package, on: .linux)
-    } throws: {
-      "\($0)".contains("p/b runs tests built from") && "\($0)".contains("\"server/Tests/BTests\"")
-        && "\($0)".contains("or \"reads-its-sources\": true")
+    // reads copied from another entry; a check has no key that reads them from the manifest
+    for (kind, last) in [("step", ", or \"reads-its-sources\": true"), ("check", "")] {
+      let tests =
+        "{\"\(kind)\": \"b\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"BTests\"]}, "
+        + "\"reads\": [\"server/Package.swift\", \"server/Sources\", \"server/Tests/a-tests\"]}"
+      let build =
+        #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}"#
+      let checks = [build] + (kind == "check" ? [tests] : [])
+      let described = try description(
+        reading: Data(
+          """
+          {"systems": ["linux", "macOS"], "parts": [{"part": "p", "checks": [\(checks.joined(separator: ", "))]\(kind == "step" ? "," : "")
+            \(kind == "step" ? "\"steps\": [\(tests)]" : "")}]}
+          """.utf8), files: Repository(holding: folder).files())
+      #expect {
+        try described.refuseReadsThatMissSources(of: package, on: .linux)
+      } throws: {
+        "\($0)".contains("p/b runs tests built from")
+          && "\($0)".hasSuffix(
+            "\"server/Tests/BTests\", \"shared/Package.swift\", \"shared/Sources/Shared\" to them\(last)"
+          )
+      }
     }
+  }
+}
+
+/// SwiftPM holds a package's build folder locked while it builds or tests there, and another call waits for it.
+@Test func aPackageIsReadWithoutItsBuildFolder() throws {
+  try inRepository([
+    "Package.swift": manifest("p", "targets: [.testTarget(name: \"ATests\")]"),
+    "Tests/ATests/a.swift": "", ".gitignore": ".build/\nPackage.resolved\n",
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      ".", root: folder, files: Repository(holding: folder).files())
+    #expect(try package.reads(of: ["ATests"]) == ["Package.swift", "Tests/ATests"])
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build"))
   }
 }
 

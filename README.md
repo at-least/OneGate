@@ -5,9 +5,11 @@ Agents write this project entirely, and it is fully optimized for agent vibe cod
 `one-gate` is one program that runs the gate of every repository. A repository says what its gate is in `one-gate.json`,
 at its root, and holds no code for it. A gate is a list of parts, and a part runs its checks (build, rule checks) first
 and its test steps after them. A check that fails ends the gate where it is, as its writer mends it in seconds, but for
-the `"refuse-lines"` that stand one after another, which all run; every test step runs to its end, so one run shows
-every failure, and the gate's last line names each step that failed. Each
-check and test step says how many seconds it took, and a part that passed names them in its last line.
+the `"refuse-lines"` that stand one after another, which run side by side and all to their end; every test step runs to
+its end, so one run shows every failure, and the gate's last line names each step that failed. Each check and test step
+says how many seconds it took, and a part that passed names them in its last line. A part of which nothing is concerned
+by a change is skipped in one line, where each of its checks names in `"reads"` the files it looks at, as each step does
+("The two runs", below).
 
 ```json
 {
@@ -20,6 +22,7 @@ check and test step says how many seconds it took, and a part that passed names 
           "check": "build",
           "run": ["swift", "build", "--build-tests"],
           "in": "server",
+          "reads": ["server"],
           "fix": "mend what the compiler says above"
         }
       ],
@@ -90,8 +93,9 @@ system does not let it.
   its bound ended keeps none: each step's seconds are in what it printed. Tests run side by side, so a test's time holds
   what it waited for the others; and one GitHub machine may be twice as fast as the next, so a trend of several runs is
   worth a look where a single one is not. No run fails for its times.
-- `one-gate reads`, on Linux, tells a step whose `reads` list too few ("The two runs", below). `--note` notes the look
-  on HEAD's commit, on origin's `refs/notes/gate-reads`, by which `one-gate due` knows when the next is due.
+- `one-gate reads`, on Linux, tells a step, and a check with `"reads"`, whose `reads` list too few ("The two runs",
+  below). `--note` notes the look on HEAD's commit, on origin's `refs/notes/gate-reads`, by which `one-gate due` knows
+  when the next is due.
 - `one-gate gradle <folder> <Gradle's words>` runs a Gradle task as a gate runs it: the folder's `gradlew` with
   OneGate's init script first, so a run by hand holds what `one-gate test` holds; `./gradlew` alone builds without it.
   Its output is the command's, and it ends with Gradle's status.
@@ -117,20 +121,23 @@ system does not let it.
   a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
   not hold and that stands in a folder with a file git lists, unless another run goes on in the clone or the system gives
   no lock on the clone's folder, by which it would tell, and says so; `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
-  standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
-  took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
-  deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
-  git cannot be trusted with the files, from the start or since, the run says that they were not compared, and git's
-  reason. `one-gate test --all` names them where every step passed, as it says that the pass is recorded for no tree; a
-  run of it that failed names none. `one-gate standard --each <folder of clones>` holds the tip of origin's main of each
-  clone there, and of each that a `--repository <folder>` names, to the version that runs it, in a copy, a private
-  repository to having no workflow and a public one to having one, so that what an upgrade refuses of the files is met
-  before it is installed. A folder whose name begins with a dot is looked at where a `--repository` names it alone.
-  `one-gate standard --coming` holds the files to the standard and then to the rules that are coming, those a later
-  version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while either finds something.
-  It looks at the files for them each time, as the pass recorded for a tree is the standard's without them. Its last line
-  says how many places are left, or that none is; where no rule is coming it says that, and ends as `one-gate standard`
-  does. `one-gate standard --coming --each <folder of clones>` does so for the main of each clone.
+  standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step. Its checks run side by
+  side, with no more programs at once than Sources/OneGate/ProgramsAtOnce.swift allows, those that share something one
+  after another, and what they say stands in one order each time; each that took longer than `checkToldOver` in
+  Sources/OneGate/Standard.swift is said with its time, once all have ended. Each file that changed, was deleted or was
+  added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree;
+  nothing is refused for it. Where git cannot be trusted with the files, from the start or since, the run says that they
+  were not compared, and git's reason. `one-gate test --all` names them where every step passed, as it says that the
+  pass is recorded for no tree; a run of it that failed names none. `one-gate standard --each <folder of clones>` holds
+  the tip of origin's main of each clone there, and of each that a `--repository <folder>` names, to the version that
+  runs it, in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade
+  refuses of the files is met before it is installed. A folder whose name begins with a dot is looked at where a
+  `--repository` names it alone. `one-gate standard --coming` holds the files to the standard and then to the rules that
+  are coming, those a later version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while
+  either finds something. It looks at the files for them each time, as the pass recorded for a tree is the standard's
+  without them. Its last line says how many places are left, or that none is; where no rule is coming it says that, and
+  ends as `one-gate standard` does. `one-gate standard --coming --each <folder of clones>` does so for the main of each
+  clone.
 - `one-gate systems` prints the systems the gate runs on, `one-gate version` or `one-gate --version` the program's own version.
 - `one-gate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `onegate` ("Install `one-gate`", below) among them. A run of every step on Linux
@@ -222,7 +229,7 @@ is `true` is left out where it is not so.
 | a check, a step | `"stops-when-silent": 600` |
 | a part, a check, a step | `"only-on": "linux"` |
 | a step | `"only-in-all": true` |
-| a step | `"reads": ["server", "README.md"]` |
+| a check, a step | `"reads": ["server", "README.md"]` |
 | a step | `"reads-its-sources": true` |
 | a step | `"always-runs": true` |
 | a step | `"ships": { "files": ["server/.build/release/server"], "tested-by": ["smoke"] }` |
@@ -316,8 +323,11 @@ is `true` is left out where it is not so.
   - `"refuse-lines"` refuses each line a pattern matches in some files, and an exception whose file holds none. The
     pattern is a regular expression as Swift's `Regex` reads one, with `\b` between a letter, a digit or a `_` and any
     other character.
-- `"reads"` are what a step is run again for; `"reads-its-sources"` adds the folders its `swift-test`'s targets are
-  built from, and `"always-runs"` stands in place of both. `"why"` is told with a failure, and `"fix"` ends it, which a
+- `"reads"` are what a step is run again for, and what a check is, with its whole part ("The two runs", below);
+  `"reads-its-sources"` adds the folders a step's `swift-test`'s targets are built from, and `"always-runs"` stands in
+  place of both. A check that looks at more than files (the commits, the clock, the machine) has no `"reads"`, and so
+  runs each time, with every check of its part, and so does a `"refuse-lines"` among every file (`"."`): it stands in a
+  part of its own where its neighbours are to be skipped. `"why"` is told with a failure, and `"fix"` ends it, which a
   `"run"` and a `"refuse-lines"` must have, as nobody else knows it. A `"run"` whose program prints the fix of each
   failure itself says `"prints-its-fix"` in its place.
 - `"tested-by"` names the steps or checks that test a program of the repository before what it says is trusted, and
@@ -849,10 +859,23 @@ recorded for the tree, so a run on files that met it checks nothing again.
 A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate's writer, and a step that lists too few
 is skipped when what it tests changed. So a gate has two runs:
 
-- `one-gate test`, before each commit: every check, and each test step that has not passed for the files it reads;
-  neither where `one-gate test --all` passed for the tree as it is on this system, whatever tools the machine has by
-  now. What a step passed for is kept in git's folder, by the files' contents, so it holds on every branch and worktree
-  of the clone, and after a run that another step failed: once that is mended, only what the mend touches runs. What
+- `one-gate test`, before each commit: each test step that has not passed for the files it reads, and every check of
+  each part that is not skipped whole; nothing where `one-gate test --all` passed for the tree as it is on this system,
+  whatever tools the machine has by now. A part is skipped whole, in one line that names its checks and steps, where
+  each of them has passed for what it reads, or is a step left to `one-gate test --all`. Where one is to run, every
+  check of the part runs: a check makes what a later one or a step takes, as a build does, and nothing says which, so
+  none is left out by itself. A check's pass is therefore also of the files that the checks before it read, and no part
+  takes what a check of another part makes, as that part may have been skipped, and what lies there then be of another
+  branch: the passes are the clone's, and a build folder is not. Where the words tell it, by `--skip-build` or by the path
+  of a program in a package's `.build`, an entry that runs on the build of another part's check with `"reads"`, which no
+  entry before it in its own part makes, is refused with both named. A check with no `"reads"`, or a step
+  that says `"always-runs"`, keeps its part from being skipped; where no step is to run, the run names the checks that
+  keep it so. The list of a package's tests (the check `test-list`) goes with the part, and is asked again once an entry
+  that runs tests of the package changes, or a file that one of them reads, one with `"only-in-all"` too. Of an entry
+  left to the other system it goes by the written `"reads"` alone: what `"reads-its-sources"` adds to them is known
+  there, so a new test in it that no entry runs is told by that system's runs, and here by `one-gate test --all`. What a
+  step passed for is kept in git's folder, by the files' contents, so it holds on every branch and worktree of the
+  clone, and after a run that another step failed: once that is mended, only what the mend touches runs. What
   `one-gate.json` says of the step and of those it rests on is read too, and nothing else of that file; but a step with
   no end kept, below, runs where any of that file changed. A step's pass is of the counts of what every step goes
   through and of what one of its kind (`"run"`, `"swift-test"`) does, and of the kinds of what it rests on: the checks
@@ -861,52 +884,55 @@ is skipped when what it tests changed. So a gate has two runs:
   one that raised a count of its, or took one back, as after a revert: a step that runs for that alone says so, with
   what is stricter now or which count went back, once for each. A pass is of the Swift too, and of the version of each
   tool that OneGate starts itself for the step or for what it rests on: the Node of `"node-test"`, the Java that starts
-  Gradle or detekt, the Xcode of `"xcodebuild-test"`. It names each by the part and the
-  step it was started for, as two steps may each have a Java or a Node of their own, and a step goes by its own and by
-  those of what it rests on, but for what is left to the other system. A program that several steps start alike is asked once in a run, and a step that runs since
-  one is another says which. The pass of `one-gate test --all` names as many as `bytesOfToolsAtMost` in
+  Gradle or detekt, the Xcode of `"xcodebuild-test"`. It names each by the part and the step it was started for, as two
+  steps may each have a Java or a Node of their own, and a step goes by its own and by those of what it rests on, but
+  for what is left to the other system. A program that several steps start alike is asked once in a run, and a step that
+  runs since one is another says which. The pass of `one-gate test --all` names as many as `bytesOfToolsAtMost` in
   Sources/OneGateSteps/ToolsOfSteps.swift lets it, and says how many it leaves out: a step of one left out runs where no
   pass of its own is kept. Where no program of a tool is found, as `node` in a shell that no login's file set up, a pass
-  stands whatever version it names, and the line of the skipped step says so; a step that has to run fails there, but one
-  whose `"under"` brings the tool passes, and its pass serves no later run. Where a tool answers with no version, or its
-  question holds `{folder}` or `{udid}`, which stand for nothing before the step runs, its version is not known: the step
-  runs each time, its pass serves no later run, and its line says why. What a
-  `"run"` starts nobody knows, nor what an `"under"` puts before a tool: its writer names in `"reads"` the file that
-  pins that version (`.nvmrc`, `mise.toml`, a lock), and where none does, a new version of it runs no step again before
-  `one-gate test --all`. A step with no end kept is skipped too when nothing it reads changed since the last commit
-  every step passed for on this system, by a pass that has its counts and tools, whichever version gave it: the newest
-  of HEAD's last commits, as many as `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded
-  or origin has a note of, its notes being fetched, for some two seconds, where they may tell of a newer one. Where none
-  has the counts and tools of every step, the run's first line and its last name the newest, and each tool that was
-  another, as where the image of `one-gate test --all` has another Java than the machine. With none, as on a system the
-  gate was just given, each step runs that has no pass of its own. One that failed when it last ran for the files it
-  reads runs until it passed, a step that says `"always-runs"` runs each time, and a tree that may not be the files runs
-  every step. It records what each step passed for, and no pass of the tree, as a step that names too few paths would be
-  skipped unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two steps
-  share is made by a check, or by whichever of them needs it first. Its last line names the steps it skipped, which the
-  commit's `Untested:` then names, and says how many commits came since that last pass of every step.
+  stands whatever version it names, and the line of the skipped step says so; a step that has to run fails there, but
+  one whose `"under"` brings the tool passes, and its pass serves no later run. Where a tool answers with no version, or
+  its question holds `{folder}` or `{udid}`, which stand for nothing before the step runs, its version is not known: the
+  step runs each time, its pass serves no later run, and its line says why. What a `"run"` starts nobody knows, nor what
+  an `"under"` puts before a tool: its writer names in `"reads"` the file that pins that version (`.nvmrc`, `mise.toml`,
+  a lock), and where none does, a new version of it runs no step again before `one-gate test --all`. A step with no end
+  kept is skipped too when nothing it reads changed since the last commit every step passed for on this system, by a
+  pass that has its counts and tools, whichever version gave it: the newest of HEAD's last commits, as many as
+  `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes
+  being fetched, for some two seconds, where they may tell of a newer one. Where none has the counts and tools of every
+  step, the run's first line and its last name the newest, and each tool that was another, as where the image of
+  `one-gate test --all` has another Java than the machine. With none, as on a system the gate was just given, each step
+  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
+  that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
+  step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
+  skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
+  whichever of them needs it first. Its last line names the steps it skipped, and the checks of a part it skipped whole,
+  which the commit's `Untested:` then names, and says how many commits came since that last pass of every step.
 - `one-gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
   itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone:
   a run takes more later, and several begun together each see the same free memory.
-- `one-gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests: it runs every step
-  once more under `strace` and refuses one that opened a file of the repository its reads do not name, or ran the tests
+- `one-gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests, and a check that has
+  `"reads"` as well: it runs every check and step once more under `strace`, the `"refuse-lines"` one after another, and
+  refuses one that opened a file of the repository its reads do not name, or ran the tests
   of a Swift target built of one, as swift test's own build system names its programs (the target, what it links, and
   the packages taken by a path), each file named. The schedule runs it after a pass, where `one-gate.json` changed since
   it last did, or once `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed. It is no part of a pass: a
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
-  then. It does not see a file read by a container, over ssh or by a service that runs already, a folder listed and not
-  opened, what another build than Swift's put into a program before the step, tests chosen by a filter that names no
-  target, nor a step macOS alone runs: of those, `one-gate test --all` tells once one fails. A process has one tracer
-  only, so in a process that is traced already it refuses before it runs a step, and names what traces it. A test that
-  starts a tracer of its own fails under it for the same cause, and is to be skipped where `TracerPid` in
-  `/proc/self/status` is not 0, with the reason, which the step's line then says. So `one-gate test` in a process that is
-  traced runs every step, records no pass of any, and says what traces it. `one-gate test --all` goes by the passes
-  recorded and records its own there too, as docker's daemon starts its container and nothing traces the tests in it.
+  then. It does not see a source that a build had no need to read again, as it was built before, a file read by a
+  container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
+  put into a program before the step, tests chosen by a filter that names no target, nor a step macOS alone runs: of
+  those, `one-gate test --all` tells once one fails. A process has one tracer only, so in a process that is traced
+  already it refuses before it runs a step, and names what traces it. A test that starts a tracer of its own fails under
+  it for the same cause, and is to be skipped where `TracerPid` in `/proc/self/status` is not 0, with the reason, which
+  the step's line then says. So `one-gate test` in a process that is traced runs every step, records no pass of any, and
+  says what traces it. `one-gate test --all` goes by the passes recorded and records its own there too, as docker's
+  daemon starts its container and nothing traces the tests in it.
 - `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
-  (below), and by hand before a release and before a library's tag: every test step, and a pass recorded. A step it
-  fails that reads none of the files changed since that last pass was skipped by every run since, and it says so, but
-  where a tool of the step is not found, as it may fail for that alone: when the failure comes from one of those files,
-  the step's `reads` miss the path its test reads, and that path is added in the fix.
+  (below), and by hand before a release and before a library's tag: every check and test step, and a pass recorded. A
+  step it fails that reads none of the files changed since that last pass was skipped by every run since, and it says
+  so, but where a tool of the step is not found, as it may fail for that alone: when the failure comes from one of those
+  files, the step's `reads` miss the path its test reads, and that path is added in the fix. It says so of a check with
+  `"reads"` too.
 
 ### The container of a full run
 

@@ -266,24 +266,49 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
 }
 
 #if os(Linux)
-  @Test(.startsAStrace) func oneGateReadsNamesTheLineOfTheStepWhoseReadsMissAFile() throws {
+  private func lines(_ name: String, among path: String) -> String {
+    """
+            {
+              "check": "\(name)",
+              "refuse-lines": { "pattern": "planted", "among": ["\(path)"] },
+              "reads": ["\(path)"],
+              "fix": "mend \(name)"
+            }
+    """
+  }
+
+  /// A check with no reads is held to none, as its part always runs. Those that only read run one after another there, as
+  /// a file is of the check that ran when it was opened.
+  @Test(.startsAStrace) func oneGateReadsNamesTheLineOfTheCheckOrTheStepWhoseReadsMissAFile()
+    throws
+  {
     try inRepository([
       "src/a": "1", "other": "1",
       "one-gate.json": describedGate(
         describedStep("whole", "cat src/a"), describedStep("misses", "cat src/a other"),
-        systems: ["linux"]),
+        systems: ["linux"],
+        checks: [
+          describedCheck("free", "cat other"), describedCheck("held", "cat src/a", reads: "src"),
+          describedCheck("short", "cat src/a other", reads: "src"), lines("lines", among: "src"),
+          lines("others-lines", among: "other"),
+        ]),
     ]) { folder in
       let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(1), "\(text.asOneLog)")
+      for name in ["short", "misses"] {
+        #expect(
+          text.asOneLog.contains(
+            "src/\(name) reads files its reads do not name:\n  other, which it opened\n"),
+          "\(text.asOneLog)")
+      }
       #expect(
-        text.asOneLog.contains(
-          "src/misses reads files its reads do not name:\n  other, which it opened\n"),
-        "\(text.asOneLog)")
-      #expect(
-        text.asOneLog.hasSuffix("to the step's reads; they stand at one-gate.json:13 (src/misses)"),
+        text.asOneLog.hasSuffix(
+          "to its reads; they stand at one-gate.json:18 (src/short), one-gate.json:44 (src/misses)"),
         "\(text.asOneLog)"
       )
-      #expect(!text.asOneLog.contains("src/whole reads"), "\(text.asOneLog)")
+      for name in ["free", "held", "lines", "others-lines", "whole"] {
+        #expect(!text.asOneLog.contains("src/\(name) reads"), "\(text.asOneLog)")
+      }
     }
   }
 #endif

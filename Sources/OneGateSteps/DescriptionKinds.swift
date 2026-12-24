@@ -363,7 +363,7 @@ extension DescriptionReader {
     return files.filter { $0 == written || isInside($0, folder: project) }
   }
 
-  /// What a kind reads that a step's "reads" do not hold, so that a change there would not run the step.
+  /// What a kind reads that its entry's "reads" do not hold, so that a change there would not run the entry.
   mutating func refuseWhatIsNotRead(by entry: DescribedEntry, _ fields: Fields) {
     guard let reads = entry.reads else { return }
     let read: [String] =
@@ -383,8 +383,11 @@ extension DescriptionReader {
     if case .refuseLines(let lines) = entry.kind, lines.among.contains(DescribedLines.everywhere) {
       refuse(
         fields.line(of: .reads),
-        "\(fields.what) reads every file of the repository, so its \"reads\" leave some out: write it as a check, which runs each "
-          + "time, or give it \(DescriptionKey.alwaysRuns.example) in place of them")
+        "\(fields.what) reads every file of the repository, so its \"reads\" leave some out: "
+          + (fields.members[.check] == nil
+            ? "write it as a check, which runs each time, or give it \(DescriptionKey.alwaysRuns.example) in place of them"
+            : "delete them, and write it in a part of its own where the rest of this one is to be skipped")
+      )
       return
     }
     let missing = Array(Set(read.filter { path in !reads.contains { isInside(path, folder: $0) } }))
@@ -392,7 +395,7 @@ extension DescriptionReader {
     if missing.isEmpty { return }
     refuse(
       fields.line(of: .reads),
-      "\(fields.what) reads \(quoted(missing)), which its \"reads\" do not hold, so a change there would not run the step: add "
+      "\(fields.what) reads \(quoted(missing)), which its \"reads\" do not hold, so a change there would not run the \(fields.noun): add "
         + "\(quoted(missing)) to them")
   }
 

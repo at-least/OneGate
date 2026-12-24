@@ -123,6 +123,98 @@ private func file(
   #expect(one != two)
 }
 
+@Test func aCheckIsHeldToItsReadsAsAStepIs() {
+  func refused(_ check: String) -> String? { refusal(file(checks: check)) }
+  #expect(
+    refused(
+      #"{"check": "c", "refuse-lines": {"pattern": "a", "among": ["."]}, "reads": ["server"], "fix": "b"}"#
+    )
+      == "one-gate.json:2: the check server/c reads every file of the repository, so its \"reads\" leave some out: delete "
+      + "them, and write it in a part of its own where the rest of this one is to be skipped")
+  #expect(
+    refused(
+      #"{"check": "c", "refuse-lines": {"pattern": "a", "among": ["scripts"]}, "reads": ["server"], "fix": "b"}"#
+    )
+      == "one-gate.json:2: the check server/c reads \"scripts\", which its \"reads\" do not hold, so a change there would not "
+      + "run the check: add \"scripts\" to them")
+}
+
+private let buildOfServer =
+  #""run": ["swift", "build", "-c", "release"], "in": "server", "fix": "b""#
+private let testBuildOfServer =
+  #""run": ["swift", "build", "--build-tests", "--package-path", "server"], "fix": "b""#
+
+/// The part `a` builds the package in a check, and the part `b` runs `step`, after `checks` of its own.
+private func onABuildOfAnotherPart(
+  _ build: String, reads: String = #", "reads": ["server"]"#, checks: String = "", step: String
+) -> String? {
+  refusal(
+    """
+    {"systems": ["linux", "macOS"], "parts": [
+    {"part": "a", "checks": [{"check": "build", \(build)\(reads)}]},
+    {"part": "b", \(checks.isEmpty ? "" : "\"checks\": [\(checks)], ")"steps": [
+    {"step": "smoke", \(step), "always-runs": true, "fix": "b"}]}]}
+    """)
+}
+
+/// Its part is skipped on a branch where it passed, and what lies in the build folder is then of the branch built last.
+@Test func anEntryThatRunsOnTheBuildOfAnotherPartsCheckWithReadsIsRefused() {
+  let releases = [
+    #""run": ["swift", "run", "--skip-build", "-c", "release", "judge"], "in": "server", "tested-by": ["t"]"#,
+    #""run": ["env", "A=1", "swift", "run", "-c", "release", "--skip-build", "--package-path", "server", "judge", "x"]"#,
+    #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#,
+    #""run": ["scripts/fuzz.sh"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
+    #""run": ["sh", "-c", "exec server/.build/x86_64-unknown-linux-gnu/release/judge --all"]"#,
+  ]
+  let tests = [
+    #""run": ["swift", "test", "--skip-build"], "in": "server""#,
+    #""run": ["sh", "-c", "cd server && true; swift test --package-path server --skip-build | tail -1"]"#,
+  ]
+  for (build, words, steps) in [
+    (
+      buildOfServer,
+      #"[\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\""#
+        .replacing(#"\""#, with: "\""), releases
+    ),
+    (
+      testBuildOfServer,
+      #"["swift", "build", "--build-tests", "--package-path", "server"]"#, tests
+    ),
+  ] {
+    for step in steps {
+      let refused = onABuildOfAnotherPart(build, step: step)
+      #expect(
+        refused?.contains(
+          "one-gate.json:4: the step b/smoke runs on a build that the check a/build makes, which has \"reads\", so its part "
+            + "may be skipped, and the build that lies there then be another branch's: add to the part b, before it, a check "
+            + "with \"run\": \(words), or write this step in the part a") == true,
+        "\(step): \(refused ?? "nothing was refused")")
+      // where the part runs each time, its build is of these files
+      let without = onABuildOfAnotherPart(build, reads: "", step: step)
+      #expect(without?.contains("runs on a build") != true, "\(step): \(without ?? "")")
+      // the mend
+      let mended = onABuildOfAnotherPart(
+        build, checks: "{\"check\": \"own\", \(build)}", step: step)
+      #expect(mended?.contains("runs on a build") != true, "\(step): \(mended ?? "")")
+    }
+  }
+}
+
+/// What another part's check makes and this entry does not take, or makes itself, is none of its concern.
+@Test(arguments: [
+  // another configuration, a build of its own, another folder, and what runs no build
+  #""run": ["scripts/fuzz.sh", "server/.build/debug/judge"]"#,
+  #""run": ["sh", "-c", "swift build -c release --package-path server; server/.build/release/judge"]"#,
+  #""run": ["swift", "test", "-c", "release", "--package-path", "server"]"#,
+  #""run": ["swift", "test", "--skip-build", "-c", "release", "--package-path", "server"]"#,
+  #""run": ["scripts/fuzz.sh", "scripts/.build/release/judge"]"#,
+  #""run": ["scripts/fuzz.sh", "/server/.build/release/judge", "server/.build"]"#,
+])
+func anEntryThatTakesNoBuildOfAnotherPartIsTaken(step: String) {
+  let refused = onABuildOfAnotherPart(buildOfServer, step: step)
+  #expect(refused == nil, "\(refused ?? "")")
+}
+
 /// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
 @Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
   #expect(
@@ -134,10 +226,10 @@ private func file(
       + "\(oneGateVersion): write \"reads\"; a key of a later OneGate needs that version installed here"
   )
   #expect(
-    refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
-      == "one-gate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
+    refusal(file(checks: #"{"check": "build", "run": ["a"], "needs": ["server"], "fix": "b"}"#))
+      == "one-gate.json:2: the check server/build has the key \"needs\", which is a key of a step alone: delete it, or write "
       + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
-      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
+      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, reads, tested-by, "
       + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix, prints-its-fix")
   #expect(
     refusal(

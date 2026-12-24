@@ -110,7 +110,7 @@ func filesOfTestSupport(
     folder.isEmpty ? repository : "\(repository)/\(folder)"
   }
   let asked = held.keys.compactMap(\.self).sorted()
-  try packages.ask(of: asked.map(path))
+  packages.ask(of: asked.map(path))
   try refuseIfInterrupted()
   var found: [String: String] = [:]
   var notTold: [(manifest: String, error: any Error)] = []

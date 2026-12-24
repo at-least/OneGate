@@ -22,6 +22,11 @@ package struct DescribedLines: Equatable, Sendable {
       && (endings.isEmpty || endings.contains(where: file.hasSuffix))
   }
 
+  /// `files` is every file of the repository at `root`.
+  func refuse(in files: [String], of root: String, fix: String) throws {
+    try refuse(in: files, fix: fix) { try textOfATrackedFile("\(root)/\($0)") }
+  }
+
   /// Refuses each such line by its place, and an exception whose files hold none, as one left behind would let the next
   /// such line pass unseen. `files` is every file of the repository, `text` what one holds, nil for one that is gone.
   func refuse(in files: [String], fix: String, text: (String) throws -> String?) throws {

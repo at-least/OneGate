@@ -54,10 +54,12 @@ struct StepEnd: Equatable {
   }
 }
 
-/// A step as its passes are looked for and recorded: for what, by which counts and with which tools.
+/// A step, a check that has `"reads"` or the list of a package's tests, as its passes are looked for and recorded: for
+/// what, by which counts and with which tools. `isACheck` has no default, as the lines said of the two differ.
 struct StepOfARecord {
   /// `<part>/<step>`.
   let name: String
+  let isACheck: Bool
   /// Its own kind and those of what it rests on, and the tools of those.
   let kinds: Set<KindOfAStep>
   let tools: Set<ToolOfAStep>
@@ -66,12 +68,12 @@ struct StepOfARecord {
   let says: String
 }
 
-/// How each test step ended, and for what: the ids git gives the paths it reads, and what `one-gate.json` says of it, on
-/// this system with this Swift and the tools it runs, by the counts of what every step, one of its kind and those it
-/// rests on go through (`countsOfSteps`). So a step that passed runs once for the same files, on whatever branch or
-/// worktree of the clone, after another step's failure and under a later OneGate that holds it to the same too, and one
-/// that failed runs until it passed. In git's folder, as the trees' passes are, a file for each step in a folder for each
-/// part, a line for each end, the newest last.
+/// How each test step and each check that has `"reads"` ended, and for what: the ids git gives the paths it reads, and
+/// what `one-gate.json` says of it, on this system with this Swift and the tools it runs, by the counts of what every
+/// step, one of its kind and those it rests on go through (`countsOfSteps`). So a step that passed runs once for the
+/// same files, on whatever branch or worktree of the clone, after another step's failure and under a later OneGate that
+/// holds it to the same too, and one that failed runs until it passed. In git's folder, as the trees' passes are, a
+/// file for each step in a folder for each part, a line for each end, the newest last.
 package final class StepPasses: ~Sendable {
   private let repository: Repository
   private let folder: String
@@ -219,7 +221,7 @@ package final class StepPasses: ~Sendable {
     for (step, end) in ended where what(step, in: now) == end.what {
       if ends(of: step).last == end { continue }
       try append(end.line, to: "\(folder)/\(step.name)")
-      if end.passed { tellOfTheRecord("the step \(step.name)") }
+      if end.passed { tellOfTheRecord("the \(step.isACheck ? "check" : "step") \(step.name)") }
     }
     return look
   }
