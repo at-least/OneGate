@@ -87,6 +87,12 @@ private let xcrun = """
   esac
   """
 
+/// The Xcode in use is the one DEVELOPER_DIR names, or the folder `Xcode` beside this.
+private let xcodeSelect = #"""
+  #!/bin/sh
+  echo "${DEVELOPER_DIR:-${0%/*}/Xcode}"
+  """#
+
 private let pgrep = """
   #!/bin/sh
   state=${0%/*}
@@ -126,13 +132,14 @@ private struct Ran {
 /// the files `planted` for them.
 private func inTheKitesRepository<Result>(
   programs: [String: String], planted: [String: String], and moreSteps: String = "",
+  saying more: String = "",
   _ work: (_ folder: String, _ state: String) throws -> Result
 ) throws -> Result {
   try inRepository([
     "Tests/a.swift": "a", ".gitignore": "dd/\nstate/\n",
     "one-gate.json": """
     {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "tests", "reads": ["Tests"], "xcodebuild-test": {
-      "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "platform=macOS", "derived-data": "dd"}}\(moreSteps)]}]}
+      "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "platform=macOS", "derived-data": "dd"}\(more)}\(moreSteps)]}]}
     """,
   ]) { folder in
     let state = "\(folder)/state"
@@ -151,13 +158,19 @@ private struct Seconds {
   var forAReport = secondsUntilATestGivesUp
 }
 
-/// Runs the "xcodebuild-test" on the stand-ins.
+/// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`.
 private func run(
-  _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = ""
+  _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = "",
+  saying more: String = ""
 ) throws -> Ran {
   try inTheKitesRepository(
-    programs: ["xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep],
-    planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }, and: moreSteps
+    programs: [
+      "xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep, "xcode-select": xcodeSelect,
+    ],
+    planted: ["asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": ""].merging(planted) {
+      $1
+    }, and: moreSteps,
+    saying: more
   ) { folder, state in
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let (end, text) = try attempt(
@@ -433,23 +446,38 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
 }
 
 /// The app under test, a tool of the tests and what either loads are this repository's, though a report of theirs names no
-/// bundle of tests. The app that runs UI tests is Xcode's own under another name, and so in each repository's build.
+/// bundle of tests. What Xcode copies into the apps that run or host tests is not, by the UUID it has in the Xcode in use:
+/// the program of the app that runs UI tests, under the target's name, and the libraries of tests.
 @Test(arguments: [
-  ("dd/Build/Products/Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", true),
-  ("dd/Build/Products/Tools/kite-tool", "kite-tool", "xctest", true),
-  ("dd/Build/Products/Kite.framework/Versions/A/Kite", "Kite", "Swallow", true),
+  ("Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", nil),
+  ("Tools/kite-tool", "kite-tool", "xctest", nil),
+  ("Kite.framework/Versions/A/Kite", "Kite", "Swallow", nil),
+  ("MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "MoreTests-Runner", "xctest", nil),
   (
-    "dd/Build/Products/MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "Runner", "xctest",
-    false
+    "MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "Runner", "xctest",
+    "Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner"
+  ),
+  (
+    "KiteTests-Runner.app/Contents/Frameworks/XCTestCore.framework/Versions/A/XCTestCore",
+    "XCTestCore", "xctest",
+    "Library/PrivateFrameworks/XCTestCore.framework/Versions/A/XCTestCore"
+  ),
+  (
+    "Kite.app/Contents/Frameworks/libXCTestSwiftSupport.dylib", "libXCTestSwiftSupport.dylib",
+    "xctest",
+    "usr/lib/libXCTestSwiftSupport.dylib"
   ),
 ])
 func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
-  file: String, image: String, process: String, isOwn: Bool
+  file: String, image: String, process: String, inXcode: String?
 ) throws {
-  let id = "649f55ba-16b5-3abc-9f64-824187ce892f"
+  let id = toolsIdentifier
+  let isOwn = inXcode == nil
   let builds = """
-    mkdir -p "$(dirname "\(file)")"
-    \(program(id)) >"\(file)"
+    for file in "dd/Build/Products/\(file)" \(inXcode.map { #""$state/Xcode/Platforms/MacOSX.platform/Developer/\#($0)""# } ?? ""); do
+      mkdir -p "$(dirname "$file")"
+      \(program(id)) >"$file"
+    done
     mkdir -p dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
     cp dd/Build/Products/KiteTests.xctest/* dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
     """
@@ -460,6 +488,27 @@ func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains("it was a crash of what this run built") == isOwn, "\(ran.text)")
   #expect(ran.text.contains(nothingIsToBeMended) == !isOwn, "\(ran.text)")
+}
+
+/// A sound run is refused for no crash of another's that had loaded what Xcode copies into each build, of the Xcode that the
+/// step's DEVELOPER_DIR names; and where nothing tells what that holds, the refusal says so.
+@Test(arguments: ["Other", "Lost"])
+func anothersCrashRefusesNoSoundRunForWhatXcodePutIntoBoth(xcode: String) throws {
+  let library = "XCTestCore.framework/Versions/A/XCTestCore"
+  let ran = try run(
+    [
+      "crashed": report(of: "XCTestCore", toolsIdentifier),
+      "build-does": """
+      for folder in dd/Build/Products/KiteTests-Runner.app/Contents/Frameworks \
+        state/Other/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks; do
+        mkdir -p "$folder/$(dirname \(library))"
+        \(program(toolsIdentifier)) >"$folder/\(library)"
+      done
+      """,
+    ], saying: #", "environment": {"DEVELOPER_DIR": "state/\#(xcode)"}"#)
+  #expect(ran.end == .exited(xcode == "Other" ? 0 : 1), "\(ran.text)")
+  #expect(
+    ran.says("Xcode copied there is not known: ") == (xcode == "Lost"), "\(ran.text)")
 }
 
 /// A step that rests on it did not run for that crash alone, and one that failed itself is the commit's to mend.

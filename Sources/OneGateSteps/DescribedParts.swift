@@ -430,6 +430,9 @@ private final class DescribedRun {
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
       }
     }
+    let build = BuildForTests(
+      derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
+      secondsForAnAnswer: questions.secondsForAnAnswer)
     // one written late is of a crash before these tests
     if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
       steps.say(
@@ -482,7 +485,7 @@ private final class DescribedRun {
         var asIfTheyPassed = ran
         for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
         crash = try ran.crashThatFailedTests(
-          builtIn: "\(root)/\(tests.derivedData)", since: reportsBefore,
+          of: build, since: reportsBefore,
           alsoFailed: [
             // those xcodebuild ends with where its tests failed, or passed by another try
             [0, 65].contains(status)
@@ -542,7 +545,7 @@ private final class DescribedRun {
       let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
-          inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: reportsBefore,
+          in: build, since: reportsBefore,
           asking: questions,
           say: { steps.say("\(running.entry.name): \($0)") })
       } catch {

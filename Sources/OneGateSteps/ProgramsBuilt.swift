@@ -1,7 +1,48 @@
 import Foundation
 
-/// The programs, libraries and bundles that a build for tests left, by which a report of a crash is told to be of it: a
-/// process may crash in any of them, and one of this build may hold no test bundle, as a tool of its own.
+/// A build for tests, and what tells which Xcode made it.
+struct BuildForTests {
+  let derivedData: String
+  /// Of the step, whose DEVELOPER_DIR may name an Xcode.
+  let environment: ProgramEnvironment
+  let secondsForAnAnswer: Int
+
+  /// The UUIDs of what the Xcode in use holds for the tests of each platform, its XCTRunner, XCTest and Testing among them.
+  /// It copies such into the apps that run or host tests, the first under the name of the target, so one UUID stands in
+  /// each repository's build.
+  func identifiersOfXcodesOwn() throws -> Set<String> {
+    let words = ["xcode-select", "-p"]
+    let xcode = try answer(words, environment: environment, stoppingAfter: secondsForAnAnswer)
+      .trimmingCharacters(in: .newlines)
+    let files = FileManager.default
+    var ids: Set<String> = []
+    for platform in try files.contentsOfDirectory(atPath: "\(xcode)/Platforms") {
+      for place in ["Library", "usr/lib"] {
+        let folder = "\(xcode)/Platforms/\(platform)/Developer/\(place)"
+        for file in filesIn(folder) {
+          ids.formUnion(try identifiers(ofTheProgram: file)?.ids ?? [])
+        }
+      }
+    }
+    return ids
+  }
+}
+
+/// The whole path of each file below `folder`, no folder and no link among them, and none where it is not there.
+private func filesIn(_ folder: String) -> [String] {
+  let files = FileManager.default.enumerator(atPath: folder)
+  var paths: [String] = []
+  while let path = files?.nextObject() as? String {
+    if files?.fileAttributes?[.type] as? FileAttributeType == .typeRegular {
+      paths.append("\(folder)/\(path)")
+    }
+  }
+  return paths
+}
+
+/// The programs, libraries and bundles that a build for tests left, but for Xcode's own, by which a report of a crash is
+/// told to be of it: a process may crash in any of them, and one of this build may hold no test bundle, as a tool of its
+/// own.
 struct ProgramsBuilt {
   /// The UUID of each, for each processor it was built for, in small letters, as a report names what a process had loaded.
   private var ids: Set<String> = []
@@ -12,20 +53,25 @@ struct ProgramsBuilt {
   /// The names of all.
   private(set) var names: Set<String> = []
 
-  /// Of the build in `derivedData`. It throws where a test bundle has no program or its program no UUID, as nothing tells
-  /// then whether a crash was of it, and where one cannot be read.
-  init(in derivedData: String) throws {
-    let products = "\(derivedData)/Build/Products"
+  /// Of `build`. It throws where a test bundle has no program or its program no UUID, as nothing tells then whether a crash
+  /// was of it, and where one cannot be read or nothing tells which are Xcode's.
+  init(of build: BuildForTests) throws {
+    let products = "\(build.derivedData)/Build/Products"
     let files = FileManager.default
     let paths = files.enumerator(atPath: products)?.compactMap { $0 as? String } ?? []
     let bundles = paths.filter { $0.hasSuffix(".xctest") }
     if bundles.isEmpty { throw Refused("\(products) holds no test bundle, \(Self.isTold)") }
-    for path in paths where !isXcodesRunner(path, holding: bundles) {
-      let file = "\(products)/\(path)"
-      guard try files.attributesOfItem(atPath: file)[.type] as? FileAttributeType == .typeRegular,
-        let program = try identifiers(ofTheProgram: file)
+    let xcodesOwn: Set<String>
+    do { xcodesOwn = try build.identifiersOfXcodesOwn() } catch {
+      try refuseIfInterrupted()
+      throw Refused(
+        "which of the programs in \(products) Xcode copied there is not known: \(error)")
+    }
+    for file in filesIn(products) {
+      guard let program = try identifiers(ofTheProgram: file),
+        xcodesOwn.isDisjoint(with: program.ids)
       else { continue }
-      let name = (path as NSString).lastPathComponent
+      let name = (file as NSString).lastPathComponent
       names.insert(name)
       ids.formUnion(program.ids)
       if program.lacksOne { namesOfThoseWithNone.insert(name) }
@@ -54,21 +100,6 @@ struct ProgramsBuilt {
   func isOfTheTests(_ image: CrashReport.Image) -> Bool {
     image.uuid.map { idsOfTheTests.contains($0.lowercased()) } ?? false
   }
-}
-
-/// Whether `path` is the program of the app `<target>-Runner.app` that runs the UI tests of the bundle `<target>.xctest` in
-/// it: Xcode's own XCTRunner under another name, and so of one UUID in each repository's build, as was seen with Xcode 27.2
-/// for macOS and for the iOS simulator. A crash in what it runs is told by the bundle.
-private func isXcodesRunner(_ path: String, holding bundles: [String]) -> Bool {
-  let suffix = "-Runner"
-  let name = (path as NSString).lastPathComponent
-  guard name.hasSuffix(suffix),
-    let app = ["\(name).app/\(name)", "\(name).app/Contents/MacOS/\(name)"].first(where: {
-      path.hasSuffix($0)
-    }).map({ "\(path.dropLast($0.count))\(name).app/" })
-  else { return false }
-  let bundle = "/PlugIns/\(name.dropLast(suffix.count)).xctest"
-  return bundles.contains { $0.hasPrefix(app) && $0.hasSuffix(bundle) }
 }
 
 /// How much of a program its load commands may take, by far more than any has: past it they are not read.

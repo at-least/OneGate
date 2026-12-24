@@ -50,7 +50,7 @@ extension XcodeTestsRan {
   /// record names no such crash. `alsoFailed` says each thing that is wrong with the run but what its tests came to: it
   /// and each failure of a test for another reason are named beside the crash, as each is to be mended.
   func crashThatFailedTests(
-    builtIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
+    of build: BuildForTests, since before: Result<CrashReportsHeld, any Error>,
     alsoFailed: [String],
     asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
   ) throws -> CrashThatFailedTests? {
@@ -75,7 +75,7 @@ extension XcodeTestsRan {
     let noRoom: String?
     do {
       (own, reports, noRoom) = try reportsOfTheCrashes(
-        of: processes, since: before, inTestsBuiltIn: derivedData, asking: questions)
+        of: processes, since: before, in: build, asking: questions)
     } catch let refused as Refused {
       try refuseIfInterrupted()
       return beside("\(whatFailed): \(refused)")
@@ -122,7 +122,7 @@ private func named(_ paths: [String], of processes: [String]) -> String {
 /// with `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run.
 private func reportsOfTheCrashes(
   of processes: [String], since before: Result<CrashReportsHeld, any Error>,
-  inTestsBuiltIn derivedData: String, asking questions: QuestionsAfterXcodesTests
+  in build: BuildForTests, asking questions: QuestionsAfterXcodesTests
 ) throws -> (own: [CrashOfTheBuild], reports: [CrashReport], noRoom: String?) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
@@ -144,15 +144,15 @@ private func reportsOfTheCrashes(
   paths = written.filter { path in processes.contains { isReport(path, ofA: $0) } }
   // a process of these tests may have crashed beside those that failed them
   let mayHaveCrashed = Set(processes).union(
-    OneGateSteps.processes(ofTheTestsBuiltIn: derivedData)
+    OneGateSteps.processes(ofTheTestsBuiltIn: build.derivedData)
   ).sorted()
   let own: [CrashOfTheBuild]
   let others: [CrashReport]
   let mayBeOwn: String?
   do {
-    (own, others) = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData)
+    (own, others) = try crashes(toldBy: written, of: build)
     mayBeOwn = try whyOneMayBeOfTheTests(
-      among: mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }, builtIn: derivedData)
+      among: mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }, of: build)
   } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")
