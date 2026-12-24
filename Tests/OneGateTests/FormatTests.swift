@@ -598,28 +598,32 @@ private func toBeSorted(_ files: [String]) -> String {
 func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
   let gate = describedGate(describedStep("unit", "true"))
   let source = "let  a = 1\n"
-  try inRepository(["a.swift": source, "b.sh": "echo  b\n", "src/a": "", "one-gate.json": gate]) {
-    folder in
-    let beside = "\(folder)/../beside"
-    try write([".swift-format-ignore": "*\n"], in: above == "copies" ? beside : "\(folder)/..")
-    try FileManager.default.createDirectory(
-      atPath: "\(beside)/temporary", withIntermediateDirectories: true)
-    let environment = ["TMPDIR": "\(beside)/temporary"]
-    let says =
-      "\(above == "copies" ? "/beside" : "")/.swift-format-ignore: swift-format leaves out what this file names, as it looks "
-      + "for one in every folder above a file: remove it, "
-    let ended = try oneGate("format", in: folder, environment: environment)
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
-    #expect(try texts(["a.swift", "b.sh"], in: folder) == [source, "echo b\n"])
-    let checked = try oneGate("standard", in: folder, environment: environment)
-    #expect(checked.end == .exited(1), "\(checked.text.asOneLog)")
-    // no copy is made for its look
-    #expect(
-      checked.text.asOneLog.contains(says) == (above == "repository"), "\(checked.text.asOneLog)")
-    #expect(
-      checked.text.asOneLog.contains("a.swift:1:") == (above == "copies"),
-      "\(checked.text.asOneLog)")
+  let files = ["a.swift": source, "b.sh": "echo  b\n", "src/a": "", "one-gate.json": gate]
+  // neither folder is below the other, so that the file above the one is above it alone
+  try inFolder { copies in
+    try inRepository(files) { folder in
+      let ignoring = above == "copies" ? copies : "\(folder)/.."
+      try write([".swift-format-ignore": "*\n"], in: ignoring)
+      try FileManager.default.createDirectory(
+        atPath: "\(copies)/temporary", withIntermediateDirectories: false)
+      let environment = ["TMPDIR": "\(copies)/temporary"]
+      let says =
+        "\(try realPath(ignoring))/.swift-format-ignore: swift-format leaves out what this file names, as it looks for one "
+        + "in every folder above a file: remove it, "
+      let ended = try oneGate("format", in: folder, environment: environment)
+      #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+      #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
+      #expect(try texts(["a.swift", "b.sh"], in: folder) == [source, "echo b\n"])
+      let checked = try oneGate("standard", in: folder, environment: environment)
+      #expect(checked.end == .exited(1), "\(checked.text.asOneLog)")
+      // no copy is made for its look
+      #expect(
+        checked.text.asOneLog.contains(says) == (above == "repository"),
+        "\(checked.text.asOneLog)")
+      #expect(
+        checked.text.asOneLog.contains("a.swift:1:") == (above == "copies"),
+        "\(checked.text.asOneLog)")
+    }
   }
 }
 
