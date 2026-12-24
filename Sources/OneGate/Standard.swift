@@ -495,7 +495,7 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
   }
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   if !kotlin.isEmpty {
-    let words = try ktfmtWords(kotlin, options: ["--dry-run", "--set-exit-if-changed"])
+    let words = try ktfmtWords(options: ["--dry-run", "--set-exit-if-changed"]) + kotlin
     if let changed = try ktfmtChanged(
       attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
     {
@@ -570,7 +570,7 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `one-gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
-/// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
+/// Answers the files that changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
 /// changes the code and not its layout alone, and once of what to do with them. A run that ends in an error tells `say`
 /// of the files that changed before it throws, as one language's error leaves the others laid out.
 package func rewriteToTheStandard(
@@ -599,10 +599,9 @@ package func rewriteToTheStandard(
       },
       {
         if !kotlin.isEmpty {
-          let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
-          try rewriteUntilUnchanged(by: "ktfmt") {
-            try ktfmtChanged(
-              attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+          let words = try ktfmtWords(options: ["--set-exit-if-changed"])
+          try layOutCopies(of: kotlin, in: repository, by: "ktfmt") { copies in
+            try layOutByKtfmt(kotlin, of: repository, copies: copies, words: words)
           }
         }
       },
@@ -613,70 +612,91 @@ package func rewriteToTheStandard(
     ])
   } catch {
     let files = changed()
-    if !files.isEmpty {
-      say(
-        .passed(
-          "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
-        ))
-    }
+    if !files.isEmpty { say(.passed(whatChanged(files))) }
     throw error
   }
   return changed()
 }
 
-/// A file whose stops are written is laid out as a copy with a mark at each (`StopsWritten`), and replaced by that once
-/// swift-format has laid out every file. Where swift-format fails, whatever the cause, none is replaced, and once a signal
-/// has come no further one is: the next run finds the stops of those left.
-private func layOutSwift(_ files: [String], repository: String, say: (Line) -> Void) throws {
-  let written = zip(files, try fromEachText(files, in: repository) { withStopsThatSayWhy($1) })
-    .compactMap { file, stops in stops?.map { (file: file, stops: $0) } }
-  try inFolder { folder in
-    for (file, stops) in written {
-      let copy = URL(fileURLWithPath: "\(folder)/\(file)")
-      try FileManager.default.createDirectory(
-        at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(stops.marked.utf8).write(to: copy)
-    }
-    let copied = Set(written.map(\.file))
-    do {
-      try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
-        try layOut(
-          by: "swift-format",
-          [
-            "swift", "format", "format", "--in-place", "--parallel", "--configuration",
-            configuration,
-          ] + files.map { copied.contains($0) ? "\(folder)/\($0)" : $0 },
-          files: files.count, in: repository, copies: folder,
-          fix: "mend what swift-format says above"
-        )
-      }
-    } catch let refused as Refused where !written.isEmpty {
-      // the other files are laid out, so nothing else would tell that these are not
-      throw Refused(
-        "\(refused)\n\(written.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
-          + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
-          + "the above and run one-gate format again", end: refused.end)
-    }
-    var isAStopNamed = false
-    defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
-    let rest =
-      ", as each precondition and preconditionFailure in it, and in the files after it, is not written yet"
-    for (file, stops) in written {
-      try refuseIfInterrupted()
-      let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
-      let places = try stops.places(in: laidOut, of: file)
-      try refuseOneSavedMeanwhile(
-        file, in: repository, while: "swift-format", rest: rest
-      ) { String(data: $0, encoding: .utf8).map { HashOfBytes($0) } == stops.source }
-      try writeWhole(Data(stops.withoutMarks(laidOut).utf8), as: file, in: repository, rest: rest)
-      // before the next file, as no later run finds a stop that is written
-      for (line, message) in places {
-        say(
-          .passed(
-            "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)"))
-      }
+/// What a run of `one-gate format` that is refused says of the files that changed: another may save a file once it is laid
+/// out, so not that they are laid out.
+func whatChanged(_ files: [String]) -> String {
+  "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
+}
+
+/// The file by which swift-format leaves out what stands in its folder and those below.
+private let swiftFormatIgnore = ".swift-format-ignore"
+
+/// The stops of a file are written in its copy, with a mark at each (`StopsWritten`), before swift-format lays the copies
+/// out. Where it refuses one, no file with a stop is replaced: whether it laid that one's copy out, its marks do not tell.
+/// The next run finds the stops of each file left.
+private func layOutSwift(
+  _ files: [String], repository: String, say: @escaping (Line) -> Void
+) throws {
+  var places: [String: [(line: Int, message: String)]] = [:]
+  var isAStopNamed = false
+  defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
+  func sayStops(of file: String) {
+    for (line, message) in places[file] ?? [] {
+      say(
+        .passed(
+          "gate: \(file):\(line): written as a fatalError, its message carried over: \(message)")
+      )
       isAStopNamed = true
     }
+  }
+  // each file's before the next is written, as no later run finds a stop that is written
+  try layOutCopies(
+    of: files, in: repository, by: "swift-format", written: sayStops
+  ) { copies in
+    func text(ofCopy file: String) throws -> String {
+      String(
+        decoding: try Data(contentsOf: URL(fileURLWithPath: "\(copies)/\(file)")), as: UTF8.self)
+    }
+    let marked = try atOnce(files) { file -> (file: String, stops: StopsWritten)? in
+      let copy = URL(fileURLWithPath: "\(copies)/\(file)")
+      guard let text = String(data: try Data(contentsOf: copy), encoding: .utf8),
+        let (marked, stops) = withStopsThatSayWhy(text)
+      else { return nil }
+      try Data(marked.utf8).write(to: copy)
+      return (file, stops)
+    }.compactMap(\.self)
+    // which files it leaves as they are is told by these, for one-gate test too
+    for ignoring in try OneGate.files(
+      under: ["."], endingIn: swiftFormatIgnore, repository: repository)
+    where (ignoring as NSString).lastPathComponent == swiftFormatIgnore {
+      let copy = "\(copies)/\(ignoring)"
+      try FileManager.default.createDirectory(
+        atPath: folderHolding(copy), withIntermediateDirectories: true)
+      try FileManager.default.copyItem(atPath: "\(repository)/\(ignoring)", toPath: copy)
+    }
+    var refused: Refused?
+    // it runs in the repository, where a file may choose the toolchain
+    try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
+      refused = try refusalOfALayout(
+        by: "swift-format",
+        ["swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration]
+          + files.map { "\(copies)/\($0)" },
+        files: files.count, in: repository, copies: copies,
+        fix: "mend what swift-format says above")
+    }
+    if let refused, !marked.isEmpty {
+      let withStops = Set(marked.map(\.file))
+      return LayoutOfCopies(
+        files: files.filter { !withStops.contains($0) },
+        // the other files are laid out, so nothing else would tell that these are not
+        refused: Refused(
+          "\(refused)\n\(marked.map(\.file).joined(separator: " ")): left as before, not laid out and with no precondition "
+            + "or preconditionFailure written, as that is done only once swift-format has laid out every Swift file: mend "
+            + "the above and run one-gate format again", end: refused.end))
+    }
+    for (file, stops) in marked {
+      let laidOut = try text(ofCopy: file)
+      places[file] = try stops.places(in: laidOut, of: file)
+      try Data(stops.withoutMarks(laidOut).utf8).write(
+        to: URL(fileURLWithPath: "\(copies)/\(file)"))
+    }
+    return LayoutOfCopies(files: files, refused: refused)
   }
 }
 
@@ -710,9 +730,10 @@ let jarsFolderInHome = ".cache/one-gate/jars"
 
 var jarFolder: String { "\(NSHomeDirectory())/\(jarsFolderInHome)" }
 
-private func ktfmtWords(_ files: [String], options: [String]) throws -> [String] {
+/// ktfmt's words before the files. It reads an `.editorconfig` only where it is told to, so what it makes of a file is the
+/// same wherever that stands.
+private func ktfmtWords(options: [String]) throws -> [String] {
   ["java", "-jar", try Jar.ktfmt.fetched(into: jarFolder), "--kotlinlang-style"] + options
-    + files
 }
 
 /// Each Swift target of the package in `package` built with other settings than the standard's, as why: one missing,

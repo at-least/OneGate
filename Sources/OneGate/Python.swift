@@ -412,18 +412,71 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     ))
 }
 
+/// Sorts the imports of those files and lays them out, by ruff. It tells a module of the repository from an installed one
+/// by what stands in the folder it runs in, so it runs in the repository, where `one-gate test` runs it too, and is given
+/// each file by its standard input: it writes nothing then, and prints what it made of the file.
 func layOutPython(_ files: [String], repository: String) throws {
-  if files.isEmpty { return }
-  try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
+  try layOutCopies(of: files, in: repository, by: "ruff") { copies in
     let ruff = try PinnedTool.ruff.fetched()
-    let words = ["--config", configuration, "--no-cache"] + files.map(asAPath)
-    let clean = withoutVariables(startingWith: "RUFF_")
-    // a finding it cannot mend is one-gate test's to say, and a file it cannot read is the layout's, next
-    _ = try attempt(clean + [ruff, "check", "--select", "I", "--fix"] + words, in: repository)
-    try layOut(
-      by: "ruff", clean + [ruff, "format"] + words, files: files.count, in: repository,
-      fix: "it laid out every file it can read: mend those above")
+    let openAtOnce = try openFilesAllowed()
+    var refusals: [String?] = []
+    try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
+      let started = withoutVariables(startingWith: "RUFF_") + [ruff]
+      refusals = try atOnce(files) { file in
+        try refusalOfRuff(
+          started, on: file, configuration: configuration, copy: "\(copies)/\(file)",
+          in: repository, openAtOnce: openAtOnce)
+      }
+    }
+    let said = refusals.compactMap(\.self)
+    return LayoutOfCopies(
+      files: zip(files, refusals).filter { $1 == nil }.map(\.0),
+      refused: said.isEmpty
+        ? nil
+        : Refused(
+          "\(said.joined(separator: "\n"))\nruff laid out every file it can read: mend those above")
+    )
   }
+}
+
+/// Lays out `copy`, of `file`, by ruff, which the words `started` start, and answers what it says where it cannot.
+private func refusalOfRuff(
+  _ started: [String], on file: String, configuration: String, copy: String, in repository: String,
+  openAtOnce: rlim_t
+) throws -> String? {
+  // ruff prints a last line with no end as it exits, and exits with 0 where it could not: the layout ends that line too
+  var text = try Data(contentsOf: URL(fileURLWithPath: copy))
+  if let last = text.last, last != UInt8(ascii: "\n") {
+    text.append(UInt8(ascii: "\n"))
+    try text.write(to: URL(fileURLWithPath: copy))
+  }
+  // with 1 it has printed the file with what it could mend, and the rest is one-gate test's to say
+  for (subcommand, itsEnds) in [
+    (["check", "--select", "I", "--fix"], [End.exited(0), .exited(1)]), (["format"], [.exited(0)]),
+  ] {
+    let refusal: String? = try inFolder { scratch in
+      let (printed, errors) = ("\(scratch)/printed", "\(scratch)/errors")
+      let whole =
+        started + subcommand + [
+          "--config", configuration, "--no-cache", "--stdin-filename=\(file)", "-",
+        ]
+      let end = try Running(
+        whole, in: repository, input: copy, output: .file(printed), errors: .file(errors)
+      ).wait(stoppingAfter: programBound)
+      let said = try OneGate.printed(by: whole, to: errors, whichEndedWith: end)
+      try refuseARunThatDidNotRead(
+        "ruff on \(file)", (end, said), files: 1, openAtOnce: openAtOnce)
+      guard itsEnds.contains(end) else {
+        return [said, "ruff on \(file) ended with \(end)"].filter { !$0.isEmpty }
+          .joined(separator: "\n")
+      }
+      try FileManager.default.removeItem(atPath: copy)
+      try FileManager.default.moveItem(atPath: printed, toPath: copy)
+      return nil
+    }
+    if let refusal { return refusal }
+  }
+  return nil
 }
 
 /// The tables of a pyproject.toml, a setup.cfg or a tox.ini that configure a tool OneGate holds the configuration of, or

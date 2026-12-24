@@ -65,12 +65,13 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
       }
     },
     {
-      try biome(all, in: repository, words: ["check", "--max-diagnostics=none"]) { findings, _ in
-        if !findings.isEmpty {
-          throw Refused(
-            "\(findings.joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
-          )
-        }
+      let findings = try withCopies(of: all, in: repository, for: "Biome") { copies, _ in
+        try findingsOfBiome(in: all, copies: copies, words: ["check", "--max-diagnostics=none"])
+      }
+      if !findings.isEmpty {
+        throw Refused(
+          "\(findings.map(\.said).joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
+        )
       }
     },
     {
@@ -264,95 +265,54 @@ func scriptsAndStylesheets(repository: String, frozen: Set<String>) throws -> [S
 
 /// Lays out those files as Biome does, and sorts their imports.
 func layOut(_ files: [String], repository: String) throws {
-  if files.isEmpty { return }
-  try biome(files, in: repository, words: ["check", "--write", "--max-diagnostics=none"]) {
-    findings, copies in
-    try refuseTogether(
-      files.map { file in { try copies.putBack(file, in: repository) } } + [
-        {
-          if !findings.isEmpty {
-            throw Refused(
-              "\(findings.joined(separator: "\n"))\nBiome cannot lay out the files above: mend them"
-            )
-          }
-        }
-      ])
+  try layOutCopies(of: files, in: repository, by: "Biome") { copies in
+    let findings = try findingsOfBiome(
+      in: files, copies: copies, words: ["check", "--write", "--max-diagnostics=none"])
+    if findings.isEmpty { return LayoutOfCopies(files: files, refused: nil) }
+    let refused = Set(findings.map(\.file))
+    return LayoutOfCopies(
+      // one that names no file may be of any
+      files: refused.contains(nil) ? [] : files.filter { !refused.contains($0) },
+      refused: Refused(
+        "\(findings.map(\.said).joined(separator: "\n"))\nBiome cannot lay out the files above: mend them"
+      ))
   }
 }
 
-/// The copies Biome was given, in `folder`, each by the path of the file it is of.
-private struct CopiesForBiome {
-  let folder: String
-  let asCopied: [String: HashOfBytes]
-
-  /// Writes the file of `repository` anew where Biome changed its copy.
-  func putBack(_ file: String, in repository: String) throws {
-    let laidOut: Data
-    do { laidOut = try bytes(ofFile: "\(folder)/\(file)") } catch {
-      throw Refused(
-        "\(file): its copy, which Biome laid out, was not read back, as the system answered \(error.why): the file is left "
-          + "as it was, so run one-gate format again")
-    }
-    // the last before the write, as what is saved after it is lost
-    try refuseOneSavedMeanwhile(file, in: repository, while: "Biome") {
-      HashOfBytes($0) == asCopied[file]
-    }
-    if HashOfBytes(laidOut) == asCopied[file] { return }
-    try writeWhole(laidOut, as: file, in: repository)
-  }
-}
-
-/// What `work` makes of Biome's findings, `file:line: message [category]` each, and of the copies it left. It runs on a
-/// copy of the files alone with the configuration at their root: given one from elsewhere it reads no Tailwind
-/// directive, and says so only of CSS that has one.
-private func biome<Made>(
-  _ files: [String], in repository: String, words: [String],
-  _ work: (_ findings: [String], _ copies: CopiesForBiome) throws -> Made
-) throws -> Made {
+/// What Biome finds in `files`, which stand in `copies`, a folder of them alone. It is given its configuration at the
+/// root of that folder: given one from elsewhere it reads no Tailwind directive, and says so only of CSS that has one.
+private func findingsOfBiome(
+  in files: [String], copies: String, words: [String]
+) throws -> [(file: String?, said: String)] {
   let program = try PinnedTool.biome.fetched()
+  try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copies)/biome.json"))
   return try inFolder { scratch in
-    let copy = "\(scratch)/files"
-    var asCopied: [String: HashOfBytes] = [:]
-    for file in files {
-      let to = URL(fileURLWithPath: "\(copy)/\(file)")
-      try FileManager.default.createDirectory(
-        at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-      let bytes: Data
-      do { bytes = try OneGate.bytes(ofFile: "\(repository)/\(file)") } catch {
-        // as a refusal, so that the files of the other languages are checked and laid out all the same
-        throw Refused(
-          FileManager.default.fileExists(atPath: "\(repository)/\(file)")
-            ? "\(error)"
-            : "\(file) was taken away before Biome read it, so Biome read none: run the command again"
-        )
-      }
-      asCopied[file] = HashOfBytes(bytes)
-      try bytes.write(to: to)
-    }
-    try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copy)/biome.json"))
     let report = "\(scratch)/report.json"
     let (end, output) = try attemptLayout(
       by: "Biome",
       [program] + words + ["--reporter=json", "--reporter-file=\(report)"] + files,
-      files: files.count, in: copy)
+      files: files.count, in: copies)
     guard let written = FileManager.default.contents(atPath: report),
       let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
     else {
       throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
     }
     let findings = read.diagnostics.map {
-      "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
-        + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
-        + " [\($0.category ?? "biome")]"
+      (
+        file: $0.location?.path,
+        said: "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
+          + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
+          + " [\($0.category ?? "biome")]"
+      )
     }
     // its report alone holds a file it could not open
     try refuseARunThatDidNotRead(
-      "Biome", (end, findings.joined(separator: "\n")), files: files.count,
+      "Biome", (end, findings.map(\.said).joined(separator: "\n")), files: files.count,
       openAtOnce: try openFilesAllowed())
     if findings.isEmpty, end != .exited(0) {
       throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
     }
-    return try work(findings, CopiesForBiome(folder: copy, asCopied: asCopied))
+    return findings
   }
 }
 

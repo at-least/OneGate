@@ -45,7 +45,7 @@
             "among": ["Sources"],
             "except": ["Sources/OneGate/Simulator.swift"]
           },
-          "fix": "write it by writeWhole(_:as:in:rest:), of Sources/OneGate/FilesWritten.swift"
+          "fix": "write it by writeWhole(_:as:in:while:rest:over:), of Sources/OneGate/FilesWritten.swift"
         },
         {
           "check": "the-folder-of-a-path-is-ours-to-find",

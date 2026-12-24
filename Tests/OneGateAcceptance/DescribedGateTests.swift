@@ -517,7 +517,7 @@ private func filesWithStops(in folder: String) throws -> [String] {
     #expect(refused.end == .exited(1), "\(refused.text)")
     #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
     #expect(
-      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
+      refused.text.contains("gate: src/b.swift was changed while swift-format ran"),
       "\(refused.text)")
     #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut + change])
   }
@@ -533,7 +533,7 @@ private func filesWithStops(in folder: String) throws -> [String] {
     #expect(refused.end == .exited(1), "\(refused.text)")
     #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
     #expect(
-      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
+      refused.text.contains("gate: src/b.swift was taken away while swift-format ran"),
       "\(refused.text)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/src/b.swift"))
     #expect(try String(contentsOfFile: description, encoding: .utf8) == laidOut)

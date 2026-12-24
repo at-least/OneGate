@@ -6,37 +6,55 @@ import Testing
 
 /// What `one-gate format` leaves of the files it lays out, whatever comes while it does.
 
-/// Runs `one-gate format` in a repository of `files` and a gate's description, with a stand-in for Biome, by its path
-/// under a home of the run's own. The stand-in runs `script` in the folder of the copies, `$repository` the repository,
-/// and reports no finding; one for shfmt, where `shfmt` is given, runs that in the repository, once Biome's files are
-/// written. `first` is a command of the shell that starts the run, run before it in the repository.
+/// Runs `one-gate format` in a repository of `files` and a gate's description, with a stand-in for each program that
+/// `standIns` names: OneGate's own tool of that name, by its path under a home of the run's own, or one looked for on the
+/// PATH (`swift`, `java`). Each runs its script, `$repository` the repository. Biome's reports no finding, unless the
+/// script writes one of its own to `$report`. `first` is a command of the shell that starts the run, run before it in the
+/// repository.
 private func format<Seen>(
-  _ files: [String: String], withBiomeAs script: String, shfmt: String? = nil, first: String? = nil,
+  _ files: [String: String], by standIns: [String: String], first: String? = nil,
   _ look: (_ folder: String, _ ended: (end: End, text: String)) throws -> Seen
 ) throws -> Seen {
   let gate = ["src/a": "", "one-gate.json": describedGate(describedStep("unit", "true"))]
   return try inRepository(gate.merging(files) { $1 }) { folder in
-    let home = "\(folder)/../home"
-    func stand(inFor tool: PinnedTool, by text: String) throws {
-      let program =
-        "\(home)/\(toolsFolderInHome)/\(tool.name)-\(tool.version)/unpacked/\(tool.program)"
-      try write([program: text], in: "")
-      try makeExecutable(program)
+    let environment = try standingIn(standIns, for: folder)
+    return try look(
+      folder, try oneGate("format", in: folder, environment: environment, first: first))
+  }
+}
+
+/// Writes each stand-in, and answers the environment in which they are found.
+private func standingIn(_ standIns: [String: String], for repository: String) throws -> [String:
+  String]
+{
+  let (home, programs) = ("\(repository)/../home", "\(repository)/../programs")
+  let tools = [PinnedTool.biome, .shfmt, .ruff].reduce(into: [:]) { $0[$1.name] = $1 }
+  var environment: [String: String] = [:]
+  for (name, script) in standIns {
+    var program = "\(programs)/\(name)"
+    if let tool = tools[name] {
+      program = "\(home)/\(toolsFolderInHome)/\(tool.name)-\(tool.version)/unpacked/\(tool.program)"
+      environment["HOME"] = home
+      environment["CFFIXED_USER_HOME"] = home
+    } else {
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+      environment["PATH"] = "\(programs):\(path)"
     }
-    let biome = """
-      #!/bin/sh
+    let report = """
       for word; do case $word in --reporter-file=*) report=${word#*=} ;; esac; done
-      repository=\(quotedForTheShell(folder))
-      \(script)
       echo '{"diagnostics": []}' >"$report"
 
       """
-    try stand(inFor: .biome, by: biome)
-    if let shfmt { try stand(inFor: .shfmt, by: "#!/bin/sh\n\(shfmt)\n") }
-    let ended = try oneGate(
-      "format", in: folder, environment: ["HOME": home, "CFFIXED_USER_HOME": home], first: first)
-    return try look(folder, ended)
+    let text = """
+      #!/bin/sh
+      repository=\(quotedForTheShell(repository))
+      \(name == PinnedTool.biome.name ? report : "")\(script)
+
+      """
+    try write([program: text], in: "")
+    try makeExecutable(program)
   }
+  return environment
 }
 
 /// Each file as it stands, nil for one that is not there.
@@ -48,38 +66,304 @@ private func texts(_ files: [String], in folder: String) throws -> [String?] {
   }
 }
 
-// MARK: a file saved while the others are laid out
-
-/// An editor or another agent may save a file while Biome lays out its copy: whether Biome changed the copy or not, what
-/// was saved stays, and the run says that this file is not laid out. The files beside it are.
-@Test(arguments: ["for file in a b c", "for file in a c"])
-func aStylesheetSavedWhileBiomeRunsIsLeftAsItWasSaved(filesLaidOut: String) throws {
-  let (left, ended) = try format(
-    ["a.css": "a{}\n", "b.css": "b{}\n", "c.css": "c{}\n"],
-    withBiomeAs: """
-      echo 'late{}' >>"$repository/b.css"
-      \(filesLaidOut); do echo "$file {}" >"$file.css"; done
-      """
-  ) { (try texts(["a.css", "b.css", "c.css"], in: $0), $1) }
-  #expect(left == ["a {}\n", "b{}\nlate{}\n", "c {}\n"])
-  #expect(ended.end == .exited(1), "\(ended.text)")
-  #expect(
-    ended.text.contains(
-      "b.css was changed or taken away while Biome ran, and is left so: run one-gate format again"),
-    "\(ended.text)")
+/// The files that OneGate made to take another's place and that stand at the root of `folder`.
+private func newFilesLeft(in folder: String) throws -> [String] {
+  try FileManager.default.contentsOfDirectory(atPath: folder)
+    .filter { $0.hasPrefix(beginningOfANewFile) }.sorted()
 }
 
-@Test func aStylesheetTakenAwayWhileBiomeRunsIsNotPutBack() throws {
+// MARK: one path for every language
+
+/// A formatter `one-gate format` starts, and how a stand-in for it lays out what it is given.
+struct FormatterStoodInFor: CustomTestStringConvertible, Sendable {
+  /// As OneGate names it.
+  let name: String
+  /// What the stand-in is found by.
+  let program: String
+  let suffix: String
+  /// What the file holds before and is laid out as: any text will do for a stand-in, but swift-format's, whose files are
+  /// parsed for their stops.
+  let before = "\n"
+  var laidOut: String { "\n\(line)\n" }
+  let line: String
+  /// A pass of the stand-in that lays out each file it is given, once `first` has run.
+  let pass: @Sendable (_ first: String) -> String
+  /// One that leaves half of what it writes, as it is killed.
+  let killed: String
+
+  var testDescription: String { name }
+
+  private static func each(_ suffix: String, _ work: String) -> String {
+    "for word; do case $word in *.\(suffix)) \(work) ;; esac; done"
+  }
+
+  /// It writes over the files that its words name.
+  private static func inPlace(
+    _ name: String, _ program: String, _ suffix: String, line: String, after: String = "",
+    alone: String = ""
+  ) -> Self {
+    Self(
+      name: name, program: program, suffix: suffix, line: line,
+      pass: { first in
+        """
+        \(alone)
+        \(first)
+        \(each(suffix, "echo '\(line)' >>\"$word\"; \(after.isEmpty ? ":" : after)"))
+        """
+      }, killed: "\(each(suffix, "printf half >\"$word\"")); kill -KILL $$")
+  }
+
+  static let all: [Self] = {
+    let linux: [Self] = [
+      // ktfmt is run until a pass changes nothing, which its status tells
+      Self(
+        name: "ktfmt", program: "java", suffix: "kt", line: "// laid out",
+        pass: { first in
+          """
+          [ -e "$repository/.git/ran" ] && exit 0
+          : >"$repository/.git/ran"
+          \(first)
+          \(each("kt", "echo '// laid out' >>\"$word\"; echo \"Done formatting $word\""))
+          exit 1
+          """
+        }, killed: "\(each("kt", "printf half >\"$word\"")); kill -KILL $$")
+    ]
+    let every: [Self] = [
+      inPlace("swift-format", "swift", "swift", line: "// laid out"),
+      inPlace("Biome", "biome", "css", line: "/* laid out */"),
+      // ruff is given each file by its standard input, and sorts its imports first
+      Self(
+        name: "ruff", program: "ruff", suffix: "py", line: "# laid out",
+        pass: { first in
+          """
+          case "$*" in check*) cat; exit 0 ;; esac
+          case "$*" in *b.py*) \(first) ;; esac
+          cat
+          echo '# laid out'
+          """
+        }, killed: "printf half; kill -KILL $$"),
+      inPlace("shfmt", "shfmt", "sh", line: "# laid out"),
+    ]
+    #if os(Linux)
+      return every + linux
+    #else
+      return every
+    #endif
+  }()
+
+  var files: [String: String] { ["a.\(suffix)": before, "b.\(suffix)": before] }
+  func save(_ command: String) -> String { "( cd \"$repository\"; \(command) )" }
+}
+
+/// An editor or another agent may save a file while its copy is laid out, take it away, or leave it so that it cannot be
+/// read: what stands there stays, whether the copy was changed or not, and the run says which it was. The file beside it
+/// is laid out.
+@Test(
+  arguments: FormatterStoodInFor.all,
+  [
+    ("echo late >>b.", "was changed while TOOL ran, and is left so: run one-gate format again"),
+    ("rm b.", "was taken away while TOOL ran: run one-gate format again"),
+    (
+      "chmod 0 b.",
+      "was not read again before it is written, as the system answered Permission denied: it is left as it was, so mend that "
+        + "and run one-gate format again"
+    ),
+  ])
+func aFileSavedWhileItsFormatterRunsIsLeftAsItWasSaved(
+  formatter: FormatterStoodInFor, saved: (command: String, says: String)
+) throws {
+  let names = ["a.\(formatter.suffix)", "b.\(formatter.suffix)"]
+  let late = formatter.save(saved.command + formatter.suffix)
+  let (left, ended) = try format(
+    formatter.files, by: [formatter.program: formatter.pass(late)]
+  ) { folder, ended in
+    if saved.command.hasPrefix("chmod") {
+      let mode =
+        try FileManager.default.attributesOfItem(atPath: "\(folder)/\(names[1])")[
+          .posixPermissions] as? Int
+      #expect(mode == 0)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/\(names[1])")
+    }
+    #expect(try newFilesLeft(in: folder) == [])
+    return (try texts(names, in: folder), ended)
+  }
+  let stays: String? =
+    switch saved.command.prefix(2) {
+    case "ec": "\(formatter.before)late\n"
+    case "rm": nil
+    default: formatter.before
+    }
+  #expect(left == [formatter.laidOut, stays])
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  let says = "\(names[1]) \(saved.says.replacing("TOOL", with: formatter.name))"
+  #expect(ended.text.contains(says), "\(ended.text)")
+}
+
+/// A formatter leaves such a file for one laid out already, and its text of then is not what stands there.
+@Test func aFileThatIsSavedThoughItsCopyIsLeftAsItWasIsToldAsNotLaidOut() throws {
   let (left, ended) = try format(
     ["a.css": "a{}\n", "b.css": "b{}\n"],
-    withBiomeAs: """
-      rm "$repository/a.css"
-      for file in a b; do echo "$file {}" >"$file.css"; done
-      """
+    by: ["biome": "echo 'late{}' >>\"$repository/b.css\"; echo 'a {}' >a.css"]
   ) { (try texts(["a.css", "b.css"], in: $0), $1) }
-  #expect(left == [nil, "b {}\n"])
+  #expect(left == ["a {}\n", "b{}\nlate{}\n"])
   #expect(ended.end == .exited(1), "\(ended.text)")
-  #expect(ended.text.contains("a.css was changed or taken away while Biome ran"), "\(ended.text)")
+  #expect(ended.text.contains("b.css was changed while Biome ran, and is left so"), "\(ended.text)")
+}
+
+/// What it had written by then may be half of a file.
+@Test(arguments: FormatterStoodInFor.all)
+func aFormatterThatIsKilledLeavesEveryFileAsItWas(formatter: FormatterStoodInFor) throws {
+  let (left, ended) = try format(
+    formatter.files, by: [formatter.program: formatter.killed]
+  ) { (try texts(formatter.files.keys.sorted(), in: $0), $1) }
+  #expect(left == [formatter.before, formatter.before])
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  // ruff is run on one file at a time, which is named
+  #expect(ended.text.contains("gate: \(formatter.name)"), "\(ended.text)")
+  #expect(ended.text.contains(" crashed, and ended with "), "\(ended.text)")
+}
+
+/// ktfmt and Biome cut their file and then write it: where the disk is full between the two, the empty copy is no layout.
+@Test(arguments: [("java", "kt"), ("biome", "css")])
+func aCopyThatItsFormatterRefusesIsNotWrittenBack(program: String, suffix: String) throws {
+  #if !os(Linux)
+    if program == "java" { return }
+  #endif
+  let script =
+    program == "java"
+    ? """
+    for word; do case $word in
+      *a.kt) echo 'fun a() = 1' >"$word"; echo "Done formatting $word" ;;
+      *b.kt) : >"$word"; echo "$word (No space left on device)" ;;
+    esac; done
+    exit 1
+    """
+    : """
+    echo 'fun a() = 1' >a.css; : >b.css
+    echo '{"diagnostics": [{"message": "No space left", "location": {"path": "b.css"}}]}' >"$report"
+    exit 1
+    """
+  let (left, ended) = try format(
+    ["a.\(suffix)": "a\n", "b.\(suffix)": "b\n"], by: [program: script]
+  ) { (try texts(["a.\(suffix)", "b.\(suffix)"], in: $0), $1) }
+  #expect(left == ["fun a() = 1\n", "b\n"], "\(ended.text)")
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  #expect(ended.text.contains("No space left"), "\(ended.text)")
+}
+
+/// By the tools themselves: what one says of a file names it as it stands in the repository, and the file beside it is laid
+/// out.
+@Test(arguments: [
+  ("swift", "let  a = 1\n", "let a = 1\n", "let b = (\n", "src/b.swift:1:"),
+  ("css", "a{}\n", "a {\n}\n", "b {\n", "src/b.css:"),
+  ("py", "a  = 1\n", "a = 1\n", "def b(:\n", "src/b.py:1:"),
+  ("sh", "echo  a\n", "echo a\n", "if b\n", "src/b.sh:"),
+  ("kt", "fun a()  = 1\n", "fun a() = 1\n", "fun b( {\n", "src/b.kt:1:"),
+])
+func aFileThatDoesNotParseIsNamedByItsPathAndNotByItsCopys(
+  suffix: String, before: String, laidOut: String, broken: String, named: String
+) throws {
+  #if !os(Linux)
+    if suffix == "kt" { return }
+  #endif
+  let names = ["src/a.\(suffix)", "src/b.\(suffix)"]
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([names[0]: before, names[1]: broken, "one-gate.json": gate]) { folder in
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(1), "\(ended.text)")
+    #expect(try texts(names, in: folder) == [laidOut, broken], "\(ended.text)")
+    let line = ended.text.split(separator: "\n").first {
+      $0.contains(named) && !$0.contains("changed during")
+    }
+    let said = try #require(line, "\(ended.text)")
+    #expect(!said.contains("/\(named)"), "\(ended.text)")
+    #expect(!said.contains("./"), "\(ended.text)")
+  }
+}
+
+/// ruff takes for the repository's own each module that stands there, a folder of no Python and a module that git ignores
+/// among them: the imports are sorted as `one-gate test` wants them, by the repository and not by the files laid out.
+@Test func importsAreSortedByWhatStandsInTheRepository() throws {
+  try inRepository([
+    "a.py":
+      "import sys\nimport requests\nimport nopython\nimport ignored\n\nprint(sys, requests, nopython, ignored)\n",
+    "nopython/a.txt": "", ".gitignore": "ignored.py\n",
+  ]) { folder in
+    try write(["ignored.py": "A = 1\n"], in: folder)
+    try layOutPython(["a.py"], repository: folder)
+    let left = try String(contentsOfFile: "\(folder)/a.py", encoding: .utf8)
+    #expect(
+      left
+        == "import sys\n\nimport requests\n\nimport ignored\nimport nopython\n\nprint(sys, requests, nopython, ignored)\n"
+    )
+    #expect(throws: Never.self) { try refuseWhatRuffReports(["a.py"], repository: folder) }
+  }
+}
+
+/// One block of imports that ruff cannot sort leaves the others sorted, as `one-gate test` names those as format's to mend.
+@Test func importsAreSortedBesideABlockThatRuffCannotSort() throws {
+  let rest =
+    "print(os, sys)\n\n\ndef f() -> None:\n    import b; import a; x = 1\n    print(a, b, x)\n"
+  try inRepository(["a.py": "import sys\nimport os\n\n\(rest)"]) { folder in
+    try layOutPython(["a.py"], repository: folder)
+    let left = try String(contentsOfFile: "\(folder)/a.py", encoding: .utf8)
+    #expect(left.hasPrefix("import os\nimport sys\n"), "\(left)")
+  }
+}
+
+/// ruff keeps a last line with no end until it exits, and exits with 0 though it could not write it: where the disk was
+/// full, what it printed lacks that line, or holds nothing. The stand-in loses such a line always.
+@Test func aLastLineWithNoEndIsNotLostWhereRuffLosesIt() throws {
+  let (left, ended) = try format(
+    ["a.py": "x = 1\ny = 2", "b.py": "x = 1"],
+    by: [
+      "ruff": "perl -0777 -ne 's/[^\\n]+\\z//; print'"
+    ]
+  ) { (try texts(["a.py", "b.py"], in: $0), $1) }
+  #expect(left == ["x = 1\ny = 2\n", "x = 1\n"], "\(ended.text)")
+  #expect(ended.end == .exited(0), "\(ended.text)")
+}
+
+/// It ends with 2 where it fails itself: a layout of imports not sorted would say nothing of that.
+@Test func aRuffThatFailsToSortTheImportsIsToldAndTheFileLeft() throws {
+  let (left, ended) = try format(
+    ["a.py": "a\n", "b.py": "b\n"],
+    by: [
+      "ruff": """
+      case "$*" in check*b.py*) echo "ruff failed: No space left" >&2; exit 2 ;; esac
+      cat; echo '# laid out'
+      """
+    ]
+  ) { (try texts(["a.py", "b.py"], in: $0), $1) }
+  #expect(left == ["a\n# laid out\n# laid out\n", "b\n"])
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  #expect(ended.text.contains("ruff failed: No space left"), "\(ended.text)")
+  #expect(ended.text.contains("ruff on b.py ended with "), "\(ended.text)")
+}
+
+/// swift-format leaves the files a `.swift-format-ignore` names, for `one-gate test` too, so a copy is laid out no other
+/// way than the file is held to.
+@Test func aFileThatSwiftFormatIsToldToIgnoreIsLeftAsItIs() throws {
+  let source = "let  a = 1\n"
+  try inRepository([
+    "src/a.swift": source, "b.swift": source, "src/.swift-format-ignore": "*\n",
+  ]) { folder in
+    let changed = try rewriteToTheStandard(repository: folder)
+    #expect(changed == ["b.swift"])
+    let left = try texts(["src/a.swift", "b.swift"], in: folder)
+    #expect(left == [source, "let a = 1\n"])
+  }
+}
+
+/// The text of a file that its owner alone may read is never open to others, whenever the run is killed.
+@Test func aNewFileIsItsOwnersAloneUntilItHasTheModeOfTheOld() throws {
+  let mode = try inFolder { folder in
+    try makeFile("\(folder)/new", holding: Data("a".utf8))
+    return try FileManager.default.attributesOfItem(atPath: "\(folder)/new")[.posixPermissions]
+      as? Int
+  }
+  #expect(mode == 0o600)
 }
 
 // MARK: a file written whole or not at all
@@ -89,47 +373,112 @@ func aStylesheetSavedWhileBiomeRunsIsLeftAsItWasSaved(filesLaidOut: String) thro
 private let boundOfAFile = "ulimit -Sf 128"
 private let long = 100_000
 
+/// What is wrong once `one-gate format`, which wrote `file` of `folder`, was cut short by `bound` and `ended`: the file
+/// holds what it held, and a kill alone leaves the new file beside it.
+private func wrong(
+  with file: String, in folder: String, holding before: String, by bound: String,
+  _ ended: (end: End, text: String)
+) throws -> [String] {
+  var wrong: [String] = []
+  func want(_ holds: Bool, _ what: @autoclosure () throws -> String) rethrows {
+    if !holds { wrong.append(try what()) }
+  }
+  let beside = try newFilesLeft(in: folder)
+  let left = try String(contentsOfFile: "\(folder)/\(file)", encoding: .utf8)
+  want(left == before, "it holds \(left.utf8.count) of \(before.utf8.count) bytes")
+  if bound == boundOfAFile {
+    want(ended.end == .signaled(SIGXFSZ), "it ended with \(ended.end): \(ended.text)")
+    want(beside.count == 1, "beside it stand \(beside)")
+  } else {
+    let said = "\(file) cannot be written: File too large: mend that"
+    want(ended.end == .exited(1) && ended.text.contains(said), "\(ended.end): \(ended.text)")
+    want(beside == [], "beside it stand \(beside)")
+  }
+  return wrong
+}
+
 /// What stands in a file cut short in the middle of its write is lost where no commit holds it.
 @Test(arguments: [boundOfAFile, "trap '' XFSZ && \(boundOfAFile)"])
 func aStylesheetWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
-  let (left, ended) = try format(
-    ["a.css": "a{}\n"],
-    withBiomeAs: """
-      ulimit -Sf unlimited
-      head -c \(long) /dev/zero | tr '\\0' '\\n' >>a.css
-      """, first: bound
-  ) { (try texts(["a.css"], in: $0), $1) }
-  #expect(left == ["a{}\n"])
-  #expect(ended.end != .exited(0), "\(ended.text)")
-  if bound != boundOfAFile {
-    #expect(
-      ended.text.contains("a.css cannot be written: File too large: mend that"), "\(ended.text)")
+  let script = """
+    ulimit -Sf unlimited
+    head -c \(long) /dev/zero | tr '\\0' '\\n' >>a.css
+    """
+  let wrong = try format(["a.css": "a{}\n"], by: ["biome": script], first: bound) {
+    try wrong(
+      with: "a.css", in: $0, holding: "a{}\n", by: bound, $1)
   }
+  #expect(wrong == [])
 }
 
 @Test(arguments: [boundOfAFile, "trap '' XFSZ && \(boundOfAFile)"])
 func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
   let comment = String(repeating: "a", count: long)
   let description = describedGate(describedStep("unit", "true # \(comment)")) + "\n"
-  try inRepository(["src/a": "", "one-gate.json": description]) { folder in
-    let ended = try oneGate("format", in: folder, first: bound)
-    let left = try String(contentsOfFile: "\(folder)/one-gate.json", encoding: .utf8)
-    #expect(left == description, "\(left.utf8.count) of \(description.utf8.count) bytes")
-    #expect(ended.end != .exited(0), "\(ended.text)")
-    if bound != boundOfAFile {
-      #expect(
-        ended.text.contains("one-gate.json cannot be written: File too large: mend that"),
-        "\(ended.text)")
+  let wrong = try inRepository(["src/a": "", "one-gate.json": description]) { folder in
+    try wrong(
+      with: "one-gate.json", in: folder, holding: description, by: bound,
+      try oneGate("format", in: folder, first: bound))
+  }
+  #expect(wrong == [])
+}
+
+/// Whatever is done before the look is time in which a save is lost: by then the new file is whole, with the mode of the
+/// one whose place it takes, and nothing is left to do but that.
+@Test func theLookAtAFileIsTheLastBeforeANewOneTakesItsPlace() throws {
+  try inRepository(["a.sh": "a"]) { folder in
+    let place = "\(folder)/a.sh"
+    try FileManager.default.setAttributes([.posixPermissions: 0o750], ofItemAtPath: place)
+    var looks = 0
+    try writeWhole(Data("whole".utf8), as: "a.sh", in: folder, while: "the test") { now in
+      looks += 1
+      #expect(now == Data("a".utf8))
+      let new = try newFilesLeft(in: folder)
+      #expect(new.count == 1)
+      let beside = "\(folder)/\(new.first ?? "")"
+      #expect(try String(contentsOfFile: beside, encoding: .utf8) == "whole")
+      let mode = try FileManager.default.attributesOfItem(atPath: beside)[.posixPermissions]
+      #expect(mode as? Int == 0o750)
+      return true
     }
+    #expect(looks == 1)
+    #expect(try texts(["a.sh"], in: folder) == ["whole"])
+    #expect(try newFilesLeft(in: folder) == [])
   }
 }
+
+#if os(Linux)
+  /// Whether this user may make a mount of its own, as one in a container or on Ubuntu may not.
+  private let mayMount =
+    (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
+
+  /// No new file takes the place of a file that is a mount, as a container has them, and written in place it could be cut
+  /// short.
+  @Test(.enabled(if: mayMount))
+  func aFileWhoseMountRefusesTheRenameIsLeftAndToldInTheSystemsWords() throws {
+    let description = describedGate(describedStep("unit", "true")) + "\n"
+    try inRepository(["src/a": "", "one-gate.json": description]) { folder in
+      let ended = try attempt(
+        [
+          "unshare", "--user", "--map-root-user", "--mount", "sh", "-c",
+          "mount --bind one-gate.json one-gate.json && exec env \"$@\"", "sh",
+        ] + onThisMachine() + ["\(try folderOfOneGate())/one-gate", "format"], in: folder)
+      #expect(ended.end == .exited(1), "\(ended.text)")
+      #expect(
+        ended.text.contains("one-gate.json cannot be written: Device or resource busy: "),
+        "\(ended.text)")
+      #expect(try texts(["one-gate.json"], in: folder) == [description])
+      #expect(try newFilesLeft(in: folder) == [])
+    }
+  }
+#endif
 
 /// A script stays one that can be run, and a link the link it is.
 @Test func aFileWrittenAnewKeepsItsModeAndALinkIsLeftALink() throws {
   let description = describedGate(describedStep("unit", "true"))
   try format(
     ["a.css": "a{}\n", "b.css": "b{}\n", "gate/described.json": "\(description)\n"],
-    withBiomeAs: "for file in a b; do echo \"$file {}\" >$file.css; done",
+    by: ["biome": "for file in a b; do echo \"$file {}\" >$file.css; done"],
     first: """
       chmod 750 a.css && chmod 440 b.css && chmod 600 gate/described.json &&
       ln -sf gate/described.json one-gate.json
@@ -152,7 +501,7 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
 /// Nothing else would tell that this file is not laid out.
 @Test func aCopyThatBiomeTookAwayIsToldAndItsFileLeft() throws {
   let (left, ended) = try format(
-    ["a.css": "a{}\n", "b.css": "b{}\n"], withBiomeAs: "rm a.css; echo 'b {}' >b.css"
+    ["a.css": "a{}\n", "b.css": "b{}\n"], by: ["biome": "rm a.css; echo 'b {}' >b.css"]
   ) { (try texts(["a.css", "b.css"], in: $0), $1) }
   #expect(left == ["a{}\n", "b {}\n"])
   #expect(ended.end == .exited(1), "\(ended.text)")
@@ -163,13 +512,13 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     "\(ended.text)")
 }
 
-// MARK: what a run that is refused did
+// MARK: what a run did
 
 /// The files of the other languages are laid out then, which nothing else of the run says.
 @Test func aRunThatRefusesAFileNamesFirstThoseItChanged() throws {
   let ended = try format(
     ["a.css": "a{}\n", "b.css": "b {}\n", "c.swift": "let c = (\n"],
-    withBiomeAs: "echo 'a {}' >a.css"
+    by: ["biome": "echo 'a {}' >a.css"]
   ) { $1 }
   #expect(ended.end == .exited(1), "\(ended.text)")
   let said = ended.text.split(separator: "\n").map(String.init)
@@ -179,6 +528,34 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
   #expect(ended.text.contains("c.swift:"), "\(ended.text)")
 }
 
+/// A Swift file that is gone, or that may not be read, as the run comes to read it. git, which lists the files, takes it
+/// away once those of Swift are listed.
+@Test(arguments: [
+  ("rm -f", "b.swift was taken away before swift-format read it, so swift-format read none"),
+  ("chmod 0", "/b.swift was not read, as the system answered Permission denied: "),
+])
+func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says: String) throws {
+  let git = """
+    PATH=${PATH#*:} git "$@" || exit
+    case "$*" in *literal-pathspecs*ls-files*)
+      echo >>"$repository/.git/lists"
+      [ "$(wc -l <"$repository/.git/lists")" -lt 5 ] || [ ! -e "$repository/b.swift" ] || \(command) "$repository/b.swift"
+    esac
+    """
+  try format(
+    ["a.css": "a{}\n", "b.swift": "let b = 1\n"],
+    by: ["biome": "echo 'a {}' >a.css", "git": git]
+  ) { folder, ended in
+    if command != "rm -f" {
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/b.swift")
+    }
+    #expect(ended.end == .exited(1), "\(ended.text)")
+    #expect(ended.text.contains(says), "\(ended.text)")
+    #expect(try texts(["a.css"], in: folder) == ["a {}\n"], "\(ended.text)")
+  }
+}
+
 #if os(Linux)
   /// The bytes of every file held to the end would grow with the repository.
   @Test func theFilesLaidOutAreNotHeldInMemory() throws {
@@ -186,9 +563,13 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     let sheet = String(repeating: "\n", count: megabytes << 20)
     var files = Dictionary(uniqueKeysWithValues: (1...count).map { ("a\($0).css", sheet) })
     files["a.sh"] = "#!/bin/sh\n"
+    // shfmt runs once Biome's files are written
     let peak = try format(
-      files, withBiomeAs: "for file in *.css; do echo >>\"$file\"; done",
-      shfmt: "grep VmHWM /proc/$PPID/status >.git/peak"
+      files,
+      by: [
+        "biome": "for file in *.css; do echo >>\"$file\"; done",
+        "shfmt": "grep VmHWM /proc/$PPID/status >\"$repository/.git/peak\"",
+      ]
     ) { folder, ended in
       #expect(ended.end == .exited(0), "\(ended.text)")
       #expect(ended.text.contains(" a\(count).css"), "\(ended.text)")

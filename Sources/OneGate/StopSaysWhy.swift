@@ -194,9 +194,6 @@ private struct Written {
 /// puts an `else` that returns before the block it followed, with the stops of both, so to count them would name
 /// another's line. A mark is as wide as `fatalError`, so the lines break where they would with that.
 struct StopsWritten {
-  /// The text as the file had it, to tell whether it still is.
-  let source: HashOfBytes
-  fileprivate(set) var marked: String
   /// The mark of each stop written and its message's source, which has the marks of the stops in it.
   fileprivate(set) var stops: [(mark: String, message: String)] = []
 
@@ -205,13 +202,13 @@ struct StopsWritten {
     stops.reduce(text) { $0.replacing($1.mark, with: "fatalError") }
   }
 
-  /// Each stop written as it stands in `laidOut`, `marked` as swift-format left it, in its order: the line of its
+  /// Each stop written as it stands in `laidOut`, the marked text as swift-format left it, in its order: the line of its
   /// `fatalError`, and its message as its writer broke it into lines. `file` is the file's name to its reader.
   func places(in laidOut: String, of file: String) throws -> [(line: Int, message: String)] {
     try stops.map { mark, message in
       guard let place = laidOut.firstRange(of: mark) else {
         throw Refused(
-          "\(file) is left as it was, as is each file after it with a stop to write: swift-format's layout lacks the stop "
+          "\(file) is left as it was, as is every other Swift file: swift-format's layout lacks the stop "
             + "whose message is \(withoutMarks(message)): write that precondition or preconditionFailure as a fatalError by "
             + "hand, and run one-gate format again")
       }
@@ -224,9 +221,10 @@ struct StopsWritten {
 
 /// What the format writes of the stops in `text`: each that the rule refuses and the format can write
 /// (`isWrittenByTheFormat`), as the rule wants it. It is nil where there is none: a test's are left, as there no stop is
-/// to be, and so are those of a file that does not parse.
-func withStopsThatSayWhy(_ text: String) -> StopsWritten? {
-  var written = StopsWritten(source: HashOfBytes(text), marked: text)
+/// to be, and so are those of a file that does not parse. `marked` is the text with a mark at each stop written.
+func withStopsThatSayWhy(_ text: String) -> (marked: String, stops: StopsWritten)? {
+  var marked = text
+  var written = StopsWritten()
   var number = 9_999
   func nextMark() -> String {
     // a name the text has already is no mark, as it would be written back as fatalError
@@ -234,7 +232,7 @@ func withStopsThatSayWhy(_ text: String) -> StopsWritten? {
     return "fatal\(number)"
   }
   while true {
-    let tree = Parser.parse(source: written.marked)
+    let tree = Parser.parse(source: marked)
     if tree.hasError || importsATestFramework(tree) { break }
     let stops = StopsToWrite(viewMode: .sourceAccurate)
     stops.walk(tree)
@@ -249,9 +247,9 @@ func withStopsThatSayWhy(_ text: String) -> StopsWritten? {
         with: stop.written(calling: mark).utf8)
     }
     // one that holds another in a closure is written on the next pass
-    written.marked = String(decoding: bytes, as: UTF8.self)
+    marked = String(decoding: bytes, as: UTF8.self)
   }
-  return written.stops.isEmpty ? nil : written
+  return written.stops.isEmpty ? nil : (marked, written)
 }
 
 /// The stops to write that hold no other: the message of one that does is kept with that one as it is then written.

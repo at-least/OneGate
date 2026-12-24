@@ -46,6 +46,8 @@ func folderHolding(_ path: String) -> String {
 struct NotRead: Error, CustomStringConvertible {
   let path: String
   let why: String
+  /// Nothing stands at the path, as another took it away.
+  let isGone: Bool
 
   var description: String {
     "\(path) was not read, as the system answered \(why): nothing is known of what the file holds, so mend what keeps this "
@@ -55,15 +57,19 @@ struct NotRead: Error, CustomStringConvertible {
 
 func bytes(ofFile path: String) throws(NotRead) -> Data {
   do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
-    throw NotRead(path: path, why: systemsWords(of: error))
+    let isGone = [.ENOENT, .ENOTDIR].contains(systemsCode(of: error))
+    throw NotRead(path: path, why: systemsWords(of: error), isGone: isGone)
   }
 }
 
-/// What the system says of an error Foundation gives for a file ("Permission denied"), or the error as it stands where
-/// it holds none of the system's.
+private func systemsCode(of error: any Error) -> POSIXErrorCode? {
+  (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
+}
+
+/// What the system says of an error of its own or of one Foundation gives for a file ("Permission denied"), or the error
+/// as it stands where it holds none of the system's.
 func systemsWords(of error: any Error) -> String {
-  let cause = (error as? CocoaError)?.underlying as? POSIXError
-  return cause.map { unsafe String(cString: strerror($0.code.rawValue)) } ?? "\(error)"
+  systemsCode(of: error).map { unsafe String(cString: strerror($0.rawValue)) } ?? "\(error)"
 }
 
 /// The text of a file, nil where its bytes are no UTF-8.

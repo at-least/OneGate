@@ -68,10 +68,9 @@ func layOutTheDescription(repository: String) throws -> Bool {
   guard let (text, wanted) = try descriptionsLayout(repository: repository), text != wanted else {
     return false
   }
-  try refuseOneSavedMeanwhile(descriptionFile, in: repository, while: "one-gate format") {
+  try writeWhole(wanted, as: descriptionFile, in: repository, while: "one-gate format") {
     $0 == text
   }
-  try writeWhole(wanted, as: descriptionFile, in: repository)
   return true
 }
 

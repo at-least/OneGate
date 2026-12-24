@@ -187,11 +187,16 @@ private let shellcheckFixes = [
 ]
 
 func layOutShell(_ files: [String], repository: String) throws {
-  if files.isEmpty { return }
-  try layOut(
-    by: "shfmt", [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle + files.map(asAPath),
-    files: files.count, in: repository,
-    fix: "it cannot lay out the files above: mend them")
+  // shfmt reads a script's language from its name and its first line, both of which a copy has
+  try layOutCopies(of: files, in: repository, by: "shfmt") { copies in
+    let refused = try refusalOfALayout(
+      by: "shfmt",
+      [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle + files.map { "\(copies)/\($0)" },
+      files: files.count, in: repository, copies: copies,
+      fix: "it cannot lay out the files above: mend them")
+    // each copy is replaced in one go or left
+    return LayoutOfCopies(files: files, refused: refused)
+  }
 }
 
 /// A file named from the repository's root, so that one that starts with a dash is no option.

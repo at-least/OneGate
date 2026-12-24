@@ -69,7 +69,7 @@ func whatAFormatterFindsInAFileIsNotRefusedAsAFileNotRead(end: End, said: String
 }
 
 /// ruff's findings in the files it read are told beside the file it could not open, in one run, and that file is not
-/// told as one to lay out, as it checks and as it writes.
+/// told as one to lay out, as it checks and as it is laid out, for which OneGate reads it.
 @Test func aPythonFileRuffCannotOpenIsToldAsThatBesideItsFindings() throws {
   try inRepository(["a.py": "import os\n", "b.py": "x: int = 1\n"]) { folder in
     let path = "\(folder)/b.py"
@@ -84,7 +84,9 @@ func whatAFormatterFindsInAFileIsNotRefusedAsAFileNotRead(end: End, said: String
     let written = try #require(throws: Refused.self) {
       try layOutPython(["a.py", "b.py"], repository: folder)
     }.description
-    #expect(written.contains("\nruff could not open a file, and ended with "), "\(written)")
+    #expect(
+      written.contains("/b.py was not read, as the system answered Permission denied: "),
+      "\(written)")
     #expect(!written.contains("it can read"), "\(written)")
   }
 }

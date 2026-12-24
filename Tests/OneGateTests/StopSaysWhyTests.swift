@@ -219,7 +219,7 @@ func eachStopOfALineIsWritten(line: String, written: String) {
 
 /// The text as the format writes its stops, before the layout.
 private func textWithStops(_ text: String) -> String {
-  withStopsThatSayWhy(text).map { $0.withoutMarks($0.marked) } ?? text
+  withStopsThatSayWhy(text).map { $0.stops.withoutMarks($0.marked) } ?? text
 }
 
 /// One with no message has no reason to carry over, and one in an expression no place for a `guard`.
@@ -412,14 +412,14 @@ private func place(_ place: String, _ message: String) -> String {
 
 /// swift-format takes none out: a layout without one is refused before the file is written, as the stop could not be named.
 @Test func aLayoutThatLacksAStopIsRefusedByItsFileAndMessage() throws {
-  let stops = try #require(withStopsThatSayWhy("precondition(a, \"x\")\n"))
+  let stops = try #require(withStopsThatSayWhy("precondition(a, \"x\")\n")).stops
   let refused = #expect(throws: Refused.self) { try stops.places(in: "let b = 1\n", of: "b.swift") }
   let said = try #require(refused?.description)
   #expect(said.hasPrefix("b.swift is left as it was"), "\(said)")
   #expect(said.contains("the stop whose message is \"x\""), "\(said)")
 }
 
-/// The files before it are written and named, and it and those after it are whole and as they were.
+/// The files before and after it are written and named, and it is whole and as it was.
 @Test func aFileThatCannotBeWrittenLeavesNoStopWrittenAndNotNamed() throws {
   let source = "precondition(a, \"x\")\n"
   try inRepository(["a/a.swift": source, "b/b.swift": source, "c/c.swift": source]) { folder in
@@ -430,18 +430,21 @@ private func place(_ place: String, _ message: String) -> String {
     let refused = #expect(throws: Refused.self) {
       try rewriteToTheStandard(repository: folder) { said.append($0) }
     }
-    #expect(said.first == .passed(place("a/a.swift:1", "\"x\"")))
-    #expect(said.count == 3)
+    let written = ["a/a.swift:1", "c/c.swift:1"].map { Line.passed(place($0, "\"x\"")) }
+    #expect(Array(said.prefix(2)) == written)
+    #expect(said.count == 4)
     #expect(
       said.last
-        == .passed("gate: changed during this run, by the layout or by another's save: a/a.swift"))
+        == .passed(
+          "gate: changed during this run, by the layout or by another's save: a/a.swift c/c.swift"))
     let description = try #require(refused?.description)
     #expect(
       description.hasPrefix("b/b.swift cannot be written: Permission denied: "), "\(description)")
     let left = try ["a/a", "b/b", "c/c"].map {
       try String(contentsOfFile: "\(folder)/\($0).swift", encoding: .utf8)
     }
-    #expect(left == ["guard a else { fatalError(\"x\") }\n", source, source])
+    let laidOut = "guard a else { fatalError(\"x\") }\n"
+    #expect(left == [laidOut, source, laidOut])
   }
 }
 

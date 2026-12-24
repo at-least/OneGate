@@ -104,10 +104,10 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
     if moved.written == 0 { continue }
     if names.standBesideThePresent(in: textOfAnyBytes(bytes)) { speakingOfBoth.append(place) }
     try writeWhole(
-      moved.bytes, as: path, in: root,
+      moved.bytes, as: path, in: root, while: "one-gate format",
       rest:
         ", which writes it and the files after it: \(formerDescriptionFile) is renamed once all are written"
-    )
+    ) { $0 == bytes }
     say(
       .passed(
         "gate: \(path): one-gate written in \(moved.written) line\(moved.written == 1 ? "" : "s")"))
