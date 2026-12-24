@@ -1,9 +1,11 @@
 import Foundation
 
-/// One test step of a run whose programs' opened files are written down, by the machine's clock.
+/// One test step of a run whose programs' opened files are written down, or one check that has `"reads"`, by the
+/// machine's clock.
 package struct StepRan: Codable, Equatable {
   package let part: String
   package let step: String
+  package let isACheck: Bool
   /// Nil for a step that declares none and always runs.
   package let reads: [String]?
   package let began: Double

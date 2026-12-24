@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import OneGateFixtures
 import Testing
@@ -108,6 +109,51 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   #expect(ran.skipped == ["p/fuzz"])
   #expect(said.contains(.passed("p: passed build unit report; skipped fuzz")))
   #expect(said.last == .passed("empty: passed, with no check or test step"))
+}
+
+/// Each waits until the other began, so one after the other neither would end.
+@Test func theChecksThatOnlyReadRunSideBySide() throws {
+  let begun = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+  let part = Part("p") { (steps) throws(PartStopped) in
+    try steps.checks(
+      [0, 1].map { index in
+        CheckThatReads(name: "\(index)", recorded: nil, reads: nil) {
+          begun[index].signal()
+          guard begun[1 - index].wait(timeout: .now() + 20) == .success else {
+            throw Refused("the other did not begin")
+          }
+        }
+      })
+  }
+  let (ends, said) = try gate([part])
+  #expect(ends == [], "\(said)")
+}
+
+/// A file is charged there to the check that ran as it was opened, so the second waits for the first's end.
+@Test func theChecksThatOnlyReadRunOneAfterAnotherUnderOneGateReads() throws {
+  try inFolder { folder in
+    let second = DispatchSemaphore(value: 0)
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.checks([
+        CheckThatReads(name: "first", recorded: nil, reads: ["a"]) {
+          guard second.wait(timeout: .now() + 0.3) == .timedOut else {
+            throw Refused("the second ran beside it")
+          }
+        },
+        CheckThatReads(name: "second", recorded: nil, reads: ["b"]) { second.signal() },
+      ])
+    }
+    var said: [Line] = []
+    let noted = "\(folder)/noted"
+    let ran = try runParts(
+      [part], running: .traced(StepsNoted(file: noted)), files: ["a", "b"]
+    ) { said.append($0) }
+    #expect(ran.ends == [], "\(said)")
+    let notes = try StepsNoted.read(noted)
+    #expect(notes.map(\.step) == ["first", "second"])
+    #expect(notes.map(\.reads) == [["a"], ["b"]])
+    #expect(notes.map(\.isACheck) == [true, true])
+  }
 }
 
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {

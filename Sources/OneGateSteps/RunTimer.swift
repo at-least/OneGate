@@ -55,7 +55,11 @@ package final class RunTimer: Sendable {
   package init() {}
 
   package func step(_ name: String, since began: ContinuousClock.Instant, passed: Bool) {
-    let step = RunTimes.Step(name: name, seconds: seconds(since: began), passed: passed)
+    step(name, took: seconds(since: began), passed: passed)
+  }
+
+  func step(_ name: String, took seconds: Int64, passed: Bool) {
+    let step = RunTimes.Step(name: name, seconds: seconds, passed: passed)
     taken.withLock { $0.steps.append(step) }
   }
 

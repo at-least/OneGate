@@ -38,14 +38,15 @@ public func describedStep(_ name: String, _ script: String, reads: String = "src
 }
 
 /// A check that runs `script` in a shell.
-public func describedCheck(_ name: String, _ script: String) -> String {
-  """
-          {
-            "check": \(quotedInJSON(name)),
-            "run": \(shell(script)),
-            "fix": \(quotedInJSON("mend \(name)"))
-          }
-  """
+public func describedCheck(_ name: String, _ script: String, reads: String? = nil) -> String {
+  let reads = reads.map { "\n          \"reads\": [\(quotedInJSON($0))]," } ?? ""
+  return """
+            {
+              "check": \(quotedInJSON(name)),
+              "run": \(shell(script)),\(reads)
+              "fix": \(quotedInJSON("mend \(name)"))
+            }
+    """
 }
 
 /// The words that run `script`, on one line where the layout has them there: ten spaces, the key and the comma with them

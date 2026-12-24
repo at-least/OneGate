@@ -101,16 +101,24 @@ package func fromEachText<Answer: Sendable>(
 }
 
 /// What `work` makes of each of `items`, in their order, as many at once as the machine has cores. It throws the first
-/// one's error, in that order.
-package func atOnce<Item: Sendable, Answer: Sendable>(
-  _ items: [Item], _ work: @Sendable (Item) throws -> Answer
-) throws -> [Answer] {
-  let answers = Mutex<[Int: Result<Answer, any Error>]>([:])
+/// one's error, in that order, and nothing where `work` throws nothing.
+package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
+  _ items: [Item], _ work: @Sendable (Item) throws(Failure) -> Answer
+) throws(Failure) -> [Answer] {
+  let answers = Mutex<[Int: Result<Answer, Failure>]>([:])
   DispatchQueue.concurrentPerform(iterations: items.count) { index in
-    let answer = Result { try work(items[index]) }
+    let answer = Result { () throws(Failure) in try work(items[index]) }
     answers.withLock { $0[index] = answer }
   }
-  return try answers.withLock { answers in try items.indices.compactMap { try answers[$0]?.get() } }
+  let all = answers.withLock { $0 }
+  var made: [Answer] = []
+  for index in items.indices {
+    guard let answer = all[index] else {
+      fatalError("item \(index) of \(items.count) worked on at once gave no answer")
+    }
+    made.append(try answer.get())
+  }
+  return made
 }
 
 /// Whether a folder is at the path, a link to one included.

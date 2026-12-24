@@ -123,6 +123,22 @@ private func file(
   #expect(one != two)
 }
 
+@Test func aCheckIsHeldToItsReadsAsAStepIs() {
+  func refused(_ check: String) -> String? { refusal(file(checks: check)) }
+  #expect(
+    refused(
+      #"{"check": "c", "refuse-lines": {"pattern": "a", "among": ["."]}, "reads": ["server"], "fix": "b"}"#
+    )
+      == "one-gate.json:2: the check server/c reads every file of the repository, so its \"reads\" leave some out: delete "
+      + "them, and write it in a part of its own where the rest of this one is to be skipped")
+  #expect(
+    refused(
+      #"{"check": "c", "refuse-lines": {"pattern": "a", "among": ["scripts"]}, "reads": ["server"], "fix": "b"}"#
+    )
+      == "one-gate.json:2: the check server/c reads \"scripts\", which its \"reads\" do not hold, so a change there would not "
+      + "run the check: add \"scripts\" to them")
+}
+
 /// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
 @Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
   #expect(
@@ -134,10 +150,10 @@ private func file(
       + "\(oneGateVersion): write \"reads\"; a key of a later OneGate needs that version installed here"
   )
   #expect(
-    refusal(file(checks: #"{"check": "build", "run": ["a"], "reads": ["server"], "fix": "b"}"#))
-      == "one-gate.json:2: the check server/build has the key \"reads\", which is a key of a step alone: delete it, or write "
+    refusal(file(checks: #"{"check": "build", "run": ["a"], "needs": ["server"], "fix": "b"}"#))
+      == "one-gate.json:2: the check server/build has the key \"needs\", which is a key of a step alone: delete it, or write "
       + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
-      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, tested-by, "
+      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, reads, tested-by, "
       + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix, prints-its-fix")
   #expect(
     refusal(

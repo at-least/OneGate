@@ -41,14 +41,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "73ba68549cca6e80c5472ba589282710ce3451e190baf637ff174b13d7dcfaa2"
+package let hashOfWhatRunsAStep = "503876a9052b012b34ac1a6af3ab9507a3ea3307975b98e487fcaefd84225a2e"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "73ba6854: since the first counts were written, what a record holds, what is said of it and which passes "
-  + "serve a step changed, a tool being named there by the part and the step it is started for, where this "
-  + "system runs that, and one that is not found being told as such in a container too, and where the variables, "
-  + "limits and rights of a container stand, the bound and the end of `reading`, by which OneGate asks git and "
-  + "runs no step, and a clock that tests alone give; a step is started, ended and judged as before"
+  "503876a9: a check has reads and passes of its own beside the steps, a part of which every check and step "
+  + "passed is left out whole and said in one line, the refuse-lines that stand together are listed the files "
+  + "once and run at once, and what is said of a check in a refusal and a note is of a check; a step that "
+  + "runs is started, ended and judged as before, for the same reads, words, counts and tools"

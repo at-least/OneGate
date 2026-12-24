@@ -148,22 +148,23 @@ extension Description {
     return elsewhere
   }
 
-  /// Refuses a step whose written "reads" leave out what its tests are built from, as the manifest says: a change there
-  /// would not run it.
+  /// Refuses a check or a step whose written "reads" leave out what its tests are built from, as the manifest says: a
+  /// change there would not run it.
   func refuseReadsThatMissSources(of package: SwiftPackageRead, on system: GateSystem) throws {
     var refusals: [String] = []
     for part in parts {
-      for step in part.steps where !step.readsItsSources {
-        guard let tests = step.swiftTest, tests.package == package.folder, let reads = step.reads,
-          (step.onlyOn ?? part.onlyOn).map({ $0 == system }) ?? true
+      for (entry, isACheck) in part.checks.map({ ($0, true) }) + part.steps.map({ ($0, false) })
+      where !entry.readsItsSources {
+        guard let tests = entry.swiftTest, tests.package == package.folder,
+          let reads = entry.reads, (entry.onlyOn ?? part.onlyOn).map({ $0 == system }) ?? true
         else { continue }
         let missing = try package.reads(of: tests.targets)
           .filter { path in !reads.contains { isInside(path, folder: $0) } }
         if missing.isEmpty { continue }
         refusals.append(
-          "\(part.name)/\(step.name) runs tests built from \(missing.joined(separator: " ")), which its \"reads\" do not hold, so a "
-            + "change there would not run it: add \(missing.map { "\"\($0)\"" }.joined(separator: ", ")) to them, or "
-            + DescriptionKey.readsItsSources.example)
+          "\(part.name)/\(entry.name) runs tests built from \(missing.joined(separator: " ")), which its \"reads\" do not hold, so a "
+            + "change there would not run it: add \(missing.map { "\"\($0)\"" }.joined(separator: ", ")) to them"
+            + (isACheck ? "" : ", or \(DescriptionKey.readsItsSources.example)"))
       }
     }
     if !refusals.isEmpty { throw Refused(refusals.joined(separator: "\n")) }
