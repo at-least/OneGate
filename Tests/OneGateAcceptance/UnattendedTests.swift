@@ -619,6 +619,41 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
+/// The run is killed as another waits for its checkout. Its try's step ends only once that one is seen to wait for the
+/// try, and the other's step begins after it.
+@Test func aRunBeginsOnceTheTryOfAnUnattendedRunThatWasKilledHasEnded() throws {
+  let script = """
+    [ $ROLE = unattended ] || { echo other >>../began; exit 0; }
+    trap 'until grep -qs "a try of a run that was killed goes on (/" ../other; do sleep 0.05; done
+      echo ended >>../began; exit 1' TERM
+    echo unattended >>../began
+    while test -d ..; do sleep 0.05; done
+    """
+  try withAGate(script) { sent in
+    let beside = folderHolding(sent.clone)
+    func begin(_ words: [String], as role: String) throws -> Running {
+      try Running(
+        ["\(try folderOfOneGate())/one-gate", "test"] + words, in: sent.clone,
+        environment: .ofThisProcess(adding: [
+          "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "ROLE": role,
+        ]), output: .file("\(beside)/\(role)"), errors: .file("\(beside)/\(role)"))
+    }
+    let unattended = try begin(["--all", "--note", "--unattended"], as: "unattended")
+    try wait { said(in: "\(beside)/began") == "unattended\n" }
+    let other = try begin(["src"], as: "other")
+    try wait { said(in: "\(beside)/other").contains("one-gate: waiting for the checkout /") }
+    let holder = said(in: "\(sent.clone)/.git/gate-run.holder").firstMatch(of: /"process":([0-9]+)/)
+    kill(try #require(holder.flatMap { Int32($0.output.1) }), SIGKILL)
+    #expect(try unattended.wait() == .signaled(SIGKILL))
+    #expect(try other.wait() == .exited(0), "\(said(in: "\(beside)/other"))")
+    #expect(said(in: "\(beside)/began") == "unattended\nended\nother\n")
+    #expect(
+      said(in: "\(beside)/other").contains(
+        #/goes on \(\/[^\n]*\/gate-run\.try\.lock\): held since [^\n]*, by [^\n]*one-gate test --all [^\n]*it has been in the step src\/unit/#
+      ), "\(said(in: "\(beside)/other"))")
+  }
+}
+
 /// The first try was ended by a signal, which says nothing sure of the commit, and the second passed: there is no test left
 /// to chance to be looked for, and the last lines say both.
 @Test func aRunThatPassesOnceASignalEndedItIsNotTheCommitsToMend() throws {
