@@ -583,15 +583,8 @@ private final class DescribedRun {
     let build = BuildForTests(
       derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
       secondsForAnAnswer: questions.secondsForAnAnswer)
-    let (reportsBefore, secondsOfTheReports) = try time.timed {
-      // one written late is of a crash before these tests
-      if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
-        steps.say(
-          "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
-            + "meanwhile may be taken for one of theirs")
-      }
-      return Result { try CrashReportsHeld(in: questions.reports) }
-    }
+    // with no wait for one that macOS still writes, as it is told to be of a crash before these tests by its own time
+    let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
     let ((end, log), secondsOfTheTests) = try time.timed {
       try running.attempt(
         tests.words(
@@ -617,13 +610,9 @@ private final class DescribedRun {
       })
     // before how they ended, as where a run that failed spent its time is asked too
     let waits = saidOfWaits(time.waits)
-    let ofTheReports =
-      secondsOfTheReports > 0
-      ? "; before the tests began, \(secondsOfTheReports)s went by as macOS's reports of crashes were looked at"
-      : ""
     steps.say(
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
-        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)\(ofTheReports)"
+        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)"
     )
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed

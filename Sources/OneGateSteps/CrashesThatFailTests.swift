@@ -202,7 +202,8 @@ private func crashesTold(
   do {
     if !(written + renewed).isEmpty || !withNoReport.isEmpty {
       let built = try ProgramsBuilt(of: run.build)
-      (own, others) = try crashes(toldBy: written, of: built, runBy: mayHaveCrashed, say: say)
+      (own, others) = try crashes(
+        toldBy: written, since: then.taken, of: built, runBy: mayHaveCrashed, say: say)
       mayBeOwn = whyOneMayBeOfTheTests(among: renewed, of: built)
       programs = built.names.union(ofTheTests).subtracting([xcodesTestProgram])
     }

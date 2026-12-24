@@ -63,7 +63,11 @@ struct EndedRunOfTests {
     let log: CrashesInTheLog
     let began = ContinuousClock.now
     do {
-      log = try OneGateSteps.crashesInTheLog(since: then.taken, tests: end, asking: questions)
+      // and of those before it whose report may have come since, by which an old one that was dated anew for such a crash is
+      // told to be of none of these tests
+      log = try OneGateSteps.crashesInTheLog(
+        since: then.taken.addingTimeInterval(-Double(questions.secondsForAReport)), tests: end,
+        asking: questions)
     } catch {
       try refuseIfInterrupted()
       say(
@@ -73,7 +77,7 @@ struct EndedRunOfTests {
     }
     say(
       "macOS's log was read for the crashes of this user's processes since these tests began, in "
-        + "\(seconds(since: began))s, and tells of \(log.ended.count)")
+        + "\(seconds(since: began))s, and tells of \(log.ended.count { $0.began >= then.taken })")
     if log.underWay.isEmpty { return (log, nil) }
     let numbers = log.underWay.map(String.init).joined(separator: ", ")
     return (
@@ -126,7 +130,7 @@ func reportsOfCrashes(
   do {
     built = try told.isEmpty && withNoReport.isEmpty ? nil : ProgramsBuilt(of: run.build)
     let own = try built.map {
-      try crashes(toldBy: written, of: $0, runBy: processes, say: say).own
+      try crashes(toldBy: written, since: then.taken, of: $0, runBy: processes, say: say).own
     }
     if let own, !own.isEmpty { return own }
   } catch {
@@ -240,16 +244,26 @@ struct CrashNotOfTheBuild {
   }
 }
 
-/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `built`, whatever its
+/// The crashes since `start` that the files `reports` tell of, `own` those of a process that had something loaded of `built`, whatever its
 /// name was: it is the app where one holds the tests, and it may be a tool of theirs. It throws why that is not known of
 /// one that macOS named for a process of `processes` or for a program built. `say` is told of any other that cannot be
-/// read, as each crash on the Mac leaves one and no run is to be refused for it.
+/// read, as each crash on the Mac leaves one and no run is to be refused for it, and of one that tells by its own time that
+/// the crash was before `start`, whose report came late.
 func crashes(
-  toldBy reports: [String], of built: ProgramsBuilt, runBy processes: [String],
+  toldBy reports: [String], since start: Date, of built: ProgramsBuilt, runBy processes: [String],
   say: (String) -> Void
 ) throws -> (own: [CrashOfTheBuild], others: [CrashNotOfTheBuild]) {
-  let read = try reports.compactMap { path in
-    do { return try CrashReport(readFrom: path) } catch {
+  let read = try reports.compactMap { path -> CrashReport? in
+    do {
+      let report = try CrashReport(readFrom: path)
+      if let captured = report?.captured, captured < start {
+        say(
+          "macOS's report of a crash before these tests began came since then, and is passed over: \(path)"
+        )
+        return nil
+      }
+      return report
+    } catch {
       let process = process(ofTheReport: path)
       if let process, processes.contains(process) || built.names.contains(process) { throw error }
       say(
@@ -282,8 +296,11 @@ private func mayBeOfASimulatorsRuntime(_ image: CrashReport.Image) -> Bool {
   image.path?.hasPrefix("/Volumes/VOLUME/") == true
 }
 
-/// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
-/// was still being written, or the question had no answer, as on a busy Mac. That says nothing of the tests.
+/// Waits while macOS writes the report of a crash, where its log cannot be read, which tells by itself of a report that is not
+/// done (`crashesInTheLog`), and answers why one may be missing from their folder all the same: it was still being written,
+/// or the question had no answer, as on a busy Mac. That says nothing of the tests. Nothing is waited for before they begin:
+/// a report that comes late names the time of its crash. An old one that macOS dates anew late, for a crash before them,
+/// names none, so without the log the run is refused for it, to be run again.
 func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) throws -> String? {
   // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
   let words = ["pgrep", "-x", reportWriter]
@@ -333,7 +350,8 @@ struct CrashReportsHeld {
     }
   }
 
-  /// Those that were not there at `before`. The time of a crash tells less, as its report is written some time after it.
+  /// Those that were not there at `before`: one of an earlier crash may be among them, as a report is written some time after
+  /// its crash, and is told by the time it names (`crashes(toldBy:)`).
   func written(since before: CrashReportsHeld) -> [String] {
     dates.keys.filter { before.dates[$0] == nil }.sorted()
   }

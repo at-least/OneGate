@@ -324,10 +324,9 @@ is `true` is left out where it is not so.
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
-    build, the list and the tests each took, and the wait for a turn, and by itself the look at macOS's reports of
-    crashes before the tests, where that took a second or more. To list them xcodebuild starts the app they run in.
-    `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told no
-    address ends the gate before any test ran, so it is to start without one; and a build setting (`NAME=value`) that
+    build, the list and the tests each took, and the wait for a turn. To list them xcodebuild starts the app they run
+    in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told
+    no address ends the gate before any test ran, so it is to start without one; and a build setting (`NAME=value`) that
     `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the run goes to the
     tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which a test reads as
     `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it

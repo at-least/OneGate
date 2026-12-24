@@ -249,24 +249,6 @@ private func run(
   #expect(try #require(Int(line.2)) >= 1)
 }
 
-/// It is in none of the three times, which are of what Xcode does, and is said where it took a second or more.
-@Test func theLookAtTheReportsBeforeTheTestsIsATimeOfItsOwn() throws {
-  // asked before the tests alone, as the file it makes is there from then on
-  let ran = try run([
-    "pgrep-does": #"[ -e "$state/looked" ] || { touch "$state/looked"; sleep 2.1; }"#
-  ])
-  #expect(ran.end == .exited(0), "\(ran.text)")
-  let line = try #require(
-    ran.text.firstMatch(
-      of:
-        /with no wait for a turn; before the tests began, ([0-9]+)s went by as macOS's reports of crashes were looked at/
-    ), "\(ran.text)")
-  #expect(try #require(Int(line.1)) >= 2)
-  let quick = try run([:])
-  #expect(quick.end == .exited(0), "\(quick.text)")
-  #expect(quick.text.contains(", with no wait for a turn\n"), "\(quick.text)")
-}
-
 /// Whether a report is being written says when their folder may be read, and nothing of the tests.
 @Test(arguments: [
   ("exec sleep 900", 3, "it ended with its stop past its bound of 3 s, "),
@@ -283,7 +265,7 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   #expect(ran.end == .exited(0), "\(ran.text)")
   // the one that never answers may be ended before it has written what it was asked
   if seconds == secondsUntilATestGivesUp {
-    #expect(ran.asked == "-x ReportCrashService\n-x ReportCrashService\n")
+    #expect(ran.asked == "-x ReportCrashService\n")
   }
   #expect(
     ran.says(
@@ -295,16 +277,34 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
         + "that are there are read\n"), "\(ran.text)")
 }
 
-/// A report still being written as the tests begin is of a crash before them, though it be of the same bundle, as where
-/// two entries share a build.
-@Test func aReportOfACrashBeforeTheTestsIsWaitedForAndIsNoneOfTheirs() throws {
+/// A report that is written as the tests run already may be of a crash before them, though it be of the same bundle, as where
+/// two entries share a build: it says when its crash was. Nobody waits for it before the tests, nor after them where the log
+/// tells that no report is being written.
+@Test func aReportThatComesLateOfACrashBeforeTheTestsIsNoneOfTheirs() throws {
+  let before = "xctest-2025-12-24-140100.ips"
+  let late = ofTheTests.replacing("2126-12-24", with: "2025-12-24")
+  let passed =
+    "tests: macOS's report of a crash before these tests began came since then, and is passed over: "
   let ran = try run([
-    // written once it is asked, before the tests begin, and there from then on
-    "pgrep-does":
-      #"[ -e "$state/reports/xctest-2126-12-24-140100.ips" ] || { echo "$(cat "$state/late")" >"$state/reports/xctest-2126-12-24-140100.ips"; exit 0; }"#,
-    "late": report(of: "KiteTests", ownIdentifier),
+    "late": late, "run-does": #"cp "$state/late" "$state/reports/\#(before)""#,
   ])
   #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.says("\(passed)\(ran.reports)/\(before)"), "\(ran.text)")
+  #expect(ran.asked == "")
+  let failed = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report(), before: late])
+  #expect(failed.text.contains("\(passed)\(failed.reports)/\(before)"), "\(failed.text)")
+  #expect(failed.text.contains(nothingIsToBeMended), "\(failed.text)")
+}
+
+/// So may an old report be dated anew as the tests run already: the log tells of the crash it was for, and when that was.
+@Test func anOldReportThatIsDatedAnewLateForACrashBeforeTheTestsRefusesNoRun() throws {
+  let dated = ["reports/\(old)": ofTheTests, "run-does": #"touch "$state/reports/\#(old)""#]
+  let crashed = tells(411).mapValues { $0.replacing("2126-12-24", with: "2025-12-24") }
+  let ran = try run(dated.merging(crashed) { $1 })
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(ran.says("and tells of 0\n"), "\(ran.text)")
+  #expect(try run(dated).end == .exited(1))
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
