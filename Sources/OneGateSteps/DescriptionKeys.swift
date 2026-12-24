@@ -4,6 +4,7 @@ package let descriptionFile = "one-gate.json"
 /// What holds keys in `one-gate.json`.
 enum DescribedPlace: String, CaseIterable, Sendable {
   case file = "the file"
+  case notReviewed = "an entry of \"not-reviewed\""
   case part = "a part"
   case check = "a check"
   case step = "a step"
@@ -28,7 +29,10 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
   case lock
   case frozen
   case simulatorKeepers = "simulator-keepers"
+  case notReviewed = "not-reviewed"
   case parts
+
+  case path
 
   case part
   case checks
@@ -106,7 +110,8 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
 
   var places: Set<DescribedPlace> {
     switch self {
-    case .systems, .lock, .frozen, .simulatorKeepers, .parts: [.file]
+    case .systems, .lock, .frozen, .simulatorKeepers, .notReviewed, .parts: [.file]
+    case .path: [.notReviewed]
     case .part, .checks, .steps: [.part]
     case .check: [.check]
     case .step, .onlyInAll, .readsItsSources, .alwaysRuns, .ships, .needs: [.step]
@@ -116,7 +121,8 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
       .mustFail, .prints,
       .leavesUnchanged, .says, .fix, .printsItsFix, .reads:
       [.check, .step]
-    case .onlyOn, .why: [.part, .check, .step]
+    case .onlyOn: [.part, .check, .step]
+    case .why: [.notReviewed, .part, .check, .step]
     case .testedBy: [.check, .step, .ships]
     case .files: [.ships]
     case .package, .targets, .suites, .oneAtATime, .testsPerCore, .buildSystem: [.swiftTest]
@@ -137,13 +143,16 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
   }
 
   /// The key with a value of its type, as a refusal shows what to write.
-  var example: String {
+  package var example: String {
     switch self {
     case .systems: #""systems": ["linux", "macOS"]"#
     case .lock: #""lock": "example""#
     case .frozen: #""frozen": { "server/migrations/0001.sql": "<its SHA-256>" }"#
     case .simulatorKeepers: #""simulator-keepers": ["scripts/simulators.sh"]"#
+    case .notReviewed:
+      #""not-reviewed": [{ "path": "Sources/Renderer/", "why": "the port stands still until the user opens it" }]"#
     case .parts: #""parts": [{ "part": "server", "steps": [ … ] }]"#
+    case .path: #""path": "Sources/Renderer/""#
     case .part: #""part": "server""#
     case .checks:
       #""checks": [{ "check": "build", "run": ["swift", "build"], "fix": "mend the errors above" }]"#

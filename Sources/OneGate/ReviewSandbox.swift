@@ -10,6 +10,65 @@ struct Mount: Equatable {
   static func shown(_ path: String) -> Mount { Mount(on: path, at: path, readOnly: true) }
 }
 
+/// The most memory that all reviews of the machine may take together, as the machine's file gives it.
+struct MemoryOfReviews: Equatable, Sendable {
+  /// As systemd writes it, `24G`.
+  let written: String
+  let bytes: Int64
+
+  static let wanted =
+    "\"memory\": \"<the most that all reviews of the machine may take together, a whole number and K, M, G or T, as 24G>\""
+
+  /// nil where `written` is none: `infinity` and a share of the machine's memory are left out, as the bound is to be known.
+  init?(_ written: String) {
+    guard let read = written.wholeMatch(of: /([1-9][0-9]*)([KMGT])/),
+      let count = Int64(read.output.1),
+      let power = ["K": 10, "M": 20, "G": 30, "T": 40][read.output.2]
+    else { return nil }
+    let (bytes, isTooLarge) = count.multipliedReportingOverflow(by: 1 << power)
+    guard !isTooLarge else { return nil }
+    self.written = written
+    self.bytes = bytes
+  }
+}
+
+/// How much of the processors all reviews together have where the user's other services want them too, beside the 100 that
+/// systemd gives `app.slice`, in which those stand: a review is waited for by nobody, and has all that they leave.
+private let weightOfTheReviews = 20
+
+/// Bounds what every review of the machine takes together, and weighs that against the user's other services, those of a call by hand too, by the slice their sandboxes stand
+/// in, before the first of them starts: set for as long as the machine is up, in place of what a command before set, and
+/// read back, as a file of the user's systemd may say otherwise and win. A slice that has another bound then is refused.
+func boundTheReviews(to memory: MemoryOfReviews) throws {
+  // where there is no systemd, no sandbox starts either, which the look for one says (`programsNotInASandbox`)
+  #if os(Linux)
+    let slice = ReviewSandbox.slice
+    let wanted = [
+      "MemoryMax=\(memory.bytes)", "MemorySwapMax=0", "CPUWeight=\(weightOfTheReviews)",
+    ]
+    let set: String
+    do {
+      _ = try answer(["systemctl", "--user", "set-property", "--runtime", slice] + wanted)
+      set = try answer([
+        "systemctl", "--user", "show", slice, "--property=MemoryMax", "--property=MemorySwapMax",
+        "--property=CPUWeight",
+      ])
+    } catch {
+      try refuseIfInterrupted()
+      throw Refused(
+        "the reviews have no bound together, so none is begun: \(error)\n\(whatASandboxNeeds)")
+    }
+    guard Set(set.split(separator: "\n").map(String.init)) == Set(wanted) else {
+      throw Refused(
+        "the slice \(slice) of the user's systemd, which every review of this machine stands in, has the bound "
+          + "\(onOneLineWithoutKeys(set)) after it was set to \(wanted.joined(separator: " ")), the "
+          + "\"memory\": \"\(memory.written)\" of the machine's file \(reviewFileInHome): systemctl --user cat \(slice) "
+          + "shows the files that say otherwise: take the bound out of them, then run the command again"
+      )
+    }
+  #endif
+}
+
 /// What a review runs in: a unit of the user's systemd whose files are the system's own programs, `mounts`, and nothing
 /// else of the machine, no other home, no socket of a daemon and no process of another session. Its network is its own,
 /// by pasta: no port the machine listens on at its loopback address is reached, a production's among them; a port that
@@ -18,6 +77,10 @@ struct Mount: Equatable {
 /// its shared memory and its terminals are its own, and it writes to no control group, by which the user's other
 /// programs could be ended, as it runs as the same user.
 struct ReviewSandbox {
+  /// The slice of the user's systemd that every review's unit stands in, by whose bound they take no more memory together
+  /// (`boundTheReviews`). Its name holds no -, as systemd takes what stands before one for a slice around it.
+  static let slice = "one_gate_reviews.slice"
+
   /// The unit's name, by which it is stopped: it holds the number of the program that made it (`unitOfAReview`).
   let unit: String
   /// The home folder's path, which one of `mounts` gives.
@@ -60,7 +123,7 @@ struct ReviewSandbox {
       .subtracting(given + ["USER", "LOGNAME", "SHELL"]).sorted()
     var properties = [
       // of a build's: the largest of a repository's own whole gate needs less
-      "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue", "CPUWeight=20",
+      "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue",
       "RuntimeMaxSec=\(bound)", "TimeoutStopSec=10",
       // nothing of the machine but what is bound below
       "TemporaryFileSystem=/:ro /dev/shm", "PrivatePIDs=yes", "PrivateIPC=yes",
@@ -80,7 +143,8 @@ struct ReviewSandbox {
     }
     var words = ["systemd-run", "--user", "--quiet", "--collect", "--wait", "--pipe"]
     // a $ in the prompt is the prompt's
-    words += ["--expand-environment=no", "--unit", unit, "--working-directory", workdir]
+    words += ["--expand-environment=no", "--unit", unit, "--slice", Self.slice]
+    words += ["--working-directory", workdir]
     words += properties.flatMap { ["--property", $0] }
     words += (["HOME=\(home)", "PATH=\(path)", "LANG=C.UTF-8"] + variables).flatMap {
       ["--setenv", $0]
@@ -120,14 +184,19 @@ private func nameServers() -> String {
   return FileManager.default.fileExists(atPath: real) ? real : "/etc/resolv.conf"
 }
 
-/// What every review's sandbox on this machine shows beside the system's own: the name servers and the machine's
-/// `shown`, each of which has to stand, as systemd tells of one that does not in its journal alone.
-private func shownMounts(_ shown: [String]) throws -> [Mount] {
+/// Refuses a path of the machine's `shown` where nothing stands, as systemd tells of one in its journal alone.
+func refuseShownThatAreMissing(_ shown: [String]) throws {
   for path in shown where !FileManager.default.fileExists(atPath: path) {
     throw Refused(
       "\(path) is not on this machine, and the machine's file \(reviewFileInHome) gives it among shown, what each review's "
         + "sandbox shows of the machine's tools: take it out there, or install it")
   }
+}
+
+/// What every review's sandbox on this machine shows beside the system's own: the name servers and the machine's
+/// `shown`, each of which has to stand.
+private func shownMounts(_ shown: [String]) throws -> [Mount] {
+  try refuseShownThatAreMissing(shown)
   return [Mount(on: nameServers(), at: "/etc/resolv.conf", readOnly: true)]
     + shown.map(Mount.shown)
 }
@@ -135,13 +204,16 @@ private func shownMounts(_ shown: [String]) throws -> [Mount] {
 /// The oldest systemd that starts a review's sandbox.
 let systemdOfASandbox = 257
 
+/// What a machine needs for a review's sandbox, a sentence of its own.
+private let whatASandboxNeeds =
+  "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd \(systemdOfASandbox) or later, a user manager "
+  + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
+
 /// Those of `programs`, each a whole path or a name of the PATH, that a review's sandbox on this machine does not hold,
 /// asked in one that is started for it. Refuses a machine on which none starts, before any review is begun, as that is no
 /// review's failure.
 func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [String] {
-  let wanted =
-    "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd \(systemdOfASandbox) or later, a user manager "
-    + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
+  let wanted = whatASandboxNeeds
   #if os(Linux)
     let look =
       #"for program; do command -v "$program" >/dev/null || printf '%s\n' "$program"; done"#
@@ -170,8 +242,9 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
   #endif
 }
 
-/// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt`, and where one
-/// that runs has a folder of its own (`withAReviewsFolder`).
+/// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt` or, of a
+/// part of a path, `<repository>/<commit>-read-<i>-of-<k>-<time>-<reviewer>-<a word of its own>.txt`, and
+/// where one that runs has a folder of its own (`withAReviewsFolder`).
 package let reviewsFolderInHome = ".cache/one-gate/reviews"
 
 /// `work` given a folder of its own for one review, deleted after it with all that it holds, a copy of a sign-in among
@@ -195,8 +268,17 @@ func withAReviewsFolder<Made>(
 private let runningReviews = ".running"
 
 /// Deletes what reviews left whose program was killed, by any reviewer: their units, which run on, and their folders.
-/// One of a program that still runs stays. What cannot be deleted is said, and holds no review back.
+/// One of a program that still runs stays. What cannot be deleted is said, and holds no review back. Under a lock of its own,
+/// as each review begins with it, and two at once would fail over the files that the other deletes.
 func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
+  let locks = "\(home)/\(locksFolderInHome)"
+  try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
+  try whileHolding(
+    "\(locks)/ended-reviews.lock", what: "the deletion of what ended reviews left", say: say
+  ) { try removeWhatEndedReviewsLeftWithTheLockHeld(home: home, say: say) }
+}
+
+private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line) -> Void) throws {
   let listed = try answer([
     "systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "\(unitsOfReviews)*",
   ])

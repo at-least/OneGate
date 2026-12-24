@@ -46,9 +46,11 @@ let proofsBound = 1 << 20
 /// `proofsBound`, and a proof that holds a key, or whose path does (`whyLeftOutForAKey`). Refused, with why, where
 /// the point files are not `1.md` to `<count>.md`, where anything stands there beside a count of 0, whose review writes no
 /// finding to name it in, or where a point's file is past `proofsBound`, no UTF-8 or has no title line, as then the last
-/// line or the files are wrong; and where any of it holds one of `values`, which the reviewer was given.
+/// line or the files are wrong; and where any of it holds one of `values`, which the reviewer was given. With no `count`,
+/// as of a turn that was cut short and whose points are kept all the same, each point's file that can be read is one, and
+/// each that cannot is left out and named with why.
 func foundAnswer(
-  in found: String, raised count: Int, withoutValuesOf values: [String: String]
+  in found: String, raised count: Int?, withoutValuesOf values: [String: String]
 ) throws -> FoundAnswer {
   var leftOut: [String] = []
   var files: [Int: String] = [:]
@@ -69,25 +71,18 @@ func foundAnswer(
   }
   let numbers = files.keys.sorted()
   // each is 1 or more and stands once, and nothing is made as long as the count, which the reviewer gives
-  guard numbers.count == count, numbers.last ?? 0 == count else {
+  if let count, numbers.count != count || numbers.last ?? 0 != count {
     throw Refused(
       "its last line says \(count) points, and found/ holds the point files "
         + (numbers.isEmpty ? "of none" : numbers.map { "\($0).md" }.joined(separator: ", ")))
   }
   var points: [FoundPoint] = []
   for (number, file) in files.sorted(by: { $0.key < $1.key }) {
-    let bytes = try Data(contentsOf: URL(fileURLWithPath: file))
-    guard bytes.count <= proofsBound else {
-      throw Refused(
-        "found/\(number).md is \(bytes.count) bytes, past the \(proofsBound) a point may hold")
-    }
-    guard let whole = String(data: bytes, encoding: .utf8) else {
-      throw Refused("found/\(number).md is no UTF-8 text")
-    }
-    let lines = whole.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    let body = lines.drop { $0.allSatisfy(\.isWhitespace) }
-    guard let title = body.first, title.hasPrefix("# "), title.count > 2 else {
-      throw Refused("found/\(number).md begins with no title line # <title>")
+    let (title, body): (String, ArraySlice<String>)
+    do { (title, body) = try titleAndText(ofThePointAt: file, number: number) } catch {
+      guard count == nil, error is Refused else { throw error }
+      leftOut.append("\(error)")
+      continue
     }
     var proofs: [String] = []
     if folders.contains(number) {
@@ -110,12 +105,12 @@ func foundAnswer(
         }
       }
     }
-    var text = Array(body.dropFirst())
+    var text = Array(body)
     while text.first?.allSatisfy(\.isWhitespace) == true { text.removeFirst() }
     while text.last?.allSatisfy(\.isWhitespace) == true { text.removeLast() }
     points.append(
       FoundPoint(
-        number: number, title: String(title.dropFirst(2)), text: text.joined(separator: "\n"),
+        number: number, title: title, text: text.joined(separator: "\n"),
         proofs: proofs))
   }
   for number in folders.subtracting(numbers).sorted() {
@@ -124,17 +119,37 @@ func foundAnswer(
   let answer = FoundAnswer(points: points, leftOut: leftOut)
   // before the refusal below, which names what is left out
   try answer.refuseAValue(of: values, under: found)
-  guard count > 0 || leftOut.isEmpty else {
+  if count == 0, !leftOut.isEmpty {
     throw Refused(
       "its last line says 0 points, and found/ holds \(leftOut.joined(separator: "; "))")
   }
   return answer
 }
 
+/// The title and the lines after it of the point's file at `path`, `found/<number>.md`.
+private func titleAndText(ofThePointAt path: String, number: Int) throws -> (
+  title: String, text: ArraySlice<String>
+) {
+  let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+  guard bytes.count <= proofsBound else {
+    throw Refused(
+      "found/\(number).md is \(bytes.count) bytes, past the \(proofsBound) a point may hold")
+  }
+  guard let whole = String(data: bytes, encoding: .utf8) else {
+    throw Refused("found/\(number).md is no UTF-8 text")
+  }
+  let lines = whole.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  let body = lines.drop { $0.allSatisfy(\.isWhitespace) }
+  guard let title = body.first, title.hasPrefix("# "), title.count > 2 else {
+    throw Refused("found/\(number).md begins with no title line # <title>")
+  }
+  return (String(title.dropFirst(2)), body.dropFirst())
+}
+
 /// Why the proof at `path` in `folder`, which the reviewer knows as `called`, is left out for a key (`kindsOfKeys`) in it or
 /// in its path, with the key's kind and never the key, so no path that holds one either; nil where none is. A proof is a
 /// program, pushed as it is, so nothing is written into it in the key's place, as is done in a point's own words
-/// (`written`).
+/// (`findingWritten`).
 private func whyLeftOutForAKey(_ path: String, in folder: String, called: String) throws -> String?
 {
   let why =
@@ -213,6 +228,18 @@ func rangeFindingId(repository: String, tip: String, reviewer: String, number: I
   "\(repository)/range-\(tip.prefix(12))-\(reviewer)-\(number)"
 }
 
+/// The end of a point's finding.
+func howToHandleAPoint(_ id: String) -> String {
+  """
+  ## How to handle it
+
+  - It is reference, not a verdict: verify it in the code or by a test before it counts. Read a proof before you run \
+  it, and run it as a test would be run; weigh a patch as one of your own, never applied unread.
+  - Close it: \(closingCommands(id)).
+  - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
+  """
+}
+
 /// The finding of `point`, the `number`th of `total`, as the findings' repository holds it.
 func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, leftOut: [String])
   throws -> Finding
@@ -257,15 +284,10 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
 
     \((proofs + leftOut.map { "Left out of the answer: \($0)." }).joined(separator: "\n"))
 
-    ## How to handle it
-
-    - It is reference, not a verdict: verify it in the code or by a test before it counts. Read a proof before you run \
-    it, and run it as a test would be run; weigh a patch as one of your own, never applied unread.
-    - Close it: \(closingCommands(id)).
-    - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
+    \(howToHandleAPoint(id))
 
     """
-  return try written(id, file)
+  return try findingWritten(id, file)
 }
 
 /// The id of the finding of a range's failed review: `<repository>/failed-range-<B12>-<reviewer>`.
@@ -310,12 +332,12 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     as reviewed once a range holding \(tip) is reviewed, or by \(closingCommands(id)).
 
     """
-  return try written(id, file)
+  return try findingWritten(id, file)
 }
 
 /// The finding of a file OneGate wrote, refused with the file where its own reader of findings does not read it. A key in
 /// it, as in a commit's subject or in what the reviewer quotes, is told by its kind, as the file is pushed.
-private func written(_ id: String, _ file: String) throws -> Finding {
+func findingWritten(_ id: String, _ file: String) throws -> Finding {
   let file = withoutKeys(file)
   guard let finding = Finding(id: id, file: file) else {
     throw Refused(

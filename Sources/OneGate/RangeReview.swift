@@ -75,7 +75,7 @@ enum RangeLineEnd: Equatable {
 }
 
 /// A commit's hash as a line gives it: 7 to 40 hexadecimal digits, of lower case, as git prints them.
-private func isAHash(_ word: String) -> Bool {
+func isAHash(_ word: String) -> Bool {
   (7...40).contains(word.count) && word.allSatisfy { $0.isHexDigit && !$0.isUppercase }
 }
 
@@ -136,16 +136,21 @@ enum RangeReviewEnd: Equatable {
   case failed(at: String, why: String)
 }
 
-/// A day: how long a range waits for more commits, and how long a range whose review failed waits to be tried again.
+/// A day: how long a range that one review can still take more commits into waits for them, and how long a range whose review
+/// failed waits to be tried again.
 let rangeWait: TimeInterval = 24 * 60 * 60
 
-/// When a range is due: once its first commit's or its tip's committer time is `rangeWait` old, the older of the two
+/// When a range is due. One that is `full`, as more commits wait than one review takes, waits for none and is due from its
+/// first commit's time on, so that of several the one that waits longest is first. Any other is due once its first commit's
+/// or its tip's committer time is `rangeWait` old, the older of the two
 /// (committer times need not grow along a history), as no commit then came on top for a day or the range waited a day;
 /// a range whose tip has a failed line of the reviewer `rangeWait` after the time noted there, as only a new tip or a
 /// day tries a failed review again. The old program's failed lines give no time, and a line of a spent quota tells of no
 /// failure: neither waits for a day, and the range is due as one never tried.
-func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?) -> Date {
+func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?, isFull: Bool) -> Date
+{
   if let failedOnTipAt { return failedOnTipAt.addingTimeInterval(rangeWait) }
+  if isFull { return firstCommitted }
   return min(firstCommitted, tipCommitted).addingTimeInterval(rangeWait)
 }
 
@@ -168,6 +173,14 @@ struct ReviewRange: Equatable {
   let commits: [String]
   /// When it is due (`rangeDue`).
   let due: Date
+  /// All that wait after those the reviewer finished: the range's and what later ones will hold, and since when.
+  let behind: CommitsBehind
+}
+
+/// How many commits of a repository a reviewer has not reviewed, and the committer time of the first of them.
+struct CommitsBehind: Equatable, Sendable {
+  let commits: Int
+  let since: Date
 }
 
 /// What `rangeToReview` found in a clone.
@@ -295,7 +308,7 @@ func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> 
 
 /// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
 /// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
-private func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
+func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
   func unknown(_ why: String) -> Refused {
     Refused(
       "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
@@ -365,8 +378,9 @@ func rangeToReview(
       .split(separator: "\n").map(String.init)
   }
   var commits = try waiting(upTo: tip)
-  if commits.count > bound {
-    let all = commits.count
+  let all = commits.count
+  let isFull = all > bound
+  if isFull {
     let line = try answer(
       git(["rev-list", "--reverse", "--first-parent", tip] + after), in: clone
     ).split(separator: "\n").map(String.init)
@@ -388,11 +402,16 @@ func rangeToReview(
   where line.reviewer == reviewer && tip.hasPrefix(line.tip) {
     if case .failed(let at?, _) = line.end { failedAt = rangeLineTime(at) }
   }
+  let firstCommitted = try timeCommitted(first, in: clone)
   let due = rangeDue(
-    firstCommitted: try timeCommitted(first, in: clone),
-    tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt)
+    firstCommitted: firstCommitted,
+    tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt,
+    isFull: isFull)
   return (
-    .range(ReviewRange(branch: branch, tip: tip, excluded: excluded, commits: commits, due: due)),
+    .range(
+      ReviewRange(
+        branch: branch, tip: tip, excluded: excluded, commits: commits, due: due,
+        behind: CommitsBehind(commits: all, since: firstCommitted))),
     said
   )
 }
@@ -419,15 +438,12 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   throws -> RangeCopyForm
 {
   let why = try whyNoHistory(of: range, in: clone)
-  try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
-  let own = [
-    "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "-c", "commit.gpgSign=false",
-  ]
   let plain = noConfigOfTheUser
-  _ = try answer(
-    git(["init", "--quiet", "--initial-branch=main", copy]),
-    environment: .ofThisProcess(adding: plain))
   guard let why else {
+    try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
+    _ = try answer(
+      git(["init", "--quiet", "--initial-branch=main", copy]),
+      environment: .ofThisProcess(adding: plain))
     let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
     _ = try answer(
       git([
@@ -440,17 +456,9 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
     try FileManager.default.removeItem(atPath: "\(copy)/.git/FETCH_HEAD")
     return .history
   }
-  try writeTreeForReview(of: range.tip, in: clone, into: copy)
-  _ = try answer(
-    git(["-C", copy, "add", "--all", "--force"]), environment: .ofThisProcess(adding: plain))
-  _ = try answer(
-    git(
-      ["-C", copy] + own
-        + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(range.tip)"]),
-    environment: .ofThisProcess(adding: plain))
-  try FileManager.default.createDirectory(
-    atPath: "\(beside)/commits", withIntermediateDirectories: true)
+  try commitTheTree(of: range.tip, in: clone, into: copy)
   let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
+  try FileManager.default.createDirectory(atPath: beside, withIntermediateDirectories: true)
   try withCommittedBytes(of: clone) { repository, environment in
     for excluded in range.excluded {
       // by git itself, as a text of this program's would hold no byte that is no UTF-8
@@ -459,21 +467,52 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
         to: "\(beside)/whole-from-\(excluded.prefix(12)).diff", in: repository,
         environment: .ofThisProcess(adding: environment))
     }
-    for (index, commit) in range.commits.enumerated() {
+  }
+  try writePatches(of: range.commits, in: clone, into: "\(beside)/commits", words: leftOut)
+  return .lastTree(why: why)
+}
+
+/// `copy`, a folder not yet there, made a repository of one commit of the tree of `commit`, without the paths left out of a
+/// review, and with no remote.
+func commitTheTree(of commit: String, in clone: String, into copy: String) throws {
+  try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
+  let own = [
+    "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "-c", "commit.gpgSign=false",
+  ]
+  let plain = ProgramEnvironment.ofThisProcess(adding: noConfigOfTheUser)
+  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]), environment: plain)
+  try writeTreeForReview(of: commit, in: clone, into: copy)
+  _ = try answer(git(["-C", copy, "add", "--all", "--force"]), environment: plain)
+  _ = try answer(
+    git(
+      ["-C", copy] + own
+        + ["commit", "--quiet", "--allow-empty", "--message", "The tree of \(commit)"]),
+    environment: plain)
+}
+
+/// Each of `commits`, in their order, written as `<n>-<commit>.patch` into `folder`, made here, with its message and its
+/// changes, those of the paths that `words`, git's from the -- on, name. By git itself, as a text of this program's would
+/// hold no byte that is no UTF-8.
+func writePatches(
+  of commits: [String], in clone: String, into folder: String, ofPathsAsWritten: Bool = false,
+  words: [String]
+) throws {
+  try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+  try withCommittedBytes(of: clone) { repository, environment in
+    for (index, commit) in commits.enumerated() {
       let number = String(index + 1)
       let name =
         String(repeating: "0", count: max(0, 4 - number.count)) + number
         + "-\(commit.prefix(12)).patch"
       try write(
         whatIsPrintedBy: git(
-          [
+          (ofPathsAsWritten ? ["--literal-pathspecs"] : []) + [
             "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
             commit,
-          ] + leftOut), to: "\(beside)/commits/\(name)", in: repository,
+          ] + words), to: "\(folder)/\(name)", in: repository,
         environment: .ofThisProcess(adding: environment))
     }
   }
-  return .lastTree(why: why)
 }
 
 /// Why the range's history cannot be its copy, nil where it can (`copyOfARange`).

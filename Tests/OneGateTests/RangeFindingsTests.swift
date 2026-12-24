@@ -110,7 +110,8 @@ func whatIsFoundBesideNoPointIsRefused(files: [String: String], named: String) t
 private let range = ReviewRange(
   branch: "refs/remotes/origin/main", tip: "3ed36bb0bf64470f4d70035c627361ee76b38ff2",
   excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
-  commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0))
+  commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
+  behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
 private func aReview(ofCommits commits: [String]) -> RangeReviewed {
   RangeReviewed(
     repository: "tool", range: range,
@@ -118,7 +119,7 @@ private func aReview(ofCommits commits: [String]) -> RangeReviewed {
       name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
       environment: [:],
       planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q",
-      tell: ["t", "{repository}", "{message}"]),
+      tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
     raised: "2026-12-22T07:00:00+0800")

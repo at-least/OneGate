@@ -9,7 +9,7 @@ private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
   environment: [:],
   planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "QUOTA SPENT",
-  tell: ["true", "{repository}", "{message}"])
+  tell: ["true", "{repository}", "{message}"], atOnce: 1)
 
 /// Each line a plan's review notes is one the gate's check of plans reads as the end it was: a count of points as a
 /// finished review, a spent quota as one that holds nothing back, and any other failure as neither.
@@ -121,7 +121,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
     "marks": [], "environment": ["A_KEY": "ITS_KEY"], "plan-prompt": "/p", "range-prompt": "/r",
     "quota-spent": "q",
-    "tell": ["t", "{repository}", "{message}"],
+    "tell": ["t", "{repository}", "{message}"], "at-once": 2,
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
     var object = all
@@ -154,6 +154,11 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       { object in object["environment"] = ["PATH": "A_PATH", "LANG": "LANG", "A_KEY": "A_KEY"] }
     ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
+    ("gives no at-once", { object in object["at-once"] = nil }),
+    ("has the at-once 0, which is no whole number from 1 on", { object in object["at-once"] = 0 }),
+    ("has the at-once 1.5, which is no", { object in object["at-once"] = 1.5 }),
+    ("has the at-once \"two\", which is no", { object in object["at-once"] = "two" }),
+    ("has the at-once true, which is no", { object in object["at-once"] = true }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
@@ -181,7 +186,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     let reviewer = Reviewer(
       name: "fake", model: "a-model", program: "\(home)/fake", words: ["{prompt}"], copied: [],
       marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
-      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"], atOnce: 1)
     let refused = #expect(throws: Refused.self) {
       try refuseWhatIsMissing(for: [reviewer], shown: [], home: home)
     }
@@ -272,7 +277,7 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     try git(["push", "--quiet", "origin", ref, other], in: folder)
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     #expect(
       Set(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit)) == [waiting, onASide])
   }
@@ -289,7 +294,7 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     try commit("Plan é", in: folder)
     let added = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     #expect(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit) == [added])
     #expect(try PlanToReview(added, in: folder, of: "app").plans == ["plans/é.md"])
   }
@@ -324,7 +329,7 @@ func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throw
     try git(["fetch", "--quiet", "origin"], in: folder)
     // as git clone leaves it
     try git(["remote", "set-head", "origin", "main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     let (plans, said) = try plansToReview(in: folder, by: ["old", "new"])
     #expect(Set(plans.map(\.commit)) == (isNoted ? [unread, after] : [unread]))
     #expect(plans.allSatisfy { $0.by == ["new"] })
@@ -396,7 +401,7 @@ private func git(_ words: [String], onDay day: Int, in folder: String) throws {
         ["push", "--quiet", "origin", "main", "side", "refs/notes/commit-review/*"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
       try git(["remote", "set-head", "origin", "main"], in: folder)
-      try fetchForReviews(folder)
+      try fetchForReviews(folder, say: { _ in })
       let (plans, said) = try plansToReview(in: folder, by: ["new"])
       return (Set(plans.map(\.commit)), said)
     }
@@ -465,7 +470,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     }
     try git(["fetch", "--quiet", "origin"], in: folder)
     try git(["remote", "set-head", "origin", "main"], in: folder)
-    try fetchForReviews(folder)
+    try fetchForReviews(folder, say: { _ in })
     let plans = try plansToReview(in: folder, by: ["old", "new"]).plans
     #expect(plans.map(\.commit) == (hasBegun ? [built] : []))
     let range = try rangeToReview(in: folder, by: "new").found
@@ -773,7 +778,7 @@ func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) th
       [
         "name": "fake", "model": "m", "program": "/x", "words": ["{prompt}"], "copied": [],
         "marks": [], "environment": environment, "plan-prompt": "/p", "range-prompt": "/r",
-        "quota-spent": "q", "tell": ["{repository}", "{message}"],
+        "quota-spent": "q", "tell": ["{repository}", "{message}"], "at-once": 1,
       ], number: 1, in: "review.json")
   }
   #expect(refused?.description.contains("the-key") == false)
@@ -802,14 +807,14 @@ private func reviewersOf(_ file: String) throws -> Result<[String], Refused> {
 private func reviewerNamed(_ name: String) -> String {
   "{\"name\": \"\(name)\", \"model\": \"m\", \"program\": \"/x\", \"words\": [\"{prompt}\"], \"copied\": [], "
     + "\"marks\": [], \"environment\": {}, \"plan-prompt\": \"/p\", \"range-prompt\": \"/r\", \"quota-spent\": \"q\", "
-    + "\"tell\": [\"{repository}\", \"{message}\"]}"
+    + "\"tell\": [\"{repository}\", \"{message}\"], \"at-once\": 1}"
 }
 
 /// A machine's file gives its reviewers as a list, in whose order they review; one of the version before, an empty list,
 /// none, and two of one name are each refused with what to write.
 @Test func theMachinesFileGivesItsReviewersAsAList() throws {
   let two =
-    "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"]}"
+    "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"], \"memory\": \"24G\"}"
   #expect(try reviewersOf(two).get() == ["one", "two"])
   for (file, said) in [
     (
@@ -825,7 +830,19 @@ private func reviewerNamed(_ name: String) -> String {
     ),
     ("{\"findings\": \"x\"}", "gives no reviewers, so this machine reviews nothing"),
     (
-      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))], \"shown\": []}",
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": []}",
+      "gives reviewers and no memory, the most that all reviews of the machine may take together: write \"memory\": \"<"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [], \"memory\": \"infinity\"}",
+      "has the memory infinity, which is none: write \"memory\": \"<"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [], \"memory\": 24}",
+      "has the memory 24, which is none"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))], \"shown\": [], \"memory\": \"24G\"}",
       "gives two reviewers the name one"
     ),
   ] {
