@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -386,13 +387,31 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
 
 private let waiting = "waiting for another project's macOS UI tests to finish"
 
-/// The Mac's screen is one, and how long another project's tests hold it is no time of these.
+/// The Mac's screen is one, and how long another project's tests hold it is no time of these: five seconds by the clock,
+/// one for each look at the program since it printed `line`, are past both of its bounds.
 @Test func theWaitForAnotherProjectsTestsCountsTowardNoBound() throws {
   func run(_ line: String) throws -> End {
-    try attempt(
-      ["sh", "-c", "echo \"\(line)\"; sleep 5; echo ran"], in: ".", environment: [:],
-      stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil
-    ).end
+    try inFolder { folder in
+      let start = ContinuousClock.now
+      let looks = Mutex(0)
+      return try attempt(
+        [
+          "sh", "-c",
+          "echo \"\(line)\"; touch printed; until [ -e goes-on ]; do sleep 0.05; done; echo ran",
+        ], in: folder, environment: [:], stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil,
+        clock: {
+          guard FileManager.default.fileExists(atPath: "\(folder)/printed") else { return start }
+          let passed = looks.withLock {
+            $0 = min($0 + 1, 5)
+            return $0
+          }
+          if passed == 5 {
+            _ = FileManager.default.createFile(atPath: "\(folder)/goes-on", contents: nil)
+          }
+          return start + .seconds(passed)
+        }
+      ).end
+    }
   }
   #expect(try run(waiting) == .exited(0))
   #expect(try run("building") == .stopped(after: 2))
