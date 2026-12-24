@@ -28,7 +28,7 @@ package func gigabytes(_ bytes: Int) -> String {
   return "\(tenths / 10).\(tenths % 10) GB"
 }
 
-/// Holds a run until the machine has the memory for it, before it takes a lock or starts a program of its own. It waits
+/// Holds a run until the machine has the memory for it, before it takes the gate's lock or starts a program of its own. It waits
 /// here, not its caller, who would ask again and again; after `longest` seconds it is refused, as what holds the memory
 /// may never end.
 func waitForMemory(

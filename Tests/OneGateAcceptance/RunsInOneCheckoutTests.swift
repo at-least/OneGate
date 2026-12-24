@@ -1,0 +1,192 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+/// A gate of one step, which writes a line to `$SAID/began` as it begins and one to `$SAID/ended` as it ends, and stands
+/// between the two until the file `$SAID/go` is there, or the folder is gone with the test.
+private let standing = describedGate(
+  describedStep(
+    "unit",
+    "echo began >>$SAID/began; while test -d $SAID -a ! -e $SAID/go; do sleep 0.05; done; echo ended >>$SAID/ended"
+  ))
+
+/// One `one-gate test` of a checkout, whose step writes to `folder`.
+private struct Run: ~Copyable {
+  let program: Running
+  let output: String
+
+  init(_ words: [String], in checkout: String, as name: String, sayingIn folder: String) throws {
+    output = "\(folder)/\(name)"
+    program = try Running(
+      [try besideTheTests("one-gate"), "test"] + words, in: checkout,
+      environment: .ofThisProcess(adding: ["SAID": folder, "ONE_GATE_CONTAINER": "a test"]),
+      output: .file(output), errors: .file(output))
+  }
+}
+
+private func lines(of file: String) -> Int { said(in: file).split(separator: "\n").count }
+
+private let waitsForTheCheckout = "one-gate: waiting for the checkout /"
+
+/// The step of the first stands until the second is seen to wait, whatever form of `one-gate test` that is.
+@Test(arguments: [[], ["--all"], ["src"], ["--step", "src/unit"]])
+func aSecondRunInOneCheckoutBeginsOnceTheFirstHasEndedAndNamesIt(second words: [String]) throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    let there = "\(folder)/.git"
+    let first = try Run(["--step", "src/unit"], in: folder, as: "first", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 1 }
+    let second = try Run(words, in: folder, as: "second", sayingIn: there)
+    try wait { said(in: second.output).contains(waitsForTheCheckout) }
+    #expect(lines(of: "\(there)/began") == 1)
+    try write(["go": ""], in: there)
+    let output = second.output
+    #expect(try first.program.wait() == .exited(0), "\(said(in: "\(there)/first"))")
+    #expect(try second.program.wait() == .exited(0), "\(said(in: output))")
+    #expect(lines(of: "\(there)/ended") == 2)
+    #expect(
+      said(in: output).contains(
+        #/\/\.git\/gate-run\.lock\): held since [^\n]*, by [^ ]*one-gate test --step src\/unit in \/[^\n]*it has been in the step src\/unit/#
+      ), "\(said(in: output))")
+    #expect(said(in: output).contains(#/one-gate: waited [0-9]+s for the checkout /#))
+  }
+}
+
+/// Both steps stand at once before either may end.
+@Test(arguments: ["worktree", "clone"])
+func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String) throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    let there = "\(folder)/.git"
+    let other = "\(folder)/../other"
+    try git(
+      kind == "clone"
+        ? ["clone", "--quiet", ".", other] : ["worktree", "add", "--quiet", "--detach", other],
+      in: folder)
+    let first = try Run(["src"], in: folder, as: "first", sayingIn: there)
+    let second = try Run(["src"], in: other, as: "second", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 2 }
+    #expect(lines(of: "\(there)/ended") == 0)
+    try write(["go": ""], in: there)
+    #expect(try first.program.wait() == .exited(0), "\(said(in: "\(there)/first"))")
+    #expect(try second.program.wait() == .exited(0), "\(said(in: "\(there)/second"))")
+    #expect(!said(in: "\(there)/second").contains(waitsForTheCheckout))
+  }
+}
+
+/// Killed with no cleanup, as by the machine for its memory, its step's program left behind.
+@Test func aRunGoesOnWhoseCheckoutWasHeldByOneThatWasKilled() throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    let there = "\(folder)/.git"
+    let first = try Run(["src"], in: folder, as: "first", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 1 }
+    let second = try Run(["src"], in: folder, as: "second", sayingIn: there)
+    let output = second.output
+    try wait { said(in: output).contains(waitsForTheCheckout) }
+    try first.program.killAlone()
+    try wait { lines(of: "\(there)/began") == 2 }
+    try write(["go": ""], in: there)
+    #expect(try second.program.wait() == .exited(0), "\(said(in: output))")
+  }
+}
+
+/// Two clones of a gate with a "lock": the second is told of the first by the same lines.
+@Test func aRunBesideAnotherOfTheSameGateIsToldWhichOneItWaitsFor() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  let gate = standing.replacing("  \"parts\"", with: "  \"lock\": \"\(name)\",\n  \"parts\"")
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    let there = "\(folder)/.git"
+    try git(["clone", "--quiet", ".", "\(folder)/../other"], in: folder)
+    let first = try Run(["src"], in: folder, as: "first", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 1 }
+    let second = try Run(["src"], in: "\(folder)/../other", as: "second", sayingIn: there)
+    let output = second.output
+    try wait { said(in: output).contains("one-gate: waiting for the lock of the gate \(name) (/") }
+    #expect(lines(of: "\(there)/began") == 1)
+    try write(["go": ""], in: there)
+    #expect(try first.program.wait() == .exited(0))
+    #expect(try second.program.wait() == .exited(0), "\(said(in: output))")
+    #expect(
+      said(in: output).contains(
+        #/\.lock\): held since [^\n]*, by [^ ]*one-gate test src in \/[^\n]*\/repository, process [0-9]+/#
+      ),
+      "\(said(in: output))")
+  }
+}
+
+/// Every run takes its checkout before the gate's "lock": where one took them the other way round, two runs could each hold
+/// what the other waits for. The test holds the "lock", so the first run has its checkout and waits for that.
+@Test func aRunThatWaitsForTheLockOfItsGateHoldsItsCheckoutAlready() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  let gate = standing.replacing("  \"parts\"", with: "  \"lock\": \"\(name)\",\n  \"parts\"")
+  for words in [["src"], ["--step", "src/unit"], ["--all"]] {
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+      let there = "\(folder)/.git"
+      try write(["go": ""], in: there)
+      let path = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).lock"
+      let held = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+      defer { close(held) }
+      #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+      let first = try Run(words, in: folder, as: "first", sayingIn: there)
+      try wait { said(in: "\(there)/first").contains("waiting for the lock of the gate \(name) ") }
+      let second = try Run(["src"], in: folder, as: "second", sayingIn: there)
+      try wait { said(in: "\(there)/second").contains("one-gate: waiting for ") }
+      #expect(
+        said(in: "\(there)/second").contains(waitsForTheCheckout),
+        "\(words): \(said(in: "\(there)/second"))")
+      #expect(flock(held, LOCK_UN) == 0)
+      #expect(try first.program.wait() == .exited(0), "\(said(in: "\(there)/first"))")
+      #expect(try second.program.wait() == .exited(0), "\(said(in: "\(there)/second"))")
+    }
+  }
+}
+
+/// It would wait for the run that waits for it.
+@Test func aStepThatStartsTheGateOfItsOwnCheckoutIsRefusedAtOnceByItsName() throws {
+  let gate = describedGate(describedStep("unit", "\"$GATE\" test --step src/unit"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    let (end, text) = try attempt(
+      [try besideTheTests("one-gate"), "test", "src"], in: folder,
+      environment: .ofThisProcess(adding: ["GATE": try besideTheTests("one-gate")]),
+      stoppingAfter: secondsUntilATestGivesUp)
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    let refusal = "gate: this run would wait for itself for ever: the checkout /"
+    #expect(text.asOneLog.contains(refusal), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(
+        #/is held by the run that started it, [^\n]* in the step src\/unit: take /#),
+      "\(text.asOneLog)")
+  }
+}
+
+/// The background's run, whose checkout a person's run then waits for: that one is not to wait hours for it.
+@Test func aRunThatGivesWayDoesSoForOneThatWaitsForItsCheckout() throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    let there = "\(folder)/.git"
+    let first = try Run(["--all", "--give-way"], in: folder, as: "first", sayingIn: there)
+    try wait { lines(of: "\(there)/began") == 1 }
+    let second = try Run(["src"], in: folder, as: "second", sayingIn: there)
+    #expect(try first.program.wait() == .exited(143), "\(said(in: "\(there)/first"))")
+    #expect(
+      said(in: "\(there)/first").contains(
+        #/gate: another run waits for the checkout [^\n]*, so this one gives way and ends/#))
+    try write(["go": ""], in: there)
+    #expect(try second.program.wait() == .exited(0), "\(said(in: "\(there)/second"))")
+  }
+}
+
+/// As in a sandbox that may read the git folder and not write there. A folder in the file's place is refused to everyone,
+/// where a mark that forbids to write is none for a container's root.
+@Test func aRunThatCannotHoldItsCheckoutSaysByWhichFile() throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    try write(["gate-run.lock/.keep": ""], in: "\(folder)/.git")
+    let ran = try oneGate("test", in: folder)
+    #expect(ran.end == .exited(1))
+    #expect(
+      ran.text.asOneLog.contains(
+        #/gate: cannot open \/[^\n]*\/\.git\/gate-run\.lock, by which the checkout \/[^\n]* is held: [^\n]*let it write there/#
+      ),
+      "\(ran.text.asOneLog)")
+  }
+}

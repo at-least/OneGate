@@ -5,11 +5,32 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
+/// Of a holder that has no file beside the lock.
+private func notSaid(_ path: String) -> String {
+  "what holds it has not said who it is, as a OneGate from before these words never does: lsof \(path) names it"
+}
+
+/// Of a folder, beside which no file may stand.
+private func nowhereSaid(_ path: String) -> String {
+  "what holds it says nowhere who it is: lsof \(path) names it"
+}
+
+private let ofTheBound =
+  "A bound that this run's caller set for it goes on meanwhile, this wait counted in it"
+
+/// Where links lead, as a line says a lock's path.
+private func real(_ path: String, whichIs made: () throws -> Void) throws -> String {
+  try made()
+  guard let real = unsafe realpath(path, nil) else { throw Refused("no \(path)") }
+  defer { unsafe free(real) }
+  return unsafe String(cString: real)
+}
+
 /// The other lets go once it has been said a second time that this one still waits.
 @Test func whatWaitsForAFileSaysSoEachWhileAndThatItHasIt() throws {
   try inFolder { folder in
     // its name has the form of a wait too, as a folder's random name may, and is said as it is
-    let path = "\(folder)/9s"
+    let path = try real("\(folder)/9s", whichIs: { try write(["9s": ""], in: folder) })
     let other = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
@@ -26,9 +47,9 @@ import Testing
     #expect(answer != 0, "the file was not held for the work")
     #expect(
       said.map { $0.replacing(/\ [0-9]+s\ /, with: " 0s ") } == [
-        "one-gate: waiting for the other process that holds the kite (\(path))",
-        "one-gate: still waiting, for 0s now, for the other process that holds the kite",
-        "one-gate: still waiting, for 0s now, for the other process that holds the kite",
+        "one-gate: waiting for the kite (\(path)): \(notSaid(path)). \(ofTheBound)",
+        "one-gate: still waiting, for 0s now, for the kite: \(notSaid(path))",
+        "one-gate: still waiting, for 0s now, for the kite: \(notSaid(path))",
         "one-gate: waited 0s for the kite, and holds it now", "worked",
       ])
     // whether another could take it now is not asked, as a program that another test starts has the file held too until
@@ -60,13 +81,93 @@ import Testing
     let what = "the folder one-gate format writes in"
     #expect(
       said.map { $0.replacing(/\ [0-9]+s\ /, with: " 0s ") } == [
-        "one-gate: waiting for the other process that holds \(what) (\(folder))",
-        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
-        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
+        "one-gate: waiting for \(what) (\(folder)): \(nowhereSaid(folder)). \(ofTheBound)",
+        "one-gate: still waiting, for 0s now, for \(what): \(nowhereSaid(folder))",
+        "one-gate: still waiting, for 0s now, for \(what): \(nowhereSaid(folder))",
         "one-gate: waited 0s for \(what), and holds it now",
         "\(FolderHeld.withOthers)", "worked",
       ])
   }
+}
+
+/// Of a lock that a sandbox's home reaches by a link: both are told of by the one place that the machine has it at.
+@Test func aLockThatIsReachedByALinkIsWaitedForAndNamedWhereItIs() throws {
+  try inFolder { folder in
+    try write(["machine/a.lock": "", "home/.keep": ""], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/home/locks", withDestinationPath: "\(folder)/machine")
+    var said: [String] = []
+    try whileHolding("\(folder)/machine/a.lock", what: "the kite", say: { _ in }) {
+      let files = try FilesOfALock(of: "\(folder)/home/locks/a.lock")
+      #expect(try files.theHolder()?.process == getpid())
+      said.append(files.lock)
+    }
+    #expect(try said == [real("\(folder)/machine/a.lock", whichIs: {})])
+    // and nobody is told of a holder that has let go
+    #expect(try FilesOfALock(of: "\(folder)/home/locks/a.lock").theHolder() == nil)
+  }
+}
+
+/// The lock is free, and one that began to wait before has not taken it yet: it is that one's, and nobody is said to hold it.
+@Test func aFreeLockIsLeftToTheOneThatBeganToWaitBefore() throws {
+  try inFolder { folder in
+    try write(["a.lock": ""], in: folder)
+    let elder = try PlaceInTheLine(for: FilesOfALock(of: "\(folder)/a.lock"))
+    var said: [String] = []
+    try whileHolding(
+      "\(folder)/a.lock", what: "the kite", sayingEach: .milliseconds(1),
+      say: {
+        if case .passed(let text) = $0 { said.append(text) }
+        if said.count == 2 { elder.leave() }
+      }
+    ) { said.append("worked") }
+    #expect(said.count >= 4, "\(said)")
+    for line in said.prefix(2) {
+      #expect(
+        line.contains(
+          #/: nobody holds it at this moment, and it goes first to one that began to wait before this run: lsof [^ ]*/a\.line/[0-9]+-[0-9]+-0 names it; 1 other waits before this run/#
+        ), "\(line)")
+    }
+    #expect(said.last == "worked")
+  }
+}
+
+/// Its number is told with whose numbers it is one of.
+@Test func aHolderSaysWhatItIsWhereItIsAndWhatItDoesNow() {
+  let at = Date(timeIntervalSince1970: 1_000_000)
+  func holder(numbers: String, inside: String? = nil) -> HolderOfALock {
+    HolderOfALock(
+      command: "one-gate test", process: 7, numbers: numbers, folder: "/a/folder", since: at,
+      work: .init(text: "in the step app/unit", since: at + 78, inside: inside))
+  }
+  let own = HolderOfALock.thisProcess(since: at, work: nil)
+  let begins = "since 1970-01-12T13:46:40Z, 90s ago, by one-gate test in /a/folder, process 7"
+  let now = "; for 12s it has been in the step app/unit"
+  #expect(
+    holder(numbers: "another's").said(at: at + 90)
+      == "\(begins) (a number of the container or sandbox it runs in, and none of here)\(now)")
+  let here = holder(numbers: own.numbers).said(at: at + 90)
+  #expect(here.hasPrefix(begins), "\(here)")
+  #expect(here.hasSuffix(now), "\(here)")
+  #expect(!here.contains("none of here"), "\(here)")
+  #expect(own.process == getpid())
+  #expect(!own.said(at: at).contains("; for"))
+}
+
+@Test func theProcessesAboveThisOneAreTheOnesThatStartedIt() throws {
+  let above = processesAbove()
+  #expect(above.first == getppid())
+  // the next, as another program of the system tells it
+  #if os(Linux)
+    let status = try String(contentsOfFile: "/proc/\(getppid())/status", encoding: .utf8)
+    let next = status.firstMatch(of: /PPid:\s*([0-9]+)/).flatMap { Int32($0.output.1) }
+  #else
+    let next = Int32(
+      try answer(["ps", "-o", "ppid=", "-p", "\(getppid())"]).trimmingCharacters(in: .whitespaces))
+  #endif
+  // the first of all is started by none, or by none that is seen from a container
+  #expect(above.dropFirst().first ?? 1 == max(1, try #require(next)))
+  #expect(!above.contains(getpid()))
 }
 
 private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> Int {

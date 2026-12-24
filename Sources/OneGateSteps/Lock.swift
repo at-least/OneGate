@@ -1,77 +1,302 @@
 import Foundation
 import Synchronization
 
-/// Set by `one-gate test --all --give-way`, before the gate's parts take their locks.
+/// Set by `one-gate test --all --give-way`, before it takes its first lock.
 private let givesWay = Atomic(false)
 
 package func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
+
+// MARK: What is held
+
+/// A lock of OneGate's that one process at a time holds: a file held by `flock`, which the kernel lets go of once the
+/// process has ended, however it ended. Whoever waits for it stands in a line beside it (`PlaceInTheLine`) and is told who
+/// holds it (`HolderOfALock`), by the one way there is to wait (`waitUntilHeld`).
+private struct Lock {
+  let path: String
+  /// What it guards, as each line about it says it.
+  let what: String
+  /// What else than to leave it be may be done by a program that would wait for the run that started it.
+  var elsewhere = ""
+  /// Where the file cannot be opened, why that ends the run, and what mends it.
+  var fixOfNoFile = ""
+}
 
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
 /// at once share the machine's cores, containers and daemons. The file is in the home folder, as a cleaner of the
 /// temporary folder deletes a file it takes for old though a run holds it; it is closed on exec, so no program the
 /// gate starts holds it after the gate. A run that gives way (`one-gate test --all --give-way`) ends once another waits.
-package func holdTheGateLock(named name: String, say: (Line) -> Void = say) throws {
-  try holdTheGateLock(named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", say: say)
+/// It is taken after the checkout's (`holdTheCheckout`) by every run that takes both, so no two wait for each other.
+package func holdTheGateLock(
+  named name: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void = say
+) throws {
+  try holdTheGateLock(
+    named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", sayingEach: period, say: say)
 }
 
-package func holdTheGateLock(named name: String, in folder: String, say: (Line) -> Void = say)
-  throws
-{
+package func holdTheGateLock(
+  named name: String, in folder: String, sayingEach period: Duration = .seconds(60),
+  say: (Line) -> Void = say
+) throws {
   if let why = nameRefusal(name, of: "gate lock") { throw Refused(why) }
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-  let path = "\(folder)/\(name).lock"
-  // held by each run that waits, so that one that gives way sees it
-  let waitingPath = "\(folder)/\(name).waiting"
-  let gives = givesWay.load(ordering: .sequentiallyConsistent)
-  let descriptor = try opened(path)
-  if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-    say(.passed("gate: waiting for the other run of the gate \(name) to end (\(path))"))
-    // one that gives way asks nobody to
-    let waiting = gives ? nil : try opened(waitingPath)
-    defer { if let waiting { close(waiting) } }
-    try during("the wait for the lock of the gate \(name)") {
-      if let waiting { try take(waiting, LOCK_SH, waitingPath) }
-      try take(descriptor, LOCK_EX, path)
-    }
-  }
-  if gives { try endOnceAnotherWaits(for: name, at: waitingPath) }
+  try holdToTheEnd(
+    Lock(
+      path: "\(folder)/\(name).lock", what: "the lock of the gate \(name)",
+      fixOfNoFile:
+        ": every run on the machine looks for it there: where this one runs in a sandbox, let it write in that folder"
+    ), sayingEach: period, say: say)
 }
 
-/// `work`'s answer, with the file `path` held for it, after waiting for another that holds it, which is said
-/// (`takeAndSayTheWait`); `what` names what the file guards. The kernel lets the file go once this process has ended,
-/// however it ended.
+/// Has the gates that this process starts in the checkout it holds go on in it: the number of this process, by which such
+/// a one finds that a process above it holds the checkout for it. No program of a step has it (`variablesOfOneGate`).
+package let holdsTheCheckoutVariable = "ONE_GATE_HOLDS_THE_CHECKOUT"
+
+/// Holds the checkout whose root is `root` until this process ends, after waiting for another run of its gate to end: two
+/// at once would write each other's build products, and a step of the one would test what a step of the other is writing.
+/// The file is in the checkout's own git folder, a linked worktree's in that worktree's, so runs in two worktrees, or in
+/// two clones, wait for none of this. A gate that the holder started for its own run holds nothing more, and ends once the
+/// holder has, killed with no word to it, as another may work there then.
+package func holdTheCheckout(
+  _ root: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void = say
+) throws {
+  if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
+    processesAbove().contains(holder)
+  {
+    endOnceItHasEnded(holder, thatHolds: "the checkout \(root)")
+    return
+  }
+  let folder = try answer(git(["rev-parse", "--absolute-git-dir"]), in: root)
+  try holdToTheEnd(
+    Lock(
+      path: "\(folder)/gate-run.lock", what: "the checkout \(root)",
+      elsewhere: ", or have it run in a clone or a worktree of its own",
+      fixOfNoFile:
+        ": a run of the gate holds its checkout by this file, so that no other works in it meanwhile, and records what "
+        + "passed in the same folder: where it runs in a sandbox, let it write there"
+    ), sayingEach: period, say: say)
+}
+
+/// Ends this run as a SIGTERM would once `holder`, which started it, has ended.
+private func endOnceItHasEnded(_ holder: Int32, thatHolds what: String) {
+  Thread.detachNewThread {
+    while processesAbove().contains(holder) { sleep(1) }
+    say(
+      .passed(
+        "gate: process \(holder), which held \(what) for this run, has ended, so this one ends, as another may work there now"
+      ))
+    kill(getpid(), SIGTERM)
+  }
+}
+
+private func holdToTheEnd(_ lock: Lock, sayingEach period: Duration, say: (Line) -> Void) throws {
+  let gives = givesWay.load(ordering: .sequentiallyConsistent)
+  // one that gives way asks nobody to
+  let held = try holding(lock, asksOthersToGiveWay: !gives, sayingEach: period, say: say)
+  if gives { try endOnceAnotherWaits(for: lock.what, at: held.files.waiting) }
+}
+
+/// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the file
+/// guards.
 package func whileHolding<Made>(
   _ path: String, what: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void,
   _ work: () throws -> Made
 ) throws -> Made {
-  let descriptor = try opened(path, what: "the lock of \(what)")
-  defer { close(descriptor) }
-  try takeAndSayTheWait(descriptor, LOCK_EX, path, of: what, sayingEach: period, say: say)
+  let held = try holding(
+    Lock(path: path, what: what), asksOthersToGiveWay: false, sayingEach: period, say: say)
+  defer { LocksHeld.ofThisProcess.letGo(of: held) }
   return try work()
 }
 
-/// Takes `lock` of what is at `path`, which guards `what`. Where another process holds it, the wait is said as it begins,
-/// each `period` it lasts, and as it ends.
-func takeAndSayTheWait(
+/// Takes the lock in its turn, and says beside it that this process holds it.
+private func holding(
+  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration, say: (Line) -> Void
+) throws -> HeldLock {
+  let descriptor = try opened(lock.path, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
+  var waiting: Int32?
+  defer { if let waiting { letGo(of: waiting) } }
+  do {
+    let files = try FilesOfALock(of: lock.path)
+    let place = try PlaceInTheLine(for: files)
+    var before = PlaceInTheLine.Before()
+    func refuseToWaitForWhatStartedThis(_ holder: HolderOfALock) throws {
+      guard holder.isNumberedAsHere, processesAbove().contains(holder.process) else { return }
+      throw Refused(
+        "this run would wait for itself for ever: \(lock.what) (\(files.lock)) is held by the run that started it, "
+          + "\(holder.said(at: Date())): take \(HolderOfALock.thisProcess(since: Date(), work: nil).command) out of "
+          + "what that one runs\(lock.elsewhere)")
+    }
+    do {
+      try waitUntilHeld(
+        lock.what, at: files.lock, sayingEach: period, say: say,
+        waits: {
+          if asksOthersToGiveWay, waiting == nil {
+            waiting = try heldWithOthers(files.waiting)
+          }
+        },
+        whoHoldsIt: {
+          let holder = try files.theHolder()
+          if let holder { try refuseToWaitForWhatStartedThis(holder) }
+          return WhoHoldsALock(holder: holder, before: before.count) {
+            guard let first = before.first,
+              try takesAtOnce(descriptor, LOCK_SH, files.lock, by: "which \(lock.what) is held")
+            else {
+              return
+                "what holds it has not said who it is, as a OneGate from before these words never does: "
+                + named(byLsofOf: files.lock)
+            }
+            flock(descriptor, LOCK_UN)
+            return
+              "nobody holds it at this moment, and it goes first to one that began to wait before this run: "
+              + named(byLsofOf: first)
+          }
+        },
+        takes: {
+          before = try place.waitingBefore()
+          return try before.count == 0
+            && takesAtOnce(descriptor, LOCK_EX, files.lock, by: "which \(lock.what) is held")
+        })
+    } catch {
+      place.leave()
+      throw error
+    }
+    let since = Date()
+    let held = HeldLock(
+      files: files, lock: descriptor, since: since,
+      holder: try place.becomeTheHolder(saying: .thisProcess(since: since, work: workNow())))
+    LocksHeld.ofThisProcess.add(held)
+    return held
+  } catch {
+    letGo(of: descriptor)
+    throw error
+  }
+}
+
+/// A lock that this process holds.
+private struct HeldLock {
+  let files: FilesOfALock
+  let lock: Int32
+  let since: Date
+  /// Of the file that says so.
+  var holder: Int32
+}
+
+/// The locks this process holds, whose files tell those that wait what it does.
+private final class LocksHeld: Sendable {
+  static let ofThisProcess = LocksHeld()
+
+  // one-owner: outside-the-process: the files beside each lock by which others are told what its holder does, written by one thread at a time
+  private let held = Mutex<[HeldLock]>([])
+
+  func add(_ lock: HeldLock) { held.withLock { $0.append(lock) } }
+
+  /// The words beside it go first, so none that waits takes them for those of the next holder.
+  func letGo(of lock: HeldLock) {
+    held.withLock { held in
+      guard let at = held.firstIndex(where: { $0.lock == lock.lock }) else { return }
+      let its = held.remove(at: at)
+      // another's where the lock's own file was deleted, and made anew by that one
+      if isStillNamed(its.files.holder, its.holder) { unsafe unlink(its.files.holder) }
+      OneGateSteps.letGo(of: its.holder)
+      OneGateSteps.letGo(of: its.lock)
+    }
+  }
+
+  /// One that cannot be told leaves what was told before, whose time says how old it is.
+  func tell(_ work: HolderOfALock.Work?) {
+    held.withLock { held in
+      for at in held.indices {
+        let its = held[at]
+        guard isStillNamed(its.files.holder, its.holder),
+          let new = try? PlaceInTheLine(for: its.files).becomeTheHolder(
+            saying: .thisProcess(since: its.since, work: work))
+        else { continue }
+        OneGateSteps.letGo(of: its.holder)
+        held[at].holder = new
+      }
+    }
+  }
+}
+
+/// Tells those that wait for what this process holds that it does another thing now.
+func tellThoseThatWait(_ work: HolderOfALock.Work?) { LocksHeld.ofThisProcess.tell(work) }
+
+// MARK: The wait
+
+/// What one that waits knows of the lock.
+private struct WhoHoldsALock {
+  let holder: HolderOfALock?
+  /// How many began to wait before it, and are given the lock first.
+  let before: Int
+  /// What a line says where no holder is known, asked as that line is said and no sooner.
+  let ofNone: () throws -> String
+
+  func said() throws -> String {
+    let who = try holder.map { "held \($0.said(at: Date()))" } ?? ofNone()
+    let others =
+      before == 0
+      ? "" : before == 1 ? "1 other waits before this run" : "\(before) others wait before this run"
+    return who + (others.isEmpty ? "" : "; \(others)")
+  }
+}
+
+private func named(byLsofOf path: String) -> String { "\(typedInAShell(["lsof", path])) names it" }
+
+/// Waits until `takes` answers true, the one way that any lock of OneGate's is waited for: where it does not at once, a
+/// line says what is waited for and who holds it, as the wait begins, each `period`, as soon as a holder is known that was
+/// not, and the last how long it took. It is looked at again and again, as a signal that another thread is given ends no
+/// flock that this one waits in. `waits` is called once, before the first line, by which a signal is told as one in the wait.
+private func waitUntilHeld(
+  _ what: String, at path: String, sayingEach period: Duration, say: (Line) -> Void,
+  waits: () throws -> Void = {}, whoHoldsIt: () throws -> WhoHoldsALock, takes: () throws -> Bool
+) throws {
+  if try takes() { return }
+  let clock = TimeOfAStep.current?.clock ?? { .now }
+  let began = clock()
+  func waited() -> Duration { clock() - began }
+  defer { TimeOfAStep.current?.waited(waited(), for: what) }
+  try during("the wait for \(what)") {
+    var known = try whoHoldsIt()
+    // once it is known that this run is not refused, or the one it would wait for could give way to it
+    try waits()
+    say(
+      .passed(
+        "one-gate: waiting for \(what) (\(path)): \(try known.said()). A bound that this run's caller set for it goes "
+          + "on meanwhile, this wait counted in it"))
+    var next = began + period
+    while true {
+      try refuseIfInterrupted()
+      if try takes() { return }
+      let now = try whoHoldsIt()
+      if clock() >= next {
+        say(
+          .passed(
+            "one-gate: still waiting, for \(waited().components.seconds)s now, for \(what): \(try now.said())"
+          ))
+        next = clock() + period
+      } else if known.holder == nil, now.holder != nil {
+        say(.passed("one-gate: waiting for \(what): \(try now.said())"))
+      }
+      known = now
+      usleep(100_000)
+    }
+  }
+  say(.passed("one-gate: waited \(waited().components.seconds)s for \(what), and holds it now"))
+}
+
+/// Takes `lock` of the folder at `path`, which guards `what` and beside which no file may stand: so its holder says nowhere
+/// who it is, and those that wait stand in no line.
+func takeAFolder(
   _ descriptor: Int32, _ lock: Int32, _ path: String, of what: String,
   sayingEach period: Duration, say: (Line) -> Void
 ) throws {
-  let named = "the lock of \(what)"
-  if try takesAtOnce(descriptor, lock, path, what: named) { return }
-  let began = ContinuousClock.now
-  say(.passed("one-gate: waiting for the other process that holds \(what) (\(path))"))
-  try during("the wait for \(what)") {
-    var next = began + period
-    try take(descriptor, lock, path, what: named) {
-      guard ContinuousClock.now >= next else { return }
-      say(
-        .passed(
-          "one-gate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
-        ))
-      next = .now + period
-    }
-  }
-  say(.passed("one-gate: waited \(seconds(since: began))s for \(what), and holds it now"))
+  try waitUntilHeld(
+    what, at: path, sayingEach: period, say: say,
+    whoHoldsIt: {
+      WhoHoldsALock(holder: nil, before: 0) {
+        "what holds it says nowhere who it is: \(named(byLsofOf: path))"
+      }
+    },
+    takes: { try takesAtOnce(descriptor, lock, path, by: "which \(what) is held") })
 }
 
 /// How a run of one-gate format holds the folder it writes in, as it comes to it.
@@ -85,7 +310,7 @@ package enum FolderHeld: Equatable {
 }
 
 /// `work`'s answer, with the folder `repository` held, together with each other run that holds it so. `first` runs before
-/// it, told how the folder is held; the wait for another that is in its own `first` is said (`takeAndSayTheWait`). The folder
+/// it, told how the folder is held; the wait for another that is in its own `first` is said (`waitUntilHeld`). The folder
 /// itself is held, so that no file is added to it, and the kernel lets it go once this process has ended, however it ended.
 /// `lock` is `flock`, which a test gives another of.
 package func whileWriting<Made>(
@@ -96,7 +321,7 @@ package func whileWriting<Made>(
   let what = "the folder one-gate format writes in"
   let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(what), \(repository): \(String(cString: strerror(errno)))")
+    throw Refused("cannot open \(what), \(repository): \(systemsWords())")
   }
   defer { close(descriptor) }
   let isAlone = lock(descriptor, LOCK_EX | LOCK_NB) == 0
@@ -106,53 +331,62 @@ package func whileWriting<Made>(
   }
   if isAlone { try first(.alone) }
   // where another looks first, this waits for that look alone
-  try takeAndSayTheWait(
-    descriptor, LOCK_SH, repository, of: what, sayingEach: period, say: say)
+  try takeAFolder(descriptor, LOCK_SH, repository, of: what, sayingEach: period, say: say)
   if !isAlone { try first(.withOthers) }
   return try work()
 }
 
-private func opened(_ path: String, what: String = "the gate's lock") throws -> Int32 {
+// MARK: The files
+
+/// What comes by a lock's `.waiting`.
+private let whichAWaitIsSeen = "which a run that gives way sees that another waits"
+
+/// `use` is what comes by it, as a refusal says it after "by".
+private func opened(_ path: String, by use: String, fix: String = "") throws -> Int32 {
   let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(what) \(path): \(String(cString: strerror(errno)))")
+    throw Refused("cannot open \(path), by \(use): \(systemsWords())\(fix)")
   }
   return descriptor
 }
 
 /// Whether it holds the file by `lock` now, false where another holds it.
-private func takesAtOnce(_ descriptor: Int32, _ lock: Int32, _ path: String, what: String) throws
+private func takesAtOnce(_ descriptor: Int32, _ lock: Int32, _ path: String, by use: String) throws
   -> Bool
 {
   if flock(descriptor, lock | LOCK_NB) == 0 { return true }
   guard errno == EWOULDBLOCK else {
-    throw Refused(unsafe "cannot take \(what) \(path): \(String(cString: strerror(errno)))")
+    throw Refused(
+      "cannot take \(path), by \(use): \(systemsWords())")
   }
   return false
 }
 
-/// Waits until it holds the file by `lock`, which it looks at again and again, as a signal that another thread is given
-/// ends no flock that this one waits in. `stillWaits` is told after each look.
-private func take(
-  _ descriptor: Int32, _ lock: Int32, _ path: String, what: String = "the gate's lock",
-  stillWaits: () -> Void = {}
-) throws {
-  while try !takesAtOnce(descriptor, lock, path, what: what) {
-    usleep(100_000)
-    try refuseIfInterrupted()
-    stillWaits()
+/// The file at `path`, held together with each other run that waits, so that one that gives way sees it. One that looks
+/// whether another waits (`endOnceAnotherWaits`) holds it alone for that moment.
+private func heldWithOthers(_ path: String) throws -> Int32 {
+  let descriptor = try opened(path, by: whichAWaitIsSeen)
+  do {
+    while try !takesAtOnce(descriptor, LOCK_SH, path, by: whichAWaitIsSeen) {
+      usleep(10_000)
+      try refuseIfInterrupted()
+    }
+  } catch {
+    close(descriptor)
+    throw error
   }
+  return descriptor
 }
 
 /// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass.
-private func endOnceAnotherWaits(for name: String, at path: String) throws {
-  let descriptor = try opened(path)
+private func endOnceAnotherWaits(for what: String, at path: String) throws {
+  let descriptor = try opened(path, by: whichAWaitIsSeen)
   Thread.detachNewThread {
     while flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
       flock(descriptor, LOCK_UN)
       sleep(1)
     }
-    say(.passed("gate: another run waits for the gate \(name), so this one gives way and ends"))
+    say(.passed("gate: another run waits for \(what), so this one gives way and ends"))
     kill(getpid(), SIGTERM)
   }
 }

@@ -241,7 +241,10 @@ import Testing
       let (lines, said) = ("\(home)/lines", "\(home)/said")
       let end = try Running(
         [try besideTheTests("one-gate"), "due"] + words, in: home,
-        environment: .ofThisProcess(adding: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"]),
+        environment: .ofThisProcess(
+          adding: ["PATH": "\(home)/bin", "HOME": "\(home)/nobody"].merging(
+            asTheTemporaryFolder(home)
+          ) { $1 }),
         output: .file(lines), errors: .file(said)
       ).wait()
       return (
@@ -602,7 +605,7 @@ import Testing
         "bash", "-c",
         """
         HOME="$1" "$0" test-main "$2" --tell /usr/bin/true --alert /usr/bin/true >"$1/said" 2>&1 & pid=$!
-        SECONDS=0; until grep -qs "waiting for the other run of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
+        SECONDS=0; until grep -qs "waiting for the lock of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
         kill -TERM $pid
         status=0; wait $pid || status=$?
         echo "status:$status"
@@ -851,51 +854,6 @@ import Testing
       #expect(
         !tested.text.asOneLog.contains(" linked to the clone's main checkout "),
         "\(tested.text.asOneLog)")
-    }
-  }
-
-  /// Two runs in one worktree: the first links what it lacks, the second reads through the link, and the first ends
-  /// while the second still reads. The links stay after a run, so no run takes away what another reads.
-  @Test func aRunInAWorktreeReadsTheLinkAnotherRunThereMadeAfterThatRunEnded() throws {
-    // the first run's step waits until the second's is in its step; the second's until the first has ended
-    let script = """
-      wait() { n=0; until [ -e "$ORDER/$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done; }
-      if [ "$ROLE" = first ]; then : >"$ORDER/first-linked"; wait second-reading
-      else : >"$ORDER/second-reading"; wait first-ended; fi
-      cat data/x
-      """
-    try inRepository([
-      ".gitignore": "/data\n", "a": "1",
-      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\nLABEL one-gate.reads=\"data\"\n",
-      "one-gate.json": describedGate(
-        describedStep("data", script, reads: "a"), part: "p", systems: ["linux"]),
-    ]) { folder in
-      let order = "\(folder)/../order"
-      try FileManager.default.createDirectory(atPath: order, withIntermediateDirectories: true)
-      try write(["data/x": "1"], in: folder)
-      let worktree = "\(folder)-worktree"
-      try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
-      defer { try? FileManager.default.removeItem(atPath: worktree) }
-      let (end, text) = try attempt(
-        [
-          "bash", "-c",
-          """
-          ROLE=first "$0" test >"$ORDER/first.txt" 2>&1 & one=$!
-          SECONDS=0; until [ -e "$ORDER/first-linked" ] || ! kill -0 $one; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
-          ROLE=second "$0" test >"$ORDER/second.txt" 2>&1 & two=$!
-          status=0; wait $one || status=$?; echo "first ended with $status"
-          : >"$ORDER/first-ended"
-          status=0; wait $two || status=$?; echo "second ended with $status"
-          """, try besideTheTests("one-gate"),
-        ], in: worktree, environment: .ofThisProcess(adding: ["ORDER": order]))
-      let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
-      let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
-      #expect(end == .exited(0), "\(text.asOneLog)")
-      #expect(
-        text.asOneLog == "first ended with 0\nsecond ended with 0",
-        "\(text.asOneLog)\n\(first)\n\(second)")
-      #expect(
-        (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")) != nil)
     }
   }
 

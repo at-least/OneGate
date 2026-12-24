@@ -27,9 +27,10 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    2,
-    "its temporary folder is the run's own, empty as the run starts and gone with it, so nothing is there that an "
-      + "earlier run or another program left", sha256: "f8e9506f"),
+    3,
+    "its program may start no one-gate test of the checkout it runs in, which the run holds to its end; and its temporary "
+      + "folder is the run's own, empty as the run starts and gone with it, so nothing is there that an earlier run or "
+      + "another program left", sha256: "b2173bd5"),
   ofItsKind: {
     switch $0 {
     case .run: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -44,13 +45,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "7fae94645ab8ddf5d1421743b13fdb73da07880adadda4794082e03ef2438e36"
+package let hashOfWhatRunsAStep = "2f7ef26f82402c13a3fd84866f20ee71cf4f0c466af362fa99b193107261ef1d"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "7fae9464: each run has a temporary folder of its own, for which the count of every step is raised; beside it a folder is "
-  + "removed by this process with no chmod, a part says which of its steps left many entries in the run's folder, and "
-  + "nested work leaves a signal's last line to the outermost: how a program of any one kind is started, bounded, ended "
-  + "and judged is as before"
+  "2f7ef26f: a run holds its checkout, for which the count of every step is raised; beside it whoever waits for a lock is "
+  + "told who holds it, and is given it in the order they began to wait, and the wait "
+  + "is told apart from the step's work in its line and its times, as are the build, the list and the tests of Xcode's; the "
+  + "variable by which the tries of an unattended run find their checkout held is taken from what a step's program is given, "
+  + "as the others of OneGate's are: how a step's program is started, bounded, ended and judged is as before"

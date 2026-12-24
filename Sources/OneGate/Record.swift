@@ -38,7 +38,7 @@ enum Run: Sendable, Equatable {
     let all = arguments.contains("--all")
     if !all, let alone = arguments.first {
       throw Refused(
-        "one-gate test \(alone) is for a run of every step, as --give-way ends one when another run waits for its lock and "
+        "one-gate test \(alone) is for a run of every step, as --give-way ends one when another run waits for it and "
           + "--note tells of its pass: one-gate test --all \(alone), or one-gate test alone")
     }
     return Asked(

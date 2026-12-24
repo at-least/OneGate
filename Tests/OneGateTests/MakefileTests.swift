@@ -151,7 +151,7 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
     try write(
       [
         "bin/ssh": ssh, ".git/HEAD": "ref: refs/heads/main\n", ".git/gate-records/ours": "",
-        ".git/gate-shipped/ours": "",
+        ".git/gate-shipped/ours": "", ".git/gate-run.lock/ours": "",
       ], in: folder)
     try makeExecutable("\(folder)/bin/ssh")
     let host = try answer(["hostname", "-s"])
@@ -160,7 +160,8 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
     try write(
       [
         "\(copy)/.git/gate-records/theirs": "", "\(copy)/.git/gate-shipped/theirs": "",
-        "\(copy)/.git/refs/heads/gone": "", "\(copy)/gone": "",
+        "\(copy)/.git/gate-run.lock/theirs": "", "\(copy)/.git/refs/heads/gone": "",
+        "\(copy)/gone": "",
       ], in: mac)
     let environment = withAMac.merging([
       "PATH": "\(folder)/bin:/usr/bin:/bin", "MAC": mac,
@@ -171,7 +172,9 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
       try FileManager.default.subpathsOfDirectory(atPath: "\(mac)/\(copy)"))
     #expect(
       there.filter { $0.hasSuffix("/ours") || $0.hasSuffix("/theirs") || $0.hasSuffix("gone") }
-        .sorted() == [".git/gate-records/theirs", ".git/gate-shipped/theirs"], "\(ran)")
+        .sorted() == [
+          ".git/gate-records/theirs", ".git/gate-run.lock/theirs", ".git/gate-shipped/theirs",
+        ], "\(ran)")
     #expect(there.isSuperset(of: ["Makefile", ".git/HEAD"]), "\(there)")
     #expect(
       ran.hasSuffix(

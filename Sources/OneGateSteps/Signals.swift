@@ -128,10 +128,21 @@ package let placeVariable = "ONE_GATE_PLACE"
 
 private func stand(at new: Place) {
   place.store(kept(new), ordering: .sequentiallyConsistent)
+  tellThoseThatWait(work(at: new))
   if let file = environmentOfTheGate[placeVariable] {
     try? Data("\(new.isOver ? "after" : "in") \(new.said)".utf8).write(
       to: URL(fileURLWithPath: file), options: .atomic)
   }
+}
+
+/// What the gate does now, or did last, as a holder of a lock says it to those that wait.
+func workNow() -> HolderOfALock.Work? { placeNow().map(work(at:)) }
+
+private func work(at place: Place) -> HolderOfALock.Work {
+  HolderOfALock.Work(
+    text: "\(place.isOver ? "after" : "in") \(place.said)",
+    since: Date() - Double(milliseconds() - place.since) / 1000,
+    inside: unsafe place.inside.map { unsafe String(cString: $0) })
 }
 
 private func milliseconds() -> Int64 {

@@ -61,8 +61,11 @@ extension ProgramEnvironment {
 }
 
 /// What a gate is told by the program that started it, of that one run alone: the files it says its place and where it
-/// stopped in, which a gate among its programs would write over, and that it is a second try, which such a gate is not.
-let variablesOfOneGate = [placeVariable, whereItStoppedVariable, secondTryVariable]
+/// stopped in, which a gate among its programs would write over, that it is a second try, which such a gate is not, and that
+/// the checkout is held for it, which it is for no such gate.
+let variablesOfOneGate = [
+  placeVariable, whereItStoppedVariable, secondTryVariable, holdsTheCheckoutVariable,
+]
 
 /// Names the file a gate writes where it stopped in (`WhereAGateStopped`). A gate in a container is given one for the gate
 /// outside, and no program of a step has it.

@@ -37,13 +37,25 @@ func runUnattended(
   saidWhenSignalled(say: say) {
     var logs: [String] = []
     do {
+      _ = try Run.asked(by: words)
+      // for both runs of the gate, as another between them would write over what the first one built; each is told so, and
+      // waits for nothing
+      try holdTheCheckout(try Repository(holding: folder).root, say: say)
       let ready = try ready(words, in: folder, home: home, program: program, say: say)
       let name = ready.name
       let run = try wholeRun(by: program, recordBefore: RecordBefore(in: ready.repository.root)) {
         words, variables in
-        try runOfAGate(
-          words, of: name, in: ready.repository.root, environment: variables, logs: ready.logs,
-          began: { logs.append($0) }, say: say)
+        // the gate says there what it does, for one that waits for the checkout and for a signal's lines
+        let place = "\(temporaryFolder())/what-the-gate-does"
+        return try during(
+          "the \(logs.isEmpty ? "first" : "second") try of the gate", inside: place
+        ) {
+          try runOfAGate(
+            words, of: name, in: ready.repository.root,
+            environment: variables.merging([
+              holdsTheCheckoutVariable: "\(getpid())", placeVariable: place,
+            ]) { $1 }, logs: ready.logs, began: { logs.append($0) }, say: say)
+        }
       }
       guard let run else {
         fatalError(
@@ -68,7 +80,6 @@ func runUnattended(
 private func ready(
   _ words: [String], in folder: String, home: String, program: String, say: (Line) -> Void
 ) throws -> Ready {
-  _ = try Run.asked(by: words)
   let repository = try Repository(holding: folder)
   let logs = "\(home)/\(unattendedLogsInHome)"
   for need in NeedOfAnUnattendedRun.allCases {

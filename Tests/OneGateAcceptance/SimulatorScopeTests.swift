@@ -808,22 +808,7 @@ func aSimulatorThatEitherProgramLeftIsDeletedByTheNextRun(name: String) throws {
 // MARK: One at a time
 
 private let waits =
-  "one-gate: waiting for the other process that holds this Mac's turn for an iOS simulator ("
-
-/// Waits until `isSo`, which other processes bring about.
-private func wait(until isSo: () throws -> Bool) throws {
-  let began = ContinuousClock.now
-  while try !isSo() {
-    guard ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp) else {
-      throw Refused("what the test waits for did not come in \(secondsUntilATestGivesUp) s")
-    }
-    usleep(10_000)
-  }
-}
-
-private func said(in file: String) -> String {
-  (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
-}
+  "one-gate: waiting for this Mac's turn for an iOS simulator ("
 
 /// Holds the turn of the stand-in's simulators, as another run would, until the descriptor it answers is closed.
 private func turnHeld(in state: String) throws -> Int32 {
@@ -869,7 +854,14 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
     #expect(try other.wait() == .exited(0), "\(said(in: "\(state)/second"))")
     #expect(said(in: "\(state)/two") == "")
     let second = said(in: "\(state)/second")
-    #expect(second.contains("\(waits)\(state)/holds-turn/one simulator.lock)"), "\(second)")
+    #expect(
+      second.contains("\(waits)\(state)/holds-turn/one simulator.lock): held since "), "\(second)")
+    // the first, by where it is and by what it does as the second waits
+    #expect(
+      second.contains(
+        #/, by [^\n]*interrupted-gate simulator [^\n]* it has been in the program sh -c [^\n]*\. A bound/#
+      ),
+      "\(second)")
     #expect(second.contains(/one-gate: waited \d+s for this Mac's turn/), "\(second)")
     #expect(second.contains("worked"), "\(second)")
     #expect(said(in: "\(state)/calls").contains("simctl create \(settled) being made"))
@@ -933,6 +925,26 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
   }
 }
 
+/// By a stand-in's simulators, as a Mac's own test of `inOneTurnForSimulators` cannot tell who else had the turn between.
+@Test func twoSimulatorsOfOneTurnAreMadeOneAfterTheOtherAndTheTurnIsHeldBetweenThem() throws {
+  try besideTheStandIn { folder, state in
+    try plantASettled(in: state)
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "two-simulators-of-one-turn", "\(state)/holds"],
+      in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: secondsUntilATestGivesUp)
+    #expect(end == .exited(0), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("held between them: true"), "\(text.asOneLog)")
+    #expect(said(in: "\(state)/two") == "")
+    #expect(said(in: "\(state)/turn-free") == "")
+    let calls = said(in: "\(state)/calls").split(separator: "\n")
+    #expect(calls.count { $0.hasPrefix("simctl clone ") } == 2, "\(calls)")
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices").sorted()
+        == [".keep", "kept"])
+  }
+}
+
 private let inWorkThatHasOne = "this runs in work that has the simulator id-"
 
 /// It would wait for itself.
@@ -990,7 +1002,7 @@ private func stepOnASimulator(
   }
 }
 
-/// By the clock of the step's bounds a minute goes by while the turn is held, and none while its program runs, however long
+/// The line of the step tells the wait from the work, too. By the clock of the step's bounds a minute goes by while the turn is held, and none while its program runs, however long
 /// the machine takes to start that.
 @Test func theWaitForASimulatorIsNotTakenFromTheStepsBounds() throws {
   let files = stepOnASimulator(
@@ -1012,16 +1024,18 @@ private func stepOnASimulator(
     }
     #expect(try gate.wait() == .exited(0), "\(said(in: output))")
     #expect(said(in: output).contains("ran on id-"), "\(said(in: output))")
+    // that minute was the turn's, and the step's work took none of the clock's time
+    #expect(
+      said(in: output).contains(
+        "p: screens passed (0s, after a wait of 60s for this Mac's turn for an iOS simulator)"),
+      "\(said(in: output))")
   }
 }
 
 /// So an agent's one-gate test waits for no background's run that itself waits for a simulator.
 @Test func aRunThatGivesWayDoesSoWhileItWaitsForASimulator() throws {
   let name = "test-\(UUID().uuidString)"
-  let lock = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name)"
-  defer {
-    for end in ["lock", "waiting"] { try? FileManager.default.removeItem(atPath: "\(lock).\(end)") }
-  }
+  defer { removeTheLock(ofTheGate: name) }
   try besideTheStandIn(files: stepOnASimulator("echo \"ran on $1\"")) { folder, state in
     let turn = try turnHeld(in: state)
     defer { close(turn) }
@@ -1041,6 +1055,6 @@ private func stepOnASimulator(
       "\(said(in: output))")
     #expect(
       said(in: output).contains(
-        "another run waits for the gate \(name), so this one gives way and ends"))
+        "another run waits for the lock of the gate \(name), so this one gives way and ends"))
   }
 }

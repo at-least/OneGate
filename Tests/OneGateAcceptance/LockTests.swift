@@ -3,36 +3,188 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-@Test func aSecondGateWaitsForTheFirstToReleaseTheLock() throws {
+/// A program that holds the lock of a gate until it is told to let go.
+private struct Holder: ~Copyable {
+  let program: Running
+  let process: Int32
+  /// The file that tells it.
+  let letGo: String
+}
+
+/// Given once it holds the lock of the gate `name`.
+private func aHolder(of name: String, in folder: String, words: [String] = []) throws -> Holder {
+  let (ready, letGo) = ("\(folder)/ready", "\(folder)/let-go")
+  let program = try Running(
+    [try besideTheTests("interrupted-gate"), "holds-lock", name, ready, letGo] + words, in: folder,
+    output: .ofThisProcess, errors: .ofThisProcess)
+  try wait { FileManager.default.fileExists(atPath: ready) }
+  return Holder(program: program, process: try #require(Int32(said(in: ready))), letGo: letGo)
+}
+
+private func lockPath(of name: String) -> String {
+  "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).lock"
+}
+
+private func text(_ line: Line) -> String {
+  switch line {
+  case .passed(let text), .failed(let text): text
+  }
+}
+
+private let notSaid = "what holds it has not said who it is, "
+
+/// The holder lets go once it was named a second time, and the minute between two lines is a moment here.
+@Test func whoeverWaitsIsToldWhoHoldsTheLockAtOnceAndAsTheWaitGoesOn() throws {
   let name = "test-\(UUID().uuidString)"
-  let lock = "\(NSHomeDirectory())/.cache/onegate/locks/\(name).lock"
-  defer { try? FileManager.default.removeItem(atPath: lock) }
+  defer { removeTheLock(ofTheGate: name) }
   try inFolder { folder in
-    let ready = "\(folder)/ready"
-    let waited = "\(folder)/waited"
-    let holder = try Running(
-      [
-        try besideTheTests("interrupted-gate"), "holds-lock", name, ready, waited,
-      ], output: .ofThisProcess, errors: .ofThisProcess)
-    while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
-    var said: [Line] = []
-    try holdTheGateLock(named: name) {
-      said.append($0)
-      _ = FileManager.default.createFile(atPath: waited, contents: nil)
+    let holder = try aHolder(of: name, in: folder)
+    let (letGo, process) = (holder.letGo, holder.process)
+    var lines: [String] = []
+    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+      lines.append(text($0))
+      if lines.count == 2 {
+        _ = FileManager.default.createFile(atPath: letGo, contents: nil)
+      }
+    }
+    #expect(try holder.program.wait() == .exited(0))
+    let (first, later) = (try #require(lines.first), try #require(lines.dropFirst().first))
+    #expect(first.hasPrefix("one-gate: waiting for the lock of the gate \(name) (/"), "\(first)")
+    #expect(first.contains("/\(name).lock): held since 2"), "\(first)")
+    #expect(
+      first.contains(
+        ". A bound that this run's caller set for it goes on meanwhile, this wait counted in it"),
+      "\(first)")
+    #expect(later.hasPrefix("one-gate: still waiting, for "), "\(later)")
+    for line in [first, later] {
+      #expect(line.contains(#/[0-9]+s ago, by [^ ]*interrupted-gate holds-lock /#), "\(line)")
+      // the folder as the program has it, where links lead
+      #expect(line.contains(#/ in \/[^ ]+, process /#), "\(line)")
+      #expect(line.contains(", process \(process)"), "\(line)")
     }
     #expect(
-      said == [.passed("gate: waiting for the other run of the gate \(name) to end (\(lock))")])
-    #expect(try holder.wait() == .exited(0))
+      lines.last?.contains(#/^one-gate: waited [0-9]+s for the lock of the gate /#) == true,
+      "\(lines)")
+  }
+}
+
+@Test func aKeyInTheCommandOfWhatHoldsALockIsToldByItsKind() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    let holder = try aHolder(of: name, in: folder, words: ["KEY=\(madeUpToken)"])
+    let process = holder.process
+    var lines: [String] = []
+    try holdTheGateLock(named: name) {
+      if lines.isEmpty { kill(process, SIGKILL) }
+      lines.append(text($0))
+    }
+    #expect(try holder.program.wait() == .signaled(SIGKILL))
+    #expect(lines.first?.contains("<a GitHub token>") == true, "\(lines)")
+    #expect(!lines.joined().contains(madeUpToken), "\(lines)")
+  }
+}
+
+/// The first holder is killed as it is waited for, by what says the first line.
+@Test func theLockOfAHolderThatWasKilledGoesToTheOneThatWaits() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    let holder = try aHolder(of: name, in: folder)
+    let process = holder.process
+    var lines: [String] = []
+    try holdTheGateLock(named: name) {
+      if lines.isEmpty { kill(process, SIGKILL) }
+      lines.append(text($0))
+    }
+    #expect(try holder.program.wait() == .signaled(SIGKILL))
+    #expect(lines.first?.contains(", process \(process)") == true, "\(lines)")
+    #expect(lines.last?.contains(" for the lock of the gate \(name), and holds it now") == true)
+  }
+}
+
+/// As `onegate` and an older `one-gate` take it: the words that the one before left are there still.
+@Test func oneThatTakesTheLockWithNoWordIsNotGivenTheNameOfAHolderThatWasKilled() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    let holder = try aHolder(of: name, in: folder)
+    let process = holder.process
+    kill(process, SIGKILL)
+    #expect(try holder.program.wait() == .signaled(SIGKILL))
+    let left = lockPath(of: name).replacing(".lock", with: ".holder")
+    #expect(said(in: left).contains("\(process)"), "the killed one left no words")
+
+    let other = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    defer { close(other) }
+    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
+    var lines: [String] = []
+    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+      lines.append(text($0))
+      if lines.count == 2 { flock(other, LOCK_UN) }
+    }
+    for line in lines.prefix(2) {
+      #expect(line.contains(notSaid), "\(line)")
+      #expect(line.contains(#/ never does: lsof [^ ]+\.lock names it/#), "\(line)")
+      #expect(!line.contains("\(process)"), "\(line)")
+    }
+  }
+}
+
+/// Three begin to wait in a known order behind the lock that this test holds, after one that is killed as it waits.
+@Test func theLockGoesToWhoeverBeganToWaitFirst() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
+    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    defer { close(held) }
+    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+    func begin(_ word: String) throws -> Running {
+      let program = try Running(
+        [
+          try besideTheTests("interrupted-gate"), "takes-its-turn", name, word, "\(folder)/took",
+        ], output: .file("\(folder)/\(word)"), errors: .file("\(folder)/\(word)"))
+      try wait { said(in: "\(folder)/\(word)").contains("one-gate: waiting for ") }
+      return program
+    }
+    let killed = try begin("killed")
+    let first = try begin("first")
+    let second = try begin("second")
+    let third = try begin("third")
+    #expect(
+      said(in: "\(folder)/third").contains("; 3 others wait before this run. "),
+      "\(said(in: "\(folder)/third"))")
+    try killed.killAlone()
+    #expect(flock(held, LOCK_UN) == 0)
+    #expect(try first.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try second.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try third.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(said(in: "\(folder)/took") == "first\nsecond\nthird\n")
+  }
+}
+
+/// The signal comes from within what says the first line, so in the worst moment each time.
+@Test func aSignalAsTheFirstLineIsSaidEndsTheWaitAsOneInIt() throws {
+  try inFolder { folder in
+    try write(["kite.lock": ""], in: folder)
+    let held = unsafe open("\(folder)/kite.lock", O_RDWR | O_CLOEXEC)
+    defer { close(held) }
+    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+    let (end, said) = try attempt(
+      [try besideTheTests("interrupted-gate"), "signalled-as-it-waits", "\(folder)/kite.lock"],
+      stoppingAfter: secondsUntilATestGivesUp)
+    #expect(end == .exited(128 + SIGTERM), "\(said.asOneLog)")
+    let last = try #require(said.asOneLog.split(separator: "\n").last)
+    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
+    #expect(last.contains(" s into the wait for the kite. "), "\(last)")
   }
 }
 
 /// So an agent's one-gate test never waits for the background's run of every step.
 @Test func aRunThatGivesWayEndsOnceAnotherWaits() throws {
   let name = "test-\(UUID().uuidString)"
-  let lock = "\(NSHomeDirectory())/.cache/onegate/locks/\(name)"
-  defer {
-    for end in ["lock", "waiting"] { try? FileManager.default.removeItem(atPath: "\(lock).\(end)") }
-  }
+  defer { removeTheLock(ofTheGate: name) }
   try inRepository(["a": "1"]) { folder in
     let ready = "\(folder)/../ready"
     let output = "\(folder)/../output"
@@ -48,25 +200,24 @@ import Testing
     #expect(try background.wait() == .exited(143))
     #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
     let said = try String(contentsOfFile: output, encoding: .utf8)
-    #expect(said.contains("another run waits for the gate \(name), so this one gives way and ends"))
+    #expect(
+      said.contains(
+        "another run waits for the lock of the gate \(name), so this one gives way and ends"))
   }
 }
 
 @Test func aSignalEndsTheWaitForAGatesLockWhateverThreadIsGivenIt() throws {
   let name = "test-\(UUID().uuidString)"
-  let lock = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name)"
-  defer {
-    for end in ["lock", "waiting"] { try? FileManager.default.removeItem(atPath: "\(lock).\(end)") }
-  }
+  defer { removeTheLock(ofTheGate: name) }
   try inFolder { folder in
-    try write(["\(name).lock": ""], in: (lock as NSString).deletingLastPathComponent)
-    let held = unsafe open("\(lock).lock", O_RDWR | O_CLOEXEC)
+    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
+    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
     defer { close(held) }
     #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
     let script = """
       "$1" waits-for-lock "$2" >"$3" 2>&1 &
       pid=$!
-      until grep -qs "waiting for the other run of the gate" "$3"; do sleep 0.05; done
+      until grep -qs "waiting for the lock of the gate" "$3"; do sleep 0.05; done
       sleep 0.5
       kill -TERM $pid
       wait $pid

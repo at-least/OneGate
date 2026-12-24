@@ -42,3 +42,27 @@ public func makeExecutable(_ path: String) throws {
       "sh", "-c", #"cp "$1" "$1.made" && chmod 755 "$1.made" && mv -f "$1.made" "$1""#, "sh", path,
     ], output: .ofThisProcess, errors: .ofThisProcess)
 }
+
+/// Removes the files that a gate's lock of a test's own leaves among this machine's.
+public func removeTheLock(ofTheGate name: String) {
+  for end in ["lock", "waiting", "holder", "line"] {
+    try? FileManager.default.removeItem(
+      atPath: "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).\(end)")
+  }
+}
+
+/// Waits until `isSo`, which other processes bring about.
+public func wait(until isSo: () throws -> Bool) throws {
+  let began = ContinuousClock.now
+  while try !isSo() {
+    guard ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp) else {
+      throw Refused("what the test waits for did not come in \(secondsUntilATestGivesUp) s")
+    }
+    usleep(10_000)
+  }
+}
+
+/// What a program has written to `file` by now.
+public func said(in file: String) -> String {
+  (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+}

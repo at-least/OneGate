@@ -704,8 +704,9 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
 }
 
 /// A step that failed early is told though what a later one printed fills the end.
-@Test func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput() {
-  let early = "server: unit failed after 3s: all it printed: /a/file"
+@Test(arguments: ["", ", after a wait of 60s for the lock of the gate kite"])
+func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
+  let early = "server: unit failed after 3s\(waited): all it printed: /a/file"
   let late = String(repeating: "b", count: charactersOfOutputTold)
   let end = "gate: failed at server/unit"
   #expect(

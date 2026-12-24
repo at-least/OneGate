@@ -247,7 +247,8 @@ func endOfOutputWithEachFailure(_ log: String) -> String {
   let end = endOfOutput(log)
   let told = Set(end.split(separator: "\n"))
   let before = withoutKeys(log).split(separator: "\n").filter {
-    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s: /#) && !told.contains($0)
+    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s(, after a wait of [^:]*)?: /#)
+      && !told.contains($0)
   }
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
 }

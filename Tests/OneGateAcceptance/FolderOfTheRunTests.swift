@@ -86,10 +86,12 @@ func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
   }
 }
 
-/// A gate that a step starts, whose own goes first.
+/// A gate that a step starts, of another clone as its own is held, whose folder goes first.
 @Test func aRunInsideARunHasItsOwnWithinIt() throws {
   let outer = describedStep(
-    "outer", "echo $TMPDIR >../outer; one-gate test --step src/inner; ls $TMPDIR/og* >../left")
+    "outer",
+    "echo $TMPDIR >../outer; git clone --quiet . ../clone; (cd ../clone && one-gate test --step src/inner); "
+      + "ls $TMPDIR/og* >../left")
   let inner = describedStep("inner", "echo $TMPDIR >../inner")
   try onAMachine(describedGate(outer, inner)) { machine, repository in
     let run = try oneGate(

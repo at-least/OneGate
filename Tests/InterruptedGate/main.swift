@@ -73,11 +73,14 @@ if !wereIgnored.isEmpty {
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "holds-lock" {
-  // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or fifteen
-  // minutes later, so that none is left of a test that failed
+  // holds the lock named, says so in the file given by its own process's number, and ends; where a second file is given,
+  // once that is there, or fifteen minutes later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
-  exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
+  exitOnError {
+    try Data("\(getpid())".utf8).write(
+      to: URL(fileURLWithPath: words.dropFirst().first ?? ""), options: .atomic)
+  }
   if let other = words.dropFirst(2).first {
     let limit = ContinuousClock.now + .seconds(900)
     while !FileManager.default.fileExists(atPath: other), ContinuousClock.now < limit {
@@ -85,6 +88,30 @@ if place == "holds-lock" {
     }
   }
   exit(0)
+}
+if place == "takes-its-turn" {
+  // waits for the lock named, and adds the word after it as a line to the file after that while it holds the lock
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exitOnError {
+    try holdTheGateLock(named: words[0])
+    try append(words[1], to: words[2])
+  }
+  exit(0)
+}
+if place == "signalled-as-it-waits" {
+  // waits for the file given, a SIGTERM coming from within what says its first line
+  let path = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        try whileHolding(path, what: "the kite") { line in
+          say(line)
+          kill(getpid(), SIGTERM)
+        } _: {
+        }
+      }
+      return 0
+    })
 }
 if place == "waits-for-lock" {
   // waits for the lock named, a SIGTERM going to another thread than the one that waits, as macOS may give it
@@ -174,6 +201,20 @@ if place == "simulator" {
         "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), in: simulators(heldIn: words[0]),
         say: say)
     })
+}
+if place == "two-simulators-of-one-turn" {
+  // the second's work fails; says whether the turn is held once the first is deleted
+  struct Planted: Error {}
+  let places = simulators(heldIn: CommandLine.arguments[2])
+  exitOnError {
+    try inOneTurnForSimulators("iPhone 17 Pro", iOS: .newest, in: places) { turn in
+      try turn.withOne { say(.passed("works on \($0.udid)")) }
+      let lock = unsafe open(places.turn, O_RDWR | O_CLOEXEC)
+      say(.passed("held between them: \(flock(lock, LOCK_EX | LOCK_NB) != 0)"))
+      do { try turn.withOne { _ in throw Planted() } } catch is Planted {}
+    }
+  }
+  exit(0)
 }
 if place == "steps-on-simulators" {
   // every step of the folder's one-gate.json, their simulators held in the folder given; with a lock's name after it, as

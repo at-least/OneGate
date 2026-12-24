@@ -98,12 +98,21 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
       .map(\.seconds).sorted()
     let middle = before.isEmpty ? "none before" : "\(before[before.count / 2]) s before"
     lines.append(
-      "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")")
+      "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")"
+        + saidOfWaits(step.waits ?? []))
+  }
+  for step in newest.steps {
+    guard let suites = step.suites else { continue }
+    lines.append(
+      "  the slowest suites of \(step.name), each with the time of its tests"
+        + (suites.leftOut == 0 ? "" : ", \(suites.leftOut) faster ones left out"))
+    lines += suites.slowest.map(timeSaid)
   }
   if newest.slowestTests.isEmpty { return lines }
   lines.append("  its slowest tests, each with what it waited for the others that ran beside it")
-  for test in newest.slowestTests {
-    lines.append("    \((test.seconds * 10).rounded() / 10) s: \(test.name)")
-  }
-  return lines
+  return lines + newest.slowestTests.map(timeSaid)
+}
+
+private func timeSaid(_ test: RunTimes.Test) -> String {
+  "    \((test.seconds * 10).rounded() / 10) s: \(test.name)"
 }

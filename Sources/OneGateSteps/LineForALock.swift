@@ -1,0 +1,205 @@
+import Foundation
+
+/// A lock's file and what stands beside it, all by where links lead, as a sandbox's home may link to the machine's: two
+/// that wait for one lock by two paths meet in the same files, and the path that is said is the lock's own.
+struct FilesOfALock {
+  /// The lock itself, held by `flock`.
+  let lock: String
+  /// A file that the holder keeps held by `flock` for as long as it holds the lock, with who it is (`HolderOfALock`).
+  let holder: String
+  /// The folder of those that wait, a file for each (`PlaceInTheLine`).
+  let line: String
+  /// The file that each waiting run holds together with the others, by which one that gives way sees it.
+  let waiting: String
+
+  /// `path` is the lock's, whose file is there.
+  init(of path: String) throws {
+    guard let real = unsafe realpath(path, nil) else {
+      throw Refused(
+        "cannot tell where the lock \(path) is: \(systemsWords())")
+    }
+    defer { unsafe free(real) }
+    lock = unsafe String(cString: real)
+    let stem = lock.hasSuffix(".lock") ? String(lock.dropLast(".lock".count)) : lock
+    (holder, line, waiting) = ("\(stem).holder", "\(stem).line", "\(stem).waiting")
+  }
+
+  /// Who holds the lock, by the word of a holder that lives and holds it now; nil where none says so, as in the moment
+  /// between its taking the lock and its saying so, or where it is a OneGate from before this file.
+  ///
+  /// The file is whole wherever it is there, as it comes by a rename (`PlaceInTheLine.becomeTheHolder`), and it is believed
+  /// only where it is held once it was read: that of a holder that ended, killed or not, is held by nobody.
+  func theHolder() throws -> HolderOfALock? {
+    // one that says something new of itself puts another file in the place of this, so each look may find it just let go
+    for _ in 0..<100 {
+      let descriptor = unsafe open(holder, O_RDONLY | O_CLOEXEC)
+      guard descriptor >= 0 else {
+        if errno == ENOENT { return nil }
+        throw Refused(
+          "cannot open \(holder), which says who holds the lock \(lock): \(systemsWords())"
+        )
+      }
+      defer { close(descriptor) }
+      let said = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        .read(upToCount: 1 << 16)
+      if try isHeldByAnother(descriptor, holder) {
+        // one of a later version may have another form, and is then one that does not say who it is
+        return try? JSONDecoder().decode(HolderOfALock.self, from: said ?? Data())
+      }
+      if isStillNamed(holder, descriptor) { return nil }
+    }
+    return nil
+  }
+}
+
+/// The place in the line for a lock of a process that wants it, by a file of its own that it holds by `flock`, so that the
+/// kernel lets go of the place of one that was killed. The file's name says when it began to want the lock, and whoever did
+/// first is given it first. Once it has the lock, the file becomes the one that says who holds it.
+///
+/// A OneGate from before this makes no such file, and takes the lock whenever it finds it free, before any
+/// that waits in the line. That goes with those versions.
+struct PlaceInTheLine {
+  /// Compared by the machine's clock, which counts from its start for every process alike and is never set, and for two of
+  /// one moment by the process's number.
+  private struct Beginning {
+    let nanoseconds: UInt64
+    let process: Int32
+
+    static func now() -> Beginning {
+      var now = timespec()
+      unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+      return Beginning(
+        nanoseconds: UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec), process: getpid())
+    }
+
+    func isBefore(_ other: Beginning) -> Bool {
+      (nanoseconds, process) < (other.nanoseconds, other.process)
+    }
+  }
+
+  private let files: FilesOfALock
+  private let began: Beginning
+  private let path: String
+  let descriptor: Int32
+
+  /// At the line's end.
+  init(for files: FilesOfALock) throws {
+    self.files = files
+    guard unsafe mkdir(files.line, 0o755) == 0 || errno == EEXIST else {
+      throw Self.refused(files.line)
+    }
+    began = .now()
+    var tries = 0
+    while true {
+      // never a name that was there before, so that whoever removes a file that nobody holds removes that one alone
+      let path = "\(files.line)/\(began.nanoseconds)-\(began.process)-\(tries)"
+      tries += 1
+      let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+      guard descriptor >= 0 else {
+        // of another thread of this process that began in the same moment
+        if errno == EEXIST { continue }
+        throw Self.refused(path)
+      }
+      // another that looked at it before it was held took it for one that nobody holds, and removes it
+      if flock(descriptor, LOCK_EX | LOCK_NB) == 0, isStillNamed(path, descriptor) {
+        (self.path, self.descriptor) = (path, descriptor)
+        return
+      }
+      close(descriptor)
+      unsafe unlink(path)
+    }
+  }
+
+  private static func refused(_ path: String) -> Refused {
+    Refused(
+      "cannot make \(path), by which a run has its place among those that wait for a lock: \(systemsWords()): where this runs in a sandbox, let it write in the folder of the lock"
+    )
+  }
+
+  /// Those that began to wait before one: how many, and the file of the first of them.
+  struct Before {
+    var count = 0
+    var first: String?
+  }
+
+  /// The living processes that began to wait before this one. The file of one that has ended, which nobody holds, is
+  /// removed.
+  func waitingBefore() throws -> Before {
+    var before = Before()
+    var first = began
+    for name in try FileManager.default.contentsOfDirectory(atPath: files.line) {
+      let parts = name.split(separator: "-")
+      guard parts.count == 3, let nanoseconds = UInt64(parts[0]), let process = Int32(parts[1])
+      else { continue }
+      let its = Beginning(nanoseconds: nanoseconds, process: process)
+      guard its.isBefore(began) else { continue }
+      let path = "\(files.line)/\(name)"
+      let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+      guard descriptor >= 0 else {
+        // it has the lock now, or gave up
+        if errno == ENOENT { continue }
+        throw Refused(
+          "cannot open \(path), of one that waits for the lock \(files.lock): \(systemsWords())"
+        )
+      }
+      defer { close(descriptor) }
+      guard try isHeldByAnother(descriptor, path) else {
+        unsafe unlink(path)
+        continue
+      }
+      before.count += 1
+      if its.isBefore(first) { (first, before.first) = (its, path) }
+    }
+    return before
+  }
+
+  /// Leaves the line for the place of who holds the lock, which this process does now, with `words` in the file: written
+  /// before the file has the name that others read, so nobody finds half of them.
+  func becomeTheHolder(saying words: HolderOfALock) throws -> Int32 {
+    do {
+      try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        .write(contentsOf: JSONEncoder().encode(words))
+      guard unsafe rename(path, files.holder) == 0 else {
+        throw Refused(systemsWords())
+      }
+    } catch {
+      leave()
+      throw Refused("cannot say in \(files.holder) who holds the lock \(files.lock): \(error)")
+    }
+    return descriptor
+  }
+
+  /// With no lock.
+  func leave() {
+    unsafe unlink(path)
+    letGo(of: descriptor)
+  }
+}
+
+/// Lets go of what `flock` holds by it, for a program too that another thread's start of it has forked and that has not
+/// begun yet, which has the file open as well.
+func letGo(of descriptor: Int32) {
+  flock(descriptor, LOCK_UN)
+  close(descriptor)
+}
+
+/// Whether another holds the file for itself alone. Two that ask at once are not in each other's way.
+private func isHeldByAnother(_ descriptor: Int32, _ path: String) throws -> Bool {
+  if flock(descriptor, LOCK_SH | LOCK_NB) == 0 { return false }
+  guard errno == EWOULDBLOCK else {
+    throw Refused(
+      "cannot tell whether \(path) is held: \(systemsWords())")
+  }
+  return true
+}
+
+/// Whether the file at `path` is the one the descriptor has open.
+func isStillNamed(_ path: String, _ descriptor: Int32) -> Bool {
+  var held = stat()
+  var named = stat()
+  return unsafe fstat(descriptor, &held) == 0 && lstat(path, &named) == 0
+    && held.st_ino == named.st_ino && held.st_dev == named.st_dev
+}
+
+/// Why a call to the system that has just been refused was, in the system's words.
+func systemsWords() -> String { unsafe String(cString: strerror(errno)) }

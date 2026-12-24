@@ -30,8 +30,9 @@ format: build
 empty :=
 copy = .cache/one-gate-gate/$(shell hostname -s)$(subst $(empty) ,-,$(subst /,-,$(CURDIR)))
 # the passes the Mac recorded, and the files kept for them, stay in the copy's .git, where this machine's have no place:
-# without them the command that make test there gives for the note would run every step again
-kept := --exclude=/.git/gate-records --exclude=/.git/gate-shipped
+# without them the command that make test there gives for the note would run every step again; and so do the files by which
+# a run there holds the copy, as another that came once they were deleted would work in it beside that one
+kept := --exclude=/.git/gate-records --exclude=/.git/gate-shipped --exclude=/.git/gate-run.*
 # this repository is public, so the Mac's name is the environment's to give
 mac:
 	@test -n "$(ONE_GATE_MAC)" || { echo "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> make mac" >&2; exit 1; }

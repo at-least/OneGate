@@ -86,6 +86,9 @@ starts is given and which goes with the run ("The temporary folder of a run", be
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
   tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
+  A step's time is that of its work: what it waited for its turn at what the machine has one of (a simulator, the
+  screen, a lock of OneGate's) stands beside it, here as in the step's own line. A step of `"xcodebuild-test"` has its
+  slowest suites too where its run passed, as many, by the record Xcode leaves, and how many are left out.
   Every such run that ran a step keeps its times in the clone, whether it passed or failed, and `--note` adds them to
   its commit on origin (`refs/notes/gate-times/linux`), which changes nothing of how the run ended. One that a signal or
   its bound ended keeps none: each step's seconds are in what it printed. Tests run side by side, so a test's time holds
@@ -271,10 +274,19 @@ is `true` is left out where it is not so.
 | "plant" | `"kotlin-package": "app.api"` |
 | "plant" | `"folder": "sdk/src/main/java/app/api"` |
 
-- `"systems"` are those the gate runs on; `one-gate test` on another is refused. `"lock"` names the one run at a time of
-  the machine that this gate's parts share its cores, its services or its screen by: a run waits for another that holds
-  it, and says so. `~/.cache/onegate/locks/<name>.lock` is its file, for `onegate` and `one-gate` alike, as a run of the
-  one waits for the other's while both are on a machine (Sources/OneGateSteps/SharedByBothPrograms.swift).
+- `"systems"` are those the gate runs on; `one-gate test` on another is refused. Two runs of `one-gate test` in one
+  checkout are never at work at once, in any form of it (`--all`, parts, `--step`) and with no key that asks for it: the
+  second waits until the first has ended, by the file `gate-run.lock` of the checkout's own git folder. Two worktrees or
+  two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
+  itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a
+  `one-gate format`, writes in the checkout all the same. `"lock"` is for what several checkouts of a machine share: a
+  port, a server, the cores. It names the one run at a time of all the gates that give that name, by the file `~/.cache/onegate/locks/<name>.lock`, for `onegate` and `one-gate` alike, and is taken after the checkout. A
+  run that waits, for either, for its turn at a Mac's simulators or for another lock of OneGate's, is told at once, each
+  minute, and as the wait ends: what it waits for and its file, who holds it (the command, its folder and process, since
+  when, and what it does now, as the step it is in), how many wait before it, and how long it waited. Who began to wait
+  first is given the lock first. A bound that the caller set for the run goes on meanwhile. Where the holder says
+  nothing of itself, as one of an older OneGate, the line gives the `lsof` that names it. A run of the one program waits
+  for the other's while both are on a machine (Sources/OneGateSteps/SharedByBothPrograms.swift).
 - `"frozen"` names each file that may never change, by its path from the root, and the SHA-256 it must keep: a migration
   that ran in production, whose database compares its bytes. One that changed or is gone is refused, and it is held to
   nothing else of the standard, as the mend of a finding would change it.
@@ -291,7 +303,8 @@ is `true` is left out where it is not so.
     the reason each gave, or that it gave none, and a run that skipped every one is refused. It takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
-    none before any test runs; then it runs them and holds the result bundle to the list. To list them xcodebuild starts
+    none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the build,
+    the list and the tests each took, and the wait for a turn. To list them xcodebuild starts
     the app they run in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops
     where it is told no address ends the gate before any test ran, so it is to start without one; and a build setting
     (`NAME=value`) that `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the
@@ -973,7 +986,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   - A worktree git added holds none of the main checkout's ignored files, as `one-gate test-main`'s does not: a path it
     lacks is read from the clone's main checkout, and the run says so. A run that runs the steps on the machine
     (`one-gate test`, `one-gate test --all` on macOS, `one-gate reads`) links each such path to the main checkout's, and
-    the links stay, as another run in the worktree may be reading through them. git ignores no link by a folder's
+    the links stay, for the later runs there. git ignores no link by a folder's
     pattern (`data/`), and one it does not ignore would go into the tree the run records, so such a run in a worktree
     asks `/data` in `.gitignore`. A link to the same path of the main checkout is read as the main checkout's, whichever
     run left it.
@@ -1123,7 +1136,7 @@ be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
-that waits for its turn says so. A step's bounds begin once it has its simulator. So a project cannot have two at once:
+that waits for its turn is told who has it, as one that waits for a `"lock"` is. A step's bounds begin once it has its simulator. So a project cannot have two at once:
 work that has one and asks for a second (a step with `"simulator"` whose script runs `one-gate simulator`) would wait
 for itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose
 script runs `one-gate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait
@@ -1258,7 +1271,7 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   Sources/OneGateBackground/Background.swift) of the clone, so its passes are found in the clone's other checkouts, and
   it moves none of the clone's branches: what it fetched is `backgroundsMain` in Sources/OneGate/PrivateNames.swift.
 - A run begun on a quiet main gives way: `one-gate test --all --give-way` ends, recording no pass, once another run
-  waits for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
+  waits for its checkout or for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
   the priority the timer's job gives the background.
 - After a failure each step that failed runs once more, whatever its `"reads"` and `"only-in-all"` say, or every step
   when the first run does not tell which are to (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift). This

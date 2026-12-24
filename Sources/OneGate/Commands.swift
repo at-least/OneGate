@@ -64,21 +64,24 @@ package func usages(of name: String? = nil) -> [String] {
 
 package func usage(of name: String? = nil) -> String { usages(of: name).joined(separator: ", ") }
 
-/// Runs a subcommand that goes by the checkout's description, of which the rest are the parts: `parts` makes them once
-/// the run may begin, so what holds the machine for it (a lock) goes there too. `repository` is the root
+/// Runs a subcommand that goes by the checkout's description, of which the rest are the parts. `beforeATest` is called for
+/// a `test` whose words are in order, before all else it does, and is where it holds its checkout; `parts` makes the parts
+/// once the run may begin, so what holds the machine for it (a lock) goes there too. `repository` is the root
 /// by its whole path, so that an error names a file by its own.
 func gateRun(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String] = [:],
   simulatorKeepers: [String] = [], repository: String,
   inAContainer: Bool = isInTheContainer, say: @escaping (Line) -> Void = say,
   privateRepositories: @escaping () throws -> [PrivateRepository] = privateRepositoriesGitHubGives,
+  beforeATest: @escaping () throws -> Void = {},
   parts: @escaping () throws -> [Part]
 ) -> Int32 {
   saidWhenSignalled(say: say) {
     gateAnswer(
       arguments, on: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
       repository: repository, inAContainer: inAContainer,
-      privateRepositories: askedOnce(privateRepositories), parts: parts, say: say)
+      privateRepositories: askedOnce(privateRepositories), beforeATest: beforeATest, parts: parts,
+      say: say)
   }
 }
 
@@ -86,7 +89,7 @@ private func gateAnswer(
   _ arguments: [String], on systems: [GateSystem], frozen: [String: String],
   simulatorKeepers: [String], repository: String, inAContainer: Bool,
   privateRepositories: @escaping () throws -> [PrivateRepository],
-  parts: @escaping () throws -> [Part],
+  beforeATest: @escaping () throws -> Void, parts: @escaping () throws -> [Part],
   say: @escaping (Line) -> Void
 ) -> Int32 {
   do {
@@ -110,6 +113,7 @@ private func gateAnswer(
       let asked = try Run.asked(by: rest)
       let secondTry = try SecondTry.ofThisRun(asked.run)
       if asked.givesWay { giveWayToOtherRuns() }
+      try beforeATest()
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
       try looking(at: .description) {

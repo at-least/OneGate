@@ -131,12 +131,20 @@ struct XcodeTestsRan {
   var ends: [String: String] = [:]
   /// Why each that was skipped was, where the record says it.
   var reasons: [String: String] = [:]
+  /// The seconds of each suite's tests, by the suite's name as a test's begins with it, a test in none under its target's.
+  /// Empty where the record gives no test's time.
+  var suites: [String: Double] = [:]
 
   var skipped: [SkippedTest] {
     ends.filter { $0.value == "Skipped" }.keys.sorted().map {
       SkippedTest(name: $0, reason: reasons[$0])
     }
   }
+}
+
+/// What stands before the last slash of a test's name; its parameters, which come after a (, may hold one.
+private func suite(of test: String) -> String {
+  test.prefix { $0 != "(" }.split(separator: "/").dropLast().joined(separator: "/")
 }
 
 /// `json` is what `xcresulttool get test-results tests` prints.
@@ -146,6 +154,7 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
     let nodeType: String
     let nodeIdentifier: String?
     let result: String?
+    let durationInSeconds: Double?
     let children: [Node]?
 
     /// A test a plan tries again is "Passed" by its last try, and each try is a node beneath it.
@@ -177,6 +186,9 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
         node.result == "Passed" && node.failedATry ? failedAndPassed : node.result ?? "unknown"
       )
       ran.ends["\(bundle)/\(name)"] = one == nil || one == "Passed" ? other : one
+      if let seconds = node.durationInSeconds {
+        ran.suites[suite(of: "\(bundle)/\(name)"), default: 0] += seconds
+      }
       if other == "Skipped", let reason = node.reasonOfTheSkip {
         ran.reasons["\(bundle)/\(name)"] = reason
       }

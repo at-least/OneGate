@@ -137,7 +137,7 @@ private struct FolderOfAll {
   /// No other run makes its folder or looks for those of killed runs meanwhile, so none takes one that is made and not
   /// held yet for one that was left.
   func whileHeld<Made>(say: (String) -> Void, _ work: () throws -> Made) throws -> Made {
-    try takeAndSayTheWait(
+    try takeAFolder(
       descriptor, LOCK_EX, path, of: "the folder of the runs' temporary folders",
       sayingEach: .seconds(60)
     ) { line in

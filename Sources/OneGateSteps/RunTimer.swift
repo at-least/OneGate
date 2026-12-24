@@ -6,16 +6,31 @@ import Synchronization
 package struct RunTimes: Codable, Equatable {
   package struct Step: Codable, Equatable {
     package let name: String
+    /// Of its work, what it waited for its turn left out.
     package let seconds: Int64
     package let passed: Bool
+    /// What it waited for its turn, nil where it waited for none, as in the times that a OneGate before these kept.
+    package let waits: [Wait]?
+    /// Nil for a step whose record tells of no suite.
+    package let suites: SlowestSuites?
 
-    package init(name: String, seconds: Int64, passed: Bool) {
+    package init(
+      name: String, seconds: Int64, passed: Bool, waits: [Wait] = [],
+      suites: SlowestSuites = SlowestSuites()
+    ) {
       self.name = name
       self.seconds = seconds
       self.passed = passed
+      self.waits = waits.isEmpty ? nil : waits
+      self.suites = suites.slowest.isEmpty ? nil : suites
     }
   }
-  package struct Test: Codable, Equatable {
+  package struct Wait: Codable, Equatable, Sendable {
+    /// As the lines of the wait name it.
+    package let what: String
+    package let seconds: Int64
+  }
+  package struct Test: Codable, Equatable, Sendable {
     package let name: String
     package let seconds: Double
   }
@@ -36,8 +51,27 @@ package struct RunTimes: Codable, Equatable {
 /// What the names of the times that are no part's begin with.
 package let ofTheGateItself = "gate/"
 
-/// How many of a run's tests its times name.
+/// How many of a run's tests its times name, and how many of the suites of each step.
 private let slowestKept = 20
+
+/// The suites of a step that took longest, each with the seconds of its tests, the slowest first.
+package struct SlowestSuites: Codable, Equatable, Sendable {
+  package private(set) var slowest: [RunTimes.Test] = []
+  /// How many more there were.
+  package private(set) var leftOut = 0
+
+  package init() {}
+
+  package init(of seconds: [String: Double]) {
+    slowest = theSlowest(of: seconds)
+    leftOut = seconds.count - slowest.count
+  }
+}
+
+private func theSlowest(of seconds: [String: Double]) -> [RunTimes.Test] {
+  seconds.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(slowestKept)
+    .map { RunTimes.Test(name: $0.key, seconds: $0.value) }
+}
 
 /// Takes the times of the run that is under way on this thread; none is, but in a run of every step.
 package final class RunTimer: Sendable {
@@ -54,10 +88,18 @@ package final class RunTimer: Sendable {
 
   package init() {}
 
+  /// Of what is no part's, and waits for no turn.
   package func step(_ name: String, since began: ContinuousClock.Instant, passed: Bool) {
-    let step = RunTimes.Step(name: name, seconds: seconds(since: began), passed: passed)
-    taken.withLock { $0.steps.append(step) }
+    add(RunTimes.Step(name: name, seconds: seconds(since: began), passed: passed))
   }
+
+  func step(_ name: String, took time: TimeOfAStep, passed: Bool) {
+    add(
+      RunTimes.Step(
+        name: name, seconds: time.worked, passed: passed, waits: time.waits, suites: time.suites))
+  }
+
+  private func add(_ step: RunTimes.Step) { taken.withLock { $0.steps.append(step) } }
 
   /// The tests that swift test or xcodebuild says ended in `output`, each with its own seconds.
   func tests(in output: String) {
@@ -71,14 +113,12 @@ package final class RunTimer: Sendable {
   package func times(commit: String?, on toolchain: String, passed: Bool) -> RunTimes? {
     let taken = taken.withLock { $0 }
     if taken.steps.allSatisfy({ $0.name.hasPrefix(ofTheGateItself) }) { return nil }
-    let slowest = taken.tests.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
-      .prefix(slowestKept)
     return RunTimes(
       began: began, commit: commit, on: toolchain,
       machine:
         "\(isOnGitHub ? "GitHub's" : "own"), \(ProcessInfo.processInfo.processorCount) cores",
       passed: passed, seconds: seconds(since: clock), steps: taken.steps,
-      slowestTests: slowest.map { RunTimes.Test(name: $0.key, seconds: $0.value) })
+      slowestTests: theSlowest(of: taken.tests))
   }
 }
 

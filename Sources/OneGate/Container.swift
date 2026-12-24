@@ -435,8 +435,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
 
 /// A run on the machine (one-gate test, one-gate test --all on macOS, one-gate reads) runs the steps in the checkout, where a
 /// worktree git added holds none of the main checkout's ignored files: each path of `LABEL one-gate.reads` it lacks is
-/// linked to the main checkout's. The links stay after the run, as another run in the worktree may read through them,
-/// and are read as the main checkout's by every later one. A link git does not ignore would go into the tree the run
+/// linked to the main checkout's. The links stay after the run, and are read as the main checkout's by every later one. A link git does not ignore would go into the tree the run
 /// records, so it is refused, with the pattern that ignores it. A link that is there already is left as it is.
 func linkReadsTheWorktreeLacks(repository folder: String, say: (Line) -> Void) throws {
   let repository = try Repository(holding: folder)

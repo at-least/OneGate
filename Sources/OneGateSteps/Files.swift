@@ -129,3 +129,11 @@ package func isLink(_ path: String) throws -> Bool {
     return false
   }
 }
+
+/// The lines its first 512 bytes hold.
+package func firstLines(ofFile file: String) -> [Substring] {
+  guard let handle = FileHandle(forReadingAtPath: file) else { return [] }
+  defer { try? handle.close() }
+  let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
+  return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+}

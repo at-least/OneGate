@@ -22,6 +22,8 @@ package struct Part: Sendable {
   package let kinds: Set<KindOfAStep>
   /// The tools OneGate starts for those.
   package let tools: Set<ToolOfAStep>
+  /// What the times of its checks and steps go by.
+  let clock: ClockOfBounds
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
@@ -29,13 +31,14 @@ package struct Part: Sendable {
   /// tells that one was left out: its steps would be skipped by a pass that a count raised since, or another tool, is to void.
   package init(
     _ name: String, on system: GateSystem? = nil, kinds: Set<KindOfAStep>,
-    tools: Set<ToolOfAStep>,
+    tools: Set<ToolOfAStep>, clock: @escaping ClockOfBounds = { .now },
     work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
   ) {
     self.name = name
     self.system = system
     self.kinds = kinds
     self.tools = tools
+    self.clock = clock
     self.work = work
   }
 }
@@ -98,6 +101,7 @@ package final class Steps: ~Sendable {
   private let files: [String]
   private let root: String
   private let passes: StepPasses?
+  private let clock: ClockOfBounds
   private let sayLine: (Line) -> Void
   private var ownFolder: String?
   /// What is said, once the part ends, of each check and step that left many entries in the run's temporary folder.
@@ -126,6 +130,7 @@ package final class Steps: ~Sendable {
     self.files = files
     self.root = root
     self.passes = passes
+    clock = part.clock
     self.sayLine = say
   }
 
@@ -183,24 +188,26 @@ package final class Steps: ~Sendable {
   @discardableResult
   package func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
     if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
-    let began = ContinuousClock.now
+    let time = TimeOfAStep(by: clock)
     let killed = killedForMemory()
     let there = namesLeft(by: name)
     defer { note(whatIsLeftBy: name, since: there) }
     let made: Made
     do {
       try refuseIfInterrupted()
-      made = try during("the check \(part)/\(name)", work)
+      made = try TimeOfAStep.$current.withValue(time) {
+        try during("the check \(part)/\(name)", work)
+      }
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      RunTimer.current?.step("\(part)/\(name)", since: began, passed: false)
+      RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       throw PartStopped(
-        "\(name) failed after \(seconds(since: began))s: \(error)\(memory)", at: name)
+        "\(name) failed after \(time.said): \(error)\(memory)", at: name)
     }
-    RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
-    sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+    RunTimer.current?.step("\(part)/\(name)", took: time, passed: true)
+    sayLine(.passed("\(part): \(name) passed (\(time.said))"))
     passed.append(name)
     return made
   }
@@ -320,7 +327,7 @@ package final class Steps: ~Sendable {
     }
     if let recorded { try sayWhyItsPassServesNone(recorded, name, hasPassed: false) }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
-    let began = ContinuousClock.now
+    let time = TimeOfAStep(by: clock)
     let killed = killedForMemory()
     let beganAt = Date().timeIntervalSince1970
     let there = namesLeft(by: name)
@@ -337,7 +344,9 @@ package final class Steps: ~Sendable {
     }
     do {
       try refuseIfInterrupted()
-      let made = try during("the step \(part)/\(name)", work)
+      let made = try TimeOfAStep.$current.withValue(time) {
+        try during("the step \(part)/\(name)", work)
+      }
       try refuseIfInterrupted()
       var shipped: [ShippedFile]?
       if let ships, case .all = running {
@@ -346,8 +355,8 @@ package final class Steps: ~Sendable {
           throw error
         }
       }
-      RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
-      sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+      RunTimer.current?.step("\(part)/\(name)", took: time, passed: true)
+      sayLine(.passed("\(part): \(name) passed (\(time.said))"))
       if let shipped, let ships {
         shipping.append(
           (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
@@ -360,10 +369,10 @@ package final class Steps: ~Sendable {
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      RunTimer.current?.step("\(part)/\(name)", since: began, passed: false)
+      RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
-        .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
+        .failed("\(part): \(name) failed after \(time.said): \(error)\(memory)"))
       if case .all(let since) = running, let read, let recorded,
         let last = try known(name, { try lastPass(serving: recorded, of: since) }),
         !last.changedWhatIsRead(by: read),
