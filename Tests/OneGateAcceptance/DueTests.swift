@@ -105,8 +105,9 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
     try write(["copies": copies], in: folder)
     try run(
       [
-        "sh", "-c", "git -C \"$1\" notes --ref=gate-reads copy --stdin <\"$2\"/copies", "sh",
-        origin, folder,
+        "sh", "-c",
+        "git -C \"$1\" -c user.name=gate -c user.email=gate@example.com notes --ref=gate-reads copy --stdin <\"$2\"/copies",
+        "sh", origin, folder,
       ],
       output: .ofThisProcess, errors: .ofThisProcess)
     let ran = try attempt(
