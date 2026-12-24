@@ -260,6 +260,37 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   #expect(ran.failuresOfNoTest.isEmpty, "\(ran.failuresOfNoTest)")
 }
 
+/// The nodes of the tests and all beneath them are as Xcode 27.2 wrote them of what XCTExpectFailure and withKnownIssue let
+/// fail, but for their times and addresses, the first of a run that had its tests twice: nothing there is "Failed".
+@Test func aTestThatFailsAsItSaysItDoesPassesByXcodesRecordOfIt() throws {
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "Heron", "nodeType": "Test Plan", "result": "Passed", "children": [
+        {"name": "HeronTests", "nodeType": "Unit test bundle", "result": "Passed", "children": [
+          {"name": "known()", "nodeType": "Test Case", "nodeIdentifier": "known()", "result": "Expected Failure", "children": [
+            {"name": "Repetition 1", "nodeType": "Repetition", "nodeIdentifier": "1", "result": "Expected Failure", "children": [
+              {"name": "known in Testing", "nodeType": "Expected Failure"}]},
+            {"name": "Repetition 2", "nodeType": "Repetition", "nodeIdentifier": "2", "result": "Expected Failure", "children": [
+              {"name": "known in Testing", "nodeType": "Expected Failure"}]}]},
+          {"name": "knownOfOne(n:)", "nodeType": "Test Case", "nodeIdentifier": "knownOfOne(n:)", "result": "Passed", "children": [
+            {"name": "1", "nodeType": "Arguments", "result": "Expected Failure", "children": [
+              {"name": "known of one", "nodeType": "Expected Failure"}]},
+            {"name": "2", "nodeType": "Arguments", "result": "Passed"}]},
+          {"name": "Old", "nodeType": "Test Suite", "result": "Expected Failure", "children": [
+            {"name": "testExpected()", "nodeType": "Test Case", "nodeIdentifier": "Old/testExpected()", "result": "Expected Failure", "children": [
+              {"name": "known in XCTest", "nodeType": "Expected Failure"}]}]}]}]}]}
+      """#.utf8))
+  #expect(
+    ran.ends == [
+      "HeronTests/known()": "Expected Failure", "HeronTests/knownOfOne(n:)": "Passed",
+      "HeronTests/Old/testExpected()": "Expected Failure",
+    ])
+  #expect(ran.failed.isEmpty)
+  #expect(ran.failuresOfNoTest.isEmpty)
+  #expect(probe.refusal(listed: Set(ran.ends.keys), ran: ran) == nil)
+}
+
 /// What holds a failure is "Failed" too, and is no failure of its own then; one that a test expects is none.
 @Test func aSuiteThatFailedWithNothingInItThatDidIsAFailureOfNoTest() throws {
   func ran(_ inTheSuite: String) throws -> [String] {
