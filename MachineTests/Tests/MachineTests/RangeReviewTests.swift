@@ -534,8 +534,8 @@
     }
   }
 
-  /// Every review's unit stands in one slice, which has the machine's file's bound of all of them and no swap, and keeps the
-  /// bound of its own.
+  /// Every review's unit stands in one slice, which has the machine's file's bound of all of them and no swap, and one weight
+  /// against the user's other services, and it keeps the bound of its own.
   @Test func aReviewStandsInTheSliceThatBoundsAllOfThem() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let environment = ["HOME": home]
@@ -553,7 +553,7 @@
           until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
           unit=$(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | cut -d' ' -f1)
           echo "seen $(systemctl --user show "$unit" -p Slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
-          echo "seen $(systemctl --user show one_gate_reviews.slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
+          echo "seen $(systemctl --user show one_gate_reviews.slice -p MemoryMax -p MemorySwapMax -p CPUWeight | sort | tr '\\n' ' ')"
           kill -TERM $pid; wait $pid
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
@@ -561,7 +561,7 @@
       #expect(
         lines == [
           "seen MemoryMax=17179869184 MemorySwapMax=0 Slice=one_gate_reviews.slice ",
-          "seen MemoryMax=25769803776 MemorySwapMax=0 ",
+          "seen CPUWeight=20 MemoryMax=25769803776 MemorySwapMax=0 ",
         ], "\(seen.text)")
     }
   }

@@ -32,24 +32,31 @@ struct MemoryOfReviews: Equatable, Sendable {
   }
 }
 
-/// Bounds what every review of the machine takes together, those of a call by hand too, by the slice their sandboxes stand
+/// How much of the processors all reviews together have where the user's other services want them too, beside the 100 that
+/// systemd gives `app.slice`, in which those stand: a review is waited for by nobody, and has all that they leave.
+private let weightOfTheReviews = 20
+
+/// Bounds what every review of the machine takes together, and weighs that against the user's other services, those of a call by hand too, by the slice their sandboxes stand
 /// in, before the first of them starts: set for as long as the machine is up, in place of what a command before set, and
 /// read back, as a file of the user's systemd may say otherwise and win. A slice that has another bound then is refused.
 func boundTheReviews(to memory: MemoryOfReviews) throws {
   // where there is no systemd, no sandbox starts either, which the look for one says (`programsNotInASandbox`)
   #if os(Linux)
     let slice = ReviewSandbox.slice
-    let wanted = ["MemoryMax=\(memory.bytes)", "MemorySwapMax=0"]
+    let wanted = [
+      "MemoryMax=\(memory.bytes)", "MemorySwapMax=0", "CPUWeight=\(weightOfTheReviews)",
+    ]
     let set: String
     do {
       _ = try answer(["systemctl", "--user", "set-property", "--runtime", slice] + wanted)
       set = try answer([
         "systemctl", "--user", "show", slice, "--property=MemoryMax", "--property=MemorySwapMax",
+        "--property=CPUWeight",
       ])
     } catch {
       try refuseIfInterrupted()
       throw Refused(
-        "the memory of the reviews has no bound, so none is begun: \(error)\n\(whatASandboxNeeds)")
+        "the reviews have no bound together, so none is begun: \(error)\n\(whatASandboxNeeds)")
     }
     guard Set(set.split(separator: "\n").map(String.init)) == Set(wanted) else {
       throw Refused(
@@ -116,7 +123,7 @@ struct ReviewSandbox {
       .subtracting(given + ["USER", "LOGNAME", "SHELL"]).sorted()
     var properties = [
       // of a build's: the largest of a repository's own whole gate needs less
-      "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue", "CPUWeight=20",
+      "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue",
       "RuntimeMaxSec=\(bound)", "TimeoutStopSec=10",
       // nothing of the machine but what is bound below
       "TemporaryFileSystem=/:ro /dev/shm", "PrivatePIDs=yes", "PrivateIPC=yes",

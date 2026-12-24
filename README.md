@@ -186,7 +186,8 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
   The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
   the bound that each has: OneGate gives it to the slice of the user's systemd that every sandbox stands in, before the
-  first starts, and refuses a run whose slice has another.
+  first starts, with a weight on the processors below that of the user's other services, and refuses a run whose slice has
+  another of either.
   It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
   (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
