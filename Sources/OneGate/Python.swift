@@ -305,7 +305,7 @@ private func basedpyright(
   for check in pyrightChecksLeftOut { configuration[check] = "none" }
   let file = "\(scratch)/pyrightconfig.json"
   try JSONSerialization.data(withJSONObject: configuration).write(to: URL(fileURLWithPath: file))
-  let (end, output) = try attempt(
+  let (end, output, errors) = try attemptWithErrorsApart(
     [
       "node", try PinnedTool.basedpyright.fetched(), "--project", file, "--outputjson",
       "--warnings",
@@ -314,7 +314,8 @@ private func basedpyright(
     let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
     !report.generalDiagnostics.isEmpty || end == .exited(0)
   else {
-    throw Refused("\(output)\nbasedpyright ended with \(end) and no finding it reports as JSON")
+    throw Refused(
+      "\(output)\n\(errors)\nbasedpyright ended with \(end) and no finding it reports as JSON")
   }
   guard report.summary.filesAnalyzed >= files.count else {
     throw Refused(
@@ -403,15 +404,15 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     switch lockEnd {
     case .exited(0):
       throw Refused(
-        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+        "\(output.asOneLog)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
           + install)
     case .exited(1):
       throw Refused(
-        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+        "\(lockSaid.asOneLog)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
       )
     default:
       throw Refused(
-        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+        "\(lockSaid.asOneLog)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
           + "\(lockEnd): mend what uv says above, in \(place)")
     }
   }

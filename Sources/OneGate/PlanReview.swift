@@ -112,6 +112,12 @@ struct Reviewer: Equatable {
       throw Refused("\(which) gives no environment as an object of variables: \(wanted)")
     }
     func isAVariable(_ name: String) -> Bool { name.wholeMatch(of: /[A-Z_][A-Z0-9_]*/) != nil }
+    let givenTwice = ReviewSandbox.itsOwnVariables.filter { environment[$0] != nil }
+    guard givenTwice.isEmpty else {
+      throw Refused(
+        "\(which) has \(givenTwice.joined(separator: ", ")) in its environment, which each sandbox gives by itself: "
+          + "take it out there: \(wanted)")
+    }
     guard environment.allSatisfy({ isAVariable($0.key) && isAVariable($0.value) }) else {
       // not repeated, as a key written there in place of a name would be printed by every command that reads the file
       throw Refused(
@@ -184,15 +190,62 @@ func planNoteLine(
     "\(reviewer.name) \(reviewer.model) plan \(isFirst ? "none" : "\(commit)^")..\(commit) \(given)"
 }
 
-/// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
-/// else a spent quota where either stream says so, as which one an agent says it on is its own, else a failure in
-/// OneGate's words. A finished answer may quote the words of a spent quota.
-func reviewEnd(_ ended: End, answer: String, errors: String, quotaSpent: String) -> ReviewEnd {
-  let last = answer.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
-  if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
-    return .points(Int(count.output.1) ?? 0)
+/// Where a review's points stand, by which the count of its last line is checked.
+enum PointsOfAReview {
+  /// Each under a heading `### <n>. <title>` of the answer, as `planPrompt` asks.
+  case headings
+  /// Each in a file of its own, which `foundAnswer` counts.
+  case files
+}
+
+/// Whether a reviewer came to its own end: no bound and no signal ended it. Its sandbox gives a signal's end as a status,
+/// 128 and the signal's number by catatonit, and 255 by systemd-run where the signal ended the unit's first program. The
+/// unit's own time is past this program's bound, so none ends by it.
+private func endedByItself(_ end: End) -> Bool {
+  switch end {
+  case .exited(let status): status <= 128
+  case .signaled, .stopped: false
   }
-  if answer.contains(quotaSpent) || errors.contains(quotaSpent) { return .quotaSpent }
+}
+
+/// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
+/// which has to be that of its points where they are `headings`, and 0 beside no line that begins as a heading of any form;
+/// else a spent quota where it ended by itself and the last lines of either stream say so, as which one an agent says it
+/// on is its own; else a failure in OneGate's words. Any answer may quote the words of a spent quota, so they are read in
+/// none that was cut short by a bound or a signal, and on the errors alone where the answer had begun its points.
+func reviewEnd(
+  _ ended: End, answer: String, errors: String, quotaSpent: String, pointsAre place: PointsOfAReview
+) -> ReviewEnd {
+  func linesSaid(_ text: String) -> [Substring] {
+    text.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }
+  }
+  let said = linesSaid(answer)
+  let last = said.last ?? ""
+  // in any form a reviewer may give it, as `## 1. A` or `### 1) A`
+  let begunPoints = said.count { $0.prefixMatch(of: /\s*#+\s*[0-9]/) != nil }
+  if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
+    guard let points = Int(count.output.1) else {
+      return .failed(
+        "its last line gives a count of \(count.output.1.count) digits, which is no count of points"
+      )
+    }
+    let headings = said.count { $0.wholeMatch(of: /### [0-9]+\. .*\S.*/) != nil }
+    guard place == .files || headings == points else {
+      return .failed(
+        "its last line says \(points) points, and it holds \(headings) headings ### <n>. <title>")
+    }
+    guard place == .files || points > 0 || begunPoints == 0 else {
+      return .failed(
+        "its last line says 0 points, and lines of it begin as a point's heading does, with #s and a number: "
+          + "\(begunPoints)")
+    }
+    return .points(points)
+  }
+  // the last thing such a reviewer says, while a review quotes the words of its plan anywhere
+  let saysSo = [begunPoints == 0 ? said : [], linesSaid(errors)].contains { stream in
+    stream.suffix(3).contains { $0.contains(quotaSpent) }
+  }
+  if endedByItself(ended), saysSo { return .quotaSpent }
   guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended)") }
   guard !last.isEmpty else {
     return .failed(
@@ -211,7 +264,8 @@ func planPrompt(own: String, repository: String, commit: String, plans: [String]
     \(plans.joined(separator: ", ")). Your working folder is the repository at that commit, read-only, with the paths \
     that may hold secrets left out (\(leftOut)).
 
-    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order. Nothing \
+    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order, and begin \
+    no other line with #s and a number: an answer with more or fewer points than its last line says is a failed review. Nothing \
     found is a normal answer. The last line of your answer is `Points raised: <n>`, the number of points (0 for \
     nothing found).
     """
@@ -241,7 +295,7 @@ func reviewPlan(
     git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
   guard fetched.end == .exited(0) else {
     throw Refused(
-      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text)); a plan is reviewed as origin "
+      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
@@ -296,8 +350,7 @@ func reviewPlan(
 /// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
 /// plan, another one where this commit changes it.
 private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
-  let notes = try fetchReviewNotes(repository: plan.root, bound: networkBound)
-  guard notes.isEmpty else { throw Refused(notes) }
+  try fetchReviewNotes(repository: plan.root, bound: networkBound)
   for path in plan.plans {
     let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)
     let short = added.prefix(12)
@@ -332,13 +385,12 @@ struct PlanToReview {
 
   /// Refused where origin holds no such commit in the checkout `root`, whose origin was fetched.
   init(_ given: String, in root: String, of repository: String) throws {
-    let found = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(given)^{commit}"]), in: root)
-    guard found.end == .exited(0), !found.text.isEmpty else {
+    guard
+      let commit = try commitNamed(given, whichTells: "whether \(given) is a commit", in: root)
+    else {
       throw Refused(
         "there is no commit \(given) in \(root): push it, fetch it, then run the command again")
     }
-    let commit = found.text
     let branches = try OneGate.answer(
       git(["branch", "--remotes", "--contains", commit, "--format=%(refname)"]), in: root)
     guard branches.split(separator: "\n").contains(where: { $0.hasPrefix("refs/remotes/origin/") })
@@ -414,11 +466,35 @@ func inTurn<Made>(
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
 func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
   for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer, home: home) }
-  try refuseUnlessASandboxStarts(shown: shown)
+  let named = reviewers.map { ($0, programsNamedToRun(theScript: $0.program)) }
+  let missing = try programsNotInASandbox(Set(named.flatMap(\.1)).sorted(), shown: shown)
+  // else each review by it would be noted as one that failed
+  for (reviewer, programs) in named {
+    guard let program = programs.first(where: missing.contains) else { continue }
+    throw Refused(
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), whose "
+        + "first line names \(program) to run it, which is not in a review's sandbox: install it, or where it stands "
+        + "outside the system's own folders give its folder among \"shown\" in that file")
+  }
 }
 
-/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, or whose variables one-gate
-/// was not started with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
+/// The programs a script's first line names to run it: the one after `#!` and, where that is env, the one env is to look
+/// for on the PATH, but behind an option of env's other than -S, as an option may take the word after it. None for a
+/// program that is no script.
+func programsNamedToRun(theScript file: String) -> [String] {
+  guard let first = firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
+  let words = first.dropFirst(2).split { $0 == " " || $0 == "\t" }.map(String.init)
+  guard let program = words.first else { return [] }
+  guard (program as NSString).lastPathComponent == "env",
+    let named = words.dropFirst().first(where: { $0 != "-S" && !$0.contains("=") }),
+    !named.hasPrefix("-")
+  else { return [program] }
+  return [program, named]
+}
+
+/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, whose program may not be
+/// run, or whose variables one-gate was not started with, as systemd-run leaves out in silence a variable it is to pass
+/// on and does not find.
 private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
   let missing = reviewer.environment.values.sorted().filter {
     (environmentOfTheGate[$0] ?? "").isEmpty
@@ -441,9 +517,16 @@ private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
     guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
     else {
       throw Refused(
-        "the machine's file \(reviewFileInHome) gives the reviewer the \(key) \(path), which is no file by its whole path "
+        "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the \(key) \(path), which is no file by its whole path "
           + "on this machine: write the path of the file")
     }
+  }
+  // else each review by it would be noted as one that failed
+  guard FileManager.default.isExecutableFile(atPath: reviewer.program) else {
+    throw Refused(
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), which "
+        + "this user may not run: \(typedInAShell(["chmod", "+x", reviewer.program])), or write the path of its program"
+    )
   }
 }
 
@@ -469,7 +552,8 @@ private func reviewed(
       let answer = try runReviewer(
         reviewer, prompt: prompt, shown: shown,
         mounts: [Mount(on: tree, at: workdir, readOnly: true)],
-        workdir: workdir, bound: reviewBound, home: home, folder: folder, say: say)
+        workdir: workdir, pointsAre: .headings, bound: reviewBound, home: home, folder: folder,
+        say: say)
       let file = plan.answer(of: reviewer, home: home)
       try FileManager.default.createDirectory(
         atPath: folderHolding(file), withIntermediateDirectories: true)
@@ -496,7 +580,13 @@ private func note(
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
 }
 
-/// The points of a finished review told to the repository's session.
+/// The most UTF-16 units of an answer that are told, whose bytes are three times as many at the most: the message is one
+/// word of a command, and Linux starts no program with a word of 128 KiB. It leaves room for what a program that tells
+/// writes around the message, as one that sends it on by a command of its own.
+private let toldOfAnAnswer = 32 * 1024
+
+/// The points of a finished review told to the repository's session: the answer, or of one past `toldOfAnAnswer` its
+/// beginning and the file that holds it whole.
 private func tell(
   _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, home: String, say: (Line) -> Void
 ) throws {
@@ -504,28 +594,50 @@ private func tell(
     return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
   }
   let answer = plan.answer(of: reviewer, home: home)
-  let said = try String(contentsOfFile: answer, encoding: .utf8)
+  let (beginning, leavesOut) = cutWithoutKeys(
+    try String(contentsOfFile: answer, encoding: .utf8), to: .firstCharacters(toldOfAnAnswer))
+  let host = ProcessInfo.processInfo.hostName
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
     + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
-    + "\(ProcessInfo.processInfo.hostName). Weigh each point against the plan and the code, change the plan where one "
-    + "holds, then build it. Its answer:\n\n"
-    + withoutKeys(said).trimmingCharacters(in: .whitespacesAndNewlines)
+    + "\(host). Weigh each point against the plan and the code, change the plan where one "
+    + "holds, then build it. "
+    + (leavesOut
+      ? "Its answer is too long to be told whole: read the file \(answer) on \(host), which begins:\n\n"
+      : "Its answer:\n\n")
+    + beginning.trimmingCharacters(in: .whitespacesAndNewlines)
   let words = reviewer.tell.map {
     $0 == "{repository}" ? plan.repository : $0 == "{message}" ? message : $0
   }
-  let told = try attempt(words, stoppingAfter: networkBound)
-  guard told.end == .exited(0) else {
+  let program = words[0]
+  switch ToldASession(by: words, stoppingAfter: networkBound) {
+  case .taken: break
+  case .notSent(let why):
+    try refuseIfInterrupted()
+    // a refusal to start it may hold the whole message, one of its words
     throw Refused(
-      "the review is noted, and its points were not told: \(named(words)) ended with \(told.end): "
-        + "\(why(told.text)); send \(answer) to the session of \(plan.repository)")
+      "the review is noted, and its points were not told: \(why.replacing(message, with: "{message}")); send "
+        + "\(answer) to the session of \(plan.repository)")
+  case .notKnown(let why):
+    let notKnown =
+      "the review is noted, and whether its points were told is not known: \(why.replacing(message, with: "{message}"))"
+      + "; look first whether the session of \(plan.repository) has them, and send it \(answer) only where it has not"
+    // a signal's own line is the last one, and says nothing of this
+    if isInterrupted { say(.failed("one-gate review: \(notKnown)")) }
+    try refuseIfInterrupted()
+    throw Refused(notKnown)
   }
-  say(.passed("one-gate review: its \(points) points told by \(named(words))"))
+  say(
+    .passed(
+      leavesOut
+        ? "one-gate review: of the answer with its \(points) points the beginning alone was told by \(program), as it is "
+          + "too long, with the file that holds it whole, \(answer)"
+        : "one-gate review: its \(points) points told by \(program)"))
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
-/// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
-/// gate would read as a review.
+/// written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are and a push that
+/// origin refuses leaves none.
 func appendNote(
   _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String,
   say: (Line) -> Void
@@ -549,7 +661,7 @@ func appendNote(
     git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root, stoppingAfter: networkBound)
   guard pushed.end == .exited(0) else {
     throw Refused(
-      "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text)); "
+      "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text.asOneLog)); "
         + "run \(again) again once that is mended")
   }
 }
@@ -558,8 +670,7 @@ func appendNote(
 func fetchForReviews(_ clone: String) throws {
   _ = try answer(
     git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
-  let notes = try fetchReviewNotes(repository: clone, bound: networkBound)
-  guard notes.isEmpty else { throw Refused(notes) }
+  try fetchReviewNotes(repository: clone, bound: networkBound)
 }
 
 /// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, each with

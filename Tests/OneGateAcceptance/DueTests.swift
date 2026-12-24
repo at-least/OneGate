@@ -61,12 +61,12 @@ private func memoryHeld(ofAMainOf commits: Int, itsFirstPassed: Bool) throws -> 
     }
     let ran = try attempt(
       [try besideTheTests("interrupted-gate"), "due", "--each", "\(folder)/clones"], in: folder)
-    try #require(ran.end == .exited(0), "\(ran.text)")
+    try #require(ran.end == .exited(0), "\(ran.text.asOneLog)")
     let last = itsFirstPassed ? first : "none"
-    try #require(ran.text.contains(#""lastPassed":"\#(last)""#), "\(ran.text)")
-    let said = try #require(ran.text.split(separator: "\n").last)
+    try #require(ran.text.asOneLog.contains(#""lastPassed":"\#(last)""#), "\(ran.text.asOneLog)")
+    let said = try #require(ran.text.asOneLog.split(separator: "\n").last)
     held = try #require(
-      Int(said.replacing("held at most ", with: "", maxReplacements: 1)), "\(ran.text)")
+      Int(said.replacing("held at most ", with: "", maxReplacements: 1)), "\(ran.text.asOneLog)")
   }
   return held
 }
@@ -112,8 +112,8 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
       output: .ofThisProcess, errors: .ofThisProcess)
     let ran = try attempt(
       ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
-    #expect(ran.end == .exited(0), "\(ran.text)")
-    #expect(ran.text.contains(#""lastPassed":"\#(first)""#), "\(ran.text)")
-    #expect(!ran.text.contains(#""run":"one-gate reads"#), "\(ran.text)")
+    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    #expect(ran.text.asOneLog.contains(#""lastPassed":"\#(first)""#), "\(ran.text.asOneLog)")
+    #expect(!ran.text.asOneLog.contains(#""run":"one-gate reads"#), "\(ran.text.asOneLog)")
   }
 }

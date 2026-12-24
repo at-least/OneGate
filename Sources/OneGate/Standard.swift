@@ -186,10 +186,12 @@ func isInAFolderLeftOut(_ path: String, hiddenFoldersRead: Bool) -> Bool {
 }
 
 /// The filter of a key with a name (`git-crypt init -k me`) is `git-crypt-me`.
+func isAFilterOfGitCrypt(_ filter: some StringProtocol) -> Bool {
+  filter == "git-crypt" || filter.hasPrefix("git-crypt-")
+}
+
 func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<String> {
-  try filesOf("filter", among: paths, repository: repository) {
-    $0 == "git-crypt" || $0.hasPrefix("git-crypt-")
-  }
+  try filesOf("filter", among: paths, repository: repository) { isAFilterOfGitCrypt($0) }
 }
 
 /// Those of `paths` whose attribute `name` in .gitattributes has a value `isAsked` takes. Asked of git for each path, as

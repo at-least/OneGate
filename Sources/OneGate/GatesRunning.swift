@@ -6,14 +6,14 @@ package func gatesRunning() throws -> [String] {
   // not ps, which on macOS no program in a sandbox may start, as it is setuid root; -a takes in on macOS what started
   // this program, which a gate may be
   let words = ["pgrep", "-afl", " (test|reads)( |$)"]
-  let (end, text) = try attempt(words)
+  let (end, processes, errors) = try attemptWithErrorsApart(words)
   // what pgrep ends with where it finds none
   if end == .exited(1) { return [] }
   guard end == .exited(0) else {
     throw Refused(
-      "the gates that run are not known: \(words.joined(separator: " ")) \(end): \(text)")
+      "the gates that run are not known: \(words.joined(separator: " ")) \(end): \(errors)")
   }
-  return gatesRunning(among: text)
+  return gatesRunning(among: processes)
 }
 
 /// `processes` is a line for each, its number and its words. `one-gate test-main` and what starts a gate (a shell, strace,

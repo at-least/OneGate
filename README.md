@@ -54,7 +54,7 @@ system does not let it.
   Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
   `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
   the plan has a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer
-  failed for its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
+  failed for its spent quota, where origin's notes could be fetched, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
@@ -163,10 +163,13 @@ system does not let it.
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
   that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
-  reviewer, its points are told to the repository's session by the program the machine's file gives, and its answer
+  reviewer, its points are told to the repository's session by the program the machine's file gives in `tell`, whose exit statuses
+  are those of `<tell>` of `one-gate test-main` (below), those of a long
+  answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
-  not finish. A spent quota, which either may say, is noted so and holds no work back; any other failure is noted in
+  not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
+  alone where its answer had begun its points, is noted so and holds no work back; any other failure is noted in
   OneGate's words and refused; either is noted once every reviewer has answered, so that no work goes on before the last
   has read the plan. A value of `environment` on either is a failure of which nothing is kept.
 - `one-gate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
@@ -1111,9 +1114,14 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since
   the last full pass and the files all was printed to go to the repository's session by `<tell> linux|macos --from
   one-gate <repository> <text>`, the system whose gate it is about, once for the same steps in `toldAgainAfter` in
-  Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
-  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, cut to
-  `charactersOfAnAlert` there, as does a repository that could not be run for as long.
+  Sources/OneGateBackground/Schedule.swift. `<tell>` ends with 0 where the session has the
+  message, with 3 where it sent nothing, and with any other status where it does not know (its messenger gave no answer
+  in time, its connection broke), its words saying where to look. A message is sent again at each look where `<tell>`
+  ended with 3 or did not start, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift it goes to the user
+  by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as long. At any
+  other end, a signal and the bound among them, it is not sent again, as the same work would be done twice: the log and
+  the user are told once, with the program's words, that it is not known whether the session has it. An alert that did
+  not go is tried again at each look.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
@@ -1296,8 +1304,8 @@ does a process that is traced already; on macOS it ends with 1, notes nothing an
 ### A commit, or a text to publish
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
-the lines it adds) for keys that give access to a service, in every repository, and for the names of the owner's private
-repositories, in a public one, for a hook before each push; `one-gate
+the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not, in
+every repository, and for the names of the owner's private repositories, in a public one, for a hook before each push; `one-gate
 private-names --text <file>` reads a file's text for both, for a text about to be published where the repository's
 readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name written as the words,
 saying on standard error, as a line of JSON, how many places of each name and how many keys of each kind were. Each runs inside the checkout of the
@@ -1316,6 +1324,12 @@ finding says. Left as they were written are whatever a program that one-gate sta
 straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and
 what is kept on the machine: the logs, a reviewer's answers and all that a failed step printed, which a run on GitHub's
 machines keeps as an artifact.
+
+A file that a commit's own `.gitattributes` gives to git-crypt, by the filter `git-crypt` or `git-crypt-<key>`, and that
+stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, before any
+name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that
+is asked); it needs git 2.41 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
+is not asked, as an unlocked checkout holds its secrets in plaintext.
 
 `one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads
 all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is

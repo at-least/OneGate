@@ -229,7 +229,8 @@ private func onTheStandIn(
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
       .filter { $0 != "\(settled)\n" }
     return Ran(
-      end: end, text: text, log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
+      end: end, text: text.asOneLog,
+      log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
       left: left, holds: try FileManager.default.contentsOfDirectory(atPath: "\(state)/holds"))
   }
 }
@@ -338,7 +339,9 @@ func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo(isOneKept: Bool, name
 }
 
 /// Runs `one-gate simulator` once more in a folder of the stand-in's.
-private func runOfTrue(in folder: String, _ state: String) throws -> (end: End, text: String) {
+private func runOfTrue(in folder: String, _ state: String) throws -> (
+  end: End, text: OutputAndErrors
+) {
   try attempt(
     [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}"],
     in: folder, environment: .ofThisProcess(adding: environment(of: state)))
@@ -357,10 +360,10 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
     if let verb = verbThatTakesHours { try write(["\(verb)-does": agesHolds], in: state) }
     try write(["clone-late": "", "clone-signals": ""], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(128 + SIGTERM), "\(text)")
+    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text)")
-    let last = try #require(text.split(separator: "\n").last)
+    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text.asOneLog)")
+    let last = try #require(text.asOneLog.split(separator: "\n").last)
     #expect(
       last.contains(
         " Left: the simulator \(name), if Apple's service still makes it: "),
@@ -368,11 +371,12 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told)")
+    #expect(next == .exited(0), "\(told.asOneLog)")
     #expect(
-      told.contains("simulator: deleted \(name), which is of a gate that has ended"), "\(told)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
+      told.asOneLog.contains("simulator: deleted \(name), which is of a gate that has ended"),
+      "\(told.asOneLog)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told.asOneLog)")
   }
 }
 
@@ -384,18 +388,19 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
       #"rm "$state/clone-does"; echo "$4" >"$state/asked"; kill -KILL $PPID; exit 1"#
     try write(["rename-does": agesHolds, "clone-does": kills], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .signaled(SIGKILL), "\(text)")
+    #expect(end == .signaled(SIGKILL), "\(text.asOneLog)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text)")
+    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text.asOneLog)")
     let (between, before) = try runOfTrue(in: folder, state)
-    #expect(between == .exited(0), "\(before)")
+    #expect(between == .exited(0), "\(before.asOneLog)")
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told)")
+    #expect(next == .exited(0), "\(told.asOneLog)")
     #expect(
-      told.contains("simulator: deleted \(name), which is of a gate that has ended"), "\(told)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
+      told.asOneLog.contains("simulator: deleted \(name), which is of a gate that has ended"),
+      "\(told.asOneLog)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
   }
 }
 
@@ -490,9 +495,11 @@ private func plantASettled(in state: String) throws {
     try #require(flock(holding, LOCK_EX | LOCK_NB) == 0)
     // the test holds the file throughout, so a run that waited for it without end would not end with this refusal
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(1), "\(text)")
-    #expect(text.contains("\(held) is held by another process, though this run has"), "\(text)")
-    #expect(text.contains("lsof '\(held)' names the process"), "\(text)")
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains("\(held) is held by another process, though this run has"),
+      "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("lsof '\(held)' names the process"), "\(text.asOneLog)")
   }
 }
 
@@ -581,17 +588,17 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     try plantASettled(in: state)
     try write(["clone-late": ""], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(0), "\(text)")
+    #expect(end == .exited(0), "\(text.asOneLog)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(text.contains("simulator: deleted \(name)"), "\(text)")
+    #expect(text.asOneLog.contains("simulator: deleted \(name)"), "\(text.asOneLog)")
     let another = "another simulator \(name), if Apple's service still makes it: "
-    #expect(text.contains("simulator: may be left: \(another)"), "\(text)")
+    #expect(text.asOneLog.contains("simulator: may be left: \(another)"), "\(text.asOneLog)")
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
+    #expect(next == .exited(0), "\(told.asOneLog)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told.asOneLog)")
   }
 }
 
@@ -626,14 +633,14 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     let (_, text) = try attempt(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), state],
       environment: .ofThisProcess(adding: environment(of: state)))
-    #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
+    #expect(text.asOneLog.hasSuffix("\(128 + SIGPIPE)"), "\(text.asOneLog)")
     // its reader wanted no more
-    #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
-    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
+    #expect(!text.asOneLog.contains("gate: SIGPIPE, "), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text.asOneLog)")
     #expect(
       try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices").sorted()
         == [".keep", "kept"])
-    #expect(said(in: "\(state)/calls").contains("simctl delete id-"), "\(text)")
+    #expect(said(in: "\(state)/calls").contains("simctl delete id-"), "\(text.asOneLog)")
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
 }
@@ -925,14 +932,14 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
         try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "sh", "-c", work,
         "{udid}",
       ], in: folder, environment: .ofThisProcess(adding: environment(of: state)))
-    #expect(ended == end, "\(text)")
+    #expect(ended == end, "\(text.asOneLog)")
     if let itsOwn {
       #expect(
-        text.contains(
+        text.asOneLog.contains(
           " had ended with exit status \(itsOwn) before this: the work on the simulator had ended, and no error of it is "
-            + "this: the simulator one-gate-repository-repository-"), "\(text)")
+            + "this: the simulator one-gate-repository-repository-"), "\(text.asOneLog)")
     }
-    #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text)")
+    #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text.asOneLog)")
     #expect(said(in: "\(state)/turn-free") == "")
   }
 }
@@ -953,7 +960,7 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
       in: folder, environment: .ofThisProcess(adding: environment(of: state)),
       stoppingAfter: secondsUntilATestGivesUp)
     let all = said(in: "\(state)/said")
-    #expect(end == .exited(128 + SIGTERM), "\(text)\n\(all)")
+    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)\n\(all)")
     #expect(all.contains(" s into the wait for this Mac's turn for an iOS simulator"), "\(all)")
     #expect(all.contains("gate: ended by SIGTERM, exit status 143, "), "\(all)")
     #expect(all.contains(" Left: nothing it knows of."), "\(all)")
@@ -1000,9 +1007,9 @@ private func stepOnASimulator(
       [gate, "steps-on-simulators", "\(state)/holds"], in: folder,
       environment: .ofThisProcess(adding: environment(of: state)),
       stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(1), "\(text)")
-    #expect(text.contains(inWorkThatHasOne), "\(text)")
-    #expect(!text.contains(waits), "\(text)")
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains(inWorkThatHasOne), "\(text.asOneLog)")
+    #expect(!text.asOneLog.contains(waits), "\(text.asOneLog)")
   }
 }
 
@@ -1015,9 +1022,9 @@ private func stepOnASimulator(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
       environment: .ofThisProcess(adding: environment(of: state)),
       stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(1), "\(text)")
-    #expect(text.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text)")
-    #expect(!text.contains(waits), "\(text)")
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text.asOneLog)")
+    #expect(!text.asOneLog.contains(waits), "\(text.asOneLog)")
   }
 }
 
@@ -1062,7 +1069,7 @@ private func stepOnASimulator(
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "holds-lock", name, "\(state)/ready"],
       stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text)")
+    #expect(end == .exited(0), "\(text.asOneLog)")
     #expect(
       try background.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(143),
       "\(said(in: output))")

@@ -10,7 +10,7 @@ import Testing
       "sh", "-c", "cat /proc/self/oom_score_adj; sh -c 'cat /proc/self/oom_score_adj'",
     ])
     #expect(end == .exited(0))
-    #expect(text == "900\n900")
+    #expect(text.asOneLog == "900\n900")
   }
 
   /// In a process of its own, as every test that starts a program changes this one's score meanwhile.

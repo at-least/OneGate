@@ -1,5 +1,4 @@
 import Foundation
-import ProcessRunner
 
 /// One test step of a run whose programs' opened files are written down, by the machine's clock.
 struct StepRan: Codable, Equatable {

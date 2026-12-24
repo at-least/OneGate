@@ -21,6 +21,8 @@ let reviewNotesFetched = "refs/notes/one-gate-commit-review/"
 /// origin holds alone, so a plan not yet pushed is refused with that fix. A plan whose every reviewer's newest review
 /// failed as its quota is spent holds nothing back, which is said: a quota may be days away, and another reader is asked
 /// about the plan meanwhile. One that a reviewer failed on for any other reason holds the work, as that can be mended.
+/// Where origin's notes cannot be fetched, those fetched before are read: a finished review stays one, so it lets the work
+/// pass, and it is said that origin was not asked; a spent quota lets nothing through, as a line after it may say more.
 /// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub,
 /// `one-gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and passes.
 package func refuseWorkOnPlansNotReviewed(
@@ -79,7 +81,7 @@ package func refuseWorkOnPlansNotReviewed(
     return
   }
   let root = try answer(git(["rev-parse", "--show-toplevel"]), in: repository)
-  var fetched: String?
+  var notes: NotesOfOrigin?
   var off: [String] = []
   var reviewed: [String] = []
   var unreviewed: [String] = []
@@ -140,27 +142,37 @@ package func refuseWorkOnPlansNotReviewed(
               + "is committed alone, then push that commit before the work it plans"))
       continue
     }
-    if fetched == nil { fetched = try fetchReviewNotes(repository: repository, bound: fetchBound) }
+    let fetched = try notes ?? NotesOfOrigin(fetchedInto: repository, bound: fetchBound)
+    notes = fetched
     let lines = try reviewLines(of: added, repository: repository)
     let failed: [String]
     switch NotedOnAPlan(lines: lines) {
     case .finished:
       reviewed.append("\(plan) (\(short.prefix { $0 != " " }))")
       continue
+    case .noQuota(let newest) where fetched.whyNotFetched != nil: failed = newest
     case .noQuota(let newest):
       unreviewed.append(
         "\(plan) (\(short.prefix { $0 != " " })): \(newest.joined(separator: "; "))")
       continue
     case .unfinished(let lines): failed = lines
     }
+    let isKnown = try fetched.whyNotFetched == nil || holdsReviewNotes(repository)
     off.append(
-      "\(plan), added by commit \(short), has no finished plan review noted on it in origin's \(reviewNotesOnOrigin)*"
+      "\(plan), added by commit \(short), has no finished plan review noted on it in "
+        + (isKnown
+          ? "origin's \(reviewNotesOnOrigin)*"
+          : "this clone, which holds none of origin's \(reviewNotesOnOrigin)*")
+        + (isKnown && fetched.whyNotFetched != nil ? " as they were fetched last" : "")
         + (failed.isEmpty ? "" : " (\(failed.joined(separator: "; ")))")
-        + (fetched.map { $0.isEmpty ? "" : "; \($0)" } ?? "")
+        + (fetched.whyNotFetched.map {
+          "; \($0)\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds "
+            + "none, the plan is still to be reviewed"
+        } ?? "")
         + (beside.isEmpty
           ? ": review it with one-gate review plan \(added) in a clone of it on the Linux machine that reviews "
             + "plans, whose ~/\(reviewFileInHome) gives reviewers"
-          : ", and that commit also changes \(beside.joined(separator: ", ")): one-gate review reviews as a plan only "
+          : ". That commit also changes \(beside.joined(separator: ", ")): one-gate review reviews as a plan only "
             + "a commit of documents alone, and one-gate review plan refuses any other, so where one of those is no document, "
             + "delete the plan in a commit, then add it again in a commit of its own and push that; else run its "
             + "review with one-gate review plan \(added) in \(root)"))
@@ -182,7 +194,8 @@ package func refuseWorkOnPlansNotReviewed(
     say(
       .passed(
         "gate: each \(unreviewed.isEmpty ? "" : "other ")plan in \(plansFolder) has a finished plan review noted on the "
-          + "commit that added it: \(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)")
+          + "commit that added it: \(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)"
+          + (notes?.whyNotFetched.map { "; origin was not asked for newer notes: \($0)" } ?? ""))
     )
   }
 }
@@ -253,24 +266,48 @@ func isAFinishedPlanReview(_ line: String) -> Bool {
     && words[4].allSatisfy { $0.isASCII && $0.isNumber }
 }
 
-/// Origin's review notes fetched into `reviewNotesFetched`: "" when fetched, else what git said, with its status.
-/// The flags and bound are fetchNotes's, as for origin's gate notes.
-func fetchReviewNotes(repository: String, bound: Int) throws -> String {
+/// Whether origin's review notes are those of now, for the check of plans, which goes on without them.
+private struct NotesOfOrigin {
+  /// Nil where they were fetched.
+  let whyNotFetched: String?
+
+  init(fetchedInto repository: String, bound: Int) throws {
+    do {
+      try fetchReviewNotes(repository: repository, bound: bound)
+      whyNotFetched = nil
+    } catch let refused as Refused {
+      try refuseIfInterrupted()
+      whyNotFetched = refused.description
+    }
+  }
+}
+
+/// Origin's review notes fetched into `reviewNotesFetched`, refused with what git said where they are not. The flags and
+/// bound are fetchNotes's, as for origin's gate notes.
+func fetchReviewNotes(repository: String, bound: Int) throws {
   let (end, said) = try attempt(
     git(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
         "+\(reviewNotesOnOrigin)*:\(reviewNotesFetched)*",
       ]), in: repository, stoppingAfter: bound)
-  return end == .exited(0)
-    ? "" : "origin's notes were not fetched, git fetch ended with \(end): \(said)"
+  guard end == .exited(0) else {
+    throw Refused(
+      "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end)
+  }
 }
 
-/// Every line of the review notes on `commit`, of each ref of the checkout's own and each fetched from origin. A note git
-/// cannot read is refused, as without it a plan already reviewed would be taken for one that waits.
+/// Whether origin's review notes were fetched here once.
+private func holdsReviewNotes(_ repository: String) throws -> Bool {
+  try !answer(git(["for-each-ref", "--count=1", reviewNotesFetched]), in: repository).isEmpty
+}
+
+/// Every line of the review notes on `commit` in the refs fetched from origin, as `linesNoted` reads a range's: a line
+/// that the checkout's own `reviewNotesOnOrigin` holds alone is no review origin has. A note git cannot read is
+/// refused, as without it a plan already reviewed would be taken for one that waits.
 func reviewLines(of commit: String, repository: String) throws -> [String] {
   let refs = try answer(
-    git(["for-each-ref", "--format=%(refname)", reviewNotesOnOrigin, reviewNotesFetched]),
+    git(["for-each-ref", "--format=%(refname)", reviewNotesFetched]),
     in: repository
   ).split(separator: "\n")
   var lines: [String] = []

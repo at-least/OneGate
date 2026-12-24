@@ -104,7 +104,7 @@ private func waitForTheReportBeingWritten(
   let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
   while true {
     let ended: End
-    let text: String
+    let text: OutputAndErrors
     do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
       return try sayThatItIsNotKnown(as: "\(error)")
     }
@@ -112,7 +112,7 @@ private func waitForTheReportBeingWritten(
     if ended == .exited(1) { return }
     guard ended == .exited(0) else {
       return try sayThatItIsNotKnown(
-        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+        as: "it ended with \(ended)\(text.asOneLog.isEmpty ? "" : ": \(text.asOneLog)")")
     }
     guard ContinuousClock.now < limit else {
       return say(

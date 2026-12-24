@@ -1,5 +1,5 @@
 import Foundation
-public import OneGate
+package import OneGate
 
 /// A `one-gate.json` of one part, laid out as the standard has it, whose checks and steps are written by
 /// `describedCheck` and `describedStep`.
@@ -60,10 +60,10 @@ private func shell(_ script: String) -> String {
 /// Runs the program `one-gate` these tests were built with, by its name, as it is called: it then has no path of its own
 /// among its words. It takes itself to be on the machine, whatever runs the tests, unless `environment` says otherwise.
 /// `first` is a command of the shell that starts it, run before it: `ulimit -Sn 128`.
-public func oneGate(
+package func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
   first: String? = nil, stoppingAfter seconds: Int = programBound
-) throws -> (end: End, text: String) {
+) throws -> (end: End, text: OutputAndErrors) {
   let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
   return try attempt(

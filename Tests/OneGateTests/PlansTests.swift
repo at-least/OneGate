@@ -102,7 +102,7 @@ private func adding(_ path: String, in folder: String) throws -> String {
     #expect(
       refusal.hasPrefix(
         "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and <a GitHub token>, has no finished plan review noted "
-          + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: one-gate review "
+          + "on it in origin's refs/notes/commit-review/*. That commit also changes src/b.swift: one-gate review "
           + "reviews as a plan only a commit of documents alone, and one-gate review plan refuses any other, so where one of "
           + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "
           + "that"), "\(refusal)")
@@ -334,6 +334,22 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
+/// A line that stands in the checkout alone was pushed by no review, so it is read as none, whatever it says.
+@Test func aReviewNotedInTheCheckoutAloneReleasesNoPlan() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try git(
+      [
+        "notes", "--ref", "refs/notes/commit-review/agy", "append", "-m",
+        "agy m plan \(added)^..\(added) 0", added,
+      ], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    #expect(
+      looked(folder).refusal?.contains("has no finished plan review noted on it in origin's ")
+        == true, "\(looked(folder))")
+  }
+}
+
 /// A review's note whose object is gone says nothing of whether the plan is reviewed: one that is would be given out
 /// again, and its work held back as if nobody had read it.
 @Test func aNoteGitCannotReadIsNotNoReview() throws {
@@ -341,7 +357,7 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     let added = try adding("plans/20261218-a.md", in: folder)
     #expect(try reviewLines(of: added, repository: folder) == [])
     try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
-    #expect(try fetchReviewNotes(repository: folder, bound: 60) == "")
+    try fetchReviewNotes(repository: folder, bound: 60)
     // the commit before has none in a ref that is there
     #expect(try reviewLines(of: "HEAD^", repository: folder) == [])
     #expect(try reviewLines(of: added, repository: folder).count == 1)
@@ -354,7 +370,7 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     }
     #expect(
       refused?.description.hasPrefix(
-        "the note on \(added) in \(ref) of \(folder) cannot be read, so whether it is reviewed is not known: fatal: "
+        "the note on \(added) in \(ref) of \(folder) cannot be read, so whether it is reviewed is not known: "
       )
         == true, "\(refused?.description ?? "")")
   }
@@ -476,8 +492,74 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let refusal = try #require(looked(folder).refusal)
     #expect(
+      refusal.contains(
+        ", has no finished plan review noted on it in this clone, which holds none of origin's "
+          + "refs/notes/commit-review/*; origin's notes were not fetched, git fetch ended with exit status 128: "
+      ),
+      "none were fetched last: \(refusal)")
+  }
+}
+
+/// What mends the fetch and what the plan's own commit asks for are said one after the other, each whole.
+@Test func aPlanWithCodeBesideItWhoseNotesAreNotFetchedIsToldBoth() throws {
+  try withOrigin { folder in
+    try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
+    try commit("Plan", in: folder)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let refusal = try #require(looked(folder).refusal)
+    #expect(
+      refusal.contains(
+        "\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds none, the "
+          + "plan is still to be reviewed. That commit also changes src/b.swift: one-gate review reviews as a plan only a "
+          + "commit of documents alone, "), "\(refusal)")
+  }
+}
+
+/// A folder whose origin's notes hold a review of its plan that ended as `end`, fetched once, and whose origin cannot be
+/// reached since, with work that waits for the plan's review.
+private func withOldNotes(ofAReview end: String, _ work: (_ folder: String) throws -> Void) throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try noteOnOrigin("agy m plan \(added)^..\(added) \(end)", kind: "agy", on: added, in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    try #require(looked(folder).refusal == nil, "\(looked(folder))")
+    try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)
+    try work(folder)
+  }
+}
+
+/// A quota that was spent when the notes were fetched last may have been followed by a failure to mend, or by a finished
+/// review: where origin cannot be asked it lets nothing through.
+@Test func aSpentQuotaOfOldNotesLetsNothingThrough() throws {
+  try withOldNotes(ofAReview: "failed: agy's quota is spent") { folder in
+    let refusal = try #require(looked(folder).refusal)
+    #expect(refusal.contains("failed: agy's quota is spent)"), "\(refusal)")
+    #expect(
       refusal.contains("; origin's notes were not fetched, git fetch ended with exit status 128: "),
       "\(refusal)")
+    // the review it asks for may be there
+    #expect(
+      refusal.contains(
+        "\nmend that and run the gate again, as origin may hold a finished review by now. Where origin holds none, the plan "
+          + "is still to be reviewed: review it "), "\(refusal)")
+    #expect(
+      refusal.contains(
+        " in origin's refs/notes/commit-review/* as they were fetched last (agy m plan "),
+      "\(refusal)")
+  }
+}
+
+/// A finished review stays one whatever came after it, so the work passes by the notes fetched before, which is said.
+@Test func aFinishedReviewOfOldNotesPassesAndSaysThatOriginWasNotAsked() throws {
+  try withOldNotes(ofAReview: "0") { folder in
+    let said = try #require(passed(folder), "\(looked(folder))")
+    #expect(
+      said.contains(
+        "; origin was not asked for newer notes: origin's notes were not fetched, git fetch ended with exit status 128: "
+      ), "\(said)")
   }
 }
 

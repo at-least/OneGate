@@ -449,6 +449,89 @@ func aKeyInWhatReadsPrintedIsToldByItsKind(isJudged: Bool) throws {
   }
 }
 
+/// A message told twice has the same work done twice, so it is sent again where the program that tells says that nothing was
+/// sent, or did not start, and there alone. Where it is not known whether the session took it, the log says so once and
+/// the user once, whose program is tried until it takes that.
+@Test(
+  arguments: [
+    ("exit 0", nil, sends: 1, alerts: 0), ("echo 'two are open'; exit 3", nil, sends: 3, alerts: 0),
+    (
+      "echo 'no answer yet: see the inbox'; exit 75",
+      "ended with exit status 75: no answer yet: see the inbox", sends: 1, alerts: 1
+    ),
+    (
+      "echo 'broken pipe'; exit 255", "ended with exit status 255: broken pipe", sends: 1, alerts: 1
+    ),
+    ("echo 'on its way'; kill -9 $$", "ended with signal 9: on its way", sends: 1, alerts: 1),
+    (
+      "echo 'on its way'; exec sleep 900", "ended with \(End.stopped(after: 1)): on its way",
+      sends: 1, alerts: 1
+    ),
+  ] as [(String, String?, sends: Int, alerts: Int)])
+func aMessageIsSentAgainOnlyWhereNothingWasSent(
+  tell: String, notKnown: String?, sends: Int, alerts: Int
+) throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    background.boundOfAMessage = tell.contains("sleep") ? 1 : background.boundOfAMessage
+    try program("echo sent >>'\(folder)/told'\n\(tell)", at: "\(folder)/tell")
+    // the user's own program fails at the first look, and is tried again at the next
+    try program("exit 1", at: "\(folder)/alert")
+    try runLate(background)
+    try program(
+      "echo \"$*\" >>'\(folder)/alerted'; echo end >>'\(folder)/alerts'", at: "\(folder)/alert")
+    for _ in 1...2 { try background.run() }
+    #expect(text("\(folder)/told") == String(repeating: "sent\n", count: sends))
+    #expect(text("\(folder)/alerts") == String(repeating: "end\n", count: alerts))
+    let lines = said.lines.withLock { $0 }
+    #expect(
+      lines.filter {
+        $0.contains(
+          "app: whether its session took what it was told is not known, so it is not sent again")
+      }
+      .count == alerts, "\(lines)")
+    #expect(try (background.read("app").undelivered != nil) == (sends > 1))
+    guard let notKnown else { return }
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("不知道它的 session 有沒有收到通知，所以不會再送一次"), "\(alerted)")
+    #expect(alerted.contains("\(folder)/tell \(notKnown)"), "\(alerted)")
+    #expect(alerted.contains("failed at p/a"), "\(alerted)")
+    #expect(lines.contains { $0.contains("\(folder)/tell \(notKnown)") }, "\(lines)")
+  }
+}
+
+/// A program that did not start sent nothing.
+@Test func aMessageWhoseProgramDidNotStartIsSentAgain() throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    try FileManager.default.moveItem(atPath: "\(folder)/tell", toPath: "\(folder)/away")
+    try runLate(background)
+    #expect(try background.read("app").undelivered?.notKnown == nil)
+    #expect(text("\(folder)/alerted").isEmpty)
+    try FileManager.default.moveItem(atPath: "\(folder)/away", toPath: "\(folder)/tell")
+    try background.run()
+    #expect(text("\(folder)/told").contains("failed at p/a"))
+    #expect(try background.read("app").undelivered == nil)
+  }
+}
+
+/// A background that is killed, or whose machine goes down, while a message is under way does not send it again: what it
+/// keeps by then says that it is not known whether the session has it.
+@Test func aMessageUnderWayAsTheBackgroundIsKilledIsNotSentAgain() throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    let kept = "\(background.folder)/known/app.json"
+    try program(
+      "echo sent >>'\(folder)/told'; cp '\(kept)' '\(folder)/at-the-kill'", at: "\(folder)/tell")
+    try runLate(background)
+    try write(["background/known/app.json": text("\(folder)/at-the-kill")], in: folder)
+    try background.run()
+    #expect(text("\(folder)/told") == "sent\n")
+    #expect(
+      text("\(folder)/alerted").contains("one-gate test-main was ended while \(folder)/tell ran"))
+    #expect(try background.read("app").undelivered == nil)
+  }
+}
+
 @Test func aLongFailureNoSessionTakesIsAlertedCutToWhatTheAlertTakes() throws {
   let script = "echo 'gate: no file'; head -c 5900 /dev/zero | tr '\\0' x; exit 1"
   try withApp(gate: script) { folder, background in

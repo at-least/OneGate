@@ -29,8 +29,11 @@ private let reviewer = Reviewer(
   #expect(!isAPlanReviewWithNoQuota(failed))
 }
 
+private let noPointsAndAHeading =
+  "its last line says 0 points, and lines of it begin as a point's heading does, with #s and a number: 1"
+
 /// A review's end is the count of the last line of its standard output where it exited 0, else a spent quota where either
-/// stream says so, and else a failure, by itself where the program wrote its answer nowhere it is read.
+/// stream says so, the answer only where it holds no point, and else a failure, by itself where the program wrote its answer nowhere it is read.
 @Test(
   arguments: [
     (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", "", ReviewEnd.points(1)),
@@ -38,9 +41,54 @@ private let reviewer = Reviewer(
     (.exited(1), "QUOTA SPENT, resets Monday", "", .quotaSpent),
     (.exited(3), "", "QUOTA SPENT, resets Monday", .quotaSpent),
     // a finished answer may quote the words, as of a plan about quotas
-    (.exited(0), "QUOTA SPENT is said\nPoints raised: 2", "", .points(2)),
+    (
+      .exited(0), "### 1. QUOTA SPENT is said\n\n### 2. B\nPoints raised: 2", "", .points(2)
+    ),
     (.exited(0), "QUOTA SPENT", "", .quotaSpent),
     (.exited(3), "Points raised: 1", "", .failed("the reviewer ended with exit status 3")),
+    // a count and points that contradict each other
+    (
+      .exited(0), "### 1. A\n\nIt breaks.\n\nPoints raised: 0", "",
+      .failed("its last line says 0 points, and it holds 1 headings ### <n>. <title>")
+    ),
+    (
+      .exited(0), "### 1. A\n### B\n#### 2. C\nPoints raised: 2", "",
+      .failed("its last line says 2 points, and it holds 1 headings ### <n>. <title>")
+    ),
+    (
+      .exited(0), "Points raised: 99999999999999999999", "",
+      .failed("its last line gives a count of 20 digits, which is no count of points")
+    ),
+    // a review of a plan about quotas that quoted the words, then was cut short or broke
+    (
+      .stopped(after: 2700), "QUOTA SPENT", "",
+      .failed("the reviewer ended with \(End.stopped(after: 2700))")
+    ),
+    (.signaled(9), "", "QUOTA SPENT", .failed("the reviewer ended with \(End.signaled(9))")),
+    (.exited(137), "QUOTA SPENT", "", .failed("the reviewer ended with exit status 137")),
+    (.exited(255), "", "QUOTA SPENT", .failed("the reviewer ended with exit status 255")),
+    (
+      .exited(1), "The plan says QUOTA SPENT.\none\ntwo\nthree", "a\n\nb\nc",
+      .failed("the reviewer ended with exit status 1")
+    ),
+    (.exited(1), "one\ntwo\nQUOTA SPENT\n\nthree\n", "", .quotaSpent),
+    // a review that broke off after it began its points, of which the words are one's own
+    (
+      .exited(0), "### 1. The plan matches QUOTA SPENT anywhere", "",
+      .failed("its answer does not end with the line Points raised: <n>")
+    ),
+    (
+      .exited(1), "### 1. The plan matches QUOTA SPENT anywhere", "",
+      .failed("the reviewer ended with exit status 1")
+    ),
+    (.exited(1), "### 1. A kite\n", "QUOTA SPENT", .quotaSpent),
+    // a point under a heading of another form than the prompt's
+    (
+      .exited(0), "## 1. A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)
+    ),
+    (.exited(0), "### 1) A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)),
+    (.exited(0), "  ### 1. A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)),
+    (.exited(0), "## What was read\n#a\nPoints raised: 0", "", .points(0)),
     (
       .exited(0), "### 1. A\n", "Points raised: 1",
       .failed("its answer does not end with the line Points raised: <n>")
@@ -59,7 +107,10 @@ private let reviewer = Reviewer(
     ),
   ])
 func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, end: ReviewEnd) {
-  #expect(reviewEnd(ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT") == end)
+  #expect(
+    reviewEnd(
+      ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT", pointsAre: .headings) == end
+  )
 }
 
 /// The machine's reviewer is refused with what to write where a key is missing or unknown, where a name
@@ -93,6 +144,14 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       "reviewer fake has in its environment a word that is no variable's name",
       { object in object["environment"] = ["A_KEY": "a-key"] }
     ),
+    (
+      "reviewer fake has HOME in its environment, which each sandbox gives by itself",
+      { object in object["environment"] = ["HOME": "A_HOME"] }
+    ),
+    (
+      "reviewer fake has LANG, PATH in its environment",
+      { object in object["environment"] = ["PATH": "A_PATH", "LANG": "LANG", "A_KEY": "A_KEY"] }
+    ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
@@ -100,6 +159,51 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     if !said.contains("model") {
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
+  }
+}
+
+/// A reviewer is told what makes its answer a failed review.
+@Test func thePromptOfAPlanSaysHowItsPointsAreCounted() {
+  let prompt = planPrompt(own: "Review.", repository: "kite", commit: "a", plans: ["plans/a.md"])
+  #expect(
+    prompt.contains(
+      " begin no other line with #s and a number: an answer with more or fewer points than its last line says is a "
+        + "failed review. "), "\(prompt)")
+}
+
+/// A program that may not be run is refused before any review is begun, as what is wrong with the machine, and not noted
+/// on a plan as a review that failed; the command that mends it is one to type, whatever the path holds.
+@Test func aReviewersProgramThatMayNotBeRunIsRefused() throws {
+  try inFolder { folder in
+    let home = "\(folder)/a home"
+    try write(["fake": "#!/bin/sh\n"], in: home)
+    let reviewer = Reviewer(
+      name: "fake", model: "a-model", program: "\(home)/fake", words: ["{prompt}"], copied: [],
+      marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsMissing(for: [reviewer], shown: [], home: home)
+    }
+    #expect(
+      refused?.description
+        == "the machine's file \(reviewFileInHome) gives the reviewer fake the program \(home)/fake, which this user may "
+        + "not run: chmod +x '\(home)/fake', or write the path of its program",
+      "\(refused?.description ?? "")")
+  }
+}
+
+/// What a script's first line names is what runs it, and nothing is guessed behind an option of env's.
+@Test(arguments: [
+  ("#!/bin/sh -e", ["/bin/sh"]), ("#! /opt/node\t--x", ["/opt/node"]),
+  ("#!/usr/bin/env node", ["/usr/bin/env", "node"]),
+  ("#!/usr/bin/env -S A=b node --x", ["/usr/bin/env", "node"]),
+  ("#!/usr/bin/env -u A node", ["/usr/bin/env"]), ("#!/usr/bin/env", ["/usr/bin/env"]),
+  ("#!", []), ("echo of no interpreter", []), ("", []),
+])
+func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws {
+  try inFolder { folder in
+    try write(["script": "\(line)\necho '#!/bin/other'\n"], in: folder)
+    #expect(programsNamedToRun(theScript: "\(folder)/script") == programs)
   }
 }
 
@@ -513,6 +617,87 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
     #expect(try rangeToReview(in: folder, by: "one").found == .reviewed(tip: tip))
     #expect(try rangeToReview(in: folder, by: "two").found == .start(tip: tip))
+  }
+}
+
+/// A commit that is there is found whatever git warns of the clone, and is named by its hash alone, by each command that is
+/// given one: `one-gate review plan` here, `one-gate review close` and `one-gate trailers` in their own tests.
+@Test func aPlansCommitIsFoundInACloneOfWhichGitWarns() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    try write(["plans/a.md": "# A\n"], in: folder)
+    try commit("Plan a", in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", tip], in: folder)
+    try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
+    #expect(try PlanToReview("HEAD", in: folder, of: "app").commit == tip)
+    let refused = #expect(throws: Refused.self) {
+      try PlanToReview("nowhere", in: folder, of: "app")
+    }
+    #expect(refused?.description.hasPrefix("there is no commit nowhere in ") == true)
+  }
+}
+
+/// Git ends with one status for a name of nothing and for a commit it cannot read: whichever it is, a commit that may be
+/// there is not said to be none, which its caller would say to push or to fetch, and the refusal has git's own words.
+@Test(arguments: ["its object is empty", "its object is gone", "a borrowed folder is gone", "none"])
+func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let object = "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))"
+    if state != "none" { try FileManager.default.removeItem(atPath: object) }
+    var (named, said) = (
+      ["HEAD", "main", "refs/heads/main"], "stands there and its commit does not"
+    )
+    switch state {
+    case "its object is empty":
+      try Data().write(to: URL(fileURLWithPath: object))
+      (named, said) = (named + [tip, String(tip.prefix(12))], String(tip.dropFirst(2)))
+    case "a borrowed folder is gone":
+      try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
+      (named, said) = (named + [tip, "abcdef1"], "/gone")
+    case "none":
+      #expect(try commitNamed("nowhere", whichTells: "it", in: folder) == nil)
+      #expect(
+        try commitNamed(String(repeating: "f", count: 40), whichTells: "it", in: folder) == nil)
+      return
+    default: break
+    }
+    for name in named {
+      for look in [
+        { _ = try commitNamed(name, whichTells: "whether \(name) is a commit", in: folder) },
+        { _ = try PlanToReview(name, in: folder, of: "app") },
+        { _ = try refuseCommitsWithoutTheirTrailers([name], in: folder, say: { _ in }) },
+        { _ = try refuseKeysAndPrivateNamesInTheCommit(of: name, repository: folder) },
+        {
+          let repository = try Repository(holding: folder)
+          try refuseUnlessPassed(name, on: [.linux], in: repository, say: { _ in })
+        },
+      ] {
+        let refused = #expect(throws: Refused.self) { try look() }
+        let text = refused?.description ?? ""
+        #expect(text.hasPrefix("whether \(name) is a commit is not known in "), "\(text)")
+        #expect(text.contains(said), "\(text)")
+      }
+    }
+  }
+}
+
+/// What a partial clone lacks it asks origin for, so git fsck finds no fault in it: the advice is of origin.
+@Test func aPartialCloneThatLacksACommitIsSaidToAskOriginForIt() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["remote", "add", "origin", "\(folder)/../gone.git"], in: folder)
+    try git(["config", "remote.origin.promisor", "true"], in: folder)
+    try git(["config", "remote.origin.partialclonefilter", "tree:0"], in: folder)
+    try FileManager.default.removeItem(
+      atPath: "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))")
+    let refused = #expect(throws: Refused.self) {
+      try commitNamed("HEAD", whichTells: "whether HEAD is a commit", in: folder)
+    }
+    let text = refused?.description ?? ""
+    #expect(text.contains("\nthis is a partial clone, "), "\(text)")
+    #expect(text.contains("git fetch origin there says whether it answers"), "\(text)")
+    #expect(!text.contains("fsck"), "\(text)")
   }
 }
 

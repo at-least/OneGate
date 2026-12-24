@@ -44,13 +44,16 @@ struct ReviewSandbox {
     "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
   ]
 
+  /// The variables each sandbox is given by itself, which a reviewer's `environment` may not name.
+  static let itsOwnVariables = ["HOME", "LANG", "PATH"]
+
   private static let ownTerminals =
     "mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts && "
     + "mount --bind /dev/pts/ptmx /dev/ptmx && exec \"$@\""
 
   /// systemd-run's words, which run `program` in it.
   func words(_ program: [String]) throws -> [String] {
-    let given = ["HOME", "PATH", "LANG"] + variables
+    let given = Self.itsOwnVariables + variables
     // systemd gives each unit these of the user's own, and the rest of what the manager holds is taken away
     let withheld =
       Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])
@@ -132,28 +135,36 @@ private func shownMounts(_ shown: [String]) throws -> [Mount] {
 /// The oldest systemd that starts a review's sandbox.
 let systemdOfASandbox = 257
 
-/// Refuses a machine on which no review's sandbox starts, before any review is begun, as that is no review's failure.
-func refuseUnlessASandboxStarts(shown: [String]) throws {
+/// Those of `programs`, each a whole path or a name of the PATH, that a review's sandbox on this machine does not hold,
+/// asked in one that is started for it. Refuses a machine on which none starts, before any review is begun, as that is no
+/// review's failure.
+func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [String] {
   let wanted =
     "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd \(systemdOfASandbox) or later, a user manager "
     + "(loginctl enable-linger), and Debian's packages catatonit, passt and util-linux"
   #if os(Linux)
-    let (end, text) = try inFolder { temporary in
+    let look =
+      #"for program; do command -v "$program" >/dev/null || printf '%s\n' "$program"; done"#
+    let (end, missing, errors) = try inFolder { temporary in
       let sandbox = ReviewSandbox(
         unit: unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
         mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
-        workdir: "/", path: pathWhereNoneIsSet, variables: [],
+        workdir: "/", path: environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet, variables: [],
         ofTheManager: try variablesOfTheManager(), bound: 60)
-      do { return try attempt(try sandbox.words(["true"]), stoppingAfter: 60) } catch {
+      let words = try sandbox.words(
+        programs.isEmpty ? ["true"] : ["sh", "-c", look, "sh"] + programs)
+      do { return try attemptWithErrorsApart(words, stoppingAfter: 60) } catch {
         try refuseIfInterrupted()
         throw Refused("\(error): \(wanted)")
       }
     }
     guard end == .exited(0) else {
       throw Refused(
-        "no sandbox starts on this machine, as it ended with \(end): \(text)\n\(wanted)")
+        "no sandbox starts on this machine, as it ended with \(end): \(missing)\(errors)\n\(wanted)"
+      )
     }
+    return missing.split(separator: "\n").map(String.init)
   #else
     throw Refused("this machine reviews nothing: \(wanted)")
   #endif
@@ -198,7 +209,8 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
     say(
       endsOfAStopThatLeaveNoUnit.contains(end)
         ? .passed("one-gate review: \(gone), whose program is gone")
-        : .failed("one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
+        : .failed(
+          "one-gate review: \(unit), whose program is gone, is not stopped: \(said.asOneLog)"))
   }
   try removeFoldersOfEndedReviews(home: home, say: say)
 }
@@ -241,8 +253,12 @@ struct ReviewersAnswer {
   let keptOfAFailure: String
 
   /// `output` and `errors` are what the program wrote on each stream.
-  init(_ ended: End, output: String, errors: String, quotaSpent: String) {
-    end = reviewEnd(ended, answer: output, errors: errors, quotaSpent: quotaSpent)
+  init(
+    _ ended: End, output: String, errors: String, quotaSpent: String,
+    pointsAre place: PointsOfAReview
+  ) {
+    end = reviewEnd(
+      ended, answer: output, errors: errors, quotaSpent: quotaSpent, pointsAre: place)
     let answer =
       output.isEmpty
       ? "(the reviewer wrote nothing on standard output, where its answer is read)" : output
@@ -267,7 +283,7 @@ struct ReviewersAnswer {
 /// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names.
 func runReviewer(
   _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
-  bound: Int, home: String, folder: String, say: (Line) -> Void
+  pointsAre place: PointsOfAReview, bound: Int, home: String, folder: String, say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let reviewersHome = "\(folder)/home"
   let temporary = "\(folder)/tmp"
@@ -330,7 +346,7 @@ func runReviewer(
     return ReviewersAnswer(keepingNothingAs: why)
   }
   return ReviewersAnswer(
-    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent)
+    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent, pointsAre: place)
 }
 
 /// The first of `values`' names whose value stands in `data`.

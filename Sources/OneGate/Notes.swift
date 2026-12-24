@@ -53,8 +53,8 @@ func notePass(
       guard let commit = try repository.commit("HEAD"), let tree = try repository.tree(of: "HEAD")
       else {
         throw Refused(
-          "git gives no commit or no tree of the HEAD of \(repository.root), though it has one: git fsck there names what is "
-            + "missing or broken")
+          "git gives no commit or no tree of the HEAD of \(repository.root), though it has one\n"
+            + "\(try mendOfWhatIsLacking(in: repository.root))")
       }
       return try passRecorded(
         in: try repository.recordFile(of: tree), for: entry(of: names, on: toolchain)

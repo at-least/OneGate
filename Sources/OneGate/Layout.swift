@@ -171,8 +171,13 @@ func attemptLayout(
   var said: [String] = []
   let named = files.map { file in copies.map { "\($0)/\(file)" } ?? asAPath(file) }
   for some in portions(of: named, after: words) {
-    var run = try attempt(words + some, in: folder)
-    run.text = copies.map { run.text.replacing("\($0)/", with: "") } ?? withoutThePath(run.text)
+    let (end, log) = try attempt(words + some, in: folder)
+    // of both, as each formatter says on a stream of its own choice what it did and what it could not
+    let text = log.asOneLog
+    let run = (
+      end: end,
+      text: copies.map { text.replacing("\($0)/", with: "") } ?? withoutThePath(text)
+    )
     try refuseARunThatDidNotRead(
       formatter, run, files: some.count, openAtOnce: try openFilesAllowed())
     guard case .exited(let status) = run.end else {

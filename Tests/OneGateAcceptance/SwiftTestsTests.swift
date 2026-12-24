@@ -104,10 +104,10 @@ import Testing
     let counts = try swiftTests(package: package)
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
     let ran = try attempt(["swift", "test", "--skip-build"], in: package)
-    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text, listed: [])
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text.asOneLog, listed: [])
     let short = #expect(throws: Refused.self) {
       try refuseSwiftTestsOtherThan(
-        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text, listed: [])
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text.asOneLog, listed: [])
     }
     #expect(
       short?.description.hasSuffix(
@@ -120,7 +120,7 @@ import Testing
       errors: .ofThisProcess)
     #expect(try swiftTests(package: package, options: native) == counts)
     let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
-    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text, listed: [])
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text.asOneLog, listed: [])
   }
 }
 

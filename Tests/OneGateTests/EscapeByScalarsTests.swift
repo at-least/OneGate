@@ -552,7 +552,7 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
     return try atOnce(Array(bodies.indices)) { body in
       try texts.indices.map { text in
         let script = try answer(["\(folder)/main", "\(body)", "\(text)"], in: folder)
-        return try attempt(["/bin/sh", "-c", script], in: folder).text
+        return try attempt(["/bin/sh", "-c", script], in: folder).text.asOneLog
       }
     }
   }

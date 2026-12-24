@@ -112,9 +112,10 @@ private func lineOfCompilerErrors(_ text: String) -> Substring? {
 /// Runs detekt's program, and again with `--debug` where its analysis could not resolve some lines, as it says which
 /// with that word alone, and much else.
 func attemptDetekt(_ words: [String]) throws -> (end: End, text: String) {
-  let ran = try attempt(words)
-  if lineOfCompilerErrors(ran.text) == nil { return ran }
-  return try attempt(words + [detektDebug])
+  let (end, log) = try attempt(words)
+  if lineOfCompilerErrors(log.asOneLog) == nil { return (end, log.asOneLog) }
+  let (endOfTheSecond, whole) = try attempt(words + [detektDebug])
+  return (endOfTheSecond, whole.asOneLog)
 }
 
 let detektDebug = "--debug"

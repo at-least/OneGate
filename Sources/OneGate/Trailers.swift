@@ -42,16 +42,16 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
   guard !words.isEmpty else {
     throw Refused("one-gate trailers is given no commit: \(usage(of: "trailers"))")
   }
-  let (held, repository) = try attempt(git(["rev-parse", "--absolute-git-dir"]), in: folder)
+  let (held, repository, errors) = try attemptWithErrorsApart(
+    git(["rev-parse", "--absolute-git-dir"]), in: folder)
   guard held == .exited(0) else {
     throw Refused(
       "no git repository holds \(folder): run one-gate trailers in the commits' (git rev-parse ended with \(held): "
-        + "\(repository))")
+        + "\(errors))")
   }
   let commits = try words.map { word in
-    let (end, commit) = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(word)^{commit}"]), in: folder)
-    guard end == .exited(0) else {
+    let asked = "whether \(word) is a commit"
+    guard let commit = try commitNamed(word, whichTells: asked, in: folder) else {
       throw Refused("one-gate trailers takes commits, and \(word) names none of \(repository)")
     }
     return commit

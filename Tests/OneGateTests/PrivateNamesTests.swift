@@ -51,6 +51,53 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
   }
 }
 
+/// Git tells of some faults of a clone and answers all the same, as of a folder of objects it borrows from that is gone:
+/// a word of what it tells, as of that folder's path, is no word of the repository's own.
+@Test func aWordOfWhatGitWarnsOfIsNoWordOfTheRepositorys() throws {
+  try inRepository(["README.md": "a tool, with a lens\n"]) { folder in
+    try git(
+      [
+        "update-ref", "refs/remotes/origin/main", try gitAnswer(["rev-parse", "HEAD"], in: folder),
+      ],
+      in: folder)
+    try write(["a.txt": "as kite's report says\n"], in: folder)
+    try commit("Read the lens", in: folder)
+    let tip = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    try write([".git/objects/info/alternates": "/srv/kite/objects\n"], in: folder)
+    let read = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "lens"])
+    #expect(read?.found == ["commit \(tip), a.txt:1: kite"])
+    #expect(read?.ordinary == ["lens"])
+  }
+}
+
+/// Where git cannot read what origin's branch holds, which words are the repository's own is not known: it is no answer
+/// that it holds none of the names, by which one it holds already would be refused as new.
+@Test(arguments: ["no object\n", nil])
+func aTreeGitCannotSearchIsNoAnswerThatItHoldsNoName(object text: String?) throws {
+  try inRepository(["README.md": "a tool, with a lens\n"]) { folder in
+    try git(
+      [
+        "update-ref", "refs/remotes/origin/main", try gitAnswer(["rev-parse", "HEAD"], in: folder),
+      ],
+      in: folder)
+    let blob = try gitAnswer(["rev-parse", "HEAD:README.md"], in: folder)
+    let object = "\(folder)/.git/objects/\(blob.prefix(2))/\(blob.dropFirst(2))"
+    // as git makes an object's file read-only
+    try FileManager.default.removeItem(atPath: object)
+    try text.map { try Data($0.utf8).write(to: URL(fileURLWithPath: object)) }
+    let refused = #expect(throws: Refused.self) {
+      try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"])
+    }
+    let said = refused?.description ?? ""
+    #expect(
+      said.hasPrefix("which of the private names origin's branch holds already is not known, "),
+      "\(said)")
+    // git's own words name the object, in whichever language it writes them
+    #expect(said.contains(blob), "\(said)")
+    #expect(refused?.end == .exited(128), "\(said)")
+  }
+}
+
 /// A repository with no origin publishes nothing a push could read.
 @Test func aRepositoryWithNoOriginHasNothingUnpublishedToRead() throws {
   try inRepository(["README.md": "of kite\n"]) { folder in
@@ -351,12 +398,12 @@ func loseTheObject(_ id: String, in folder: String) throws {
       try refuseKeysAndPrivateNames(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
     }
-    #expect(lost?.description.contains("bad object HEAD") == true, "\(lost?.description ?? "")")
+    #expect(lost?.end == .exited(128), "\(lost?.description ?? "")")
     try write([".git/HEAD": "no ref\n"], in: folder)
     let noRef = #expect(throws: Refused.self) { try headOrNoFile(of: folder) }
     #expect(
       noRef?.description.hasPrefix(
-        "whether \(folder) has a commit yet is not known, as git cannot read HEAD: fatal: ")
+        "whether \(folder) has a commit yet is not known, as git cannot read HEAD: ")
         == true,
       "\(noRef?.description ?? "")")
   }
@@ -426,7 +473,7 @@ func aBranchOfOriginsWhoseRefGitCannotReadIsNotTakenForOneNotFetched(branch: Str
   let link = branch == "main" ? "" : ", to which refs/remotes/origin/HEAD links"
   #expect(
     words.contains(
-      " is not known, as git cannot read refs/remotes/origin/\(branch)\(link): error: "),
+      " is not known, as git cannot read refs/remotes/origin/\(branch)\(link): "),
     "\(words)")
 }
 
@@ -445,7 +492,7 @@ func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool)
     #expect(
       said == [
         .passed(
-          "gate: no key and no private repository's name was looked for, as origin's branch is not fetched, so what a "
+          "gate: no key, no secret in plaintext and no private repository's name was looked for, as origin's branch is not fetched, so what a "
             + "push would publish is not known")
       ])
   }
@@ -467,7 +514,7 @@ func aHeadOfOriginsThatLinksToABranchThatIsGoneIsPassedOver(mainIsFetched: Bool)
     ),
     (
       "git@github.com:owner/tool.git", false,
-      "no key and no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
+      "no key, no secret in plaintext and no private repository's name was looked for, as origin's branch is not fetched, so what a push would "
         + "publish is not known"
     ),
   ] as [(String, Bool, String)])
