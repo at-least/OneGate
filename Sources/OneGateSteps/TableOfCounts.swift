@@ -21,7 +21,9 @@
 // PinnedTool.swift and `installPackagesOfTheLocks` in TypeScript.swift there). Whoever changes one of them so that a step
 // that passed before could fail, or runs otherwise, raises `everyStep`, as a step of any kind may see it.
 //
-// A count left as it was by mistake is met by the next `one-gate test --all`, whose own pass is of one version alone.
+// A count left as it was by mistake is met by the next `one-gate test --all` that runs, whose own pass is of one version
+// alone. A new version starts none: the schedule leaves a commit of main that a run has ended for, on the machine or on
+// GitHub, whatever version ran it, so the next comes once main moves or somebody starts it.
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f"),

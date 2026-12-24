@@ -146,15 +146,16 @@ file in, and a `COPY` or `ADD` from the context is refused: the run's files reac
   with the path to add.
 - A whole run's pass holds for the program that ran it, as the standard and the checks are the installed program's:
   OneGate's version and the start of the program's own SHA-256 stand in the record beside Swift's. A step's pass holds
-  for the counts of what every step and one of its kind goes through, which stand in
-  Sources/OneGateSteps/TableOfCounts.swift, whichever version gave it, and a note on origin serves a step by them too.
+  for the counts of what every step goes through, one of its kind and those it rests on, which stand in
+  Sources/OneGateSteps/TableOfCounts.swift, whichever version gave it, and for the tools that OneGate starts for them
+  (Sources/OneGateSteps/ToolsOfSteps.swift); a note on origin serves a step by both too.
 - `one-gate passed --here`, and `one-gate shipped` where it says why it gives nothing, take the pass of a whole run on
   Linux whatever its Swift, and the first says which, as that run is in a container, whose image may have another Swift
   than the machine. On a Mac the Swift counts, as the run is the machine's own. `one-gate test` takes a whole run's pass
   of the machine's own Swift alone on both systems: its steps run by that Swift, and one that passed by another says
   nothing of it. So where an image has another Swift than the machine, `one-gate test` finds no whole run to go by: it
   asks origin for one each time, some two seconds, and goes by each step's own pass. An image is kept at the machine's
-  Swift for that.
+  Swift for that, and at its Node and its Java where a kind of step starts one.
 - A value has one type. Where a kind takes more than one thing it is an object each time, never a string when there is
   one.
 - `{folder}` is the part's own temporary folder, made once and shared by its checks and steps as today, and `{udid}` the

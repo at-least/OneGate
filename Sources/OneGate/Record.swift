@@ -739,7 +739,8 @@ private func runChanged(
       .passed(
         "gate: no commit of \(look.among) has every step passed for it on this system"
           + (look.saidOfTheLastBefore.map {
-            "\($0): a step whose counts and tools are the same goes by that one, and each other"
+            "\($0): a step goes by the newest commit whose pass has its counts and tools, that one or one before it, and "
+              + "each other"
           } ?? ", so each test step")
           + " runs that has not passed for the files it reads, whatever changed"
       ))

@@ -351,12 +351,11 @@ private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(P
             + "passed for"))
 
     let ofTwo = gateIn([ofTwoKinds], in: folder, .changed).said
-    #expect(
-      ofTwo.first
-        == .passed(
-          "gate: no commit of HEAD's history in this clone has every step passed for it on this system\(noCommit): a step "
-            + "whose counts and tools are the same goes by that one, and each other runs that has not passed for the files it reads, "
-            + "whatever changed"), "\(ofTwo)")
+    let none =
+      "gate: no commit of HEAD's history in this clone has every step passed for it on this system\(noCommit): a step goes by "
+      + "the newest commit whose pass has its counts and tools, that one or one before it, and each other runs that has not "
+      + "passed for the files it reads, whatever changed"
+    #expect(ofTwo.first == .passed(none), "\(ofTwo)")
     #expect(ran(ofTwo) == ["one"])
     #expect(
       ofTwo.last
