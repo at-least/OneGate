@@ -284,6 +284,47 @@ private func ran(in folder: String) -> [String] {
   }
 }
 
+/// No run of the changed steps runs the one step that reads the target, so the list's own pass is of what that step reads,
+/// written or told by the manifest.
+@Test(arguments: [
+  #""reads": ["server/Tests/BTests", "server/Package.swift"]"#, #""reads-its-sources": true"#,
+])
+func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(reads: String)
+  throws
+{
+  let file = described(
+    #"{"step": "a", "swift-test": {"package": "server", "targets": ["ATests"]}, "reads": ["server/Tests/ATests", "server/Package.swift"]}, "#
+      + #"{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"], "suites": ["B"]}, "only-in-all": true, "#
+      + "\(reads)}",
+    checks:
+      #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "reads": ["server/Tests/ATests"], "fix": "f"}"#
+  )
+  func tests(_ name: String) -> String {
+    "import Testing\n@Suite struct \(name) { @Test func a() {} }\n"
+  }
+  try inRepository([
+    "server/Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"server\", "
+      + "targets: [.testTarget(name: \"ATests\"), .testTarget(name: \"BTests\")])\n",
+    "server/Tests/ATests/a.swift": tests("A"), "server/Tests/BTests/b.swift": tests("B"),
+    ".gitignore": ".build/\nPackage.resolved\n", descriptionFile: file,
+  ]) { folder in
+    let first = try run(folder)
+    try #require(first.status == 0, "\(first.said)")
+    #expect(
+      try entriesSaid(in: folder).first?.hasPrefix("p: skipped build a b test-list-server, ")
+        == true)
+    try write(["server/Tests/BTests/c.swift": tests("C")], in: folder)
+    let (status, said) = try run(folder)
+    #expect(status == 1)
+    #expect(
+      entries(said).contains {
+        $0.contains("the suite C of BTests: 1 tests of the package server that no")
+      },
+      "\(said)")
+  }
+}
+
 /// A target or a suite that no entry runs is refused by the list of the package's tests alone, and one entry less may leave
 /// one so, though no file that another reads changed.
 @Test func aPackagesTestsAreListedAgainOnceAnEntryThatRunsThemIsTakenOut() throws {

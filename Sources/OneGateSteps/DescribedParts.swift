@@ -177,7 +177,9 @@ private final class DescribedRun {
     var lists: Set<String> = []
     for tests in (part.checks + part.steps).filter(isHere).compactMap(\.swiftTest)
     where lists.insert(tests.listName).inserted {
-      if let why = try steps.whyItIsSkipped(tests.listName, recordedList(of: tests)) {
+      if let list = recordedList(of: tests),
+        let why = try steps.whyItIsSkipped(tests.listName, list)
+      {
         skipped.append((tests.listName, why))
       } else {
         notPassed.append(tests.listName)
@@ -224,18 +226,25 @@ private final class DescribedRun {
 
   /// The list of a package's tests, by which a test that no entry runs is refused, is kept for what every `swift-test`
   /// of the package says, so that one taken out of the description has it asked again. A file of the package has it asked
-  /// again by the entries here that read it, as the list is asked wherever one of the part runs, and by the written
-  /// `"reads"` of those left to the other system, which run nothing here. What `"reads-its-sources"` adds to those is
-  /// known there alone, and so is a new test in it that no entry runs.
-  private func recordedList(of tests: DescribedSwiftTest) -> StepOfARecord {
+  /// again by the entries here that read it, as the list is asked wherever one of the part runs, and by what is read by
+  /// those that this run leaves out whatever changed: a step of the run of all alone, and the written `"reads"` of one
+  /// left to the other system. What `"reads-its-sources"` adds to the latter is known there alone, and so is a new test
+  /// in it that no entry runs. Nil where SwiftPM does not say what is read, which the listing itself then refuses.
+  private func recordedList(of tests: DescribedSwiftTest) -> StepOfARecord? {
     let entries = description.parts.flatMap { $0.checks + $0.steps }
       .filter { $0.swiftTest?.listName == tests.listName }
-    let elsewhere = description.parts.flatMap { part in
-      (part.checks + part.steps).filter { ($0.onlyOn ?? part.onlyOn ?? .current) != .current }
-    }.filter { $0.swiftTest?.listName == tests.listName }
+    let leftOut = description.parts.flatMap { part in
+      (part.checks + part.steps).filter { entry in
+        entry.swiftTest?.listName == tests.listName
+      }.map { (entry: $0, isHere: ($0.onlyOn ?? part.onlyOn ?? .current) == .current) }
+    }.filter { !$0.isHere || $0.entry.onlyInAll }
+    guard
+      let paths = try? leftOut.flatMap({ entry, isHere in
+        (isHere ? try reads(of: entry) : entry.reads) ?? []
+      })
+    else { return nil }
     return steps.recorded(
-      tests.listName, isACheck: true, of: [.swiftTest], with: [],
-      paths: elsewhere.flatMap { $0.reads ?? [] },
+      tests.listName, isACheck: true, of: [.swiftTest], with: [], paths: paths,
       saying: entries.map(\.does).joined(separator: " and "))
   }
 
