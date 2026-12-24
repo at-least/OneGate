@@ -222,13 +222,65 @@ func answer(
 ) throws -> String {
   let (end, output, errors) = try attemptWithErrorsApart(
     words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: atASignal)
-  guard end == .exited(0) else {
-    // a program that writes its errors to its output is read there
-    let lines = why(errors.isEmpty ? output : errors)
-    let said = "\(named(words)) ended with \(end)"
-    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
-  }
+  guard end == .exited(0) else { throw refusal(of: words, end, saying: errors, output) }
   return output
+}
+
+/// Why a program gave no answer. One that writes its errors to its output is read there.
+private func refusal(
+  of words: [String], _ end: End, saying errors: String, _ output: @autoclosure () -> String
+) -> Refused {
+  let lines = why(errors.isEmpty ? output() : errors)
+  let said = "\(named(words)) ended with \(end)"
+  return Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
+}
+
+/// How much of a program's output `eachLine` holds at once, beside the line it is in the midst of.
+private let bytesOfLinesRead = 64 * 1024
+
+/// Gives `look` the lines the program prints, for a list that nothing bounds, until it answers true: the rest is then not
+/// read. The program runs to its end first, its output in a file, of which `bytesOfLinesRead` are in memory at once;
+/// past them the next are read over them. It is for git's lists alone, whose errors are never on its output, so of a refusal
+/// the errors are read and not the output, which nothing bounds.
+func eachLine(
+  printedBy words: [String], in folder: String, until look: (_ line: String) throws -> Bool
+) throws {
+  try inFolder { scratch in
+    let (output, errors) = ("\(scratch)/output", "\(scratch)/errors")
+    let end = try Running(words, in: folder, output: .file(output), errors: .file(errors)).wait()
+    guard end == .exited(0) else {
+      throw refusal(
+        of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")
+    }
+    let descriptor = unsafe open(output, O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      throw Refused(
+        unsafe "cannot open what \(named(words)) printed, \(output): \(String(cString: strerror(errno)))"
+      )
+    }
+    defer { close(descriptor) }
+    var block = [UInt8](repeating: 0, count: bytesOfLinesRead)
+    var begun: [UInt8] = []
+    while true {
+      // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
+      let count = unsafe read(descriptor, &block, block.count)
+      guard count >= 0 else {
+        throw Refused(
+          unsafe "cannot read what \(named(words)) printed, \(output): \(String(cString: strerror(errno)))"
+        )
+      }
+      if count == 0 { break }
+      var rest = block[..<count]
+      while let at = rest.firstIndex(of: UInt8(ascii: "\n")) {
+        begun += rest[..<at]
+        if try look(String(decoding: begun, as: UTF8.self)) { return }
+        begun.removeAll(keepingCapacity: true)
+        rest = rest[(at + 1)...]
+      }
+      begun += rest
+    }
+    if !begun.isEmpty { _ = try look(String(decoding: begun, as: UTF8.self)) }
+  }
 }
 
 /// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this

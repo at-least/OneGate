@@ -1138,7 +1138,7 @@ private func note(_ text: String, _ ref: String, on commit: String, in folder: S
       try FileManager.default.removeItem(
         atPath: "\(clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
       // one-gate due's look, to which a note that cannot be read is an error
-      var notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
+      let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
       let tip = try gitAnswer(["rev-parse", "main"], in: "\(folder)/repository")
       let ends = try notes.onGitHub(running: [.linux], tip: tip)
       #expect(ends.ended == .failed(tip))

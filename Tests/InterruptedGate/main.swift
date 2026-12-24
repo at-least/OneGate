@@ -66,6 +66,31 @@ if place == "gives-way" {
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
+if place == "due" {
+  // one-gate due with the words after, then the most memory this process has held, in bytes, as the last line
+  let ended = exitOnError {
+    try sayWhatIsDue(
+      Array(CommandLine.arguments.dropFirst(2)), from: FileManager.default.currentDirectoryPath,
+      say: say)
+  }
+  let peak = exitOnError {
+    #if os(Linux)
+      // of this program alone: getrusage tells of the process it was started from too
+      let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
+      let line = status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") }
+      guard let words = line?.split(whereSeparator: \.isWhitespace), words.count == 3,
+        let kilobytes = Int(words[1])
+      else { throw Refused("/proc/self/status names no VmHWM: \(status)") }
+      return kilobytes * 1024
+    #else
+      var usage = rusage()
+      guard unsafe getrusage(RUSAGE_SELF, &usage) == 0 else { throw Refused("getrusage failed") }
+      return usage.ru_maxrss
+    #endif
+  }
+  print("held at most \(peak)")
+  exit(ended)
+}
 if place == "finds" {
   print(exitOnError { try programOnPath(CommandLine.arguments.dropFirst(2).first ?? "") })
   exit(0)

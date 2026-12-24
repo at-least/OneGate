@@ -1,0 +1,118 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+/// The bytes git prints for a commit of main as it lists them: its id and the line's end.
+private let bytesOfACommitListed = 41
+
+/// A repository `app` whose main is `commits` long after its first, and a clone of it in the folder `clones`.
+private func withAMain(
+  of commits: Int, _ work: (_ origin: String, _ folder: String) throws -> Void
+) throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { origin in
+    let folder = URL(fileURLWithPath: origin).deletingLastPathComponent().path
+    // by awk, as a list of them made here would be this process's memory
+    try run(
+      [
+        "sh", "-c",
+        """
+        awk -v commits="$2" 'BEGIN { for (n = 1; n <= commits; n++) {
+          printf "commit refs/heads/main\\ncommitter gate <gate@example.com> %d +0000\\ndata 1\\nx\\n", 1797000000 + n
+          if (n == 1) print "from refs/heads/main^0" } }' | git -C "$1" fast-import --quiet
+        """, "sh", origin, "\(commits)",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
+    try git(["clone", "--quiet", "--bare", origin, "\(folder)/clones/app.git"], in: folder)
+    try work(origin, folder)
+  }
+}
+
+/// Notes a pass on Linux on as many commits as main has, none of them of main, as a main written anew leaves them.
+private func notePasses(onOthers commits: Int, in origin: String) throws {
+  try run(
+    [
+      "sh", "-c",
+      """
+      awk -v commits="$2" 'BEGIN {
+        printf "commit refs/notes/gate/linux\\ncommitter gate <gate@example.com> 1797000000 +0000\\ndata 1\\nx\\n"
+        # ids whose beginnings differ, as those of commits do
+        for (n = 1; n <= commits; n++) {
+          id = sprintf("%04x%04x", n * 40503 % 65536, n / 65536)
+          printf "M 100644 inline %s/%s%032d\\ndata 1\\nx\\n", substr(id, 1, 2), substr(id, 3), 0 } }' | git -C "$1" fast-import --quiet
+      """, "sh", origin, "\(commits)",
+    ], output: .ofThisProcess, errors: .ofThisProcess)
+}
+
+/// The most memory `one-gate due` held of a main so long, in bytes, with as many notes of passes on other commits. With no
+/// pass on main each question is asked of all its commits; where its first commit alone passed and was looked at, each is
+/// answered there.
+private func memoryHeld(ofAMainOf commits: Int, itsFirstPassed: Bool) throws -> Int {
+  var held = 0
+  try withAMain(of: commits) { origin, folder in
+    let first = try gitAnswer(["rev-list", "--max-parents=0", "main"], in: origin)
+    try notePasses(onOthers: commits, in: origin)
+    if itsFirstPassed {
+      let blob = try gitAnswer(["rev-parse", "\(first):one-gate.json"], in: origin)
+      let look = #"{"at":"2026-12-01T00:00:00Z","gate":"\#(blob)","judged":true}"#
+      for (ref, note) in [("gate/linux", "Linux, Swift 6: src"), ("gate-reads", look)] {
+        try git(["notes", "--ref=\(ref)", "add", "--message", note, first], in: origin)
+      }
+    }
+    let ran = try attempt(
+      [try besideTheTests("interrupted-gate"), "due", "--each", "\(folder)/clones"], in: folder)
+    try #require(ran.end == .exited(0), "\(ran.text)")
+    let last = itsFirstPassed ? first : "none"
+    try #require(ran.text.contains(#""lastPassed":"\#(last)""#), "\(ran.text)")
+    let said = try #require(ran.text.split(separator: "\n").last)
+    held = try #require(
+      Int(said.replacing("held at most ", with: "", maxReplacements: 1)), "\(ran.text)")
+  }
+  return held
+}
+
+/// Main's length is bounded by nothing, and a program that held its list would hold the bytes git prints at the least: of
+/// two mains the longer is to cost it less than those of the commits it has more.
+@Test(arguments: [false, true])
+func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) throws {
+  let (short, long) = (1_000, 150_000)
+  let ofTheShort = try memoryHeld(ofAMainOf: short, itsFirstPassed: itsFirstPassed)
+  let ofTheLong = try memoryHeld(ofAMainOf: long, itsFirstPassed: itsFirstPassed)
+  let listed = (long - short) * bytesOfACommitListed
+  #expect(
+    ofTheLong - ofTheShort < listed,
+    "\(ofTheShort) bytes for \(short) commits and \(ofTheLong) for \(long)")
+}
+
+/// The one pass lies behind more commits than a look has in memory at once, and is met. The last look at the reads, by its
+/// time, is on the newest commit, before more of them than are read at once: it stands, so the reads are not due again.
+@Test func aPassBehindAPageOfCommitsIsMetAndTheLastOfManyLooksStands() throws {
+  try withAMain(of: 10_500) { origin, folder in
+    let commits = try gitAnswer(["rev-list", "main"], in: origin).split(separator: "\n")
+    let first = String(try #require(commits.last))
+    let blob = try gitAnswer(["rev-parse", "\(first):one-gate.json"], in: origin)
+    func note(_ text: String, _ ref: String, on commit: String) throws {
+      try git(["notes", "--ref=\(ref)", "add", "--message", text, commit], in: origin)
+    }
+    try note("Linux, Swift 6: src", "gate/linux", on: first)
+    let now = Date().formatted(.iso8601)
+    let newest = String(commits[0])
+    try note(#"{"at":"\#(now)","gate":"\#(blob)","judged":true}"#, "gate-reads", on: newest)
+    // an earlier look, at another description, on many after it
+    try note(
+      #"{"at":"2026-01-01T00:00:00Z","gate":"another","judged":true}"#, "gate-reads", on: first)
+    let copies = commits[1...150].map { "\(first) \($0)\n" }.joined()
+    try write(["copies": copies], in: folder)
+    try run(
+      [
+        "sh", "-c", "git -C \"$1\" notes --ref=gate-reads copy --stdin <\"$2\"/copies", "sh",
+        origin, folder,
+      ],
+      output: .ofThisProcess, errors: .ofThisProcess)
+    let ran = try attempt(
+      ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.text.contains(#""lastPassed":"\#(first)""#), "\(ran.text)")
+    #expect(!ran.text.contains(#""run":"one-gate reads"#), "\(ran.text)")
+  }
+}

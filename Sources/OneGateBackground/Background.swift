@@ -218,7 +218,7 @@ package struct Background: Sendable {
     of name: String, tip: String, workflow: String, _ known: inout Known
   ) throws {
     // the call's own systems: a comment that names one is no system GitHub runs
-    var notes = try MainsNotes(
+    let notes = try MainsNotes(
       fetchedInto: clone(of: name), to: .ofTestMain,
       // a failure whose note git does not give is told all the same, in the note's place that it cannot be read
       refused: { _ in })
