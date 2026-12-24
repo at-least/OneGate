@@ -415,6 +415,64 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// A spent quota says nothing of the commits: neither origin's notes nor the findings get a word of it, so the range is
+  /// due at the next look as it was, and the run says so in one line and keeps the answer.
+  @Test func aRangeWhoseReviewersQuotaIsSpentIsNotNotedAndIsTriedAtTheNextRun() throws {
+    try withWhatWaits(for: "range") { reviewed in
+      let checkout = reviewed.checkout
+      let start = try gitAnswer(["rev-parse", "HEAD^"], in: checkout)
+      // a range is due once its commit is a day old
+      let twoDaysAgo = Int(Date().timeIntervalSince1970) - 2 * 24 * 60 * 60
+      _ = try answer([
+        "env", "GIT_COMMITTER_DATE=@\(twoDaysAgo) +0000", "git", "-C", checkout, "-c",
+        "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "--amend", "--no-edit",
+      ])
+      try git(["push", "--quiet", "--force", "origin", "main"], in: checkout)
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      func onOrigins() throws -> [String] {
+        try ["kite", "findings"].map {
+          try gitAnswer(
+            ["--git-dir", "\(reviewed.folder)/\($0).git", "for-each-ref"], in: reviewed.folder)
+        }
+      }
+      func waiting(_ reviewer: String) throws -> (end: End, log: String) {
+        try write(["reviewer": reviewer + "\n"], in: reviewed.home)
+        let ran = try oneGate(
+          "review", "waiting", "--each", reviewed.folder, in: reviewed.folder,
+          environment: reviewed.environment)
+        return (ran.end, ran.text.asOneLog)
+      }
+      let before = try onOrigins()
+      let spent = "echo 'QUOTA SPENT until Monday'; exit 1"
+      let said =
+        "one-gate review: fake's quota is spent, so the range \(start)..\(tip) of kite is not reviewed, and nothing "
+        + "is noted: the next run tries it again; "
+
+      let byHand = try reviewed.run(spent)
+      #expect(byHand.end == .exited(0), "\(byHand.text.asOneLog)")
+      #expect(byHand.text.asOneLog.contains(said), "\(byHand.text.asOneLog)")
+      #expect(try onOrigins() == before)
+      #expect(try reviewed.kept().hasPrefix("QUOTA SPENT until Monday"))
+
+      for _ in 1...2 {
+        let ran = try waiting(spent)
+        #expect(ran.end == .exited(0), "\(ran.log)")
+        #expect(ran.log.contains(said), "\(ran.log)")
+        let last = ran.log.split(separator: "\n").last ?? ""
+        #expect(
+          last.contains(
+            "fake: 0 plans had their turn, 1 ranges waiting; no range was reviewed, as its quota is spent, and the "
+              + "next run tries again"), "\(ran.log)")
+        #expect(try onOrigins() == before)
+      }
+
+      let reviewedNow = try waiting("echo 'Points raised: 0'")
+      #expect(reviewedNow.end == .exited(0), "\(reviewedNow.log)")
+      #expect(try reviewed.noted() == "fake a-model range \(start)..\(tip) 0")
+    }
+  }
+
   /// A reviewer that is told of a point by its heading alone, and of none by its count, is no finished review.
   @Test func aPlansReviewWhoseCountItsHeadingsContradictFailed() throws {
     try withWhatWaits(for: "plan") { reviewed in

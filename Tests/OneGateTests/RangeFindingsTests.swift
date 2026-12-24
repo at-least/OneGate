@@ -208,7 +208,7 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(failed.first?["failures"] == "3")
   #expect(failed.first?.file.contains("**Why:** in full") == true)
   let spent = try findingsOfARange(
-    reviewed, end: .quotaSpent(at: "t"), why: "", given: FoundAnswer(points: [], leftOut: []),
+    reviewed, end: .quotaSpent, why: "", given: FoundAnswer(points: [], leftOut: []),
     standing: standing)
   #expect(spent == [])
 }

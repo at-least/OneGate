@@ -186,8 +186,9 @@ system does not let it.
   commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
   finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
   closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. A
-  repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
-  after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
+  spent quota is said and nothing of it is noted or filed, so the range stays due as it was and the next run tries it
+  again. A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its
+  ranges begin after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
   (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
