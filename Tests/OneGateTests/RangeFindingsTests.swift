@@ -90,15 +90,19 @@ private let range = ReviewRange(
   branch: "refs/remotes/origin/main", tip: "3ed36bb0bf64470f4d70035c627361ee76b38ff2",
   excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0))
-private let reviewed = RangeReviewed(
-  repository: "tool", range: range,
-  reviewer: Reviewer(
-    name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
-    environment: [:],
-    planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"]),
-  form: .history, commits: ["3ed36bb0bf64 Add a thing"], machine: "a-machine",
-  answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-  raised: "2026-12-22T07:00:00+0800")
+private func aReview(ofCommits commits: [String]) -> RangeReviewed {
+  RangeReviewed(
+    repository: "tool", range: range,
+    reviewer: Reviewer(
+      name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+      environment: [:],
+      planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q",
+      tell: ["t", "{repository}", "{message}"]),
+    form: .history, commits: commits, machine: "a-machine",
+    answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
+    raised: "2026-12-22T07:00:00+0800")
+}
+private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
 /// A range's point is a finding the reader of findings reads, with the fields a session is shown, its proofs by
 /// their paths in the findings' repository, what was left out, and how to close it.
@@ -207,4 +211,49 @@ private let reviewed = RangeReviewed(
       #expect(!said.contains("the-key"))
     }
   }
+}
+
+/// A proof is a program, pushed as it is, so one that holds a key, or whose path does, is left out with the kind of key, and
+/// every point is kept with its other proofs.
+@Test func aProofThatHoldsAKeyIsLeftOutAndEachPointKept() throws {
+  let answer = try read(
+    [
+      "1.md": "# A kite\n\nit flies\n", "1/a.sh": "echo a\n",
+      "1/lib/run.sh": "KEY=\(madeUpToken)\n",
+      "1/\(madeUpToken)/b.sh": "b\n", "2.md": "# A string\n\nof \(madeUpToken)\n", "2/c.sh": "c\n",
+    ], raised: 2
+  ).get()
+  #expect(answer.points.map(\.title) == ["A kite", "A string"])
+  #expect(answer.points.map(\.proofs) == [["a.sh"], ["c.sh"]])
+  let why =
+    "and a proof is pushed as it is, so none with a key is taken: it is kept nowhere, and the point's own words are what is "
+    + "left of it"
+  #expect(
+    answer.leftOut == [
+      "a proof of found/1/, whose path holds a GitHub token, \(why)",
+      "found/1/lib/run.sh, which holds a GitHub token, \(why)",
+    ])
+  let findings = try findingsOfARange(
+    reviewed, end: .points(2), why: "", given: answer, standing: [])
+  #expect(findings.map(\.title) == ["A kite", "A string"])
+  let first = try #require(findings.first?.file)
+  #expect(first.contains("- `tool/range-3ed36bb0bf64-fake-1/a.sh`\n"), "\(first)")
+  for left in answer.leftOut {
+    #expect(first.contains("Left out of the answer: \(left).\n"), "\(first)")
+  }
+  #expect(!showsAnyOfTheToken(findings.map(\.file).joined()))
+}
+
+/// The findings are pushed, so a key in a commit's subject or in what the reviewer quotes is told by its kind in them.
+@Test func aKeyInARangesFindingIsToldByItsKind() throws {
+  let review = aReview(ofCommits: ["3ed36bb0bf64 Take \(madeUpToken)"])
+  let point = FoundPoint(
+    number: 1, title: "\(madeUpToken) is a key", text: "a.swift: \(madeUpToken)", proofs: [])
+  let finding = try rangeFinding(point, of: 1, review, leftOut: [])
+  #expect(finding.title == "<a GitHub token> is a key")
+  #expect(finding.file.contains("\n- 3ed36bb0bf64 Take <a GitHub token>\n"))
+  #expect(finding.file.contains("\na.swift: <a GitHub token>\n"))
+  let failed = try failedRangeFinding(review, why: "it said \(madeUpToken)", failures: 1)
+  let closed = finding.closed(.noFault(why: "\(madeUpToken) is made up"), at: "2026-12-24")
+  #expect(!showsAnyOfTheToken(failed.file + closed.file))
 }

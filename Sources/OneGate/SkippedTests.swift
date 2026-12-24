@@ -3,12 +3,13 @@ import Foundation
 /// A test a run left out, which the run's own total counts as one that passed.
 struct SkippedTest: Equatable {
   let name: String
-  /// On one line, as what a gate says of a step is; nil where none was given.
+  /// On one line, as what a gate says of a step is, a key in it by its kind, masked before the lines are joined, as
+  /// `onOneLineWithoutKeys` does; nil where none was given.
   let reason: String?
 
   init(name: String, reason: String?) {
     self.name = name
-    let words = reason?.split(whereSeparator: \.isNewline)
+    let words = reason.map(withoutKeys)?.split(whereSeparator: \.isNewline)
       .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
       .joined(separator: " ")
     self.reason = words?.isEmpty == true ? nil : words

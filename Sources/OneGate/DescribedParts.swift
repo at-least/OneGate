@@ -645,11 +645,12 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
   }
 }
 
+/// Compared by the caller and never told: what is told of a text goes through `cutWithoutKeys`.
 private func lastLine(of file: FileHandle) throws -> String {
   let end = try file.seekToEnd()
   try file.seek(toOffset: end - min(end, 4096))
   let text = String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
-  return text.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+  return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
 /// As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line waited for as

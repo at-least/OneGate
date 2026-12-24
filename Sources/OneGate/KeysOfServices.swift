@@ -1,0 +1,637 @@
+/// A key that gives access to a service, as its maker writes it: by a beginning of its own, with the body after it. A
+/// beginning alone is no key: a rule against secrets, a document or a test names it.
+struct KindOfKey: Sendable {
+  /// As a refusal names it, after the place.
+  let name: String
+  fileprivate let forms: [FormOfAKey]
+  /// How the keys end that the maker's own documents show, which open nothing.
+  fileprivate var endOfItsMakersExamples: String?
+
+  fileprivate init(_ name: String, _ forms: FormOfAKey..., examplesEndWith end: String? = nil) {
+    (self.name, self.forms, self.endOfItsMakersExamples) = (name, forms, end)
+  }
+}
+
+/// Every kind that is looked for. A form is the maker's own or, where the maker publishes none, as two public scanners
+/// (gitleaks, trufflehog) have it; one whose length may grow, or is not published, is held to the least, and OpenAI's to
+/// less than the scanners', which want a mark of its maker's inside the body that no document of OpenAI's names. No kind is here
+/// whose form is letters and digits alone, as any long word would be one.
+let kindsOfKeys: [KindOfKey] = [
+  KindOfKey(
+    "an Anthropic key",
+    .pieces(.text("sk-ant-"), .run(letters, 1...), .run(digits, 2), .text("-"), .run(word, 80...))
+  ),
+  KindOfKey(
+    "an OpenAI key",
+    .pieces(.text("sk-proj-"), .run(word, 40...)),
+    .pieces(.text("sk-svcacct-"), .run(word, 40...)),
+    .pieces(.text("sk-admin-"), .run(word, 40...)),
+    .pieces(.text("sk-"), .run(lettersAndDigits, 48))),
+  // GitHub asks for room for tokens of up to 255 characters, and `_` is one of a body's
+  KindOfKey(
+    "a GitHub token",
+    .pieces(.text("ghp_"), .run(lettersDigitsAndLowLine, 36...)),
+    .pieces(.text("gho_"), .run(lettersDigitsAndLowLine, 36...)),
+    .pieces(.text("ghu_"), .run(lettersDigitsAndLowLine, 36...)),
+    .pieces(.text("ghs_"), .run(lettersDigitsAndLowLine, 36...)),
+    // an installation's since 2026, an app's number and a JSON Web Token
+    .pieces(
+      .text("ghs_"), .run(word, 16...), .text("."), .run(word, 16...), .text("."),
+      .run(word, 16...)),
+    .pieces(.text("ghr_"), .run(lettersDigitsAndLowLine, 36...)),
+    .pieces(
+      .text("github_pat_"), .run(lettersAndDigits, 22), .text("_"), .run(lettersAndDigits, 59))),
+  KindOfKey(
+    "a Google key",
+    .pieces(.text("AIza"), .run(word, 35)),
+    // what Google's AI Studio makes since 2026
+    .pieces(.text("AQ.Ab"), .run(word, 40...)),
+    .pieces(.text("GOCSPX-"), .run(word, 28))),
+  KindOfKey(
+    "an AWS key",
+    .pieces(.text("AKIA"), .run(base32, 16)),
+    .pieces(.text("ASIA"), .run(base32, 16)),
+    examplesEndWith: "EXAMPLE"),
+  KindOfKey(
+    "a Slack token",
+    .pieces(
+      .text("xox"), .run(Characters("a"..."z"), 1), .text("-"), .run(digits, 1...), .text("-"),
+      .run(word, 20...)),
+    .pieces(
+      .text("xapp-"), .run(digits, 1...), .text("-"), .run(lettersAndDigits, 1...), .text("-"),
+      .run(digits, 1...), .text("-"), .run(lettersAndDigits, 20...))),
+  KindOfKey(
+    "a Stripe key",
+    .pieces(.text("sk_live_"), .run(lettersAndDigits, 24...)),
+    .pieces(.text("rk_live_"), .run(lettersAndDigits, 24...)),
+    .pieces(.text("sk_org_live_"), .run(lettersAndDigits, 24...))),
+  KindOfKey("an npm token", .pieces(.text("npm_"), .run(lettersAndDigits, 36))),
+  KindOfKey("a Hugging Face token", .pieces(.text("hf_"), .run(lettersAndDigits, 34))),
+  KindOfKey(
+    "a Telegram bot's token",
+    .pieces(.run(digits, 8...10), .text(":AA"), .run(word, 33)),
+    // as the address of a call to Telegram holds it
+    .pieces(.text("bot"), .run(digits, 8...10), .text(":AA"), .run(word, 33))),
+  KindOfKey(
+    "a Tailscale key",
+    .pieces(
+      .text("tskey-"), .run(letters, 1...), .text("-"), .run(lettersAndDigits, 1...), .text("-"),
+      .run(lettersAndDigits, 20...))),
+  KindOfKey(
+    "a GitLab access token",
+    .pieces(.text("glpat-"), .run(word, 20...)),
+    // one that says where it is of, with its version and its length and sum after dots
+    .pieces(.text("glpat-"), .run(word, 20...), .text("."), .run(lettersAndDigits, 9)),
+    .pieces(
+      .text("glpat-"), .run(word, 20...), .text("."), .run(lettersAndDigits, 2), .text("."),
+      .run(lettersAndDigits, 9))),
+  KindOfKey("a Groq key", .pieces(.text("gsk_"), .run(lettersAndDigits, 52))),
+  KindOfKey("an xAI key", .pieces(.text("xai-"), .run(lettersDigitsAndLowLine, 80))),
+  KindOfKey(
+    "an age key",
+    .pieces(.text("AGE-SECRET-KEY-1"), .run(bech32, 58)),
+    .pieces(.text("AGE-SECRET-KEY-PQ-1"), .run(bech32, 58))),
+  KindOfKey("a private key in PEM", .privateKeyInPEM),
+]
+
+/// How a place that holds none is told, with the number of the kinds, so that nobody takes it for a look at every secret there is.
+let saidThatNoKeyIsHeld = "holds none of the \(kindsOfKeys.count) kinds of key OneGate knows"
+
+private enum FormOfAKey: Sendable {
+  /// One after the other, and beside them no character of a longer word.
+  case inARow([PieceOfAKey])
+  /// A key in PEM's form or OpenPGP's, whose body stands on lines of its own (`endOfAPrivateKey`).
+  case privateKeyInPEM
+
+  static func pieces(_ pieces: PieceOfAKey...) -> Self { .inARow(pieces) }
+}
+
+private enum PieceOfAKey: Sendable {
+  case written([UInt8])
+  case repeated(Characters, ClosedRange<Int>)
+
+  static func text(_ text: String) -> Self { .written(Array(text.utf8)) }
+  static func run(_ characters: Characters, _ count: Int) -> Self {
+    .repeated(characters, count...count)
+  }
+  static func run(_ characters: Characters, _ counts: ClosedRange<Int>) -> Self {
+    .repeated(characters, counts)
+  }
+  static func run(_ characters: Characters, _ least: PartialRangeFrom<Int>) -> Self {
+    .repeated(characters, least.lowerBound...Int.max)
+  }
+}
+
+/// A set of ASCII's characters, asked of a byte.
+private struct Characters: Sendable {
+  private let holds: [Bool]
+
+  init(_ ranges: ClosedRange<Unicode.Scalar>..., and others: String = "") {
+    holds = (UInt8.min...UInt8.max).map { byte in
+      byte < 128
+        && (ranges.contains { $0.contains(Unicode.Scalar(byte)) } || others.utf8.contains(byte))
+    }
+  }
+
+  func contains(_ byte: UInt8) -> Bool { holds[Int(byte)] }
+}
+
+private let digits = Characters("0"..."9")
+private let smallLetters = Characters("a"..."z")
+private let capitals = Characters("A"..."Z")
+private let letters = Characters("A"..."Z", "a"..."z")
+private let lettersAndDigits = Characters("0"..."9", "A"..."Z", "a"..."z")
+private let lettersDigitsAndLowLine = Characters("0"..."9", "A"..."Z", "a"..."z", and: "_")
+/// What a word is made of where a key begins and ends. A letter outside ASCII is of none, as no space need stand between
+/// Chinese and a key.
+private let word = Characters("0"..."9", "A"..."Z", "a"..."z", and: "_-")
+private let hexadecimals = Characters("0"..."9", "A"..."F", "a"..."f")
+private let base32 = Characters("A"..."Z", "2"..."7")
+private let bech32 = Characters(and: "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L")
+private let base64 = Characters("0"..."9", "A"..."Z", "a"..."z", and: "+/=")
+private let labelInPEM = Characters("0"..."9", "A"..."Z", and: " ")
+
+/// The kinds with a form that may begin with each byte, by that byte: most words of a text begin no form.
+private let kindsByFirstByte: [[(kind: KindOfKey, form: FormOfAKey)]] = (UInt8.min...UInt8.max)
+  .map { byte in
+    kindsOfKeys.flatMap { kind in kind.forms.map { (kind, $0) } }.filter { _, form in
+      switch form {
+      case .privateKeyInPEM: byte == dash
+      case .inARow(let pieces):
+        switch pieces.first {
+        case .written(let text)?: text.first == byte
+        case .repeated(let characters, _)?: characters.contains(byte)
+        case nil: false
+        }
+      }
+    }
+  }
+
+/// Each key a text holds: its kind, by its name, and its bytes. No word of what it says is the key's own. A body that is
+/// one character over and over, as a document writes one (`xxxx`), is no key's.
+func keysOfServices(in text: some Collection<UInt8>) -> [(kind: String, bytes: Range<Int>)] {
+  let bytes = Array(text)
+  var found: [(kind: String, bytes: Range<Int>)] = []
+  var (at, isInAWord) = (0, false)
+  while at < bytes.count {
+    let isOfAWord = word.contains(bytes[at])
+    if isOfAWord, !isInAWord, let key = keyOfAService(atTheWordAt: at, in: bytes) {
+      found.append(key)
+      (at, isInAWord) = (key.bytes.upperBound, false)
+    } else {
+      (at, isInAWord) = (at + 1, isOfAWord)
+    }
+  }
+  return found
+}
+
+/// The key a word begins with: after the characters of an escape (the `n` of `\n`, the `20` of `%20`) or of a terminal's
+/// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of the hyphens
+/// before a private key in PEM the last five are.
+private func keyOfAService(atTheWordAt start: Int, in bytes: [UInt8]) -> (
+  kind: String, bytes: Range<Int>
+)? {
+  let behindAnEscape =
+    start == 0
+    ? nil : escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
+  if let behindAnEscape, let key = keyOfAService(from: behindAnEscape, in: bytes) { return key }
+  if let key = keyOfAService(from: start, in: bytes) { return key }
+  let begun = behindAnEscape ?? start
+  guard begun < bytes.count, bytes[begun] == dash else { return nil }
+  guard let afterItsHyphens = bytes[begun...].firstIndex(where: { $0 != dash }) else { return nil }
+  let ofPEM = afterItsHyphens - fiveDashes.count
+  if ofPEM > begun, let key = keyOfAService(from: ofPEM, in: bytes) { return key }
+  return keyOfAService(from: afterItsHyphens, in: bytes)
+}
+
+/// The key that begins at `start`: of two forms that stand there the longer, as one with more after a dot begins as one
+/// that ends at the dot.
+private func keyOfAService(from start: Int, in bytes: [UInt8]) -> (
+  kind: String, bytes: Range<Int>
+)? {
+  guard start < bytes.count else { return nil }
+  var longest: (kind: String, bytes: Range<Int>)?
+  for (kind, form) in kindsByFirstByte[Int(bytes[start])] {
+    guard let end = end(of: form, in: bytes, from: start), end > longest?.bytes.upperBound ?? 0
+    else { continue }
+    if let example = kind.endOfItsMakersExamples, bytes[start..<end].hasSuffix(example) { continue }
+    longest = (kind.name, start..<end)
+  }
+  return longest
+}
+
+extension ArraySlice<UInt8> {
+  fileprivate func hasSuffix(_ text: String) -> Bool {
+    suffix(text.utf8.count).elementsEqual(text.utf8)
+  }
+
+  /// Whether it is one character over and over: what stands in a key's place in a document.
+  fileprivate var isOneCharacterRepeated: Bool { allSatisfy { $0 == first } }
+}
+
+private func end(of form: FormOfAKey, in bytes: [UInt8], from start: Int) -> Int? {
+  guard case .inARow(let pieces) = form else { return endOfAPrivateKey(in: bytes, from: start) }
+  var at = start
+  // the longest run is the body: the others are a number, a version or a sum
+  var body = bytes[start..<start]
+  for piece in pieces {
+    switch piece {
+    case .written(let text):
+      guard bytes[at...].starts(with: text) else { return nil }
+      at += text.count
+    case .repeated(let characters, let counts):
+      let run = bytes[at...].prefix(counts.upperBound).prefix(while: characters.contains).count
+      guard run >= counts.lowerBound else { return nil }
+      if run > body.count { body = bytes[at..<(at + run)] }
+      at += run
+    }
+  }
+  if body.isOneCharacterRepeated { return nil }
+  // hyphens that lead to no more of a word are none of a longer one's, as those of `-->`
+  let next = bytes[at...].first { $0 != dash }
+  return next.map(word.contains) == true ? nil : at
+}
+
+private let dash = UInt8(ascii: "-")
+private let lineFeed = UInt8(ascii: "\n")
+private let fiveDashes = Array("-----".utf8)
+/// The least of base64 in a row that is a key's body: its lines are of 64 characters or more, but the last.
+private let leastBodyInPEM = 40
+/// What begins a line that may stand between a private key's first line and its body: of a key with a password, and
+/// OpenPGP's.
+private let headersInArmour = [
+  "Proc-Type:", "DEK-Info:", "Version:", "Comment:", "MessageID:", "Hash:", "Charset:",
+]
+
+/// The escape that stands at `at`, as a string's source or an address writes a character: `\n`, `\r`, `\t`, `\x3d`,
+/// `\u003d`, `%3D`. Nil where none does.
+private func escape(at: Int, in text: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
+  func hexadecimal(_ count: Int, after sign: Int) -> ArraySlice<UInt8>? {
+    let number = text[at...].dropFirst(sign).prefix(count)
+    return number.count == count && number.allSatisfy(hexadecimals.contains)
+      ? text[at..<number.endIndex] : nil
+  }
+  if text[at] == UInt8(ascii: "%") { return hexadecimal(2, after: 1) }
+  guard text[at] == UInt8(ascii: "\\") else { return nil }
+  return switch text[at...].dropFirst().first {
+  case UInt8(ascii: "n"), UInt8(ascii: "r"), UInt8(ascii: "t"): text[at...(at + 1)]
+  case UInt8(ascii: "x"): hexadecimal(2, after: 2)
+  case UInt8(ascii: "u"): hexadecimal(4, after: 2)
+  default: nil
+  }
+}
+
+/// Past the `32m` that begins at `start` where it ends what sets a terminal's colour (ESC `[1;32m`) or clears its line
+/// (ESC `[K`), as a program's output may have it before a key, ESC as it is or as a source or JSON writes it; nil where it
+/// does not. `start` is not the text's own beginning.
+private func endOfAColour(at start: Int, in bytes: [UInt8]) -> Int? {
+  // most words stand behind neither
+  guard "[;".utf8.contains(bytes[start - 1]) else { return nil }
+  let number = bytes[start...].prefix(while: digits.contains)
+  guard let letter = bytes[number.endIndex...].first, "mK".utf8.contains(letter),
+    let bracket = bytes[..<start].lastIndex(where: {
+      !digits.contains($0) && $0 != UInt8(ascii: ";")
+    }), bytes[bracket] == UInt8(ascii: "[")
+  else { return nil }
+  let escapes = ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#]
+  let before = String(decoding: bytes[..<bracket].suffix(6), as: UTF8.self).lowercased()
+  return escapes.contains(where: before.hasSuffix) ? number.endIndex + 1 : nil
+}
+
+/// Whether an escape is a line feed.
+private func isALineFeed(_ escape: ArraySlice<UInt8>) -> Bool {
+  [#"\n"#, "%0a", #"\x0a"#, #"\u000a"#].contains(
+    String(decoding: escape, as: UTF8.self).lowercased())
+}
+
+/// The end of a private key in PEM that begins at `start`, or of one in OpenPGP's armour, which is written alike. After
+/// its first line comes the body (`firstOfTheBody`); nil where none does, as in a rule against secrets. The key ends with
+/// its last line, whatever stands between that and the body; where it has none, it ends with the body
+/// (`endOfABodyWithNoLastLine`). So a body alone is no key, and a known limit is a commit that puts one under a first line
+/// that origin holds already: the lines a commit adds are read, and the first line is none of them. Another is a first
+/// line whose spaces are written `%20`, as in an address.
+private func endOfAPrivateKey(in bytes: [UInt8], from start: Int) -> Int? {
+  guard let begun = endOfALine("BEGIN", in: bytes, from: start) else { return nil }
+  // what stands behind the next line of PEM's own is of another key, or of none
+  let hyphens =
+    bytes.indices[begun...].first { bytes[$0...].starts(with: fiveDashes) } ?? bytes.count
+  let text = bytes[begun..<hyphens]
+  // OpenPGP has an empty line before its body
+  let isOpenPGPs = bytes[start..<begun].hasSuffix("BLOCK-----")
+  guard let body = firstOfTheBody(in: text, linesBefore: isOpenPGPs ? 2 : 1) else { return nil }
+  // the last five of more hyphens, as a patch puts one before a line it takes out
+  let more = bytes[hyphens...].prefix { $0 == dash }.count - fiveDashes.count
+  if let last = endOfALine("END", in: bytes, from: hyphens + max(0, more)) { return last }
+  // in a string of JSON the closing quote bounds the last line too
+  if let quote = closingQuote(in: text, ofTheBodyOn: body),
+    let itsBody = firstOfTheBody(in: text[..<quote], linesBefore: isOpenPGPs ? 2 : 1)
+  {
+    return endOfABodyWithNoLastLine(in: text[..<quote], from: itsBody)
+  }
+  return endOfABodyWithNoLastLine(in: text, from: body)
+}
+
+/// The quote that closes the string of JSON a private key stands in, by what follows it: a bracket, a comma with an object's
+/// next name after it, or nothing. nil where the body does not stand in the string its first line does, or where no such
+/// quote is, as another string may go on with the body then, in a list or in a source that adds one to the next.
+private func closingQuote(in text: ArraySlice<UInt8>, ofTheBodyOn first: LineOfText) -> Int? {
+  let quote = UInt8(ascii: "\"")
+  guard text.first == UInt8(ascii: "\\"), let run = bodiesInPEM(in: text, first.text).first,
+    !text[..<run.lowerBound].contains(quote)
+  else { return nil }
+  return text[run.upperBound...].indices.first { at in
+    guard text[at] == quote else { return false }
+    let after = afterSpace(text[(at + 1)...])
+    guard after.first == UInt8(ascii: ",") else {
+      return after.first.map("}]".utf8.contains) != false
+    }
+    let name = afterSpace(after.dropFirst())
+    guard name.first == quote, let end = name.dropFirst().firstIndex(of: quote) else {
+      return false
+    }
+    return afterSpace(name[(end + 1)...]).first == UInt8(ascii: ":")
+  }
+}
+
+/// Past the space between two words of JSON, and past the backslash of a quote in JSON that a string holds.
+private func afterSpace(_ text: ArraySlice<UInt8>) -> ArraySlice<UInt8> {
+  text.drop { " \t\r\n\\".utf8.contains($0) }
+}
+
+/// A line of a text, or of a string in a source, whose line ends with an escape: where it stands, with neither end, and
+/// where the next begins, nil where none does.
+private typealias LineOfText = (text: Range<Int>, next: Int?)
+
+/// The line that begins at `start`. An escaped end and the text's own behind it, with no word between (`\n" +`), are one.
+private func line(in text: ArraySlice<UInt8>, from start: Int) -> LineOfText {
+  var at = start
+  while at < text.endIndex {
+    if text[at] == lineFeed { return (start..<at, at + 1) }
+    guard let escape = escape(at: at, in: text) else {
+      at += 1
+      continue
+    }
+    if isALineFeed(escape) {
+      var end = escape.endIndex
+      while end < text.endIndex, text[end] != lineFeed, !lettersAndDigits.contains(text[end]),
+        OneGate.escape(at: end, in: text) == nil
+      { end += 1 }
+      let isOneEnd = end < text.endIndex && text[end] == lineFeed
+      return (start..<at, isOneEnd ? end + 1 : escape.endIndex)
+    }
+    at = escape.endIndex
+  }
+  return (start..<at, nil)
+}
+
+/// The first line of a private key's body, told by a run of base64 on it that is a body's by `runsOfABody`, whatever stands
+/// before the run: a quote, a margin, a number, a command. It is the line of `text`'s
+/// beginning or one of the next, with at most `most` lines before it that hold no such run; a header (`headersInArmour`)
+/// is not counted, and one line more may stand after the last.
+private func firstOfTheBody(in text: ArraySlice<UInt8>, linesBefore most: Int) -> LineOfText? {
+  var (at, left) = (text.startIndex, most)
+  while true {
+    let line = line(in: text, from: at)
+    if !runsOfABody(on: line, in: text).isEmpty { return line }
+    let isAHeader = headersInArmour.contains { text[line.text].firstRange(of: $0.utf8) != nil }
+    left = isAHeader ? 1 : left - 1
+    guard left >= 0, let next = line.next else { return nil }
+    at = next
+  }
+}
+
+/// The runs on a line that are a private key's body, of those as long as one's (`bodiesInPEM`): each holds a small letter, a
+/// capital and a digit, by itself or with a run of its length on the next line that is not empty. A sum has no capital, or
+/// no small letter, and a long name or a path seldom a digit; one line of a body may have none either, as the first of an
+/// RSA key's, whose beginning is the same letters in each, has not in one of some thousands. Below the first line, whose
+/// run is `wholeLine` long, a run of that length is the body's too.
+private func runsOfABody(
+  on itsLine: LineOfText, in text: ArraySlice<UInt8>, below wholeLine: Int? = nil
+) -> [Range<Int>] {
+  func kinds(_ run: Range<Int>) -> Set<Int> {
+    Set(
+      [smallLetters, capitals, digits].enumerated().filter {
+        text[run].contains(where: $1.contains)
+      }
+      .map(\.offset))
+  }
+  let runs = bodiesInPEM(in: text, itsLine.text)
+  if runs.allSatisfy({ kinds($0).count == 3 }) { return runs }
+  var next = itsLine.next.map { line(in: text, from: $0) }
+  while let empty = next, words(in: text, empty.text).isEmpty {
+    next = empty.next.map { line(in: text, from: $0) }
+  }
+  var kindsBelow: [Int: Set<Int>] = [:]
+  for run in next.map({ bodiesInPEM(in: text, $0.text) }) ?? [] {
+    kindsBelow[lengthInPEM(run, in: text), default: []].formUnion(kinds(run))
+  }
+  return runs.filter { run in
+    let length = lengthInPEM(run, in: text)
+    return length == wholeLine || kinds(run).union(kindsBelow[length] ?? []).count == 3
+  }
+}
+
+/// How long a run of base64 is, without the backslash of a slash written `\/`.
+private func lengthInPEM(_ run: Range<Int>, in text: ArraySlice<UInt8>) -> Int {
+  text[run].count { $0 != UInt8(ascii: "\\") }
+}
+
+/// Where the body that begins on the line `first` ends, as no line of PEM's own says: with the last line in a row that
+/// holds a run as long as a body's, and the shorter piece after it, which is the body's last: the word after a space on
+/// the same line, or the next line's. On each line after the first the body is the word that has as many before it as
+/// the first line's has (the number `cat -n` gives, `echo`, a path that may be as long as a body), or the line's last
+/// where it has fewer; empty lines may stand between two of them. What is left of a key is worse than a word too few. A
+/// line with a long run that is no body's (`runsOfABody`), as a long name or a path, is no part of the key, nor is a word
+/// before that run (`@Test`), but where it ends with the padding of base64 or stands behind the same character as the body
+/// on the first line, as a body's last piece does. A known limit is a last line of 40 characters or more, and fewer than a
+/// whole line's, with neither a digit nor padding: it is left.
+private func endOfABodyWithNoLastLine(in text: ArraySlice<UInt8>, from first: LineOfText) -> Int {
+  var (last, end) = (first, first.text.upperBound)
+  var (wordsBefore, wholeLine, beforeTheBody) = (0, 0, UInt8?.none)
+  func byte(before run: Range<Int>, on itsLine: LineOfText) -> UInt8? {
+    run.lowerBound > itsLine.text.lowerBound ? text[run.lowerBound - 1] : nil
+  }
+  if let body = runsOfABody(on: first, in: text).last {
+    (end, wholeLine) = (body.upperBound, lengthInPEM(body, in: text))
+    wordsBefore = words(in: text, first.text.lowerBound..<body.lowerBound).count
+    beforeTheBody = byte(before: body, on: first)
+  }
+  var piece: Range<Int>?
+  while let start = last.next {
+    var next = line(in: text, from: start)
+    let isBehindAnEmptyLine = words(in: text, next.text).isEmpty
+    while words(in: text, next.text).isEmpty, let after = next.next {
+      next = line(in: text, from: after)
+    }
+    let itsWords = words(in: text, next.text)
+    piece = itsWords.dropFirst(wordsBefore).first ?? itsWords.last
+    guard let word = piece else { break }
+    guard
+      let body = runsOfABody(on: next, in: text, below: wholeLine)
+        .last(where: { $0.upperBound > word.lowerBound })
+    else {
+      let itsPiece = base64(around: word.lowerBound, in: text, next.text)
+      let isOfAKey =
+        text[itsPiece].last == UInt8(ascii: "=")
+        || (itsPiece.count < leastBodyInPEM && byte(before: itsPiece, on: next) == beforeTheBody)
+      if isBehindAnEmptyLine || (!isOfAKey && !bodiesInPEM(in: text, next.text).isEmpty) {
+        piece = nil
+      }
+      break
+    }
+    (last, end) = (next, body.upperBound)
+  }
+  let behind = text[end..<last.text.upperBound].drop { $0 == UInt8(ascii: " ") }
+  if behind.startIndex > end, behind.first.map(lettersAndDigits.contains) == true {
+    return endOfBase64(in: text, from: behind.startIndex)
+  }
+  return last.next == nil ? end : piece.map { endOfBase64(in: text, from: $0.lowerBound) } ?? end
+}
+
+/// The runs of base64 on a line that are as long as a private key's body.
+private func bodiesInPEM(in text: ArraySlice<UInt8>, _ line: Range<Int>) -> [Range<Int>] {
+  var (runs, at): ([Range<Int>], Int) = ([], line.lowerBound)
+  while at < line.upperBound {
+    let end = endOfBase64(in: text, from: at)
+    if end - at >= leastBodyInPEM { runs.append(at..<end) }
+    at = max(end, at + 1)
+  }
+  return runs
+}
+
+/// The runs of letters and digits on a line.
+private func words(in text: ArraySlice<UInt8>, _ line: Range<Int>) -> [Range<Int>] {
+  text[line].split { !lettersAndDigits.contains($0) }.map { $0.startIndex..<$0.endIndex }
+}
+
+/// The run of base64 on a line that `at` stands in.
+private func base64(around at: Int, in text: ArraySlice<UInt8>, _ line: Range<Int>) -> Range<Int> {
+  let before = text[line.lowerBound..<at].reversed().prefix(while: base64.contains).count
+  return (at - before)..<endOfBase64(in: text, from: at)
+}
+
+/// Past the base64 that stands at `start`, a slash in it written `\/` too, as some write JSON.
+private func endOfBase64(in text: ArraySlice<UInt8>, from start: Int) -> Int {
+  var at = start
+  while at < text.endIndex {
+    if base64.contains(text[at]) {
+      at += 1
+    } else if text[at...].starts(with: #"\/"#.utf8) {
+      at += 2
+    } else {
+      break
+    }
+  }
+  return at
+}
+
+/// The end of a line of PEM's own that names a private key, `-----BEGIN RSA PRIVATE KEY-----`, or of OpenPGP's.
+private func endOfALine(_ word: String, in bytes: [UInt8], from start: Int) -> Int? {
+  let begins = fiveDashes + Array("\(word) ".utf8)
+  guard bytes[start...].starts(with: begins) else { return nil }
+  let label = bytes[(start + begins.count)...].prefix(while: labelInPEM.contains)
+  guard label.hasSuffix("PRIVATE KEY") || label.elementsEqual("PGP PRIVATE KEY BLOCK".utf8),
+    bytes[label.endIndex...].starts(with: fiveDashes)
+  else { return nil }
+  return label.endIndex + fiveDashes.count
+}
+
+/// `text` with each key written as `words` says of its kind and its bytes, and how many of each kind there were.
+func replacingKeys(in text: String, by words: (_ kind: String, _ key: ArraySlice<UInt8>) -> String)
+  -> (text: String, counts: [String: Int])
+{
+  let bytes = Array(text.utf8)
+  var (written, end, counts): ([UInt8], Int, [String: Int]) = ([], 0, [:])
+  for key in keysOfServices(in: bytes) {
+    written += bytes[end..<key.bytes.lowerBound] + Array(words(key.kind, bytes[key.bytes]).utf8)
+    end = key.bytes.upperBound
+    counts[key.kind, default: 0] += 1
+  }
+  return (String(decoding: written + bytes[end...], as: UTF8.self), counts)
+}
+
+/// `text` as it may be printed: a key in it, as in a path or in what git answered, is told by its kind.
+/// It is given a text whole: of a part of a key that was cut before, nothing tells what it is (`cutWithoutKeys`). Whatever
+/// goes through `say` is masked there; what goes elsewhere (a message, an alert, a finding) where it goes.
+package func withoutKeys(_ text: String) -> String {
+  replacingKeys(in: text) { kind, _ in "<\(kind)>" }.text
+}
+
+/// `withoutKeys`, then the lines joined into one, as an error or a script among a program's words has lines of its own: a
+/// private key's last line, joined to the others, may be known for none.
+package func onOneLineWithoutKeys(_ text: String) -> String {
+  withoutKeys(text).split(whereSeparator: \.isNewline).joined(separator: " ")
+}
+
+/// Which part of a text too long to tell whole is told. A character is counted as UTF-16 counts it, as Telegram does, and
+/// one of two units that the cut falls in is left out at the end of a part and kept at its beginning; a line that is empty
+/// is not counted, and not told.
+package enum PartOfAText {
+  case firstCharacters(Int)
+  case lastCharacters(Int)
+  case firstLines(Int)
+  case lastLines(Int)
+}
+
+/// `withoutKeys`, then the cut, and whether that left anything out: how a text that is told is cut to its beginning or its
+/// end, as a cut before the keys are masked may leave a part of one, which nothing knows for a key. The check
+/// `a-text-told-is-cut-in-one-place` of one-gate.json refuses another such cut in the forms its `why` names. What leaves
+/// lines out of a text's middle (`why`, `endOfOutputWithEachFailure`) gives the whole text to `withoutKeys` first.
+package func cutWithoutKeys(_ text: String, to part: PartOfAText) -> (
+  text: String, leavesOut: Bool
+) {
+  let whole = withoutKeys(text)
+  let units = whole.utf16
+  func lines(_ kept: ([Substring]) -> ArraySlice<Substring>) -> (String, Bool) {
+    let all = whole.split(whereSeparator: \.isNewline)
+    let told = kept(all)
+    return (told.joined(separator: "\n"), told.count < all.count)
+  }
+  switch part {
+  case .firstCharacters(let most):
+    let end = units.index(units.startIndex, offsetBy: most, limitedBy: units.endIndex)
+    let kept = whole[..<(end ?? units.endIndex)]
+    return (String(kept), kept.utf16.count < units.count)
+  case .lastCharacters(let most):
+    let start = units.index(units.endIndex, offsetBy: -most, limitedBy: units.startIndex)
+    let kept = whole[(start ?? units.startIndex)...]
+    return (String(kept), kept.utf16.count < units.count)
+  case .firstLines(let most): return lines { $0.prefix(most) }
+  case .lastLines(let most): return lines { $0.suffix(most) }
+  }
+}
+
+/// The lines of `withoutKeys`, as many as `text` has, so that the number of each is that of the text's own.
+func linesWithoutKeys(_ text: String) -> [Substring] {
+  replacingKeys(in: text) { kind, key in
+    "<\(kind)>"
+      + String(
+        repeating: "\n", count: String(decoding: key, as: UTF8.self).count(where: \.isNewline))
+  }.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+}
+
+/// The kind of each key a text holds, with the number from 1 of the line it begins on, as `privateNamesByLine` counts
+/// them.
+func keysByLine(in text: String) -> [(line: Int, kind: String)] {
+  keysOfLines([text]).map { ($0.line.inIt, $0.kind) }
+}
+
+/// The kind of each key in texts that stand one under the other, each with no line's end after it: which of them it
+/// begins in, from 0, and on which of that one's lines, from 1.
+func keysOfLines(_ texts: [String]) -> [(line: (text: Int, inIt: Int), kind: String)] {
+  let whole = texts.joined(separator: "\n")
+  let bytes = whole.utf8
+  var (text, startOfText) = (0, 0)
+  var (line, counted) = (1, whole.startIndex)
+  return keysOfServices(in: bytes).map { kind, key in
+    while key.lowerBound > startOfText + texts[text].utf8.count {
+      startOfText += texts[text].utf8.count + 1
+      text += 1
+      (line, counted) = (1, bytes.index(bytes.startIndex, offsetBy: startOfText))
+    }
+    let start = bytes.index(bytes.startIndex, offsetBy: key.lowerBound)
+    line += whole[counted..<start].count(where: \.isNewline)
+    counted = start
+    return ((text, line), kind)
+  }
+}

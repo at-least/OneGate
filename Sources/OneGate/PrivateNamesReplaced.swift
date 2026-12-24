@@ -12,6 +12,8 @@ struct NamesReplaced: Encodable {
   /// each name replaced, in small letters, with its places, one that came together of the words given and what stood
   /// beside them among them
   let names: [String: Int]
+  /// each kind of key replaced, with how many of it there were; `replaced` counts none of them
+  let keys: [String: Int]
   /// what was looked for, or why nothing was
   let said: String
   /// the file, as it was given, and how much was read of it
@@ -19,9 +21,10 @@ struct NamesReplaced: Encodable {
   let bytes: Int
   var seconds: Int64 = 0
 
-  init(names: [String: Int], said: String, file: String, bytes: Int) {
+  init(names: [String: Int], keys: [String: Int], said: String, file: String, bytes: Int) {
     self.replaced = names.values.reduce(0, +)
     self.names = names
+    self.keys = keys
     self.said = said
     self.file = file
     self.bytes = bytes
@@ -37,15 +40,19 @@ struct NamesReplaced: Encodable {
 }
 
 /// The text of a file with each place that `--text` would refuse written as `words`, and what was replaced: every other
-/// byte is the file's own, and the text holds no name when read again. Where no name need be looked for, as in a private
-/// repository, it is the file's text whole; where the names are not known, `NotJudged` is thrown, as by `--text`. A file
+/// byte is the file's own, and the text holds no key and no name when read again. Where no name need be looked for, as in a private
+/// repository, the keys alone are; where the names are not known, `NotJudged` is thrown, as by `--text`. A file
 /// that is no UTF-8 is refused, as its bytes could not be given back.
-func textWithPrivateNamesReplaced(
+func textWithKeysAndPrivateNamesReplaced(
   of file: String, by words: String, in folder: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository]
 ) throws -> (text: String, said: NamesReplaced) {
   if words.isEmpty {
-    throw Refused("--replaced-by was given no words: give those a name is to be written as")
+    throw Refused(
+      "--replaced-by was given no words: give those a key or a name is to be written as")
+  }
+  if let key = keysOfServices(in: words.utf8).first {
+    throw Refused("the words given to --replaced-by hold \(key.kind): give others")
   }
   let (text, bytes) = try textToRead(of: file, in: folder)
   guard Data(text.utf8) == bytes else {
@@ -54,26 +61,37 @@ func textWithPrivateNamesReplaced(
       "\(file) holds bytes that are no UTF-8, the first after \(same) bytes, which could not be given back: write it in "
         + "UTF-8")
   }
+  let (withoutItsKeys, keys) = replacingKeys(in: text) { _, _ in words }
+  let written: String
+  let counts: [String: Int]
+  let saidOfNames: String
   switch try privateNamesLookedFor(
-    in: "\(file) (\(bytes.count) bytes)", offGitHub: offGitHubFix, repository: repository,
+    in: "\(file) (\(bytes.count) bytes)", goesTo: textsRepository, offGitHub: offGitHubFix,
+    repository: repository,
     privateRepositories: listed)
   {
   case .nothing(let why):
-    return (
-      text,
-      NamesReplaced(
-        names: [:], said: "no private repository's name was looked for, as \(why)", file: file,
-        bytes: bytes.count)
-    )
+    (written, counts) = (withoutItsKeys, [:])
+    saidOfNames = " were looked for; no private repository's name was looked for, as \(why)"
   case .names(_, let names, let ordinary):
     let sought = names.without(ordinary)
-    let (written, counts) = try replacingPrivateNames(in: text, among: sought.all, by: words)
-    let said =
-      "the names of \(sought.current.count) private repositories"
+    (written, counts) = try replacingPrivateNames(
+      in: withoutItsKeys, among: sought.all, by: words)
+    saidOfNames =
+      " and the names of \(sought.current.count) private repositories"
       + (sought.former.isEmpty ? "" : " and \(sought.former.count) former names")
       + " were looked for" + butFor(ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
-    return (written, NamesReplaced(names: counts, said: said, file: file, bytes: bytes.count))
   }
+  if let key = keysOfServices(in: written.utf8).first {
+    throw Refused(
+      "once each key and name was replaced the text still holds \(key.kind), as the words given to --replaced-by make "
+        + "one with what stands beside them: give words that no key begins with")
+  }
+  let said = "\(kindsOfKeys.count) kinds of key" + saidOfNames
+  return (
+    written,
+    NamesReplaced(names: counts, keys: keys, said: said, file: file, bytes: bytes.count)
+  )
 }
 
 /// `text` with each of `names` it holds written as `words`, and how many places of each were.

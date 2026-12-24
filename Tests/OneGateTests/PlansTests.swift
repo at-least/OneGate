@@ -93,15 +93,15 @@ private func adding(_ path: String, in folder: String) throws -> String {
   }
   try withOrigin { folder in
     try write(["plans/20261218-a.md": "# A\n", "src/b.swift": "let b = 1\n"], in: folder)
-    try commit("Plan and code", in: folder)
+    try commit("Plan and \(madeUpToken)", in: folder)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
     try git(["fetch", "--quiet", "origin"], in: folder)
     let added = try adding("plans/20261218-a.md", in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
-    let refusal = try #require(looked(folder).refusal)
+    let refusal = Line.failed(try #require(looked(folder).refusal)).asPrinted
     #expect(
       refusal.hasPrefix(
-        "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and code, has no finished plan review noted "
+        "plans/20261218-a.md, added by commit \(added.prefix(7)) Plan and <a GitHub token>, has no finished plan review noted "
           + "on it in origin's refs/notes/commit-review/*, and that commit also changes src/b.swift: one-gate review "
           + "reviews as a plan only a commit of documents alone, and one-gate review plan refuses any other, so where one of "
           + "those is no document, delete the plan in a commit, then add it again in a commit of its own and push "
@@ -485,18 +485,18 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
 @Test func aFetchThatHangsIsStoppedAtItsBound() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
     try git(["config", "protocol.ext.allow", "always"], in: folder)
-    try git(["remote", "set-url", "origin", "ext::sleep 30"], in: folder)
+    try git(["remote", "set-url", "origin", "ext::sleep 900"], in: folder)
     try write(["src/a.swift": "let a = 1\n"], in: folder)
-    let began = ContinuousClock.now
     var refusal: String?
     do {
       try refuseWorkOnPlansNotReviewed(repository: folder, fetchBound: 1) { _ in }
     } catch {
       refusal = "\(error)"
     }
-    #expect(ContinuousClock.now - began < .seconds(20))
+    // by the bound's end, and not with the status of a git whose program ended by itself
     #expect(
-      refusal?.contains("; origin's notes were not fetched, git fetch ended with ") == true,
+      refusal?.contains(
+        "; origin's notes were not fetched, git fetch ended with \(End.stopped(after: 1))") == true,
       "\(refusal ?? "")")
   }
 }

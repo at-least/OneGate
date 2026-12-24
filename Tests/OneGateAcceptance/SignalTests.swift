@@ -60,7 +60,7 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
         [
           "sha256sum": """
           #!/bin/sh
-          case "$*" in *Package.swift) kill -TERM $PPID; sleep 20 ;; esac
+          case "$*" in *Package.swift) kill -TERM $PPID; sleep 900 ;; esac
           exec /usr/bin/sha256sum "$@"
 
           """

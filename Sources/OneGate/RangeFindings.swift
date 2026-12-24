@@ -35,11 +35,12 @@ struct FoundAnswer: Equatable {
 /// file past it is refused.
 let proofsBound = 1 << 20
 
-/// The reviewer's `found/` read for an answer whose last line says `count` points. Only regular files are taken, as a
-/// link would bring a file of the machine into the findings' repository: a link or anything else is left out and named,
-/// and so is a name that is no point's file `<n>.md` or folder `<n>/`, and a folder of proofs past `proofsBound`. Refused,
-/// with why, where the point files are not `1.md` to `<count>.md`, or one is past `proofsBound`, no UTF-8 or has no title
-/// line, as then the last line or the files are wrong.
+/// The reviewer's `found/` read for an answer whose last line says `count` points. Only regular files are taken, as
+/// a link would bring a file of the machine into the findings' repository: a link or anything else is left out and
+/// named, and so is a name that is no point's file `<n>.md` or folder `<n>/`, a folder of proofs past
+/// `proofsBound`, and a proof that holds a key, or whose path does (`whyLeftOutForAKey`). Refused, with why, where
+/// the point files are not `1.md` to `<count>.md`, or one is past `proofsBound`, no UTF-8 or has no title line, as
+/// then the last line or the files are wrong.
 func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
   var leftOut: [String] = []
   var files: [Int: String] = [:]
@@ -89,7 +90,15 @@ func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
         leftOut.append(
           "found/\(number)/, of \(bytes) bytes, past the \(proofsBound) a point's proofs may hold")
       } else {
-        proofs = taken
+        for proof in taken {
+          if let why = try whyLeftOutForAKey(
+            proof, in: "\(found)/\(number)", called: "found/\(number)/")
+          {
+            leftOut.append(why)
+          } else {
+            proofs.append(proof)
+          }
+        }
       }
     }
     var text = Array(body.dropFirst())
@@ -104,6 +113,24 @@ func foundAnswer(in found: String, raised count: Int) throws -> FoundAnswer {
     leftOut.append("found/\(number)/, of no point")
   }
   return FoundAnswer(points: points, leftOut: leftOut)
+}
+
+/// Why the proof at `path` in `folder`, which the reviewer knows as `called`, is left out for a key (`kindsOfKeys`) in it or
+/// in its path, with the key's kind and never the key, so no path that holds one either; nil where none is. A proof is a
+/// program, pushed as it is, so nothing is written into it in the key's place, as is done in a point's own words
+/// (`written`).
+private func whyLeftOutForAKey(_ path: String, in folder: String, called: String) throws -> String?
+{
+  let why =
+    "and a proof is pushed as it is, so none with a key is taken: it is kept nowhere, and the point's own words are what is "
+    + "left of it"
+  if let key = keysOfServices(in: path.utf8).first {
+    return "a proof of \(called), whose path holds \(key.kind), \(why)"
+  }
+  let data = try Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(path)"))
+  return keysOfServices(in: data).first.map {
+    "\(called)\(path), which holds \($0.kind), \(why)"
+  }
 }
 
 /// The regular files under `folder`, by their paths there, sorted; what is no regular file or folder, by its path; and
@@ -179,7 +206,7 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     number: point.number)
   let proofs =
     point.proofs.isEmpty
-    ? ["None written."] : point.proofs.map { "- `\(id)/\($0)`" }
+    ? ["None taken."] : point.proofs.map { "- `\(id)/\($0)`" }
   let file = """
     ---
     state: open
@@ -255,7 +282,7 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     (\(review.reviewer.model)) failed on \(review.machine) at \(review.raised), its failure \(failures) of a range ending \
     there.
 
-    **Why:** \(why.split(whereSeparator: \.isNewline).joined(separator: " "))
+    **Why:** \(onOneLineWithoutKeys(why))
 
     **What follows:** its commits are not counted as reviewed. It is tried again with the next range that holds \(tip): \
     a new tip once it is due, or this tip a day after \(review.raised). What the reviewer said, if it ran, is on \(review.machine) \
@@ -270,8 +297,10 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
   return try written(id, file)
 }
 
-/// The finding of a file OneGate wrote, refused with the file where its own reader of findings does not read it.
+/// The finding of a file OneGate wrote, refused with the file where its own reader of findings does not read it. A key in
+/// it, as in a commit's subject or in what the reviewer quotes, is told by its kind, as the file is pushed.
 private func written(_ id: String, _ file: String) throws -> Finding {
+  let file = withoutKeys(file)
   guard let finding = Finding(id: id, file: file) else {
     throw Refused(
       "OneGate wrote a finding \(id) that it does not read (Finding's init), which is:\n\(file)")

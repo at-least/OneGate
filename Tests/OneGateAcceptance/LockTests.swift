@@ -41,11 +41,12 @@ import Testing
       output: .file(output), errors: .ofThisProcess
     )
     while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
+    // a run that waited for its program, which sleeps for 900 s, in place of ending it would say the same and end with
+    // 143 too, so only the clock tells that the program was ended with it
     let began = ContinuousClock.now
     try holdTheGateLock(named: name) { _ in }
-    // its program, which would sleep for a minute, is ended with it
-    #expect(ContinuousClock.now - began < .seconds(30))
     #expect(try background.wait() == .exited(143))
+    #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
     let said = try String(contentsOfFile: output, encoding: .utf8)
     #expect(said.contains("another run waits for the gate \(name), so this one gives way and ends"))
   }
@@ -73,7 +74,7 @@ import Testing
     let said = "\(folder)/said"
     let (end, _) = try attempt(
       ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), name, said],
-      stoppingAfter: 20)
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(
       end == .exited(128 + SIGTERM),
       "\((try? String(contentsOfFile: said, encoding: .utf8)) ?? "")")

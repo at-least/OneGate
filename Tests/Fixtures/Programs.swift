@@ -1,6 +1,11 @@
 import Foundation
 import OneGate
 
+/// How long a test lets what it starts or waits for go on before it gives up, where nothing but the clock could tell that
+/// it hangs: ten minutes, which no machine is busy enough to need. What a test holds to be ended would else go on for
+/// longer (`sleep 900`), so that its own end is never taken for the one that is held.
+public let secondsUntilATestGivesUp = 600
+
 /// A class of this test image, by which Foundation finds its bundle.
 private final class Marker {}
 

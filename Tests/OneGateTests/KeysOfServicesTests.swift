@@ -1,0 +1,869 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+// No key stands whole in this file, a made-up one neither, as GitHub refuses a push of one: each is put together as the
+// tests run, of what it begins with and a body.
+
+/// So many of the characters, over and over: a body no maker gave.
+private func body(_ count: Int, of characters: String = "q7Zk3Xw9Rb") -> String {
+  String((0..<count).map { Array(characters)[$0 % characters.count] })
+}
+
+private struct MadeUpKey {
+  let kind: String
+  /// what it begins with, up to its last part
+  let beginning: String
+  let body: String
+  /// whether a longer body is none of the maker's
+  var isOfOneLength = false
+
+  var whole: String { beginning + body }
+  /// What holds the form's beginning, or the form in a longer word, and is no key.
+  var passing: [String] {
+    [beginning, beginning + body.dropLast(), "x\(whole)", "x_\(whole)"]
+      + (isOfOneLength ? ["\(whole)q", "\(whole)-q"] : [])
+  }
+}
+
+/// Of the characters that a key of AWS's and one of age's are both made of.
+private let base32 = "Q7ZK3XW2RP"
+
+/// One or more of each kind but the private key in PEM, which stands on more lines than one.
+private let madeUpKeys = [
+  MadeUpKey(kind: "an Anthropic key", beginning: "sk-ant-api03-", body: body(80)),
+  MadeUpKey(kind: "an OpenAI key", beginning: "sk-proj-", body: body(40)),
+  MadeUpKey(kind: "an OpenAI key", beginning: "sk-svcacct-", body: body(40)),
+  MadeUpKey(kind: "an OpenAI key", beginning: "sk-admin-", body: body(40)),
+  MadeUpKey(kind: "an OpenAI key", beginning: "sk-", body: body(48), isOfOneLength: true),
+  MadeUpKey(kind: "a GitHub token", beginning: "ghp_", body: body(36)),
+  MadeUpKey(kind: "a GitHub token", beginning: "gho_", body: body(36)),
+  MadeUpKey(kind: "a GitHub token", beginning: "ghu_", body: body(36)),
+  MadeUpKey(kind: "a GitHub token", beginning: "ghs_", body: body(36)),
+  MadeUpKey(kind: "a GitHub token", beginning: "ghr_", body: body(36)),
+  MadeUpKey(
+    kind: "a GitHub token", beginning: "github_pat_\(body(22))_", body: body(59),
+    isOfOneLength: true),
+  MadeUpKey(kind: "a Google key", beginning: "AIza", body: body(35), isOfOneLength: true),
+  MadeUpKey(kind: "a Google key", beginning: "AQ.Ab", body: body(40)),
+  MadeUpKey(kind: "a Google key", beginning: "GOCSPX-", body: body(28), isOfOneLength: true),
+  MadeUpKey(
+    kind: "an AWS key", beginning: "AKIA", body: body(16, of: base32), isOfOneLength: true),
+  MadeUpKey(
+    kind: "an AWS key", beginning: "ASIA", body: body(16, of: base32), isOfOneLength: true),
+  MadeUpKey(kind: "a Slack token", beginning: "xoxb-1234567890-", body: body(20)),
+  MadeUpKey(kind: "a Slack token", beginning: "xoxp-1234567890-", body: body(20)),
+  MadeUpKey(kind: "a Slack token", beginning: "xapp-1-A012345-1234567890-", body: body(20)),
+  MadeUpKey(kind: "a Stripe key", beginning: "sk_live_", body: body(24)),
+  MadeUpKey(kind: "a Stripe key", beginning: "rk_live_", body: body(24)),
+  MadeUpKey(kind: "a Stripe key", beginning: "sk_org_live_", body: body(24)),
+  MadeUpKey(kind: "an npm token", beginning: "npm_", body: body(36), isOfOneLength: true),
+  MadeUpKey(kind: "a Hugging Face token", beginning: "hf_", body: body(34), isOfOneLength: true),
+  MadeUpKey(
+    kind: "a Telegram bot's token", beginning: "12345678:AA", body: body(33), isOfOneLength: true),
+  MadeUpKey(kind: "a Tailscale key", beginning: "tskey-auth-kQ7CNTRL-", body: body(20)),
+  MadeUpKey(kind: "a GitLab access token", beginning: "glpat-", body: body(20)),
+  MadeUpKey(kind: "a Groq key", beginning: "gsk_", body: body(52), isOfOneLength: true),
+  MadeUpKey(kind: "an xAI key", beginning: "xai-", body: body(80), isOfOneLength: true),
+  MadeUpKey(
+    kind: "an age key", beginning: "AGE-SECRET-KEY-1", body: body(58, of: base32),
+    isOfOneLength: true),
+  MadeUpKey(
+    kind: "an age key", beginning: "AGE-SECRET-KEY-PQ-1", body: body(58, of: base32),
+    isOfOneLength: true),
+]
+private let inPEM = "a private key in PEM"
+private let anthropic = madeUpKeys[0]
+
+/// PEM's own line that names a private key; the word before the name where it has one, as `RSA `.
+private func line(_ end: String, _ of: String = "") -> String {
+  "-----\(end) \(of)PRIVATE KEY-----"
+}
+
+/// Whether a text shows any of a key past what its kind begins with: a character right after that, or three in a row of
+/// the body, which stand in no word of a refusal, nor in a commit's short id.
+private func tells(_ said: String, of key: MadeUpKey) -> Bool {
+  let body = Array(key.body)
+  return said.contains(key.beginning + String(body[0]))
+    || (0...(body.count - 3)).contains { said.contains(String(body[$0..<($0 + 3)])) }
+}
+
+private func kinds(in text: String) -> [String] { keysOfServices(in: text.utf8).map(\.kind) }
+
+/// What `one-gate private-names` ended with, and all it said, as it was printed.
+private func ended(
+  _ words: [String], in folder: String,
+  listed: @escaping () throws -> [PrivateRepository] = { ["owner/kite"] },
+  print: (String) throws -> Void = { _ in }
+) -> (status: Int32, said: String) {
+  var said: [String] = []
+  let status = privateNamesMain(
+    words, in: folder,
+    say: { said.append($0.asPrinted) }, print: print, privateRepositories: listed)
+  return (status, said.joined(separator: "\n"))
+}
+
+/// What `one-gate test`'s look refused, as it is printed, or nil, and all it said.
+private func looked(
+  in folder: String, listed: () throws -> [PrivateRepository] = { ["owner/kite"] }
+) throws -> (refused: String?, said: [Line]) {
+  var said: [Line] = []
+  do {
+    try refuseKeysAndPrivateNames(
+      repository: folder, say: { said.append($0) }, privateRepositories: listed)
+  } catch let refused as Refused {
+    return (Line.failed(refused.description).asPrinted, said)
+  }
+  return (nil, said)
+}
+
+/// A clone whose origin, at `address`, holds its first commit, `files`.
+private func inAClone(
+  _ files: [String: String] = ["README.md": "a tool\n"],
+  of address: String = "git@github.com:owner/tool.git", _ work: (String) throws -> Void
+) throws {
+  try inRepository(files) { folder in
+    try git(["remote", "add", "origin", address], in: folder)
+    // no test asks GitHub
+    try git(["config", "core.sshCommand", "false"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try work(folder)
+  }
+}
+
+private func shortOfHead(in folder: String) throws -> String {
+  try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+}
+
+@Test func eachKindOfKeyIsRefusedInTheLinesACommitAdds() throws {
+  #expect(Set(madeUpKeys.map(\.kind) + [inPEM]) == Set(kindsOfKeys.map(\.name)))
+  try inAClone { folder in
+    let lines = madeUpKeys.map { "let key = \"\($0.whole)\"" } + [line("BEGIN"), body(40)]
+    try write(["src/a.swift": lines.joined(separator: "\n") + "\n"], in: folder)
+    try commit("Of nothing", in: folder)
+    let short = try shortOfHead(in: folder)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.status == keyFound)
+    let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
+    #expect(
+      places.map { $0.replacing("one-gate private-names: ", with: "") }
+        == (madeUpKeys.map(\.kind) + [inPEM]).enumerated().map {
+          "commit \(short), src/a.swift:\($0.offset + 1): \($0.element)"
+        })
+    let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: body(40))
+    #expect((madeUpKeys + [pem]).filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+  }
+}
+
+@Test func whatOnlyBeginsAsAKeyOrStandsInALongerWordPasses() throws {
+  let passing =
+    madeUpKeys.flatMap(\.passing) + [
+      // a rule against secrets, a test and AWS's own documents
+      "refuse: ['\(line("BEGIN"))', '\(line("BEGIN", "RSA "))']",
+      "let refused = \"sk-ant-\" + \"x\"; let made = \"sk-ant-notakeybutawordofatest\"",
+      "AKIA" + "IOSFODNN7" + "EXAMPLE",
+      line("BEGIN"), body(39), "x\(line("BEGIN"))", body(40),
+      // a long name and a path beside a line that names a key
+      "// a patch takes out \(line("BEGIN"))",
+      "@Test func aPrivateKeyThatAPatchTakesOutIsFoundInItsPlace() {", "text",
+      "\(line("BEGIN")) in projects/onegate/Sources/OneGateBackground/Background", "text",
+      line("BEGIN"), "whose sum is \(String(repeating: "09af", count: 16))",
+      "\(line("BEGIN")) of commit \(String(repeating: "7be1", count: 10))", "text",
+      "[32m\(anthropic.whole)",
+      line("BEGIN"), "", body(40), line("END"), body(40), line("BEGIN", "NO "), "text",
+      "-----BEGIN PUBLIC KEY-----", body(64),
+    ]
+  let held = passing.flatMap { text in kinds(in: text).map { "\(text): \($0)" } }
+  #expect(held == [])
+  try inAClone { folder in
+    try write(["rules.md": passing.joined(separator: "\n") + "\n"], in: folder)
+    let look = try looked(in: folder)
+    #expect(look.refused == nil)
+    try commit("Tell of sk-ant- and ghp_", in: folder)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.status == 0, "\(read)")
+    #expect(
+      read.said.hasPrefix(
+        "one-gate private-names: commit \(try shortOfHead(in: folder)) holds none of the \(kindsOfKeys.count) kinds of "
+          + "key OneGate knows and names none of the 1 private repositories GitHub gave ("),
+      "\(read)")
+  }
+}
+
+/// Where a key stands beside what a word is not made of, or behind what is no part of it.
+@Test func aKeyIsFoundBesideWhateverIsNoPartOfIt() {
+  let key = anthropic.whole
+  for text in [
+    key, "金鑰\(key)。", "\\n\(key)\\n", "-\(key)", "<!--\(key)-->", "https://x:\(key)@example.org",
+    "KEY=\(key)",
+    "x\u{0}\(key)\r\n",
+    // behind an escape, as an address, JSON or a string's source writes a space, a quote, an equals sign
+    "%20\(key)", "key%3D\(key)%26", "\\u003d\(key)", "\\u0022\(key)\\u0022", "\\x3d\(key)",
+    "%0A%09\(key)", "%3d-\(key)",
+    // behind a terminal's colour
+    "\u{1B}[32m\(key)\u{1B}[0m", "\u{1B}[1;32m\(key)", "\u{1B}[m\(key)",
+    "\\u001b[32m\(key)\\u001b[0m", "\\x1B[1;32m\(key)", "\\033[32m\(key)",
+    "\\e[32m\(key)", "\\u{1B}[32m\(key)",
+    // or behind what clears its line
+    "\u{1B}[K\(key)", "\u{1B}[2K\(key)", "\\033[K\(key)",
+  ] {
+    #expect(kinds(in: text) == [anthropic.kind], "\(text.replacing(key, with: "<key>"))")
+  }
+  #expect(
+    kinds(in: "https://api.telegram.org/bot12345678:AA\(body(33))/getMe")
+      == ["a Telegram bot's token"])
+}
+
+/// The characters of an escape are none of the key's, and stay where it is replaced.
+@Test func anEscapeBeforeAKeyIsNoPartOfIt() {
+  for (kind, whole) in madeUpKeys.map({ ($0.kind, $0.whole) }) {
+    for escape in ["%20", "\\u003d", "\\x3D", "\\n"] {
+      #expect(
+        withoutKeys("key\(escape)\(whole)") == "key\(escape)<\(kind)>",
+        "\(escape) before \(kind)")
+    }
+  }
+  for word in ["%2", "%zz", "\\u00", "\\xg1", "\\q", "u003d", "x3d"] {
+    #expect(kinds(in: "\(word)\(anthropic.whole)") == [], "\(word) is no escape")
+  }
+}
+
+/// What a document writes in a key's place is no key; a body that differs by one character is.
+@Test func aBodyThatIsOneCharacterRepeatedIsNoKey() {
+  for key in madeUpKeys {
+    for character in ["x", "X", "0"] {
+      let repeated = String(repeating: character, count: key.body.count)
+      #expect(kinds(in: key.beginning + repeated) == [], "\(key.beginning) and \(character)")
+    }
+  }
+  let repeated = String(repeating: "x", count: 63)
+  #expect(kinds(in: "\(line("BEGIN"))\n\(repeated)x\n\(line("END"))") == [])
+  // and a private key's body holds a small letter, a capital and a digit
+  for (end, found) in [("y", []), ("Y", []), ("1", []), ("Y1", [inPEM])] {
+    #expect(
+      kinds(in: "\(line("BEGIN"))\n\(repeated)\(end)\n\(line("END"))") == found, "\(end)")
+  }
+  #expect(kinds(in: "gh" + "p_" + repeated.prefix(35) + "y") == ["a GitHub token"])
+}
+
+/// The first line of an RSA key's body begins with the same letters in each key of its size, and in one of some thousands no
+/// digit follows them: with the line right below it, it is a body's all the same, and alone it is none.
+@Test(arguments: ["MIIEpAIBAAKC" + "AQEA", "MIIJKAIBAAKC" + "AgEA"])
+func aFirstLineWithNoDigitIsABodysWithTheLineBelowIt(beginning: String) {
+  let first = beginning + body(48, of: "qZkXwRbTnM")
+  let (begun, end) = (line("BEGIN", "RSA "), line("END", "RSA "))
+  for between in ["\n", "\\n"] {
+    let whole = [begun, first, body(64), body(20), end].joined(separator: between)
+    #expect(kinds(in: whole) == [inPEM])
+    #expect(withoutKeys("a \(whole)\nb") == "a <\(inPEM)>\nb")
+    let cut = [begun, first, body(64), body(20)].joined(separator: between)
+    #expect(withoutKeys("a \(cut)\n\nb") == "a <\(inPEM)>\n\nb")
+  }
+  // an empty line below it, as between two others of a body
+  #expect(kinds(in: "\(begun)\n\(first)\n\n\(body(64))\n\(end)") == [inPEM])
+  // a run of another length below it is of no body that it begins
+  #expect(kinds(in: "\(begun)\n\(first)\n\(body(50))\n\(end)") == [])
+  #expect(kinds(in: "\(begun)\n\(first)\n\(end)") == [])
+  #expect(kinds(in: "\(begun)\n\(first)\n\(body(20))\n\(end)") == [])
+}
+
+/// Below a body with no END line, a line with a long name or a path is no part of the key, and stays whole; one of the body's
+/// own that has no digit is as long as the others, and goes.
+@Test func aLongNameBelowAPrivateKeyIsNoPartOfIt() {
+  let key = "\(line("BEGIN"))\n\(body(64))\n\(body(64))"
+  for below in [
+    "@Test func aPrivateKeyThatAPatchTakesOutIsFoundInItsPlace() {",
+    "projects/onegate/Sources/OneGateBackground/Background",
+  ] {
+    #expect(withoutKeys("\(key)\n\(below)\ntext") == "<\(inPEM)>\n\(below)\ntext")
+  }
+  let withNoDigit = body(64, of: "qZkXwRbTnM")
+  // the last with a slash as some write it in JSON, a character more in the text and none in the line
+  for own in [
+    withNoDigit, "\(withNoDigit)\n\(body(12))", "\(body(43, of: "qZkXwRbTnM"))=",
+    "\(withNoDigit.dropLast(9))\\/\(withNoDigit.prefix(8))\n\(body(12))",
+  ] {
+    #expect(withoutKeys("\(key)\n\(own)\n\nb") == "<\(inPEM)>\n\nb", "\(own)")
+  }
+  // the path behind a line of the key, and behind its last piece
+  let path = "/srv/projects/service/configuration/keys/storage"
+  for own in [
+    "\(withNoDigit) \(path)\n\(body(12))", "\(body(12))+\(body(8))== \(path)",
+    "\(body(12))\", \"\(path)", "Zkq\(withNoDigit.prefix(9)) \(path)",
+  ] {
+    let left = withoutKeys("\(key)\n\(own)\n\nb")
+    #expect(!left.contains("q7Z"), "\(left)")
+    #expect(!left.contains("Zk"), "\(left)")
+  }
+}
+
+/// Hyphens after a key whose body takes none are of no longer word where they lead to nothing more.
+@Test func aKeyWithHyphensAfterItIsFound() {
+  let token = "ghp_\(body(36))"
+  #expect(kinds(in: "<!--\(token)-->, \(token)--") == ["a GitHub token", "a GitHub token"])
+  #expect(kinds(in: "\(token)--q") == [])
+}
+
+/// A token that has more after a dot is one key to its end, so that no part of it is left where it is replaced.
+@Test(arguments: [
+  "ghs_123456_\(body(30)).\(body(90)).\(body(60))", "ghs_\(body(40)).\(body(90)).\(body(60))",
+  "glpat-\(body(30)).01.\(body(9))", "glpat-\(body(30)).\(body(9))",
+])
+func aTokenWithDotsIsOneKeyToItsEnd(token: String) {
+  #expect(replacingKeys(in: "of \(token), as") { _, _ in "X" }.text == "of X, as")
+}
+
+/// The body of a private key stands behind its first line in each of the ways a file holds one, and goes with it where the
+/// key is replaced.
+@Test(arguments: [
+  "\(line("BEGIN"))\n\(body(64))\n\(body(20))==\n\(line("END"))",
+  "\(line("BEGIN", "OPENSSH "))\r\n\(body(70))\r\n\(body(70))\r\n\(line("END", "OPENSSH "))",
+  "\(line("BEGIN"))\\n\(body(64))\\n\(body(20))\\n\(line("END"))",
+  "\(line("BEGIN"))\\\\n\(body(64))\\\\n\(line("END"))",
+  "\(line("BEGIN"))\n    \(body(64))\n    \(line("END"))",
+  "\(line("BEGIN"))\\n\" +\n  \"\(body(64))\\n\" +\n  \"\(line("END"))",
+  "\(line("BEGIN", "RSA "))\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,\(body(32))\n\n\(body(64))\n\(line("END", "RSA "))",
+  "\(line("BEGIN"))\n\(body(64))\n\(body(64))\n\(body(12))",
+  // an empty line between two of the body's
+  "\(line("BEGIN"))\n\(body(64))\n\n\(body(64))\n\n\n\(body(64))\n\(body(12))",
+  // each line's end a space, a space after the last, a tag, a slash as some write it in JSON
+  "\(line("BEGIN")) \(body(64)) \(body(20))== \(line("END"))",
+  "\(line("BEGIN"))\n\(body(64))\n\(body(20)) \n\(line("END"))",
+  "\(line("BEGIN"))\\n\(body(30))\\/\(body(33))\\n\(body(9))\\/\(body(9))\\n\(line("END"))",
+  // Python's bytes, and the lines a patch takes out, whose first hyphen is the patch's
+  "\(line("BEGIN"))\\n\"\n  b\"\(body(64))\\n\"\n  b\"\(line("END"))",
+  "\(line("BEGIN"))\n-\(body(64))\n-\(line("END"))",
+])
+func aPrivateKeyInPEMIsOneKeyToItsEnd(key: String) {
+  #expect(kinds(in: key) == [inPEM])
+  #expect(replacingKeys(in: "a \(key)\n\nb") { _, _ in "X" }.text == "a X\n\nb")
+}
+
+/// A private key as a listing shows it, with the number `cat -n` or `grep -n` gives each line or in a list of `echo`,
+/// goes whole where the key is replaced, with its last line or with none.
+@Test(arguments: [
+  ["     1\t", "     2\t", "     3\t", "     4\t", "     5\t"],
+  ["9:", "10:", "11:", "12:", "13:"],
+  ["9:", "10-", "11-", "12-", "13-"],
+  ["a/key.pem:1:", "a/key.pem:2:", "a/key.pem:3:", "a/key.pem:4:", "a/key.pem:5:"],
+  ["echo \"", "echo \"", "echo \"", "echo \"", "echo \""],
+])
+func aPrivateKeyWithANumberOrAWordBeforeEachLineIsOneKeyToItsEnd(before: [String]) {
+  let lines = [line("BEGIN"), body(64), body(64), "\(body(9))/\(body(9))==", line("END")]
+  func listed(_ lines: [String]) -> String {
+    zip(before, lines).map { $0 + $1 }.joined(separator: "\n")
+  }
+  for text in [listed(lines), listed(lines.dropLast())] {
+    #expect(replacingKeys(in: "\(text)\n\nb") { _, _ in "X" }.text == "\(before[0])X\n\nb")
+  }
+}
+
+/// A private key that stands whole in a string of JSON, and has no last line, ends with the string: what stands behind its
+/// closing quote stays. The strings of a source or of a list, a line of the key in each, are the key's all the same.
+@Test func aPrivateKeyInAStringOfJSONEndsAtItsClosingQuote() {
+  for last in [body(64), "\(body(12))==", "\(body(12))\\n"] {
+    let key = "\(line("BEGIN"))\\n\(body(64))\\n\(last)"
+    for after in [", \"name\": \"kite\"}", ",\n  \"name\": \"kite\"\n}", "\n}\nand more", "]", ""] {
+      let left = withoutKeys("{\"key\": \"\(key)\"\(after)")
+      let end = last.hasSuffix("\\n") ? "\\n" : ""
+      #expect(
+        [end, ""].map { "{\"key\": \"<\(inPEM)>\($0)\"\(after)" }.contains(left),
+        "\(left) of \(last) and \(after)")
+    }
+  }
+  let lines = [line("BEGIN"), body(64), body(64), body(12)]
+  for between in ["\\n\" +\n  \"", "\\n\",\n  \""] {
+    let left = withoutKeys("[\"\(lines.joined(separator: between))\"]")
+    #expect(left == "[\"<\(inPEM)>\"]")
+  }
+  // the first string holds a part of the body, and the next go on with it
+  for between in ["\", \"", "\",\n  \""] {
+    let strings = ["\(line("BEGIN"))\\n\(body(64))\\n", "\(body(64))\\n", "\(body(12))\\n"]
+    let left = withoutKeys("[\"\(strings.joined(separator: between))\"]")
+    #expect(left == "[\"<\(inPEM)>\\n\"]")
+  }
+  // in JSON that a string of JSON holds
+  let held = #"{\"key\": \""# + "\(line("BEGIN"))\\\\n\(body(64))" + #"\", \"name\": \"kite\"}"#
+  #expect(withoutKeys(held) == #"{\"key\": \"<"# + inPEM + #">\", \"name\": \"kite\"}"#)
+}
+
+/// The word before a line may be a path as long as a body: the body behind it goes all the same.
+@Test func aPrivateKeyBehindALongPathGoesWhole() {
+  let path = "/srv/\(String(repeating: "folder/", count: 6))key:"
+  let text = [line("BEGIN"), body(64), body(64), body(20)].map { path + $0 }
+    .joined(separator: "\n")
+  let left = replacingKeys(in: text) { _, _ in "X" }.text
+  #expect(left == "\(path)X")
+}
+
+/// OpenPGP's armour, with the empty line before its body and the headers that may stand before that.
+@Test(arguments: [
+  "", "Version: a program v2\nComment: https://example.org\n", "Hash: SHA256\n",
+])
+func aPrivateKeyInOpenPGPsArmourIsFound(headers: String) {
+  func named(_ end: String) -> String { "-----\(end) PGP PRIVATE KEY" + " BLOCK-----" }
+  let begun = "\(named("BEGIN"))\n\(headers)\n\(body(64))\n\(body(30))"
+  #expect(kinds(in: begun) == [inPEM])
+  let whole = "\(begun)\n=q7Zk\n\(named("END"))"
+  #expect(replacingKeys(in: "a \(whole)\nb") { _, _ in "X" }.text == "a X\nb")
+  #expect(kinds(in: "\(named("BEGIN"))\n\ntext, and no body\n\(named("END"))") == [])
+  #expect(kinds(in: whole.replacing("PRIVATE", with: "PUBLIC")) == [])
+}
+
+@Test func aPrivateKeyThatAPatchTakesOutIsFound() {
+  #expect(kinds(in: "-\(line("BEGIN"))\n-\(body(64))\n-\(line("END"))") == [inPEM])
+}
+
+/// The empty line after a key's headers may be one the file had already, so that the body is not the next line of the file
+/// but the next that is added.
+@Test func aPrivateKeyIsFoundThoughALineItTookOverStandsInIt() throws {
+  try inAClone(["key.txt": "top\n\nend\n"]) { folder in
+    try write(
+      [
+        "key.txt":
+          "top\n\(line("BEGIN", "RSA "))\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,\(body(32))\n\n\(body(64))\nend\n"
+      ], in: folder)
+    let look = try looked(in: folder)
+    #expect(look.refused?.hasPrefix("key.txt:2, not committed: \(inPEM)\n") == true, "\(look)")
+  }
+}
+
+/// What a push publishes beside a commit's lines, by the look of `one-gate test`, whatever the repository: a private one,
+/// one whose origin is not on GitHub, and one on a machine where gh is signed out.
+@Test(
+  arguments: [
+    ("git@github.com:owner/tool.git", true), ("git@github.com:owner/kite.git", true),
+    ("/srv/tool.git", true), ("git@github.com:owner/tool.git", false),
+  ])
+func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSignedIn: Bool) throws
+{
+  let listed: () throws -> [PrivateRepository] = {
+    if isSignedIn { return ["owner/kite"] }
+    throw Refused("gh is not signed in here")
+  }
+  try inAClone(of: origin) { folder in
+    let none = try looked(in: folder, listed: listed)
+    #expect(none.refused == nil)
+    #expect(
+      "\(none.said)".contains(
+        "gate: what a push would publish holds none of the \(kindsOfKeys.count) kinds of key OneGate knows"
+      ),
+      "\(none.said)")
+    #expect(none.said.count == 1)
+
+    try write(["docs/\(anthropic.whole).md": "a\n"], in: folder)
+    try commit("Take the key\n\nIt is \(anthropic.whole)", in: folder)
+    let short = try shortOfHead(in: folder)
+    try write(
+      ["README.md": "a tool\n\(anthropic.whole)\n", "new.md": "\(anthropic.whole)\n"], in: folder)
+    try write(["docs/\(anthropic.whole).md": "a\n\(anthropic.whole)\n"], in: folder)
+    let found = try looked(in: folder, listed: listed)
+    let refused = try #require(found.refused)
+    #expect(
+      refused.split(separator: "\n").dropLast() == [
+        "commit \(short)'s message:3: an Anthropic key",
+        "commit \(short), docs/<an Anthropic key>.md, its path: an Anthropic key",
+        "README.md:2, not committed: an Anthropic key",
+        "docs/<an Anthropic key>.md:2, not committed: an Anthropic key",
+        "new.md:1, not committed: an Anthropic key",
+      ])
+    #expect(!tells(refused, of: anthropic))
+    #expect(found.said == [])
+
+    let ofTheCommit = ended(["--commit", "HEAD"], in: folder, listed: listed)
+    #expect(ofTheCommit.status == keyFound)
+    #expect(!tells(ofTheCommit.said, of: anthropic))
+    try write(["../text.md": "As\nof \(anthropic.whole)\n"], in: folder)
+    let ofAText = ended(["--text", "../text.md"], in: folder, listed: listed)
+    #expect(ofAText.status == keyFound)
+    #expect(
+      ofAText.said.hasPrefix(
+        "one-gate private-names: ../text.md:2: an Anthropic key\neach place above holds a key that gives access to a "
+          + "service"), "\(ofAText)")
+    #expect(!tells(ofAText.said, of: anthropic))
+  }
+}
+
+/// A mirror may keep what a program is about to push at a ref of its own: that commit is not published, and is amended.
+@Test func aCommitAtAMirrorsOwnRefAloneIsNotTakenForPublished() throws {
+  try inAClone { folder in
+    let mirror = "\(folder)/../mirror.git"
+    try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
+    try commitAKey(in: folder)
+    try git(["push", "--quiet", mirror, "HEAD:refs/own/new"], in: folder)
+    let read = ended(["--commit", "refs/own/new"], in: mirror)
+    #expect(read.status == keyFound)
+    #expect(read.said.contains("git commit --amend"), "\(read)")
+    #expect(!read.said.contains("origin holds the commit already"))
+    try git(["tag", "published", "refs/own/new"], in: mirror)
+    let published = ended(["--commit", "refs/own/new"], in: mirror)
+    #expect(published.said.contains("origin holds the commit already"), "\(published)")
+  }
+}
+
+/// The refusal says each thing there is to do, as an agent that reads it may know none of them.
+@Test func aRefusalOfAKeySaysHowItIsMended() throws {
+  try inAClone { folder in
+    try write(["a.md": "\(anthropic.whole)\n"], in: folder)
+    #expect(
+      try looked(in: folder).refused
+        == "a.md:1, not committed: an Anthropic key\neach place above holds a key that gives access to a service, which "
+        + "whoever may read the repository or the text, now or later, may use: take it out before it is published: a "
+        + "file not yet committed is reworded before its commit, and a commit before the push, by git commit --amend for "
+        + "HEAD and git rebase's edit or reword for an older one; a program is given its key by its environment, or from "
+        + "a file that git ignores or encrypts; a test puts a made-up one together from two pieces as it runs, so that "
+        + "no whole one stands in its file; a key that was pushed before, or shown anywhere else, is revoked with its "
+        + "maker too, as taking it out of the history does not undo that it was read; private repositories' names are "
+        + "looked for once no key is found")
+  }
+}
+
+/// No rewording of a commit that origin holds takes back what was read there, so the refusal says what does help; whether
+/// origin holds it is known by its branches here, or in a mirror by every ref.
+@Test func aRefusalOfAKeyInACommitOriginHoldsSaysToRevokeIt() throws {
+  try inAClone { folder in
+    try commitAKey(in: folder)
+    let short = try shortOfHead(in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).said.contains("git commit --amend"))
+    try git(["update-ref", "refs/remotes/origin/work", "HEAD"], in: folder)
+    let mirror = "\(folder)/../mirror.git"
+    try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
+    for repository in [folder, mirror] {
+      let read = ended(["--commit", "HEAD"], in: repository)
+      #expect(read.status == keyFound)
+      let said = read.said.replacing(#/ \([0-9.]+s\)$/#, with: "")
+      #expect(
+        said
+          == "one-gate private-names: commit \(short), a.md:1: an Anthropic key\neach place above holds a key that "
+          + "gives access to a service, which whoever may read the repository or the text, now or later, may use: origin "
+          + "holds the commit already, so the key is revoked with its maker, as taking it out of the files or the "
+          + "history does not undo that it was read; a program is given its key by its environment, or from a file that "
+          + "git ignores or encrypts; a test puts a made-up one together from two pieces as it runs, so that no whole one "
+          + "stands in its file; private repositories' names are looked for once no key is found")
+    }
+  }
+}
+
+/// What was asked for the names is told once no key is found: that a private repository's description is refused hides no
+/// key.
+@Test func aKeyIsRefusedBeforeWhatKeepsTheNamesFromBeingLookedFor() throws {
+  try inAClone { folder in
+    let listed: () throws -> [PrivateRepository] = {
+      [
+        PrivateRepository(
+          "owner/kite", description: "(formerly in PHP) of birds", nameMayBeSaid: false)
+      ]
+    }
+    let refused = try #require(try looked(in: folder, listed: listed).refused)
+    #expect(refused.contains("(formerly"), "\(refused)")
+    try write(["a.md": "\(anthropic.whole)\nof kite\n"], in: folder)
+    let withAKey = try #require(try looked(in: folder, listed: listed).refused)
+    #expect(withAKey.hasPrefix("a.md:1, not committed: an Anthropic key\n"))
+    #expect(!withAKey.contains("kite"))
+  }
+}
+
+/// The lines of a file that git takes for binary are not read, and what passes says of how many files, in each state: one
+/// that several commits change is one, and one that is taken out publishes nothing.
+@Test func whatPassesSaysHowManyFilesWereNotReadAsBinary() throws {
+  try inAClone(["README.md": "a tool\n", "old.bin": "\u{0}"]) { folder in
+    #expect("\(try looked(in: folder).said)".contains("a push would publish holds none"))
+    try write(["a.bin": "\u{0}\(anthropic.whole)\n", "b.md": "b\n"], in: folder)
+    try git(["rm", "--quiet", "old.bin"], in: folder)
+    let one = " (but for the lines of 1 file, not read as git takes it for binary) holds none of"
+    #expect("\(try looked(in: folder).said)".contains("a push would publish\(one)"))
+    try commit("Written", in: folder)
+    let first = ended(["--commit", "HEAD"], in: folder)
+    #expect(first.status == 0)
+    #expect(first.said.contains("commit \(try shortOfHead(in: folder))\(one)"), "\(first)")
+    try write(["a.bin": "\u{0}2", "c.bin": "\u{0}"], in: folder)
+    let two = " (but for the lines of 2 files, not read as git takes them for binary) holds none of"
+    // one of them changed again, the other not yet added
+    #expect("\(try looked(in: folder).said)".contains("a push would publish\(two)"))
+    try commit("Again", in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).said.contains(two))
+  }
+}
+
+/// A file that a filter of git's encrypts is read as git publishes it, not yet added, added and committed alike, though the
+/// file on the disk holds the key and the file's own diff would show it.
+@Test func aKeyInAFileThatGitEncryptsPasses() throws {
+  try inAClone([".gitattributes": "*.env filter=hide diff=hide\n"]) { folder in
+    let turned = "tr A-Za-z0-9 N-ZA-Mn-za-m5-90-4"
+    try git(["config", "filter.hide.clean", turned], in: folder)
+    try git(["config", "filter.hide.smudge", turned], in: folder)
+    // git gives it the file as it stands on the disk
+    try git(["config", "diff.hide.textconv", "cat"], in: folder)
+    let file = "KEY=\(anthropic.whole)\n"
+    try write(["a.env": file], in: folder)
+    #expect(try looked(in: folder).refused == nil, "not yet added")
+    try git(["add", "a.env"], in: folder)
+    #expect(try looked(in: folder).refused == nil, "added")
+    // git itself shows the key there by the file's own diff, which is what the look keeps off
+    #expect(try gitAnswer(["diff", "--cached"], in: folder).contains(anthropic.whole))
+    try commit("Written", in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).status == 0, "committed")
+    try write(["a.env": "\(file)\(file)"], in: folder)
+    #expect(try looked(in: folder).refused == nil, "changed")
+    try write(["b.txt": file], in: folder)
+    #expect(try looked(in: folder).refused?.hasPrefix("b.txt:1, not committed: ") == true)
+  }
+}
+
+/// What origin holds already is read no more: a commit that takes a key out passes, and so does a merge that adds none of
+/// its own.
+@Test func aCommitThatTakesAKeyOutAndAMergeThatAddsNonePass() throws {
+  let held = "one\n\(anthropic.whole)\n"
+  try inAClone(["a.md": held, "b.md": "one\n"]) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["b.md": "one\n\(anthropic.whole)\n"], in: folder)
+    try commit("Other", in: folder)
+    try git(["update-ref", "refs/remotes/origin/other", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["a.md": "one\n"], in: folder)
+    try commit("Take the key out", in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).status == 0)
+    try git(["merge", "--quiet", "--no-ff", "--no-edit", "other"], in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).status == 0)
+    #expect(try looked(in: folder).refused == nil)
+  }
+}
+
+/// A line that no parent of a merge has is the merge's own, and is read in it.
+@Test func aMergeThatAddsAKeyOfItsOwnIsRefused() throws {
+  try inAClone(["a.md": "one\n"]) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["b.md": "b\n"], in: folder)
+    try commit("Other", in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["c.md": "c\n"], in: folder)
+    try commit("Ours", in: folder)
+    try git(["merge", "--quiet", "--no-commit", "--no-ff", "other"], in: folder)
+    try write(["b.md": "b\n\(anthropic.whole)\n"], in: folder)
+    try commit("Merged", in: folder)
+    let place = "commit \(try shortOfHead(in: folder)), b.md:2: an Anthropic key"
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.status == keyFound)
+    #expect(read.said.hasPrefix("one-gate private-names: \(place)\n"), "\(read)")
+    #expect(try looked(in: folder).refused?.split(separator: "\n").dropLast() == [place[...]])
+  }
+}
+
+/// A file's last line is read though no line's end follows it, where git writes a line of its own behind it, and a line
+/// that gets its end is one that is added.
+@Test func aKeyOnALastLineWithNoEndIsFound() throws {
+  try inAClone(["a.md": "one"]) { folder in
+    let pem = "\(line("BEGIN"))\n\(body(64))"
+    try write(["a.md": "one\n\(anthropic.whole)", "b.pem": pem], in: folder)
+    let places = ["a.md:2, not committed: an Anthropic key", "b.pem:1, not committed: \(inPEM)"]
+    #expect(
+      try looked(in: folder).refused?.split(separator: "\n").dropLast()
+        == places[...].map { $0[...] }[...])
+    try commit("Written", in: folder)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.status == keyFound)
+    #expect(read.said.contains(", a.md:2: an Anthropic key\n"))
+    #expect(read.said.contains(", b.pem:1: \(inPEM)\n"))
+    try write(["../text.md": "of\n\(anthropic.whole)"], in: folder)
+    #expect(
+      ended(["--text", "../text.md"], in: folder).said.contains("text.md:2: an Anthropic key\n"))
+  }
+}
+
+/// A commit is read for keys where what origin holds is not known, which only the names need: in a clone with no branch of
+/// origin's fetched, and in a bare repository.
+@Test func aCommitIsReadForKeysThoughOriginsBranchIsNotFetched() throws {
+  try inAClone { folder in
+    try git(["update-ref", "-d", "refs/remotes/origin/main"], in: folder)
+    let none = ended(["--commit", "HEAD"], in: folder)
+    #expect(none.status == 69)
+    #expect(
+      none.said.contains(
+        " holds none of the \(kindsOfKeys.count) kinds of key OneGate knows; no private repository's name was looked "
+          + "for in commit "), "\(none)")
+    try commitAKey(in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).status == keyFound)
+    let bare = "\(folder)/../bare.git"
+    try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
+    #expect(ended(["--commit", "HEAD"], in: bare).status == keyFound)
+    #expect(ended(["--commit", "HEAD~1"], in: bare).status == 1)
+  }
+}
+
+private func commitAKey(in folder: String) throws {
+  try write(["a.md": "\(anthropic.whole)\n"], in: folder)
+  try commit("Written", in: folder)
+}
+
+/// The text is published as it is given back, by a program that reads the JSON line: the keys apart from the names, in a
+/// private repository too, and none of a key left.
+@Test func eachKeyOfATextIsWrittenAsTheWordsGiven() throws {
+  let pem = "\(line("BEGIN"))\n\(body(64))\n\(body(20))\n\(line("END"))"
+  let slack = "xoxb-1234567890-\(body(24))"
+  let text = "of kite: \(anthropic.whole), \(anthropic.whole)\n\(pem)\nand \(slack)\n"
+  for (origin, name) in [("tool", "X"), ("kite", "kite")] {
+    try inAClone(of: "git@github.com:owner/\(origin).git") { folder in
+      try write(["../text.md": text], in: folder)
+      var printed: [String] = []
+      let result = ended(
+        ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) })
+      #expect(result.status == 0, "\(result)")
+      #expect(printed == ["of \(name): X, X\nX\nand X\n"])
+      let told = try JSONSerialization.jsonObject(with: Data(result.said.utf8)) as? [String: Any]
+      #expect(
+        told?["keys"] as? [String: Int] == [anthropic.kind: 2, inPEM: 1, "a Slack token": 1])
+      #expect(told?["names"] as? [String: Int] == (origin == "tool" ? ["kite": 1] : [:]))
+      #expect(told?["replaced"] as? Int == (origin == "tool" ? 1 : 0))
+      #expect(
+        (told?["said"] as? String)?.hasPrefix("\(kindsOfKeys.count) kinds of key ") == true,
+        "\(result)")
+    }
+  }
+}
+
+/// The words may make a key with what stands beside a name they replace, and that text is not given back.
+@Test func aTextIsRefusedWhereTheWordsGivenMakeANewKey() throws {
+  try inAClone { folder in
+    let made = MadeUpKey(kind: "a Google key", beginning: "AQ.Ab", body: body(40))
+    try write(["../text.md": "of kite.Ab\(made.body)\n"], in: folder)
+    var printed: [String] = []
+    let refused = ended(
+      ["--text", "../text.md", "--replaced-by", "AQ"], in: folder, print: { printed.append($0) })
+    #expect(refused.status == 1)
+    #expect(printed == [])
+    #expect(!tells(refused.said, of: made))
+    #expect(
+      refused.said.hasPrefix(
+        "one-gate private-names: once each key and name was replaced the text still holds a Google key, as the words "
+          + "given to --replaced-by make one with what stands beside them: give words that no key begins with ("
+      ),
+      "\(refused)")
+    #expect(
+      ended(
+        ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) }
+      ).status == 0)
+    #expect(printed == ["of X.Ab\(made.body)\n"])
+  }
+}
+
+/// What the command is given may be a key itself, as a text in place of its file: no line of it says one.
+@Test func noWordTheCommandIsGivenIsToldWithItsKey() throws {
+  try inAClone { folder in
+    try write(["a.md": "a\n", "\(anthropic.whole).md": "a kite\n"], in: folder)
+    let given = [
+      ["--text", anthropic.whole], ["--commit", anthropic.whole], [anthropic.whole],
+      ["--text", "a.md", "--replaced-by", "of \(anthropic.whole)"],
+      ["--text", "\(anthropic.whole).md"],
+      ["--text", "\(anthropic.whole).md", "--replaced-by", "X"],
+    ].map { ended($0, in: folder) }
+    #expect(given.map(\.status) == [1, 1, 1, 1, privateNameFound, 0])
+    #expect(given.filter { tells($0.said, of: anthropic) }.map(\.said) == [])
+    #expect(given.filter { !$0.said.contains("an Anthropic key") }.map(\.said) == [])
+  }
+}
+
+/// A program tells by the status alone that a key was found, and takes no kind for a repository's name.
+@Test func theStatusOfAKeyIsOfNothingElse() {
+  let others = [
+    1, privateNameFound, notJudged, passedWithNoNote, passedAtTheSecondRunAlone,
+    notSurelyTheCommits,
+    couldNotRun, notEachLookedAt,
+  ]
+  #expect(!others.contains(keyFound))
+}
+
+/// Each other text that tells a line, a subject or what a program printed, beside the refusals of keys: a key in it is told
+/// by its kind, and read before the text is cut, as no part of one is known for a key.
+@Test func aKeyInALineOrASubjectThatIsToldIsToldByItsKind() throws {
+  let kept = "<a GitHub token>"
+  let long = String(repeating: "x", count: 230)
+  let pem = "\(line("BEGIN"))\n\(body(64))\n\(body(64))\n\(line("END"))"
+  let refused = #expect(throws: Refused.self) {
+    try DescribedLines(pattern: "q7Z|last", among: ["."]).refuse(in: ["f"], fix: "f") { _ in
+      "\(long)=\(madeUpToken)\n\(pem)\nlast \(madeUpToken)\n"
+    }
+  }
+  let lines = refused?.description.split(separator: "\n").dropLast() ?? []
+  #expect(
+    lines == ["f:1: \(long)=<a GitHub"[...], "f:3: ", "f:4: ", "f:6: last \(kept)"], "\(lines)")
+
+  let printed = [line("BEGIN")] + Array(repeating: body(64), count: 40) + ["the end"]
+  #expect(why(printed.joined(separator: "\n")) == "<\(inPEM)> end")
+  let cut = #expect(throws: JSONRefused.self) {
+    try jsonWithLines(Data("{\"a\": \(anthropic.whole)}".utf8))
+  }
+  #expect("\(try #require(cut))".contains("<\(anthropic.kind)>"), "\(String(describing: cut))")
+
+  let report = "<failure message=\"\(long)\(madeUpToken)\">"
+  #expect(
+    !showsAnyOfTheToken(
+      kotlinWhy(reports: [
+        "<failure message=\"\(long.dropLast(5)) \(madeUpToken)\">",
+        report.replacing(long, with: "of "),
+      ])))
+
+  let filled = String(repeating: "y", count: charactersOfOutputTold - 20)
+  #expect(!showsAnyOfTheToken(endOfOutput("a\n\(madeUpToken) \(filled)\n")))
+
+  #expect(
+    failureKey(inEndOf: "a\n\(pem.split(separator: "\n").dropLast().joined(separator: "\n"))\n")
+      == "no step it names, its last line: <\(inPEM)>")
+}
+
+/// Joined first, the last line of the body, which is short, stands behind the word before it and is known for no key's.
+@Test func linesAreJoinedOnceTheirKeysAreMasked() {
+  let key = [line("BEGIN"), body(64), body(64), body(12)].map { "server | \($0)" }
+  #expect(
+    onOneLineWithoutKeys("it printed:\n\(key.joined(separator: "\n"))\n")
+      == "it printed: server | <\(inPEM)>")
+}
+
+/// A reason is told on one line too, without the margin of each of its own.
+@Test func theReasonOfASkipHasItsKeyMaskedBeforeItsLinesAreJoined() {
+  let key = [line("BEGIN"), body(64), body(64), body(12)].map { "server | \($0)" }
+  #expect(
+    SkippedTest(name: "a()", reason: "it answered:\n  \(key.joined(separator: "\n  "))\n").reason
+      == "it answered: server | <\(inPEM)>")
+}
+
+/// The last line alone is known for no key's.
+@Test func theLastLineOfANoteFromGitHubHasItsKeyMasked() {
+  #expect(
+    whatFailedOnCI("printed\n\(line("BEGIN"))\n\(body(64))\n\(body(12))\n")
+      == "no step it names, its last line: <\(inPEM)>")
+  #expect(whatFailedOnCI("") == "no step it names, its last line: none")
+}
+
+/// Every cut of a text that is told is this one: the keys are masked before it, so none is left in part, whichever end is
+/// told and wherever the cut falls.
+@Test func aTextIsCutOnceItsKeysAreMasked() {
+  func cut(_ text: String, _ part: PartOfAText) -> [String] {
+    let (kept, leavesOut) = cutWithoutKeys(text, to: part)
+    return [kept, leavesOut ? "cut" : "whole"]
+  }
+  #expect(cut("abcde", .firstCharacters(3)) == ["abc", "cut"])
+  #expect(cut("abcde", .lastCharacters(3)) == ["cde", "cut"])
+  #expect(cut("abc", .firstCharacters(3)) == ["abc", "whole"])
+  #expect(cut("abc", .lastCharacters(3)) == ["abc", "whole"])
+  #expect(cut("", .lastCharacters(3)) == ["", "whole"])
+  // of two units each
+  #expect(cut("🪁🪁", .firstCharacters(3)) == ["🪁", "cut"])
+  #expect(cut("🪁🪁", .lastCharacters(3)) == ["🪁🪁", "whole"])
+  #expect(cut("a\n\nb\nc\n", .firstLines(2)) == ["a\nb", "cut"])
+  #expect(cut("a\n\nb\nc\n", .lastLines(2)) == ["b\nc", "cut"])
+  #expect(cut("a\nb\n", .lastLines(2)) == ["a\nb", "whole"])
+
+  let pem = "\(line("BEGIN"))\n\(body(64))\n\(body(64))\n\(line("END"))"
+  let text = "of \(madeUpToken)\n\(pem)\nand \(anthropic.whole)"
+  let whole = "of <a GitHub token>\n<\(inPEM)>\nand <\(anthropic.kind)>"
+  for count in 1...text.count {
+    #expect(whole.hasPrefix(cut(text, .firstCharacters(count))[0]), "the first \(count)")
+    #expect(whole.hasSuffix(cut(text, .lastCharacters(count))[0]), "the last \(count)")
+  }
+  for count in 1...6 {
+    #expect(whole.hasPrefix(cut(text, .firstLines(count))[0]), "the first \(count) lines")
+    #expect(whole.hasSuffix(cut(text, .lastLines(count))[0]), "the last \(count) lines")
+  }
+}

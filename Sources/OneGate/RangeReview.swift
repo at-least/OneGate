@@ -112,7 +112,7 @@ func rangeNoteLine(_ reviewer: Reviewer, excluded: [String], tip: String, end: R
     case .points(let points): String(points)
     case .quotaSpent(let at): "failed at \(at): \(reviewer.name)'s quota is spent"
     case .failed(let at, let why):
-      "failed at \(at): " + why.split(whereSeparator: \.isNewline).joined(separator: " ")
+      "failed at \(at): " + onOneLineWithoutKeys(why)
     }
   return
     "\(reviewer.name) \(reviewer.model) range \(excluded.joined(separator: ","))..\(tip) \(given)"

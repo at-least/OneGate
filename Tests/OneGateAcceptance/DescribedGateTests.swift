@@ -142,7 +142,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       [try besideTheTests("one-gate"), "test"], in: folder, output: .file(output),
       errors: .file(output))
     func said() -> String { (try? String(contentsOfFile: output, encoding: .utf8)) ?? "" }
-    let limit = ContinuousClock.now + .seconds(60)
+    let limit = ContinuousClock.now + .seconds(secondsUntilATestGivesUp)
     while !said().contains("waiting for the other run of the gate \(name)"),
       ContinuousClock.now < limit
     { usleep(10_000) }
@@ -477,7 +477,7 @@ private func filesWithStops(in folder: String) throws -> [String] {
 
 /// The next run finds the stop, as nobody may read what a run says that a signal ends.
 @Test func aSignalInTheLayoutLeavesEachFileWithAStopAsItWas() throws {
-  try withStopsToLayOut(bySwiftFormat: "kill -TERM $PPID; exec sleep 60") { folder, path in
+  try withStopsToLayOut(bySwiftFormat: "kill -TERM $PPID; exec sleep 900") { folder, path in
     let ended = try oneGate("format", in: folder, environment: path)
     #expect(ended.end == .exited(128 + SIGTERM), "\(ended.text)")
     #expect(!ended.text.contains("written as a fatalError"), "\(ended.text)")

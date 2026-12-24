@@ -94,7 +94,10 @@ package func whatFailedOnCI(_ note: String) -> String {
   let lines = note.split(separator: "\n").map(String.init)
   let ends = lines.filter { $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ") }
     .map { String($0.dropFirst("gate: ".count)) }
-  if ends.isEmpty { return "\(noStepNamed), its last line: \(lines.last ?? "none")" }
+  if ends.isEmpty {
+    let last = cutWithoutKeys(note, to: .lastLines(1)).text
+    return "\(noStepNamed), its last line: \(last.isEmpty ? "none" : last)"
+  }
   return Set(ends).sorted().joined(separator: "; ")
 }
 

@@ -66,7 +66,7 @@ private let standIn = """
   echo "$*" >>"$state/calls"
   [ "$1" = simctl ] || exit 0
   verb=$2
-  [ ! -e "$state/hangs-$verb" ] || exec sleep 60
+  [ ! -e "$state/hangs-$verb" ] || exec sleep 900
   signals() {
     [ -e "$state/$verb-signals" ] || return 0
     rm "$state/$verb-signals"
@@ -172,7 +172,7 @@ private let questionThatWaits =
 private let settled = "onegate-settled-iPhone 17 Pro 27.2"
 
 /// For a `<verb>-does`: the verb hangs, once.
-private func hangsOnce(_ verb: String) -> String { #"rm "$state/\#(verb)-does"; exec sleep 60"# }
+private func hangsOnce(_ verb: String) -> String { #"rm "$state/\#(verb)-does"; exec sleep 900"# }
 
 /// For a `<verb>-does`: as if the hours between had passed.
 private let agesHolds = #"touch -t 202001010000 "$state"/holds/*"#
@@ -215,7 +215,8 @@ private func environment(of state: String) -> [String: String] {
 /// Runs the words as `one-gate simulator` does, or as another `place` of the test program, on the stand-in, after what is
 /// planted in its folder.
 private func onTheStandIn(
-  _ words: [String], place: String = "simulator", stoppingAfter seconds: Int = programBound,
+  _ words: [String], place: String = "simulator",
+  stoppingAfter seconds: Int = secondsUntilATestGivesUp,
   plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {
   try besideTheStandIn { folder, state in
@@ -245,7 +246,7 @@ private func onTheStandIn(
 /// A signal at each act on the simulator, and in the work: the work does not go on, and none is left.
 @Test(arguments: ["list", "create", "rename", "clone", "delete", "work", "abandoned"])
 func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
-  let work = at == "work" ? "kill -TERM $PPID; sleep 20" : "echo worked"
+  let work = at == "work" ? "kill -TERM $PPID; sleep 900" : "echo worked"
   let ran = try onTheStandIn(["sh", "-c", "\(work)", "{udid}"]) { state in
     if at == "abandoned" {
       try write(["devices/old": "one-gate-a-b-1\n", "holds/one-gate-a-b-1": ""], in: state)
@@ -273,7 +274,7 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   // the one asked for was seen, so none can come
   if ["clone", "delete", "work"].contains(at) { #expect(ran.holds == [], "\(ran.text)") }
   if at == "work" {
-    #expect(last.contains(" s into the program sh -c kill -TERM $PPID; sleep 20 id-"), "\(last)")
+    #expect(last.contains(" s into the program sh -c kill -TERM $PPID; sleep 900 id-"), "\(last)")
     #expect(last.contains("Deleted: the simulator one-gate-repository-repository-"), "\(last)")
     #expect(ran.log.contains(/simctl shutdown (id-\d+)\nsimctl delete \1\n/), "\(ran.log)")
   }
@@ -840,12 +841,12 @@ func aSimulatorThatEitherProgramLeftIsDeletedByTheNextRun(name: String) throws {
 private let waits =
   "one-gate: waiting for the other process that holds this Mac's turn for an iOS simulator ("
 
-/// Waits until `isSo`, for half a minute at most.
+/// Waits until `isSo`, which other processes bring about.
 private func wait(until isSo: () throws -> Bool) throws {
   let began = ContinuousClock.now
   while try !isSo() {
-    guard ContinuousClock.now - began < .seconds(30) else {
-      throw Refused("what the test waits for did not come in half a minute")
+    guard ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp) else {
+      throw Refused("what the test waits for did not come in \(secondsUntilATestGivesUp) s")
     }
     usleep(10_000)
   }
@@ -881,7 +882,7 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
       : >"$state/first-works"
       tries=0
       until [ -e "$state/two" ] || grep -qsF "$1" "$state/second"; do
-        [ $((tries += 1)) -lt 600 ] || exit 9
+        [ $((tries += 1)) -lt 18000 ] || exit 9
         sleep 0.05
       done
       \(first)
@@ -949,7 +950,8 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
       """
     let (end, text) = try attempt(
       ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), state, waits],
-      in: folder, environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 30)
+      in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: secondsUntilATestGivesUp)
     let all = said(in: "\(state)/said")
     #expect(end == .exited(128 + SIGTERM), "\(text)\n\(all)")
     #expect(all.contains(" s into the wait for this Mac's turn for an iOS simulator"), "\(all)")
@@ -968,7 +970,8 @@ private let inWorkThatHasOne = "this runs in work that has the simulator id-"
 @Test func aProgramOnASimulatorThatAsksForAnotherIsRefusedAtOnce() throws {
   let nested = #""$0" simulator "${PATH%%:*}/holds" echo worked "$1""#
   let ran = try onTheStandIn(
-    ["sh", "-c", nested, try besideTheTests("interrupted-gate"), "{udid}"], stoppingAfter: 20)
+    ["sh", "-c", nested, try besideTheTests("interrupted-gate"), "{udid}"],
+    stoppingAfter: secondsUntilATestGivesUp)
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains(inWorkThatHasOne), "\(ran.text)")
   #expect(ran.text.contains("use the one the work was given, whose id {udid} "), "\(ran.text)")
@@ -995,7 +998,8 @@ private func stepOnASimulator(
   try besideTheStandIn(files: stepOnASimulator(script)) { folder, state in
     let (end, text) = try attempt(
       [gate, "steps-on-simulators", "\(state)/holds"], in: folder,
-      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 20)
+      environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains(inWorkThatHasOne), "\(text)")
     #expect(!text.contains(waits), "\(text)")
@@ -1009,7 +1013,8 @@ private func stepOnASimulator(
     defer { close(turn) }
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
-      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: 20)
+      environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(1), "\(text)")
     #expect(text.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text)")
     #expect(!text.contains(waits), "\(text)")
@@ -1056,9 +1061,11 @@ private func stepOnASimulator(
     // bounded, as the background's run would wait for as long as the turn is held here
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "holds-lock", name, "\(state)/ready"],
-      stoppingAfter: 20)
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(0), "\(text)")
-    #expect(try background.wait(stoppingAfter: 20) == .exited(143), "\(said(in: output))")
+    #expect(
+      try background.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(143),
+      "\(said(in: output))")
     #expect(
       said(in: output).contains(
         "another run waits for the gate \(name), so this one gives way and ends"))

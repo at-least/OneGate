@@ -359,14 +359,14 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   let file = described(
     "{\"step\": \"talks\", \"run\": [\"sh\", \"-c\", \"for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.3; done\"], "
       + "\"stops-when-silent\": 2, \"always-runs\": true, \"fix\": \"mend it\"},"
-      + "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; sleep 60\"], \"stops-when-silent\": 1, "
+      + "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; sleep 900\"], \"stops-when-silent\": 1, "
       + "\"always-runs\": true, \"fix\": \"mend it\"}")
   try inRepository(["a": "1", descriptionFile: file]) { folder in
     let said = try entriesSaid(in: folder)
     #expect(
       said == [
         "p: talks passed",
-        "p: hangs failed: began\nsh -c echo began; sleep 60 printed nothing for 1 s after these lines, so it was ended as "
+        "p: hangs failed: began\nsh -c echo began; sleep 900 printed nothing for 1 s after these lines, so it was ended as "
           + "hung (where what its last line began takes longer, raise \"stops-when-silent\"): mend it",
       ])
   }

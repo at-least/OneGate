@@ -114,23 +114,24 @@ import Testing
   #expect(isInside("a", folder: "a/"))
 }
 
+/// Git reads such a file again by the index's time alone, as the file has the size, the time and the place the index knows
+/// of it. Here both are given one past second, and git does not look at the time of a change that only the system sets.
 @Test func aFileRewrittenInTheSecondTheIndexWasWrittenMakesAnotherTree() throws {
-  for _ in 0..<10 {
-    let same = try inRepository(["a/x": "1"]) { folder -> Bool in
-      let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
-      // the same size, in place, in the second git wrote its index
-      try write(["a/x": "2"], in: folder)
-      let index = try FileManager.default.attributesOfItem(atPath: "\(folder)/.git/index")
-      let file = try FileManager.default.attributesOfItem(atPath: "\(folder)/a/x")
-      let seconds = { (attributes: [FileAttributeKey: Any]) in
-        Int((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
-      }
-      guard seconds(index) == seconds(file) else { return false }
-      usleep(1_100_000)
-      #expect(try Repository(holding: folder).writeTree().id != tree)
-      return true
+  try inRepository(["a/x": "1"]) { folder in
+    let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+    try git(["config", "core.trustctime", "false"], in: folder)
+    let second = Date(timeIntervalSince1970: 1_790_000_000)
+    func setTime(of file: String) throws {
+      try FileManager.default.setAttributes(
+        [.modificationDate: second], ofItemAtPath: "\(folder)/\(file)")
     }
-    if same { return }
+    try setTime(of: "a/x")
+    // the index takes the file's time
+    try git(["update-index", "--refresh"], in: folder)
+    // the same size, in place
+    try write(["a/x": "2"], in: folder)
+    try setTime(of: "a/x")
+    try setTime(of: ".git/index")
+    #expect(try Repository(holding: folder).writeTree().id != tree)
   }
-  Issue.record("the file was never rewritten in the second its index was written")
 }

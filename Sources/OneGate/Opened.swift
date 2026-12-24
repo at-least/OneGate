@@ -47,7 +47,7 @@ struct TracedEnd: Codable {
 
   /// A traced run refused before its parts ended: the refusal, on one line, is its end, which one-gate reads names.
   static func write(refusal error: any Error, beside steps: String, say: (Line) -> Void) {
-    let line = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
+    let line = onOneLineWithoutKeys("\(error)")
     do {
       try TracedEnd(ends: ["\(refused)\(line)"]).write(beside: steps)
     } catch {

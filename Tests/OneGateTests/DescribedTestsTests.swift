@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -106,9 +107,10 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
     try attempt(
       [
         "sh", "-c",
-        "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; exec sleep 60",
+        "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; exec sleep 900",
       ],
-      in: "/", environment: [:], stoppingAfter: 60, orSilentFor: 1, fix: "mend it",
+      in: "/", environment: [:], stoppingAfter: secondsUntilATestGivesUp, orSilentFor: 1,
+      fix: "mend it",
       asItHangs: tellingBuildSettings { program, output in
         _ = consume program
         return (try trimmedText(of: output), "")

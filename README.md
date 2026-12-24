@@ -49,9 +49,10 @@ system does not let it.
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
   repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the
-  standard. Then a public repository is refused what would name one of its owner's private ones once pushed:
-  `refuseNamesOfPrivateRepositories` in Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and
-  where it looks for none. And while a plan stands in `plans/`, a change outside it waits until the commit that added
+  standard. Then every repository, a private one too, is refused a key that gives access to a service in what a push
+  would publish, and a public one what would name one of its owner's private ones: `refuseKeysAndPrivateNames` in
+  Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
+  `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
   the plan has a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer
   failed for its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
@@ -59,8 +60,8 @@ system does not let it.
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
   `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, and `oneGatesCommandAlone`
   which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
-  workflow, the names and the plans), and
-  the messages of the commits, are looked at by the gate that starts a container before it does, and the one inside says
+  workflow, the names and the plans), the keys in what a push would publish and
+  the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so.
 - `one-gate test <part>...` and `one-gate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
   under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the other
@@ -131,8 +132,8 @@ system does not let it.
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
   What it refuses of a message is what `one-gate test` does (above).
-- `one-gate private-names` reads a commit's message or a text for the names of private repositories, or prints the text
-  with each written as other words ("A commit's message, or a text to publish", below).
+- `one-gate private-names` reads a commit or a text for keys that give access to a service and for the names of private
+  repositories, or prints the text with each written as other words ("A commit, or a text to publish", below).
 - `one-gate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
@@ -164,13 +165,14 @@ system does not let it.
   those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
   sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,
   where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
-  commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a finding, with its proofs, of the private repository
-  of findings, and a review that failed one finding of its range, closed as reviewed by the next review that holds its
-  tip; the end is appended to the tip's note on origin. A repository the reviewer has reviewed no range of has a start
-  noted on its default branch's tip, and its ranges begin after it. `one-gate review waiting --each <folder of clones>
-  [--repository <folder>]…`, for a timer, reviews in each clone each plan, by each reviewer with no review of it noted
-  (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a reviewer that is new there), then by
-  each reviewer one range of all, the one due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
+  finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
+  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. A
+  repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its ranges begin
+  after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
+  clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
+  which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
+  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
@@ -1221,13 +1223,33 @@ does a process that is traced already; on macOS it ends with 1, notes nothing an
 ### A commit, or a text to publish
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
-the lines it adds) for the names of the owner's private repositories, for a hook before each push; `one-gate
-private-names --text <file>` reads a file's text for them, for a text about to be published where the repository's
-readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each name written as the words,
-saying on standard error, as a line of JSON, how many places of each name were. Each runs inside the checkout of the
+the lines it adds) for keys that give access to a service, in every repository, and for the names of the owner's private
+repositories, in a public one, for a hook before each push; `one-gate
+private-names --text <file>` reads a file's text for both, for a text about to be published where the repository's
+readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name written as the words,
+saying on standard error, as a line of JSON, how many places of each name and how many keys of each kind were. Each runs inside the checkout of the
 repository the words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched
 into origin/…: `privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit
-status it ends with. It needs git and gh alone, and no `one-gate.json`.
+status it ends with. It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
+
+A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
+or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind with its
+form; a body that is one character over and over (`xxxx`) is a placeholder and none either. Keys are refused before any
+name, and a refusal of one names its place and its kind, never the key, and says how it is mended; nothing in
+`one-gate.json` and no comment lets one pass. What one-gate says itself (a commit's subject, a line of a file or the end
+of a program's output that it quotes), on the terminal, in a message to a session, in an alert or in a finding, has a
+key of these kinds written as its kind too, and a review's proof that holds one, or whose path does, is left out, as its
+finding says. Left as they were written are whatever a program that one-gate starts, for whichever command, prints
+straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and
+what is kept on the machine: the logs, a reviewer's answers and all that a failed step printed, which a run on GitHub's
+machines keeps as an artifact.
+
+`one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads
+all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is
+revoked with its maker, as no rewording of the commit takes it back. Both read a file that git encrypts by a filter as
+git publishes it, encrypted, and of a file that git takes for binary its path alone: the line that says that nothing was
+found tells how many such files there were. A known limit: a private key is known by its first line (`-----BEGIN …`)
+with the body after it, so a commit that adds a body alone, under a first line that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to

@@ -31,7 +31,7 @@
           try besideTheTests("interrupted-gate"), "ends-hung-tests", "\(folder)/hangs",
           "\(folder)/output",
         ]
-          + more, in: folder, stoppingAfter: 60)
+          + more, in: folder, stoppingAfter: secondsUntilATestGivesUp)
       try work(end, text)
     }
   }
@@ -75,7 +75,7 @@
         : >"$1.opened"
         until [ -s "$1.none" ]; do echo waits; sleep 0.02; done
         echo "the last line before it hung"
-        exec sleep 60
+        exec sleep 900
         """
       try write(["silent": silent], in: folder)
       try makeExecutable("\(folder)/silent")
@@ -84,7 +84,8 @@
         [
           try besideTheTests("interrupted-gate"), "ends-a-silent-run", "\(folder)/silent",
           "\(folder)/file",
-        ], in: folder, environment: .ofThisProcess(adding: ["TMPDIR": folder]), stoppingAfter: 60)
+        ], in: folder, environment: .ofThisProcess(adding: ["TMPDIR": folder]),
+        stoppingAfter: secondsUntilATestGivesUp)
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("the last line before it hung\n"), "\(text)")
       #expect(text.contains(" printed nothing for 5 s after these lines"), "\(text)")

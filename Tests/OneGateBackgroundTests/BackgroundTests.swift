@@ -274,6 +274,78 @@ private final class Said: Sendable {
   }
 }
 
+/// What a gate printed goes to a session and to the user, so a key in it is told by its kind.
+@Test func aKeyInAFailuresOutputIsToldByItsKind() throws {
+  let script = "echo 'KEY=\(madeUpToken)'; echo 'gate: no file'; exit 1"
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let told = text("\(folder)/told")
+    #expect(told.contains("KEY=<a GitHub token>"), "\(told)")
+    #expect(!showsAnyOfTheToken(told))
+    // the subjects of the commits since the last pass
+    var passed = try background.read("app")
+    passed.lastPassed = try gitAnswer(["rev-parse", "HEAD"], in: "\(folder)/repository")
+    try background.write(passed, of: "app")
+    try write(["state": "2"], in: "\(folder)/repository")
+    try commit("Take \(madeUpToken)", in: "\(folder)/repository")
+    try program("echo 'gate: another'; exit 1", at: "\(folder)/gate")
+    try runLate(background)
+    let since = text("\(folder)/told")
+    #expect(since.contains(" Take <a GitHub token>"), "\(since)")
+    #expect(!showsAnyOfTheToken(since))
+    // a message that quotes no output, as of an error, and one an older version kept
+    var known = try background.read("app")
+    known.undelivered = .init(text: "", since: Date())
+    known.undelivered?.text = "of \(madeUpToken)"
+    try background.write(known, of: "app")
+    try background.run()
+    let after = text("\(folder)/told")
+    #expect(after.contains("of <a GitHub token>"), "\(after)")
+    #expect(!showsAnyOfTheToken(after))
+  }
+  try withApp(gate: script) { folder, background in
+    try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
+    // cut where the message is as long as an alert takes
+    var known = Known()
+    let long = String(repeating: "x", count: charactersOfAnAlert - 60)
+    known.undelivered = .init(
+      text: "\(long) \(madeUpToken)", since: Date().addingTimeInterval(-alertAfter))
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try background.write(known, of: "app")
+    try background.run()
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("xxx"), "\(alerted)")
+    #expect(!showsAnyOfTheToken(alerted))
+  }
+}
+
+/// What `one-gate reads` printed is kept for a session: the first 6000 characters from its steps' first line on or, where it
+/// judged none, the last 3000. A key that the cut falls in is told by its kind, as the cut comes after.
+@Test(arguments: [true, false])
+func aKeyInWhatReadsPrintedIsToldByItsKind(isJudged: Bool) throws {
+  func filled(_ count: Int) -> String { String(repeating: "x", count: count) }
+  let key = "  KEY=\(madeUpToken)"
+  let first = isJudged ? "app/unit reads files its reads do not name" : "gate: not judged"
+  // ten characters of the token stand before the cut at the first 6000, and some thirty behind the one at the last 3000
+  let lines =
+    isJudged
+    ? [first, filled(6000 - first.count - "\n\n  KEY=".count - 10), key, "after"]
+    : [first, key, filled(2970)]
+  let script = "printf '%s\\n' \(lines.map { "'\($0)'" }.joined(separator: " ")); exit 1"
+  try withApp(gate: script) { folder, background in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: "\(folder)/repository")
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/logs", withIntermediateDirectories: true)
+    var known = Known()
+    known.tip = tip
+    try background.judgeReads("app", tip: tip, gate: "g1", &known)
+    let told = try #require(known.undeliveredReads?.text)
+    #expect(told.contains(isJudged ? "xxx\n  KEY=<a GitHub \n" : "token>\nxxx"), "\(told)")
+    #expect(!showsAnyOfTheToken(told))
+  }
+}
+
 @Test func anAgentsWorktreeOnADriveThatIsAwayIsKept() throws {
   try withApp(gate: "exit 0") { folder, background in
     try git(
@@ -510,12 +582,15 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
 
 @Test func aLookGivesASignOfLifeAndReadsTheOtherMachines() throws {
   try withApp(gate: "exit 0", watching: "far-host") { folder, background in
+    let began = Int(Date().timeIntervalSince1970)
     try background.giveSigns()
     try runLate(background)
     #expect(
       text("\(folder)/asked").contains("far-host cat \(backgroundFolderInHome)/\(signOfLife)"))
     let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
-    #expect(abs(Date().timeIntervalSince1970 - Double(sign)) < 120)
+    // no range of the two times, which ends the whole test process where the clock was set back in between
+    #expect(began <= sign)
+    #expect(sign <= Int(Date().timeIntervalSince1970))
   }
 }
 

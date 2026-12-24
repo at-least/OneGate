@@ -67,7 +67,7 @@ func sayWhatIsDue(
     } catch {
       try refuseIfInterrupted()
       notLookedAt.append(name)
-      let why = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
+      let why = onOneLineWithoutKeys("\(error)")
       say(.failed("one-gate due: \(name): could not be looked at: \(why)"))
     }
   }
@@ -222,7 +222,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
       let itsSystems = try description(reading: Data(described.utf8), files: files).systems
       return itsSystems.contains(.linux) ? nil : "its \(descriptionFile) does not name Linux"
     } catch {
-      let why = "\(error)".split(whereSeparator: \.isNewline).joined(separator: " ")
+      let why = onOneLineWithoutKeys("\(error)")
       return "this OneGate does not read its \(descriptionFile): \(why)"
     }
   }

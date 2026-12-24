@@ -54,7 +54,7 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
       try write(["notes.md": "as kite says\n"], in: folder)
       let at = try stopped(
         in: folder, listed: ["owner/kite"], refusal: "notes.md:1, not committed: kite")
-      try #require(at == .look(.privateNames))
+      try #require(at == .look(.keysAndPrivateNames))
     }
   }
 }

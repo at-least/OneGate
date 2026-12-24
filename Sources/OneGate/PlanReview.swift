@@ -178,7 +178,7 @@ func planNoteLine(
     case .points(let points): String(points)
     case .quotaSpent: "failed: \(reviewer.name)'s quota is spent"
     case .failed(let why):
-      "failed: " + why.split(whereSeparator: \.isNewline).joined(separator: " ")
+      "failed: " + onOneLineWithoutKeys(why)
     }
   return
     "\(reviewer.name) \(reviewer.model) plan \(isFirst ? "none" : "\(commit)^")..\(commit) \(given)"
@@ -509,7 +509,8 @@ private func tell(
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
     + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
     + "\(ProcessInfo.processInfo.hostName). Weigh each point against the plan and the code, change the plan where one "
-    + "holds, then build it. Its answer:\n\n" + said.trimmingCharacters(in: .whitespacesAndNewlines)
+    + "holds, then build it. Its answer:\n\n"
+    + withoutKeys(said).trimmingCharacters(in: .whitespacesAndNewlines)
   let words = reviewer.tell.map {
     $0 == "{repository}" ? plan.repository : $0 == "{message}" ? message : $0
   }

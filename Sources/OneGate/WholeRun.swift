@@ -217,8 +217,9 @@ package func failureKey(inEndOf log: String) -> String {
 }
 
 private func failureKey(of steps: String?, inEndOf log: String) -> String {
-  steps
-    ?? "\(noStepNamed), its last line: \(log.split(separator: "\n").last ?? "none")"
+  if let steps { return steps }
+  let last = cutWithoutKeys(log, to: .lastLines(1)).text
+  return "\(noStepNamed), its last line: \(last.isEmpty ? "none" : last)"
 }
 
 /// How much of the end of a run's output a message holds.
@@ -227,11 +228,11 @@ package let charactersOfOutputTold = 6000
 /// The end of what a run printed, `charactersOfOutputTold` at most, from a line's start where one is among them; what is
 /// before it is said to be left out.
 package func endOfOutput(_ log: String) -> String {
-  let whole = log.trimmingCharacters(in: .newlines)
-  if whole.isEmpty { return "nothing" }
-  let end = whole.suffix(charactersOfOutputTold)
-  if end.startIndex == whole.startIndex { return whole }
-  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end
+  let (end, leavesOut) = cutWithoutKeys(
+    log.trimmingCharacters(in: .newlines), to: .lastCharacters(charactersOfOutputTold))
+  if end.isEmpty { return "nothing" }
+  if !leavesOut { return end }
+  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end[...]
   return "(what it printed before this is left out)\n\(lines)"
 }
 
@@ -240,7 +241,7 @@ package func endOfOutput(_ log: String) -> String {
 func endOfOutputWithEachFailure(_ log: String) -> String {
   let end = endOfOutput(log)
   let told = Set(end.split(separator: "\n"))
-  let before = log.split(separator: "\n").filter {
+  let before = withoutKeys(log).split(separator: "\n").filter {
     $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s: /#) && !told.contains($0)
   }
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"

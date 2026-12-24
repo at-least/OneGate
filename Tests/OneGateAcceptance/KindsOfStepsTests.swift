@@ -58,7 +58,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "steps": [{"step": "unit", "stops-after": 5, "swift-test": {"package": "."\(system)},
         "under": ["sh", "between.sh"], "reads": ["Package.swift", "Sources", "Tests", "between.sh"]},
         {"step": "never", "stops-after": 1, "swift-test": {"package": "."\(system)},
-        "under": ["sh", "-c", "sleep 60"], "reads": ["Package.swift", "Sources", "Tests"]}]}]}
+        "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Sources", "Tests"]}]}]}
     """,
   ]) { folder in
     let hung = try runs(in: folder)
@@ -431,7 +431,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       for word; do
         case "$word" in
         build-for-testing) echo "built" && exit ;; # by no real build, which a busy Mac leaves silent for 5 s
-        -enumerate-tests) exec sleep 60 ;;
+        -enumerate-tests) exec sleep 900 ;;
         *.xcresult) mkdir "$word" && echo "the tests ran" && exit ;;
         esac
       done

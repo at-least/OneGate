@@ -56,7 +56,11 @@ package func freeMemory() throws -> Int {
   #if os(Linux)
     let said = try String(contentsOfFile: "/proc/meminfo", encoding: .utf8)
     guard let kilobytes = said.firstMatch(of: /MemAvailable: +([0-9]+) kB/).flatMap({ Int($0.1) })
-    else { throw Refused("/proc/meminfo has no MemAvailable: \(said.prefix(300))") }
+    else {
+      throw Refused(
+        "/proc/meminfo has no MemAvailable: "
+          + cutWithoutKeys(said, to: .firstCharacters(300)).text)
+    }
     return kilobytes << 10
   #else
     let said = try answer(["memory_pressure", "-Q"])

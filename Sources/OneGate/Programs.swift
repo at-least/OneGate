@@ -333,13 +333,15 @@ private func descriptions(of issues: [Int], in lines: [Substring]) -> [Int] {
 
 /// The lines that hold a mark, the first 60 and the last 20 of them, each issue's description after it, and the last
 /// lines whatever they hold, as a cause no mark names is printed last: 10 beside marked ones, 30 when none is marked.
-/// What is left out is said first.
+/// What is left out is said first. A key in it is told by its kind, read before lines are left out, as a private key's
+/// body without its first line is known for none.
 package func why(_ output: String, marks: [String] = failureMarks) -> String {
+  let output = withoutKeys(output)
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
   let marked = lines.indices.filter { at in
     marks.contains { lines[at].contains($0) } && !isOfNoFailure(lines[at])
   }
-  let issues = Array(Set(marked.prefix(60) + marked.suffix(20))).sorted()
+  let issues = marked.indices.filter { $0 < 60 || $0 >= marked.count - 20 }.map { marked[$0] }
   let shown = Set(
     issues + descriptions(of: issues, in: lines) + lines.indices.suffix(marked.isEmpty ? 30 : 10))
   let said = shown.sorted().map { String(lines[$0]) }

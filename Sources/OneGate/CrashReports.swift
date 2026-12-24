@@ -96,7 +96,7 @@ private func waitForTheReportBeingWritten(
   let words = ["pgrep", "-x", reportWriter]
   func sayThatItIsNotKnown(as why: String) throws {
     try refuseIfInterrupted()
-    let line = why.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let line = onOneLineWithoutKeys(why)
     say(
       "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer (\(line)): "
         + "\(notKnown), and the reports that are there are read")
