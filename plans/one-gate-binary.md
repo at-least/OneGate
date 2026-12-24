@@ -498,6 +498,7 @@ hold where this says nothing.
   finished review of any, as the gate has read the notes all along; the others' points are told as they come. A spent
   quota or a failure is noted on a plan once each reviewer has answered, as "What its own plan has to answer" says.
   Each entry's `at-once` is how many of its reviews a run of the timer has under way at the most.
+  The key `memory` is the most that all reviews of the machine take together, by a slice that each sandbox stands in.
   The key `shown` lists the paths of the machine's own tools that a review's sandbox shows.
 - **A sign-in that is renewed in use** (Claude's, whose renewal gives a new token to renew by) is not copied, as a copy
   renewed in a sandbox may end the machine's own. Such a reviewer's key `environment` gives variables, each by the name

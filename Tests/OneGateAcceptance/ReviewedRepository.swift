@@ -21,6 +21,18 @@ private let systemdRun = """
   . "$home/reviewer"
   """
 
+/// Stands for systemctl, by which no unit is held here: it keeps what `set-property` gives the slice of the reviews in the
+/// home's file `slice`, and `show` prints that.
+private let systemctl = """
+  #!/bin/sh
+  home=${0%/bin/*}
+  case "$*" in
+    *" set-property "*) for last in "$@"; do case $last in *=*) echo "$last" ;; esac; done >"$home/slice" ;;
+    *" show "*) cat "$home/slice" ;;
+  esac
+
+  """
+
 /// `work` is given a repository and a home whose PATH holds the stand-ins of systemd-run and systemctl.
 func besideTheStandIns(
   _ files: [String: String] = ["README.md": "kite\n"],
@@ -28,7 +40,7 @@ func besideTheStandIns(
 ) throws {
   try inRepository(files) { checkout in
     let home = "\((checkout as NSString).deletingLastPathComponent)/home"
-    try write(["bin/systemd-run": systemdRun, "bin/systemctl": "#!/bin/sh\n"], in: home)
+    try write(["bin/systemd-run": systemdRun, "bin/systemctl": systemctl], in: home)
     for program in ["systemd-run", "systemctl"] { try makeExecutable("\(home)/bin/\(program)") }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try work(
@@ -131,7 +143,7 @@ func withAReviewedRepository(
       [
         "prompt.md": "Review it.\n", "tell": "#!/bin/sh\necho \"$2\" >\"${0%/*}/told\"\n",
         ".config/one-gate/review.json": """
-        {"findings": "\(folder)/findings.git", "shown": [],
+        {"findings": "\(folder)/findings.git", "shown": [], "memory": "24G",
          "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
            "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",
            "range-prompt": "\(home)/prompt.md", "quota-spent": "QUOTA SPENT",

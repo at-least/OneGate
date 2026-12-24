@@ -175,6 +175,9 @@ system does not let it.
   its own, a unit of the user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
+  The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
+  the bound that each has: OneGate gives it to the slice of the user's systemd that every sandbox stands in, before the
+  first starts, and refuses a run whose slice has another.
   It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
   (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port

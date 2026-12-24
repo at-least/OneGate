@@ -35,7 +35,7 @@
             "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "environment": {}, "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
             "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"],
             "at-once": 1}],
-           "shown": []}
+           "memory": "24G", "shown": []}
           """,
         ], in: home)
       // the instructions, a link to another agent's file outside the home, as the machine's home holds them

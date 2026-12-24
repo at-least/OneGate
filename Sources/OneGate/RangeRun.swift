@@ -465,7 +465,7 @@ func reviewWaiting(
 ) throws {
   let began = ContinuousClock.now
   let machine = try ReviewMachineFile(home: home)
-  let reviewers = try machine.givenReviewers()
+  let reviewers = try machine.reviewersWithinTheMemory()
   try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
   let clones = try clones(named: words, from: folder, command: "one-gate review waiting")
   var failed: [String] = []

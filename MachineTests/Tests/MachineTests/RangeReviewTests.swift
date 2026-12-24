@@ -42,7 +42,7 @@
             "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
             "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"],
             "at-once": 1}],
-           "shown": ["\(home)/tools"]}
+           "shown": ["\(home)/tools"], "memory": "24G"}
           """,
         ], in: home)
       try FileManager.default.setAttributes(
@@ -531,6 +531,38 @@
       ] { #expect(!held.contains("a-key"), "\(held)") }
       let kept = try attempt(["grep", "-r", "a-key", "\(home)/.cache"])
       #expect(kept.end == .exited(1), "\(kept.text)")
+    }
+  }
+
+  /// Every review's unit stands in one slice, which has the machine's file's bound of all of them and no swap, and keeps the
+  /// bound of its own.
+  @Test func aReviewStandsInTheSliceThatBoundsAllOfThem() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ["HOME": home]
+      try requirePassed(
+        oneGate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer("echo x > /review/found/begun; sleep 900\n", in: home)
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      let seen = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$ONE_GATE" review range & pid=$!
+          until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
+          unit=$(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | cut -d' ' -f1)
+          echo "seen $(systemctl --user show "$unit" -p Slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
+          echo "seen $(systemctl --user show one_gate_reviews.slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
+          kill -TERM $pid; wait $pid
+          """,
+        ], in: checkout, environment: .ofThisProcess(adding: environment))
+      let lines = seen.text.split(separator: "\n").filter { $0.hasPrefix("seen ") }
+      #expect(
+        lines == [
+          "seen MemoryMax=17179869184 MemorySwapMax=0 Slice=one_gate_reviews.slice ",
+          "seen MemoryMax=25769803776 MemorySwapMax=0 ",
+        ], "\(seen.text)")
     }
   }
 

@@ -132,14 +132,16 @@ package func review(
   case "plan" where words.count == 2:
     let machine = try ReviewMachineFile(home: home)
     let unfinished = try reviewPlan(
-      words[1], in: folder, by: try machine.givenReviewers(), shown: machine.shown, home: home,
+      words[1], in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown,
+      home: home,
       say: say)
     try refuse(failed: unfinished.failed)
   case "range" where words.count == 1:
     let machine = try ReviewMachineFile(home: home)
     try refuse(
       failed: try reviewRangeOfACheckout(
-        in: folder, by: try machine.givenReviewers(), shown: machine.shown, home: home, say: say))
+        in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown, home: home,
+        say: say))
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
@@ -447,9 +449,10 @@ struct FindingsClone {
 }
 
 /// The machine's file, `reviewFileInHome`: a JSON object whose keys are `findings`, the git address of the private
-/// repository of findings, and `reviewers`, a list of the agents that review (`Reviewer`), in whose order they do. Each
-/// command needs its own key alone, and a key that is not one of these is refused, so a misspelt one is not passed over;
-/// `plans`, the key of the one reviewer before 0.38.0, and `reviewer`, before 0.39.0, are refused with what to write.
+/// repository of findings, `reviewers`, a list of the agents that review (`Reviewer`), in whose order they do, and with it
+/// `memory` and `shown`. Each command needs its own key alone, and a key that is not one of these is refused, so a misspelt
+/// one is not passed over; `plans`, the key of the one reviewer before 0.38.0, and `reviewer`, before 0.39.0, are refused with
+/// what to write.
 struct ReviewMachineFile {
   let path: String
   let findings: String?
@@ -458,6 +461,8 @@ struct ReviewMachineFile {
   /// The files and folders of the machine's own tools, by their whole paths, that a review's sandbox shows read-only
   /// where they stand, beside the system's own (`ReviewSandbox`). None of them may hold a key, as each reviewer reads it.
   let shown: [String]
+  /// The most that all reviews of the machine may take together, given wherever there are reviewers.
+  let memory: MemoryOfReviews?
 
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
@@ -466,7 +471,7 @@ struct ReviewMachineFile {
     path = "\(home)/\(reviewFileInHome)"
     let wanted =
       "write \(path) as a JSON object of \(Self.findingsWanted), and on a machine that reviews "
-      + "\"reviewers\": [\(Reviewer.wanted), …] and \"shown\": [\"<whole path of the machine's tools that a review may "
+      + "\"reviewers\": [\(Reviewer.wanted), …], \(MemoryOfReviews.wanted) and \"shown\": [\"<whole path of the machine's tools that a review may "
       + "run>\", …]"
     guard let data = FileManager.default.contents(atPath: path) else {
       throw Refused("there is no \(path): \(wanted)")
@@ -486,7 +491,7 @@ struct ReviewMachineFile {
       )
     }
     if let other = object.keys.sorted().first(where: {
-      !["findings", "reviewers", "shown"].contains($0)
+      !["findings", "reviewers", "shown", "memory"].contains($0)
     }) {
       throw Refused("\(path) has the key \(other), which one-gate review does not read: \(wanted)")
     }
@@ -520,6 +525,17 @@ struct ReviewMachineFile {
         "\(path) gives reviewers and no shown, the machine's tools a review may run, [] for none: \(wanted)"
       )
     }
+    guard reviewers.isEmpty || object["memory"] != nil else {
+      throw Refused(
+        "\(path) gives reviewers and no memory, the most that all reviews of the machine may take together: write "
+          + "\(MemoryOfReviews.wanted) beside \"reviewers\"")
+    }
+    let memory = (object["memory"] as? String).flatMap(MemoryOfReviews.init)
+    if memory == nil, let given = object["memory"] {
+      throw Refused(
+        "\(path) has the memory \(given), which is none: write \(MemoryOfReviews.wanted)")
+    }
+    self.memory = memory
     let names = reviewers.map(\.name)
     if let twice = names.first(where: { name in names.count { $0 == name } > 1 }) {
       throw Refused(
@@ -533,6 +549,13 @@ struct ReviewMachineFile {
       throw Refused("\(path) gives no findings: write \(Self.findingsWanted) in it")
     }
     return findings
+  }
+
+  /// The reviewers, once the memory of all their reviews has its bound, as each command that starts one asks for them here.
+  func reviewersWithinTheMemory() throws -> [Reviewer] {
+    let reviewers = try givenReviewers()
+    if let memory { try boundTheReviews(to: memory) }
+    return reviewers
   }
 
   func givenReviewers() throws -> [Reviewer] {

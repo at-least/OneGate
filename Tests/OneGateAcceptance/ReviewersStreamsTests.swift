@@ -245,6 +245,51 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// The bound of all reviews together is set before the first sandbox starts, the look at whether one does among them, for a
+  /// call by hand as for the timer's run, and one that the slice does not take, as a file of the user's says otherwise,
+  /// refuses the run before any review.
+  @Test(arguments: ["plan", "range", "waiting"])
+  func theMemoryOfAllReviewsIsBoundBeforeTheFirst(kind: String) throws {
+    try withWhatWaits(for: kind == "waiting" ? "range" : kind) { reviewed in
+      let systemctl = try String(contentsOfFile: "\(reviewed.home)/bin/systemctl", encoding: .utf8)
+      let systemdRun = try String(
+        contentsOfFile: "\(reviewed.home)/bin/systemd-run", encoding: .utf8)
+      try write(
+        [
+          "slice": "",
+          "bin/systemd-run": systemdRun.replacing(
+            "home=${0%/bin/*}\n", with: "home=${0%/bin/*}\ncat \"$home/slice\" >>\"$home/bounds\"\n"
+          ),
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/systemd-run")
+      func run() throws -> (end: End, text: OutputAndErrors) {
+        kind == "waiting"
+          ? try oneGate(
+            "review", "waiting", "--each", reviewed.folder, in: reviewed.folder,
+            environment: reviewed.environment)
+          : try reviewed.run("echo 'Points raised: 0'")
+      }
+      let bound = try run()
+      #expect(bound.end == .exited(0), "\(bound.text.asOneLog)")
+      let bounds = try String(contentsOfFile: "\(reviewed.home)/bounds", encoding: .utf8)
+      #expect(bounds.hasPrefix("MemoryMax=25769803776\nMemorySwapMax=0\n"), "\(bounds)")
+      try write(
+        [
+          "bin/systemctl": systemctl.replacing(
+            "cat \"$home/slice\"", with: "echo MemoryMax=infinity; echo MemorySwapMax=0"),
+          "bounds": "",
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/systemctl")
+      let refused = try run()
+      #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+      #expect(
+        refused.text.asOneLog.contains(
+          "has the bound MemoryMax=infinity MemorySwapMax=0 after it was set to MemoryMax=25769803776 MemorySwapMax=0, the "
+            + "\"memory\": \"24G\" of the machine's file"), "\(refused.text.asOneLog)")
+      #expect(try String(contentsOfFile: "\(reviewed.home)/bounds", encoding: .utf8) == "")
+    }
+  }
+
   /// A program that cannot be started tells nobody, which is said as of one that failed, with the answer's file to send.
   @Test func aTellThatDoesNotStartIsSaidWithTheAnswersFile() throws {
     try withWhatWaits(for: "plan") { reviewed in

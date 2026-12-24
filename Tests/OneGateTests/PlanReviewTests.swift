@@ -814,7 +814,7 @@ private func reviewerNamed(_ name: String) -> String {
 /// none, and two of one name are each refused with what to write.
 @Test func theMachinesFileGivesItsReviewersAsAList() throws {
   let two =
-    "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"]}"
+    "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"], \"memory\": \"24G\"}"
   #expect(try reviewersOf(two).get() == ["one", "two"])
   for (file, said) in [
     (
@@ -830,7 +830,19 @@ private func reviewerNamed(_ name: String) -> String {
     ),
     ("{\"findings\": \"x\"}", "gives no reviewers, so this machine reviews nothing"),
     (
-      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))], \"shown\": []}",
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": []}",
+      "gives reviewers and no memory, the most that all reviews of the machine may take together: write \"memory\": \"<"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [], \"memory\": \"infinity\"}",
+      "has the memory infinity, which is none: write \"memory\": \"<"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [], \"memory\": 24}",
+      "has the memory 24, which is none"
+    ),
+    (
+      "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("one"))], \"shown\": [], \"memory\": \"24G\"}",
       "gives two reviewers the name one"
     ),
   ] {
