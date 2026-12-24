@@ -1,0 +1,85 @@
+import Foundation
+
+// What a step sees of how the container of a whole run was started: its variables, its limits and its rights. It stands
+// here, as the pass such a run gives serves the steps outside it too, so a change of it is counted as one of the steps'
+// own (TableOfCounts.swift, which names what of a container's start is not here).
+
+/// The variables that a run in the container `name` is started with. `told` are the files of its home folder that OneGate
+/// itself writes to for the program that started the run, whose variables no step sees (`variablesOfOneGate`).
+package func variablesOfARun(in name: String, home: String, told: [String: String]) -> [String:
+  String]
+{
+  var variables = ["HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8"]
+  // what tells a program that no person is there to answer it
+  for variable in ["CI", "GITHUB_ACTIONS"] {
+    variables[variable] = environmentOfTheGate[variable]
+  }
+  return variables.merging(told) { $1 }
+}
+
+/// The same in a container booted by systemd, where a unit has the manager's environment, not the container's: what the
+/// image sets (`set`, each `NAME=value`) is given it, and the PATH, which docker sets where the image does not. What
+/// `variablesOfARun` sets stands.
+package func variablesOfABootedRun(
+  _ variables: [String: String], runtime: String, setByTheImage set: [String], path: String
+) -> [String: String] {
+  var variables = variables
+  variables["XDG_RUNTIME_DIR"] = runtime
+  for line in set {
+    let halves = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+    if halves.count == 2, variables[String(halves[0])] == nil {
+      variables[String(halves[0])] = String(halves[1])
+    }
+  }
+  variables["PATH"] = path
+  return variables
+}
+
+/// The files a run's processes may hold open in the container, as a build of many targets opens more than docker's
+/// default.
+private let openFilesOfARun = 65536
+
+/// Docker's words for what a run may take. `memory` is this session's limit, as docker starts the container outside the
+/// session, whose limit would hold it no more.
+package func limitsOfARun(memory: Int? = memoryLimit()) -> [String] {
+  [
+    // tests that open many databases at once need more than docker's own
+    "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
+    // memory is taken from it before the work of a person or an agent on the machine; under the kernel's highest,
+    // 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
+    "--oom-score-adj", "500",
+  ] + (memory.map { ["--memory", "\($0)", "--memory-swap", "\($0)"] } ?? [])
+}
+
+/// The property of the unit a run is in a booted container, where the manager's own limit would hold it.
+package let limitOfAUnitsFiles = "LimitNOFILE=\(openFilesOfARun)"
+
+/// Docker's words for the rights a container has that is booted by systemd.
+package let rightsOfABootedContainer = [
+  "--cap-add", "SYS_ADMIN", "--security-opt", "seccomp=unconfined", "--security-opt",
+  "apparmor=unconfined", "--security-opt", "systempaths=unconfined", "--security-opt",
+  "writable-cgroups=true",
+]
+
+/// The memory this process's cgroup may take, in bytes, as the lowest limit of it and those it is in; nil when none has.
+package func memoryLimit() -> Int? {
+  guard let own = try? String(contentsOfFile: "/proc/self/cgroup", encoding: .utf8),
+    let group = own.split(separator: "\n").first(where: { $0.hasPrefix("0::") })?.dropFirst(3)
+  else { return nil }
+  return lowestLimit(of: String(group)) {
+    try? String(contentsOfFile: "/sys/fs/cgroup\($0)/memory.max", encoding: .utf8)
+  }
+}
+
+func lowestLimit(of group: String, reading limit: (_ group: String) -> String?) -> Int? {
+  var group = group
+  var limits: [Int] = []
+  while group.hasPrefix("/"), group != "/" {
+    // one without a limit says max
+    if let bytes = limit(group).flatMap({ Int($0.split(separator: "\n").first ?? "") }) {
+      limits.append(bytes)
+    }
+    group = folderHolding(group)
+  }
+  return limits.min()
+}

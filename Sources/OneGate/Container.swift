@@ -4,9 +4,6 @@ let ownerLabel = "one-gate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
 private let containerBound = 6 * 3600
-/// The files a run's processes may hold open in the container, as a build of many targets opens more than docker's
-/// default.
-private let openFilesOfARun = 65536
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/one-gate/containers" }
 /// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
@@ -545,15 +542,12 @@ private func started(
 ) throws -> Running {
   let home = NSHomeDirectory()
   let user = "\(getuid()):\(getgid())"
-  var variables = [
-    "HOME": home, "USER": "gate", insideVariable: name, "LANG": "C.UTF-8",
-    placeVariable: "\(home)/\(Inside.placeInHome)",
-    whereItStoppedVariable: "\(home)/\(Inside.stoppedInHome)",
-  ]
-  // what tells a program that no person is there to answer it
-  for variable in ["CI", "GITHUB_ACTIONS"] {
-    variables[variable] = environmentOfTheGate[variable]
-  }
+  var variables = variablesOfARun(
+    in: name, home: home,
+    told: [
+      placeVariable: "\(home)/\(Inside.placeInHome)",
+      whereItStoppedVariable: "\(home)/\(Inside.stoppedInHome)",
+    ])
   var volumes = [
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
@@ -567,17 +561,8 @@ private func started(
     volumes.append("\(read.from)/\(read.path):\(repository.root)/\(read.path):ro")
   }
   let run =
-    [
-      "docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())",
-      // tests that open many databases at once need more than docker's own
-      "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
-      // memory is taken from it before the work of a person or an agent on the machine; under the kernel's highest,
-      // 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
-      "--oom-score-adj", "500",
-    ]
-    + standing
-    // docker starts it outside this session, whose limit would hold it no more
-    + (memoryLimit().map { ["--memory", "\($0)", "--memory-swap", "\($0)"] } ?? [])
+    ["docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())"]
+    + standing + limitsOfARun()
     + volumes.flatMap { ["--volume", $0] }
     + asked.devices.flatMap { ["--device", $0.path, "--group-add", "\($0.group)"] }
   if !asked.boots {
@@ -590,11 +575,9 @@ private func started(
   _ = try answer(
     run + [
       "--detach", "--cgroupns", "private", "--tmpfs", "/run", "--tmpfs", "/run/lock",
-      "--env", "container=docker", "--cap-add", "SYS_ADMIN",
-      "--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=unconfined",
-      "--security-opt", "systempaths=unconfined", "--security-opt", "writable-cgroups=true",
-      image, "/sbin/init",
-    ] + unitsOfAMachine.map { "systemd.mask=\($0)" })
+      "--env", "container=docker",
+    ] + rightsOfABootedContainer + [image, "/sbin/init"]
+      + unitsOfAMachine.map { "systemd.mask=\($0)" })
   let runtime = "/run/user/\(getuid())"
   let limit = ContinuousClock.now + .seconds(systemdStartsWithin)
   let root = try rootGivenItsControllers(of: name, until: limit)
@@ -612,24 +595,18 @@ private func started(
     usleep(200_000)
   }
   try refuseAManagerWithoutControllers(in: root)
-  variables["XDG_RUNTIME_DIR"] = runtime
-  // a unit has the manager's environment, not the container's: what the image sets is given it, and the PATH, which
-  // docker sets where the image does not; what is set above stands
   let set = try answer(["docker", "image", "inspect", "--format", "{{json .Config.Env}}", image])
-  for line in try JSONDecoder().decode([String]?.self, from: Data(set.utf8)) ?? [] {
-    let halves = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-    if halves.count == 2, variables[String(halves[0])] == nil {
-      variables[String(halves[0])] = String(halves[1])
-    }
-  }
-  variables["PATH"] = try answer(["docker", "exec", name, "printenv", "PATH"])
+  variables = variablesOfABootedRun(
+    variables, runtime: runtime,
+    setByTheImage: try JSONDecoder().decode([String]?.self, from: Data(set.utf8)) ?? [],
+    path: try answer(["docker", "exec", name, "printenv", "PATH"]))
   // a program docker starts stands in the machine's init.scope, out of which the user's systemd may move nothing: so the
   // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own
   return try Running(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",
       "--user", "--quiet", "--pipe", "--wait", "--collect", "--expand-environment=no",
-      "--property", "LimitNOFILE=\(openFilesOfARun)", "--working-directory", repository.root,
+      "--property", limitOfAUnitsFiles, "--working-directory", repository.root,
     ] + variables.sorted { $0.key < $1.key }.map { "--setenv=\($0.key)=\($0.value)" }
       + ["--", "env"] + program, output: .ofThisProcess, errors: .ofThisProcess)
 }

@@ -1,28 +1,5 @@
 import Foundation
 
-/// The memory this process's cgroup may take, in bytes, as the lowest limit of it and those it is in; nil when none has.
-func memoryLimit() -> Int? {
-  guard let own = try? String(contentsOfFile: "/proc/self/cgroup", encoding: .utf8),
-    let group = own.split(separator: "\n").first(where: { $0.hasPrefix("0::") })?.dropFirst(3)
-  else { return nil }
-  return lowestLimit(of: String(group)) {
-    try? String(contentsOfFile: "/sys/fs/cgroup\($0)/memory.max", encoding: .utf8)
-  }
-}
-
-func lowestLimit(of group: String, reading limit: (_ group: String) -> String?) -> Int? {
-  var group = group
-  var limits: [Int] = []
-  while group.hasPrefix("/"), group != "/" {
-    // one without a limit says max
-    if let bytes = limit(group).flatMap({ Int($0.split(separator: "\n").first ?? "") }) {
-      limits.append(bytes)
-    }
-    group = folderHolding(group)
-  }
-  return limits.min()
-}
-
 /// The memory a run of the gate begins with at least, in bytes: with less, the machine moves what every program holds to
 /// its disk, and stands still for all of them.
 package let memoryForARun = 4 << 30

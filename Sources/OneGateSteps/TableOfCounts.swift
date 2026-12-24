@@ -11,6 +11,14 @@
 //   of those steps is void with it, and of each that rests on one of them (`kinds(of:)` in DescribedParts.swift).
 // - Where no step that passed before could fail now and none is run otherwise, as for a refusal's words, the hash alone is
 //   written anew.
+//
+// What of a step's surroundings is not in this target, so that no test asks for a count when it changes: how the container
+// of a whole run gets its files, its user, its devices and its place among the machine's cgroups, and which units a booted
+// one leaves out (`Inside`, `started`, `standingOfAContainer` and `unitsOfAMachine` in Sources/OneGate/Container.swift),
+// and the packages of a package-lock.json that the standard installs before the first step (`npmInstall` in
+// PinnedTool.swift and `installPackagesOfTheLocks` in TypeScript.swift there). Whoever changes one of them so that a step
+// that passed before could fail, or runs otherwise, raises `everyStep`, as a step of any kind may see it.
+//
 // A count left as it was by mistake is met by the next `one-gate test --all`, whose own pass is of one version alone.
 
 package let countsOfSteps = CountsOfSteps(
@@ -29,4 +37,4 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "ecdb85547239071a489d0d980e12c705deb4ae35b20f1dcfd828780d824dd217"
+package let hashOfWhatRunsAStep = "e506b643c205e2123e2be27f6aa5f636709473be69890e571d2f067cddc51819"
