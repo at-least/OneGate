@@ -230,7 +230,7 @@ func isReached(_ commit: String, by tip: String, called name: String, in clone: 
   default:
     throw Refused(
       "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
-        + "\(end): \(text)\n\(try mendOfWhatIsLacking(in: clone))")
+        + "\(end): \(text.asOneLog)\n\(try mendOfWhatIsLacking(in: clone))")
   }
 }
 

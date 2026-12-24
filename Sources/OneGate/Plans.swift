@@ -287,7 +287,8 @@ func fetchReviewNotes(repository: String, bound: Int) throws {
         "+\(reviewNotesOnOrigin)*:\(reviewNotesFetched)*",
       ]), in: repository, stoppingAfter: bound)
   guard end == .exited(0) else {
-    throw Refused("origin's notes were not fetched, git fetch ended with \(end): \(said)", end: end)
+    throw Refused(
+      "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end)
   }
 }
 

@@ -488,7 +488,7 @@ package struct Background: Sendable {
     do {
       let (end, text) = try attempt(program.map(withoutKeys), stoppingAfter: 300)
       if end == .exited(0) { return true }
-      log("\(program[0]) ended with \(end): \(text)")
+      log("\(program[0]) ended with \(end): \(text.asOneLog)")
     } catch {
       // what a signal ended or kept from its start is tried at the next look
       if !isInterrupted { log("\(error)") }

@@ -401,7 +401,7 @@ extension Steps {
       if end == .exited(0) { return true }
       guard end == .exited(1) else {
         throw Refused(
-          "git cannot tell whether it ignores \(asked), of the shipped \(path): \(said)")
+          "git cannot tell whether it ignores \(asked), of the shipped \(path): \(said.asOneLog)")
       }
     }
     return false

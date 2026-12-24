@@ -390,15 +390,15 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     switch lockEnd {
     case .exited(0):
       throw Refused(
-        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+        "\(output.asOneLog)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
           + install)
     case .exited(1):
       throw Refused(
-        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+        "\(lockSaid.asOneLog)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
       )
     default:
       throw Refused(
-        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+        "\(lockSaid.asOneLog)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
           + "\(lockEnd): mend what uv says above, in \(place)")
     }
   }

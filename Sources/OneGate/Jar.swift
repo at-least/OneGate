@@ -37,7 +37,7 @@ package struct Jar: Sendable {
     let fetch = try attempt(["curl", "-fsSL", "--retry", "5", "-o", part, url])
     guard fetch.end == .exited(0), FileManager.default.fileExists(atPath: part) else {
       throw Refused(
-        "\(fetch.text)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
+        "\(fetch.text.asOneLog)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
           + "file there")
     }
     // the module's function: the Jar's own sha256 is the hash it is given

@@ -179,7 +179,7 @@ import Testing
       + "echo 'warning: a second' >&2; printf ' passed after 0.1 seconds.\\n'",
   ])
   #expect(end == .exited(0))
-  #expect(swiftTestsPassed(text.asOneLog, counts: [1]), "\(text)")
+  #expect(swiftTestsPassed(text.asOneLog, counts: [1]), "\(text.asOneLog)")
   try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text.asOneLog, listed: [])
 }
 

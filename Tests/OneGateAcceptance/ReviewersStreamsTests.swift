@@ -93,8 +93,8 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
       environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text)")
-    let printed = try #require(text.asOneLog.range(of: "ended: "), "\(text)")
+    #expect(end == .exited(0), "\(text.asOneLog)")
+    let printed = try #require(text.asOneLog.range(of: "ended: "), "\(text.asOneLog)")
     #expect(text.asOneLog[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
   }
 }
@@ -182,7 +182,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       if kind == "range" {
         // the first look notes where the reviewer's ranges begin, and reviews nothing
         let start = try reviewed.run("exit 9")
-        try #require(start.end == .exited(0), "\(start.text)")
+        try #require(start.end == .exited(0), "\(start.text.asOneLog)")
       }
       try write([kind == "plan" ? "plans/a.md" : "kite.txt": "# A kite\n"], in: checkout)
       try commit("A kite", in: checkout)
@@ -211,9 +211,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       let ran = try reviewed.run(
         "echo '### 1. The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2"
       )
-      #expect(ran.end == .exited(0), "\(ran.text)")
-      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text)")
-      #expect(try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text.asOneLog)")
+      #expect(
+        try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.text.asOneLog)"
+      )
       guard kind == "plan" else { return }
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
       #expect(told.hasSuffix("Its answer:\n\n### 1. The answer\nPoints raised: 1\n"), "\(told)")
@@ -230,7 +232,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         i=0; while [ $i -lt 3000 ]; do echo "line $i of the point, which says the same over and over é"; i=$((i+1)); done
         echo 'Points raised: 1'
         """)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
       #expect(told.contains("\n### 1. A kite\nline 0 of the point"), "\(told.prefix(1000))")
@@ -246,15 +248,16 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     try withWhatWaits(for: "plan") { reviewed in
       try FileManager.default.removeItem(atPath: "\(reviewed.home)/tell")
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
       #expect(
-        ran.text.contains("the review is noted, and its points were not told: "), "\(ran.text)")
+        ran.text.asOneLog.contains("the review is noted, and its points were not told: "),
+        "\(ran.text.asOneLog)")
       #expect(
-        ran.text.contains(
+        ran.text.asOneLog.contains(
           "; send \(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt to the session of kite"
         ),
-        "\(ran.text)")
+        "\(ran.text.asOneLog)")
     }
   }
 
@@ -264,8 +267,10 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   func aReviewCutShortAfterItQuotedTheWordsOfASpentQuotaFailed(kind: String) throws {
     try withWhatWaits(for: kind) { reviewed in
       let ran = try reviewed.run("echo 'The plan says QUOTA SPENT'; kill -9 $$")
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(try reviewed.noted().hasSuffix(": the reviewer ended with signal 9"), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(
+        try reviewed.noted().hasSuffix(": the reviewer ended with signal 9"), "\(ran.text.asOneLog)"
+      )
     }
   }
 
@@ -273,11 +278,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   @Test func aPlansReviewWhoseCountItsHeadingsContradictFailed() throws {
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 0'")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.noted().hasSuffix(
           " failed: its last line says 0 points, and it holds 1 headings ### <n>. <title>"),
-        "\(ran.text)")
+        "\(ran.text.asOneLog)")
     }
   }
 
@@ -286,14 +291,15 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   func aReviewerThatAnswersOnStandardErrorFailsAndIsNotedSo(kind: String) throws {
     try withWhatWaits(for: kind) { reviewed in
       let ran = try reviewed.run("echo 'a private word' >&2; echo 'Points raised: 0' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.noted().hasSuffix(
           ": the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: what "
-            + "it wrote is on standard error alone"), "\(ran.text)")
+            + "it wrote is on standard error alone"), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.kept().hasSuffix(
-          "which is no part of its answer:\na private word\nPoints raised: 0\n"), "\(ran.text)")
+          "which is no part of its answer:\na private word\nPoints raised: 0\n"),
+        "\(ran.text.asOneLog)")
     }
   }
 
@@ -309,7 +315,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         mkdir 1 2; echo '# A kite' >1.md; echo '# A string' >2.md
         echo 'KEY=\(madeUpToken)' >1/run.sh; echo 'true' >2/run.sh; echo 'Points raised: 2'
         """)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
       let findings = ["--git-dir", "\(reviewed.folder)/findings.git"]
       let patches = try gitAnswer(
         findings + ["log", "--format=%B", "--patch", "main"], in: reviewed.folder)
@@ -328,7 +334,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   @Test func aRangeThatFailsByItsPointFilesKeepsStandardErrorToo() throws {
     try withWhatWaits(for: "range") { reviewed in
       let ran = try reviewed.run("echo 'Points raised: 1'; echo 'found/ is full' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       #expect(
         try reviewed.kept() == """
           Points raised: 1
@@ -336,7 +342,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
           What the reviewer wrote on standard error, which is no part of its answer:
           found/ is full
 
-          """, "\(ran.text)")
+          """, "\(ran.text.asOneLog)")
     }
   }
 
@@ -345,9 +351,11 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run(
         "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2", givenAKey: "a-value-of-its-own")
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.text.contains("its standard error held the value of A_KEY"), "\(ran.text)")
-      #expect(!ran.text.contains("a-value-of-its-own"), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(
+        ran.text.asOneLog.contains("its standard error held the value of A_KEY"),
+        "\(ran.text.asOneLog)")
+      #expect(!ran.text.asOneLog.contains("a-value-of-its-own"), "\(ran.text.asOneLog)")
       #expect(!(try reviewed.kept().contains("a-value-of-its-own")))
     }
   }
@@ -364,7 +372,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         cd "${found%:*}" || exit 9
         echo '# A kite' >1.md; mkdir -p "1/$A_KEY"; chmod 0 "1/$A_KEY"; echo 'Points raised: 1'
         """, givenAKey: "a-value-of-its-own")
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
       let patches = try gitAnswer(
         ["--git-dir", "\(reviewed.folder)/findings.git", "log", "--format=%B", "--patch", "main"],
         in: reviewed.folder)

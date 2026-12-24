@@ -155,7 +155,7 @@ func refuseUnlessASandboxStarts(shown: [String]) throws {
     }
     guard end == .exited(0) else {
       throw Refused(
-        "no sandbox starts on this machine, as it ended with \(end): \(text)\n\(wanted)")
+        "no sandbox starts on this machine, as it ended with \(end): \(text.asOneLog)\n\(wanted)")
     }
   #else
     throw Refused("this machine reviews nothing: \(wanted)")
@@ -201,7 +201,8 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
     say(
       endsOfAStopThatLeaveNoUnit.contains(end)
         ? .passed("one-gate review: \(gone), whose program is gone")
-        : .failed("one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
+        : .failed(
+          "one-gate review: \(unit), whose program is gone, is not stopped: \(said.asOneLog)"))
   }
   try removeFoldersOfEndedReviews(home: home, say: say)
 }

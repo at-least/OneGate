@@ -642,7 +642,7 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
       let (end, said) = try attempt(["sample", pid, "2", "-file", file], stoppingAfter: 60)
       guard end == .exited(0), let stacks = try? String(contentsOfFile: file, encoding: .utf8)
       else {
-        return "the stacks of \(name) (process \(pid)) were not taken: \(said)"
+        return "the stacks of \(name) (process \(pid)) were not taken: \(said.asOneLog)"
       }
       return "the stacks of \(name) (process \(pid)) \(asItHung): \(kept(stacks))"
     }.joined(separator: "\n")

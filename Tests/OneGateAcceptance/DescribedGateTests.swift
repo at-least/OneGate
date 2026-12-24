@@ -12,53 +12,57 @@ import Testing
     let version = try oneGate("version", in: folder).text
     // from a folder below the root, and from a git hook, whose GIT_DIR names the repository another way
     let first = try oneGate("test", in: "\(folder)/src", environment: ["GIT_DIR": "\(folder)/.git"])
-    #expect(first.end == .exited(0), "\(first.text)")
-    #expect(first.text.contains("gate: one-gate \(version) runs what "), "\(first.text)")
-    #expect(first.text.contains("gate: the files meet the standard"), "\(first.text)")
-    #expect(first.text.contains("src: passed unit more"), "\(first.text)")
+    #expect(first.end == .exited(0), "\(first.text.asOneLog)")
+    #expect(
+      first.text.asOneLog.contains("gate: one-gate \(version.asOneLog) runs what "),
+      "\(first.text.asOneLog)")
+    #expect(
+      first.text.asOneLog.contains("gate: the files meet the standard"), "\(first.text.asOneLog)")
+    #expect(first.text.asOneLog.contains("src: passed unit more"), "\(first.text.asOneLog)")
 
     try write(["src/a": "1 2"], in: folder)
     let changed = try oneGate("test", in: folder)
-    #expect(changed.text.contains("src: passed unit; skipped more"), "\(changed.text)")
+    #expect(
+      changed.text.asOneLog.contains("src: passed unit; skipped more"), "\(changed.text.asOneLog)")
 
     // as in the container, whose run this is
     let all = try oneGate(
       "test", "--all", in: folder, environment: ["ONE_GATE_CONTAINER": "a test"])
-    #expect(all.end == .exited(0), "\(all.text)")
+    #expect(all.end == .exited(0), "\(all.text.asOneLog)")
     let again = try oneGate("test", in: folder)
     #expect(
       again.text.asOneLog.contains(
-        try Regex(", OneGate \(version) \\([0-9a-f]{12}\\) for the tree ")),
-      "\(again.text)")
-    #expect(again.text.contains(", so nothing ran"), "\(again.text)")
+        try Regex(", OneGate \(version.asOneLog) \\([0-9a-f]{12}\\) for the tree ")),
+      "\(again.text.asOneLog)")
+    #expect(again.text.asOneLog.contains(", so nothing ran"), "\(again.text.asOneLog)")
 
     // what a step does is the program's too, so no pass of another build is taken, of the same version or not
     let kept = try gitAnswer(["rev-parse", "--path-format=absolute", "--git-dir"], in: folder)
     try passing(
       [
         "sh", "-c",
-        "grep -rl 'OneGate \(version) (' \(kept) | xargs sed -i.old 's/OneGate \(version) ([0-9a-f]*)/OneGate \(version) (000000000000)/g'",
+        "grep -rl 'OneGate \(version.asOneLog) (' \(kept) | xargs sed -i.old 's/OneGate \(version.asOneLog) ([0-9a-f]*)/OneGate \(version.asOneLog) (000000000000)/g'",
       ],
       fix: "look at where the records are kept")
     let rebuilt = try oneGate("test", in: folder)
-    #expect(rebuilt.text.contains("src: passed unit more"), "\(rebuilt.text)")
+    #expect(rebuilt.text.asOneLog.contains("src: passed unit more"), "\(rebuilt.text.asOneLog)")
 
     try write(["src/a": "2"], in: folder)
     let failed = try oneGate("test", in: folder)
     #expect(failed.end == .exited(1))
     #expect(
-      failed.text.contains("sh -c grep -q 1 src/a ended with exit status 1: mend unit"),
-      "\(failed.text)")
+      failed.text.asOneLog.contains("sh -c grep -q 1 src/a ended with exit status 1: mend unit"),
+      "\(failed.text.asOneLog)")
 
     let unknown = try oneGate("tests", in: folder)
     #expect(unknown.end == .exited(1))
     #expect(
       unknown.text.asOneLog.hasPrefix(
-        "one-gate: OneGate \(version) has no subcommand tests: one-gate test [--all [--give-way] [--note]], "
+        "one-gate: OneGate \(version.asOneLog) has no subcommand tests: one-gate test [--all [--give-way] [--note]], "
       ),
-      "\(unknown.text)")
-    #expect(unknown.text.contains(", one-gate format, "), "\(unknown.text)")
-    #expect(unknown.text.asOneLog.hasSuffix(", one-gate version"), "\(unknown.text)")
+      "\(unknown.text.asOneLog)")
+    #expect(unknown.text.asOneLog.contains(", one-gate format, "), "\(unknown.text.asOneLog)")
+    #expect(unknown.text.asOneLog.hasSuffix(", one-gate version"), "\(unknown.text.asOneLog)")
   }
 }
 
@@ -69,10 +73,10 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let help = try oneGate(
       name, "--help", in: folder, environment: ["PATH": "/usr/bin:/bin", "HOME": folder])
-    #expect(help.end == .exited(0), "\(help.text)")
+    #expect(help.end == .exited(0), "\(help.text.asOneLog)")
     #expect(
       help.text.asOneLog.split(separator: "\n").map(String.init).starts(with: usages(of: name)),
-      "\(help.text)")
+      "\(help.text.asOneLog)")
   }
 }
 
@@ -87,13 +91,13 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     #expect(asked.text.asOneLog == version.text.asOneLog)
     for word in ["help", "--help"] {
       let help = try oneGate(word, in: folder, environment: environment)
-      #expect(help.end == .exited(0), "\(help.text)")
+      #expect(help.end == .exited(0), "\(help.text.asOneLog)")
       #expect(
         help.text.asOneLog.split(separator: "\n").map(String.init).starts(with: usages()),
-        "\(help.text)")
+        "\(help.text.asOneLog)")
       // of one subcommand, as that one's own --help says it
       let ofOne = try oneGate(word, "test", in: folder, environment: environment)
-      #expect(ofOne.end == .exited(0), "\(ofOne.text)")
+      #expect(ofOne.end == .exited(0), "\(ofOne.text.asOneLog)")
       #expect(
         ofOne.text.asOneLog
           == (try oneGate("test", "--help", in: folder, environment: environment)).text.asOneLog)
@@ -125,7 +129,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   try inRepository(["src/a": "1", "one-gate.json": file]) { folder in
     let refused = try oneGate("standard", in: folder)
     #expect(refused.end == .exited(1))
-    #expect(refused.text.contains("\"frozen\" of one-gate.json"), "\(refused.text)")
+    #expect(
+      refused.text.asOneLog.contains("\"frozen\" of one-gate.json"), "\(refused.text.asOneLog)")
 
     // the file is changed while the run waits for the lock this process holds
     let held = file.replacing("  \"frozen\": { \"src/a\": \"00\" },\n", with: "")
@@ -176,10 +181,10 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
     let unattended = try oneGate("test", "--all", "--note", "--unattended", in: folder)
     // it ends as one that lacks what it needs, so nothing is noted on the commit
-    #expect(unattended.end == .exited(couldNotRun), "\(unattended.text)")
+    #expect(unattended.end == .exited(couldNotRun), "\(unattended.text.asOneLog)")
     #expect(
       unattended.text.asOneLog.hasPrefix("\(refusal) test --all --note --unattended\n"),
-      "\(unattended.text)")
+      "\(unattended.text.asOneLog)")
 
     try write(["one-gate.json": "{}"], in: folder)
     for name in subcommands.filter({ $0.place == .checkout }).map(\.name) {
@@ -204,12 +209,12 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       ["help"],
     ] {
       let ran = try attempt([try besideTheTests("one-gate")] + words, in: folder)
-      #expect(ran.end == .exited(0), "\(words): \(ran.text)")
-      #expect(!ran.text.contains("onegate.json"), "\(words): \(ran.text)")
+      #expect(ran.end == .exited(0), "\(words): \(ran.text.asOneLog)")
+      #expect(!ran.text.asOneLog.contains("onegate.json"), "\(words): \(ran.text.asOneLog)")
     }
     let review = try oneGate(
       "review", "findings", in: folder, environment: ["HOME": "\(folder)/none"])
-    #expect(!review.text.contains("onegate.json"), "\(review.text)")
+    #expect(!review.text.asOneLog.contains("onegate.json"), "\(review.text.asOneLog)")
   }
 }
 
@@ -233,8 +238,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     let refused = try oneGate("test", in: folder)
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.contains("one-gate.json:10: the step src/unit has the key \"read\", "),
-      "\(refused.text)")
+      refused.text.asOneLog.contains("one-gate.json:10: the step src/unit has the key \"read\", "),
+      "\(refused.text.asOneLog)")
 
     let right = wrong.replacing("\"read\"", with: "\"reads\"")
     try write(["one-gate.json": right.replacing("  \"parts\"", with: "\"parts\"")], in: folder)
@@ -267,15 +272,16 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
         systems: ["linux"]),
     ]) { folder in
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(1), "\(text)")
+      #expect(end == .exited(1), "\(text.asOneLog)")
       #expect(
-        text.contains("src/misses reads files its reads do not name:\n  other, which it opened\n"),
-        "\(text)")
+        text.asOneLog.contains(
+          "src/misses reads files its reads do not name:\n  other, which it opened\n"),
+        "\(text.asOneLog)")
       #expect(
         text.asOneLog.hasSuffix("to the step's reads; they stand at one-gate.json:13 (src/misses)"),
-        "\(text)"
+        "\(text.asOneLog)"
       )
-      #expect(!text.contains("src/whole reads"), "\(text)")
+      #expect(!text.asOneLog.contains("src/whole reads"), "\(text.asOneLog)")
     }
   }
 #endif
@@ -291,9 +297,9 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     #expect(try oneGate("test", in: folder).end == .exited(0))
     #expect(ran() == "unit\nmore\n")
     let one = try oneGate("test", "--step", "src/more", in: folder)
-    #expect(one.end == .exited(0), "\(one.text)")
-    #expect(one.text.contains("src/more alone, on this machine and in no container"))
-    #expect(one.text.contains("src/more passed, by hand, in "), "\(one.text)")
+    #expect(one.end == .exited(0), "\(one.text.asOneLog)")
+    #expect(one.text.asOneLog.contains("src/more alone, on this machine and in no container"))
+    #expect(one.text.asOneLog.contains("src/more passed, by hand, in "), "\(one.text.asOneLog)")
     #expect(ran() == "unit\nmore\nmore\n")
     #expect(try oneGate("test", "src", in: folder).end == .exited(0))
     #expect(ran() == "unit\nmore\nmore\nunit\nmore\n")
@@ -301,7 +307,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     // a step that passed by hand alone runs again in the gate's own run
     try write(["src/a": "2"], in: folder)
     #expect(try oneGate("test", "src", in: folder).end == .exited(0))
-    #expect(try oneGate("test", in: folder).text.contains("src: passed unit more"))
+    #expect(try oneGate("test", in: folder).text.asOneLog.contains("src: passed unit more"))
 
     for (words, why) in [
       (["test", "server"], "one-gate.json has no part server: name one of src"),
@@ -316,7 +322,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       let refused = try attempt(
         [try besideTheTests("one-gate")] + words, in: folder)
       #expect(refused.end == .exited(1))
-      #expect(refused.text.contains(why), "\(refused.text)")
+      #expect(refused.text.asOneLog.contains(why), "\(refused.text.asOneLog)")
     }
   }
 }
@@ -331,8 +337,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     try write(
       ["src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true"))], in: new)
     let ran = try oneGate("test", in: new)
-    #expect(ran.end == .exited(0), "\(ran.text)")
-    #expect(ran.text.contains("src: passed unit"), "\(ran.text)")
+    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    #expect(ran.text.asOneLog.contains("src: passed unit"), "\(ran.text.asOneLog)")
   }
 }
 
@@ -341,12 +347,12 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     folder in
     let none = try oneGate("passed", "--here", in: folder)
     #expect(none.end == .exited(1))
-    #expect(none.text.contains("recorded no pass of every step for the files as they are"))
+    #expect(none.text.asOneLog.contains("recorded no pass of every step for the files as they are"))
     let all = try oneGate(
       "test", "--all", in: folder, environment: ["ONE_GATE_CONTAINER": "a test"])
-    #expect(all.end == .exited(0), "\(all.text)")
+    #expect(all.end == .exited(0), "\(all.text.asOneLog)")
     let passed = try oneGate("passed", "--here", in: folder)
-    #expect(passed.end == .exited(0), "\(passed.text)")
+    #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
     try write(["src/a": "2"], in: folder)
     #expect(try oneGate("passed", "--here", in: folder).end == .exited(1))
   }
@@ -396,18 +402,19 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     """,
   ]) { folder in
     let one = try oneGate("test", "--step", "src/unit", in: folder)
-    #expect(one.end == .exited(0), "\(one.text)")
+    #expect(one.end == .exited(0), "\(one.text.asOneLog)")
     let leftOut = ", so what a step here takes from one of them is what an earlier run left"
     let two = "gate: not run: the parts server, docs, with their checks" + leftOut
-    #expect(one.text.contains(two), "\(one.text)")
-    #expect(!one.text.contains("docs, app"), "\(one.text)")
+    #expect(one.text.asOneLog.contains(two), "\(one.text.asOneLog)")
+    #expect(!one.text.asOneLog.contains("docs, app"), "\(one.text.asOneLog)")
     let parts = try oneGate("test", "src", in: folder)
-    #expect(parts.text.contains(two), "\(parts.text)")
+    #expect(parts.text.asOneLog.contains(two), "\(parts.text.asOneLog)")
     let both = try oneGate("test", "src", "server", in: folder)
     #expect(
-      both.text.contains("gate: not run: the part docs, with its checks" + leftOut), "\(both.text)")
+      both.text.asOneLog.contains("gate: not run: the part docs, with its checks" + leftOut),
+      "\(both.text.asOneLog)")
     let all = try oneGate("test", "src", "server", "docs", in: folder)
-    #expect(!all.text.contains("gate: not run: the part"), "\(all.text)")
+    #expect(!all.text.asOneLog.contains("gate: not run: the part"), "\(all.text.asOneLog)")
   }
 }
 
@@ -482,8 +489,8 @@ private func filesWithStops(in folder: String) throws -> [String] {
 @Test func aSignalInTheLayoutLeavesEachFileWithAStopAsItWas() throws {
   try withStopsToLayOut(bySwiftFormat: "kill -TERM $PPID; exec sleep 900") { folder, path in
     let ended = try oneGate("format", in: folder, environment: path)
-    #expect(ended.end == .exited(128 + SIGTERM), "\(ended.text)")
-    #expect(!ended.text.contains("written as a fatalError"), "\(ended.text)")
+    #expect(ended.end == .exited(128 + SIGTERM), "\(ended.text.asOneLog)")
+    #expect(!ended.text.asOneLog.contains("written as a fatalError"), "\(ended.text.asOneLog)")
     #expect(try filesWithStops(in: folder) == [aStopToLayOut, aStopToLayOut])
   }
 }
@@ -507,7 +514,7 @@ private func filesWithStops(in folder: String) throws -> [String] {
     let ended = try attempt(
       ["env"] + onThisMachine() + ["PATH=\(path)", "sh", "-c", script]
         + ["\(try folderOfOneGate())/one-gate"], in: folder)
-    #expect(ended.end == .exited(128 + SIGPIPE), "\(ended.text)")
+    #expect(ended.end == .exited(128 + SIGPIPE), "\(ended.text.asOneLog)")
     #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut])
   }
 }
@@ -517,11 +524,13 @@ private func filesWithStops(in folder: String) throws -> [String] {
   let change = "let late = 1\n"
   try withStopsToLayOut(bySwiftFormat: "echo 'let late = 1' >>src/b.swift") { folder, path in
     let refused = try oneGate("format", in: folder, environment: path)
-    #expect(refused.end == .exited(1), "\(refused.text)")
-    #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
+    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
     #expect(
-      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
-      "\(refused.text)")
+      refused.text.asOneLog.contains("gate: src/a.swift:3: written as"), "\(refused.text.asOneLog)")
+    #expect(
+      refused.text.asOneLog.contains(
+        "gate: src/b.swift was changed or taken away while swift-format ran"),
+      "\(refused.text.asOneLog)")
     #expect(try filesWithStops(in: folder) == [aStopNotLaidOut, aStopToLayOut + change])
   }
 }
@@ -533,11 +542,13 @@ private func filesWithStops(in folder: String) throws -> [String] {
     let laidOut = try String(contentsOfFile: description, encoding: .utf8)
     try write(["one-gate.json": "\(laidOut)\n\n"], in: folder)
     let refused = try oneGate("format", in: folder, environment: path)
-    #expect(refused.end == .exited(1), "\(refused.text)")
-    #expect(refused.text.contains("gate: src/a.swift:3: written as"), "\(refused.text)")
+    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
     #expect(
-      refused.text.contains("gate: src/b.swift was changed or taken away while swift-format ran"),
-      "\(refused.text)")
+      refused.text.asOneLog.contains("gate: src/a.swift:3: written as"), "\(refused.text.asOneLog)")
+    #expect(
+      refused.text.asOneLog.contains(
+        "gate: src/b.swift was changed or taken away while swift-format ran"),
+      "\(refused.text.asOneLog)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/src/b.swift"))
     #expect(try String(contentsOfFile: description, encoding: .utf8) == laidOut)
   }
@@ -547,9 +558,11 @@ private func filesWithStops(in folder: String) throws -> [String] {
 @Test func aSwiftFormatThatIsKilledLeavesEachFileWithAStopAsItWas() throws {
   try withStopsToLayOut(bySwiftFormat: "kill -KILL $$") { folder, path in
     let killed = try oneGate("format", in: folder, environment: path)
-    #expect(killed.end == .exited(1), "\(killed.text)")
-    #expect(killed.text.contains("swift-format crashed, and ended with"), "\(killed.text)")
-    #expect(!killed.text.contains("written as a fatalError"), "\(killed.text)")
+    #expect(killed.end == .exited(1), "\(killed.text.asOneLog)")
+    #expect(
+      killed.text.asOneLog.contains("swift-format crashed, and ended with"),
+      "\(killed.text.asOneLog)")
+    #expect(!killed.text.asOneLog.contains("written as a fatalError"), "\(killed.text.asOneLog)")
     #expect(try filesWithStops(in: folder) == [aStopToLayOut, aStopToLayOut])
   }
 }
@@ -570,11 +583,12 @@ private func inARepositoryOfManySwiftFiles(
 @Test func aRepositoryOfMoreSwiftFilesThanTheSoftLimitOfOpenFilesMeetsTheStandard() throws {
   try inARepositoryOfManySwiftFiles { folder in
     let format = try oneGate("format", in: folder, openFiles: "-Sn 128")
-    #expect(format.end == .exited(0), "\(format.text)")
+    #expect(format.end == .exited(0), "\(format.text.asOneLog)")
     let ran = try oneGate("test", in: folder, openFiles: "-Sn 128")
-    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
     #expect(
-      ran.text.asOneLog.hasPrefix("gate: one-gate "), "a limit raised is not told: \(ran.text)")
+      ran.text.asOneLog.hasPrefix("gate: one-gate "),
+      "a limit raised is not told: \(ran.text.asOneLog)")
     // what one-gate starts inherits what it raised
     let limit = try String(contentsOfFile: "\(folder)/.git/limit", encoding: .utf8)
     #expect(try #require(Int(limit.trimmingCharacters(in: .newlines))) > 200)
@@ -588,7 +602,7 @@ private func inARepositoryOfManySwiftFiles(
   files["one-gate.json"] = describedGate(describedStep("unit", "true"))
   try inRepository(files) { folder in
     let format = try oneGate("format", in: folder, openFiles: "-n 128")
-    #expect(format.end == .exited(0), "\(format.text)")
+    #expect(format.end == .exited(0), "\(format.text.asOneLog)")
     #expect(format.text.asOneLog.components(separatedBy: ":1: written as a fatalError").count == 91)
   }
 }
@@ -599,14 +613,22 @@ private func inARepositoryOfManySwiftFiles(
       // the hard limit too, so there is nothing to raise the soft one to
       let refused = try oneGate(command, in: folder, openFiles: "-n 128")
       #expect(refused.end == .exited(1))
-      #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
-      #expect(refused.text.contains("swift-format could not open a file"), "\(refused.text)")
       #expect(
-        refused.text.contains(
-          "given 200 files, and a program of this run may hold 128 open at once"), "\(refused.text)"
+        refused.text.asOneLog.contains("error: Unable to open src/Value"),
+        "\(refused.text.asOneLog)")
+      #expect(
+        refused.text.asOneLog.contains("swift-format could not open a file"),
+        "\(refused.text.asOneLog)")
+      #expect(
+        refused.text.asOneLog.contains(
+          "given 200 files, and a program of this run may hold 128 open at once"),
+        "\(refused.text.asOneLog)"
       )
-      #expect(!refused.text.contains("one-gate format rewrites"), "\(refused.text)")
-      #expect(!refused.text.contains("mend what swift-format says above"), "\(refused.text)")
+      #expect(
+        !refused.text.asOneLog.contains("one-gate format rewrites"), "\(refused.text.asOneLog)")
+      #expect(
+        !refused.text.asOneLog.contains("mend what swift-format says above"),
+        "\(refused.text.asOneLog)")
     }
   }
 }
@@ -616,11 +638,12 @@ private func inARepositoryOfManySwiftFiles(
   try inARepositoryOfManySwiftFiles(endingWith: "precondition(a, \"x\")\n") { folder in
     let refused = try oneGate("format", in: folder, openFiles: "-n 128")
     #expect(refused.end == .exited(1))
-    #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
+    #expect(
+      refused.text.asOneLog.contains("error: Unable to open src/Value"), "\(refused.text.asOneLog)")
     let kept = try #require(refused.text.asOneLog.firstMatch(of: /all it printed: (.+)/)?.1)
     let printed = try String(contentsOfFile: String(kept), encoding: .utf8)
     #expect(printed.contains("error: Unable to open src/Value"), "\(printed)")
     #expect(!printed.contains("Unable to open /"), "\(printed)")
-    #expect(!refused.text.contains("written as a fatalError"), "\(refused.text)")
+    #expect(!refused.text.asOneLog.contains("written as a fatalError"), "\(refused.text.asOneLog)")
   }
 }

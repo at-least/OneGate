@@ -194,14 +194,15 @@
           "\(folder)/derived", "CODE_SIGNING_ALLOWED=NO",
         ], in: folder)
       #expect(end != .exited(0))
-      #expect(log.contains("error: initialization of immutable value 'unused' was never used"))
+      #expect(
+        log.asOneLog.contains("error: initialization of immutable value 'unused' was never used"))
       for flag in [
         "-swift-version 6", "-warnings-as-errors", "-enable-upcoming-feature ExistentialAny",
         "-enable-upcoming-feature MemberImportVisibility",
         "-enable-upcoming-feature InternalImportsByDefault",
         "-strict-memory-safety",
       ] {
-        #expect(log.contains(flag), "\(flag)")
+        #expect(log.asOneLog.contains(flag), "\(flag)")
       }
     }
   }

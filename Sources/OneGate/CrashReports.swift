@@ -112,7 +112,7 @@ private func waitForTheReportBeingWritten(
     if ended == .exited(1) { return }
     guard ended == .exited(0) else {
       return try sayThatItIsNotKnown(
-        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+        as: "it ended with \(ended)\(text.asOneLog.isEmpty ? "" : ": \(text.asOneLog)")")
     }
     guard ContinuousClock.now < limit else {
       return say(

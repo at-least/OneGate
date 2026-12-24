@@ -9,10 +9,11 @@ import Testing
     #expect(alone.end == .exited(1))
     #expect(
       alone.text.asOneLog.hasPrefix("one-gate: its subcommands are one-gate test [--all "),
-      "\(alone.text)")
+      "\(alone.text.asOneLog)")
     let version = try oneGate("version", in: empty)
-    #expect(version.end == .exited(0), "\(version.text)")
-    #expect(version.text.asOneLog.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
+    #expect(version.end == .exited(0), "\(version.text.asOneLog)")
+    #expect(
+      version.text.asOneLog.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text.asOneLog)")
     let word = try oneGate("version", "x", in: empty)
     #expect(word.text.asOneLog == "one-gate: one-gate version takes no x: one-gate version")
   }
@@ -64,16 +65,19 @@ import Testing
     #expect(
       text.asOneLog
         == "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
-      "\(text)")
+      "\(text.asOneLog)")
     for name in ["private-names", "running", "test-main", "version"] {
       let without = try attempt(
         [program, name], in: home, environment: .ofThisProcess(adding: none))
-      #expect(!without.text.contains("no swift on the PATH"), "\(name): \(without.text)")
-      #expect(!without.text.contains("no git repository"), "\(name): \(without.text)")
+      #expect(
+        !without.text.asOneLog.contains("no swift on the PATH"), "\(name): \(without.text.asOneLog)"
+      )
+      #expect(
+        !without.text.asOneLog.contains("no git repository"), "\(name): \(without.text.asOneLog)")
     }
     let version = try attempt(
       [program, "version"], in: home, environment: .ofThisProcess(adding: none))
-    #expect(version.end == .exited(0), "\(version.text)")
+    #expect(version.end == .exited(0), "\(version.text.asOneLog)")
   }
 }
 
@@ -89,7 +93,7 @@ import Testing
   try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
     // the step by its name, as no other gate of the machine has it
     let (end, text) = try oneGate("test", "--step", "src/asks", in: folder)
-    #expect(end == .exited(0), "\(text)")
+    #expect(end == .exited(0), "\(text.asOneLog)")
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     #expect(
       said.split(separator: "\n").contains { $0.hasSuffix("one-gate test --step src/asks") },
@@ -127,10 +131,10 @@ import Testing
       let (end, text) = try attempt(
         [try besideTheTests("one-gate"), "test", "src"], in: "\(folder)/sub",
         environment: .ofThisProcess(adding: environment))
-      #expect(end == .exited(0), "\(text)")
+      #expect(end == .exited(0), "\(text.asOneLog)")
       let expected = ["\(swiftly)/swift"] + variables.map { "\($0)=UNSET" }
       let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
-      #expect(said == expected.joined(separator: "\n") + "\n", "\(text)")
+      #expect(said == expected.joined(separator: "\n") + "\n", "\(text.asOneLog)")
     }
   }
 }
@@ -142,8 +146,10 @@ import Testing
     let refused = try oneGate("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.asOneLog.hasPrefix("one-gate: no git repository holds "), "\(refused.text)")
-    #expect(refused.text.contains("fatal: not a git repository"), "\(refused.text)")
+      refused.text.asOneLog.hasPrefix("one-gate: no git repository holds "),
+      "\(refused.text.asOneLog)")
+    #expect(
+      refused.text.asOneLog.contains("fatal: not a git repository"), "\(refused.text.asOneLog)")
   }
 }
 
@@ -164,7 +170,8 @@ import Testing
         echo "process $gate"
         """, program,
       ], in: folder)
-    let found = try #require(text.asOneLog.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text)")
+    let found = try #require(
+      text.asOneLog.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text.asOneLog)")
     let line = "\(found.output.1) \(program) test src"
     let running = try String(contentsOfFile: "\(folder)/../running", encoding: .utf8)
     #expect(running.split(separator: "\n").contains(line[...]), "\(running)")
@@ -250,52 +257,57 @@ import Testing
     try write(["good/old.sh": "echo  'an agent is at work'\n"], in: clones)
     let seen = try gitAnswer(["status", "--porcelain"], in: "\(clones)/good")
     let (end, text) = try oneGate("standard", "--each", "clones", in: home)
-    #expect(end == .exited(1), "\(text)")
+    #expect(end == .exited(1), "\(text.asOneLog)")
     #expect(
-      text.contains(
+      text.asOneLog.contains(
         "gate: good: no .github/workflows/gate.yml stands, and none is asked for, as origin is no"),
-      "\(text)")
+      "\(text.asOneLog)")
     #expect(
-      text.asOneLog.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
+      text.asOneLog.contains(/gate: good: main at [0-9a-f]{12} meets the standard/),
+      "\(text.asOneLog)")
     #expect(
       text.asOneLog.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/),
-      "\(text)")
-    #expect(text.contains("old.sh"), "\(text)")
-    #expect(text.contains("gate: plain: left out, as its main has no one-gate.json"), "\(text)")
+      "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("old.sh"), "\(text.asOneLog)")
     #expect(
-      text.contains(
+      text.asOneLog.contains("gate: plain: left out, as its main has no one-gate.json"),
+      "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(
         "gate: former: left out, as it has not moved to one-gate yet: its main has onegate.json\n"),
-      "\(text)")
+      "\(text.asOneLog)")
     #expect(
-      text.contains(
+      text.asOneLog.contains(
         "gate: both: left out, as it has moved to one-gate: its main has one-gate.json, and onegate.json still: put"
       ),
-      "\(text)")
-    #expect(text.contains("gate: unpublished: left out, as it has no origin"), "\(text)")
-    #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
+      "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains("gate: unpublished: left out, as it has no origin"), "\(text.asOneLog)"
+    )
+    #expect(text.asOneLog.contains(" refuses bad, for what each says above"), "\(text.asOneLog)")
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
 
     try FileManager.default.removeItem(atPath: "\(clones)/bad")
     let met = try oneGate("standard", "--each", clones, in: home)
-    #expect(met.end == .exited(0), "\(met.text)")
+    #expect(met.end == .exited(0), "\(met.text.asOneLog)")
     // one that cannot be looked at is no clone that meets it
     try FileManager.default.removeItem(atPath: "\(home)/origins/good")
     let unseen = try oneGate("standard", "--each", clones, in: home)
-    #expect(unseen.end == .exited(1), "\(unseen.text)")
-    #expect(unseen.text.contains("gate: good: not looked at: "), "\(unseen.text)")
+    #expect(unseen.end == .exited(1), "\(unseen.text.asOneLog)")
+    #expect(unseen.text.asOneLog.contains("gate: good: not looked at: "), "\(unseen.text.asOneLog)")
     for left in ["good", "unpublished"] {
       try FileManager.default.removeItem(atPath: "\(clones)/\(left)")
     }
     let noneHeld = try oneGate("standard", "--each", clones, in: home)
-    #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
+    #expect(noneHeld.end == .exited(0), "\(noneHeld.text.asOneLog)")
     #expect(
       noneHeld.text.asOneLog.hasSuffix(
         "gate: none of both former plain was held to the standard, as each was left out for what is said of it above"
       ),
-      "\(noneHeld.text)")
+      "\(noneHeld.text.asOneLog)")
     let none = try oneGate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
-    #expect(none.text.contains("is given no folder of clones"), "\(none.text)")
+    #expect(none.text.asOneLog.contains("is given no folder of clones"), "\(none.text.asOneLog)")
   }
 }
 
@@ -315,27 +327,28 @@ import Testing
     }
     let found = "Sources/A.swift:1: the declaration of state names Mutex"
     let here = try oneGate("standard", "--coming", in: "\(home)/clones/kite")
-    #expect(here.end == .exited(1), "\(here.text)")
-    #expect(here.text.contains(found), "\(here.text)")
+    #expect(here.end == .exited(1), "\(here.text.asOneLog)")
+    #expect(here.text.asOneLog.contains(found), "\(here.text.asOneLog)")
     let none = try oneGate("standard", "--coming", in: "\(home)/clones/lark")
-    #expect(none.end == .exited(0), "\(none.text)")
+    #expect(none.end == .exited(0), "\(none.text.asOneLog)")
 
     let each = try oneGate(
       "standard", "--coming", "--each", "clones", "--repository", "wing", in: home)
-    #expect(each.end == .exited(1), "\(each.text)")
+    #expect(each.end == .exited(1), "\(each.text.asOneLog)")
     for name in ["kite", "wing"] {
       let refused = try Regex("gate: \(name): main at [0-9a-f]{12} does not meet the standard")
-      #expect(each.text.asOneLog.contains(refused), "\(each.text)")
+      #expect(each.text.asOneLog.contains(refused), "\(each.text.asOneLog)")
     }
-    #expect(each.text.contains(found), "\(each.text)")
+    #expect(each.text.asOneLog.contains(found), "\(each.text.asOneLog)")
     #expect(
       each.text.asOneLog.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/),
-      "\(each.text)")
+      "\(each.text.asOneLog)")
     let noFolder = try oneGate("standard", "--coming", "--each", in: home)
     #expect(noFolder.end == .exited(1))
     #expect(
-      noFolder.text.contains("one-gate standard --coming --each is given no folder of clones"),
-      "\(noFolder.text)")
+      noFolder.text.asOneLog.contains(
+        "one-gate standard --coming --each is given no folder of clones"),
+      "\(noFolder.text.asOneLog)")
   }
 }
 
@@ -387,16 +400,21 @@ import Testing
         ]))
     }
     let (end, text) = try each("--repository", "elsewhere/out")
-    #expect(end == .exited(1), "\(text)")
+    #expect(end == .exited(1), "\(text.asOneLog)")
     for name in ["in", "out"] {
       #expect(
-        text.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
-        "\(text)")
+        text.asOneLog.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
+        "\(text.asOneLog)")
     }
-    #expect(text.contains("o/open is not among the private repositories GitHub lists"), "\(text)")
-    #expect(text.contains("write .github/workflows/gate.yml, as\nname: gate\n"), "\(text)")
-    #expect(text.contains("old.sh"), "\(text)")
-    #expect(text.contains(" refuses in open out, for what each says above"), "\(text)")
+    #expect(
+      text.asOneLog.contains("o/open is not among the private repositories GitHub lists"),
+      "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains("write .github/workflows/gate.yml, as\nname: gate\n"),
+      "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("old.sh"), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(" refuses in open out, for what each says above"), "\(text.asOneLog)")
     #expect(try String(contentsOfFile: "\(home)/asked", encoding: .utf8) == "asked\n")
 
     // as the program names it: on macOS a temporary folder's path is a link's, and its folder's own begins with /private
@@ -408,8 +426,8 @@ import Testing
       (["elsewhere"], "takes one folder of clones and after it each clone elsewhere"),
     ] {
       let refused = try attempt([program, "standard", "--each", "clones"] + words, in: home)
-      #expect(refused.end == .exited(1), "\(refused.text)")
-      #expect(refused.text.contains(refusal), "\(refused.text)")
+      #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+      #expect(refused.text.asOneLog.contains(refusal), "\(refused.text.asOneLog)")
     }
   }
 }
@@ -444,7 +462,7 @@ import Testing
         "\"$0\" private-names --text ../beside/report.md --replaced-by X >../beside/out 2>../beside/err",
         program,
       ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(beside):\(path)"]))
-    #expect(end == .exited(0), "\(text)")
+    #expect(end == .exited(0), "\(text.asOneLog)")
     #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite, X and X\n")
     let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
     #expect(told.contains(#""names":{"heron":1,"lark":1,"plover":1},"replaced":3,"#), "\(told)")
@@ -458,7 +476,7 @@ import Testing
     #expect(
       refused.text.asOneLog.hasPrefix(
         "one-gate private-names: takes --commit <commit> or --text <file> [--replaced-by <words>]"),
-      "\(refused.text)")
+      "\(refused.text.asOneLog)")
   }
 }
 
@@ -467,7 +485,7 @@ import Testing
   try inRepository(["a": "1"]) { folder in
     let refused = try oneGate(madeUpToken, in: folder)
     #expect(refused.end != .exited(0))
-    #expect(refused.text.contains("<a GitHub token>"), "\(refused.end)")
+    #expect(refused.text.asOneLog.contains("<a GitHub token>"), "\(refused.end)")
     #expect(!showsAnyOfTheToken(refused.text.asOneLog))
   }
 }
@@ -480,17 +498,17 @@ import Testing
     let ran = try attempt(
       [program, "test-main", home, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"], in: home,
       environment: .ofThisProcess(adding: ["HOME": home]))
-    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
     let lines = ran.text.asOneLog.split(separator: "\n")
-    #expect(lines.count >= 2, "\(ran.text)")
-    #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text)")
+    #expect(lines.count >= 2, "\(ran.text.asOneLog)")
+    #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text.asOneLog)")
     // each folder an open may hang in, as no line follows it then
     #expect(
       lines.first?.contains(
         " opens its files in \(home)/.cache/one-gate next, then its lock in \(home)/.cache/onegate/locks, "
       )
-        == true, "\(ran.text)")
-    #expect(lines.last?.hasPrefix("one-gate: ") == true, "\(ran.text)")
+        == true, "\(ran.text.asOneLog)")
+    #expect(lines.last?.hasPrefix("one-gate: ") == true, "\(ran.text.asOneLog)")
   }
 }
 
@@ -503,17 +521,17 @@ import Testing
     let refused = try attempt(
       [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(refused.end == .exited(1))
-    #expect(refused.text.contains(usage), "\(refused.text)")
+    #expect(refused.text.asOneLog.contains(usage), "\(refused.text.asOneLog)")
     let words = [
       program, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true",
     ]
     let ran = try attempt(words, in: home, environment: .ofThisProcess(adding: ["HOME": home]))
-    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
     // the first line says that where none follows, the open of its files has not returned
     #expect(
       ran.text.asOneLog.split(separator: "\n").dropFirst().first
         == "one-gate test-main: its files are open, and it looks at the clones now, in \(projects)",
-      "\(ran.text)")
+      "\(ran.text.asOneLog)")
     #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/one-gate/test-main/known"))
     let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
     #expect(FileManager.default.fileExists(atPath: lockPath))
@@ -522,7 +540,7 @@ import Testing
     try inRepository(["one-gate.json": "not valid"]) { broken in
       let fromThere = try attempt(
         words, in: broken, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(fromThere.end == .exited(0), "\(fromThere.text)")
+      #expect(fromThere.end == .exited(0), "\(fromThere.text.asOneLog)")
     }
 
     // while another process holds the lock: invalid words are refused immediately, and a waiting run ended by SIGTERM
@@ -538,7 +556,7 @@ import Testing
       [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
       stoppingAfter: secondsUntilATestGivesUp)
     #expect(refusedWhileLocked.end == .exited(1))
-    #expect(refusedWhileLocked.text.contains(usage))
+    #expect(refusedWhileLocked.text.asOneLog.contains(usage))
     let signalled = try attempt(
       [
         "bash", "-c",
@@ -551,7 +569,8 @@ import Testing
         """, program, home, projects,
       ], in: home)
     let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
-    #expect(signalled.text.asOneLog == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
+    #expect(
+      signalled.text.asOneLog == "status:\(128 + SIGTERM)", "\(signalled.text.asOneLog)\n\(said)")
     #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
   }
 }
@@ -573,13 +592,15 @@ import Testing
         "--alert", "\(home)/alert", "--watch", "watched.invalid",
       ], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
       stoppingAfter: secondsUntilATestGivesUp)
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
     let last = ran.text.asOneLog.split(separator: "\n").last ?? ""
-    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
-    #expect(ran.text.contains("an alert to the user did not go, and is sent again"), "\(ran.text)")
+    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text.asOneLog)")
+    #expect(
+      ran.text.asOneLog.contains("an alert to the user did not go, and is sent again"),
+      "\(ran.text.asOneLog)")
     // the last line tells of the signal, and no other
-    #expect(!ran.text.contains("ended by signal"), "\(ran.text)")
-    #expect(!ran.text.contains("watched.invalid"), "\(ran.text)")
+    #expect(!ran.text.asOneLog.contains("ended by signal"), "\(ran.text.asOneLog)")
+    #expect(!ran.text.asOneLog.contains("watched.invalid"), "\(ran.text.asOneLog)")
     let kept = try String(contentsOfFile: "\(home)/\(known)", encoding: .utf8)
     #expect(kept.contains("an alert"), "\(kept)")
   }
@@ -625,20 +646,22 @@ import Testing
       try FileManager.default.moveItem(atPath: made, toPath: folder)
       defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(1), "\(text)")
+      #expect(end == .exited(1), "\(text.asOneLog)")
       #expect(
-        text.contains("p/misses reads files its reads do not name:\n  b, which it opened\n"),
-        "\(text)")
+        text.asOneLog.contains(
+          "p/misses reads files its reads do not name:\n  b, which it opened\n"),
+        "\(text.asOneLog)")
       #expect(
-        text.contains("p/left reads files its reads do not name:\n  late, which it opened\n"),
-        "\(text)")
+        text.asOneLog.contains(
+          "p/left reads files its reads do not name:\n  late, which it opened\n"),
+        "\(text.asOneLog)")
       let native = try #require(
         text.asOneLog.range(of: "p/native reads files its reads do not name:\n"))
       #expect(
         text.asOneLog[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "),
-        "\(text)")
-      #expect(!text.contains("p/whole reads"))
-      #expect(!text.contains("p/made reads"))
+        "\(text.asOneLog)")
+      #expect(!text.asOneLog.contains("p/whole reads"))
+      #expect(!text.asOneLog.contains("p/made reads"))
       // the program left running is not waited for
       #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build/outlived"))
       let records = try gitAnswer(
@@ -653,7 +676,7 @@ import Testing
   @Test(.startsAStrace) func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(69), "\(text)")
+      #expect(end == .exited(69), "\(text.asOneLog)")
       return String(text.asOneLog.split(separator: "\n").last ?? "")
     }
     try inRepository([
@@ -689,13 +712,13 @@ import Testing
         ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine() + [
           try besideTheTests("one-gate"), "reads",
         ], in: folder)
-      #expect(end == .exited(69), "\(text)")
+      #expect(end == .exited(69), "\(text.asOneLog)")
       #expect(
         text.asOneLog.wholeMatch(
           of:
             /gate: one-gate reads ran no step: this process is traced by process [0-9]+ \(strace\), and a process has one tracer only, so the strace it runs the steps under cannot start\. Run one-gate reads outside of that, .*/
-        ) != nil, "\(text)")
-      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text)")
+        ) != nil, "\(text.asOneLog)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text.asOneLog)")
     }
   }
 
@@ -724,27 +747,28 @@ import Testing
             ["strace", "-f", "-o", "/dev/null", "env"]
               + (words.count > 1 ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
               + [program] + words, in: folder)
-          #expect(end == .exited(0), "\(text)")
+          #expect(end == .exited(0), "\(text.asOneLog)")
           let said = text.asOneLog.matches(
             of:
               /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests .* under a tracer.*; run it where nothing traces it to have its passes recorded\n/
           )
-          #expect(said.count == 1, "\(text)")
-          #expect(ran("\(folder)/../ran") == count, "\(text)")
+          #expect(said.count == 1, "\(text.asOneLog)")
+          #expect(ran("\(folder)/../ran") == count, "\(text.asOneLog)")
         }
         // a shell that a gate of another tracer left running holds that one's name
         let (end, text) = try attempt(
           ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine()
             + ["ONE_GATE_TRACED_GATE=1 1", program, "test"], in: folder)
-        #expect(end == .exited(0), "\(text)")
-        #expect(text.contains(", as this process is traced by process "), "\(text)")
+        #expect(end == .exited(0), "\(text.asOneLog)")
+        #expect(
+          text.asOneLog.contains(", as this process is traced by process "), "\(text.asOneLog)")
         // the gate inside passed once for its files, in the first
         #expect(ran("\(inner)/../inner-ran") == 1)
         let untraced = try oneGate("test", in: folder)
-        #expect(untraced.end == .exited(0), "\(untraced.text)")
-        #expect(ran("\(folder)/../ran") == 4, "\(untraced.text)")
+        #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
+        #expect(ran("\(folder)/../ran") == 4, "\(untraced.text.asOneLog)")
         let again = try oneGate("test", in: folder)
-        #expect(ran("\(folder)/../ran") == 4, "\(again.text)")
+        #expect(ran("\(folder)/../ran") == 4, "\(again.text.asOneLog)")
       }
     }
   }
@@ -765,13 +789,15 @@ import Testing
       try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
       defer { try? FileManager.default.removeItem(atPath: worktree) }
       let (end, text) = try oneGate("reads", in: worktree)
-      #expect(end == .exited(0), "\(text)")
+      #expect(end == .exited(0), "\(text.asOneLog)")
       let here = try answer(["realpath", worktree])
       #expect(
-        text.contains("gate: \(here)/data \(here)/rom.bin linked to the clone's main checkout "),
-        "\(text)")
+        text.asOneLog.contains(
+          "gate: \(here)/data \(here)/rom.bin linked to the clone's main checkout "),
+        "\(text.asOneLog)")
       #expect(
-        text.contains("gate: 1 test steps opened no file that their reads do not name"), "\(text)")
+        text.asOneLog.contains("gate: 1 test steps opened no file that their reads do not name"),
+        "\(text.asOneLog)")
       // the links stay, for the later runs here
       let main = try answer(["realpath", folder])
       #expect(
@@ -779,10 +805,12 @@ import Testing
           == "\(main)/data")
       // and a run of the changed steps there, on the machine itself
       let tested = try oneGate("test", in: worktree)
-      #expect(tested.end == .exited(0), "\(tested.text)")
-      #expect(tested.text.contains("p: data passed"), "\(tested.text)")
+      #expect(tested.end == .exited(0), "\(tested.text.asOneLog)")
+      #expect(tested.text.asOneLog.contains("p: data passed"), "\(tested.text.asOneLog)")
       #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
-      #expect(!tested.text.contains(" linked to the clone's main checkout "), "\(tested.text)")
+      #expect(
+        !tested.text.asOneLog.contains(" linked to the clone's main checkout "),
+        "\(tested.text.asOneLog)")
     }
   }
 
@@ -822,9 +850,10 @@ import Testing
         ], in: worktree, environment: .ofThisProcess(adding: ["ORDER": order]))
       let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
       let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
-      #expect(end == .exited(0), "\(text)")
+      #expect(end == .exited(0), "\(text.asOneLog)")
       #expect(
-        text.asOneLog == "first ended with 0\nsecond ended with 0", "\(text)\n\(first)\n\(second)")
+        text.asOneLog == "first ended with 0\nsecond ended with 0",
+        "\(text.asOneLog)\n\(first)\n\(second)")
       #expect(
         (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")) != nil)
     }
@@ -851,7 +880,8 @@ import Testing
     ) { folder, environment in
       let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(end == .exited(1))
-      #expect(text.contains("this user needs to be in the group docker"), "\(text)")
+      #expect(
+        text.asOneLog.contains("this user needs to be in the group docker"), "\(text.asOneLog)")
     }
   }
 
@@ -865,11 +895,12 @@ import Testing
       """
     ) { folder, environment in
       let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
-      #expect(end == .exited(1), "\(text)")
-      #expect(text.contains("ERROR: the planted service is away"), "\(text)")
+      #expect(end == .exited(1), "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("ERROR: the planted service is away"), "\(text.asOneLog)")
       #expect(
-        text.contains("ended with exit status 0 and answered nothing: docker does not answer"),
-        "\(text)")
+        text.asOneLog.contains(
+          "ended with exit status 0 and answered nothing: docker does not answer"),
+        "\(text.asOneLog)")
       let calls = try String(contentsOfFile: "\(folder)/fakebin/calls", encoding: .utf8)
       #expect(calls == "info\n")
     }
@@ -881,11 +912,12 @@ import Testing
       let (end, text) = try attempt(
         [try besideTheTests("interrupted-gate"), "asks-docker", "1"], in: folder,
         environment: .ofThisProcess(adding: environment))
-      #expect(end == .exited(1), "\(text)")
+      #expect(end == .exited(1), "\(text.asOneLog)")
       #expect(
-        text.contains("gave no answer in 1 s and was stopped: docker does not answer"), "\(text)")
-      #expect(text.contains("start it anew where it is there"), "\(text)")
-      #expect(!text.contains("answered nothing"), "\(text)")
+        text.asOneLog.contains("gave no answer in 1 s and was stopped: docker does not answer"),
+        "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("start it anew where it is there"), "\(text.asOneLog)")
+      #expect(!text.asOneLog.contains("answered nothing"), "\(text.asOneLog)")
     }
   }
 
@@ -906,11 +938,12 @@ import Testing
       """
     try withFakeDocker(script) { folder, environment in
       let (_, text) = try oneGate("test", "--all", in: folder, environment: environment)
-      #expect(text.contains(" reads Swift's libraries from this machine ("), "\(text)")
-      #expect(text.contains("is not deleted: No such container"), "\(text)")
-      #expect(text.contains("is not deleted: image is being used"), "\(text)")
+      #expect(
+        text.asOneLog.contains(" reads Swift's libraries from this machine ("), "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("is not deleted: No such container"), "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("is not deleted: image is being used"), "\(text.asOneLog)")
       // not of a folder: those are the machine's own, where a run that was killed may have left one for this to delete
-      #expect(!text.contains("gate: deleted the "), "\(text)")
+      #expect(!text.asOneLog.contains("gate: deleted the "), "\(text.asOneLog)")
     }
   }
 #endif

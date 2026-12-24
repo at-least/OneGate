@@ -189,7 +189,7 @@ private func endOfTheStandard(
   // a signal ended it too, which says nothing of the clone
   try refuseIfInterrupted()
   // both, so that one look shows all there is to mend
-  let refused = [noWorkflow, end == .exited(0) ? nil : "\(text)"].compactMap(\.self)
+  let refused = [noWorkflow, end == .exited(0) ? nil : "\(text.asOneLog)"].compactMap(\.self)
   return refused.isEmpty ? .met(tip: tip) : .refused(tip: tip, refused.joined(separator: "\n"))
 }
 

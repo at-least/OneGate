@@ -261,8 +261,8 @@ private func textWithStops(_ text: String) -> String {
       "in a switch that is a value, 11", "of the library", "as before",
     ]
     for (n, why) in zip(1..., why) {
-      #expect(after[n].text.contains("Fatal error: \(why)"), "\(n): \(after[n])")
-      #expect(before[n].text.contains(why) == (n == 13), "\(n): \(before[n])")
+      #expect(after[n].text.asOneLog.contains("Fatal error: \(why)"), "\(n): \(after[n])")
+      #expect(before[n].text.asOneLog.contains(why) == (n == 13), "\(n): \(before[n])")
     }
   }
 }

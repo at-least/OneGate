@@ -68,7 +68,7 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
       ],
       in: folder)
     #expect(end == .exited(128 + SIGTERM))
-    #expect(text.contains("a program is given no place\n"), "\(text)")
+    #expect(text.asOneLog.contains("a program is given no place\n"), "\(text.asOneLog)")
     #expect(try String(contentsOfFile: place, encoding: .utf8) == "in the step held/waits")
   }
 }
@@ -96,10 +96,11 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
       """
     let (_, text) = try attempt(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), cleaned], in: folder)
-    #expect(text.asOneLog.hasSuffix("\n\(128 + SIGPIPE)"), "\(text)")
-    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
-    #expect(text.asOneLog.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text)")
-    #expect(FileManager.default.fileExists(atPath: cleaned), "\(text)")
+    #expect(text.asOneLog.hasSuffix("\n\(128 + SIGPIPE)"), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text.asOneLog)")
+    #expect(FileManager.default.fileExists(atPath: cleaned), "\(text.asOneLog)")
   }
 }
 
@@ -121,7 +122,7 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "private-names", "--commit", "HEAD"], in: folder,
       environment: .ofThisProcess(adding: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"]))
-    #expect(end == .exited(128 + signal), "\(text)")
-    #expect(!text.contains("was looked for"), "\(text)")
+    #expect(end == .exited(128 + signal), "\(text.asOneLog)")
+    #expect(!text.asOneLog.contains("was looked for"), "\(text.asOneLog)")
   }
 }

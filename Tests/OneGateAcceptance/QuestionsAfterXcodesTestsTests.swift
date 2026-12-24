@@ -317,11 +317,11 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
         [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(
           adding: ["PATH": "\(state):\(path)"], leavingOut: ["CFFIXED_USER_HOME"]))
-      #expect(crashed.end == .exited(1), "\(crashed.text)")
+      #expect(crashed.end == .exited(1), "\(crashed.text.asOneLog)")
       #expect(
-        crashed.text.contains(
+        crashed.text.asOneLog.contains(
           "every test passed, but a process that held them crashed as it exited: "),
-        "\(crashed.text)")
+        "\(crashed.text.asOneLog)")
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
       let all = try reportsOfTheCrasher(in: folderOfReports)
@@ -339,7 +339,8 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
         why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again
         """)
       #expect(
-        crashed.text.contains("names: \(reports.joined(separator: ", "))"), "\(crashed.text)")
+        crashed.text.asOneLog.contains("names: \(reports.joined(separator: ", "))"),
+        "\(crashed.text.asOneLog)")
     }
   }
 #endif

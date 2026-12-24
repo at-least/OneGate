@@ -500,7 +500,7 @@ func linkReadsTheWorktreeLacks(repository folder: String, say: (Line) -> Void) t
         throw Refused(
           "\(containerFile) has \(path) in LABEL \(labelOfReads), which this worktree lacks, and git does not ignore the "
             + "link to the main checkout's that a run here makes, as a folder's pattern (\(path)/) ignores a folder "
-            + "alone: write /\(path) in .gitignore, without the last slash\(said.isEmpty ? "" : " (\(said))")"
+            + "alone: write /\(path) in .gitignore, without the last slash\(said.asOneLog.isEmpty ? "" : " (\(said.asOneLog))")"
         )
       }
     }
@@ -654,7 +654,7 @@ private func started(
     if end == .exited(0) { break }
     if ContinuousClock.now > limit {
       throw Refused(
-        "the container's systemd did not start in \(systemdStartsWithin) s: \(said)\n\(containerFile) has LABEL "
+        "the container's systemd did not start in \(systemdStartsWithin) s: \(said.asOneLog)\n\(containerFile) has LABEL "
           + "\(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
       )
     }
@@ -1199,7 +1199,8 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     say(
       end == .exited(0)
         ? .passed("gate: deleted the container \(words[0]), whose run is gone")
-        : .failed("gate: the container \(words[0]), whose run is gone, is not deleted: \(said)"))
+        : .failed(
+          "gate: the container \(words[0]), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
   let images = try answer([
     "docker", "images", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
@@ -1214,7 +1215,7 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     say(
       end == .exited(0)
         ? .passed("gate: deleted the image \(image), whose run is gone")
-        : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said)"))
+        : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
   let folders = (try? FileManager.default.contentsOfDirectory(atPath: containersFolder)) ?? []
   for name in folders

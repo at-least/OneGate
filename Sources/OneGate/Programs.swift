@@ -350,16 +350,24 @@ func attemptWithErrorsApart(
 /// What a program wrote on its output and its errors, as the two came: for a reader, and for a look through a log. It is a
 /// type of its own so that the compiler refuses it where a program's answer is wanted (an id, a path, a list, JSON), as a
 /// program that answers may warn of something beside it, on its errors: that is `answer`'s, `answerWhereItPasses`'s and
-/// `attemptWithErrorsApart`'s to give.
-package struct OutputAndErrors: Sendable, CustomStringConvertible {
-  /// Both, for what reads the two as one log on purpose.
+/// `attemptWithErrorsApart`'s to give. It is read by `asOneLog` alone, so that each place that reads it says so.
+package struct OutputAndErrors: Sendable {
+  /// Both, for what reads the two as one log on purpose, or tells them to a reader.
   package let asOneLog: String
 
   package init(asOneLog: String) { self.asOneLog = asOneLog }
+}
 
-  package var description: String { asOneLog }
-  package var isEmpty: Bool { asOneLog.isEmpty }
-  package func contains(_ words: String) -> Bool { asOneLog.contains(words) }
+extension DefaultStringInterpolation {
+  /// Refused by the compiler, as each warning is an error here: "\(text)" would read the two unsaid. It is deprecated and not
+  /// unavailable, as for a name that is unavailable the compiler takes the one of any type, without a word.
+  @available(
+    *, deprecated,
+    message: "write .asOneLog, which says that a program's output and its errors are read as one"
+  )
+  package mutating func appendInterpolation(_ text: OutputAndErrors) {
+    appendInterpolation(text.asOneLog)
+  }
 }
 
 package func attempt(

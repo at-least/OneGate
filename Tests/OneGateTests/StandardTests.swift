@@ -940,15 +940,16 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
     ).write(toFile: "\(folder)/Package.swift", atomically: true, encoding: .utf8)
     let failed = try attempt(["swift", "build", "--build-system", "native"], in: folder)
     #expect(failed.end != .exited(0))
-    #expect(failed.text.contains("'LowType'"), "\(failed.text)")
-    #expect(!failed.text.contains("'HighType'"), "\(failed.text)")
+    #expect(failed.text.asOneLog.contains("'LowType'"), "\(failed.text.asOneLog)")
+    #expect(!failed.text.asOneLog.contains("'HighType'"), "\(failed.text.asOneLog)")
     // it passes, so each is a warning
     let listed = try attempt(typesThatDoNotSaySendable(package: "."), in: folder)
-    #expect(listed.end == .exited(0), "\(listed.text)")
+    #expect(listed.end == .exited(0), "\(listed.text.asOneLog)")
     for type in ["LowType", "HighType"] {
       #expect(
-        listed.text.contains("public struct '\(type)' does not specify whether it is 'Sendable'"),
-        "\(listed.text)")
+        listed.text.asOneLog.contains(
+          "public struct '\(type)' does not specify whether it is 'Sendable'"),
+        "\(listed.text.asOneLog)")
     }
   }
 }
