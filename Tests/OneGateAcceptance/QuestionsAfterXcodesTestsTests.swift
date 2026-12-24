@@ -1074,10 +1074,6 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
 }
 
 #if os(macOS)
-  /// The program that crashes, whose name no other project's program has: a crash of a process named xctest fails whatever
-  /// UI test runs on the Mac at that time.
-  private let crasher = "interrupted-gate"
-
   /// The folder macOS writes the reports of the user's crashes in, in the home the system holds of the user, whatever HOME
   /// and CFFIXED_USER_HOME say.
   private func folderOfReports() throws -> String {
@@ -1105,8 +1101,8 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
     return files.fileExists(atPath: folder) && !files.isWritableFile(atPath: folder)
   }
 
-  /// The reports in `folder` of crashes of `crasher`.
-  private func reportsOfTheCrasher(in folder: String) throws -> [String] {
+  /// The reports in `folder` of crashes of a process named `crasher`.
+  private func reportsOfCrashes(of crasher: String, in folder: String) throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: folder)
       .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
   }
@@ -1114,7 +1110,11 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
   /// The crash, its report and the bundle are the system's, and the program is one-gate itself, which looks in the user's
   /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
   /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen or
-  /// not be deleted nothing is crashed, as it would stay, and macOS keeps some 25 of a name.
+  /// not be deleted nothing is crashed, as it would stay.
+  ///
+  /// The program crashes as a copy whose name no other run's has. macOS saves some 25 reports of a name and then refuses the
+  /// next, and was seen to count those too that the test had removed, so that under one name some runs use up the room of
+  /// all later ones. Nor is it named xctest: a crash of such a process fails whatever UI test runs on the Mac at that time.
   @Test(
     .disabled(
       if: try mayNotRead(folderOfReports()),
@@ -1134,6 +1134,7 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
     let contents = "dd/Build/Products/Debug/KiteTests.xctest/Contents"
     let bundle = "\(contents)/MacOS/KiteTests"
     let folderOfReports = try folderOfReports()
+    let crasher = "kite-\(UUID().uuidString.prefix(8).lowercased())"
     try inTheKitesRepository(
       programs: ["xcodebuild": xcodebuild, "xcrun": xcrun],
       planted: [
@@ -1151,7 +1152,8 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         // macOS begins the report some 0.1 s after the process has ended, by when a real xcodebuild still writes its
         // record: this one waits for the report, for some 30 s where none comes
         "run-does": """
-        "\(try besideTheTests(crasher))" crashes-as-it-exits "$PWD/\(bundle)"
+        cp "\(try besideTheTests("interrupted-gate"))" "$state/\(crasher)" || exit 9
+        "$state/\(crasher)" crashes-as-it-exits "$PWD/\(bundle)"
         ended=$?
         [ $ended = \(128 + SIGABRT) ] || { echo "\(crasher) ended with $ended, and not by SIGABRT"; exit 9; }
         reports="\(folderOfReports)"
@@ -1175,7 +1177,7 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         "\(crashed.text.asOneLog)")
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
-      let all = try reportsOfTheCrasher(in: folderOfReports)
+      let all = try reportsOfCrashes(of: crasher, in: folderOfReports)
       let reports = all.filter {
         // one of another run of this test may be removed meanwhile
         guard let text = FileManager.default.contents(atPath: $0) else { return false }
@@ -1186,9 +1188,9 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         reports.count == 1,
         """
         one report in \(folderOfReports) was to name \(uuid.output.1), the UUID of the bundle, and these do: \(reports). \
-        Reports of \(crasher) there: \(all.count). macOS saves no more of one name once some 25 are there: where that is \
-        why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again. Or macOS wrote it to \
-        /Library/Logs/DiagnosticReports, as it does for a process that asked for no report: look for \(crasher)-*.ips there
+        Reports of \(crasher) there: \(all.count). Where there is none, macOS's log says what became of it: log show --last \
+        30m --info --predicate 'process == "ReportCrashService" AND eventMessage CONTAINS "result"'. Or \
+        macOS wrote it to /Library/Logs/DiagnosticReports, as it does for a process that asked for no report
         """)
       #expect(
         crashed.text.asOneLog.contains(
