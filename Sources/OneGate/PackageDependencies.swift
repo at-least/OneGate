@@ -38,12 +38,9 @@ struct SwiftPackage: Decodable {
   static func described(in folder: String, withEveryTrait: Bool) throws -> SwiftPackage {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try inFolder { scratch in
-      let words =
-        ["swift", "package", "--scratch-path", scratch]
-        + (withEveryTrait ? ["--enable-all-traits"] : []) + ["describe", "--type", "json"]
-      return try decoder.decode(SwiftPackage.self, from: Data(try answer(words, in: folder).utf8))
-    }
+    let words = (withEveryTrait ? ["--enable-all-traits"] : []) + ["describe", "--type", "json"]
+    return try decoder.decode(
+      SwiftPackage.self, from: Data(try answerOfSwiftPackage(words, in: folder).utf8))
   }
 }
 
@@ -303,9 +300,7 @@ struct Manifest: Decodable {
   /// All that the manifest in `folder` gives here, as SwiftPM read it: what it reads of the environment or of another file
   /// is in it.
   static func text(in folder: String) throws -> String {
-    try inFolder { scratch in
-      try answer(["swift", "package", "--scratch-path", scratch, "dump-package"], in: folder)
-    }
+    try answerOfSwiftPackage(["dump-package"], in: folder)
   }
 
   init(parsing text: String) throws {

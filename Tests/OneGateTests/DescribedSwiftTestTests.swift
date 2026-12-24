@@ -343,6 +343,19 @@ private func manifest(_ name: String, _ rest: String) -> String {
   }
 }
 
+/// SwiftPM holds a package's build folder locked while it builds or tests there, and another call waits for it.
+@Test func aPackageIsReadWithoutItsBuildFolder() throws {
+  try inRepository([
+    "Package.swift": manifest("p", "targets: [.testTarget(name: \"ATests\")]"),
+    "Tests/ATests/a.swift": "", ".gitignore": ".build/\nPackage.resolved\n",
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      ".", root: folder, files: Repository(holding: folder).files())
+    #expect(try package.reads(of: ["ATests"]) == ["Package.swift", "Tests/ATests"])
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build"))
+  }
+}
+
 /// An example beside a library at the root takes the library by "..".
 @Test func aPackageThatTakesTheOneAtTheRootReadsItsSources() throws {
   try inRepository([

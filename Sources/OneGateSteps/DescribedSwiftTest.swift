@@ -290,11 +290,11 @@ extension SwiftPackageRead {
     let path = folder == "." ? root : "\(root)/\(folder)"
     let described = try JSONDecoder().decode(
       DescribedPackage.self,
-      from: Data(try answer(["swift", "package", "describe", "--type", "json"], in: path).utf8))
+      from: Data(try answerOfSwiftPackage(["describe", "--type", "json"], in: path).utf8))
     // which plugins a target uses is in the manifest's own dump alone
     let dumped = try JSONDecoder().decode(
       DumpedPackage.self,
-      from: Data(try answer(["swift", "package", "dump-package"], in: path).utf8))
+      from: Data(try answerOfSwiftPackage(["dump-package"], in: path).utf8))
     let targets = described.targets.map { target in
       Target(
         name: target.name, c99name: target.c99name, type: target.type, path: target.path,
