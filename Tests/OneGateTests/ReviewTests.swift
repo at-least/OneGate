@@ -308,6 +308,24 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
   #expect(back.contains("\noutcome: mended \(mending)\n"), "\(back)")
 }
 
+/// The commit may stand in the folder of objects that is gone, so it is not said to be none.
+@Test func aFindingIsNotClosedByACommitThatMayBeInABorrowedFolderThatIsGone() throws {
+  let id = "kite/range-a-agy-1"
+  let (_, refused, back) = try reviewed(
+    ["close", id, "mended", "abcdef1"],
+    findings: ["\(id).md": findingFile(raised: "2026-12-20T10:00:00+0800", title: "Older")],
+    readBack: "\(id).md"
+  ) { folders in
+    try write(
+      [".git/objects/info/alternates": "\(folders.home)/gone\n"], in: folders.checkout)
+  }
+  let said = refused ?? ""
+  #expect(
+    said.hasPrefix("nothing closed: whether abcdef1 is a commit is not known in "), "\(said)")
+  #expect(said.contains("/gone"), "\(said)")
+  #expect(!back.contains("outcome:"), "\(back)")
+}
+
 /// A finding closed as no fault says why at its end, the words given after no-fault joined.
 @Test func aFindingClosedAsNoFaultSaysWhy() throws {
   let id = "kite/range-a-agy-1"

@@ -185,25 +185,38 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
     .split(separator: "\n").map(String.init)
 }
 
-let lookAtTheClone =
-  "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+/// What mends a clone that lacks a thing git was asked of, a sentence of its own on the last line of a refusal. A partial
+/// clone lacks what it did not fetch yet, in which git fsck finds no fault: it asks origin for each thing as it is read.
+func mendOfWhatIsLacking(in clone: String) throws -> String {
+  let partial = try answerWhereItPasses(
+    git(["config", "--get-regexp", #"^(remote\..*\.promisor|extensions\.partialclone)$"#]),
+    in: clone)
+  return partial == nil
+    ? "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+    : "this is a partial clone, which asks origin for what it lacks as it is read, and origin did not give this: git "
+      + "fetch origin there says whether it answers: mend that, then run the command again"
+}
 
 /// The commit `name` names, whole, nil where it names none that `clone` holds: the one way a commit is looked up, for a
-/// command that is given one too. What git warns of beside the commit is no part of it. Whatever else git ends with, as
-/// where it cannot read the commit, is no such answer, and is refused with `what` as what is not known.
+/// command that is given one too. What git warns of beside the commit is no part of it. Where git cannot read the commit,
+/// or tells of a fault that may be why it finds none, that is no such answer, and is refused with `what` as what is not
+/// known and with git's words.
 func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
   -> String?
 {
   let (end, commit, errors) = try attemptWithErrorsApart(
     git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"]), in: clone)
-  switch end {
-  case .exited(0): return commit
-  case .exited(1): return nil
-  default:
-    throw Refused(
-      "\(what) is not known in \(clone), as git rev-parse ended with \(end): \(errors)\n\(lookAtTheClone)"
-    )
+  if end == .exited(0) { return commit }
+  var why = "git rev-parse ended with \(end): \(errors)"
+  // of a name of nothing it ends with 1 and prints nothing, and so it does of a ref that stands and its commit does not
+  if end == .exited(1), errors.isEmpty {
+    let ref = try answerWhereItPasses(
+      git(["rev-parse", "--verify", "--quiet", "--symbolic-full-name", name]), in: clone)
+    guard let ref, !ref.isEmpty else { return nil }
+    why = "the ref stands there and its commit does not: \(ref)"
   }
+  throw Refused(
+    "\(what) is not known in \(clone), as \(why)\n\(try mendOfWhatIsLacking(in: clone))")
 }
 
 /// Whether `tip`, which a refusal calls `name`, reaches `commit`, both of them commits that `clone` holds (`commitNamed`).
@@ -217,7 +230,7 @@ func isReached(_ commit: String, by tip: String, called name: String, in clone: 
   default:
     throw Refused(
       "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
-        + "\(end): \(text)\n\(lookAtTheClone)")
+        + "\(end): \(text)\n\(try mendOfWhatIsLacking(in: clone))")
   }
 }
 
@@ -259,7 +272,7 @@ func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> 
   let times = try commits.map { try timeCommitted($0, in: clone) }
   guard let first = times.min() else {
     throw Refused(
-      "no commit of \(ref) in \(clone) wrote the line \(line), so when it was noted is not known\n\(lookAtTheClone)"
+      "no commit of \(ref) in \(clone) wrote the line \(line), so when it was noted is not known\n\(try mendOfWhatIsLacking(in: clone))"
     )
   }
   return first
@@ -278,13 +291,7 @@ private func defaultBranch(of clone: String) throws -> (branch: String, tip: Str
   guard let head, head.hasPrefix("refs/remotes/origin/") else { throw unknown("none") }
   let last = "the last commit of \(head)"
   if let tip = try commitNamed(head, whichTells: last, in: clone) { return (head, tip) }
-  // git rev-parse ends the same for a ref that is gone and for one whose commit the clone lacks, which naming the branch
-  // again does not mend
-  let ref = try attempt(git(["show-ref", "--verify", "--quiet", head]), in: clone)
-  if ref.end == .exited(1) { throw unknown("\(head), which is gone there") }
-  throw Refused(
-    "\(last) is not known in \(clone), as the ref stands there and its commit does not"
-      + "\(ref.text.isEmpty ? "" : ": \(ref.text)")\n\(lookAtTheClone)")
+  throw unknown("\(head), which is gone there")
 }
 
 /// Those of `rangesBeganAfter` that count, whole: the commits of the clone that `tip` of `branch` reaches, as the old

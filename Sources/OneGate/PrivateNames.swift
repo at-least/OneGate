@@ -845,20 +845,20 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
   let alternation = names.sorted().map { name in
     name.map { "\\.[]()*+?{}|^$".contains($0) ? "\\\($0)" : "\($0)" }.joined()
   }.joined(separator: "|")
-  func notSearched(_ refused: Refused) -> Refused {
+  func notSearched(_ refused: Refused) throws -> Refused {
     Refused(
       "which of the private names origin's branch holds already is not known, as \(ref) of \(repository) cannot be "
-        + "searched: \(refused)\n\(lookAtTheClone)", end: refused.end)
+        + "searched: \(refused)\n\(try mendOfWhatIsLacking(in: repository))", end: refused.end)
   }
   // that each object of the tree is there, as git grep passes over a file whose object is not and ends as it does of the rest
   _ = try answerWhereItPasses(
     git(["rev-list", "--objects", "--no-walk", "--quiet", ref]), in: repository,
-    refused: { throw notSearched($0) })
+    refused: { throw try notSearched($0) })
   let lines = try answerWhereItPasses(
     git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository,
     refused: { refused in
       // 1 is where no line matches
-      if refused.end != .exited(1) { throw notSearched(refused) }
+      if refused.end != .exited(1) { throw try notSearched(refused) }
     })
   let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
     .replacingOccurrences(of: "\0", with: "\n")

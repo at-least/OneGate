@@ -621,6 +621,70 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
   }
 }
 
+/// Git ends with one status for a name of nothing and for a commit it cannot read: whichever it is, a commit that may be
+/// there is not said to be none, which its caller would say to push or to fetch, and the refusal has git's own words.
+@Test(arguments: ["its object is empty", "its object is gone", "a borrowed folder is gone", "none"])
+func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let object = "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))"
+    if state != "none" { try FileManager.default.removeItem(atPath: object) }
+    var (named, said) = (
+      ["HEAD", "main", "refs/heads/main"], "stands there and its commit does not"
+    )
+    switch state {
+    case "its object is empty":
+      try Data().write(to: URL(fileURLWithPath: object))
+      (named, said) = (named + [tip, String(tip.prefix(12))], String(tip.dropFirst(2)))
+    case "a borrowed folder is gone":
+      try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
+      (named, said) = (named + [tip, "abcdef1"], "/gone")
+    case "none":
+      #expect(try commitNamed("nowhere", whichTells: "it", in: folder) == nil)
+      #expect(
+        try commitNamed(String(repeating: "f", count: 40), whichTells: "it", in: folder) == nil)
+      return
+    default: break
+    }
+    for name in named {
+      for look in [
+        { _ = try commitNamed(name, whichTells: "whether \(name) is a commit", in: folder) },
+        { _ = try PlanToReview(name, in: folder, of: "app") },
+        { _ = try refuseCommitsWithoutTheirTrailers([name], in: folder, say: { _ in }) },
+        { _ = try refuseKeysAndPrivateNamesInTheCommit(of: name, repository: folder) },
+        {
+          let repository = try Repository(holding: folder)
+          try refuseUnlessPassed(name, on: [.linux], in: repository, say: { _ in })
+        },
+      ] {
+        let refused = #expect(throws: Refused.self) { try look() }
+        let text = refused?.description ?? ""
+        #expect(text.hasPrefix("whether \(name) is a commit is not known in "), "\(text)")
+        #expect(text.contains(said), "\(text)")
+      }
+    }
+  }
+}
+
+/// What a partial clone lacks it asks origin for, so git fsck finds no fault in it: the advice is of origin.
+@Test func aPartialCloneThatLacksACommitIsSaidToAskOriginForIt() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["remote", "add", "origin", "\(folder)/../gone.git"], in: folder)
+    try git(["config", "remote.origin.promisor", "true"], in: folder)
+    try git(["config", "remote.origin.partialclonefilter", "tree:0"], in: folder)
+    try FileManager.default.removeItem(
+      atPath: "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))")
+    let refused = #expect(throws: Refused.self) {
+      try commitNamed("HEAD", whichTells: "whether HEAD is a commit", in: folder)
+    }
+    let text = refused?.description ?? ""
+    #expect(text.contains("\nthis is a partial clone, "), "\(text)")
+    #expect(text.contains("git fetch origin there says whether it answers"), "\(text)")
+    #expect(!text.contains("fsck"), "\(text)")
+  }
+}
+
 /// Whether a plan is from before a reviewer's start is not known where git cannot read the history between: it is no
 /// answer that it is not, by which the reviewer would be given a plan another finished.
 @Test func aHistoryGitCannotReadIsNoAnswerThatAPlanIsNotBeforeAReviewersStart() throws {

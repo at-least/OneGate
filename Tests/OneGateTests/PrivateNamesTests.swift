@@ -72,8 +72,8 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
 
 /// Where git cannot read what origin's branch holds, which words are the repository's own is not known: it is no answer
 /// that it holds none of the names, by which one it holds already would be refused as new.
-@Test(arguments: [("no object\n", "is corrupt"), (nil, "missing blob object")])
-func aTreeGitCannotSearchIsNoAnswerThatItHoldsNoName(object text: String?, says: String) throws {
+@Test(arguments: ["no object\n", nil])
+func aTreeGitCannotSearchIsNoAnswerThatItHoldsNoName(object text: String?) throws {
   try inRepository(["README.md": "a tool, with a lens\n"]) { folder in
     try git(
       [
@@ -92,7 +92,9 @@ func aTreeGitCannotSearchIsNoAnswerThatItHoldsNoName(object text: String?, says:
     #expect(
       said.hasPrefix("which of the private names origin's branch holds already is not known, "),
       "\(said)")
-    #expect(said.contains(says), "\(said)")
+    // git's own words name the object, in whichever language it writes them
+    #expect(said.contains(blob), "\(said)")
+    #expect(refused?.end == .exited(128), "\(said)")
   }
 }
 
