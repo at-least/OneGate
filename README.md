@@ -470,6 +470,35 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     builds stands too: the systems are `appleSystems` in Sources/OneGate/SwiftRules.swift and the conditions it reads
     are `value(of:on:)`'s there, and any other condition counts as built. The Mac builds iOS's as well as its own, so
     the `#else` of an `#if os(macOS)` is refused.
+  - `closure-beside-a-macro`, which is coming as `one-owner` is: in the body of a closure, a macro with a closure in its
+    argument and an ordinary closure beside it, before or after, that may be of the same type. Swift 6.4 may give the two
+    one name, compiles the first alone and runs it for both, in debug and release builds, with no warning
+    ([swiftlang/swift#93626](https://github.com/swiftlang/swift/issues/93626), mended on the branch of 6.5):
+
+    ```swift
+    try inRepository(files) { folder in
+      let rows = try read(folder)
+      #expect(rows.filter { $0.isOld }.isEmpty)
+      let new = rows.filter { $0.isNew }  // the old ones
+    }
+    ```
+
+    The mend is a `let` before the macro (`let old = rows.filter { $0.isOld }`, `#expect(old.isEmpty)`), or a function
+    for the body of an `#expect(throws:)`. Found beside each other are also what stands right of `&&`, `||` or `??` in
+    the macro and outside it, which the compiler makes a closure of, and the closure that an expectation makes itself,
+    `{ $0.isOld }` for `#expect(row.isOld)`, where one of its type may be given to a function that throws nothing
+    (`until(row) { $0.isNew }`). Not found is what does not go wrong: a function's own body, a getter's and a `defer`'s;
+    the body of `#expect(throws:)`, but not a closure within it; two macros; `#Predicate`; what stands right of the
+    macro's `==`, and its message.
+
+    Whether the two do meet in one name hangs on how many closures and variables of one name the body has, those that
+    the compiler makes too, so the next edit may bring it about: it is not weighed. Nor does the syntax tell the types
+    but in part, by the count of parameters, a `try` and a result that is surely a truth or nothing, so a place may be
+    found whose closures are of two types. What it does not see: a method given by its name (`rows.map(kite.flies)`)
+    and what is given to a function of one's own as an `@autoclosure`, each of which the compiler makes a closure of
+    too; a closure that a function of one's own keeps from its end, as one that returns `Never`; and a method of one's
+    own that has the name of one of the standard library's (`methodsThatRethrow` in
+    Sources/OneGate/ClosuresOfMacros.swift) and calls its closure otherwise.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file, `@Suppress`,
   `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is refused on every

@@ -40,8 +40,8 @@ func whatTheSwiftRulesFind(
   )
 }
 
-/// The findings of one file, in its order, those of `one-owner` after the others'. All rules are asked where none are
-/// named, those that are coming too.
+/// The findings of one file, in its order, those of `one-owner` and then of `closure-beside-a-macro` after the others'.
+/// All rules are asked where none are named, those that are coming too.
 func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases
 ) -> [String] {
@@ -49,6 +49,7 @@ func swiftFindings(
   let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules)
   reader.walk(tree)
   reader.findLocks(in: tree)
+  reader.findClosuresBesideAMacro(in: tree)
   return reader.findings
 }
 
@@ -64,6 +65,7 @@ enum SwiftRule: String, CaseIterable {
   case oneOwner = "one-owner"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
+  case closureBesideAMacro = "closure-beside-a-macro"
 
   enum Stage {
     /// The standard holds every repository to it.
@@ -75,7 +77,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .oneOwner: .coming
+    case .oneOwner, .closureBesideAMacro: .coming
     default: .refused
     }
   }
@@ -171,6 +173,15 @@ private final class SwiftRules: SyntaxVisitor {
       in: tree, isATest: tests || isInATestsFolder, converter: converter)
     {
       refuse(line: line, what, rule: .oneOwner, fix: fix)
+    }
+  }
+
+  // MARK: Closures that a macro holds
+
+  func findClosuresBesideAMacro(in tree: SourceFileSyntax) {
+    guard rules.contains(.closureBesideAMacro) else { return }
+    for (line, what, fix) in closuresBesideAMacro(in: tree, converter: converter) {
+      refuse(line: line, what, rule: .closureBesideAMacro, fix: fix)
     }
   }
 
