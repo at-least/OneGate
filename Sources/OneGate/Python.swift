@@ -463,7 +463,11 @@ func layOutPython(_ files: [String], repository: String) throws {
         laidOut = sorted
       } else {
         said.append("\(run.text)\nruff ended with \(run.end)")
-        laidOut = filesNotNamed(by: run.text, among: sorted)
+        let named = filesNamed(by: run.text, among: sorted)
+        laidOut = sorted.filter { !named.joined().contains($0) }
+        said += Set(named.filter { $0.count > 1 }).map {
+          "\($0.joined(separator: ", ")): what ruff says above fits each of these files, so none of them was laid out"
+        }.sorted()
       }
     }
     if said.isEmpty { return LayoutOfCopies(files: laidOut, refused: nil) }
@@ -477,21 +481,22 @@ func layOutPython(_ files: [String], repository: String) throws {
   }
 }
 
-/// Those of `files` whose copies `ruff format`, which ended with `said`, laid out: it names each other one in an error of
-/// its own. Where an error names none of them, any may be cut short, and none is answered. One whose name goes on as
-/// another's error does (`a:3` beside line 3 of `a`) is taken for named too.
-private func filesNotNamed(by said: String, among files: [String]) -> [String] {
-  var named: Set<String> = []
+/// The files whose copies `ruff format`, which ended with `said`, did not lay out, by each of its errors: it names each
+/// one in an error of its own. An error fits several where the name of one goes on as the error of another does (`a:3`
+/// beside line 3 of `a`): which of them it did not lay out is not told, so all are answered. Where an error names none,
+/// or there is none, any may be cut short, and all of `files` are answered, each by itself.
+private func filesNamed(by said: String, among files: [String]) -> [[String]] {
+  var named: [[String]] = []
   // the name is looked for in all that follows, as it may hold a line feed
   for start in said.ranges(of: "error: Failed to ").map(\.upperBound)
     + (said.contains(/(?m)^error: (?!Failed to )/) ? [said.endIndex] : [])
   {
     let rest = said[start...].drop { $0 != " " }.dropFirst()
     let its = files.filter { rest.hasPrefix("\($0):") }
-    if its.isEmpty { return [] }
-    named.formUnion(its)
+    if its.isEmpty { return files.map { [$0] } }
+    named.append(its)
   }
-  return named.isEmpty ? [] : files.filter { !named.contains($0) }
+  return named.isEmpty ? files.map { [$0] } : named
 }
 
 /// Those of `files` in which ruff finds imports not sorted that it can sort. One it cannot parse, or that is no UTF-8, is

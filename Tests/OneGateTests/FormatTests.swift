@@ -517,7 +517,7 @@ private func toBeSorted(_ files: [String]) -> String {
 }
 
 /// ruff may be told to colour what it says, and a script's name may go on as another's error does: neither keeps the other
-/// files from their layout.
+/// files from their layout, and the script is left out and named, as whether ruff laid it out is not told.
 @Test func whatRuffSaysOfOneFileIsNotTakenForAllOfThem() throws {
   let python = "#!/usr/bin/env python3\n"
   try inRepository([
@@ -528,7 +528,12 @@ private func toBeSorted(_ files: [String]) -> String {
     #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
     #expect(ended.text.asOneLog.contains("Failed to parse tool:3:"), "\(ended.text.asOneLog)")
     #expect(ended.text.asOneLog.contains("ruff laid out the other files"), "\(ended.text.asOneLog)")
-    #expect(try texts(["a.py"], in: folder) == ["x = 1\n"], "\(ended.text.asOneLog)")
+    let says =
+      "tool, tool:3: what ruff says above fits each of these files, so none of them was laid out"
+    #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
+    #expect(
+      try texts(["a.py", "tool:3"], in: folder) == ["x = 1\n", "\(python)x  = 1\n"],
+      "\(ended.text.asOneLog)")
   }
 }
 
