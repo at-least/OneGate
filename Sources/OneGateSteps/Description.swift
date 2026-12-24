@@ -135,6 +135,7 @@ struct DescriptionReader {
       }
       made.parts.append(read)
     }
+    refuseBuildsOfAnotherPart(in: made)
     return made
   }
 
@@ -455,7 +456,7 @@ struct DescriptionReader {
 
   /// The path from the root that a word names for a program run in `folder`, "" for the root itself; nil where it is
   /// outside the repository.
-  private func fromTheRoot(_ word: String, in folder: String?) -> String? {
+  func fromTheRoot(_ word: String, in folder: String?) -> String? {
     if word.hasPrefix("/") { return nil }
     var path: [Substring] = []
     for name in "\(folder ?? "")/\(word)".split(separator: "/") where name != "." {

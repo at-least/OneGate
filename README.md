@@ -773,7 +773,10 @@ is skipped when what it tests changed. So a gate has two runs:
   each of them has passed for what it reads, or is a step left to `one-gate test --all`. Where one is to run, every
   check of the part runs: a check makes what a later one or a step takes, as a build does, and nothing says which, so
   none is left out by itself. A check's pass is therefore also of the files that the checks before it read, and no part
-  takes what a check of another part makes, as that part may have been skipped. A check with no `"reads"`, or a step
+  takes what a check of another part makes, as that part may have been skipped, and what lies there then be of another
+  branch: the passes are the clone's, and a build folder is not. Where the words tell it, by `--skip-build` or by the path
+  of a program in a package's `.build`, an entry that runs on the build of another part's check with `"reads"`, which no
+  entry before it in its own part makes, is refused with both named. A check with no `"reads"`, or a step
   that says `"always-runs"`, keeps its part from being skipped; where no step is to run, the run names the checks that
   keep it so. The list of a package's tests (the check `test-list`) goes with the part, and is asked again once an entry
   that runs tests of the package changes, or a file that one of them reads, one with `"only-in-all"` too. Of an entry

@@ -41,11 +41,11 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "ecc878b34272d155df5c45b78b7221f4ca887090aa07b875a452c94e5d9cab56"
+package let hashOfWhatRunsAStep = "2950f9bcef2a83eafbd172d526bdd75fa63130a22982c9b438145dbdb8382284"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "ecc878b3: the list of a package's tests has a pass of what a step of the run of all alone reads too; a "
-  + "step is started, ended and judged as before"
+  "2950f9bc: an entry that runs on the build of another part's check with reads is refused as the "
+  + "description is read, before any step runs; a step is started, ended and judged as before"
