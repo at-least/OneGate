@@ -25,23 +25,12 @@ package struct CrashInTheLog: Equatable, Sendable {
 
 /// What macOS's log tells of the crashes of one user's processes.
 package struct CrashesInTheLog: Equatable, Sendable {
+  /// As they ended, the first first.
   package fileprivate(set) var ended: [CrashInTheLog] = []
   /// The numbers of the processes whose report macOS still wrote.
   package internal(set) var underWay: [Int32] = []
   /// How many it tells of whose lines are left out, as another user's ReportCrashService wrote them.
   fileprivate(set) var ofOtherUsers = 0
-
-  /// Those since `start` of processes named `processes` of which `held` has no report: macOS saved none, or it is gone.
-  func withNoReport(
-    of processes: [String], since start: Date, in held: CrashReportsHeld
-  ) -> [CrashInTheLog] {
-    ended.filter { crash in
-      processes.contains(crash.process) && crash.began >= start
-        && !(crash.savedAs.map(held.holds) ?? false)
-    }
-  }
-
-  func tells(ofA process: String) -> Bool { ended.contains { $0.process == process } }
 }
 
 /// Whether a ReportCrashService of a user's runs.
@@ -252,45 +241,53 @@ func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesIn
   return told
 }
 
-/// The numbers of the processes that ran the tests of a run, by what `xcresulttool export diagnostics` wrote of its result
-/// bundle into `folder`: a file scheduling.log for each run of a bundle, with lines as "2026-12-24 21:46:19 +0000: Worker
-/// <XCTHTestRunner: 0x7b4fa3c000, PID: 14085, device: My Mac> finished bootstrapping", as was seen with Xcode 27.2 of unit
-/// tests on macOS. It throws where none is there, as nothing tells then whose a crash was.
-func numbersOfTheTestsProcesses(toldIn folder: String) throws -> Set<Int32> {
+/// The numbers of the processes that ran the tests of `bundles`, by what `xcresulttool export diagnostics` wrote of the run's
+/// result bundle into `folder`: for each run of a bundle a folder whose name begins with the bundle's, as
+/// "KiteTests-409EFDAB-…-Iteration-1", and in it a file scheduling.log with lines as "2026-12-24 21:46:19 +0000: Worker
+/// <XCTHTestRunner: 0x7b4fa3c000, PID: 14085, device: My Mac (…)> finished bootstrapping". So it was seen with Xcode 27.2 of
+/// unit tests on macOS, and of no others: it throws where the record is not known to name each process, as a crash of one
+/// that it leaves out would be taken for another's.
+func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) throws -> Set<Int32>
+{
   let name = "scheduling.log"
   var numbers: Set<Int32> = []
+  var left = bundles
   let files = FileManager.default.enumerator(atPath: folder)
   while let file = files?.nextObject() as? String {
     guard (file as NSString).lastPathComponent == name else { continue }
     var lines = try BytesRead(
       file: "\(folder)/\(file)", printedBy: ["xcrun", "xcresulttool", "export", "diagnostics"])
+    var namesOne = false
     while let line = try lines.part(endedBy: UInt8(ascii: "\n"), atMost: bytesOfALineRead) {
+      let line = String(decoding: line, as: UTF8.self)
+      guard line.contains(": Worker <") else { continue }
       guard
-        let worker = String(decoding: line, as: UTF8.self)
-          .firstMatch(of: /: Worker <.*?\bPID: (\d+)/),
+        let worker = line.firstMatch(
+          of: /: Worker <.*?\bPID: (\d+), device: My Mac(?: \([^()]*\))?>/),
         let number = Int32(worker.output.1), number > 0
-      else { continue }
+      else {
+        throw Refused(
+          "the run's \(file) names a process that is not said to have run on this Mac: "
+            + cutWithoutKeys(line, to: .firstCharacters(200)).text)
+      }
+      namesOne = true
       numbers.insert(number)
       guard numbers.count <= crashesRead else {
         throw Refused("\(name) names more than \(crashesRead) processes, and no more are read")
       }
     }
+    guard namesOne else {
+      throw Refused("the run's \(file) names no process of the tests")
+    }
+    let its = (folderHolding(file) as NSString).lastPathComponent
+    left = left.filter { !its.hasPrefix("\($0)-") }
   }
-  guard !numbers.isEmpty else {
+  guard left.isEmpty else {
     throw Refused(
-      "what xcrun xcresulttool export diagnostics wrote of the run names no process of its tests in a \(name)"
-    )
+      "what xcrun xcresulttool export diagnostics wrote of the run names no process of the tests of "
+        + "\(left.sorted().joined(separator: ", ")) in a \(name)")
   }
   return numbers
-}
-
-/// Whose a crash was that macOS saved no report of.
-enum WhoseCrash: Equatable {
-  /// Of a process that ran this run's tests, by its number.
-  case theTests
-  case anothers
-  /// With why.
-  case notKnown(String)
 }
 
 /// The processes that ran the tests of a run, as asked once of its record, and how long that took.
@@ -305,21 +302,20 @@ struct NumbersOfTheTests {
     seconds = OneGateSteps.seconds(since: began)
   }
 
+  func hold(_ number: Int32) -> Bool { ((try? numbers.get()) ?? []).contains(number) }
+
+  /// Why it is not known that a crash of a number that they do not hold is another's; nil where it is another's.
   /// `programs` are the names of what the run built and of the apps that hold its tests: one of them may have run beside
-  /// the tests, so that a number which is none of theirs tells of no other's crash. Xcode's xctest, which runs each
-  /// repository's, is none.
-  func whose(_ crash: CrashInTheLog, beside programs: Set<String>) -> WhoseCrash {
-    switch numbers {
-    case .failure(let error):
-      return .notKnown(
-        "the numbers of the processes that ran these tests are not known: \(onOneLineWithoutKeys("\(error)"))"
-      )
-    case .success(let numbers) where numbers.contains(crash.number): return .theTests
-    case .success where programs.contains(crash.process):
-      return .notKnown(
-        "these tests ran in \(said), and this run built a program named \(crash.process) too")
-    case .success: return .anothers
+  /// the tests, so that its number tells of no other's crash. Xcode's xctest, which runs each repository's, is none.
+  func whyNotAnothers(_ crash: CrashInTheLog, beside programs: Set<String>) -> String? {
+    if case .failure(let error) = numbers {
+      return
+        "the numbers of the processes that ran these tests are not known (\(saidOfTheTime)): "
+        + onOneLineWithoutKeys("\(error)")
     }
+    return programs.contains(crash.process)
+      ? "these tests ran in \(said), and this run built a program named \(crash.process) too (\(saidOfTheTime))"
+      : nil
   }
 
   var said: String {

@@ -149,6 +149,9 @@ struct XcodeTestsRan {
   /// What the record says failed outside every test.
   var failuresOfNoTest: [String] = []
 
+  /// The bundles that ran, as a test's name begins with its own.
+  var bundles: Set<String> { Set(ends.keys.map { String($0.prefix { $0 != "/" }) }) }
+
   var skipped: [SkippedTest] {
     ends.filter { $0.value == "Skipped" }.keys.sorted().map {
       SkippedTest(name: $0, reason: reasons[$0])

@@ -55,6 +55,48 @@ private func told(_ text: String, of user: UInt32 = 501) throws -> CrashesInTheL
   #expect(try told(answerOfTheLog(lines), of: 0) == CrashesInTheLog())
 }
 
+/// What `CrashesAsked` asked of a machine whose reporter answers `reporter` and whose log tells of `underWay`, and when, in
+/// milliseconds after the tests' end, by a clock that goes on as it waits alone.
+private func asked(
+  _ questions: QuestionsAfterXcodesTests, reporter: ReporterOfCrashes = .none,
+  underWay: [Int32] = []
+) throws -> (times: [String], notWhole: String?) {
+  let end = ContinuousClock.now
+  var now = end
+  var times: [String] = []
+  func at() -> Int { Int((end.duration(to: now) / .milliseconds(1)).rounded()) }
+  var told = CrashesInTheLog()
+  told.underWay = underWay
+  let asked = try CrashesAsked(
+    after: end, within: questions, clock: { now }, sleep: { now += $0 },
+    reporter: {
+      times.append("reporter \(at())")
+      return reporter
+    },
+    log: {
+      times.append("log \(at())")
+      return told
+    })
+  return (times, asked.notWhole)
+}
+
+/// macOS took up a crash within 0.3 s of the end of its process, on a Mac at rest: the log is asked once a second has gone by
+/// and no reporter runs, and what is not done after a minute is waited for no longer.
+@Test func thisMachinesLogIsAskedASecondAfterTheTestsAndForAMinuteWhileAReportIsWritten() throws {
+  let quiet = try asked(.ofThisMachine)
+  #expect(quiet.times == ["reporter 1000", "log 1000"])
+  #expect(quiet.notWhole == nil)
+  let runs = try asked(.ofThisMachine, reporter: .runs)
+  #expect(runs.times.filter { $0.hasPrefix("log") } == ["log 61000"])
+  #expect(runs.notWhole == "macOS was still writing the report of a crash after 60 s")
+  let begun = try asked(.ofThisMachine, underWay: [411])
+  #expect(begun.times.prefix(4) == ["reporter 1000", "log 1000", "reporter 1200", "log 1200"])
+  #expect(begun.times.last == "log 61000")
+  #expect(
+    begun.notWhole
+      == "macOS was still writing the report of a crash after 60 s, by its log of process 411")
+}
+
 @Test func aCrashWhoseReportIsNotDoneIsUnderWay() throws {
   let whole = linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)
   for lines in [whole.prefix(1), whole.prefix(2)] {
@@ -98,48 +140,6 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   #expect("\(refused)".contains(why), "\(refused)")
 }
 
-/// What `CrashesAsked` asked of a machine whose reporter answers `reporter` and whose log tells of `underWay`, and when, in
-/// milliseconds after the tests' end, by a clock that goes on as it waits alone.
-private func asked(
-  _ questions: QuestionsAfterXcodesTests, reporter: ReporterOfCrashes = .none,
-  underWay: [Int32] = []
-) throws -> (times: [String], notWhole: String?) {
-  let end = ContinuousClock.now
-  var now = end
-  var times: [String] = []
-  func at() -> Int { Int((end.duration(to: now) / .milliseconds(1)).rounded()) }
-  var told = CrashesInTheLog()
-  told.underWay = underWay
-  let asked = try CrashesAsked(
-    after: end, within: questions, clock: { now }, sleep: { now += $0 },
-    reporter: {
-      times.append("reporter \(at())")
-      return reporter
-    },
-    log: {
-      times.append("log \(at())")
-      return told
-    })
-  return (times, asked.notWhole)
-}
-
-/// macOS took up a crash within 0.3 s of the end of its process, on a Mac at rest: the log is asked once a second has gone by
-/// and no reporter runs, and what is not done after a minute is waited for no longer.
-@Test func thisMachinesLogIsAskedASecondAfterTheTestsAndForAMinuteWhileAReportIsWritten() throws {
-  let quiet = try asked(.ofThisMachine)
-  #expect(quiet.times == ["reporter 1000", "log 1000"])
-  #expect(quiet.notWhole == nil)
-  let runs = try asked(.ofThisMachine, reporter: .runs)
-  #expect(runs.times.filter { $0.hasPrefix("log") } == ["log 61000"])
-  #expect(runs.notWhole == "macOS was still writing the report of a crash after 60 s")
-  let begun = try asked(.ofThisMachine, underWay: [411])
-  #expect(begun.times.prefix(4) == ["reporter 1000", "log 1000", "reporter 1200", "log 1200"])
-  #expect(begun.times.last == "log 61000")
-  #expect(
-    begun.notWhole
-      == "macOS was still writing the report of a crash after 60 s, by its log of process 411")
-}
-
 /// As `xcresulttool export diagnostics` wrote it of unit tests on macOS, a file for each run of a bundle.
 @Test func theNumbersOfTheProcessesThatRanTheTestsAreReadOfTheRunsDiagnostics() throws {
   func worker(_ number: Int, _ said: String) -> String {
@@ -148,16 +148,18 @@ private func asked(
   try inFolder { folder in
     try write(
       [
-        "a/KiteTests/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
+        "a/KiteTests-409E-1/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
           + worker(411, "finished bootstrapping") + worker(411, "finished successfully"),
-        "b/MoreTests/scheduling.log": worker(412, "finished bootstrapping"),
-        "b/MoreTests/session.log": worker(413, "finished bootstrapping"),
+        "a/MoreTests-409E-1/scheduling.log": worker(412, "finished bootstrapping"),
+        "a/MoreTests-409E-1/session.log": worker(413, "finished bootstrapping"),
       ], in: folder)
-    #expect(try numbersOfTheTestsProcesses(toldIn: folder) == [411, 412])
+    #expect(
+      try numbersOfTheTestsProcesses(of: ["KiteTests", "MoreTests"], toldIn: folder) == [411, 412])
     let refused = try #require(throws: Refused.self) {
-      try numbersOfTheTestsProcesses(toldIn: "\(folder)/none")
+      try numbersOfTheTestsProcesses(of: ["Kite", "KiteTests", "LostTests"], toldIn: folder)
     }
     #expect(
-      "\(refused)".contains("names no process of its tests in a scheduling.log"), "\(refused)")
+      "\(refused)".contains("names no process of the tests of Kite, LostTests in a scheduling.log"),
+      "\(refused)")
   }
 }

@@ -39,11 +39,11 @@ package let countsOfSteps = CountsOfSteps(
     case .xcodebuildTest:
       StepCount(
         3,
-        "a run whose tests all passed is refused where macOS's log tells of a crash of a process that ran them, or may have, "
-          + "of which macOS saved no report; and where macOS dated an old report of a crash of the tests' program anew "
-          + "since it began, however few reports of that name stand there, as macOS counts those deleted too, but where the "
-          + "log tells of that crash itself",
-        sha256: "88cf473b"
+        "a run whose tests all passed is refused where macOS's log tells of a crash of a process that ran them, or of the "
+          + "name of one or of a program the run built and not known to be another's, of which macOS saved no report; and "
+          + "where macOS dated an old report of a crash of such a program anew since it began, however few reports of that "
+          + "name stand there, as macOS counts those deleted too, but where the log tells of a crash that it was dated for",
+        sha256: "f8f84d93"
       )
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "de45d155a8f78614b5aff0d6669c83b73c0aaf54fe768a231baded04bdf54359"
+package let hashOfWhatRunsAStep = "ad177eb74ee4648374f0627ee83203d437dd3ba1933b9a9bca837b8f91491ede"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "de45d155: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in "
+  "ad177eb7: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in "
   + "the user's cache folder too, for both of which the count of every step is raised, and there a step that "
   + "names TMPDIR is started without the variable that names the run's folder to the system, as Gradle is, which "
   + "so has the folder it had before; beside the first, whoever waits for a lock is told who holds it, and is "
@@ -72,7 +72,7 @@ package let whyNoOtherCountIsRaised =
   + "leaves a signal's last line to the outermost: how a program of any one kind but \"xcodebuild-test\" is "
   + "started, bounded, ended and judged is as before; whose crash failed the tests of a step of "
   + "\"xcodebuild-test\" is told beside the refusal, by one reading of what Xcode holds, which is read only where"
-  + " macOS wrote or dated a report since the tests began, and with the libraries of a simulator left out, and "
+  + " macOS wrote or dated a report since the tests began or its log tells of a crash with none, and with the libraries of a simulator left out, and "
   + "which run is refused is as the raised count says, and no such run waits for a report of macOS's before its "
   + "tests, as one that comes late tells of its crash's time, and the reader of a program's lines takes a bound "
   + "of their length, which the reader of macOS's log alone gives; a check has reads and passes of its own beside"

@@ -28,12 +28,11 @@ import Testing
     try date(renewed, 1)
     let now = try CrashReportsHeld(in: folder)
     #expect(now.written(since: before) == [late, new].map { "\(folder)/\($0)" })
-    #expect(now.renewed(ofA: "a", since: before) == ["\(folder)/\(renewed)"])
-    #expect(now.renewed(ofA: "b", since: before) == [])
+    #expect(now.renewed(since: before) == ["\(folder)/\(renewed)"])
     let none = try CrashReportsHeld(in: "\(folder)/none")
     #expect(none.written(since: before) == [])
     #expect(now.written(since: none).count == 5)
-    #expect(now.renewed(ofA: "a", since: none) == [])
+    #expect(now.renewed(since: none) == [])
   }
 }
 
