@@ -489,6 +489,41 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
   #expect(refused(checks: debug, line)?.contains("the check a/build makes") == true)
 }
 
+/// Any build there may be the one whose program such a line runs: it is held to run first as one by the name is.
+@Test func aProgramWithNoNameToldIsOfAnyBuildThatLiesThere() {
+  let reads = #""reads": ["server", "scripts"]"#
+  let always = #""always-runs": true"#
+  func built(_ words: String, _ keys: String, as step: String = "build") -> String {
+    "{\"step\": \"\(step)\", \"run\": [\"swift\", \"build\"\(words)], \"in\": \"server\", \(keys), \"fix\": \"b\"}"
+  }
+  let judge = #", "--product", "judge""#
+  func smoke(_ keys: String) -> String {
+    #"{"step": "smoke", "run": ["sh", "-c", "bin=$(swift build --show-bin-path) && $bin/judge"], "in": "server", \#(keys), "fix": "b"}"#
+  }
+  func refused(_ parts: [String]...) -> String? {
+    let all = parts.enumerated().map {
+      "{\"part\": \"p\($0)\", \"steps\": [\($1.joined(separator: ", "))]}"
+    }
+    return refusal("{\"systems\": [\"linux\"], \"parts\": [\(all.joined(separator: ", "))]}")
+  }
+  let skipped = built(judge, reads)
+  for (refused, why) in [
+    (refused([skipped, smoke(reads)]), "step p0/build makes, and that step may be skipped by"),
+    (refused([smoke(reads), skipped]), "step p0/build makes, and that step stands after this one"),
+    (refused([skipped], [smoke(always)]), "step p0/build makes, and that step may be skipped, as"),
+    (refused([smoke(always)], [skipped]), "step p1/build makes, and that part stands after this"),
+  ] {
+    #expect(refused?.contains(why) == true, "\(why): \(refused ?? "nothing was refused")")
+  }
+  let neverSkipped = built(judge, always)
+  let whole = built("", reads)
+  for right in [
+    refused([skipped, smoke("\"needs\": [\"build\"], \(reads)")]),
+    refused([neverSkipped], [whole], [smoke(always)]),
+    refused([whole], [neverSkipped], [smoke(always)]),
+  ] { #expect(right == nil, "\(right ?? "")") }
+}
+
 /// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
 @Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
   #expect(
