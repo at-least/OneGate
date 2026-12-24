@@ -251,7 +251,13 @@ private let stopsInADo = [
   "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch is Lost { return 1 } catch { return nil } }",
   "func f(_ n: Int) throws -> Int? { do { do { STOP; return try up(n) } ON catch { return nil } } catch is Lost { return 2 } }",
   "func f(_ n: Int) throws -> Int? { do { if n < 9 { STOP }; return try up(n) } ON catch _ where n > 3 { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch where n < 3 { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch { if n < 3 { return nil }; throw error } }",
+  "func f(_ n: Int) throws -> Int? { for _ in 0..<1 { do { STOP; print(try up(n)) } ON catch { if n < 3 { continue }; throw error } }; return nil }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error where n > 3 { throw error } catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error as NSError { print(error.code); return nil } }",
   // none takes it there
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } catch let wrong as WrongInATest { throw wrong } catch { return nil } }",
   "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch is Lost { return 1 } }",
   "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch { print(error); throw error } }",
   "func f(_ n: Int) throws -> Int { do { return try up(n) } catch { STOP; return 1 } }",
@@ -271,11 +277,12 @@ private let stopsInADo = [
       .replacing("STOP", with: "guard n > 0 else { throw WrongInATest(description: \"no kite\") }")
   }
   let program = """
+    import Foundation
     struct WrongInATest: Error, CustomStringConvertible { let description: String }
     struct Lost: Error {}
     func up(_ n: Int) throws -> Int { if n == 7 { throw Lost() }; return n }
     \(bodies.joined(separator: "\n"))
-    for f in [\((0..<5).map { "f\($0)" }.joined(separator: ", "))] {
+    for f in [\((0..<10).map { "f\($0)" }.joined(separator: ", "))] {
       do { print(try f(0) ?? 0) } catch { print(error) }
     }
 
@@ -284,8 +291,20 @@ private let stopsInADo = [
     try write(["main.swift": program], in: folder)
     try buildByTheStandard(in: folder)
     let printed = try answer(["\(folder)/main"], in: folder).split(separator: "\n")
-    #expect(printed == Array(repeating: "no kite", count: 5))
+    #expect(printed == Array(repeating: "no kite", count: 10))
   }
+}
+
+/// The compiler warns of a test for what every error is, so no such clause is built here.
+@Test(arguments: [
+  "is Error", "is any Error", "let error as any Swift.Error", "let error as Foundation.NSError",
+  "is Lost, let error",
+])
+func aCatchThatNamesWhatEveryErrorIsTakesTheThrow(what: String) {
+  let found = namedInTestSupport(
+    "func f() throws { do { fatalError(\"no kite\") } catch \(what) { print(1) } }",
+    by: [.noCrashInTestSupport])
+  #expect(found.first?.contains(passedOn.dropLast()) == true, "\(found)")
 }
 
 @Test func aStopOfSeveralLinesInTestSupportIsToldByItsParts() {

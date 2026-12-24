@@ -34,29 +34,66 @@ func mendInPlace(of stop: Stop, by ending: String, short: String, told: String =
       : "; \(isCut ? "for the message, which is not given, write" : "in place of … write") what was found broken")
 }
 
-/// Whether an error of any type that is thrown where the node stands is taken by a `catch` of its function that throws none
-/// on. One that names a type, or a case of one, takes none but its own.
+/// Whether an error of the program's own that is thrown where the node stands is taken by a `catch` of its function that may
+/// not throw it on. One that names a type, or a case of one, takes none but its own.
 private func isCaughtInItsFunction(_ node: some SyntaxProtocol) -> Bool {
-  func takesAny(_ clause: CatchClauseSyntax) -> Bool {
-    clause.catchItems.isEmpty
-      || clause.catchItems.contains { item in
-        let bound = item.pattern?.as(ValueBindingPatternSyntax.self)?.pattern ?? item.pattern
-        return bound?.is(IdentifierPatternSyntax.self) == true
-          || bound?.trimmedDescription == "_"
-      }
+  clausesAround(node).contains { clauses in
+    for clause in clauses where clause.takesAnyError {
+      if !clause.endsByAThrow { return true }
+      // what a where lets by, the next clause is asked of
+      if clause.takesEachError { return false }
+    }
+    return false
   }
+}
+
+/// The `catch` clauses of each `do` in whose body the node stands, within its function.
+private func clausesAround(_ node: some SyntaxProtocol) -> [CatchClauseListSyntax] {
+  var found: [CatchClauseListSyntax] = []
   var above = node.parent
   while let here = above, !here.is(FunctionDeclSyntax.self), !here.is(InitializerDeclSyntax.self),
     !here.is(AccessorBlockSyntax.self)
   {
+    if let tried = here.as(DoStmtSyntax.self), node.position < tried.body.endPosition {
+      found.append(tried.catchClauses)
+    }
     above = here.parent
-    guard let tried = here.as(DoStmtSyntax.self),
-      node.position < tried.body.endPosition,
-      let taking = tried.catchClauses.first(where: takesAny)
-    else { continue }
-    if taking.body.statements.last?.item.is(ThrowStmtSyntax.self) != true { return true }
   }
-  return false
+  return found
+}
+
+extension CatchClauseSyntax {
+  /// Whether an error of any type may be taken, a `where` letting it by or not.
+  fileprivate var takesAnyError: Bool {
+    catchItems.isEmpty || catchItems.contains(where: Self.namesNoTypeOfItsOwn)
+  }
+
+  fileprivate var takesEachError: Bool {
+    catchItems.isEmpty
+      || catchItems.contains { Self.namesNoTypeOfItsOwn($0) && $0.whereClause == nil }
+  }
+
+  /// Whether no way through the body but a `throw` is seen.
+  fileprivate var endsByAThrow: Bool {
+    body.statements.last?.item.is(ThrowStmtSyntax.self) == true
+      && !body.tokens(viewMode: .sourceAccurate).contains {
+        [.keyword(.return), .keyword(.break), .keyword(.continue)].contains($0.tokenKind)
+      }
+  }
+
+  /// `let error`, `_`, a `where` alone, and `is` or `as` a type that every error is; and the type of the mend itself, whose
+  /// clause stands there already where another stop of the same `do` was mended.
+  private static func namesNoTypeOfItsOwn(_ item: CatchItemSyntax) -> Bool {
+    guard let pattern = item.pattern else { return true }
+    let bound = pattern.as(ValueBindingPatternSyntax.self)?.pattern ?? pattern
+    if bound.is(IdentifierPatternSyntax.self) || bound.trimmedDescription == "_" { return true }
+    let words = Array(bound.tokens(viewMode: .sourceAccurate))
+    guard let last = words.last(where: { [.keyword(.as), .keyword(.is)].contains($0.tokenKind) })
+    else { return false }
+    let type = words.filter { $0.position > last.position && $0.tokenKind != .keyword(.any) }
+    return ["Error", "Swift.Error", "NSError", "Foundation.NSError", "WrongInATest"]
+      .contains(type.map(\.text).joined())
+  }
 }
 
 /// Whether an error thrown where the node stands may leave by the function around it, that being made to throw where it
