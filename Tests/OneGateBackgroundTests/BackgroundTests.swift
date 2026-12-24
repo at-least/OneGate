@@ -6,9 +6,19 @@ import Testing
 
 @testable import OneGateBackground
 
+/// The shell's lines of a gate that ends as one whose parts stopped so, `failed at p/a`: it says so to the program that
+/// started it, as it does in its last line.
+private func gateStopped(_ end: String) -> String {
+  """
+  echo 'gate: \(end)'
+  echo '{"parts":{"_0":["\(end)"],"needARunOfAll":false}}' >"$ONE_GATE_STOPPED"
+  exit 1
+  """
+}
+
 /// A repository `app` in a folder of repositories, cloned from an origin, whose `one-gate` is a script: it writes its words
 /// and its folder's `state` to `ran`, and exits as the script says; asked its systems, it runs `asked` first. `tell` and
-/// `alert` write what they are given.
+/// `alert` write what they are given. What a second try is told stands after its words.
 private func withApp(
   gate script: String, files: [String: String] = ["one-gate.json": "{}"],
   systems: String = "Linux macOS",
@@ -20,7 +30,13 @@ private func withApp(
     try git(["clone", "--quiet", origin, "\(folder)/projects/app"], in: folder)
     let systems = "if [ \"$1\" = systems ]; then \(asked)\necho \(systems); exit 0; fi"
     try program(
-      "\(systems)\necho \"$* on $(cat state)\" >> '\(folder)/ran'\n\(script)", at: "\(folder)/gate")
+      """
+      \(systems)
+      told=$(printf %s "${ONE_GATE_SECOND_TRY-}" | sed -E '/"steps"/!s/.+/every step/; s/.*"steps":\\[([^]]*)\\].*/\\1/')
+      echo "$*${told:+, told $told,} on $(cat state)" >>'\(folder)/ran'
+      \(script)
+      """,
+      at: "\(folder)/gate")
     try program("echo \"$*\" >> '\(folder)/told'", at: "\(folder)/tell")
     try program("echo \"$*\" >> '\(folder)/alerted'", at: "\(folder)/alert")
     var background = try Background(
@@ -118,9 +134,9 @@ private final class Said: Sendable {
 }
 
 @Test func aFailureIsTriedOnceMoreAndToldWithItsStepsCommitsAndOutput() throws {
-  try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest, told \"p/a\", on 1\n")
     let told = text("\(folder)/told")
     #expect(
       told.hasPrefix(
@@ -156,7 +172,8 @@ private final class Said: Sendable {
           /did not pass: (?s:.)*\nAll it printed: .*\nNo full pass was seen .*\nBoth runs/),
         "\(told)")
       // docker or the network may fail one run and not the next, with the exit status a missing file has
-      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
+      #expect(
+        text("\(folder)/ran") == "test --all --note on 1\ntest --all, told every step, on 1\n")
     }
   }
 }
@@ -194,7 +211,7 @@ private final class Said: Sendable {
 }
 
 @Test func aFailureThatPassesTheSecondTimeIsToldAsLeftToChance() throws {
-  let script = "case $* in *--all*) echo 'gate: failed at p/a'; exit 1;; esac"
+  let script = "case $* in *--all*)\n\(gateStopped("failed at p/a")) ;; esac"
   try withApp(gate: script) { folder, background in
     try runLate(background)
     #expect(text("\(folder)/told").contains("passed when those steps ran once more"))
@@ -209,7 +226,8 @@ private final class Said: Sendable {
     try withApp(gate: script) { folder, background in
       try runLate(background)
       try background.run()
-      #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
+      #expect(
+        text("\(folder)/ran") == "test --all --note on 1\ntest --all, told every step, on 1\n")
       #expect(text("\(folder)/told").contains("no step it names, as it ended with"))
     }
   }
@@ -234,7 +252,7 @@ private final class Said: Sendable {
 /// The note an earlier commit still lacks is that commit's: it is forgotten once the first run of a later one ended,
 /// though its second gives way.
 @Test func theNoteOwedForAnEarlierCommitIsForgottenThoughTheSecondRunGivesWay() throws {
-  let script = "[ -e again ] && exit 143; touch again; echo 'gate: stopped at p/build'; exit 1"
+  let script = "[ -e again ] && exit 143; touch again\n\(gateStopped("stopped at p/build"))"
   try withApp(gate: script) { folder, background in
     for name in ["logs", "known"] {
       try FileManager.default.createDirectory(
@@ -245,7 +263,8 @@ private final class Said: Sendable {
     known.owedNote = String(repeating: "1", count: 40)
     try background.run("app", tip: tip, givesWay: true, &known)
     #expect(
-      text("\(folder)/ran") == "test --all --note --give-way on 1\ntest --all --give-way on 1\n")
+      text("\(folder)/ran")
+        == "test --all --note --give-way on 1\ntest --all --give-way, told every step, on 1\n")
     #expect(known.owedNote == nil)
   }
 }
@@ -254,15 +273,15 @@ private final class Said: Sendable {
 /// nothing, as a pass left to chance is no pass for GitHub to take.
 @Test func afterAFailedCheckEveryStepIsRunTheSecondTime() throws {
   let script =
-    "if [ -e again ]; then exit 0; fi; touch again; echo 'gate: stopped at p/build'; exit 1"
+    "if [ -e again ]; then exit 0; fi; touch again\n\(gateStopped("stopped at p/build"))"
   try withApp(gate: script) { folder, background in
     try runLate(background)
-    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all on 1\n")
+    #expect(text("\(folder)/ran") == "test --all --note on 1\ntest --all, told every step, on 1\n")
   }
 }
 
 @Test func aFailureIsToldWhateverTheOutputsBytesAndThoughTheLastPassIsGone() throws {
-  try withApp(gate: "printf '\\377\\ngate: failed at p/a\\n'; exit 1") { folder, background in
+  try withApp(gate: "printf '\\377\\n'\n\(gateStopped("failed at p/a"))") { folder, background in
     try FileManager.default.createDirectory(
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     var known = Known()
@@ -409,7 +428,7 @@ func aKeyInWhatReadsPrintedIsToldByItsKind(isJudged: Bool) throws {
 }
 
 @Test func aFailureNoSessionTakesIsKeptAndToldTheUserOnceAfterThreeHours() throws {
-  try withApp(gate: "echo 'gate: failed at p/a'; exit 1") { folder, background in
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
     try write(["tell": "#!/bin/sh\nexit 3\n"], in: folder)
     try runLate(background)
     var known = try background.read("app")
@@ -419,7 +438,7 @@ func aKeyInWhatReadsPrintedIsToldByItsKind(isJudged: Bool) throws {
     try background.write(known, of: "app")
     // another failure by then has waited as long
     try program(
-      "echo 'gate: failed at p/b'; exit 1", at: "\(folder)/gate")
+      gateStopped("failed at p/b"), at: "\(folder)/gate")
     try write(["state": "2"], in: "\(folder)/repository")
     try commit("second", in: "\(folder)/repository")
     try runLate(background)

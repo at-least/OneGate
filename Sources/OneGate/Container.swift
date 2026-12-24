@@ -33,7 +33,7 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
 /// `program` is the file the container is given as this program.
 func runInAContainer(
-  repository: Repository, names: [String],
+  repository: Repository, names: [String], secondTry: SecondTry? = nil,
   program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
 ) throws -> (status: Int32, on: String, times: RunTimes?) {
   let began = ContinuousClock.now
@@ -74,12 +74,11 @@ func runInAContainer(
     try shippedFromAnotherCommit(in: repository, tree: tree) == nil,
     try alreadyPassed(
       names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted, again: nil,
-      say: say)
+      secondTry: secondTry, say: say)
   {
-    // no more at the image, for what the run does after this
-    try WhereAGateStopped.nowhereItNames.writeForTheStarter()
     return (0, on, nil)
   }
+  secondTry?.sayWhatItIs(say)
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
@@ -150,6 +149,7 @@ func runInAContainer(
         + "recorded and one-gate shipped gives none: \(error)")
   }
   try add(line, toRecord: record)
+  try WhereAGateStopped.onceItsPassWasRecorded.writeForTheStarter()
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)

@@ -526,8 +526,12 @@
 
   /// A step that fails in the container is named by its gate to the one outside, and by that to the run nobody watches,
   /// whose note names it, and no line of the step's that reads like the gate's.
-  @Test func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep() throws {
-    let gate = describedGate([try step("unit", "echo 'gate: failed at planted/word'; exit 1")])
+  /// The second try runs in the clone, by `one-gate test`: a step of a run of all alone too.
+  @Test(arguments: ["", ", \"only-in-all\": true"])
+  func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep(more: String) throws {
+    let gate = describedGate([
+      try step("unit", "echo 'gate: failed at planted/word'; exit 1", more)
+    ])
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
       #expect(laidOut.end == .exited(0), "\(laidOut.text)")

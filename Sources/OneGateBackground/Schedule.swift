@@ -35,7 +35,7 @@ extension RunEnd {
   var failure: String? {
     switch self {
     case .passed, .notForThisSystem: nil
-    case .passedAtTheSecondRun(let failed): "once: \(failed)"
+    case .passedAtTheSecondRun(let failed), .foundAPass(let failed): "once: \(failed)"
     case .failed(let steps): steps
     }
   }
@@ -246,6 +246,7 @@ func decision(for known: Known, busy: String?, at now: Date) -> Decision {
       case .passed?: "passed"
       case .notForThisSystem?: "its gate does not run on this system"
       case .passedAtTheSecondRun(let failed)?: "passed at the second run (\(failed))"
+      case .foundAPass(let failed)?: "a pass was recorded once it had failed (\(failed))"
       case .failed(let steps)?: steps
       case nil: "never ran"
       }

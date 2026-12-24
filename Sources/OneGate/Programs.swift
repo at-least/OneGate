@@ -44,11 +44,14 @@ extension ProgramEnvironment {
   }
 }
 
+/// What a gate is told by the program that started it, of that one run alone: the files it says its place and where it
+/// stopped in, which a gate among its programs would write over, and that it is a second try, which such a gate is not.
+let variablesOfOneGate = [placeVariable, WhereAGateStopped.variable, SecondTry.variable]
+
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables without the files this gate says its place and where it stopped in, which a
-/// gate among its programs would write over; with `keepsItsFiles` those that `environment` gives are the program's own, and
-/// stay.
+/// its simctl. `start` is given the variables without those of `variablesOfOneGate`; with `keepsItsFiles` those that
+/// `environment` gives are the program's own, and stay.
 private func started(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
   keepsItsFiles: Bool = false,
@@ -62,7 +65,7 @@ private func started(
     // one that is both added and left out would be left out
     return try start(
       environment.without(
-        [placeVariable, WhereAGateStopped.variable].filter { !keepsItsFiles || given[$0] == nil }))
+        variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }))
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -101,7 +104,7 @@ package struct Running: ~Copyable, Sendable {
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has `grace`
-  /// seconds. It is given the files to say its place and its look in that `environment` names, which are its own.
+  /// seconds. It is given those of `variablesOfOneGate` that `environment` names, which are its own.
   package init(
     _ words: [String], in folder: String, environment: ProgramEnvironment,
     output: OutputDestination, errors: OutputDestination, endingWithin grace: Int

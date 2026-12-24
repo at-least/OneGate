@@ -808,7 +808,8 @@ private func commitAKey(in folder: String) throws {
   #expect(!showsAnyOfTheToken(endOfOutput("a\n\(madeUpToken) \(filled)\n")))
 
   #expect(
-    failureKey(inEndOf: "a\n\(pem.split(separator: "\n").dropLast().joined(separator: "\n"))\n")
+    failureKey(
+      of: nil, inEndOf: "a\n\(pem.split(separator: "\n").dropLast().joined(separator: "\n"))\n")
       == "no step it names, its last line: <\(inPEM)>")
 }
 

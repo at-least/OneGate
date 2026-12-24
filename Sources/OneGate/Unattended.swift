@@ -29,8 +29,8 @@ private struct Ready {
 /// `one-gate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
 /// status and the last lines printed, as another program sent it to this machine and nobody sees more. A pass is noted
 /// as `--note` does; after a failure the failed steps run once more, and what failed is noted in `failuresRef`, or,
-/// where it passed then or the cause may be the machine's (`isOfTheCommit`), in `undecidedRef`: a pass after what may be
-/// the machine's is told as the latter, as nothing is left to be looked for in the commit. `program` is the file of
+/// where it passed then, a pass of every step was recorded meanwhile or the cause may be the machine's (`isOfTheCommit`), in
+/// `undecidedRef`: a pass after what may be the machine's is told as the latter, as nothing is left to be looked for in the commit. `program` is the file of
 /// this one, which runs the gate, and `words` are those after `test`.
 ///
 /// What it needs (`NeedOfAnUnattendedRun`) is looked at before the first run, and what is lacking ends with `couldNotRun`.
@@ -42,21 +42,15 @@ func runUnattended(
     do {
       let ready = try ready(words, in: folder, home: home, program: program, say: say)
       let name = ready.name
-      let run = try inFolder { scratch in
-        let stopped = "\(scratch)/stopped"
-        return try wholeRun(by: program) { words in
-          try WhereAGateStopped.nowhereItNames.write(to: stopped)
-          var ran = try runOfAGate(
-            words, of: name, in: ready.repository.root,
-            environment: [WhereAGateStopped.variable: stopped], logs: ready.logs,
-            began: { logs.append($0) }, say: say)
-          ran.stopped = try WhereAGateStopped.read(from: stopped)
-          return ran
-        }
+      let run = try wholeRun(by: program, recordBefore: RecordBefore(in: ready.repository.root)) {
+        words, variables in
+        try runOfAGate(
+          words, of: name, in: ready.repository.root, environment: variables, logs: ready.logs,
+          began: { logs.append($0) }, say: say)
       }
       guard let run else {
         fatalError(
-          "wholeRun(by:givesWay:firstEnded:_:) answers nil for a run that gives way, and none was asked to"
+          "wholeRun(by:recordBefore:givesWay:firstEnded:_:) answers nil for a run that gives way, and none was asked to"
         )
       }
       return try told(run, ready, say: say)
@@ -94,7 +88,7 @@ private func ready(
     program: program, repository: repository, name: try reviewedName(of: repository.root),
     commit: commit, logs: logs,
     record: record,
-    recorded: try linesRecorded(in: record))
+    recorded: try linesOfARecord(record))
 }
 
 private let notedAsUndecided =
@@ -133,15 +127,24 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
         "\(files)\ngate: \(of) passed every step, and origin has the note of it, \(noteRef(of: .current))"
       ))
     return 0
-  case .passedAtTheSecondRun(let failed):
-    // after a check the second run was of every step, whose pass the next --note would tell of as that of a first run
-    try forgetPasses(in: ready.record, notIn: ready.recorded)
+  case .passedAtTheSecondRun(let failed), .foundAPass(let failed):
+    // at a pass found no pass is noted from here either: a step failed all the same, which exit status 0 would hide, and
+    // the next --note of this clone finds that pass and notes it, with no step run
+    let then =
+      run.end == .foundAPass(failed: failed)
+      ? (said: run.failures[0].whosePass, inShort: "the files have a pass")
+      : (said: "passed when it ran once more", inShort: "the second passed")
+    if run.end == .passedAtTheSecondRun(failed: failed) {
+      // after a check the second run was of every step, whose pass the next --note would tell of as that of a first run
+      try forgetPasses(in: ready.record, notIn: ready.recorded)
+    }
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
-    ended = "\(failed), and passed when it ran once more"
+    ended = "\(failed), and \(then.said)"
     status = isTheCommits ? passedAtTheSecondRunAlone : notSurelyTheCommits
     if !isTheCommits {
-      inPlaceOfAMend = nothingIsWrong + "the first run, and the second passed: mend nothing of it."
+      inPlaceOfAMend =
+        nothingIsWrong + "the first run, and \(then.inShort): mend nothing of it."
     }
   case .failed(let failed) where !isTheCommits:
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)

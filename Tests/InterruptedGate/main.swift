@@ -260,12 +260,35 @@ if place == "unattended" {
       ["--all", "--note", Run.unattended], in: FileManager.default.currentDirectoryPath,
       home: NSHomeDirectory(), program: CommandLine.arguments[0], say: say))
 }
+if place == "as-one-gate" {
+  // the words after it as one-gate runs them, whose passes are of this program: so one in a container's place is of the
+  // program that "test" began it by
+  exit(
+    oneGate(
+      Array(CommandLine.arguments.dropFirst(2)), in: FileManager.default.currentDirectoryPath,
+      home: NSHomeDirectory(), testMain: { _ in fatalError("no test runs test-main by it") }))
+}
+if place == "test", !CommandLine.arguments.contains("--all") {
+  // the second try of "unattended", for the steps that failed, which is in no container: by the program one-gate built
+  // beside this one, given what this one was told of its run
+  let end = exitOnError {
+    let folder = (try ownProgram() as NSString).deletingLastPathComponent
+    return try Running(
+      ["\(folder)/one-gate"] + CommandLine.arguments.dropFirst(),
+      in: FileManager.default.currentDirectoryPath,
+      environment: .ofThisProcess(adding: environmentOfTheGate), output: .ofThisProcess,
+      errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd
+    ).wait()
+  }
+  guard case .exited(let status) = end else { fatalError("one-gate test ended with \(end)") }
+  exit(status)
+}
 if place == "whole-run-in-a-container" || place == "test" {
   // of the folder's checkout, by the docker the PATH holds
   let ran = exitOnError {
     try runInAContainer(
       repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
-      program: { "/bin/sh" }, say: say)
+      secondTry: try SecondTry.ofThisRun(.all), program: { "/bin/sh" }, say: say)
   }
   exit(ran.status)
 }

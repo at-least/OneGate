@@ -296,8 +296,9 @@ package struct Background: Sendable {
     }
     guard
       let run = try wholeRun(
-        by: oneGate, givesWay: givesWay, firstEnded: { known.owedNote = $0 ? tip : nil },
-        { try test($0, of: name, in: worktree) })
+        by: oneGate, recordBefore: RecordBefore(in: worktree.path), givesWay: givesWay,
+        firstEnded: { known.owedNote = $0 ? tip : nil },
+        { try test($0, of: name, in: worktree, adding: $1) })
     else { return }
     let end = run.end
     if run.isNotNoted { log("\(name): it passed, and is noted at a later look") }
@@ -357,10 +358,13 @@ package struct Background: Sendable {
       told, of: failure, replacing: known.undeliveredReads)
   }
 
-  private func test(_ words: [String], of name: String, in worktree: Worktree) throws -> GateRun {
+  private func test(
+    _ words: [String], of name: String, in worktree: Worktree,
+    adding variables: [String: String] = [:]
+  ) throws -> GateRun {
     try runOfAGate(
-      words, of: name, in: worktree.path, environment: worktree.variables,
-      logs: "\(folder)/logs", say: say)
+      words, of: name, in: worktree.path,
+      environment: worktree.variables.merging(variables) { $1 }, logs: "\(folder)/logs", say: say)
   }
 
   /// A worktree the background runs a gate in, and the variables git and the gate are run with there.

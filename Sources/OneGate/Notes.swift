@@ -11,7 +11,7 @@ func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lo
 package let passedWithNoNote: Int32 = 75
 
 /// The exit status of `one-gate test --all --note --unattended` where the first run failed as the commit's failure does
-/// (`isOfTheCommit`), and the second passed.
+/// (`isOfTheCommit`), and the second passed, or found a pass of every step recorded meanwhile.
 let passedAtTheSecondRunAlone: Int32 = 76
 
 /// The exit status of `one-gate test --all --note --unattended` where the run failed and the cause may be the machine's or
