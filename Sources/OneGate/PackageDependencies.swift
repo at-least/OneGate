@@ -491,7 +491,7 @@ struct PackagesKept: Codable {
         resolved.dependencies.map { (package: $0, by: String?.none) }
         + resolved.takenByOthersAlone()
       // the copy stands at the package's own path under a folder that is gone when a mend is read
-      let own = URL(fileURLWithPath: folder).standardizedFileURL.path
+      let own = try realPath(folder)
       let copied = resolved.path.hasSuffix(own) ? "\(resolved.path.dropLast(own.count))/" : nil
       let packages = try atOnce(all) { package, by in
         // one taken by its folder has that folder for its URL
@@ -606,8 +606,10 @@ private struct PackageResolved: Decodable {
 /// Gives `work` a copy of the package in `folder` for SwiftPM to resolve, which writes its build folder and its
 /// Package.resolved beside the manifest. The manifest and the Package.resolved it has are copied, and of its build folder
 /// what SwiftPM fetched, without which it asks each package's remote again. All else is a link: what the package holds,
-/// and what stands beside each folder on the way to it, by which a manifest may name another package (`../words`). `why`
-/// is what the packages are resolved for, told where SwiftPM does not answer.
+/// and what stands beside each folder on the way to it, by which a manifest may name another package (`../words`). The way
+/// is the real one, as git names a repository, so that a path SwiftPM tells is the reader's own once the copy's folder is
+/// taken off: URL's `standardizedFileURL` would take macOS's `/private` off it too. `why` is what the packages are
+/// resolved for, told where SwiftPM does not answer.
 private func inACopy<Result>(
   ofPackage folder: String, resolvedAs why: String, _ work: (_ copy: String) throws -> Result
 ) throws -> Result {
@@ -619,7 +621,7 @@ private func inACopy<Result>(
       }
     }
     var at = ""
-    for next in URL(fileURLWithPath: folder).standardizedFileURL.pathComponents.dropFirst() {
+    for next in try realPath(folder).split(separator: "/").map(String.init) {
       // of a folder this user may pass through and not list, SwiftPM says which package it then does not find
       if FileManager.default.isReadableFile(atPath: "\(at)/") {
         let beside = try FileManager.default.contentsOfDirectory(atPath: "\(at)/")
