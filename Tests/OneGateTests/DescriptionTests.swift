@@ -285,6 +285,46 @@ private func smoke(_ keys: String) -> String {
   }
 }
 
+/// What it runs on was built by an earlier run then, of whatever files stood there.
+@Test func anEntryThatRunsOnABuildThatItsOwnPartMakesAfterItIsRefused() {
+  let judge = #""run": ["scripts/fuzz.sh", "server/.build/release/judge"], "fix": "b""#
+  let build = "{\"check\": \"build\", \(buildOfServer)}"
+  let always = #""always-runs": true"#
+  func told(_ taker: String, _ maker: String, _ its: String) -> String {
+    "one-gate.json:2: the \(taker) server/smoke runs on a build that the \(maker) makes, and that \(its) stands after this "
+      + "one, so the build that lies there may be another branch's: add to the part server, before it, a check with "
+      + "\"run\": [\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\", in place of a script there that builds it, "
+      + "which is not seen"
+  }
+  let check = "{\"check\": \"smoke\", \(judge)}"
+  #expect(
+    refusal(file(checks: "\(check), \(build)"))
+      == told("check", "check server/build", "check") + ", or write the check build before it")
+  #expect(
+    refusal(file(checks: check, steps: releaseBuild))
+      == told("check", "step server/release-build", "step"))
+  let reads = #""reads": ["server", "scripts"]"#
+  #expect(
+    refusal(file(steps: "\(smoke(reads)), \(releaseBuild)"))
+      == told("step", "step server/release-build", "step")
+      + ", or write the step release-build before it, with \"needs\": [\"release-build\"] in this one, as that step may be "
+      + "skipped by itself")
+  let alwaysBuilt = releaseBuild.replacing(reads, with: always)
+  #expect(
+    refusal(file(steps: "\(smoke(always)), \(alwaysBuilt)"))
+      == told("step", "step server/release-build", "step")
+      + ", or write the step release-build before it")
+  // the mends, and one that is built once more after it
+  for right in [
+    file(checks: "\(build), \(check)"), file(steps: "\(alwaysBuilt), \(smoke(always))"),
+    file(steps: "\(releaseBuild), \(smoke("\"needs\": [\"release-build\"], \(reads)"))"),
+    file(checks: "\(build), \(check)", steps: releaseBuild),
+  ] {
+    let refused = refusal(right)
+    #expect(refused == nil, "\(right): \(refused ?? "")")
+  }
+}
+
 /// Such a description is refused for that, and is read to its end first.
 @Test func stepsThatNeedThemselvesOrEachOtherAreRefused() {
   let reads = #""reads": ["server", "scripts"]"#

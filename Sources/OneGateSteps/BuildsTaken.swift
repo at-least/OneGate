@@ -127,8 +127,8 @@ extension DescriptionReader {
   /// Refuses an entry that takes the build of a package from another that may be skipped where this one runs. A step is
   /// skipped by itself on a branch where it passed for what it `"reads"`, but where the entry `"needs"` it, and a part is
   /// skipped whole where each check and step of it has `"reads"`; the build that then lies there is of whatever branch was
-  /// built last. The entry would run on that one, and its pass be kept for files it never ran on. One of a part that
-  /// stands after the entry's makes its build too late. A `"swift-test"` is held to a check of its own part already
+  /// built last. The entry would run on that one, and its pass be kept for files it never ran on. One that stands after
+  /// the entry, in its part or in another, makes its build too late. A `"swift-test"` is held to a check of its own part already
   /// (`refuseTestsNoCheckBuilds`).
   mutating func refuseBuildsOfAnotherBranch(in made: Description) {
     for (at, part) in made.parts.enumerated() {
@@ -142,13 +142,15 @@ extension DescriptionReader {
           }.first
           guard let maker else { continue }
           let its = maker.isAStep ? "step" : "check"
+          let kind = index < part.checks.count ? "check" : "step"
           let fix =
-            maker.part == part.name
-            ? needing(maker, by: entry)
-            : mend(of: maker, for: index < part.checks.count ? "check" : "step", in: part)
+            maker.part != part.name
+            ? mend(of: maker, for: kind, in: part)
+            : maker.isAfter
+              ? standingBefore(maker, for: kind, in: part) : needing(maker, by: entry)
           refuse(
             entry.line,
-            "the \(index < part.checks.count ? "check" : "step") \(part.name)/\(entry.name) runs on a build that the \(its) "
+            "the \(kind) \(part.name)/\(entry.name) runs on a build that the \(its) "
               + "\(maker.part)/\(maker.entry.name) makes, \(maker.why): \(fix)")
           break
         }
@@ -166,9 +168,25 @@ extension DescriptionReader {
       + check(making: maker)
   }
 
-  private func mend(of maker: Maker, for kind: String, in part: DescribedPart) -> String {
+  private func aCheckOfItsOwn(making maker: Maker, in part: DescribedPart) -> String {
     "add to the part \(part.name), before it, a check with \(check(making: maker)), in place of a script there that builds it, "
-      + "which is not seen, or write "
+      + "which is not seen"
+  }
+
+  /// For one of the entry's own part that makes the build after it; no step runs before a check.
+  private func standingBefore(_ maker: Maker, for kind: String, in part: DescribedPart) -> String {
+    let its = maker.isAStep ? "step" : "check"
+    let needs = "\"\(DescriptionKey.needs.rawValue)\": [\"\(maker.entry.name)\"]"
+    return aCheckOfItsOwn(making: maker, in: part)
+      + (maker.isAStep && kind == "check"
+        ? ""
+        : ", or write the \(its) \(maker.entry.name) before it"
+          + (maker.isAStep && maker.entry.reads != nil
+            ? ", with \(needs) in this one, as that step may be skipped by itself" : ""))
+  }
+
+  private func mend(of maker: Maker, for kind: String, in part: DescribedPart) -> String {
+    aCheckOfItsOwn(making: maker, in: part) + ", or write "
       + (maker.isAStep
         ? "it as a step of the part \(maker.part), with \"\(DescriptionKey.needs.rawValue)\": [\"\(maker.entry.name)\"]"
         : "this \(kind) in the part \(maker.part)")
@@ -194,6 +212,8 @@ extension DescriptionReader {
     let entry: DescribedEntry
     let build: BuildOfAPackage
     let isAStep: Bool
+    /// Whether it runs once the entry that takes the build has ended.
+    let isAfter: Bool
     let why: String
   }
 
@@ -224,8 +244,19 @@ extension DescriptionReader {
       found =
         found
         ?? Maker(
-          part: part.name, entry: step, build: build, isAStep: true,
+          part: part.name, entry: step, build: build, isAStep: true, isAfter: false,
           why: "and that step may be skipped by itself, as it has \(reads), and \(anothers)")
+    }
+    for (place, later) in (part.checks + part.steps).enumerated() where place > index {
+      guard let build = made(by: later, of: part) else { continue }
+      let isAStep = place >= part.checks.count
+      found =
+        found
+        ?? Maker(
+          part: part.name, entry: later, build: build, isAStep: isAStep, isAfter: true,
+          why:
+            "and that \(isAStep ? "step" : "check") stands after this one, so the build that lies there may be another branch's"
+        )
     }
     for (its, other) in description.parts.enumerated() where its != at {
       let isSkipped = (other.checks + other.steps).allSatisfy {
@@ -247,7 +278,10 @@ extension DescriptionReader {
             : "and that part may be skipped, as each check and step of it has \(reads), and \(anothers)"
         }
         found =
-          found ?? Maker(part: other.name, entry: maker, build: build, isAStep: isAStep, why: why)
+          found
+          ?? Maker(
+            part: other.name, entry: maker, build: build, isAStep: isAStep, isAfter: its > at,
+            why: why)
       }
     }
     return found
