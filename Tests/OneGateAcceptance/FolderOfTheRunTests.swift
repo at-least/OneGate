@@ -24,7 +24,7 @@ private struct Machine {
 
   /// The runs' folders, each of which has its file, and no file has none.
   func runs() throws -> [String] {
-    let folders = try names().filter { $0.hasPrefix("og+") }
+    let folders = try names().filter { $0.hasPrefix("og-") }
     let files = try FileManager.default.contentsOfDirectory(atPath: ofTheFiles).sorted()
     guard files == folders else { throw Refused("the folders \(folders) have the files \(files)") }
     return folders
@@ -71,7 +71,7 @@ func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
     #expect(run.end == .exited(ends == "true" ? 0 : 1), "\(run.text.asOneLog)")
     let its = try said("its", beside: repository)
-    #expect(its.wholeMatch(of: /.*\/og\+[A-Za-z0-9]{6}\/?/) != nil, "\(its)")
+    #expect(its.wholeMatch(of: /.*\/og-[A-Za-z0-9]{6}\/?/) != nil, "\(its)")
     #expect(try said("made", beside: repository).contains(its), "\(its)")
     #expect(try machine.runs() == [])
     #expect(try machine.names().count == 1, "\(run.text.asOneLog)")
@@ -122,7 +122,7 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
     #expect(inner.deletingLastPathComponent().path == holding, "\(inner)")
     #expect(inner.lastPathComponent != outer.lastPathComponent)
     let left = try said("left", beside: repository)
-    #expect(!left.contains("og+"), "\(left)")
+    #expect(!left.contains("og-"), "\(left)")
     #expect(try machine.runs() == [])
   }
 }
@@ -151,7 +151,7 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
         [ -e "$(cat ../outer)" ] || echo "the outer's is gone"
         echo >../goes-on
         until [ -e ../ended ]; do sleep 0.05; done
-        while ls -d "$TMPDIR"/og+* >../left 2>&1; do sleep 0.05; done
+        while ls -d "$TMPDIR"/og-* >../left 2>&1; do sleep 0.05; done
         """#, "sh", try besideTheTests("one-gate"),
       ], in: repository,
       environment: .ofThisProcess(adding: [
@@ -205,7 +205,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     let its = try said("its", beside: repository).split(separator: "\n").sorted()
     try #require(its.count == 2, "\(its)")
     #expect(its[0] == "/kite")
-    #expect(its[1].contains("/og+"), "\(its)")
+    #expect(its[1].contains("/og-"), "\(its)")
   }
 }
 
@@ -221,10 +221,10 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     #expect(killed.end == .signaled(SIGKILL), "\(killed.text.asOneLog)")
     let left = try machine.runs()
     #expect(left.count == 1, "\(left)")
-    try machine.plant(["a": "a"], inTheRun: "og+aliveA")
-    let others = ["gate-kite-1-aaaaaa/a", "og+aaaaaa/a", "og+a/a"]
+    try machine.plant(["a": "a"], inTheRun: "og-aliveA")
+    let others = ["gate-kite-1-aaaaaa/a", "og-aaaaaa/a", "og-a/a"]
     try write(Dictionary(uniqueKeysWithValues: others.map { ($0, "a") }), in: machine.folder)
-    let held = unsafe open("\(machine.ofTheFiles)/og+aliveA", O_RDONLY | O_CLOEXEC)
+    let held = unsafe open("\(machine.ofTheFiles)/og-aliveA", O_RDONLY | O_CLOEXEC)
     defer { close(held) }
     #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
 
@@ -235,10 +235,10 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
         next.text.asOneLog.contains("one-gate: \(said) of runs that have ended, in "),
         "\(next.text.asOneLog)")
     }
-    for name in others + ["og+aliveA/a"] {
+    for name in others + ["og-aliveA/a"] {
       #expect(isThere("\(machine.folder)/\(name)"), "\(name): \(next.text.asOneLog)")
     }
-    #expect(isThere("\(machine.ofTheFiles)/og+aliveA"))
+    #expect(isThere("\(machine.ofTheFiles)/og-aliveA"))
     #expect(!isThere("\(machine.folder)/\(left[0])"), "\(next.text.asOneLog)")
     #expect(isThere("\(repository)/src/a"))
     let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
@@ -250,13 +250,13 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 /// are. The run's own is told by its device and its inode.
 @Test func aFolderOfAnotherProgramUnderARunsNameStands() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
-    try machine.plant(["a": "a"], inTheRun: "og+others", made: repository)
-    try write(["og+images/a": "a", "images/a": "a", "abcdef/a": "a"], in: machine.ofTheFiles)
+    try machine.plant(["a": "a"], inTheRun: "og-others", made: repository)
+    try write(["og-images/a": "a", "images/a": "a", "abcdef/a": "a"], in: machine.ofTheFiles)
     let run = try oneGate("systems", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    #expect(isThere("\(machine.folder)/og+others/a"))
-    #expect(!isThere("\(machine.ofTheFiles)/og+others"), "the run's own is gone, so its file goes")
-    for name in ["og+images/a", "images/a", "abcdef/a"] {
+    #expect(isThere("\(machine.folder)/og-others/a"))
+    #expect(!isThere("\(machine.ofTheFiles)/og-others"), "the run's own is gone, so its file goes")
+    for name in ["og-images/a", "images/a", "abcdef/a"] {
       #expect(isThere("\(machine.ofTheFiles)/\(name)"), "\(name)")
     }
   }
@@ -265,19 +265,19 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 /// Its file says no folder yet: what it made is empty, and a folder that holds something is another program's.
 @Test func aRunKilledBeforeItsFileSaysItsFolderLeavesNothing() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
-    for name in ["og+empty1", "og+gone11", "og+others"] {
+    for name in ["og-empty1", "og-gone11", "og-others"] {
       try machine.plant(fileOfTheRun: name, holding: "")
     }
-    try machine.plant(fileOfTheRun: "og+halfAA", holding: "66306 12")
-    for made in ["og+empty1", "og+halfAA"] {
+    try machine.plant(fileOfTheRun: "og-halfAA", holding: "66306 12")
+    for made in ["og-empty1", "og-halfAA"] {
       try FileManager.default.createDirectory(
         atPath: "\(machine.folder)/\(made)", withIntermediateDirectories: false)
     }
-    try write(["og+others/a": "a"], in: machine.folder)
+    try write(["og-others/a": "a"], in: machine.folder)
     let run = try oneGate("systems", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    #expect(try machine.names().filter { $0.hasPrefix("og+") } == ["og+others"])
-    #expect(isThere("\(machine.folder)/og+others/a"))
+    #expect(try machine.names().filter { $0.hasPrefix("og-") } == ["og-others"])
+    #expect(isThere("\(machine.folder)/og-others/a"))
     #expect(try FileManager.default.contentsOfDirectory(atPath: machine.ofTheFiles) == [])
   }
 }
@@ -286,7 +286,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 /// at the file of a killed run goes on without a word, as does the one that removes it.
 @Test func manyRunsThatBeginAtOnceSayNothingOfTheirFolders() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
-    for at in 100..<140 { try machine.plant(["a/b": "a"], inTheRun: "og+end\(at)") }
+    for at in 100..<140 { try machine.plant(["a/b": "a"], inTheRun: "og-end\(at)") }
     let run = try attempt(
       [
         "sh", "-c",
@@ -305,7 +305,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 /// The next run removes the rest.
 @Test func noFolderOfAKilledRunIsBegunAfterASignal() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
-    for name in ["og+ended1", "og+ended2"] { try machine.plant(["a": "a"], inTheRun: name) }
+    for name in ["og-ended1", "og-ended2"] { try machine.plant(["a": "a"], inTheRun: name) }
     let run = try attempt(
       [try besideTheTests("interrupted-gate"), "deletes-folders-of-ended-runs"], in: repository,
       environment: .ofThisProcess(adding: machine.environment))
@@ -429,7 +429,7 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
       try #require(folders.count == 4, "\(folders)")
       let names = Set(folders.map { URL(fileURLWithPath: $0).lastPathComponent })
       #expect(names.count == 1, "\(folders)")
-      #expect(names.first?.wholeMatch(of: /og\+[A-Za-z0-9]{6}/) != nil, "\(folders)")
+      #expect(names.first?.wholeMatch(of: /og-[A-Za-z0-9]{6}/) != nil, "\(folders)")
       #expect(folders[0].contains("/C/"), "\(folders)")
       #expect(folders[1].contains("/T/"), "\(folders)")
       #expect(folders[3].hasSuffix("/"), "\(folders)")

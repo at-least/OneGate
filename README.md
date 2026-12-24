@@ -1077,7 +1077,7 @@ lock files). A gate that a step starts makes its own beside that of the gate aro
 in a folder that the step names by `TMPDIR` where it does. `inAFolderOfTheRun` in
 Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 
-- Its path is `<temporary folder>/og+<six letters>`. It is that short for the sockets that tests make below it, whose paths
+- Its path is `<temporary folder>/og-<six letters>`. It is that short for the sockets that tests make below it, whose paths
   the system bounds; `aSocketsPathHasRoomBelowTheFolderOfARun` holds how many bytes are left.
 - On macOS Foundation asks the system for the temporary folder and reads `TMPDIR` only where the system has no answer, so
   a run also sets `DIRHELPER_USER_DIR_SUFFIX` to its folder's name, by which the system answers with that folder. It is in

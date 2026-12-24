@@ -7,8 +7,9 @@ package enum FolderOfTheRun {
   @TaskLocal static var current: FolderOfARun?
 
   /// How each one's name begins, with a character that mkdtemp writes in no name, so that no other program makes one by
-  /// chance. It is short, as a program makes a socket below, whose path has `bytesOfASocketsPath` at the most.
-  static let beginningOfAName = "og+"
+  /// chance, and one that a regular expression, a shell and a decoder of web forms each read as itself, as programs write
+  /// the path into all three (`postgres://…?host=<the path>`). It is short, as a program makes a socket below, whose path has `bytesOfASocketsPath` at the most.
+  static let beginningOfAName = "og-"
   private static let letters = Array(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
   private static let lettersOfAName = 6

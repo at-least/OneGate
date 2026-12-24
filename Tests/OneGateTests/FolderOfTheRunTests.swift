@@ -20,9 +20,16 @@ import Testing
 @Test func aRunsNameIsToldFromEveryOther() {
   let name = FolderOfTheRun.newName()
   #expect(FolderOfTheRun.isAName(name))
-  for other in ["", "og", "og+", "og+abcde", "og+abcdefg", "og+abc.ef", "og-abcdef", "x\(name)"] {
+  for other in ["", "og", "og-", "og-abcde", "og-abcdefg", "og-abc.ef", "og+abcdef", "x\(name)"] {
     #expect(!FolderOfTheRun.isAName(other), "\(other)")
   }
+}
+
+/// A program puts its temporary folder's path into an extended regular expression, a web form's text or a shell's words.
+@Test func aRunsNameIsReadAsItIsWhereverItIsWritten() throws {
+  let name = FolderOfTheRun.newName()
+  #expect(name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }, "\(name)")
+  #expect(try name.wholeMatch(of: Regex(name)) != nil, "\(name)")
 }
 
 @Test func theMachinesFolderIsToldFromTheFolderOfTheRunAround() {
@@ -83,7 +90,7 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
       in: PlacesOfARun(temporary: "\(folder)/T", cache: "\(folder)/none"))
     defer { close(files.descriptor) }
     let refused = #expect(throws: Refused.self) { try files.newFolder() }
-    #expect(refused?.description.contains("\(folder)/none/og+") == true, "\(refused)")
+    #expect(refused?.description.contains("\(folder)/none/og-") == true, "\(refused)")
     let left = try FileManager.default.subpathsOfDirectory(atPath: "\(folder)/T").sorted()
     #expect(left == ["a", FolderOfTheRun.nameOfTheFiles])
   }
