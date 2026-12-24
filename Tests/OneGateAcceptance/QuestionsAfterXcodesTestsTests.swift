@@ -265,11 +265,11 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   #expect(ran.end == .exited(0), "\(ran.text)")
   // the one that never answers may be ended before it has written what it was asked
   if seconds == secondsUntilATestGivesUp {
-    #expect(ran.asked == "-x ReportCrashService\n")
+    #expect(ran.asked == "-U 501 -x ReportCrashService\n")
   }
   #expect(
     ran.says(
-      "tests: pgrep -x ReportCrashService, asked whether macOS was still writing the report of a crash, gave no answer ("
+      "tests: pgrep -U 501 -x ReportCrashService, asked whether macOS was still writing the report of a crash, gave no answer ("
         + why), "\(ran.text)")
   #expect(
     ran.says(
@@ -278,8 +278,7 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 }
 
 /// A report that is written as the tests run already may be of a crash before them, though it be of the same bundle, as where
-/// two entries share a build: it says when its crash was. Nobody waits for it before the tests, nor after them where the log
-/// tells that no report is being written.
+/// two entries share a build: it says when its crash was. Nobody waits for it before the tests.
 @Test func aReportThatComesLateOfACrashBeforeTheTestsIsNoneOfTheirs() throws {
   let before = "xctest-2025-12-24-140100.ips"
   let late = ofTheTests.replacing("2126-12-24", with: "2025-12-24")
@@ -290,7 +289,7 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   ])
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.says("\(passed)\(ran.reports)/\(before)"), "\(ran.text)")
-  #expect(ran.asked == "")
+  #expect(ran.asked == "-U 501 -x ReportCrashService\n")
   let failed = try runOfTestsThatFail(
     ["flies()": [crash()]], reports: [first: report(), before: late])
   #expect(failed.text.contains("\(passed)\(failed.reports)/\(before)"), "\(failed.text)")
@@ -1260,21 +1259,30 @@ private func whereMacOSsLogCannotBeReadItsReportsAloneDecide(
           "macOS's log cannot be read for the crashes since these tests began, so its reports alone"
       )
       .count == 2, "\(ran.text)")
-    #expect(ran.asked.hasSuffix("-x ReportCrashService\n"), "\(ran.text)")
+    #expect(ran.asked == "-U 501 -x ReportCrashService\n", "\(ran.text)")
   }
 }
 
-/// macOS took up a crash within 0.3 s of the end of its process, so the log is not asked before a time has gone by.
-@Test func macOSsLogIsNotAskedAtOnceAsTheTestsEnd() throws {
-  let times = #"date +%s >>"$state/reports/times""#
+/// A ReportCrashService that runs may have written no line yet, on a busy Mac later than the second that is waited for.
+@Test func macOSsLogIsAskedOnceNoReporterOfTheUsersRunsAnyMore() throws {
   let ran = try run(
-    [
-      "run-does": times,
-      "log-does": times
-        + #"; [ $(($(tail -1 "$state/reports/times") - $(head -1 "$state/reports/times"))) -ge 2 ] || exit 7"#,
-    ], seconds: Seconds(untilTheLog: 3))
-  #expect(ran.end == .exited(0), "\(ran.text)")
-  #expect(!ran.text.contains("cannot be read"), "\(ran.text)")
+    ranIn411.merging(tells(411)) { $1 }.merging([
+      // runs as it is asked for the first time, and has told the log of its crash by the second
+      "pgrep-does": #"[ -e "$state/ran" ] || { touch "$state/ran"; exit 0; }; touch "$state/told""#,
+      "log-does": #"[ -e "$state/told" ] || { echo '{"count":0,"finished":1}'; exit; }"#,
+    ]) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.says("a process that held them crashed as it exited: "), "\(ran.text)")
+  #expect(
+    ran.asked == "-U 501 -x ReportCrashService\n-U 501 -x ReportCrashService\n", "\(ran.asked)")
+  for (does, why) in [
+    ("exit 0", "macOS was still writing the report of a crash after 1 s: "),
+    ("exit 3", "asked whether macOS was still writing the report of a crash, gave no answer ("),
+  ] {
+    let notKnown = try run(["pgrep-does": does], seconds: Seconds(forAReport: 1))
+    #expect(notKnown.end == .exited(0), "\(notKnown.text)")
+    #expect(notKnown.says(why), "\(notKnown.text)")
+  }
 }
 
 /// The log tells of a crash first, and what came of its report once macOS has written that.

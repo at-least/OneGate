@@ -27,7 +27,7 @@ package struct CrashInTheLog: Equatable, Sendable {
 package struct CrashesInTheLog: Equatable, Sendable {
   package fileprivate(set) var ended: [CrashInTheLog] = []
   /// The numbers of the processes whose report macOS still wrote.
-  package fileprivate(set) var underWay: [Int32] = []
+  package internal(set) var underWay: [Int32] = []
 
   /// Those since `start` of processes named `processes` of which `held` has no report: macOS saved none, or it is gone.
   func withNoReport(
@@ -42,44 +42,137 @@ package struct CrashesInTheLog: Equatable, Sendable {
   func tells(ofA process: String) -> Bool { ended.contains { $0.process == process } }
 }
 
-/// The crashes of processes of `questions.user` that macOS's log tells of since `start`. It is asked no sooner than
-/// `questions.secondsUntilTheLog` after the tests' `end`, and again while it tells of one whose report is not done, for
-/// `questions.secondsForAReport`. It throws where the log cannot be read, or not to its end.
-///
-/// The log is what tells of a crash that macOS saved no report of (`reportsMacOSKeeps`). As recorded on macOS 27.3.1 on
-/// 2026-12-25, of 32 crashes:
-/// - macOS starts one ReportCrashService for each, so that two at one time are told apart by the number of that process,
-///   which stands in each of its lines beside the number of the one that crashed, its name and what came of the report.
-/// - The first line of a crash came within 0.3 s of the end of its process, and the last within 0.5 s, and an answer held
-///   lines written after it was asked for. So a second is waited for: a crash that macOS takes up later than that, as on a
-///   busy Mac, is not seen here.
-/// - Only what is read here is of the level that `log show` prints unasked and macOS keeps on the disk. The line that has
-///   the number and the name in one ("osa_update: Pid …") is of the level below it, and is not read.
-/// - An exit test that crashes as it is to is there too, by a ReportCrashService of root's, where that of a crash that
-///   nobody meant is the user's own: the lines of another user are left out.
+/// Whether a ReportCrashService of a user's runs.
+enum ReporterOfCrashes: Equatable {
+  case none
+  case runs
+  /// With what is said of the question.
+  case notKnown(String)
+
+  init(asking questions: QuestionsAfterXcodesTests) throws {
+    // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
+    let words = ["pgrep", "-U", "\(questions.user)", "-x", reportWriter]
+    func noAnswer(as why: String) throws -> ReporterOfCrashes {
+      try refuseIfInterrupted()
+      return .notKnown(
+        "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer "
+          + "(\(onOneLineWithoutKeys(why)))")
+    }
+    let ended: End
+    let text: OutputAndErrors
+    do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
+      self = try noAnswer(as: "\(error)")
+      return
+    }
+    switch ended {
+    case .exited(0): self = .runs
+    // what pgrep ends with where it finds none
+    case .exited(1): self = .none
+    default:
+      let text = text.asOneLog
+      self = try noAnswer(as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+    }
+  }
+}
+
+/// macOS's log as it was asked for crashes, and why a crash may be missing from it, or a report from their folder, all the
+/// same: macOS was still writing one, or whether it was is not known, as on a busy Mac. That says nothing of the tests.
+struct CrashesAsked {
+  let log: Result<CrashesInTheLog, any Error>
+  let notWhole: String?
+
+  /// Asked no sooner than `questions.secondsUntilTheLog` after the tests' `end`; then once no reporter runs, so that all that
+  /// one wrote is in the log; and again while the log tells of a report that is not done. All that waits for
+  /// `questions.secondsForAReport` at the most, by `clock`, and `sleep` lets it go on. A log that cannot be read is asked
+  /// once, and its reports are whole then as no reporter runs.
+  init(
+    after end: ContinuousClock.Instant, within questions: QuestionsAfterXcodesTests,
+    clock: () -> ContinuousClock.Instant, sleep: (Duration) -> Void,
+    reporter: () throws -> ReporterOfCrashes, log ask: () throws -> CrashesInTheLog
+  ) throws {
+    let early = clock().duration(to: end + .seconds(questions.secondsUntilTheLog))
+    if early > .zero { sleep(early) }
+    let limit = clock() + .seconds(questions.secondsForAReport)
+    let stillWriting =
+      "macOS was still writing the report of a crash after \(questions.secondsForAReport) s"
+    while true {
+      try refuseIfInterrupted()
+      let reporter = try reporter()
+      if reporter == .runs, clock() < limit {
+        sleep(.milliseconds(100))
+        continue
+      }
+      let log = Result { try ask() }
+      try refuseIfInterrupted()
+      var notWhole: String? =
+        switch reporter {
+        case .none: nil
+        case .runs: stillWriting
+        case .notKnown(let why): why
+        }
+      if case .success(let told) = log, !told.underWay.isEmpty {
+        if clock() < limit {
+          sleep(.milliseconds(200))
+          continue
+        }
+        notWhole =
+          "\(stillWriting), by its log of process "
+          + told.underWay.map(String.init).joined(separator: ", ")
+      }
+      (self.log, self.notWhole) = (log, notWhole)
+      return
+    }
+  }
+
+  /// Of this machine, for the crashes since `start`.
+  init(
+    since start: Date, tests end: ContinuousClock.Instant,
+    asking questions: QuestionsAfterXcodesTests
+  ) throws {
+    try self.init(
+      after: end, within: questions, clock: { .now },
+      sleep: { Thread.sleep(forTimeInterval: $0 / .seconds(1)) },
+      reporter: { try ReporterOfCrashes(asking: questions) },
+      log: { try CrashesInTheLog(since: start, asking: questions) })
+  }
+}
+
+/// What `CrashesAsked` has of the log, for a program that asks for it alone.
 package func crashesInTheLog(
   since start: Date, tests end: ContinuousClock.Instant, asking questions: QuestionsAfterXcodesTests
 ) throws -> CrashesInTheLog {
-  // `log show` is said by its manual to need no rights, and its files are for root and the group admin alone: whether it
-  // fails for another user or tells of nothing is not known, and nothing may not be taken for no crash
-  guard unsafe access(questions.filesOfTheLog, R_OK) == 0 else {
-    throw Refused(
-      unsafe "this user may not read \(questions.filesOfTheLog), which macOS lets its administrators read: \(String(cString: strerror(errno)))"
-    )
-  }
-  let early = ContinuousClock.now.duration(to: end + .seconds(questions.secondsUntilTheLog))
-  if early > .zero { Thread.sleep(forTimeInterval: early / .seconds(1)) }
-  let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
-  while true {
-    try refuseIfInterrupted()
-    let told = try reading(
+  try CrashesAsked(since: start, tests: end, asking: questions).log.get()
+}
+
+extension CrashesInTheLog {
+  /// The crashes of processes of `questions.user` that macOS's log tells of since `start`. It throws where the log cannot be
+  /// read, or not to its end.
+  ///
+  /// The log is what tells of a crash that macOS saved no report of (`reportsMacOSKeeps`). As recorded on macOS 27.3.1 on
+  /// 2026-12-25, of 32 crashes:
+  /// - macOS starts one ReportCrashService for each, so that two at one time are told apart by the number of that process,
+  ///   which stands in each of its lines beside the number of the one that crashed, its name and what came of the report.
+  /// - The first line of a crash came within 0.3 s of the end of its process, and the last within 0.5 s, and an answer held
+  ///   lines written after it was asked for. That was on a Mac at rest: so a second is waited for, and then the reporter
+  ///   that runs. A crash that macOS begins to take up after that second is not seen here.
+  /// - Only what is read here is of the level that `log show` prints unasked and macOS keeps on the disk. The line that has
+  ///   the number and the name in one ("osa_update: Pid …") is of the level below it, and is not read.
+  /// - An exit test that crashes as it is to is there too, by a ReportCrashService of root's, where that of a crash that
+  ///   nobody meant is the user's own: the lines of another user are left out.
+  fileprivate init(since start: Date, asking questions: QuestionsAfterXcodesTests) throws {
+    // `log show` is said by its manual to need no rights, and its files are for root and the group admin alone: whether it
+    // fails for another user or tells of nothing is not known, and nothing may not be taken for no crash
+    guard unsafe access(questions.filesOfTheLog, R_OK) == 0 else {
+      throw Refused(
+        unsafe "this user may not read \(questions.filesOfTheLog), which macOS lets its administrators read: \(String(cString: strerror(errno)))"
+      )
+    }
+    self = try reading(
       whatIsPrintedBy: [
         "log", "show", "--start", "@\(Int(start.timeIntervalSince1970))", "--style", "ndjson",
         "--predicate", "process == \"\(reportWriter)\"",
       ], in: "/", stoppingAfter: questions.secondsForAnAnswer
     ) { try crashes(toldBy: &$0, of: questions.user) }
-    if told.underWay.isEmpty || ContinuousClock.now >= limit { return told }
-    usleep(200_000)
   }
 }
 

@@ -32,7 +32,7 @@ package struct QuestionsAfterXcodesTests: Sendable {
   let secondsForAnAnswer: Int
   /// The seconds a report being written is waited for.
   let secondsForAReport: Int
-  /// The seconds after the end of the tests before which macOS's log is not asked (`crashesInTheLog`).
+  /// The seconds after the end of the tests before which macOS's log is not asked (`CrashesAsked`).
   let secondsUntilTheLog: Int
   /// The folder macOS keeps its log in.
   let filesOfTheLog: String
@@ -60,31 +60,24 @@ struct EndedRunOfTests {
     since then: CrashReportsHeld, asking questions: QuestionsAfterXcodesTests,
     say: (String) -> Void
   ) throws -> (log: CrashesInTheLog?, notWhole: String?) {
-    let log: CrashesInTheLog
     let began = ContinuousClock.now
-    do {
-      // and of those before it whose report may have come since, by which an old one that was dated anew for such a crash is
-      // told to be of none of these tests
-      log = try OneGateSteps.crashesInTheLog(
-        since: then.taken.addingTimeInterval(-Double(questions.secondsForAReport)), tests: end,
-        asking: questions)
-    } catch {
-      try refuseIfInterrupted()
+    // and of those before it whose report may have come since, by which an old one that was dated anew for such a crash is
+    // told to be of none of these tests
+    let asked = try CrashesAsked(
+      since: then.taken.addingTimeInterval(-Double(questions.secondsForAReport)), tests: end,
+      asking: questions)
+    switch asked.log {
+    case .success(let log):
+      say(
+        "macOS's log was read for the crashes of this user's processes since these tests began, in "
+          + "\(seconds(since: began))s, and tells of \(log.ended.count { $0.began >= then.taken })")
+      return (log, asked.notWhole)
+    case .failure(let error):
       say(
         "macOS's log cannot be read for the crashes since these tests began, so its reports alone tell of them, and one "
           + "that it saved no report of may be missed: \(onOneLineWithoutKeys("\(error)"))")
-      return (nil, try whatKeepsTheReportsFromBeingWhole(questions))
+      return (nil, asked.notWhole)
     }
-    say(
-      "macOS's log was read for the crashes of this user's processes since these tests began, in "
-        + "\(seconds(since: began))s, and tells of \(log.ended.count { $0.began >= then.taken })")
-    if log.underWay.isEmpty { return (log, nil) }
-    let numbers = log.underWay.map(String.init).joined(separator: ", ")
-    return (
-      log,
-      "macOS was still writing the report of a crash after \(questions.secondsForAReport) s, by its log of process "
-        + numbers
-    )
   }
 }
 
@@ -294,40 +287,6 @@ func crashes(
 /// refuse a sound run.
 private func mayBeOfASimulatorsRuntime(_ image: CrashReport.Image) -> Bool {
   image.path?.hasPrefix("/Volumes/VOLUME/") == true
-}
-
-/// Waits while macOS writes the report of a crash, where its log cannot be read, which tells by itself of a report that is not
-/// done (`crashesInTheLog`), and answers why one may be missing from their folder all the same: it was still being written,
-/// or the question had no answer, as on a busy Mac. That says nothing of the tests. Nothing is waited for before they begin:
-/// a report that comes late names the time of its crash. An old one that macOS dates anew late, for a crash before them,
-/// names none, so without the log the run is refused for it, to be run again.
-func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) throws -> String? {
-  // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
-  let words = ["pgrep", "-x", reportWriter]
-  func noAnswer(as why: String) throws -> String {
-    try refuseIfInterrupted()
-    return
-      "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer "
-      + "(\(onOneLineWithoutKeys(why)))"
-  }
-  let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
-  while true {
-    let ended: End
-    let text: OutputAndErrors
-    do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
-      return try noAnswer(as: "\(error)")
-    }
-    // what pgrep ends with where it finds none
-    if ended == .exited(1) { return nil }
-    guard ended == .exited(0) else {
-      let text = text.asOneLog
-      return try noAnswer(as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
-    }
-    guard ContinuousClock.now < limit else {
-      return "macOS was still writing the report of a crash after \(questions.secondsForAReport) s"
-    }
-    usleep(100_000)
-  }
 }
 
 /// The reports of crashes a folder of macOS's holds at a time, each with the file's date. A Mac that never wrote one has no
