@@ -1040,7 +1040,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
   is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
   or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one, and its
-  temporary folder by the next run of any kind.
+  temporary folder by the next run of a subcommand that makes one, which is every one but `test-main` and `version`.
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -1062,14 +1062,16 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   no manual. The system answers with a folder of that name in the user's cache folder too, which the run makes and removes
   with the other: `swiftc` keeps modules there, so the first call of a run that takes no other place for them is slower
   by a second or two. A run in a folder that a step names by `TMPDIR` sets no such name.
-- A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` says how many it
-  removed. What runs there are is told by a folder beside theirs, `og`, on Linux with the user's number after it, as all
-  users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel lets go as the run
-  ends, with the device and the inode of the folder that the run made. That folder alone is removed, so another
-  program's of the same name stands, and nothing else of the machine's temporary folder is looked at.
-- What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it holds
-  and named, and a folder whose rights a program took away is given them back first (`removeFolder` in
-  Sources/OneGateSteps/RemovedFolders.swift).
+- A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` alone says
+  how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
+  a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
+  somebody runs that. What runs there are is told by a folder beside theirs, `og`, on Linux with the user's number
+  after it, as all users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel
+  lets go as the run ends, with the device and the inode of the folder that the run made. That folder alone is removed,
+  so another program's of the same name stands, and nothing else of the machine's temporary folder is looked at.
+- What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it
+  holds and named, with the `umount` to run, and a folder whose rights a program took away is given them back first
+  (`removeFolder` in Sources/OneGateSteps/RemovedFolders.swift).
 - A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
   until it is deleted by hand.
 - A step that removes the folder itself (`rm -rf "$TMPDIR"`) fails, and each after it is refused by its name: it is not

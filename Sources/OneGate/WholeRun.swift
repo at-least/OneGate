@@ -21,8 +21,8 @@ private let longestRun = 3 * 3600
 /// over by then is cut off as the gate is killed: it begins nothing more and says nothing of what it left, and the program
 /// it waited for, which leads a group of its own, runs on with no bound. The next run in a container deletes the
 /// container, the image and the folder of a run whose process is gone (`removeWhatEndedRunsLeft`), and the next on a
-/// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`), and the next of any kind its temporary
-/// folder (`inAFolderOfTheRun`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
+/// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`), and the next of any
+/// subcommand that makes a temporary folder its own (`inAFolderOfItsOwn`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
 package let graceOfAGate = 120
 private let logsKept: TimeInterval = 14 * 24 * 3600
 

@@ -462,7 +462,7 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
   }
   exit(0)
 }
-if place == "deletes-what-killed-runs-left" {
+if place == "deletes-folders-of-ended-runs" {
   // a signal comes as the first removal is told of
   reportSignalsByTheGate()
   handleSignals()

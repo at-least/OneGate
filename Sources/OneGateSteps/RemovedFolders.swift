@@ -70,7 +70,12 @@ func removeFolder(
   let isGone = removal.remove(name, only: identity, in: parent, at: folder)
   if isGone || removal.countOfLeft == 0 { return isGone }
   let more = removal.countOfLeft - removal.left.count
-  throw Refused(removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : ""))
+  // one command for the whole of it, as a container may have left any number of files
+  let command =
+    removal.isAnotherUsersInPart
+    ? "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it" : ""
+  throw Refused(
+    removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : "") + command)
 }
 
 private func wordsOfTheSystem() -> String { unsafe String(cString: strerror(errno)) }
@@ -154,6 +159,8 @@ private struct Removal {
   private var hasBegun = false
   private(set) var left: [String] = []
   private(set) var countOfLeft = 0
+  /// Whether something is left that another user made, as root alone, or that user, can remove it.
+  private(set) var isAnotherUsersInPart = false
 
   init(
     givesRightsBack: Bool, leavesWhatIsKept: Bool, mount: UInt64,
@@ -179,11 +186,13 @@ private struct Removal {
     let why = wordsOfTheSystem()
     // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
     if isBusy, isAMount(name, in: parent) { return leaveTheMount(path) }
-    return leave(
-      path,
-      isDenied && its.st_uid != geteuid()
-        ? "\(why), as it is the user's of number \(its.st_uid): sudo rm -rf \(quotedForTheShell(path)), where nothing is mounted in it"
-        : why)
+    return isDenied ? leave(path, denied: why, its) : leave(path, why)
+  }
+
+  private mutating func leave(_ path: String, denied why: String, _ its: stat) -> Bool {
+    guard its.st_uid != geteuid() else { return leave(path, why) }
+    isAnotherUsersInPart = true
+    return leave(path, "\(why), as it is the user's of number \(its.st_uid)")
   }
 
   private mutating func leave(_ path: String, _ why: String) -> Bool {
@@ -217,7 +226,7 @@ private struct Removal {
         defer { close(folder) }
         guard try removeAll(in: folder, at: path) else { return false }
       }
-    } catch { return leave(path, "\(error)") }
+    } catch { return leave(path, denied: "\(error)", its) }
     return unlink(name, its, in: parent, at: path, flags: AT_REMOVEDIR)
   }
 

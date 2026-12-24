@@ -124,7 +124,7 @@ func temporaryFolderThatIsThere() throws -> String {
 /// for theirs until it ends; then it is removed, whether a signal ended the work or not, but for what `keep` marked in it.
 /// It is called before the process has a second thread, as it sets variables of the environment.
 ///
-/// What runs left that were killed is removed first (`FilesOfTheRuns`). `say` is told of that, and has nothing to tell where
+/// What runs left that have ended is removed first (`FilesOfTheRuns`). `say` is told of that, and has nothing to tell where
 /// there was none; nil for a run whose errors another program may read.
 package func inAFolderOfTheRun(
   say: ((_ text: String) -> Void)?, _ work: () -> Int32
@@ -134,7 +134,7 @@ package func inAFolderOfTheRun(
   let its = try files.newFolder()
   defer { close(its.lock) }
   giveToAllItStarts(temporaryFolder: its.folders[0].path, isInTheSystems: its.folders.count > 1)
-  files.removeWhatKilledRunsLeft(say: say)
+  files.removeFoldersOfEndedRuns(say: say)
   if let status = interruptedStatus {
     remove(its, of: files, say: say)
     return status
@@ -143,6 +143,8 @@ package func inAFolderOfTheRun(
   remove(its, of: files, say: say)
   return status
 }
+
+private let whatIsRemovedLater = ": the next run of one-gate removes what then can be"
 
 /// Removes this run's folder as it ends.
 private func remove(
@@ -156,7 +158,7 @@ private func remove(
     let left =
       "the run's temporary folder \(folder), which cannot be removed whole: \(error)"
     guard let say else { return tellOfTheEnd(left: left) }
-    tellOfWhatIsLeft(left, later: ": the next run of one-gate removes what then can be") { line in
+    tellOfWhatIsLeft(left, later: whatIsRemovedLater) { line in
       switch line {
       case .passed(let text), .failed(let text): say(text)
       }
@@ -170,7 +172,7 @@ private func remove(
 /// `places`, a line for one, and that one alone is removed for it: a folder of another program's that has the name is none of the run's.
 ///
 /// No run waits for another. One that finds the file it made held, or gone from its name, met another that looked for what
-/// killed runs left, and takes another name.
+/// ended runs left, and takes another name.
 struct FilesOfTheRuns {
   /// The folders of a run, that in the temporary folder first, and the descriptor of its file, by which a process holds it.
   typealias Held = (name: String, folders: [FolderOfARun], lock: Int32)
@@ -311,7 +313,7 @@ struct FilesOfTheRuns {
 
   /// Each is held as it is removed and let go before the next, so any number of them can be there. Once a signal has come,
   /// no other is begun. One that holds what a line told its reader to look at stays, and is no news at each run.
-  func removeWhatKilledRunsLeft(say: ((String) -> Void)?) {
+  func removeFoldersOfEndedRuns(say: ((String) -> Void)?) {
     let temporary = places.temporary
     let began = ContinuousClock.now
     var (begun, removed) = (0, 0)
@@ -333,7 +335,7 @@ struct FilesOfTheRuns {
           let isGone = try remove(name, identities(toldIn: file)) {
             if begun == 0 {
               say?(
-                "one-gate: removing the temporary folders of runs that were killed, in \(temporary)"
+                "one-gate: removing the temporary folders of runs that have ended, in \(temporary)"
               )
             }
             begun += 1
@@ -341,17 +343,17 @@ struct FilesOfTheRuns {
           if isGone, begun > before { removed += 1 }
         } catch {
           say?(
-            "one-gate: the temporary folder \(temporary)/\(name), whose run has ended, cannot be removed whole: \(error)"
+            "one-gate: the temporary folder \(temporary)/\(name), whose run has ended, cannot be removed whole: \(error)\(whatIsRemovedLater)"
           )
         }
         return true
       }
     } catch {
-      say?("one-gate: what killed runs left in \(temporary) is not looked for to the end: \(error)")
+      say?("one-gate: what ended runs left in \(temporary) is not looked for to the end: \(error)")
     }
     if removed > 0 {
       say?(
-        "one-gate: removed \(removed) temporary \(removed == 1 ? "folder" : "folders") of runs that were killed, "
+        "one-gate: removed \(removed) temporary \(removed == 1 ? "folder" : "folders") of runs that have ended, "
           + "in \(temporary) (\(seconds(since: began))s)")
     }
   }

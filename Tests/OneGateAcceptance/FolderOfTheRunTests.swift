@@ -223,7 +223,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     let next = try oneGate("test", "kite", in: repository, environment: machine.environment)
     for said in ["removing the temporary folders", "removed 1 temporary folder"] {
       #expect(
-        next.text.asOneLog.contains("one-gate: \(said) of runs that were killed, in "),
+        next.text.asOneLog.contains("one-gate: \(said) of runs that have ended, in "),
         "\(next.text.asOneLog)")
     }
     for name in others + ["og+aliveA/a"] {
@@ -298,7 +298,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
     for name in ["og+ended1", "og+ended2"] { try machine.plant(["a": "a"], inTheRun: name) }
     let run = try attempt(
-      [try besideTheTests("interrupted-gate"), "deletes-what-killed-runs-left"], in: repository,
+      [try besideTheTests("interrupted-gate"), "deletes-folders-of-ended-runs"], in: repository,
       environment: .ofThisProcess(adding: machine.environment))
     #expect(run.end == .exited(128 + SIGTERM), "\(run.text.asOneLog)")
     #expect(!run.text.asOneLog.contains("began the work"), "\(run.text.asOneLog)")

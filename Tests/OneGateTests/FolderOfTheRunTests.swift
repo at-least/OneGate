@@ -57,10 +57,13 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
     let another = "\(folder)/C/\(replaced.name)"
     try FileManager.default.moveItem(atPath: another, toPath: "\(folder)/its-own")
     try write(["others": "a"], in: another)
-    close(ended.lock)
-    close(replaced.lock)
+    for run in [ended, replaced] {
+      // a program that another test starts meanwhile has a copy of the descriptor until it is itself
+      #expect(flock(run.lock, LOCK_UN) == 0)
+      close(run.lock)
+    }
     var said: [String] = []
-    files.removeWhatKilledRunsLeft { said.append($0) }
+    files.removeFoldersOfEndedRuns { said.append($0) }
     #expect(said.last?.contains("removed 2 temporary folders") == true, "\(said)")
     #expect(isThere("\(another)/others"))
     for place in places.all {

@@ -8,8 +8,9 @@
     (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
 
   /// What a killed run left holds a folder and a file of the same disk and a folder in memory, each mounted there: the next
-  /// run removes all but them, says so, and neither touches what they hold nor its rights. It is here, as a whole gate's
-  /// container lets nobody mount.
+  /// run removes all but them, says so, and neither touches what they hold nor its rights. Another subcommand than `test`
+  /// says nothing of it, as its errors may be another program's to read. It is here, as a whole gate's container lets nobody
+  /// mount.
   @Test(.enabled(if: mayMount))
   func aMountInWhatAKilledRunLeftIsLeftWithAllItHolds() throws {
     try inRepository(["a": "a"]) { repository in
@@ -29,11 +30,13 @@
         TMPDIR="$3" "$4" test
         echo "left [$(cd "$2" && find . | LC_ALL=C sort | tr '\\n' ' ')]"
         echo "rights [$(stat -c %a "$1/in")] file [$(cat "$1/in/file")]"
+        echo "of another subcommand [$(TMPDIR="$3" "$4" systems 2>&1 | grep -c og+)]"
         umount "$2/bound" "$2/deep/memory" "$2/deep/file" && TMPDIR="$3" "$4" test
         echo "then [$(ls -A "$3" "$3/og0" | tr '\\n' ' ')]"
         """
       let folder = try answer(["realpath", beside], in: repository)
       let its = "\(folder)/temporary/og+killed"
+      let later = ": the next run of one-gate removes what then can be"
       let ran = try attempt(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh",
@@ -45,7 +48,9 @@
         "\(its)/deep/memory: a mount, of which nothing is removed: umount '\(its)/deep/memory'",
         "\(its)/deep/file: a mount, of which nothing is removed: umount '\(its)/deep/file'",
         "left [. ./bound ./bound/in ./bound/in/file ./deep ./deep/file ./deep/memory ./deep/memory/file ]",
-        "rights [500] file [kept]", "removed 1 temporary folder of runs that were killed",
+        "rights [500] file [kept]", "of another subcommand [0]",
+        "whose run has ended, cannot be removed whole: ",
+        later, "removed 1 temporary folder of runs that have ended",
         "then [\(folder)/temporary: og0  \(folder)/temporary/og0: ]",
       ] {
         #expect(ran.text.contains(said), "\(said): \(ran.text)")
@@ -54,6 +59,47 @@
       // else the test's own folder could not be deleted
       try run(
         ["chmod", "700", "\(folder)/machines/in"], output: .ofThisProcess, errors: .ofThisProcess)
+    }
+  }
+
+  /// A step's container leaves files of root's in the run's folder, which this user cannot remove: each `one-gate test` names
+  /// the one command that does, for any number of them, until somebody runs it.
+  @Test func whatIsOfAnotherUserIsToldWithTheCommandThatRemovesIt() throws {
+    try inRepository(["a": "a"]) { repository in
+      let temporary = "\(try answer(["realpath", "\(repository)/.."], in: repository))/temporary"
+      let its = "\(temporary)/og+killed"
+      try write(["og+killed/a": "a", "og\(getuid())/og+killed": ""], in: temporary)
+      let version = try answer(["swift", "--version"]).split(separator: " ")
+        .first { $0.first?.isNumber == true }
+      func asRoot(_ script: String) throws {
+        try run(
+          [
+            "docker", "run", "--rm", "--volume", "\(its):/its",
+            "swift:\(try #require(version))-trixie", "sh", "-c", script,
+          ], output: .ofThisProcess, errors: .ofThisProcess)
+      }
+      try asRoot("mkdir /its/roots && touch /its/roots/a /its/roots/b")
+      // else the test's own folder could not be deleted
+      defer { try? asRoot("rm -rf /its/roots") }
+      try run(
+        [
+          "sh", "-c", #"chmod 700 "$2" && stat -c "%d %i" "$1" >"$2/og+killed""#, "sh", its,
+          "\(temporary)/og\(getuid())",
+        ],
+        output: .ofThisProcess, errors: .ofThisProcess)
+      let ran = try attempt(
+        [try programUnderTest(), "test"], in: repository,
+        environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
+      for file in ["a", "b"] {
+        #expect(
+          ran.text.contains(
+            "\(its)/roots/\(file): Permission denied, as it is the user's of number 0; "),
+          "\(ran.text)")
+      }
+      #expect(
+        ran.text.contains("; sudo rm -rf '\(its)' removes it, once nothing is mounted in it"),
+        "\(ran.text)")
+      #expect(ran.text.components(separatedBy: "sudo rm -rf").count == 2, "\(ran.text)")
     }
   }
 #endif
