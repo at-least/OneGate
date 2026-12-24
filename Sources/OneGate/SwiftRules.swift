@@ -40,8 +40,8 @@ func whatTheSwiftRulesFind(
   )
 }
 
-/// The findings of one file, in its order, those of `one-owner` after the others'. All rules are asked where none are
-/// named, those that are coming too.
+/// The findings of one file, those of `one-owner` and then of `escape-by-scalars` after the others'. All rules are asked
+/// where none are named, those that are coming too.
 func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule] = SwiftRule.allCases
 ) -> [String] {
@@ -49,6 +49,7 @@ func swiftFindings(
   let reader = SwiftRules(file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules)
   reader.walk(tree)
   reader.findLocks(in: tree)
+  reader.findQuotesEscapedByCharacters(in: tree)
   return reader.findings
 }
 
@@ -62,6 +63,7 @@ enum SwiftRule: String, CaseIterable {
   case environmentAtEntry = "environment-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
+  case escapeByScalars = "escape-by-scalars"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
 
@@ -75,7 +77,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .oneOwner: .coming
+    case .oneOwner, .escapeByScalars: .coming
     default: .refused
     }
   }
@@ -174,6 +176,15 @@ private final class SwiftRules: SyntaxVisitor {
     }
   }
 
+  // MARK: Escapes
+
+  func findQuotesEscapedByCharacters(in tree: SourceFileSyntax) {
+    guard rules.contains(.escapeByScalars) else { return }
+    for (line, what, fix) in quotesEscapedByCharacters(in: tree, converter: converter) {
+      refuse(line: line, what, rule: .escapeByScalars, fix: fix)
+    }
+  }
+
   // MARK: XCTest
 
   override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
@@ -239,7 +250,7 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   private static func name(of attribute: AttributeSyntax) -> String {
-    attribute.attributeName.trimmedDescription.filter { $0 != "`" }
+    String(attribute.attributeName.trimmedDescription.unicodeScalars.filter { $0 != "`" })
   }
 
   override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
