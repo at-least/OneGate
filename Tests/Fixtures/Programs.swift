@@ -19,6 +19,19 @@ public func besideTheTests(_ program: String) throws -> String {
   throw Refused("\(program) is in no folder that holds the tests: swift test builds it")
 }
 
+/// The folders in which a program is found (PATH) for a run whose files a test bounds (`ulimit -f`), with those of git
+/// itself first on macOS: `/usr/bin/git` there is a program of Xcode's that looks up which git to start, and may write
+/// what it found, for every program it was ever asked for, into a file of megabytes, at which the bound would end it.
+public func pathWithGitItself() throws -> String {
+  let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+  #if os(macOS)
+    let git = URL(fileURLWithPath: try answer(["xcrun", "--find", "git"], in: "/"))
+    return "\(git.deletingLastPathComponent().path):\(path)"
+  #else
+    return path
+  #endif
+}
+
 /// Makes the file at `path`, a program a test wrote, one that can be started: a copy of it that another process wrote
 /// takes its place. A file this process wrote may be open for writing still, in a child that another test's start of a
 /// program has forked and that has not begun its own program yet, and Linux starts no file that is open for writing
