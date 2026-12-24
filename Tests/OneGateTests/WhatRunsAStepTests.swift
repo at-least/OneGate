@@ -38,8 +38,13 @@ private func hash(ofWhatRunsAStepIn root: String) throws -> String {
   }
 }
 
+/// The words of the package that say what it is called, gives, takes and is made of, and nothing of how a target is built.
+/// What of them is OneGateSteps' own is hashed by itself.
+private let wordsOfNoBuild: Set<Substring> = ["name", "products", "dependencies", "targets"]
+
 /// What Package.swift says of how the target is built: the version of the tools that read it, the target's own words, its
-/// settings and plugins among them, and each constant of the file that those name (`strict`).
+/// settings and plugins among them, each constant of the file that those name (`strict`), and the package's words that hold
+/// for each target (`platforms:`, `swiftLanguageModes:`), with all that the file does to the package after it.
 private func howItIsBuilt(in root: String) throws -> [String] {
   let manifest = try String(contentsOfFile: "\(root)/Package.swift", encoding: .utf8)
   let tools = try #require(
@@ -62,7 +67,21 @@ private func howItIsBuilt(in root: String) throws -> [String] {
   ).filter { constant in
     target.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.contains(constant.output.name)
   }.map { String($0.output.0) }
-  return [tools, target] + constants
+  // as the layout has it: a word of the package's own stands two in, and its end at the start of a line
+  let package = try #require(
+    manifest.firstMatch(
+      of: #/^let package = Package\(\n(?<words>.*?)^\)\n(?<after>.*)/#.anchorsMatchLineEndings()
+        .dotMatchesNewlines()), "Package.swift has no package written as before"
+  ).output
+  let words = package.words.matches(
+    of: #/^  (?<word>\w+):.*?(?=^  \w+:|\z)/#.anchorsMatchLineEndings().dotMatchesNewlines())
+  let ofNoBuild = words.map(\.output.word).filter(wordsOfNoBuild.contains)
+  try #require(
+    Set(ofNoBuild) == wordsOfNoBuild,
+    "the words of Package.swift's package are not read: \(ofNoBuild)")
+  let ofEach = words.filter { !wordsOfNoBuild.contains($0.output.word) }.map { String($0.output.0) }
+  return [tools, target] + constants + ofEach
+    + (package.after.isEmpty ? [] : [String(package.after)])
 }
 
 /// Each package the target is built of, as `process-runner 0.9.0 <its commit>`.
@@ -99,6 +118,17 @@ private func packages(in root: String) throws -> [String] {
   }
 }
 
+/// The commands that show what changed since the hash `written` was: what differs from the commit that wrote it, which need
+/// not be the table's last and may be a merge, whose own change git leaves out unless it is asked, and the files of the
+/// target that git does not hold yet, which no diff shows.
+private func commandsThatShow(whatChangedSince written: String) -> [String] {
+  [
+    "git diff $(git log -1 --format=%h --diff-merges=first-parent --no-patch -S\(written) -- \(folder)/\(table)) -- "
+      + "\(folder) Package.swift Package.resolved",
+    "git status --short -- \(folder)",
+  ]
+}
+
 /// What the table's sentence is to be replaced with, whose own words are for whoever looked at the change to write.
 private let toBeWritten = "<what changed, and why>"
 
@@ -114,8 +144,8 @@ private func refusal(in root: String, holding written: String, because why: Stri
   }
   return """
     \(folder), its words in Package.swift, or the version of a package it is built of, is not what \(folder)/\(table) was written for, so whether \
-    the passes that steps have still hold is not said. This shows what changed since the table was last written:
-    git diff $(git log -1 --format=%h -- \(folder)/\(table)) -- \(folder) Package.swift Package.resolved
+    the passes that steps have still hold is not said. These show what changed since the hash there was written, and which files git does not hold yet:
+    \(commandsThatShow(whatChangedSince: written).joined(separator: "\n"))
     Look at each change there, then do one of the two in the table:
     - where a step that passed before could fail now, or is run otherwise: raise its count by one, "everyStep" or that of \
     each kind it is of, write what is stricter now as its words, and write both lines below;
@@ -163,6 +193,12 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     ("Package.resolved", revision, String(revision.reversed())),
     ("Package.swift", "  .strictMemorySafety(),\n", ""),
     ("Package.swift", "tools-version: ", "tools-version: 1"),
+    ("Package.swift", ".macOS(.v26)", ".macOS(.v27)"),
+    ("Package.swift", "\n  ]\n)\n", "\n  ],\n  swiftLanguageModes: [.v5]\n)\n"),
+    (
+      "Package.swift", "\n  ]\n)\n",
+      "\n  ]\n)\nfor target in package.targets { target.swiftSettings = [] }\n"
+    ),
     (
       "Package.swift", "\"process-runner\")],\n      swiftSettings: strict)",
       "\"process-runner\")],\n      swiftSettings: strict, plugins: [\"Words\"])"
@@ -176,7 +212,7 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
       #expect(now != before)
       for said in [
         "raise its count by one", "write both lines below alone", "\"\(now)\"",
-        "git diff $(git log",
+        "git diff $(git log", "git status --short",
       ] {
         #expect(refused.contains(said), "\(refused)")
       }
@@ -198,6 +234,36 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     try change("\(folder)/\(table)", "StepCount(1", "StepCount(2", in: copy)
     try change("\(folder)/Version.swift", "\(oneGateVersion)", "9.9.9", in: copy)
     #expect(try refusal(in: copy, holding: before, because: why) == nil)
+  }
+}
+
+/// The hash written by a merge, a source changed after it, and then the table alone, for another line of it.
+@Test func theCommandsOfTheRefusalShowEachChangeSinceTheHashWasWritten() throws {
+  let written = String(repeating: "a", count: 64)
+  let source = "\(folder)/Parts.swift"
+  try inRepository([source: "one\n", "\(folder)/\(table)": "before\n"]) { repository in
+    let main = try gitAnswer(["branch", "--show-current"], in: repository)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    try git(["switch", "--quiet", "--create", "side"], in: repository)
+    try write(["side": ""], in: repository)
+    try commit("side", in: repository)
+    try git(["switch", "--quiet", main], in: repository)
+    try write(["main": ""], in: repository)
+    try commit("main", in: repository)
+    try git(["merge", "--quiet", "--no-ff", "--no-commit", "side"], in: repository)
+    try write(["\(folder)/\(table)": "\(written)\n"], in: repository)
+    try commit("merge", in: repository)
+    try write([source: "two\n"], in: repository)
+    try commit("a source, with no hash", in: repository)
+    try write(["\(folder)/\(table)": "\(written)\nanother line\n"], in: repository)
+    try commit("the table alone", in: repository)
+    try write(["\(folder)/New.swift": ""], in: repository)
+    let shown = try commandsThatShow(whatChangedSince: written).map {
+      try answer(["sh", "-c", $0], in: repository)
+    }
+    #expect(shown[0].contains("-one\n+two\n"), "\(shown)")
+    #expect(!shown[0].contains("-before"), "\(shown)")
+    #expect(shown[1].contains("?? \(folder)/New.swift"), "\(shown)")
   }
 }
 

@@ -1,9 +1,9 @@
 // The counts a step's pass is of, and the hash of the sources they speak for. This file and Version.swift are left out of
 // that hash, and hold nothing else.
 //
-// A change of any other file of this target, of its words in Package.swift, or of the version of a package it is built of
-// is refused by the test `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone`, which names the command that shows it, until one
-// of two things is done here:
+// A change of any other file of this target, of what Package.swift says of how it is built, or of the version of a package
+// it is built of is refused by the test `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone`, which names the commands that show
+// it, until one of two things is done here:
 // - Where a step that passed before could fail now, or is run otherwise, its count is raised by one, with what is stricter
 //   now in place of the words that stand there, and the digits of those words' SHA-256 that their test prints:
 //   `everyStep` for what each step goes through, whatever it runs (its environment, its simulator, the program it is
@@ -41,13 +41,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "50ec844ecd1aa7f37104dc95970d72a9c3fad8235b0da059fca8c6aad35bb58f"
+package let hashOfWhatRunsAStep = "edd673c5560dbb2c32ed6c635f33b2777fff3032269206584efb794055e4b4d8"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "50ec844e: since the first counts were written, what a record holds and which passes serve a step changed, "
+  "edd673c5: since the first counts were written, what a record holds and which passes serve a step changed, "
   + "and where the variables, limits and rights of a container stand, the bound and the end of `reading`, by "
   + "which OneGate asks git and runs no step, and a clock that tests alone give; a step is started, ended and "
   + "judged as before"
