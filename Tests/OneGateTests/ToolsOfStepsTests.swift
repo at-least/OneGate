@@ -112,6 +112,20 @@ private let runsWithAnother =
   }
 }
 
+/// Two steps of one kind may start two, each by a `JAVA_HOME` of its own: what a pass names of theirs is told, one that runs
+/// here among it.
+@Test func aPassThatNamesOneOfTheTwoToolsOfAKindIsToldByTheOneItNames() {
+  let here = ToolsHere(known: ["gradle-test's java 17.0.9", "gradle-test's java 21.0.9"])
+  #expect(
+    here.differences(from: ["gradle-test's java 21.0.9", "detekt's java 17.0.9"]) == [
+      "it ran with gradle-test's java 21.0.9 alone, and gradle-test's java 17.0.9 runs here too"
+    ])
+  #expect(
+    here.differences(from: ["detekt's java 17.0.9"]) == [
+      "it names no gradle-test's java, and gradle-test's java 17.0.9 and gradle-test's java 21.0.9 run here"
+    ])
+}
+
 @Test func theToolThatTwoKindsOfStepsStartIsAskedOnceAndNamedForEach() throws {
   try inFolder { folder in
     let words = ["sh", "-c", #"echo asked >>asked; echo 'openjdk version "21.0.9"'"#]

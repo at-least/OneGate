@@ -131,13 +131,18 @@ package struct ToolsHere: Equatable, Sendable {
         isOfNoVersion($0) ? "\(name), whose version was not known" : $0
       }
       let now = another.isEmpty ? here : another
+      // each it names runs here too, beside another of the kind's
+      let isOfSomeAlone = before.isEmpty && !then.isEmpty
+      let ran = isOfSomeAlone ? then : before
       return
-        (before.isEmpty
-        ? "it names no \(name)" : "it ran with \(before.joined(separator: " and "))")
+        (ran.isEmpty
+        ? "it names no \(name)"
+        : "it ran with \(ran.joined(separator: " and "))\(isOfSomeAlone ? " alone" : "")")
         + ", and "
         + (now.isEmpty
           ? "\(name) is not found here"
-          : "\(now.joined(separator: " and ")) \(now.count == 1 ? "runs" : "run") here")
+          : "\(now.joined(separator: " and ")) \(now.count == 1 ? "runs" : "run") here"
+            + (isOfSomeAlone ? " too" : ""))
     }
   }
 
