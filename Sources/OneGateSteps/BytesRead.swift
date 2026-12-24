@@ -68,6 +68,32 @@ package struct BytesRead: ~Copyable {
     }
   }
 
+  /// The bytes up to the next `end`, without it, of which the first `most` are held and answered, however many there are;
+  /// nil once all are taken.
+  package mutating func part(endedBy end: UInt8, keepingTheFirst most: Int) throws -> [UInt8]? {
+    guard try hasMore() else { return nil }
+    var bytes: [UInt8] = []
+    while try hasMore() {
+      let at = placeInTheRest(of: end)
+      let part = rest.lowerBound..<(at ?? rest.upperBound)
+      bytes += block[part.lowerBound..<min(part.upperBound, part.lowerBound + most - bytes.count)]
+      rest = (at.map { $0 + 1 } ?? rest.upperBound)..<rest.upperBound
+      if at != nil { break }
+    }
+    return bytes
+  }
+
+  /// The last `most` bytes of a file of which none is taken yet, all of a shorter one's, and whether any stand before them.
+  package mutating func last(_ most: Int) throws -> (bytes: [UInt8], areAll: Bool) {
+    let length = lseek(descriptor, 0, SEEK_END)
+    let start = max(0, length - off_t(most))
+    guard length >= 0, lseek(descriptor, start, SEEK_SET) == start else {
+      throw Refused(unsafe "cannot read \(name) from its end: \(String(cString: strerror(errno)))")
+    }
+    let count = Int(length - start)
+    return (try take(count, keeping: count), start == 0)
+  }
+
   /// `part(endedBy:)`, of which no more than `most` bytes and a block are held: of a longer one `refusal` makes the error
   /// that is thrown, of the bytes it begins with.
   package mutating func part(

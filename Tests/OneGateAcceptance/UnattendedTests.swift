@@ -1518,6 +1518,21 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 }
 
+/// Told as one of a run that printed nothing, it would hide why nobody can read what the run said.
+@Test func anOutputThatCannotBeReadIsToldAsThatWithItsPathAndTheError() throws {
+  try withAGate("chmod 000 \"$HOME\"/.cache/one-gate/unattended/*.txt; exit 1") { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    for run in ["first", "second"] {
+      #expect(
+        ran.text.contains(
+          "The \(run) run printed last:\n(what it printed could not be read: cannot open what one-gate test printed, "
+            + "\(sent.home)/.cache/one-gate/unattended/"), "\(ran.text)")
+    }
+    #expect(ran.text.contains(".txt: Permission denied)\n"), "\(ran.text)")
+  }
+}
+
 @Test func anUnattendedRunWhoseNoteIsRefusedSaysSo() throws {
   try withAGate("true") { sent in
     try refuseEachPush(to: sent.origin)

@@ -339,7 +339,8 @@ package struct Background: Sendable {
       [oneGate, "reads", "--give-way"], of: name,
       in: try worktree(of: name, at: tip))
     if run.gaveWay { return }
-    let said = text(ofLog: run.log)
+    let said = String(
+      decoding: FileManager.default.contents(atPath: run.log) ?? Data(), as: UTF8.self)
     // from the first step's line on
     let found = said.range(
       of: #"(?m)^\S+ reads files its reads do not name"#, options: .regularExpression
@@ -368,7 +369,7 @@ package struct Background: Sendable {
           + lines.split(separator: "\n").filter {
             $0.hasPrefix("  ") || $0.contains(" reads files its reads do not name")
           }.joined(separator: "\n")
-      } ?? "one-gate reads, not judged: \(whatFailed(run, saidIn: lastLineOfTheGate))"
+      } ?? "one-gate reads, not judged: \(whatFailed(run) { _ in lastLineOfTheGate(said) })"
     known.undeliveredReads = Known.Undelivered(
       told, of: failure, replacing: known.undeliveredReads)
   }

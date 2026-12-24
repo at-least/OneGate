@@ -117,7 +117,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
       in: repository.root, elseSaying: "notes it, and runs no step where the pass is recorded")
     say(
       .failed(
-        "\(endOfOutput(text(ofLog: run.logs[0])))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
+        "\(endOfOutput(run.logs[0]))\n\(files)\ngate: \(of) passed every step, and origin has no note of it, "
           + "for what is said above: once that is mended, \(typedToNoteThePass(by: ready.program)) here \(does) "
           + "(exit status \(passedWithNoNote))"))
     return passedWithNoNote

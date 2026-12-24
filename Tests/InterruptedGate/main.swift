@@ -178,6 +178,22 @@ if place == "due" {
   print("held at most \(mostMemoryHeld())")
   exit(ended)
 }
+if place == "output-told" {
+  // the message of a run each of whose tries printed the log given and named no step, then the most memory
+  let log = CommandLine.arguments.dropFirst(2).first ?? ""
+  exitOnError {
+    let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
+      GateRun(end: .exited(1), log: log, gaveWay: false, stopped: .nowhereItNames)
+    }
+    guard let run else { throw Refused("no run came to its end") }
+    let teller = ToldBy(
+      run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
+      also: "", readFrom: .itsEnd)
+    print(message(of: run, by: teller, commits: ""))
+  }
+  print("held at most \(mostMemoryHeld())")
+  exit(0)
+}
 if place == "log-of-strace" {
   // the files of the repository /r, given by the words after the log's, that a step of no reads opened by strace's log,
   // then the most memory

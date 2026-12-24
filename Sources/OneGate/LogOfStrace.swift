@@ -21,7 +21,7 @@ extension ArraySlice<UInt8> {
     }
   }
 
-  fileprivate func contains(_ word: StaticString) -> Bool {
+  func contains(_ word: StaticString) -> Bool {
     withUnsafeBytes { held in
       guard let start = held.baseAddress else { return false }
       return unsafe memmem(start, held.count, word.utf8Start, word.utf8CodeUnitCount) != nil

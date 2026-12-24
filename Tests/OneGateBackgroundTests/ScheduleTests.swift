@@ -112,15 +112,6 @@ private func left(_ decision: Decision, saying text: String) -> Bool {
   #expect(left(decision(for: known, busy: nil, at: after(900)), saying: "was run already"))
 }
 
-@Test func theEndOfALongOutputIsToldInWholeLinesAndSaysWhatItLeavesOut() {
-  #expect(endOfOutput("gate: a\nb\n") == "gate: a\nb")
-  #expect(endOfOutput("\n") == "nothing")
-  let last = String(repeating: "b", count: charactersOfOutputTold - 10)
-  #expect(
-    endOfOutput("gate: the first line\n\(last)\n")
-      == "(what it printed before this is left out)\n\(last)")
-}
-
 /// Else every repository that failed before an upgrade is looked at anew, and its user alerted of an unreadable file.
 @Test func aFailureAnOlderVersionKeptWithItsFirstRunIsRead() throws {
   let kept =

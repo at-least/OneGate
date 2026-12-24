@@ -703,28 +703,6 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
   }
 }
 
-/// A step that failed early is told though what a later one printed fills the end.
-@Test(arguments: ["", ", after a wait of 60s for the lock of the gate kite"])
-func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
-  let early = "server: unit failed after 3s\(waited): all it printed: /a/file"
-  let late = String(repeating: "b", count: charactersOfOutputTold)
-  let end = "gate: failed at server/unit"
-  #expect(
-    endOfOutputWithEachFailure("\(early)\nits cause\n\(late)\n\(end)\n")
-      == "\(early)\n(what it printed before this is left out)\n\(end)")
-  #expect(endOfOutputWithEachFailure("\(early)\n\(end)\n") == "\(early)\n\(end)")
-}
-
-/// The first line of a failure goes into a message as the end does, and a key in it is told by its kind too.
-@Test func aKeyInTheFirstLineOfAFailureIsToldByItsKind() {
-  let late = String(repeating: "b", count: charactersOfOutputTold)
-  #expect(
-    endOfOutputWithEachFailure(
-      "server: unit failed after 3s: KEY=\(madeUpToken)\n\(late)\ngate: failed at server/unit\n")
-      == "server: unit failed after 3s: KEY=<a GitHub token>\n(what it printed before this is left out)\n"
-      + "gate: failed at server/unit")
-}
-
 /// Else a commit whose runs end at once would be run for ever, as `one-gate due` counts the lines. The times are off the
 /// thousandth, as one is cut or rounded to it.
 @Test func eachUndecidedRunHasALineThoughTwoEndInOneSecond() throws {

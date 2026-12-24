@@ -580,7 +580,8 @@ package enum PartOfAText {
 /// `withoutKeys`, then the cut, and whether that left anything out: how a text that is told is cut to its beginning or its
 /// end, as a cut before the keys are masked may leave a part of one, which nothing knows for a key. The check
 /// `a-text-told-is-cut-in-one-place` of one-gate.json refuses another such cut in the forms its `why` names. What leaves
-/// lines out of a text's middle (`why`, `endOfOutputWithEachFailure`) gives the whole text to `withoutKeys` first.
+/// lines out of a text's middle (`why`) gives the whole text to `withoutKeys` first, and what
+/// takes single lines out of a file too long to be held (`firstLinesOfFailures`) gives it each of those whole.
 package func cutWithoutKeys(_ text: String, to part: PartOfAText) -> (
   text: String, leavesOut: Bool
 ) {

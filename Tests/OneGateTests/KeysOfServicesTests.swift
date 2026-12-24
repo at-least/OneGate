@@ -806,11 +806,12 @@ private func commitAKey(in folder: String) throws {
       ])))
 
   let filled = String(repeating: "y", count: charactersOfOutputTold - 20)
-  #expect(!showsAnyOfTheToken(endOfOutput("a\n\(madeUpToken) \(filled)\n")))
-
   #expect(
-    failureKey(
-      of: nil, inEndOf: "a\n\(pem.split(separator: "\n").dropLast().joined(separator: "\n"))\n")
+    !showsAnyOfTheToken(try inALog("a\n\(madeUpToken) \(filled)\n", endOfOutput)))
+
+  let last = pem.split(separator: "\n").dropLast().joined(separator: "\n")
+  #expect(
+    try inALog("a\n\(last)\n") { failureKey(of: nil, inEndOf: $0) }
       == "no step it names, its last line: <\(inPEM)>")
 }
 

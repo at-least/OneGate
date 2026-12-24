@@ -114,11 +114,6 @@ package func modificationDate(of file: String) throws -> Date? {
   try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date
 }
 
-/// What a gate's file holds; what is not UTF-8 in it reads as marks.
-package func text(ofLog path: String) -> String {
-  String(decoding: FileManager.default.contents(atPath: path) ?? Data(), as: UTF8.self)
-}
-
 /// A whole gate that came to its end, with the second run a failure has.
 package struct WholeRun {
   package let end: RunEnd
@@ -181,11 +176,11 @@ package func wholeRun(
     logs: logs)
 }
 
-/// What the gate's last lines say of its end, read by `saidIn`; where a signal, the machine or the bound ended it,
-/// what it printed last holds a time or a size, and the end alone is the same each time.
-package func whatFailed(_ run: GateRun, saidIn: (String) -> String) -> String {
+/// What the gate's last lines say of its end, read by `saidIn` in the file of all it printed; where a signal, the machine
+/// or the bound ended it, what it printed last holds a time or a size, and the end alone is the same each time.
+package func whatFailed(_ run: GateRun, saidIn: (_ log: String) -> String) -> String {
   run.ownStatus == nil
-    ? "\(noStepNamed), as it ended with \(run.end)" : saidIn(text(ofLog: run.log))
+    ? "\(noStepNamed), as it ended with \(run.end)" : saidIn(run.log)
 }
 
 /// A run's failure, as it is kept and as its message tells it.
@@ -227,41 +222,6 @@ private func failure(of run: GateRun) -> Failure {
 /// What a run is said to have failed at where neither it nor its last lines name a step or say what kept its pass from it
 /// after the last: refused before any, or ended by an error of its own.
 let noStepNamed = "no step it names"
-
-/// Which failure a run's end is, as it is compared with a later commit's: the steps it names, else the last line
-/// printed, which need not be the cause (a message tells that by `endOfOutput`): the lines before it may name a file of
-/// that run alone.
-func failureKey(of steps: String?, inEndOf log: String) -> String {
-  if let steps { return steps }
-  let last = cutWithoutKeys(log, to: .lastLines(1)).text
-  return "\(noStepNamed), its last line: \(last.isEmpty ? "none" : last)"
-}
-
-/// How much of the end of a run's output a message holds.
-package let charactersOfOutputTold = 6000
-
-/// The end of what a run printed, `charactersOfOutputTold` at most, from a line's start where one is among them; what is
-/// before it is said to be left out.
-package func endOfOutput(_ log: String) -> String {
-  let (end, leavesOut) = cutWithoutKeys(
-    log.trimmingCharacters(in: .newlines), to: .lastCharacters(charactersOfOutputTold))
-  if end.isEmpty { return "nothing" }
-  if !leavesOut { return end }
-  let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end[...]
-  return "(what it printed before this is left out)\n\(lines)"
-}
-
-/// The end of what a run printed, after the first line of each check and step that failed before it, which names the file
-/// of all it printed: a later one's output may fill the end.
-func endOfOutputWithEachFailure(_ log: String) -> String {
-  let end = endOfOutput(log)
-  let told = Set(end.split(separator: "\n"))
-  let before = withoutKeys(log).split(separator: "\n").filter {
-    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s(, after a wait of [^:]*)?: /#)
-      && !told.contains($0)
-  }
-  return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
-}
 
 /// The line that names the files of all that the runs of a gate printed: a program that starts gates finds them by the
 /// last line that begins so, as what a step printed, which may stand before it, may hold one too.
@@ -384,21 +344,6 @@ private func whatAStepDid(_ why: StopAfterTheParts, saidIn output: String) -> St
   case .folderLeft:
     "A step left a folder that cannot be removed, which \(output) names, and a run in which it does is given no pass: it "
       + "is to end what it started there and give back each right to a folder it took away, before it ends."
-  }
-}
-
-/// What each run printed last that named no step, and with `each` that did too, said once where both printed the same.
-private func printedLast(_ failures: [Failure], each: Bool) -> [String] {
-  let printed = failures.map { failure in
-    each
-      ? endOfOutputWithEachFailure(text(ofLog: failure.run.log))
-      : failure.isSaidByItsOutput ? endOfOutput(text(ofLog: failure.run.log)) : nil
-  }
-  if printed.count == 2, let first = printed[0], first == printed[1] {
-    return ["Both runs printed last:\n\(first)"]
-  }
-  return zip(["first", "second"], printed).compactMap { run, printed in
-    printed.map { "The \(run) run printed last:\n\($0)" }
   }
 }
 

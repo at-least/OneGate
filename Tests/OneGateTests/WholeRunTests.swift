@@ -42,6 +42,14 @@ private func ran(
   #expect(second.run.failures.map(\.told) == ["failed at p/a", ended])
 }
 
+/// What failed is compared with a later commit's by this, so it names neither the file nor the error.
+@Test func aRunThatNamedNoStepAndWhoseOutputCannotBeReadIsKeptAsThat() throws {
+  let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, _ in
+    GateRun(end: .exited(1), log: "/none/log", gaveWay: false, stopped: .nowhereItNames)
+  }
+  #expect(run?.end == .failed(at: "no step it names, and what it printed could not be read"))
+}
+
 /// A log that cannot be deleted is an error, which `one-gate test-main` ends its look with, and no log kept unseen.
 @Test func anOldLogThatCannotBeDeletedIsAnError() throws {
   try inFolder { folder in
