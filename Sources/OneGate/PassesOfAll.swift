@@ -73,12 +73,23 @@ struct LookForPasses {
   /// where HEAD's history is shorter, all of it this clone holds, as a shallow one holds a part.
   let among: String
 
-  /// The newest of those by other counts, where none serves each step; nil where there is none.
-  var saidOfTheLastBefore: String? {
-    guard servingEachStep == nil, let last = passes.first else { return nil }
-    return
-      " by the counts and tools of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
-  }
+  /// Which of `passes` was the newest where none serves each step, by whose counts or by which tools it does not; nil where
+  /// there is none.
+  let saidOfTheLastBefore: String?
+}
+
+/// What is said of the newest pass, which does not serve each step of `kinds` that runs by `counts` and with `tools`.
+private func saidOf(
+  _ last: CommitThatPassed, notServing kinds: Set<KindOfAStep>, by counts: CountsOfSteps,
+  with tools: ToolsHere
+) -> String {
+  let others = tools.differences(from: last.tools)
+  let what = [
+    last.counts.serve(kinds, by: counts) ? nil : "counts", others.isEmpty ? nil : "tools",
+  ].compactMap { $0 }.joined(separator: " and ")
+  return
+    " by the \(what) of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
+    + (others.isEmpty ? "" : " (\(others.joined(separator: "; ")))")
 }
 
 extension Repository {
@@ -93,7 +104,8 @@ extension Repository {
   ) throws -> LookForPasses {
     let history = "HEAD's history in this clone"
     guard try commit("HEAD") != nil else {
-      return LookForPasses(passes: [], servingEachStep: nil, among: history)
+      return LookForPasses(
+        passes: [], servingEachStep: nil, among: history, saidOfTheLastBefore: nil)
     }
     let folder = try recordFolder()
     // a commit's note follows its ids, and a NUL each commit
@@ -125,10 +137,15 @@ extension Repository {
         $0.counts.serve(kinds, by: counts)
           && tools.areServed(byAPassWith: $0.tools, leavingOutTheUnknown: true)
       }) {
-        return LookForPasses(passes: passes, servingEachStep: whole, among: among)
+        return LookForPasses(
+          passes: passes, servingEachStep: whole, among: among, saidOfTheLastBefore: nil)
       }
     }
-    return LookForPasses(passes: passes, servingEachStep: nil, among: among)
+    return LookForPasses(
+      passes: passes, servingEachStep: nil, among: among,
+      saidOfTheLastBefore: passes.first.map {
+        saidOf($0, notServing: kinds, by: counts, with: tools)
+      })
   }
 
   /// What each step may be skipped by, of the files as `tree` has them.

@@ -338,7 +338,7 @@ private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(P
   try inRepository(["a": "1"]) { folder in
     let before = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: folder)
     let noCommit =
-      " by the counts and tools of now, the last one before being \(before), by OneGate 0.1.0"
+      " by the counts of now, the last one before being \(before), by OneGate 0.1.0"
     let tests = Part("p", kinds: [.swiftTest]) { (steps) throws(PartStopped) in
       try steps.step("tests", of: [.swiftTest], reads: ["a"]) {}
     }

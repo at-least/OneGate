@@ -27,11 +27,11 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
   #expect(!faulty.written.serve([.run], by: later))
   #expect(faulty.written.serve([.swiftTest], by: later))
   #expect(
-    later.raised(since: faulty.written, for: [.run]) == [
+    later.changed(since: faulty.written, for: [.run]) == [
       "what a step of \"run\" goes through is stricter now: what it prints is judged too"
     ])
-  // going back raised nothing
-  #expect(reverted.raised(since: faulty.written, for: [.run]) == [])
+  let wentBack = "the count of what a step of \"run\" goes through went back from 2 to 1"
+  #expect(reverted.changed(since: faulty.written, for: [.run]) == [wentBack])
 }
 
 @Test func aPassServesAStepWhoseTwoCountsAreTheSameAndNoOther() {
@@ -66,15 +66,18 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
 
 @Test func whatIsStricterIsSaidOfEachCountThatWasRaisedInTheTablesWords() {
   let before = counts().written
-  #expect(counts().raised(since: before, for: [.run]) == [])
+  #expect(counts().changed(since: before, for: [.run]) == [])
   #expect(
-    counts(everyStep: 2, run: 2).raised(since: before, for: [.run]) == [
+    counts(everyStep: 2, run: 2).changed(since: before, for: [.run]) == [
       "what every step goes through is stricter now: no step reads the terminal",
       "what a step of \"run\" goes through is stricter now: what it prints is judged too",
     ])
-  #expect(counts(run: 2).raised(since: before, for: [.swiftTest]) == [])
-  // a pass of a later OneGate, in a clone an older one runs in: no count was raised
-  #expect(counts().raised(since: counts(everyStep: 2, run: 2).written, for: [.run]) == [])
+  #expect(counts(run: 2).changed(since: before, for: [.swiftTest]) == [])
+  // as of a later OneGate, in a clone an older one runs in
+  #expect(
+    counts().changed(since: counts(everyStep: 2).written, for: [.run]) == [
+      "the count of what every step goes through went back from 2 to 1"
+    ])
 }
 
 @Test func theLineOfAStepsEndIsReadAsItIsWrittenAndOneWithoutCountsIsNone() {
@@ -226,6 +229,20 @@ private func run(
     let record = try String(
       contentsOfFile: "\(folder)/.git/gate-records/steps/p/one", encoding: .utf8)
     #expect(record.hasPrefix("passed by OneGate 0.1.0 (aaaaaaaaaaaa): "), "\(record)")
+  }
+}
+
+/// After a revert, where the pass by the count it goes back to is not kept.
+@Test func aStepThatRunsForACountThatWentBackSaysSo() throws {
+  try inRepository(["a": "1"]) { (folder) throws in
+    let steps = [("one", [KindOfAStep.run] as Set)]
+    _ = try run(steps, in: folder, version: "0.2.0", by: counts(run: 2))
+    #expect(
+      try run(steps, in: folder, version: "0.3.0", by: counts()) == [
+        "p: one runs again, though nothing it reads changed since it passed by OneGate 0.2.0, as the count of what a step of "
+          + "\"run\" goes through went back from 2 to 1 (said of the first step alone that runs for it)",
+        "p: one passed (0s)", "p: passed one",
+      ])
   }
 }
 

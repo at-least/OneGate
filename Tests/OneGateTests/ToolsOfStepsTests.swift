@@ -48,6 +48,26 @@ private let runsWithAnother =
   }
 }
 
+/// Where the image of a whole run has another than the machine, each run after says so, its steps skipped by their own
+/// passes or not.
+@Test func aRunNamesTheToolForWhichNoCommitsPassServesEachStep() throws {
+  try inRepository(["a": "1"]) { folder in
+    _ = try run(in: folder, node: "v22.1.0\n", .all)
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12)
+    try write(["b": "1"], in: folder)
+    let noCommit =
+      " by the tools of now, the last one before being \(commit), by OneGate \(oneGateVersion) (it ran with node v22.1.0, "
+      + "and node v24.0.0 runs here)"
+    for ran in ["p: passed web; skipped other", "p: skipped web other"] {
+      let said = try run(in: folder, node: "v24.0.0\n")
+      #expect(said.contains(.passed(ran)), "\(said)")
+      #expect(
+        "\(try #require(said.first))".contains("on this system\(noCommit): a step goes"), "\(said)")
+      #expect("\(try #require(said.last))".contains(noCommit), "\(said)")
+    }
+  }
+}
+
 /// A whole run's pass, by which a step with no end of its own kept is skipped, names the tools too.
 @Test func aCommitsPassServesAStepWithTheToolsItNamesAlone() throws {
   try inRepository(["a": "1"]) { folder in

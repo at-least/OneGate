@@ -86,7 +86,7 @@ package final class StepPasses: ~Sendable {
   /// What `idsOfHEAD` answered, nil while no step has asked.
   private var idsOfHEADRead: [String: String]??
   private var ended: [(step: StepOfARecord, end: StepEnd)] = []
-  /// What was said of a count that was raised and of a tool that is another or of no known version.
+  /// What was said of a count that was raised or went back, and of a tool that is another or of no known version.
   private var saidToRunAgain: Set<String> = []
 
   /// `on` is the system and the Swift, `Linux, Swift 6.4.3`, and `versions` answers for the other tools. `program` is
@@ -161,7 +161,7 @@ package final class StepPasses: ~Sendable {
   }
 
   /// Why a step that has no end by the counts and the tools of now runs, where it would be skipped by a pass of before had
-  /// no count been raised since and no tool been another: by its own last end, or, with none kept, by `lastPass`, the
+  /// no count been raised or gone back since and no tool been another: by its own last end, or, with none kept, by `lastPass`, the
   /// newest commit every step passed for since which nothing it reads changed. Nil where it runs for another reason, and
   /// where the reason is said already.
   func whyAPassOfBeforeIsNone(_ step: StepOfARecord, lastPass: LastPass?) throws -> String? {
@@ -174,7 +174,7 @@ package final class StepPasses: ~Sendable {
         ?? lastPass.map({ ($0.counts, $0.tools, $0.version) })
     else { return nil }
     let others = try versions.here(step.tools).differences(from: tools)
-    let whys = (self.counts.raised(since: counts, for: step.kinds) + others)
+    let whys = (self.counts.changed(since: counts, for: step.kinds) + others)
       .filter { saidToRunAgain.insert($0).inserted }
     if whys.isEmpty { return nil }
     return

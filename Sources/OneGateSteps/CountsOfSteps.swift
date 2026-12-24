@@ -29,7 +29,7 @@ extension DescribedKind {
 }
 
 /// How often what steps go through was made stricter, with what its last change made so, as the end of the sentence
-/// `raised(since:for:)` begins, and the first 8 digits of the SHA-256 of those words, which the table's test holds. A count
+/// `changed(since:for:)` begins, and the first 8 digits of the SHA-256 of those words, which the table's test holds. A count
 /// may come back to a number it had, where a version was faulty and all of it was reverted: the words tell its passes then
 /// from those of the next raise to that number.
 package struct StepCount: Equatable, Sendable {
@@ -94,21 +94,25 @@ package struct CountsOfSteps: Sendable {
   package var written: CountsWritten { written(of: Set(KindOfAStep.allCases)) }
 
   /// What a step of `kinds`, its own and those of what it rests on, goes through that is stricter than `before`, each as
-  /// its count's words have it; none where no count was raised since, as where `before` is of a later OneGate, or names
-  /// one of the kinds not at all.
-  func raised(since before: CountsWritten, for kinds: Set<KindOfAStep>) -> [String] {
-    var raised: [String] = []
-    if everyStep.written.isStricter(than: before.everyStep) {
-      raised.append("what every step goes through is stricter now: \(everyStep.stricter)")
-    }
-    for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
-      guard let kindsBefore = before.kinds[kind.rawValue] else { return [] }
-      if of(kind).written.isStricter(than: kindsBefore) {
-        raised.append(
-          "what a step of \"\(kind.rawValue)\" goes through is stricter now: \(of(kind).stricter)")
+  /// its count's words have it, and each count that went back since, as after a revert or where `before` is of a later
+  /// OneGate; none where every count is the same, and where `before` names one of the kinds not at all.
+  func changed(since before: CountsWritten, for kinds: Set<KindOfAStep>) -> [String] {
+    var changed: [String] = []
+    func add(_ now: StepCount, since before: CountWritten, of what: String) {
+      if now.written.isStricter(than: before) {
+        changed.append("what \(what) goes through is stricter now: \(now.stricter)")
+      } else if now.written != before {
+        changed.append(
+          "the count of what \(what) goes through went back from \(before.count) to \(now.written.count)"
+        )
       }
     }
-    return raised
+    add(everyStep, since: before.everyStep, of: "every step")
+    for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
+      guard let kindsBefore = before.kinds[kind.rawValue] else { return [] }
+      add(of(kind), since: kindsBefore, of: "a step of \"\(kind.rawValue)\"")
+    }
+    return changed
   }
 }
 
