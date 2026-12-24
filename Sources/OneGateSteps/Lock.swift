@@ -138,7 +138,9 @@ private func holding(
         whoHoldsIt: {
           let holder = try files.theHolder()
           if let holder { try refuseToWaitForWhatStartedThis(holder) }
-          return WhoHoldsALock(holder: holder, before: before.count) {
+          return WhoHoldsALock(
+            holder: holder, before: before.count, passedOver: before.saidOfThePassedOver
+          ) {
             guard let first = before.first,
               try takesAtOnce(descriptor, LOCK_SH, files.lock, by: "which \(lock.what) is held")
             else {
@@ -157,6 +159,10 @@ private func holding(
           return try before.count == 0
             && takesAtOnce(descriptor, LOCK_EX, files.lock, by: "which \(lock.what) is held")
         })
+      // a later wait may be longer for it, so it is said by one that waited for nothing too
+      if let passedOver = before.saidOfThePassedOver {
+        say(.passed("one-gate: \(lock.what) (\(files.lock)): \(passedOver)"))
+      }
     } catch {
       place.leave()
       throw error
@@ -229,6 +235,8 @@ private struct WhoHoldsALock {
   let holder: HolderOfALock?
   /// How many began to wait before it, and are given the lock first.
   let before: Int
+  /// What is said of one that began to wait before it and is not given the lock first.
+  let passedOver: String?
   /// What a line says where no holder is known, asked as that line is said and no sooner.
   let ofNone: () throws -> String
 
@@ -237,11 +245,9 @@ private struct WhoHoldsALock {
     let others =
       before == 0
       ? "" : before == 1 ? "1 other waits before this run" : "\(before) others wait before this run"
-    return who + (others.isEmpty ? "" : "; \(others)")
+    return [who, others, passedOver ?? ""].filter { !$0.isEmpty }.joined(separator: "; ")
   }
 }
-
-private func named(byLsofOf path: String) -> String { "\(typedInAShell(["lsof", path])) names it" }
 
 /// Waits until `takes` answers true, the one way that any lock of OneGate's is waited for: where it does not at once, a
 /// line says what is waited for and who holds it, as the wait begins, each `period`, as soon as a holder is known that was
@@ -294,7 +300,7 @@ private func takeAFolder(
   try waitUntilHeld(
     what, at: path, sayingEach: period, say: say,
     whoHoldsIt: {
-      WhoHoldsALock(holder: nil, before: 0) {
+      WhoHoldsALock(holder: nil, before: 0, passedOver: nil) {
         "what holds it says nowhere who it is: \(named(byLsofOf: path))"
       }
     },

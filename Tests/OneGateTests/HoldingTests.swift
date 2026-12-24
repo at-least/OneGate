@@ -165,6 +165,8 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
       "\(folder)/a.lock", what: "the kite", sayingEach: .milliseconds(1),
       say: {
         if case .passed(let text) = $0 { said.append(text) }
+        // it looks as this one does
+        _ = try? elder.waitingBefore()
         if said.count == 2 { elder.leave() }
       }
     ) { said.append("worked") }
@@ -176,6 +178,30 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
         ), "\(line)")
     }
     #expect(said.last == "worked")
+  }
+}
+
+/// The one before is alive and has not looked since the machine started, so it is as one that somebody stopped.
+@Test func aWaitThatLooksNoMoreIsPassedOverAndKeepsItsPlace() throws {
+  try inFolder { folder in
+    try write(["a.lock": ""], in: folder)
+    let elder = try PlaceInTheLine(for: FilesOfALock(of: "\(folder)/a.lock"))
+    defer { elder.leave() }
+    let start = timespec()
+    #expect(unsafe futimens(elder.descriptor, [start, start]) == 0)
+    var said: [String] = []
+    try whileHolding(
+      "\(folder)/a.lock", what: "the kite",
+      say: { if case .passed(let text) = $0 { said.append(text) } }
+    ) { said.append("worked") }
+    try #require(said.count == 2, "\(said)")
+    #expect(
+      said[0].contains(
+        #/^one-gate: the kite \([^ ]*/a\.lock\): one that began to wait before this run is passed over, as it has not looked for the lock for 10s or longer, as one that is stopped: lsof [^ ]*/a\.line/[0-9]+-[0-9]+-0 names it$/#
+      ), "\(said)")
+    #expect(said[1] == "worked")
+    #expect(try elder.waitingBefore().count == 0)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(folder)/a.line").count == 1)
   }
 }
 

@@ -69,16 +69,27 @@ struct PlaceInTheLine {
     let process: Int32
 
     static func now() -> Beginning {
-      var now = timespec()
-      unsafe clock_gettime(CLOCK_MONOTONIC, &now)
-      return Beginning(
-        nanoseconds: UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec), process: getpid())
+      Beginning(nanoseconds: PlaceInTheLine.nanoseconds(machinesClock()), process: getpid())
     }
 
     func isBefore(_ other: Beginning) -> Bool {
       (nanoseconds, process) < (other.nanoseconds, other.process)
     }
   }
+
+  private static func machinesClock() -> timespec {
+    var now = timespec()
+    unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+    return now
+  }
+
+  private static func nanoseconds(_ time: timespec) -> UInt64 {
+    UInt64(max(0, time.tv_sec)) * 1_000_000_000 + UInt64(max(0, time.tv_nsec))
+  }
+
+  /// How long after its last look one that waits still has its turn before the later ones. Each looks ten times a second, so
+  /// one that has not for as long is stopped, as by Ctrl-Z, which lets go of no lock: it has its turn again once it goes on.
+  private static let secondsOfALook: UInt64 = 10
 
   private let files: FilesOfALock
   private let began: Beginning
@@ -110,6 +121,7 @@ struct PlaceInTheLine {
       let refused = isHeld || wasLookedAt ? nil : Self.refused(path, "hold")
       if isHeld, isStillNamed(path, descriptor) {
         (self.path, self.descriptor) = (path, descriptor)
+        try look()
         return
       }
       close(descriptor)
@@ -124,23 +136,50 @@ struct PlaceInTheLine {
     )
   }
 
+  /// Says that this one still looks for the lock, by the time of its file's last change, which is given the machine's clock
+  /// and not the date, as that one may be set.
+  private func look() throws {
+    let now = Self.machinesClock()
+    guard unsafe futimens(descriptor, [now, now]) == 0 else { throw Self.refused(path, "touch") }
+  }
+
+  /// Whether what holds the file that `its` is of has looked for the lock of late.
+  private static func looksStill(_ its: stat) -> Bool {
+    #if canImport(Darwin)
+      let last = its.st_mtimespec
+    #else
+      let last = its.st_mtim
+    #endif
+    return nanoseconds(last) + secondsOfALook * 1_000_000_000 > nanoseconds(machinesClock())
+  }
+
   /// Those that began to wait before one: how many, and the file of the first of them.
   struct Before {
     var count = 0
     var first: String?
+    /// The file of one that is passed over, as it looks no more.
+    var passedOver: String?
+
+    var saidOfThePassedOver: String? {
+      passedOver.map {
+        "one that began to wait before this run is passed over, as it has not looked for the lock for "
+          + "\(secondsOfALook)s or longer, as one that is stopped: \(named(byLsofOf: $0))"
+      }
+    }
   }
 
-  /// The living processes that began to wait before this one. The file of one that has ended, which nobody holds, is
-  /// removed.
+  /// This one's look at who began to wait before it, the living that look too. The file of one that has ended, which nobody
+  /// holds, is removed, and that of one that looks no more stays.
   func waitingBefore() throws -> Before {
+    try look()
     var before = Before()
     var first = began
     for name in try FileManager.default.contentsOfDirectory(atPath: files.line) {
       let parts = name.split(separator: "-")
       guard parts.count == 3, let nanoseconds = UInt64(parts[0]), let process = Int32(parts[1])
       else { continue }
-      let its = Beginning(nanoseconds: nanoseconds, process: process)
-      guard its.isBefore(began) else { continue }
+      let beginning = Beginning(nanoseconds: nanoseconds, process: process)
+      guard beginning.isBefore(began) else { continue }
       let path = "\(files.line)/\(name)"
       let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
       guard descriptor >= 0 else {
@@ -155,8 +194,16 @@ struct PlaceInTheLine {
         unsafe unlink(path)
         continue
       }
+      var its = stat()
+      guard unsafe fstat(descriptor, &its) == 0 else {
+        throw Refused("cannot tell when \(path) was last changed: \(systemsWords())")
+      }
+      guard Self.looksStill(its) else {
+        before.passedOver = path
+        continue
+      }
       before.count += 1
-      if its.isBefore(first) { (first, before.first) = (its, path) }
+      if beginning.isBefore(first) { (first, before.first) = (beginning, path) }
     }
     return before
   }
@@ -208,6 +255,9 @@ func isStillNamed(_ path: String, _ descriptor: Int32) -> Bool {
   return unsafe fstat(descriptor, &held) == 0 && lstat(path, &named) == 0
     && held.st_ino == named.st_ino && held.st_dev == named.st_dev
 }
+
+/// The command by which a reader finds which process has the file at `path`.
+func named(byLsofOf path: String) -> String { "\(typedInAShell(["lsof", path])) names it" }
 
 /// Why a call to the system that has just been refused was, in the system's words.
 func systemsWords() -> String { unsafe String(cString: strerror(errno)) }

@@ -164,6 +164,48 @@ private let notSaid = "what holds it has not said who it is, "
   }
 }
 
+/// The first of three is stopped, as by Ctrl-Z, and keeps its lock on its place, so ten seconds go by before the second is
+/// given the lock. Once it goes on, it has its turn.
+@Test func aWaitThatWasStoppedHoldsNobodyUp() throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
+    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    defer { close(held) }
+    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+    func begin(_ word: String) throws -> Running {
+      let output = "\(folder)/\(word)"
+      let program = try Running(
+        [try besideTheTests("interrupted-gate"), "takes-its-turn", name, word, "\(folder)/took"],
+        output: .file(output), errors: .file(output))
+      try wait { said(in: output).contains("one-gate: waiting for ") }
+      return program
+    }
+    let first = try begin("first")
+    let line = lockPath(of: name).replacing(".lock", with: ".line")
+    let place = try #require(try FileManager.default.contentsOfDirectory(atPath: line).first)
+    let process = try #require(Int32(place.split(separator: "-")[1]))
+    #expect(kill(process, SIGSTOP) == 0)
+    // else it is left stopped where the test fails
+    defer { kill(process, SIGCONT) }
+    let second = try begin("second")
+    let third = try begin("third")
+    #expect(flock(held, LOCK_UN) == 0)
+    #expect(try second.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(said(in: "\(folder)/took").hasPrefix("second\n"))
+    #expect(
+      said(in: "\(folder)/second").contains(
+        "one that began to wait before this run is passed over"),
+      "\(said(in: "\(folder)/second"))")
+    #expect(kill(process, SIGCONT) == 0)
+    #expect(try first.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try third.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(
+      Set(said(in: "\(folder)/took").split(separator: "\n")) == ["first", "second", "third"])
+  }
+}
+
 /// The signal comes from within what says the first line, so in the worst moment each time.
 @Test func aSignalAsTheFirstLineIsSaidEndsTheWaitAsOneInIt() throws {
   try inFolder { folder in

@@ -280,13 +280,16 @@ is `true` is left out where it is not so.
   two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
   itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a
   `one-gate format`, writes in the checkout all the same. `"lock"` is for what several checkouts of a machine share: a
-  port, a server, the cores. It names the one run at a time of all the gates that give that name, by the file `~/.cache/onegate/locks/<name>.lock`, for `onegate` and `one-gate` alike, and is taken after the checkout. A
-  run that waits, for either, for its turn at a Mac's simulators or for another lock of OneGate's, is told at once, each
-  minute, and as the wait ends: what it waits for and its file, who holds it (the command, its folder and process, since
-  when, and what it does now, as the step it is in), how many wait before it, and how long it waited. Who began to wait
-  first is given the lock first. A bound that the caller set for the run goes on meanwhile. Where the holder says
-  nothing of itself, as one of an older OneGate, the line gives the `lsof` that names it. A run of the one program waits
-  for the other's while both are on a machine (Sources/OneGateSteps/SharedByBothPrograms.swift).
+  port, a server, the cores. It names the one run at a time of all the gates that give that name, by the file
+  `~/.cache/onegate/locks/<name>.lock`, for `onegate` and `one-gate` alike, and is taken after the checkout. A run that
+  waits, for either, for its turn at a Mac's simulators or for another lock of OneGate's, is told at once, each minute,
+  and as the wait ends: what it waits for and its file, who holds it (the command, its folder and process, since when,
+  and what it does now, as the step it is in), how many wait before it, and how long it waited. Who began to wait first
+  is given the lock first, but for one that has not looked for it for some ten seconds, as one stopped by Ctrl-Z: it is
+  passed over, which the later one's line says, until it goes on. A bound that the caller set for the run goes on
+  meanwhile. Where the holder says nothing of itself, as one of an older OneGate, the line gives the `lsof` that names
+  it. A run of the one program waits for the other's while both are on a machine
+  (Sources/OneGateSteps/SharedByBothPrograms.swift).
 - `"frozen"` names each file that may never change, by its path from the root, and the SHA-256 it must keep: a migration
   that ran in production, whose database compares its bytes. One that changed or is gone is refused, and it is held to
   nothing else of the standard, as the mend of a finding would change it.
