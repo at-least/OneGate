@@ -25,34 +25,28 @@ private func what(_ line: String) throws -> Opened.What? {
   #expect(
     try openedAsRead(inLog: "\(begun)O_RDONLY) = 3</r/a.txt>")
       == [Opened(at: 1.5, what: .file("/r/a.txt"))])
-  // its end alone, where another process came between
-  #expect(try what("12 1.5 <... openat resumed>) = 14</r/a.txt>") == .file("/r/a.txt"))
   #expect(
     try what(#"12 1.5 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/\345\255\227 \"q\">"#)
       == .file("/r/字 \"q\""))
   #expect(try what("\(begun)O_WRONLY|O_CREAT, 0644) = 3</r/a.txt>") == nil)
   #expect(try what("\(begun)O_RDONLY) = -1 ENOENT (No such file or directory)") == nil)
-  #expect(try what("\(begun)O_RDONLY <unfinished ...>") == nil)
 }
 
 /// 1 is the gate and 2 a thread of it; 3 is a program the first step started and left running, and 4 what 3 started.
 @Test func whatAProcessOpensIsChargedToTheStepThatStartedIt() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
-    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
-    1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
-    1 3.0 vfork( <unfinished ...>
+    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD} => {parent_tid=[2]}, 88) = 2
     3 3.1 openat(AT_FDCWD</r>, "a", O_RDONLY) = 3</r/a>
-    1 3.2 <... vfork resumed>) = 3
+    1 3.0 vfork()         = 3
     3 12.0 clone(child_stack=NULL, flags=SIGCHLD) = 4
     4 12.1 openat(AT_FDCWD</r>, "b", O_RDONLY) = 3</r/b>
     2 13.0 openat(AT_FDCWD</r>, "c", O_RDONLY) = 3</r/c>
-    2 14.0 openat(AT_FDCWD</r>, "d", O_WRONLY|O_CREAT <unfinished ...>
-    2 14.1 <... openat resumed>) = 3</r/d>
+    2 14.0 openat(AT_FDCWD</r>, "d", O_WRONLY|O_CREAT, 0644) = 3</r/d>
     """
   #expect(
     try openedAsRead(inLog: log) == [
-      Opened(at: 3.2, what: .file("/r/a")), Opened(at: 3.2, what: .file("/r/b")),
+      Opened(at: 3.0, what: .file("/r/a")), Opened(at: 3.0, what: .file("/r/b")),
       Opened(at: 13.0, what: .file("/r/c")),
     ])
 }
@@ -193,29 +187,6 @@ private func what(_ line: String) throws -> Opened.What? {
   #expect(try what(line) != nil)
 }
 
-@Test func aTestRunnerWhoseExecveWasInterruptedByAnotherProcessIsStillRead() throws {
-  let log = """
-    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
-    1 2.0 vfork() = 3
-    3 2.1 execve("/r/server/.build/out/Debug/AppTests-test-runner", ["/r/server/.build/out/Debug/AppTests-test-runner"], 0x7f /* 9 vars */ <unfinished ...>
-    1 2.2 openat(AT_FDCWD</r>, "a", O_RDONLY) = 4</r/a>
-    3 2.3 <... execve resumed>) = 0
-    """
-  #expect(
-    try openedAsRead(inLog: log).contains(
-      Opened(at: 2.0, what: .tests(of: "AppTests", package: "/r/server"))))
-}
-
-@Test func anUnfinishedWriteOutsideTheRepositoryDoesNotDropALaterResumedRead() throws {
-  let log = """
-    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
-    1 2.0 openat(AT_FDCWD</tmp>, "out", O_WRONLY|O_CREAT <unfinished ...>
-    1 3.0 openat(AT_FDCWD</r>, "a", O_RDONLY <unfinished ...>
-    1 3.1 <... openat resumed>) = 5</r/a>
-    """
-  #expect(try openedAsRead(inLog: log) == [Opened(at: 3.1, what: .file("/r/a"))])
-}
-
 /// A test target is found by the name C writes it with, which its runner and `testTargets` give: SwiftPM writes one
 /// whose name begins with a digit otherwise.
 @Test func aTestTargetIsFoundByTheNameCWritesItWith() throws {
@@ -240,26 +211,13 @@ private func what(_ line: String) throws -> Opened.What? {
   }
 }
 
-/// A thread the gate failed to start leaves no mark on the next process it starts, which is a step's.
-@Test func aThreadThatFailedToStartLeavesTheNextProcessAStepsOwn() throws {
-  let log = """
-    1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
-    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = -1 EAGAIN (Resource temporarily unavailable)
-    1 3.0 vfork( <unfinished ...>
-    1 3.2 <... vfork resumed>) = 3
-    3 12.0 openat(AT_FDCWD</r>, "b", O_RDONLY) = 3</r/b>
-    """
-  #expect(try openedAsRead(inLog: log) == [Opened(at: 3.2, what: .file("/r/b"))])
-}
-
 /// A thread of the gate's thread is the gate's, though the line of its start stands before the one that tells of its
 /// starter's: what it opens is charged to when it opens it.
 @Test func aThreadOfAGateThreadIsTheGatesWhicheverLineComesFirst() throws {
   let log = """
     1 1.0 execve("/h/.local/bin/one-gate", ["one-gate"], 0x7f) = 0
-    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>
-    2 2.05 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 5
-    1 2.1 <... clone3 resumed> => {parent_tid=[2]}, 88) = 2
+    2 2.05 clone3({flags=CLONE_VM|CLONE_THREAD} => {parent_tid=[5]}, 88) = 5
+    1 2.0 clone3({flags=CLONE_VM|CLONE_THREAD} => {parent_tid=[2]}, 88) = 2
     5 13.0 openat(AT_FDCWD</r>, "c", O_RDONLY) = 3</r/c>
     """
   #expect(try openedAsRead(inLog: log) == [Opened(at: 13.0, what: .file("/r/c"))])
@@ -322,11 +280,11 @@ private func what(_ line: String) throws -> Opened.What? {
 @Test func theRecordedLogTellsWhatEachStepOpened() throws {
   let steps = [
     StepRan(
-      part: "p", step: "threads", isACheck: false, reads: ["many.py"], began: 1798151335.3022676,
-      ended: 1798151335.4236166),
+      part: "p", step: "threads", isACheck: false, reads: ["many.py"], began: 1798152273.1917005,
+      ended: 1798152273.2485747),
     StepRan(
-      part: "p", step: "tests", isACheck: false, reads: ["src/f1"], began: 1798151335.430131,
-      ended: 1798151335.502358),
+      part: "p", step: "tests", isACheck: false, reads: ["src/f1"], began: 1798152273.2490163,
+      ended: 1798152273.2726786),
   ]
   var notInReads = FilesNotInReads(
     steps,
@@ -350,3 +308,25 @@ private func what(_ line: String) throws -> Opened.What? {
       "src/a \"b\"": nil, "src/f2": nil, "src/f3": nil, "src/f4": nil, "src/late": "KitTests",
     ])
 }
+
+#if os(Linux)
+  /// Programs side by side, of which each opens a file that is not there too: `eachOpened` reads no half of a call.
+  @Test(.startsAStrace) func theLogHoldsWholeEachCallThatWasDone() throws {
+    try inFolder { folder in
+      let root = try answer(["realpath", folder])
+      try createIfMissing("\(root)/a")
+      let log = "\(root)/log"
+      let script = "for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do cat a none & done; wait"
+      try run(
+        try straceKeeping(in: log, theFilesOf: root, scratch: root) + ["sh", "-c", script],
+        in: root, output: .file("\(root)/said"), errors: .file("\(root)/errors"))
+      let lines = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n")
+      // the gate's own process is told by it
+      #expect(lines.first?.contains(#", ["sh", "-c", "#) == true)
+      #expect(lines.filter { $0.hasSuffix(" = 3<\(root)/a>") }.count == 16)
+      let others = lines.dropFirst().filter { !$0.hasSuffix(" = 3<\(root)/a>") }
+      #expect(others.count == 16)
+      #expect(others.allSatisfy { $0.contains(/\ (clone3?|v?fork)\(.*\) += [0-9]+$/) }, "\(others)")
+    }
+  }
+#endif

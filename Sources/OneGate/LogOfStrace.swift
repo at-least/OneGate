@@ -29,7 +29,8 @@ extension ArraySlice<UInt8> {
   }
 }
 
-/// A line of `strace -f -ttt -y`, `<pid> <time> <call>`, by its bytes, as a log has millions of them.
+/// A line of `strace -z -f -ttt -y`, `<pid> <time> <call>`, by its bytes, as a log has millions of them: of a call that did
+/// what it was asked, whole, with when it began.
 private struct LineOfStrace {
   let process: Int32
   let time: ArraySlice<UInt8>
@@ -50,15 +51,8 @@ private struct LineOfStrace {
 
   var at: Double? { Double(String(decoding: time, as: UTF8.self)) }
 
-  /// The first half of a call that another process came between.
-  var isUnfinished: Bool { call.ends(with: "<unfinished ...>") }
-
-  /// Whether the call, or the second half of one, starts a process or a thread.
-  var isAStart: Bool {
-    let named = call.begins(with: "<... ") ? call.dropFirst(5) : call
-    // clone3 too
-    return ["clone", "fork", "vfork"].contains { named.begins(with: $0) }
-  }
+  /// Whether the call started a process or a thread. clone3 too.
+  var isAStart: Bool { ["clone", "fork", "vfork"].contains { call.begins(with: $0) } }
 
   /// The number before `end` that the call answered, `) = <number>`, with more spaces before the `=` of a short call.
   func answer(before end: Int) -> Int32? {
@@ -85,10 +79,10 @@ private struct LineOfStrace {
     return .file(unescaped(call[(from + 1)..<(call.endIndex - 1)]))
   }
 
-  /// The tests of Swift's that `execve("<program>", ["<word>", …], …) = 0` runs.
+  /// The tests of Swift's that `execve("<program>", ["<word>", …], …) = 0` ran.
   var testsStarted: Opened.What? {
     var rest = call
-    guard !call.contains(") = -1 "), let program = takeQuoted(from: &rest) else { return nil }
+    guard let program = takeQuoted(from: &rest) else { return nil }
     return testsRun(by: program) {
       var words: [String] = []
       while let word = takeQuoted(from: &rest) { words.append(word) }
@@ -117,18 +111,12 @@ private struct StartsOfProcesses {
   private var known: [Int32: Double?] = [:]
 
   init(inLog file: String) throws {
-    var startingThreads: Set<Int32> = []
     var threads: [(by: Int32, thread: Int32, at: Double)] = []
     try eachLine(inLog: file) { line in
       if gates.isEmpty { gates = [line.process] }
       guard line.isAStart else { return }
-      if line.call.contains("CLONE_THREAD") { startingThreads.insert(line.process) }
-      guard !line.isUnfinished else { return }
-      // the call's end, whatever it answered: one that failed (= -1 EAGAIN …) started nothing, and its thread's next
-      // start is no thread's
-      let isThread = startingThreads.remove(line.process) != nil
       guard let child = line.answer(before: line.call.endIndex), let at = line.at else { return }
-      if isThread {
+      if line.call.contains("CLONE_THREAD") {
         threads.append((line.process, child, at))
       } else {
         started[child] = (line.process, at)
@@ -186,35 +174,34 @@ private func eachLine(inLog file: String, _ see: (LineOfStrace) throws -> Void) 
 /// line may stand before the one that tells of its start, and of it are held one line and the processes' starts.
 func eachOpened(inLog file: String, _ see: (Opened) throws -> Void) throws {
   var starts = try StartsOfProcesses(inLog: file)
-  // of a call another process came between, the first half alone says that it only writes
-  var writing: Set<Int32> = []
-  // and the second half of a start of a program names none
-  var starting: [Int32: Opened] = [:]
   try eachLine(inLog: file) { line in
-    let process = line.process
-    func told(_ what: Opened.What?) -> Opened? {
-      guard let what, let at = line.at else { return nil }
-      return Opened(at: starts.charged(process, at: at), what: what)
-    }
-    if line.isUnfinished {
-      // a process is in one call at a time, so this one ends what was known of the last
-      writing.remove(process)
-      starting[process] = nil
-      if line.call.begins(with: "execve(") {
-        starting[process] = told(line.testsStarted)
-      } else if line.call.contains("O_WRONLY") {
-        writing.insert(process)
-      }
-    } else if line.call.begins(with: "<... execve resumed>") {
-      if let first = starting.removeValue(forKey: process), line.call.ends(with: " = 0") {
-        try see(first)
-      }
-    } else if line.call.begins(with: "<... "), writing.remove(process) != nil {
-      return
-    } else if let opened = told(
-      line.call.begins(with: "execve(") ? line.testsStarted : line.fileRead)
-    {
-      try see(opened)
-    }
+    guard let what = line.call.begins(with: "execve(") ? line.testsStarted : line.fileRead,
+      let at = line.at
+    else { return }
+    try see(Opened(at: starts.charged(line.process, at: at), what: what))
   }
+}
+
+/// The words that start a program under strace, before the program's own, with the log at `log` and a script in `scratch`
+/// that keeps the lines `eachOpened` reads. `root` is the repository's folder, by its real path.
+func straceKeeping(in log: String, theFilesOf root: String, scratch: String) throws -> [String] {
+  // the first line, which tells the gate's own process; the lines that name a file of the repository, as each library a
+  // program loads has one too; those that tell who started a process; and those of a runner of Swift's tests, wherever it
+  // is. A signal to the group leaves it, as it ends with strace, whose last lines it is to write
+  try Data(
+    """
+    trap '' TERM
+    IFS= read -r first && printf '%s\\n' "$first" >"$2"
+    grep -aF -e "$1" -e 'clone' -e 'fork' -e '-test-runner"' -e 'PackageTests.xctest"' >>"$2" || [ $? = 1 ]
+
+    """.utf8
+  ).write(to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
+  let keep = ["\(scratch)/keep.sh", "\(asStraceWrites(root))/", log].map(quotedForTheShell)
+  // -z leaves out each call that failed, and has each other written whole once it ended: without it a call that another
+  // process came between is two lines, of which the first names no file, and most of the log is those
+  return [
+    "strace", "-z", "-f", "--seccomp-bpf", "--kill-on-exit", "-qq", "-ttt", "-y", "-s", "4096",
+    "-e", "trace=open,openat,openat2,execve,clone,clone3,fork,vfork", "-e", "signal=none",
+    "-o", "|sh \(keep.joined(separator: " "))",
+  ]
 }

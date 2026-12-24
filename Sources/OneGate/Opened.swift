@@ -317,22 +317,9 @@ func refuseReadsThatMissAFile(
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"
       try createIfMissing(noted)
-      // of the log, the lines that name a file of the repository, as each library a program loads has one too, those
-      // that tell who started a process, and the first halves of calls, which say what the second, kept, does. A signal to the group leaves
-      // it, as it ends with strace, whose last lines it is to write
-      try Data(
-        """
-        trap '' TERM
-        grep -aF -e "$1" -e 'clone' -e 'fork' -e '<unfinished ...>' -e 'execve resumed' >"$2" || [ $? = 1 ]
-
-        """.utf8
-      ).write(to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
-      let keep = ["\(scratch)/keep.sh", "\(asStraceWrites(root))/", log].map(quotedForTheShell)
       let (end, ended) = try endOfTheTraced(
-        [
-          "strace", "-f", "--seccomp-bpf", "--kill-on-exit", "-qq", "-ttt", "-y", "-s", "4096",
-          "-e", "trace=open,openat,openat2,execve,clone,clone3,fork,vfork", "-e", "signal=none",
-          "-o", "|sh \(keep.joined(separator: " "))", program, "test", "--all",
+        try straceKeeping(in: log, theFilesOf: root, scratch: scratch) + [
+          program, "test", "--all",
           "\(Run.stepsTo)\(noted)",
         ] + words, in: repository.root, noted: noted, say: say)
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }

@@ -8,13 +8,12 @@ import Testing
 private func memoryHeld(ofALogOf times: Int) throws -> Int {
   try inFolder { folder in
     let lines = #"""
-      12 5.1 openat(AT_FDCWD</r>, "a", O_RDONLY|O_CLOEXEC <unfinished ...>
-      13 5.2 openat(AT_FDCWD</r>, "src/b", O_RDONLY|O_CLOEXEC) = 3</r/src/b>
-      12 5.3 <... openat resumed>) = 3</r/a>
-      12 5.4 openat(AT_FDCWD</r>, "none", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-      13 5.5 openat(AT_FDCWD</r>, ".build/product", O_RDWR|O_CREAT|O_CLOEXEC, 0644) = 4</r/.build/product>
-      13 5.6 execve("/usr/bin/cat", ["cat", "a", "src/b"], 0x7ffd84ce7c80 /* 46 vars */ <unfinished ...>
-      13 5.7 <... execve resumed>) = 0
+      12 5.1 openat(AT_FDCWD</r>, "a", O_RDONLY|O_CLOEXEC) = 3</r/a>
+      13 5.2 openat(AT_FDCWD</r/src>, "b", O_RDONLY|O_CLOEXEC) = 3</r/src/b>
+      13 5.3 openat(AT_FDCWD</r/src>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>
+      13 5.4 openat(AT_FDCWD</r>, ".build/product", O_RDWR|O_CREAT|O_CLOEXEC, 0644) = 4</r/.build/product>
+      13 5.5 openat(AT_FDCWD</r>, ".build/written", O_WRONLY|O_CREAT|O_CLOEXEC, 0644) = 4</r/.build/written>
+      13 5.6 execve("/r/.build/cat", ["cat", "a", "src/b"], 0x7ffd84ce7c80 /* 46 vars */) = 0
 
       """#
     let log = "\(folder)/log"
