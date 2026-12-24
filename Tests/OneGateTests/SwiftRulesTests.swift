@@ -114,10 +114,14 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
     let found = swiftFindings(
       in: "\(entry)func f(_ a: \(type) = \(read)) {}\n", of: file, builtOnMacOS: true)
     let line = entry.isEmpty ? 1 : 2
+    let then =
+      read.hasSuffix("arguments")
+      ? ""
+      : ", and where the program changes its folder (changeCurrentDirectoryPath) before the call, the one it is in then"
     let told =
       "\(file):\(line): \(read) is read outside the program's entry, so no test can give this another, and it changes "
       + "with who starts the program [arguments-at-entry]\n  fix: take it as a parameter of type \(type), and read it in "
-      + "main.swift or the file of the @main type, which passes it down; a target that starts programs may read it in a "
+      + "main.swift or the file of the @main type, which passes it down\(then); a target that starts programs may read it in a "
       + "file named Environment.swift"
     #expect(found == (refused ? [told] : []), "\(read)")
   }

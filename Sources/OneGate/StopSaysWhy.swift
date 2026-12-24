@@ -88,20 +88,33 @@ struct Stop {
   /// The call as the rule wants it, its message as it was written and each comment in it kept. `…` stands for a message
   /// that is not given. `name` is the function it then calls: `fatalError`, or a mark in its place (`StopsWritten`).
   func written(calling name: String) -> String {
+    written(saying: saysWhy ? rest : rest.drop { $0.label == nil }) { "\(module)\(name)(\($0))" }
+  }
+
+  /// The throw that says the same, written as above: an error is given the message alone, as `file:` and `line:` are a
+  /// stop's to print. `error` is the type, whose `init(description:)` takes it.
+  func thrown(as error: String) -> String {
+    written(saying: saysWhy ? rest.prefix(1) : []) { "throw \(error)(description: \($0))" }
+  }
+
+  private func written(
+    saying given: ArraySlice<LabeledExprSyntax>, by ending: (String) -> String
+  ) -> String {
     var why = Written()
     if condition == nil { why.add(commentsOf: call.leftParen?.trailingTrivia) }
-    let given = saysWhy ? rest : rest.drop { $0.label == nil }
     if !saysWhy { why.add(given.isEmpty ? "\"…\"" : "\"…\", ") }
     if let first = given.first, let last = given.last {
       why.add(commentsOf: first.leadingTrivia)
       why.add(
         text(
-          from: first.positionAfterSkippingLeadingTrivia, to: last.endPositionBeforeTrailingTrivia)
+          from: first.positionAfterSkippingLeadingTrivia,
+          to: last.expression.endPositionBeforeTrailingTrivia)
       )
-      why.add(commentsOf: last.trailingTrivia)
+      why.add(commentsOf: last.expression.trailingTrivia)
+      why.add(commentsOf: last.trailingComma?.trailingTrivia)
     }
     why.add(commentsOf: call.rightParen?.leadingTrivia)
-    let stop = "\(module)\(name)(\(why.closed))"
+    let stop = ending(why.closed)
     guard let condition else { return stop }
 
     var holds = Written()

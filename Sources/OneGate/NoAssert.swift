@@ -3,7 +3,7 @@ import SwiftSyntax
 /// Each `assert` and `assertionFailure`, with `Swift.` before it or not, that a release build leaves out: the state it
 /// tells of goes on there, and nobody is told. One in the clause of an `#if DEBUG` says itself that it is of a debug build
 /// alone, and one in a file that declares something of its name may be that. In `isTestSupport`, a target that tests alone
-/// are built of, a stop would end the tests' process, so the one way out there is an error.
+/// are built of, a stop would end the tests' process, so the way out there is an error, but where none can leave.
 func assertsOfADebugBuild(
   in tree: SourceFileSyntax, isTestSupport: Bool, converter: SourceLocationConverter
 ) -> [FoundInSwift] {
@@ -66,7 +66,8 @@ private final class Asserts: SyntaxVisitor {
         (
           converter.location(for: node.positionAfterSkippingLeadingTrivia).line,
           "a release build leaves \(stop.function) out, so what it tells of goes on there and nobody is told",
-          mend(of: stop)
+          isTestSupport
+            ? mendInTestSupport(of: stop, throwing: anErrorMayLeave(node)) : mend(of: stop)
         )
       ))
     return .visitChildren
@@ -74,7 +75,6 @@ private final class Asserts: SyntaxVisitor {
 
   /// The two ways out, each as code: which one it is hangs on what the program can still do.
   private func mend(of stop: Stop) -> String {
-    if isTestSupport { return mendInTestSupport(of: stop) }
     // a + after a ? : or another operator would be of its last part alone
     let isOne = stop.message.map {
       $0.is(StringLiteralExprSyntax.self) || $0.is(DeclReferenceExprSyntax.self)
@@ -110,16 +110,14 @@ private final class Asserts: SyntaxVisitor {
         ? ""
         : "; \(isCut ? "for the message, which is not given, write" : "in place of … write") what was found broken")
   }
-  private func mendInTestSupport(of stop: Stop) -> String {
-    let ends = stop.written(calling: "fatalError")
-    let thrown = ends.replacing("Swift.fatalError(", with: "fatalError(")
-      .replacing("fatalError(", with: "throw WrongInATest(description: ")
-    return
-      "tests alone depend on this file's target, so the test is to fail and not to stop: write "
-      + (ends.contains("\n")
-        ? "\(stop.held == nil ? "" : "guard … else { ")throw WrongInATest(description: …)\(stop.held == nil ? "" : " }")"
-        : thrown)
-      + ", \(whereAnErrorIsThrown)"
+
+  /// Where no error may leave, the rule on test support lets a `fatalError` stand.
+  private func mendInTestSupport(of stop: Stop, throwing: Bool) -> String {
+    throwing
+      ? "tests alone depend on this file's target, so the test is to fail and not to stop: "
+        + mendByAnError(of: stop)
+      : "no error can leave here, by which one test alone would fail, so "
+        + mendInPlace(of: stop, by: stop.written(calling: "fatalError"), short: "fatalError(…)")
   }
 }
 

@@ -32,15 +32,19 @@ private final class AnyErrorExpected: SyntaxVisitor {
   override func visit(_ node: MacroExpansionExprSyntax) -> SyntaxVisitorContinueKind {
     let macro = "#\(node.macroName.text)"
     guard ["#expect", "#require"].contains(macro) else { return .visitChildren }
+    let written = Expectation(macro, node)
     if let type = node.arguments.first(where: { $0.label?.text == "throws" })?.expression,
       isAnyError(type), !isRead(Syntax(node)), !mayBeAnotherError(type)
     {
-      let written = type.trimmedDescription
+      let any = type.trimmedDescription
       add(
-        node, "\(macro)(throws: \(written))",
+        node, "\(macro)(throws: \(any))",
         fix:
-          "write KiteError.self in place of \(written), KiteError being the type that the code is to throw, or, where that "
-          + "is Equatable, the case, KiteError.torn. \(whichItIs) \(whatItSays)")
+          "write KiteError.self in place of \(any), KiteError being the type that the code is to throw, or, where that "
+          + "is Equatable, the case, KiteError.torn"
+          + (written.old == written.new
+            ? "" : "; and \(written.new) in place of \(written.old), \(asNoTest)")
+          + ". \(whatElse(isInATest: written.isInATest))")
     } else if let judge = node.additionalTrailingClosures.first(where: { $0.label.text == "throws" }
     ),
       takesAll(judge.closure)
@@ -48,8 +52,9 @@ private final class AnyErrorExpected: SyntaxVisitor {
       add(
         node, "\(macro) { … } throws: \(judge.closure.trimmedDescription)",
         fix:
-          "write \(theType(macro)) in place of \(macro), and delete throws: and its closure. \(whichItIs) \(whatItSays)"
-      )
+          "write \(theType(written.new)) in place of \(written.old), and delete throws: and its closure"
+          + (written.old == written.new ? "" : ", \(asNoTest)")
+          + ". \(whatElse(isInATest: written.isInATest))")
     }
     return .visitChildren
   }
@@ -61,14 +66,16 @@ private final class AnyErrorExpected: SyntaxVisitor {
       clause.catchItems.isEmpty, clause.body.statements.isEmpty,
       node.body.statements.last.map({ isARecordedIssue($0.item) }) == true
     else { return .visitChildren }
+    let isInATest = helperOfTests(around: node) == nil
+    let awaiting = holdsAnAwait(node.body) ? "await " : ""
     add(
       node, "a do that records an issue where nothing is thrown, with catch {},",
       fix:
-        "write \(holdsAnAwait(node.body) ? "await " : "")\(theType("#expect")) { … } in place of the do and its catch, … "
+        "write \(theType(isInATest ? "\(awaiting)#expect" : "try \(awaiting)#require")) { … } in place of the do and its catch, … "
         + "being what the do holds before the issue"
         + (node.body.statements.contains { $0.item.is(VariableDeclSyntax.self) }
-          ? ", where a let that the issue alone read is written _ =. " : ". ")
-        + "\(whichItIs) \(whatItSays)")
+          ? ", where a let that the issue alone read is written _ =" : "")
+        + (isInATest ? "" : ", \(asNoTest)") + ". \(whatElse(isInATest: isInATest))")
     return .visitChildren
   }
 }
@@ -98,13 +105,38 @@ private func theType(_ macro: String) -> String {
     + "case, \(macro)(throws: KiteError.torn),"
 }
 
-private let whichItIs =
-  "Which it is, the failure of #expect(throws: Never.self) in its place says."
+/// How the type is found, and the way out where it is another module's own: a value that is read is no finding.
+private func whatElse(isInATest: Bool) -> String {
+  "Which it is, "
+    + (isInATest
+      ? "the failure of #expect(throws: Never.self) in its place says"
+      : "a test's failure says where the call stands there without the expectation")
+    + ". Where the test cannot name the type, hold what the error says: let error = try #require(throws: (any Error).self) "
+    + "{ … }, then \(isInATest ? "#expect" : "try #require")(\"\\(error)\".contains(\"no such kite\"))"
+}
 
-/// The way out where the type is another module's own: a value that is read is no finding.
-private let whatItSays =
-  "Where the test cannot name the type, hold what the error says: let error = try #require(throws: (any Error).self) "
-  + "{ … }, then #expect(\"\\(error)\".contains(\"no such kite\"))"
+/// Why it is no `#expect`, which `test-decides` refuses there.
+private let asNoTest = "in a function that throws, as this one is no @Test"
+
+/// The macro of an expectation as it is written, and as its mend has it, with the `try` and the `await` before each where
+/// they change.
+private struct Expectation {
+  let isInATest: Bool
+  let old: String
+  let new: String
+
+  init(_ macro: String, _ node: MacroExpansionExprSyntax) {
+    isInATest = helperOfTests(around: node) == nil
+    if isInATest || macro != "#expect" {
+      (old, new) = (macro, macro)
+      return
+    }
+    let awaits = node.parent?.is(AwaitExprSyntax.self) == true
+    let tries = (awaits ? node.parent?.parent : node.parent)?.is(TryExprSyntax.self) == true
+    old = awaits && !tries ? "await #expect" : "#expect"
+    new = tries ? "#require" : awaits ? "try await #require" : "try #require"
+  }
+}
 
 /// `(any Error).self` and `Error.self`, with `Swift.` before the name or not.
 private func isAnyError(_ expression: ExprSyntax) -> Bool {

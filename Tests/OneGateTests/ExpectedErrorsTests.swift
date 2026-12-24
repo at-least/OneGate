@@ -5,10 +5,10 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-private func found(in body: String) -> [String] {
+private func found(in body: String, isInATest: Bool = true) -> [String] {
   swiftFindings(
-    in: "import Testing\n@Test func f() async throws {\n\(body)\n}\n", of: "Tests/ATests/A.swift",
-    builtOnMacOS: false, by: [.errorIsNamed])
+    in: "import Testing\n\(isInATest ? "@Test " : "")func f() async throws {\n\(body)\n}\n",
+    of: "Tests/ATests/A.swift", builtOnMacOS: false, by: [.errorIsNamed])
 }
 
 @Test(arguments: [
@@ -90,6 +90,37 @@ func theFindingSaysHowTheErrorIsNamed(body: String, what: String, fix: String) {
     ])
 }
 
+/// `test-decides` refuses an `#expect` there.
+@Test(
+  arguments: [
+    (
+      "#expect(throws: Error.self) { try f() }",
+      "write KiteError.self in place of Error.self, KiteError being the type that the code is to throw, or, where that is "
+        + "Equatable, the case, KiteError.torn; and try #require in place of #expect, \(asNoTest)"
+    ),
+    (
+      "await #expect { try await f() } throws: { _ in true }",
+      "write try await #require(throws: KiteError.self), KiteError being the type that the code is to throw, or, where that "
+        + "is Equatable, the case, try await #require(throws: KiteError.torn), in place of await #expect, and delete throws: "
+        + "and its closure, \(asNoTest)"
+    ),
+    (
+      "do { try f(); Issue.record(\"a\") } catch {}",
+      "write try #require(throws: KiteError.self), KiteError being the type that the code is to throw, or, where that is "
+        + "Equatable, the case, try #require(throws: KiteError.torn), { … } in place of the do and its catch, … being what "
+        + "the do holds before the issue, \(asNoTest)"
+    ),
+  ] as [(String, String)])
+func theFindingInAHelperWritesARequire(body: String, fix: String) {
+  #expect(
+    found(in: body, isInATest: false).first?.components(separatedBy: "\n  fix: ").last
+      == "\(fix). Which it is, a test's failure says where the call stands there without the expectation. Where the test "
+      + "cannot name the type, hold what the error says: let error = try #require(throws: (any Error).self) { … }, then "
+      + #"try #require("\(error)".contains("no such kite"))"#)
+}
+
+private let asNoTest = "in a function that throws, as this one is no @Test"
+
 @Test func theErrorOfAnExtendedTypeMayBeItsOwn() {
   let text =
     "import Testing\nextension Kite {\n@Test func f() { #expect(throws: Error.self) { try g() } }\n}\n"
@@ -105,22 +136,33 @@ func theFindingSaysHowTheErrorIsNamed(body: String, what: String, fix: String) {
       tried.map { "\($0) { try f() }" } + [
         "#expect { try f() } throws: { _ in true }",
         "try await #require { try await g() } throws: { _ in true }",
+        "await #expect(throws: (any Error).self) { try await g() }",
         "do { try f(); Issue.record(\"a\") } catch {}",
         "do { try await g(); Issue.record(\"a\") } catch {}",
         "do { let got = try h(); Issue.record(\"it gave \\(got)\") } catch {}",
       ]
     var tests: [String] = []
-    for shape in shapes {
-      let fix = try #require(found(in: shape).first?.split(separator: "\n  fix: write ").last)
+    for (shape, isInATest) in shapes.flatMap({ [($0, true), ($0, false)] }) {
+      let fix = try #require(
+        found(in: shape, isInATest: isInATest).first?.split(separator: "\n  fix: write ").last)
       for name in ["KiteError.self", "KiteError.torn"] {
         var mended: String
-        if let said = fix.firstMatch(of: /^KiteError.self in place of (.*), KiteError being/) {
+        if let said = fix.firstMatch(
+          of:
+            /^KiteError.self in place of (.*?), KiteError being .*?(?:; and (.*?) in place of (.*?), in a .*)?\. Which/
+        ) {
           mended = shape.replacing(said.1, with: name)
+          if let (new, old) = said.2.flatMap({ new in said.3.map { (new, $0) } }) {
+            mended = mended.replacing(old, with: new)
+          }
         } else {
           let said = try #require(
-            fix.firstMatch(of: /^((?:await )?#\w+\(throws: )KiteError.self\),/)
-          ).1
-          let macro = "\(said)\(name))"
+            fix.firstMatch(
+              of:
+                /^((?:try )?(?:await )?#\w+\(throws: )KiteError.self\), .*? in place of (.*?)(?:,| and its)/
+            )
+          )
+          let macro = "\(said.1)\(name))"
           if shape.hasPrefix("do") {
             #expect(
               fix.contains("a let that the issue alone read is written _ =")
@@ -128,12 +170,16 @@ func theFindingSaysHowTheErrorIsNamed(body: String, what: String, fix: String) {
             let body = try #require(shape.firstMatch(of: /do { (.*); Issue/)).1
             mended = "\(macro) { \(body.replacing("let got =", with: "_ =")) }"
           } else {
-            mended = shape.replacing(#/ throws: \{.*\}$/#, with: "").replacing(
-              /#(expect|require)/, with: macro)
+            mended = shape.replacing(#/ throws: \{.*\}$/#, with: "").replacing(said.2, with: macro)
           }
         }
-        #expect(found(in: mended) == [], "\(mended)")
-        tests.append("@Test func a\(tests.count)() async throws { \(mended) }")
+        let function = "func a\(tests.count)() async throws { \(mended) }"
+        let text = isInATest ? "@Test \(function)" : function
+        #expect(
+          swiftFindings(
+            in: "import Testing\n\(text)\n", of: "Tests/ATests/A.swift", builtOnMacOS: true) == [],
+          "\(text)")
+        tests.append(text)
       }
     }
     let text = """

@@ -31,7 +31,7 @@ func whatTheSwiftRulesFind(
   _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool
 ) throws -> (findings: [String], notRead: [String]) {
   let support =
-    !Set(rules).isDisjoint(with: [.noCrashInTestSupport, .noAssert])
+    !Set(rules).isDisjoint(with: [.noCrashInTestSupport, .noAssert, .hostNameIsTheKernels])
     ? try filesOfTestSupport(among: files, repository: repository) : [:]
   let read = try fromEachText(files, in: repository) {
     swiftFindings(
@@ -135,6 +135,20 @@ func importsATestFramework(_ tree: SourceFileSyntax) -> Bool {
   return imported.contains("XCTest") || imported.contains("Testing")
 }
 
+/// The outermost function around the node, where neither it nor one within it is a `@Test`.
+func helperOfTests(around node: some SyntaxProtocol) -> String? {
+  var above = node.parent
+  var helper: String?
+  while let here = above {
+    if let function = here.as(FunctionDeclSyntax.self) {
+      if named("Test", in: function.attributes) { return nil }
+      helper = function.name.text
+    }
+    above = here.parent
+  }
+  return helper
+}
+
 private final class SwiftRules: SyntaxVisitor {
   private(set) var findings: [String] = []
   private let file: String
@@ -211,7 +225,10 @@ private final class SwiftRules: SyntaxVisitor {
     find(.folderListIsSorted) {
       foldersListedInTheSystemsOrder(in: tree, converter: converter)
     }
-    find(.hostNameIsTheKernels) { hostNamesAskedOfFoundation(in: tree, converter: converter) }
+    find(.hostNameIsTheKernels) {
+      hostNamesAskedOfFoundation(
+        in: tree, isOfTests: isATest || targetOfTestsAlone != nil, converter: converter)
+    }
   }
 
   private func find(_ rule: SwiftRule, _ found: () -> [FoundInSwift]) {
@@ -257,7 +274,9 @@ private final class SwiftRules: SyntaxVisitor {
         + "and so needs the whole of it reads it in a file named Environment.swift")
   }
 
-  private func refuseArguments(_ node: some SyntaxProtocol, _ read: String, type: String) {
+  private func refuseArguments(
+    _ node: some SyntaxProtocol, _ read: String, type: String, told: String = ""
+  ) {
     guard !readsTheEnvironment else { return }
     refuse(
       node,
@@ -265,7 +284,7 @@ private final class SwiftRules: SyntaxVisitor {
       rule: .argumentsAtEntry,
       fix:
         "take it as a parameter of type \(type), and read it in main.swift or the file of the @main type, "
-        + "which passes it down; a target that starts programs may read it in a file named Environment.swift"
+        + "which passes it down\(told); a target that starts programs may read it in a file named Environment.swift"
     )
   }
 
@@ -285,7 +304,11 @@ private final class SwiftRules: SyntaxVisitor {
     if name == "currentDirectoryPath",
       base.contains(/^(?:Foundation\.)?FileManager(?:\.default|\(\))$/)
     {
-      refuseArguments(node, "\(base).currentDirectoryPath is read", type: "String")
+      refuseArguments(
+        node, "\(base).currentDirectoryPath is read", type: "String",
+        told:
+          ", and where the program changes its folder (changeCurrentDirectoryPath) before the call, the one it is in then"
+      )
     }
     return .visitChildren
   }
@@ -391,9 +414,7 @@ private final class SwiftRules: SyntaxVisitor {
     }
     if !tests, let stop = Stop(node) {
       refuseSilence(of: stop, node)
-      if let target = targetOfTestsAlone, stop.function == "fatalError",
-        !mayBeHeldToNotThrow(node)
-      {
+      if let target = targetOfTestsAlone, anErrorMayLeave(node) {
         refuse(stop, node, in: target)
       }
     }
@@ -408,19 +429,18 @@ private final class SwiftRules: SyntaxVisitor {
     return .visitChildren
   }
 
-  /// A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`.
   private func refuse(_ stop: Stop, _ node: FunctionCallExprSyntax, in target: String) {
-    let why = stop.message.map(onOneLine) ?? (text: "\"…\"", isCut: false)
     refuse(
       node,
-      "fatalError(…) ends the test process, and with it every other test's result, as tests alone depend on this file's "
-        + "target, \(target)", rule: .noCrashInTestSupport,
-      fix:
-        "write throw WrongInATest(description: \(why.text)) in place of it, \(whereAnErrorIsThrown)"
-        + (why.isCut ? "; … is the message as it stands now" : ""))
+      "\(stop.function)(…) ends the test process, and with it every other test's result, as tests alone depend on this "
+        + "file's target, \(target)", rule: .noCrashInTestSupport, fix: mendByAnError(of: stop))
   }
 
-  /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both.
+  /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both. In test support the mend is another,
+  /// which `no-crash-in-test-support` writes and this rule has one clause for, the same at every place: which targets those
+  /// are is SwiftPM's to answer, and only the look at what is coming asks it. Once that rule refuses, the look by every
+  /// rule makes the map of test support once a run, and both this rule and `one-gate format` (`withStopsThatSayWhy`) are
+  /// given it and leave the places that the other names, so that each has one mend; the clause then goes.
   private func refuseSilence(of stop: Stop, _ node: FunctionCallExprSyntax) {
     if stop.function == "fatalError", stop.saysWhy { return }
     let written = stop.written(calling: "fatalError")
@@ -440,7 +460,8 @@ private final class SwiftRules: SyntaxVisitor {
         + (stop.stopsWhatFollows
           ? ", and delete the statements after it, which never run and which the compiler then warns of"
           : "")
-        + (stop.isWrittenByTheFormat ? ", which one-gate format writes too" : ""))
+        + (stop.isWrittenByTheFormat ? ", which one-gate format writes too" : "")
+        + "; where only tests depend on this target, throw an error that says the same")
   }
 
   /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it
@@ -653,16 +674,7 @@ private final class SwiftRules: SyntaxVisitor {
   /// A check in a function no `@Test` is: the failure names the helper's line and not the test's. `Issue.record` is let
   /// stand, as a stand-in whose protocol neither throws nor returns has no other way to say it was called wrongly.
   private func refuseInAHelper(_ node: some SyntaxProtocol) {
-    var above = node.parent
-    var helper: String?
-    while let here = above {
-      if let function = here.as(FunctionDeclSyntax.self) {
-        if named("Test", in: function.attributes) { return }
-        helper = function.name.text
-      }
-      above = here.parent
-    }
-    guard let helper else { return }
+    guard let helper = helperOfTests(around: node) else { return }
     refuse(
       node, "#expect in \(helper), which is no @Test", rule: .testDecides,
       fix:

@@ -53,8 +53,9 @@ private func found(in files: [String: String]) throws -> [String] {
       == ["Deeper/in", "Support"].map { place in
         "app/Sources/\(place)/a.swift:2: fatalError(…) ends the test process, and with it every other test's result, as tests "
           + "alone depend on this file's target, \(place.prefix { $0 != "/" }) [no-crash-in-test-support]\n  fix: write "
-          + "throw WrongInATest(description: \"no kite\") in place of it, in a function that throws, which the test calls by "
-          + "try, and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+          + "throw WrongInATest(description: \"no kite\") in place of it, in a function that throws (a getter is written get "
+          + "throws { … }), which the test calls by try, and once in the target struct WrongInATest: Error, "
+          + "CustomStringConvertible { let description: String }"
       })
 }
 
@@ -73,39 +74,131 @@ private func found(in files: [String: String]) throws -> [String] {
   #expect(try found(in: ["Package.swift": "torn", "Sources/A/a.swift": "let a = 1\n"]) == [])
 }
 
-/// What a protocol wants not to throw has no way to.
-@Test(arguments: [
-  ("struct A: Flies { var height: Int { fatalError(\"a\") } }", false),
-  ("extension A { func fly() { fatalError(\"a\") } }", false),
-  ("struct A: Flies { func fly() throws { fatalError(\"a\") } }", true),
-  ("struct A { func fly() { fatalError(\"a\") } }", true),
-  ("func fly() { fatalError(\"a\") }", true),
-])
-func aStopThatMayHaveToStandIsPassedOver(text: String, isFound: Bool) {
-  let found = swiftFindings(
-    in: "\(text)\n", of: "Sources/Support/a.swift", builtOnMacOS: false,
-    by: [.noCrashInTestSupport], onlyTestsDependOn: "Support")
-  #expect(found.count == (isFound ? 1 : 0))
+private func namedInTestSupport(_ text: String, by rules: [SwiftRule]) -> [String] {
+  swiftFindings(
+    in: "\(text)\n", of: "Sources/Support/a.swift", builtOnMacOS: true, by: rules,
+    onlyTestsDependOn: "Support")
 }
 
-/// One rule's mend is no finding of the other.
-@Test func anAssertInTestSupportThrows() {
-  let found = swiftFindings(
-    in: "func f(_ n: Int) throws { assert(n > 0, \"no kite\") }\n", of: "Sources/Support/a.swift",
-    builtOnMacOS: false, by: [.noAssert], onlyTestsDependOn: "Support")
+/// No error leaves what a protocol may want not to throw, nor what is no function's.
+@Test(arguments: [
+  ("struct A: Flies { var height: Int { STOP } }", false),
+  ("extension A { func fly() { STOP } }", false),
+  ("struct A: Flies { func fly() throws { STOP } }", true),
+  ("struct A: Flies { func fly() { func up() { STOP }; up() } }", true),
+  ("struct A { func fly() { STOP } }", true), ("func fly() { STOP }", true),
+  ("struct A { var height: Int { STOP } }", true),
+  ("struct A { var height: Int { get throws { STOP } } }", true),
+  ("struct A { var height: Int { get { 1 } set { STOP } } }", false),
+  ("let kites: Int = { STOP }()", false), ("struct A { let kites: Int = { STOP }() }", false),
+  ("func fly() throws { queue.async { STOP } }", false),
+  ("func fly() throws { defer { STOP } }", false), ("final class A { deinit { STOP } }", false),
+  ("func fly() throws(KiteError) { STOP }", false), ("func fly() throws(any Error) { STOP }", true),
+  ("func fly(_ by: () throws -> Void) rethrows { STOP }", false),
+  ("func fly(_ n: Int = { STOP }()) {}", false),
+])
+func aStopThatNoErrorCanReplaceIsPassedOver(text: String, isFound: Bool) {
+  for stop in ["fatalError(\"a\")", "precondition(false, \"a\")", "preconditionFailure()"] {
+    let found = namedInTestSupport(
+      text.replacing("STOP", with: stop), by: [.noCrashInTestSupport])
+    #expect(found.count == (isFound ? 1 : 0), "\(stop)")
+  }
+}
+
+private struct Shape {
+  let holder: String
+  let stop: String
+  /// The stop once what the finding says is done, `…` having been answered by `why`.
+  let mended: String
+}
+
+private let whatEndsThere = [
+  Shape(
+    holder: "func f(_ n: Int) throws -> Int {\n  STOP\n  return n\n}",
+    stop: "precondition(n > 0, \"n is \\(n)\")",
+    mended: "guard n > 0 else { throw WrongInATest(description: \"n is \\(n)\") }"),
+  Shape(
+    holder: "func f(_ n: Int) throws -> Int {\n  STOP\n}",
+    stop: "Swift.preconditionFailure(\"no kite\")",
+    mended: "throw WrongInATest(description: \"no kite\")"),
+  Shape(
+    holder: "func f(_ n: Int) throws -> Int {\n  STOP\n}", stop: "fatalError()",
+    mended: "throw WrongInATest(description: \"why\")"),
+  Shape(
+    holder: "struct A { var height: Int { get throws { STOP } } }",
+    stop: "fatalError(\"no kite\", file: #file, line: #line)",
+    mended: "throw WrongInATest(description: \"no kite\")"),
+  Shape(
+    holder: "func f(_ n: [Int], file: StaticString = #file) throws {\n  STOP\n}",
+    stop: "assert(n.allSatisfy { $0 > 0 }, \"no kite\", file: file)",
+    mended: "guard (n.allSatisfy { $0 > 0 }) else { throw WrongInATest(description: \"no kite\") }"),
+  Shape(
+    holder: "func f(_ n: Int) throws {\n  STOP\n}", stop: "assert(n > 0)",
+    mended: "guard n > 0 else { throw WrongInATest(description: \"why\") }"),
+  Shape(
+    holder: "func f(_ n: Int) throws -> Int {\n  STOP\n  return n\n}",
+    stop: "assertionFailure(\"no kite\")", mended: "throw WrongInATest(description: \"no kite\")"),
+  Shape(
+    holder:
+      "protocol Flies { func fly(_ n: Int) }\nstruct Kite: Flies { func fly(_ n: Int) { STOP } }",
+    stop: "assert(n > 0, \"no kite\", file: #file)",
+    mended: "guard n > 0 else { fatalError(\"no kite\", file: #file) }"),
+  Shape(
+    holder: "let height: Int = {\n  STOP\n  return 1\n}()", stop: "assertionFailure(\"no kite\")",
+    mended: "fatalError(\"no kite\")"),
+]
+
+/// Each place, with what its finding says done to it, is built by the standard's settings and named by no rule.
+@Test func eachMendInTestSupportIsBuiltAndNamedByNoRule() throws {
+  try inFolder { folder in
+    let error = "struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+    try write(["error.swift": "\(error)\n"], in: folder)
+    for shape in whatEndsThere {
+      let found = namedInTestSupport(
+        shape.holder.replacing("STOP", with: shape.stop), by: SwiftRule.of(.coming))
+      try #require(found.count == 1, "\(found)")
+      #expect(
+        found[0].contains("write \(shape.mended.replacing("why", with: "…")) in place of it"),
+        "\(found)")
+      #expect(found[0].contains("\"…\"") == found[0].contains("in place of … write what was"))
+      #expect(found[0].contains("once in the target \(error)") == shape.mended.contains("WrongIn"))
+      let deletes = found[0].contains("and delete the statements after it")
+      #expect(deletes == shape.stop.hasPrefix("assertionFailure"))
+      let mended = shape.holder
+        .replacing(deletes ? /STOP\n  return \w+/ : /STOP/, with: shape.mended)
+      #expect(namedInTestSupport(mended, by: SwiftRule.allCases) == [], "\(mended)")
+      try write(["a.swift": "\(mended)\n"], in: folder)
+      try buildByTheStandard(
+        ["a.swift", "error.swift"], options: ["-parse-as-library", "-emit-library"], in: folder)
+    }
+  }
+}
+
+@Test func aStopOfSeveralLinesInTestSupportIsToldByItsParts() {
+  let found = namedInTestSupport(
+    "func f(_ n: Int) throws {\n  precondition(\n    n > 0,\n    \"a\"\n      + \"b\")\n}",
+    by: [.noCrashInTestSupport])
   #expect(
     found.first?.contains(
-      "write guard n > 0 else { throw WrongInATest(description: \"no kite\") }, in a function that throws"
-    ) == true,
-    "\(found)")
+      "write guard … else { throw WrongInATest(description: …) } in place of it, in a function that throws"
+    ) == true)
+  #expect(found.first?.hasSuffix("; each … in it is what stands there now, in its order") == true)
+}
+
+/// The rule in force cannot ask which targets those are, so it says the other mend at each place.
+@Test func theRuleInForceTellsOfTheThrow() {
+  let clause = "; where only tests depend on this target, throw an error that says the same"
+  for stop in ["fatalError()", "precondition(n > 0, \"a\")", "preconditionFailure(\"a\")"] {
+    let text = "func f(_ n: Int) { \(stop) }"
+    let found = namedInTestSupport(text, by: SwiftRule.of(.refused))
+    #expect(found.count == 1)
+    #expect(found.first?.hasSuffix(clause) == true, "\(found)")
+    #expect(namedInTestSupport(text, by: SwiftRule.of(.coming)).count == 1)
+  }
 }
 
 @Test func theErrorThatTheMendThrowsIsSaidWhole() throws {
-  let finding = try #require(
-    swiftFindings(
-      in: stops, of: "Sources/Support/a.swift", builtOnMacOS: false, by: [.noCrashInTestSupport],
-      onlyTestsDependOn: "Support"
-    ).first)
+  let finding = try #require(namedInTestSupport(stops, by: [.noCrashInTestSupport]).first)
   let said = try #require(
     finding.firstMatch(of: /fix: write (.*) in place of it, .* once in the target (.*)$/)
   ).output

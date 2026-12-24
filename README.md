@@ -385,22 +385,26 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `no-crash-in-tests`: an `x!`, `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure` in a file that
     imports Testing or XCTest, as it ends the process and every other test's result with it. The body of an exit test
     (`#expect(processExitsWith:)`) may.
-  - `no-crash-in-test-support`, which is coming, as `one-owner` is (below): a `fatalError` in a target that only test
-    targets depend on, in a file that imports neither Testing nor XCTest, by which `no-crash-in-tests` passes it over.
-    It ends the same process. Which targets these are SwiftPM says, asked of a package that names `fatalError` in its
-    code: a library that at least one target depends on, each of these being a test's or such a library itself. One
-    that a program is built of too stands, as the program is a process of its own, and so does one that a product of
-    the package gives, and each of a package with no product and no program, where what is tested is such a target
-    too. A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`. A function that does not
-    throw stands where its type says what it conforms to or inherits, or where it is in an extension, as a protocol
-    may hold it to that. Not seen: test support in an Xcode project, a target that no other depends on, and a trap
-    that is no call (`list[9]`).
+  - `no-crash-in-test-support`, which is coming, as `one-owner` is (below): a `fatalError`, `precondition` or
+    `preconditionFailure` in a target that only test targets depend on, in a file that imports neither Testing nor
+    XCTest, by which `no-crash-in-tests` passes it over. It ends the same process, and the finding writes the throw that
+    says the same. Which targets these are SwiftPM says, asked of a package whose code names a stop: a library that at
+    least one target depends on, each of these being a test's or such a library itself. One that a program is built of
+    too stands, as the program is a process of its own, and so does one that a product of the package gives, and each of
+    a package with no product and no program, where what is tested is such a target too. A stop stands where no error can
+    leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that does not throw and whose type says
+    what it conforms to or inherits, or that is in an extension, as a protocol may hold it to that; and in what is no
+    function that can throw any error, as a setter, a `deinit`, a `defer` or one that `rethrows`. Not seen: a stop in a
+    closure or in the value of a stored variable (`let kites: URL = { … fatalError("…") }()`), as the syntax does not
+    tell where an error may leave a closure, and none leaves the other; test support in an Xcode project, a target that
+    no other depends on, and a trap that is no call (`list[9]`).
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
     name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require`
     with `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`;
     and a `do` whose last line records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch {}`, which
     means the same. A bare `Error.self` stands in an extension and in a file that declares an `Error`, as it may be
-    another than Swift's. The type is named, or the case where the type is Equatable. One whose value something may
+    another than Swift's. The type is named, or the case where the type is Equatable, and in a function that is no `@Test`
+    by `try #require`, as `test-decides` refuses an `#expect` there. One whose value something may
     read stands, as that may judge the error: where it is given a name or to a call, is returned, a getter's and a
     `switch`'s too, or is all that a closure holds whose own value is read. That is the way too where a test cannot
     name the type. Passed over as another thing is a `do` with a `catch {}` that records nothing: it takes away what
@@ -410,12 +414,15 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
     build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
-    else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, are the next rule's.
+    else { fatalError("…") }`. In a target that tests alone depend on an error that says the same is thrown, as
+    `no-crash-in-test-support` wants, and each finding says so, as this rule does not ask which targets those are.
+    `assert` and `assertionFailure`, which stop no release build, are the next rule's.
   - `no-assert`, which is coming, as `one-owner` is (below): `assert` and `assertionFailure` outside a test and a
     folder whose name ends in `Tests`, `Swift.` before them or not. A release build leaves both out, so the state they
     tell of goes on there and nobody is told. The finding writes both ways out: the `fatalError` that `stop-says-why`
     wants, where the program cannot go on, and a line to the errors where it can. In a target that tests alone depend
-    on, both ways out would end or pass over the test, so there an error is thrown. One in the clause of an `#if
+    on, both ways out would end or pass over the test, so there an error is thrown, or, where none can leave, the
+    `fatalError` is written that `no-crash-in-test-support` lets stand. One in the clause of an `#if
     DEBUG`, or the `#else` of an `#if !DEBUG`, stands, as it says itself that it is of a debug build alone, and is the
     place for a check too slow for a release; so does one in a file that declares a function, a parameter or a
     variable of that name. Not seen: one given as a value (`let check = assert`).
@@ -598,7 +605,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     keep the program waiting and may give another name than `hostname -s`; Linux answers them by the kernel, so its gate
     passes. The last is the name that the user of a Mac gave it, and nil on Linux. The finding gives a function to
     copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts the name at
-    its first dot. `addresses` stands, and so does a `hostName` of anything else, as a type may have a property of that
+    its first dot. In a test, and in a target that tests alone depend on, the function throws where that one stops the
+    program. `addresses` stands, and so does a `hostName` of anything else, as a type may have a property of that
     name. Not seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
