@@ -442,7 +442,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       let before = try onOrigins()
       let spent = "echo 'QUOTA SPENT until Monday'; exit 1"
       let said =
-        "one-gate review: fake's quota is spent, so the range \(start)..\(tip) of kite is not reviewed, and nothing "
+        "fake's quota is spent, so the range \(start)..\(tip) of kite is not reviewed, and nothing "
         + "is noted: the next run tries it again; "
 
       let byHand = try reviewed.run(spent)
@@ -458,8 +458,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         let last = ran.log.split(separator: "\n").last ?? ""
         #expect(
           last.contains(
-            "fake: 0 plans had their turn, 1 ranges waiting; no range was reviewed, as its quota is spent, and the "
-              + "next run tries again"), "\(ran.log)")
+            "fake: ranges 1, and its quota is spent, so the next run tries again"), "\(ran.log)")
         #expect(try onOrigins() == before)
       }
 

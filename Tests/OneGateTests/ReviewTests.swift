@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -65,12 +66,11 @@ private func reviewed(
     try git(["remote", "set-head", "origin", "main"], in: checkout)
     let folders = Folders(checkout: checkout, origin: origin, home: home)
     try prepare(folders)
-    var said: [String] = []
-    let say: (Line) -> Void = {
-      if case .passed(let text) = $0 {
-        said.append(text)
-      } else if case .failed(let text) = $0 {
-        said.append(text)
+    // the lines of a run may come from threads of its own
+    let lines = Mutex<[String]>([])
+    let say: @Sendable (Line) -> Void = { line in
+      switch line {
+      case .passed(let text), .failed(let text): lines.withLock { $0.append(text) }
       }
     }
     var refused: String?
@@ -84,7 +84,7 @@ private func reviewed(
     let back = try readBack.map {
       try gitAnswer(["--git-dir", origin, "show", "main:\($0)"], in: folder) + "\n"
     }
-    return (said, refused, back ?? "")
+    return (lines.withLock { $0 }, refused, back ?? "")
   }
 }
 

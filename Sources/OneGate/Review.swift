@@ -120,7 +120,7 @@ private func refuse(failed: [String]) throws {
 
 /// `one-gate review` given `words`, run in `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
-  _ words: [String], in folder: String, home: String, say: (Line) -> Void
+  _ words: [String], in folder: String, home: String, say: @escaping @Sendable (Line) -> Void
 ) throws {
   let usage = usage(of: "review")
   switch words.first {

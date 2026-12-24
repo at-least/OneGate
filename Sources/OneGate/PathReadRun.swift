@@ -118,7 +118,7 @@ extension PartUnderReview {
   /// The reviewer run on the part. Any error but a signal's is the turn's failure, and one from the reviewer's start on
   /// leaves each file unread. The points of a turn that was cut short are kept, each that can be read.
   func answered(
-    shown: [String], home: String, folder: String, say: (Line) -> Void
+    shown: [String], home: String, folder: String, bound: Int, say: (Line) -> Void
   ) throws -> PartAnswered {
     let found = "\(folder)/found"
     let values = reviewer.values()
@@ -155,7 +155,7 @@ extension PartUnderReview {
           Mount(on: copy, at: workdir, readOnly: false),
           Mount(on: found, at: "/review/found", readOnly: false),
           Mount(on: beside, at: "/review/part", readOnly: true),
-        ], workdir: workdir, pointsAre: .files, bound: rangeReviewBound, home: home, folder: folder,
+        ], workdir: workdir, pointsAre: .files, bound: bound, home: home, folder: folder,
         say: say)
       hasRun = true
       try FileManager.default.createDirectory(
@@ -347,7 +347,7 @@ struct PartTurn: Equatable {
 /// `turnsOfAPart`th turn is told to the repository's session.
 func readNextPart(
   of clone: String, by reviewer: Reviewer, shown: [String], home: String, _ asked: PartsAsked,
-  say: (Line) -> Void
+  bound: Int = rangeReviewBound, say: (Line) -> Void
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -382,7 +382,8 @@ func readNextPart(
         reviewer, part.part, of: read.path, at: read.commit, asked: part.files, end: answered.end)
     }
     let answered = try withAReviewsFolder(home: home, say: say) { folder in
-      let answered = try review.answered(shown: shown, home: home, folder: folder, say: say)
+      let answered = try review.answered(
+        shown: shown, home: home, folder: folder, bound: bound, say: say)
       do {
         try review.writeFindings(
           of: answered, line: try line(of: answered), home: home, folder: folder, say: say)

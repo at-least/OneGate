@@ -217,12 +217,17 @@ system does not let it.
   noted or filed, so the range stays due as it was and the next run tries it again; so it is with a part, but for the
   points it had written by then, which are kept and noted. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it.
-  `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
-  clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
-  which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
-  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is, which is at once where more commits wait than one
-  review takes), or where none is due one part of a path, a day after
-  the commit it is read at.
+  `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews what waits in the
+  clones side by side, as many reviews of a reviewer at once as its `at-once` says, and one of a repository by a reviewer at
+  a time; two reviewers may have the same repository at once. It looks at the clones, gives each free place of a reviewer
+  what comes first, waits until a review ends and looks again, until nothing is under way and nothing begins. First come the
+  plans with no review by that reviewer noted (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a
+  reviewer that is new there), then the range due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is,
+  which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
+  of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
+  says each case). Each line of a review names its repository and its reviewer. A review by hand is counted in no
+  `at-once`, and one of the same reviewer and repository waits for the other. A review whose end could not be noted is made
+  again by the next run alone.
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.

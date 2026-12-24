@@ -4,17 +4,20 @@ import OneGateFixtures
 import Testing
 
 /// Stands for systemd-run, whose sandbox is MachineTests' to run: it runs the text of the home's file `reviewer`, which
-/// finds the prompt in `$last` and each folder the review gives it by the path of the machine: `$copy`, `$found`,
-/// `$range` and `$part`. One whose last word is true is the look at whether a sandbox starts.
+/// finds the prompt in `$last`, its reviewer's name in `$who`, the repository's in `$of`, and each folder the review gives it
+/// by the path of the machine: `$copy`, `$found`, `$range` and `$part`. One whose last word is true is the look at whether a sandbox starts.
 private let systemdRun = """
   #!/bin/sh
   home=${0%/bin/*}
   for last; do
     case $last in
-      BindPaths=*:/review/repository/*) copy=${last#BindPaths=}; copy=${copy%:*} ;;
+      BindReadOnlyPaths=*:/review/bin/*) who=${last##*/} ;;
+      BindPaths=*:/review/repository/*) copy=${last#BindPaths=}; copy=${copy%:*}; of=${last##*/} ;;
       BindPaths=*:/review/found) found=${last#BindPaths=}; found=${found%:*} ;;
       BindReadOnlyPaths=*:/review/range) range=${last#BindReadOnlyPaths=}; range=${range%:*} ;;
       BindReadOnlyPaths=*:/review/part) part=${last#BindReadOnlyPaths=}; part=${part%:*} ;;
+      # a plan's tree
+      BindReadOnlyPaths=*:/review/*) of=${last##*/} ;;
     esac
   done
   [ "$last" != true ] || exit 0
@@ -49,6 +52,9 @@ func besideTheStandIns(
       ["PATH": "\(home)/bin:\(path)", "HOME": home, "CFFIXED_USER_HOME": home])
   }
 }
+
+/// The machine's file, under its home.
+let machineFile = ".config/one-gate/review.json"
 
 /// The repository `kite`, pushed to a bare origin beside its checkout, a bare repository of findings beside both, and a
 /// home whose machine's file gives them and the one reviewer `fake`.
@@ -86,13 +92,52 @@ struct ReviewedRepository {
     return try gitAnswer(["rev-parse", "HEAD"], in: checkout)
   }
 
-  /// The lines `fake` noted on `commit`, as origin has them.
-  func noted(on commit: String) throws -> [String] {
+  /// The timer's run for every clone of the folder, with `script` as what each reviewer does.
+  func waiting(by script: String = "exit 9") throws -> (end: End, text: String) {
+    try review("waiting", "--each", folder, by: script)
+  }
+
+  /// Another repository beside this one, `name`, for the same machine, its ranges begun for each of its reviewers.
+  func another(_ name: String, _ files: [String: String] = ["README.md": "another\n"]) throws
+    -> ReviewedRepository
+  {
+    let other = "\(folder)/\(name)"
+    try write(files, in: other)
+    try git(["init", "--quiet", "--initial-branch=main"], in: other)
+    try commit("first", in: other)
+    try git(
+      ["init", "--quiet", "--bare", "--initial-branch=main", "\(folder)/\(name).git"], in: folder)
+    try git(["remote", "add", "origin", "\(folder)/\(name).git"], in: other)
+    try git(["push", "--quiet", "origin", "main"], in: other)
+    try git(["remote", "set-head", "origin", "main"], in: other)
+    let repository = ReviewedRepository(checkout: other, home: home, environment: environment)
+    let (end, text) = try repository.review("range")
+    try #require(end == .exited(0), "\(text)")
+    return repository
+  }
+
+  /// The machine's file as it stands with `name` a reviewer too, beside those it has, alike but for its `at-once`.
+  func add(reviewer name: String, atOnce: Int) throws {
+    let file = "\(home)/\(machineFile)"
+    var machine = try #require(
+      try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))
+        as? [String: Any])
+    var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+    var one = try #require(reviewers.first)
+    one["name"] = name
+    one["at-once"] = atOnce
+    reviewers.removeAll { $0["name"] as? String == name }
+    machine["reviewers"] = reviewers + [one]
+    try JSONSerialization.data(withJSONObject: machine).write(to: URL(fileURLWithPath: file))
+  }
+
+  /// The lines `reviewer` noted on `commit`, as origin has them.
+  func noted(on commit: String, by reviewer: String = "fake") throws -> [String] {
+    let origin = try gitAnswer(["remote", "get-url", "origin"], in: checkout)
     let (end, text) = try gitAttempt(
       [
-        "--git-dir", "\(folder)/kite.git", "notes", "--ref", "refs/notes/commit-review/fake",
-        "show",
-        commit,
+        "--git-dir", origin, "notes", "--ref",
+        "refs/notes/commit-review/\(reviewer)", "show", commit,
       ], in: folder)
     return end == .exited(0) ? text.asOneLog.split(separator: "\n").map(String.init) : []
   }
@@ -142,7 +187,7 @@ func withAReviewedRepository(
     try write(
       [
         "prompt.md": "Review it.\n", "tell": "#!/bin/sh\necho \"$2\" >\"${0%/*}/told\"\n",
-        ".config/one-gate/review.json": """
+        machineFile: """
         {"findings": "\(folder)/findings.git", "shown": [], "memory": "24G",
          "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
            "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",

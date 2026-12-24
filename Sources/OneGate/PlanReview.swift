@@ -287,7 +287,7 @@ func planPrompt(own: String, repository: String, commit: String, plans: [String]
 }
 
 /// How long a plan's turn may run.
-private let reviewBound = 45 * 60
+let reviewBound = 45 * 60
 
 /// The names of the reviewers of a plan whose quota is spent, and of those whose review failed, each said before.
 struct ReviewersThatDidNotFinish {
@@ -316,53 +316,112 @@ func reviewPlan(
   }
   let plan = try PlanToReview(given, in: root, of: repository)
   try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
+  var answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)] = []
   var unfinished = ReviewersThatDidNotFinish()
-  var failures: [String: (why: String, told: String)] = [:]
-  var spent: [String] = []
-  // whose end is on origin in no note, for which a spent quota would speak
-  var unnoted: [String] = []
-  func noted(_ end: ReviewEnd, by reviewer: Reviewer) throws {
-    unnoted.append(reviewer.name)
-    try note(end, on: plan, by: reviewer, home: home, say: say)
-    unnoted.removeLast()
-  }
   unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
+    do {
+      let answer = try answerOnAPlan(plan, by: reviewer, shown: shown, home: home, say: say)
+      answers.append((reviewer, answer))
+    } catch {
+      answers.append((reviewer, error is PointsNotTold ? .finished : .notNoted))
+      throw error
+    }
+  }
+  let ends = try noteWhatDidNotFinish(of: plan, answers, home: home, say: say)
+  unfinished.failed += ends.failed
+  unfinished.quotaSpent = ends.quotaSpent
+  return unfinished
+}
+
+/// What one reviewer gave of a plan, and what of it is on origin.
+enum AnswerOnAPlan: Equatable, Sendable {
+  /// Noted, whether or not its points were told.
+  case finished
+  /// It may have finished, and is on origin in no note.
+  case notNoted
+  /// Noted nowhere yet, as each reviewer has to answer first.
+  case quotaSpent
+  /// Alike: `why` as the note says it, and as a person is `told`.
+  case failed(why: String, told: String)
+}
+
+/// The plan reviewed by one reviewer, under its lock, and a review that finished noted at once, its points then told to the
+/// repository's session. An error past a review that finished is thrown: `PointsNotTold` where the note says so already, and
+/// else one of the note. With `unlessNoted`, one that has a note of the reviewer once the lock is held is not reviewed again.
+func answerOnAPlan(
+  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String,
+  unlessNoted: Bool = false, bound: Int = reviewBound, say: (Line) -> Void
+) throws -> AnswerOnAPlan {
+  try inTurn(of: reviewer, plan.repository, home: home, say: say) {
+    if unlessNoted {
+      try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
+      let lines = try reviewLines(of: plan.commit, repository: plan.root).filter(isOfAPlan)
+      if lines.contains(where: { $0.hasPrefix("\(reviewer.name) ") }) {
+        say(
+          .passed(
+            "one-gate review: another command had \(reviewer.name) review the plan of \(plan.commit) meanwhile, so it is "
+              + "not reviewed again"))
+        return .finished
+      }
+    }
     let end: ReviewEnd
-    do { end = try reviewed(plan, by: reviewer, shown: shown, home: home, say: say) } catch {
+    do {
+      end = try reviewed(
+        plan, by: reviewer, shown: shown, home: home, bound: bound, say: say)
+    } catch {
       try refuseIfInterrupted()
       // the note is on origin, which may be public, and an error's words may name the machine's folders
-      failures[reviewer.name] = ("OneGate could not run it or read its answer", "\(error)")
-      return
+      return .failed(why: "OneGate could not run it or read its answer", told: "\(error)")
     }
     switch end {
     case .points(let points):
-      do { try noted(end, by: reviewer) } catch  where isInterrupted && points > 0 {
+      do { try note(end, on: plan, by: reviewer, home: home, say: say) } catch
+        where isInterrupted && points > 0
+      {
         throw PointsNotTold(
           description:
             "whether the review is noted is not known, as a signal ended that, and its points were not told: send "
             + "\(plan.answer(of: reviewer, home: home)) to the session of \(plan.repository)")
       }
       try tell(points, of: plan, by: reviewer, home: home, say: say)
-    case .quotaSpent: spent.append(reviewer.name)
+      return .finished
+    case .quotaSpent: return .quotaSpent
     case .failed(let why):
       let answer = plan.answer(of: reviewer, home: home)
-      failures[reviewer.name] = (why, "\(why): read \(answer) and mend what it shows")
+      return .failed(why: why, told: "\(why): read \(answer) and mend what it shows")
     }
   }
-  unfinished.failed += try failing(of: reviewers.filter { failures[$0.name] != nil }, say: say) {
-    guard let failure = failures[$0.name] else { return }
-    try noted(.failed(failure.why), by: $0)
-    throw Refused("the review failed, which is noted, as \(failure.told)")
-  }
-  unfinished.failed += try failing(of: reviewers.filter { spent.contains($0.name) }, say: say) {
-    unfinished.quotaSpent.append($0.name)
-    guard unnoted.isEmpty else {
-      throw Refused(
-        "its quota is spent, which is not noted, as the gate would let the work through by it while the review by "
-          + "\(unnoted.joined(separator: ", ")) has no note: once that is mended, run one-gate review plan "
-          + "\(plan.commit) again")
+}
+
+/// Notes what each reviewer's review of a plan ended with that did not finish, once each that was asked has given one of
+/// `answers`: the failures first, then each spent quota, where no review is without a note that it would speak for; then
+/// says what the gate does with the work on the plan.
+func noteWhatDidNotFinish(
+  of plan: PlanToReview, _ answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)], home: String,
+  say: (Line) -> Void
+) throws -> ReviewersThatDidNotFinish {
+  var unfinished = ReviewersThatDidNotFinish()
+  var unnoted = answers.filter { $0.answer == .notNoted }.map(\.reviewer.name)
+  for (reviewer, answer) in answers {
+    guard case .failed(let why, let told) = answer else { continue }
+    unfinished.failed += try failing(of: [reviewer], say: say) {
+      unnoted.append($0.name)
+      try note(.failed(why), on: plan, by: $0, home: home, say: say)
+      unnoted.removeLast()
+      throw Refused("the review failed, which is noted, as \(told)")
     }
-    try note(.quotaSpent, on: plan, by: $0, home: home, say: say)
+  }
+  for (reviewer, answer) in answers where answer == .quotaSpent {
+    unfinished.quotaSpent.append(reviewer.name)
+    unfinished.failed += try failing(of: [reviewer], say: say) {
+      guard unnoted.isEmpty else {
+        throw Refused(
+          "its quota is spent, which is not noted, as the gate would let the work through by it while the review by "
+            + "\(unnoted.joined(separator: ", ")) has no note: once that is mended, run one-gate review plan "
+            + "\(plan.commit) again")
+      }
+      try note(.quotaSpent, on: plan, by: $0, home: home, say: say)
+    }
   }
   try sayWhatTheGateDoes(with: plan, say: say)
   return unfinished
@@ -560,38 +619,37 @@ private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
 
 /// The plan reviewed by one reviewer, its answer kept.
 private func reviewed(
-  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, say: (Line) -> Void
+  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, bound: Int,
+  say: (Line) -> Void
 ) throws -> ReviewEnd {
-  try inTurn(of: reviewer, plan.repository, home: home, say: say) {
-    let began = ContinuousClock.now
+  let began = ContinuousClock.now
+  say(
+    .passed(
+      "one-gate review: the plan of \(plan.commit) in \(plan.root), by \(reviewer.name) (\(reviewer.model))"
+    ))
+  try removeWhatEndedReviewsLeft(home: home, say: say)
+  return try withAReviewsFolder(home: home, say: say) { folder in
+    let tree = "\(folder)/tree"
+    try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
+    try writeTreeForReview(of: plan.commit, in: plan.root, into: tree)
+    let prompt = planPrompt(
+      own: try String(contentsOfFile: reviewer.planPrompt, encoding: .utf8),
+      repository: plan.repository, commit: plan.commit, plans: plan.plans)
+    let workdir = "/review/\(plan.repository)"
+    let answer = try runReviewer(
+      reviewer, prompt: prompt, shown: shown,
+      mounts: [Mount(on: tree, at: workdir, readOnly: true)],
+      workdir: workdir, pointsAre: .headings, bound: bound, home: home, folder: folder,
+      say: say)
+    let file = plan.answer(of: reviewer, home: home)
+    try FileManager.default.createDirectory(
+      atPath: folderHolding(file), withIntermediateDirectories: true)
+    try Data(answer.kept.utf8).write(to: URL(fileURLWithPath: file))
     say(
       .passed(
-        "one-gate review: the plan of \(plan.commit) in \(plan.root), by \(reviewer.name) (\(reviewer.model))"
-      ))
-    try removeWhatEndedReviewsLeft(home: home, say: say)
-    return try withAReviewsFolder(home: home, say: say) { folder in
-      let tree = "\(folder)/tree"
-      try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
-      try writeTreeForReview(of: plan.commit, in: plan.root, into: tree)
-      let prompt = planPrompt(
-        own: try String(contentsOfFile: reviewer.planPrompt, encoding: .utf8),
-        repository: plan.repository, commit: plan.commit, plans: plan.plans)
-      let workdir = "/review/\(plan.repository)"
-      let answer = try runReviewer(
-        reviewer, prompt: prompt, shown: shown,
-        mounts: [Mount(on: tree, at: workdir, readOnly: true)],
-        workdir: workdir, pointsAre: .headings, bound: reviewBound, home: home, folder: folder,
-        say: say)
-      let file = plan.answer(of: reviewer, home: home)
-      try FileManager.default.createDirectory(
-        atPath: folderHolding(file), withIntermediateDirectories: true)
-      try Data(answer.kept.utf8).write(to: URL(fileURLWithPath: file))
-      say(
-        .passed(
-          "one-gate review: \(reviewer.name) ended, its answer \(file) (\(seconds(since: began))s)")
-      )
-      return answer.end
-    }
+        "one-gate review: \(reviewer.name) ended, its answer \(file) (\(seconds(since: began))s)")
+    )
+    return answer.end
   }
 }
 
@@ -614,7 +672,7 @@ private let toldOfAnAnswer = 32 * 1024
 
 /// The points of a review that is noted as finished, and so not made again, did not reach the repository's session, or may
 /// not have: `failing` says it after a signal too, as nothing else tells anyone to send them.
-private struct PointsNotTold: Error, CustomStringConvertible {
+struct PointsNotTold: Error, CustomStringConvertible {
   let description: String
 }
 

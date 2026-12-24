@@ -247,28 +247,26 @@ import Testing
     }
   }
 
-  /// The timer's run gives each reviewer one turn: a range that is due has it, then the parts, one a run, a day after the
-  /// commit they are read at.
-  @Test func aPartHasTheTimersTurnWhereNoRangeIsDue() throws {
+  /// In the timer's run a range that is due has its turn first, then the parts have theirs, one after the other, a day after
+  /// the commit they are read at.
+  @Test func theTimersRunReadsThePartsOnceNoRangeIsDue() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      let folder = reviewed.folder
       _ = try reviewed.pushed(["port/a.txt": large, "port/b.txt": large], "The port", daysAgo: 5)
       let (opened, _) = try reviewed.opened(daysAgo: 4)
       let tip = try reviewed.pushed(["app/c.txt": "d\n"], "The app", daysAgo: 3)
-      let first = try reviewed.review("waiting", "--each", folder, by: findsNothing)
-      #expect(first.end == .exited(0), "\(first.text)")
-      #expect(try reviewed.noted(on: tip).count == 1, "\(first.text)")
-      #expect(try reviewed.parts(on: opened) == [], "\(first.text)")
-      #expect(first.text.contains(": 2 of 2 parts open"), "\(first.text)")
-      for part in 1...2 {
-        let (end, text) = try reviewed.review("waiting", "--each", folder, by: readsItsPart)
-        #expect(end == .exited(0), "\(text)")
-        #expect(try reviewed.parts(on: opened).count == part, "\(text)")
-        #expect(
-          text.contains(
-            "no range was due, so a part of port/ in \(reviewed.checkout) had the turn"),
-          "\(text)")
-      }
+      // one that reads a range or a part, by whether it is given a part's list
+      let (end, text) = try reviewed.waiting(
+        by: """
+          if [ -z "$part" ]; then echo range >>"$home/order"; \(findsNothing)
+          else echo part >>"$home/order"; \(readsItsPart)
+          fi
+          """)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.kept("order") == ["range", "part", "part"], "\(text)")
+      #expect(try reviewed.noted(on: tip).count == 1, "\(text)")
+      #expect(try reviewed.parts(on: opened).count == 2, "\(text)")
+      #expect(text.contains(": 2 of 2 parts open"), "\(text)")
+      #expect(text.contains("fake: parts of paths 2, ranges 1"), "\(text)")
     }
   }
 

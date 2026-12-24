@@ -282,30 +282,17 @@ func aMistakenEntryIsRefusedByTheStandard(
   /// The timer's run gives each reviewer one turn, which a range that starts none does not take: the next one due has it.
   @Test func aRangeThatStartsNoReviewerTakesNoTurnOfTheTimers() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      let folder = reviewed.folder
       // another repository beside it, whose range is due later
-      let other = "\(folder)/reed"
-      try write(["README.md": "reed\n"], in: other)
-      try git(["init", "--quiet", "--initial-branch=main"], in: other)
-      try commit("first", in: other)
-      try git(
-        ["init", "--quiet", "--bare", "--initial-branch=main", "\(folder)/reed.git"], in: folder)
-      try git(["remote", "add", "origin", "\(folder)/reed.git"], in: other)
-      try git(["push", "--quiet", "origin", "main"], in: other)
-      try git(["remote", "set-head", "origin", "main"], in: other)
-      let reed = ReviewedRepository(
-        checkout: other, home: reviewed.home, environment: reviewed.environment)
-      try #require(try reed.review("range").end == .exited(0))
+      let reed = try reviewed.another("reed")
       let passed = try reviewed.pushed(["port/a.txt": "b\n"], "The port", daysAgo: 3)
       _ = try reed.pushed(["README.md": "a reed\n"], "The reed", daysAgo: 2)
-      let (end, text) = try reviewed.review("waiting", "--each", folder, by: findsNothing)
+      let (end, text) = try reviewed.waiting(by: findsNothing)
       #expect(end == .exited(0), "\(text)")
       #expect(try reviewed.noted(on: passed).count == 2, "\(text)")
       #expect(try reviewed.promptGiven()?.contains("The repository is reed.") == true, "\(text)")
       #expect(
         text.contains(
-          "2 ranges waiting; the range of \(other), due longest, had its turn, past 1 that changed only paths that are "
-            + "not reviewed"), "\(text)")
+          "fake: ranges 1, ranges of paths that are not reviewed alone 1"), "\(text)")
     }
   }
 

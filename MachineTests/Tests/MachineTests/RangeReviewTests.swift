@@ -251,7 +251,7 @@
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(notDue.end == .exited(0), "\(notDue.text)")
-      #expect(notDue.text.contains("1 ranges waiting; no range was due"), "\(notDue.text)")
+      #expect(notDue.text.contains("fake: nothing begun"), "\(notDue.text)")
       let (end, _) = try attempt([
         "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref", "refs/notes/commit-review/fake",
         "show", fresh,
@@ -345,7 +345,7 @@
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
-        text.contains("1 ranges waiting; no range was reviewed, as its quota is spent"),
+        text.contains("fake: plans 1, and its quota is spent"),
         "\(text)")
       #expect(!(try noteOnOrigin(of: tip, in: checkout)).contains(" range "))
     }
@@ -464,11 +464,11 @@
       #expect(end == .exited(0), "\(text)")
       #expect(
         text.contains(
-          "other: 1 plans had their turn, 1 ranges waiting; no range was reviewed, as its quota is spent"
+          "other: plans 1, and its quota is spent"
         ),
         "\(text)")
       #expect(
-        text.contains("fake: 1 plans had their turn, 1 ranges waiting; the range of "), "\(text)")
+        text.contains("fake: plans 1, ranges 1"), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
       #expect(note.contains(" plan \(tip)^..\(tip) 0"), "\(note)")
       #expect(note.contains(" range "), "\(note)")

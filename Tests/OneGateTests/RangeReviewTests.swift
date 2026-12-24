@@ -599,18 +599,6 @@ private func copied(
   }
 }
 
-/// Of the ranges waiting the one due longest is taken, and none before it is due.
-@Test func theRangeDueLongestIsTaken() {
-  func range(due: Double) -> ReviewRange {
-    ReviewRange(
-      branch: "b", tip: b, excluded: [a], commits: [b], due: Date(timeIntervalSince1970: due))
-  }
-  let waiting = [("x", range(due: 30)), ("y", range(due: 10)), ("z", range(due: 20))]
-    .map { (clone: $0.0, range: $0.1) }
-  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 25))?.clone == "y")
-  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 9)) == nil)
-}
-
 /// A review's folder is deleted though the reviewer took away the rights to read a folder in it.
 @Test func aReviewsFolderWithNoRightsIsDeleted() throws {
   try inFolder { folder in

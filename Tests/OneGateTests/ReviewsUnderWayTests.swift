@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+
+@testable import OneGate
+
+// What a run of one-gate review waiting begins next, by values alone.
+
+private func time(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+
+private func pair(_ reviewer: String, _ repository: String) -> ReviewerOfARepository {
+  ReviewerOfARepository(reviewer: reviewer, repository: repository)
+}
+
+/// What waits in the clone `/<repository>` for `reviewer`.
+private func waits(
+  _ repository: String, for reviewer: String = "fake", plans: [String] = [], range: Double? = nil,
+  asksNobody: Bool = false, part: Double? = nil
+) -> WhatWaits {
+  WhatWaits(
+    clone: "/\(repository)", pair: pair(reviewer, repository), plans: plans,
+    range: range.map { RangeThatWaits(due: time($0), startsNoReviewer: asksNobody) },
+    partDue: part.map(time))
+}
+
+private func turn(_ repository: String, _ kind: ReviewTurn.Kind, by reviewer: String = "fake")
+  -> ReviewTurn
+{
+  ReviewTurn(clone: "/\(repository)", pair: pair(reviewer, repository), kind: kind)
+}
+
+private func places(_ atOnce: Int, of reviewer: String = "fake") -> [PlacesOfAReviewer] {
+  [PlacesOfAReviewer(reviewer: reviewer, atOnce: atOnce)]
+}
+
+extension ReviewsUnderWay {
+  /// A run that has `turns` under way.
+  fileprivate init(_ turns: [ReviewTurn]) {
+    self.init()
+    for turn in turns { begin(turn) }
+  }
+}
+
+/// Of the ranges waiting the one due longest has the free place, as many as there are places, and none before it is due.
+@Test func theRangesDueLongestHaveTheFreePlaces() {
+  let waiting = [waits("x", range: 30), waits("y", range: 10), waits("z", range: 20)]
+  let run = ReviewsUnderWay()
+  #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == [turn("y", .range)])
+  #expect(
+    run.whatBegins(of: waiting, places: places(3), at: time(25))
+      == [turn("y", .range), turn("z", .range)])
+  #expect(run.whatBegins(of: waiting, places: places(3), at: time(9)) == [])
+}
+
+/// A reviewer has one review of a repository at a time, and the free place goes to the range due longest of another; what
+/// one reviewer has under way takes no place of another, which may have the same repository.
+@Test func aReviewerHasEachRepositoryOnceAndPlacesOfItsOwn() {
+  let waiting = ["fake", "other"].flatMap {
+    [
+      waits("x", for: $0, range: 10), waits("y", for: $0, range: 20),
+      waits("z", for: $0, range: 15),
+    ]
+  }
+  let run = ReviewsUnderWay([turn("x", .range)])
+  #expect(
+    run.whatBegins(of: waiting, places: places(2) + places(1, of: "other"), at: time(25))
+      == [turn("z", .range), turn("x", .range, by: "other")])
+  #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == [])
+}
+
+/// A plan holds work back, so it has a free place before every range, however long that is due; one that was answered in
+/// this run is not begun again, though a look may still find it with no note.
+@Test func aPlanHasAFreePlaceBeforeEveryRange() {
+  let waiting = [waits("x", range: 10), waits("y", plans: ["a", "b"], range: 5)]
+  var run = ReviewsUnderWay()
+  run.see(waiting)
+  let first = turn("y", .plan(commit: "a"))
+  #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == [first])
+  #expect(
+    run.whatBegins(of: waiting, places: places(2), at: time(25)) == [first, turn("x", .range)])
+  run.begin(first)
+  run.end(first, as: .answered(.failed(why: "it broke", told: "it broke")))
+  #expect(
+    run.whatBegins(of: waiting, places: places(1), at: time(25))
+      == [turn("y", .plan(commit: "b"))])
+}
+
+/// A range that asks nothing of a reviewer is noted beside whatever is under way, and leaves the place to the next one.
+@Test func aRangeThatAsksNobodyTakesNoPlace() {
+  let waiting = [waits("x", range: 10, asksNobody: true), waits("y", range: 20)]
+  let both = [turn("x", .rangeOfNoReviewer), turn("y", .range)]
+  #expect(ReviewsUnderWay().whatBegins(of: waiting, places: places(1), at: time(25)) == both)
+  let full = ReviewsUnderWay([turn("z", .range)])
+  #expect(full.whatBegins(of: waiting, places: places(1), at: time(25)) == [both[0]])
+  #expect(ReviewsUnderWay(both).placesTaken(by: "fake") == 1)
+}
+
+/// The part of a path that is due longest has the place that no range which is due could have, and one that is due keeps it.
+@Test func aPartHasThePlaceThatNoRangeThatIsDueCouldHave() {
+  let parts = [waits("x", part: 20), waits("y", part: 10)]
+  let run = ReviewsUnderWay()
+  #expect(run.whatBegins(of: parts, places: places(1), at: time(25)) == [turn("y", .part)])
+  #expect(run.whatBegins(of: parts, places: places(1), at: time(9)) == [])
+  let withARange = parts + [waits("z", range: 24)]
+  #expect(run.whatBegins(of: withARange, places: places(1), at: time(25)) == [turn("z", .range)])
+  #expect(
+    run.whatBegins(of: withARange, places: places(2), at: time(25))
+      == [turn("z", .range), turn("y", .part)])
+  // the range of a repository under way waits for that review and not for a place
+  let busy = ReviewsUnderWay([turn("z", .plan(commit: "a"))])
+  #expect(
+    busy.whatBegins(of: withARange, places: places(2), at: time(25)) == [turn("y", .part)])
+  // and in its own repository a range that waits its day holds no part back
+  #expect(
+    run.whatBegins(of: [waits("x", range: 90, part: 20)], places: places(1), at: time(25))
+      == [turn("x", .part)])
+}
+
+/// A reviewer whose quota is spent begins nothing more, and the other goes on.
+@Test func aSpentQuotaEndsNoReviewOfAnotherReviewer() {
+  let waiting = [waits("x", range: 10), waits("x", for: "other", range: 10)]
+  let both = places(1) + places(1, of: "other")
+  let own = turn("y", .range)
+  for end in [EndOfATurn.quotaSpent, .answered(.quotaSpent)] {
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: end)
+    #expect(
+      run.whatBegins(of: waiting, places: both, at: time(25))
+        == [turn("x", .range, by: "other")])
+  }
+}
+
+/// A review whose end reached no note would be due again at once, and at each look: the run leaves it to the next one. One
+/// that is noted, finished or failed, is begun by what the next look says of it.
+@Test func aReviewWithNoNoteIsNotBegunAgainInTheRun() {
+  let waiting = [waits("x", range: 10, part: 10)]
+  let own = turn("x", .range)
+  for (end, begins) in [(EndOfATurn.notNoted, []), (.failed, [own]), (.done, [own])] {
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: end)
+    #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == begins, "\(end)")
+  }
+}
+
+/// What did not finish of a plan is to be noted once each reviewer has answered that had not reviewed it, and once alone:
+/// a spent quota noted before would let the work through while the next one still reads the plan.
+@Test func aPlanIsToBeNotedOnceEachReviewerHasAnswered() throws {
+  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+  var run = ReviewsUnderWay()
+  run.see(waiting)
+  let (first, second) = (
+    turn("x", .plan(commit: "a")), turn("x", .plan(commit: "a"), by: "other")
+  )
+  run.begin(first)
+  run.begin(second)
+  run.end(first, as: .answered(.quotaSpent))
+  #expect(run.plansAnswered() == [])
+  // a look while the other still answers lists it for both, as neither has a note
+  run.see(waiting)
+  run.end(second, as: .answered(.finished))
+  let plan = try #require(run.plansAnswered().first)
+  #expect(plan.answers == ["fake": .quotaSpent, "other": .finished])
+  run.setNoted(plan)
+  #expect(run.plansAnswered() == [])
+}
+
+/// A reviewer whose quota was spent on another review is not waited for, as it does not read the plan in this run.
+@Test func aPlanDoesNotWaitForAReviewerWhoseQuotaIsSpent() {
+  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+  let elsewhere = turn("y", .range, by: "other")
+  var run = ReviewsUnderWay([elsewhere, turn("x", .plan(commit: "a"))])
+  run.see(waiting)
+  run.end(
+    turn("x", .plan(commit: "a")), as: .answered(.failed(why: "it broke", told: "it broke")))
+  #expect(run.plansAnswered() == [])
+  run.end(elsewhere, as: .quotaSpent)
+  #expect(run.plansAnswered().map(\.commit) == ["a"])
+}

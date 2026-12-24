@@ -436,10 +436,10 @@ hold where this says nothing.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
   first commit is 24 hours old, as the old program waited for no commit to come on top for a day; where more commits
   wait than one review is given, the range waits for none and is due at once. One range of a
-  repository by a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
-  --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
-  plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan
-  waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
+  repository by a reviewer at a time, under the lock R1 has. A run of `one-gate review waiting
+  --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, has as many
+  reviews of a reviewer under way as the machine's file says, the plans waiting first, as a plan holds work back, then the
+  ranges, the one due longest first, and goes on until nothing is due; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
   checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
   wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
   its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,

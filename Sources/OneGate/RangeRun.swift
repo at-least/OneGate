@@ -75,10 +75,11 @@ func rangePrompt(
 /// run ended between its two pushes), the note is written from them and nothing is reviewed. What is wrong with the
 /// machine, for any range, is refused before the range is begun; any error past that is the range's failure, noted as
 /// one, as a range with no note would be the one due longest at each run, and hold back every other. One whose every commit
-/// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points.
+/// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: where that alone is
+/// asked, as such a range takes no place of a run's, any other is left, and nil.
 func reviewRange(
   of clone: String, by reviewer: Reviewer, shown: [String], home: String, dueAt: Date? = nil,
-  say: (Line) -> Void
+  startsAReviewer: Bool = true, bound: Int = rangeReviewBound, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -112,6 +113,9 @@ func reviewRange(
     do { notReviewed = try RangeNotReviewed(range, of: clone) } catch {
       try refuseIfInterrupted()
       notLookedAt = error
+    }
+    guard startsAReviewer || notReviewed.isNoneToReview else {
+      return none(as: "the one up to \(range.tip.prefix(12)) asks for a reviewer now")
     }
     for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
     let answer =
@@ -168,7 +172,7 @@ func reviewRange(
           RangeAnswered(end: .points(0))
             .failed(as: notLookedAt, withoutValuesOf: reviewer.values())
         } else {
-          try underReview.answered(shown: shown, home: home, folder: folder, say: say)
+          try underReview.answered(shown: shown, home: home, folder: folder, bound: bound, say: say)
         }
       do {
         try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
@@ -274,7 +278,7 @@ private struct RangeUnderReview {
 
   /// The reviewer run on the range; any error but a signal's is the range's failure.
   func answered(
-    shown: [String], home: String, folder: String, say: (Line) -> Void
+    shown: [String], home: String, folder: String, bound: Int, say: (Line) -> Void
   ) throws -> RangeAnswered {
     var answered = RangeAnswered(end: .points(0))
     do {
@@ -299,7 +303,7 @@ private struct RangeUnderReview {
         notReviewed: notReviewed)
       let given = try runReviewer(
         reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir, pointsAre: .files,
-        bound: rangeReviewBound, home: home, folder: folder, say: say)
+        bound: bound, home: home, folder: folder, say: say)
       try FileManager.default.createDirectory(
         atPath: folderHolding(answer), withIntermediateDirectories: true)
       try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))
@@ -369,19 +373,19 @@ private struct RangeUnderReview {
 }
 
 /// The refusal of a failed review of a range.
-private func refusal(ofAFailureAs why: String) -> String {
+func refusal(ofAFailureAs why: String) -> String {
   "the review failed, as \(why), which is noted and written as the range's failed finding: one-gate review findings "
     + "names it"
 }
 
-/// Refuses the end of a run whose turn of a part failed, a spent quota's left out, as a range's is.
-private func refuseAFailure(of turn: PartTurn?) throws {
-  guard let turn, case .failed(_, let why, let unread) = turn.end else { return }
-  throw Refused(
+/// The refusal of a run whose turn of a part failed, nil for any other end, a spent quota's too, as a range's is.
+func refusal(ofAFailureOf turn: PartTurn?) -> String? {
+  guard let turn, case .failed(_, let why, let unread) = turn.end else { return nil }
+  return
     "the turn of \(turn.words) failed, as \(why), which is noted, and "
-      + (unread.map { "the \($0.count) files it left unread are" } ?? "its files are")
-      + (turn.isGivenUp ? " read again only once someone asks" : " due again a day later")
-      + (turn.failure == why ? "" : ": \(turn.failure)"))
+    + (unread.map { "the \($0.count) files it left unread are" } ?? "its files are")
+    + (turn.isGivenUp ? " read again only once someone asks" : " due again a day later")
+    + (turn.failure == why ? "" : ": \(turn.failure)")
 }
 
 /// `one-gate review range`, in a checkout: its range reviewed now by each of the machine's reviewers, due or not, after
@@ -410,7 +414,7 @@ func reviewRangeOfACheckout(
       else { return }
       let turn = try readNextPart(
         of: root, by: reviewer, shown: shown, home: home, .anyNow, say: say)
-      try refuseAFailure(of: turn)
+      if let why = refusal(ofAFailureOf: turn) { throw Refused(why) }
     case .range:
       if case .ended(.failed(_, let why))? = try reviewRange(
         of: root, by: reviewer, shown: shown, home: home, say: say)
@@ -422,7 +426,7 @@ func reviewRangeOfACheckout(
 }
 
 /// The start line noted on a tip: the reviewer's ranges begin after it.
-private func noteStart(
+func noteStart(
   at tip: String, in clone: String, by reviewer: Reviewer, say: (Line) -> Void
 ) throws {
   let line = rangeStartLine(reviewer, tip: tip)
@@ -434,13 +438,6 @@ private func noteStart(
       "one-gate review: \(reviewer.name) has no finished range \(clone)'s default branch reaches, so its ranges "
         + "begin after \(tip.prefix(12)), and the history before it waits for someone to ask: noted \(line)"
     ))
-}
-
-/// Of the ranges waiting, the one due longest at `now`, nil where none is due.
-func rangeDueLongest(_ waiting: [(clone: String, range: ReviewRange)], at now: Date) -> (
-  clone: String, range: ReviewRange
-)? {
-  waiting.filter { $0.range.due <= now }.min { $0.range.due < $1.range.due }
 }
 
 /// Why `one-gate review waiting` passes over a clone whole, nil where it looks at it: one with no origin, which has nowhere
@@ -456,183 +453,4 @@ func whyNothingIsReviewed(of clone: String, findings: String?, machineFile: Stri
   return
     "\(clone) is the repository of findings that \(machineFile) names, whose commits one-gate writes itself, so "
     + "nothing of it is reviewed"
-}
-
-/// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
-/// reviews: in each clone, after the fetch of origin and its notes, each plan `plansToReview` finds reviewed, as a plan
-/// holds work back, by each reviewer that has not, and a start noted where a reviewer has none; then by each reviewer one range
-/// alone, of all the clones' that are due, the one due longest, so that a plan waits for one range's turn of each at
-/// most; a range that starts no reviewer takes no turn, and the next one due has it. Where no range is due the part due
-/// longest of all the paths that are read whole has the turn (`readNextPart`). A spent quota ends that reviewer's reviews
-/// of the run, as each turn of it would be spent too, and no other's, and the run's last line says so.
-/// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
-/// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did.
-func reviewWaiting(
-  _ words: [String], from folder: String, home: String, say: (Line) -> Void
-) throws {
-  let began = ContinuousClock.now
-  let machine = try ReviewMachineFile(home: home)
-  let reviewers = try machine.reviewersWithinTheMemory()
-  try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
-  let clones = try clones(named: words, from: folder, command: "one-gate review waiting")
-  var failed: [String] = []
-  // any error, so that the other plans, reviewers and clones still have their turn
-  func said(_ error: any Error, of what: String) throws {
-    if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
-    say(.failed("one-gate review: \(what): \(error)"))
-    failed.append(what)
-  }
-  var plansReviewed: [String: Int] = [:]
-  var quotaSpent: Set<String> = []
-  var waiting: [String: [(clone: String, range: ReviewRange)]] = [:]
-  var looked: [String] = []
-  for clone in clones {
-    do {
-      if let why = try whyNothingIsReviewed(
-        of: clone, findings: machine.findings, machineFile: machine.path)
-      {
-        say(.passed("one-gate review: \(why)"))
-        continue
-      }
-      // refused here, so that a clone whose name no review can be filed by is never the range chosen
-      _ = try reviewedName(of: clone)
-      try fetchForReviews(clone, say: say)
-    } catch {
-      try said(error, of: clone)
-      continue
-    }
-    do {
-      let (plans, passedOver) = try plansToReview(in: clone, by: reviewers.map(\.name))
-      for line in passedOver { say(.passed("one-gate review: \(clone): \(line)")) }
-      for plan in plans {
-        let left = reviewers.filter {
-          plan.by.contains($0.name) && !quotaSpent.contains($0.name)
-        }
-        guard !left.isEmpty else { continue }
-        for reviewer in left { plansReviewed[reviewer.name, default: 0] += 1 }
-        let what = "\(clone) \(plan.commit.prefix(12))"
-        do {
-          let unfinished = try reviewPlan(
-            plan.commit, in: clone, by: left, shown: machine.shown, home: home, say: say)
-          quotaSpent.formUnion(unfinished.quotaSpent)
-          failed += unfinished.failed.map { "\(what) by \($0)" }
-        } catch { try said(error, of: what) }
-      }
-    } catch { try said(error, of: clone) }
-    for reviewer in reviewers {
-      do {
-        if let range = try rangeWaiting(in: clone, by: reviewer, say: say) {
-          waiting[reviewer.name, default: []].append((clone, range))
-        }
-      } catch { try said(error, of: "\(clone) by \(reviewer.name)") }
-    }
-    do {
-      try sayWhatIsToBeRead(in: clone, by: reviewers, home: home, say: say)
-      looked.append(clone)
-    } catch { try said(error, of: clone) }
-  }
-  var ends: [String] = []
-  for reviewer in reviewers {
-    let name = reviewer.name
-    let ranges = waiting[name] ?? []
-    // read for each, as the range before may have taken more than an hour
-    let now = Date()
-    var range = "no range was due"
-    var hadATurn = false
-    let noneAsSpent =
-      "no range was reviewed, as its quota is spent, and the next run tries again"
-    if quotaSpent.contains(name) {
-      range = noneAsSpent
-    } else {
-      var left = ranges
-      var passedOver = 0
-      while let next = rangeDueLongest(left, at: now) {
-        range = "the range of \(next.clone), due longest, had its turn"
-        left.removeAll { $0.clone == next.clone }
-        do {
-          let turn = try reviewRange(
-            of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say)
-          if case .passedOver? = turn {
-            passedOver += 1
-            range = "no other range was due"
-            continue
-          }
-          hadATurn = true
-          if turn == nil {
-            range = "the range of \(next.clone), due longest, was left, as said above"
-          }
-          if case .ended(.quotaSpent)? = turn { range = noneAsSpent }
-          if case .ended(.failed(_, let why))? = turn { throw Refused(refusal(ofAFailureAs: why)) }
-        } catch {
-          hadATurn = true
-          try said(error, of: "\(next.clone) by \(name)")
-        }
-        break
-      }
-      if passedOver > 0 {
-        range += ", past \(passedOver) that changed only paths that are not reviewed"
-      }
-      if !hadATurn, let next = try partDueLongestOfAll(looked, by: reviewer, at: now, said: said) {
-        range += ", so \(next.words) in \(next.clone) had the turn"
-        do {
-          try refuseAFailure(
-            of: try readNextPart(
-              of: next.clone, by: reviewer, shown: machine.shown, home: home, .due(at: now),
-              say: say))
-        } catch { try said(error, of: "\(next.clone) by \(name)") }
-      }
-    }
-    ends.append(
-      "\(name): \(plansReviewed[name] ?? 0) plans had their turn, \(ranges.count) ranges waiting; \(range)"
-    )
-  }
-  let summary =
-    "\(clones.count) clones looked at; \(ends.joined(separator: "; ")) (\(seconds(since: began))s)"
-  guard failed.isEmpty else {
-    throw Refused("\(summary); failed: \(failed.joined(separator: ", ")), each said above")
-  }
-  say(.passed("one-gate review: \(summary)"))
-}
-
-/// Of the open parts of `clones`, the one of `reviewer` due longest at `now`, nil where none is due. A clone that cannot be
-/// looked at is `said`, and the others are.
-private func partDueLongestOfAll(
-  _ clones: [String], by reviewer: Reviewer, at now: Date,
-  said: (_ error: any Error, _ what: String) throws -> Void
-) throws -> (clone: String, words: String)? {
-  var longest: (clone: String, words: String, due: Date)?
-  for clone in clones {
-    do {
-      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      guard let (read, part) = partDueLongest(reads, .due(at: now)) else { continue }
-      if let longest, longest.due <= part.due { continue }
-      longest = (clone, "a part of \(read.path)", part.due)
-    } catch { try said(error, "\(clone) by \(reviewer.name)") }
-  }
-  return longest.map { ($0.clone, $0.words) }
-}
-
-/// The range of a clone that waits for a reviewer, said with when it is due, or nil: where its tip is reviewed, which is
-/// said, or the reviewer has no finished line there, whose start is then noted.
-private func rangeWaiting(in clone: String, by reviewer: Reviewer, say: (Line) -> Void) throws
-  -> ReviewRange?
-{
-  let (found, said) = try rangeToReview(in: clone, by: reviewer.name)
-  for line in said { say(.passed("one-gate review: \(clone) by \(reviewer.name): \(line)")) }
-  switch found {
-  case .start(let tip):
-    try noteStart(at: tip, in: clone, by: reviewer, say: say)
-    return nil
-  case .reviewed(let tip):
-    say(
-      .passed(
-        "one-gate review: \(clone) by \(reviewer.name): reviewed up to its tip, \(tip.prefix(12))"))
-    return nil
-  case .range(let range):
-    say(
-      .passed(
-        "one-gate review: \(clone) by \(reviewer.name): \(range.commits.count) commits up to "
-          + "\(range.tip.prefix(12)) wait, due at \(reviewTimeFormat().string(from: range.due))"))
-    return range
-  }
 }
