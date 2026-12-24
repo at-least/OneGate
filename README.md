@@ -165,8 +165,10 @@ system does not let it.
   names each such id. One that was closed may be closed anew as another outcome, which puts a wrong closing right: its
   header has the last outcome, and its text keeps each closing with its time. The findings are a private repository,
   which the machine's file `~/.config/one-gate/review.json` names by its key `findings`, the repository's git address,
-  and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command; a
-  push that origin refuses closes nothing and says to run the command again.
+  and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command.
+  Where another machine's push came first, what is to be written is worked out anew by what then stands and pushed again,
+  `pushesOfOneChange` times (Sources/OneGate/Review.swift) at the most, here as for the findings and the notes of a review; a
+  push that origin refuses for another reason closes nothing, and is refused with git's words.
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
   Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time. An entry's `at-once` is how

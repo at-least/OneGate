@@ -343,8 +343,8 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
   #expect(back.hasSuffix("\n\nDid not hold: the test reads another file\n"), "\(back)")
 }
 
-/// A push origin refuses closes nothing and says to run the command again, which then closes it: what the first left
-/// in OneGate's clone is gone.
+/// A push that origin refuses though no other came first closes nothing and is not tried again: the refusal has git's words
+/// and says to run the command again, which then closes it, as what the first left in OneGate's clone is gone.
 @Test func aRefusedPushClosesNothingAndTheSameCommandAgainCloses() throws {
   let id = "kite/range-a-agy-1"
   let words = ["close", id, "no-fault", "why"]
@@ -355,7 +355,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     readBack: "\(id).md",
     prepare: { folders in
       try write(
-        ["pre-receive": "#!/bin/sh\necho another machine pushed first >&2\nexit 1\n"],
+        ["pre-receive": "#!/bin/sh\necho tried >>tried; echo no push is taken today >&2\nexit 1\n"],
         in: "\(folders.origin)/hooks")
       try makeExecutable("\(folders.origin)/hooks/pre-receive")
     },
@@ -364,11 +364,17 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
         ["--git-dir", folders.origin, "show", "main:\(id).md"], in: folders.home)
       inTheClone = try String(
         contentsOfFile: "\(folders.home)/\(findingsCloneInHome)/\(id).md", encoding: .utf8)
+      let tried = try String(contentsOfFile: "\(folders.origin)/tried", encoding: .utf8)
+      #expect(tried == "tried\n")
       try FileManager.default.removeItem(atPath: "\(folders.origin)/hooks/pre-receive")
       try review(words, in: folders.checkout, home: folders.home, say: { _ in })
     })
-  #expect(refused?.contains("another machine pushed first") == true, "\(refused ?? "no refusal")")
-  #expect(refused?.contains("another push came first, run the same command again") == true)
+  #expect(refused?.contains("no push is taken today") == true, "\(refused ?? "no refusal")")
+  #expect(
+    refused?.contains(
+      "no other push came first: mend what git's words name, then run the same command again")
+      == true,
+    "\(refused ?? "no refusal")")
   #expect(between.contains("state: open"))
   #expect(inTheClone.contains("state: open"))
   #expect(back.contains("state: closed"))

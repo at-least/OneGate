@@ -114,6 +114,8 @@ func reviewRange(
       notLookedAt = error
     }
     for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
+    let answer =
+      "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt"
     /// The line noted, nil for an end that is noted nowhere.
     func note(_ end: RangeReviewEnd) throws -> String? {
       guard
@@ -124,7 +126,7 @@ func reviewRange(
       if case .points = end { beside = notReviewed.lines(of: reviewer, reviewed: reviewed) }
       try appendNote(
         [line] + beside, on: range.tip, of: reviewer, in: clone,
-        again: "one-gate review range in \(clone)", say: say)
+        again: "one-gate review range in \(clone)", answer: answer, say: say)
       for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
       return line
     }
@@ -151,9 +153,7 @@ func reviewRange(
     }
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer,
-      notReviewed: notReviewed.counting,
-      answer:
-        "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt")
+      notReviewed: notReviewed.counting, answer: answer)
     if notReviewed.isNoneToReview, let line = try note(.points(0)) {
       say(
         .passed(
@@ -174,7 +174,7 @@ func reviewRange(
         try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
       } catch {
         try refuseIfInterrupted()
-        guard case .points = answered.end else { throw error }
+        guard case .points = answered.end, !(error is LostEveryRace) else { throw error }
         // as a range with no note is reviewed again at each run, before every other
         answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
         try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
@@ -339,10 +339,6 @@ private struct RangeUnderReview {
       commits: subjects, machine: shortHostName(), answer: answer,
       raised: timestamp())
     try withFindings(home: home, say: say) { findings in
-      let written = try findingsOfARange(
-        review, end: answered.end, why: answered.failure, given: answered.given,
-        standing: try findings.of(repository))
-      guard !written.isEmpty else { return }
       let proofs = answered.given.points.flatMap { point in
         let id = rangeFindingId(
           repository: repository, tip: range.tip, reviewer: reviewer.name, number: point.number)
@@ -350,14 +346,24 @@ private struct RangeUnderReview {
           (from: "\(folder)/found/\(point.number)/\($0)", to: "\(id)/\($0)")
         }
       }
+      var count = 0
       let pushed = try findings.change(
-        written, proofs: proofs, message: "\(repository) \(words) by \(reviewer.name)",
         nothing:
           "the review's findings were not written, nor its note, so the next run reviews the range again; its "
-          + "answer is \(answer)")
+          + "answer is \(answer)", say: say
+      ) { standing in
+        let written = try findingsOfARange(
+          review, end: answered.end, why: answered.failure, given: answered.given,
+          standing: try standing.of(repository))
+        count = written.count
+        return written.isEmpty
+          ? nil
+          : ChangeOfFindings(
+            written, proofs: proofs, message: "\(repository) \(words) by \(reviewer.name)")
+      }
+      guard let pushed else { return }
       say(
-        .passed(
-          "one-gate review: \(written.count) findings written to \(findings.origin) as \(pushed)"))
+        .passed("one-gate review: \(count) findings written to \(findings.origin) as \(pushed)"))
     }
   }
 }
@@ -421,7 +427,8 @@ private func noteStart(
 ) throws {
   let line = rangeStartLine(reviewer, tip: tip)
   try appendNote(
-    [line], on: tip, of: reviewer, in: clone, again: "one-gate review range in \(clone)", say: say)
+    [line], on: tip, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
+    answer: nil, say: say)
   say(
     .passed(
       "one-gate review: \(reviewer.name) has no finished range \(clone)'s default branch reaches, so its ranges "

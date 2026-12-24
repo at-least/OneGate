@@ -423,7 +423,8 @@ if place == "review-noted" {
       exitOnError {
         try appendNote(
           ["fake a-model plan 0"], on: "HEAD", of: reviewer,
-          in: FileManager.default.currentDirectoryPath, again: "it", say: say)
+          in: FileManager.default.currentDirectoryPath, again: "it", answer: nil,
+          say: say)
       }
       return 0
     })

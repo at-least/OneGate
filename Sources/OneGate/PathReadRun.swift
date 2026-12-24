@@ -233,25 +233,29 @@ extension PartUnderReview {
     }
     try withFindings(home: home, say: say) { findings in
       let prefix = prefixOfPartFindings(repository, at: read.commit, by: reviewer.name)
-      let before = try findings.of(repository).compactMap { finding in
-        finding.id.hasPrefix(prefix) ? Int(finding.id.dropFirst(prefix.count)) : nil
-      }.max()
-      var made: [Finding] = []
-      var proofs: [(from: String, to: String)] = []
-      for (index, point) in answered.given.points.enumerated() {
-        let id = "\(prefix)\((before ?? 0) + index + 1)"
-        made.append(try finding(id, of: point, line: line, leftOut: answered.given.leftOut))
-        proofs += point.proofs.map {
-          (from: "\(folder)/found/\(point.number)/\($0)", to: "\(id)/\($0)")
-        }
-      }
       let pushed = try findings.change(
-        made, proofs: proofs, message: "\(repository) \(words) by \(reviewer.name)",
-        nothing: "the turn's findings were not written; its answer is \(answer)")
+        nothing: "the turn's findings were not written; its answer is \(answer)", say: say
+      ) { standing in
+        let before = try standing.of(repository).compactMap { finding in
+          finding.id.hasPrefix(prefix) ? Int(finding.id.dropFirst(prefix.count)) : nil
+        }.max()
+        var made: [Finding] = []
+        var proofs: [(from: String, to: String)] = []
+        for (index, point) in answered.given.points.enumerated() {
+          let id = "\(prefix)\((before ?? 0) + index + 1)"
+          made.append(try finding(id, of: point, line: line, leftOut: answered.given.leftOut))
+          proofs += point.proofs.map {
+            (from: "\(folder)/found/\(point.number)/\($0)", to: "\(id)/\($0)")
+          }
+        }
+        return ChangeOfFindings(
+          made, proofs: proofs, message: "\(repository) \(words) by \(reviewer.name)")
+      }
+      guard let pushed else { return }
       say(
         .passed(
-          "one-gate review: \(made.count) findings written to \(findings.origin) as \(pushed)")
-      )
+          "one-gate review: \(answered.given.points.count) findings written to \(findings.origin) as \(pushed)"
+        ))
     }
   }
 
@@ -385,6 +389,7 @@ func readNextPart(
         return answered
       } catch {
         try refuseIfInterrupted()
+        if error is LostEveryRace { throw error }
         // with none of its points kept, the part is read again as it was
         return review.failed(as: error, hasRun: false)
       }
@@ -434,7 +439,7 @@ private func note(
   }
   try appendNote(
     [line], on: read.commit, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
-    say: say)
+    answer: answer, say: say)
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
   if let notTold { throw notTold }
 }

@@ -473,9 +473,9 @@ hold where this says nothing.
   `range-<B12>-<reviewer>-<n>/`, in the same commit. A review that failed is one finding `kind: failed` of the range, which
   says why and when it is tried again, and which the next finished review of a range holding B closes with a third
   outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The findings of a review are one commit, its points
-  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); where the
-  findings' push is refused the review is lost but for its answer, and the next run reviews the range again, as another
-  machine's push in that second is rare. A run that finds findings of B and its reviewer
+  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); where another
+  machine's push came first, the findings are worked out anew over what then stands and pushed again, a few times, and
+  where the push is refused all the same the review is lost but for its answer, and the next run reviews the range again. A run that finds findings of B and its reviewer
   standing with no note on B (the last run ended between its two pushes) writes the note from them, the count of their
   points, closed ones too, and reviews nothing. Findings of ranges are shown at a session's start and sent to no
   session.

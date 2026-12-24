@@ -1,0 +1,234 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+// A push of findings or of a note that another push came before: the other one is made on purpose, by a stand-in of git, once
+// the command has fetched and is about to push, or by a hook of origin, while it takes the push.
+
+/// Stands for git and hands every word on to it. A push whose words hold what a folder of the home's `others` is named by is
+/// counted there first, in `pushes`, and has the first script of that folder run and deleted before it goes.
+private let gitWithOthers = """
+  #!/bin/sh
+  home=${0%/bin/*}
+  PATH=$(printf %s "$PATH" | sed "s#$home/bin:##g")
+  export PATH
+  case " $* " in *" push "*)
+    for folder in "$home"/others/*/; do
+      case " $* " in *"$(basename "$folder")"*)
+        echo pushed >>"$folder/pushes"
+        for script in "$folder"*.sh; do
+          [ ! -f "$script" ] || { mv "$script" "$folder/begun" && sh "$folder/begun"; break; }
+        done ;;
+      esac
+    done ;;
+  esac
+  exec git "$@"
+
+  """
+
+/// The words of a push that name the findings' branch, and a note's ref.
+private enum Pushed: String {
+  case findings = "main"
+  case note = "commit-review"
+}
+
+extension ReviewedRepository {
+  /// The first `scripts.count` pushes of `pushed` have each script run before them.
+  fileprivate func others(before pushed: Pushed, _ scripts: [String]) throws {
+    try write(["bin/git": gitWithOthers, "others/\(pushed.rawValue)/pushes": ""], in: home)
+    try makeExecutable("\(home)/bin/git")
+    for (number, script) in scripts.enumerated() {
+      try write(["others/\(pushed.rawValue)/\(number).sh": "set -e\n" + script + "\n"], in: home)
+    }
+  }
+
+  /// How many pushes of `pushed` were begun, once `others` stand before them.
+  fileprivate func pushes(of pushed: Pushed) throws -> Int {
+    try String(contentsOfFile: "\(home)/others/\(pushed.rawValue)/pushes", encoding: .utf8)
+      .split(separator: "\n").count
+  }
+
+  /// A script by which another clone of the findings has `change`, run in it, on origin's main.
+  fileprivate func anotherClone(_ change: String, as message: String) -> String {
+    """
+    cd "\(folder)/findings"
+    git pull --quiet origin main
+    \(change)
+    git add --all
+    git -c user.name=other -c user.email=other@example.com -c commit.gpgsign=false commit --quiet --message "\(message)"
+    git push --quiet origin HEAD:main
+    """
+  }
+
+  fileprivate func finding(_ id: String) throws -> String {
+    try ofTheFindings("show", "main:\(id).md")
+  }
+}
+
+private func openFinding(_ title: String) -> String {
+  """
+  ---
+  state: open
+  kind: range
+  repository: kite
+  reviewer: other
+  model: a-model
+  reviewed: 1111111..2222222
+  point: 1 of 1
+  machine: linux-box
+  system: linux
+  raised: 2026-12-20T10:00:00+0800
+  ---
+  # \(title)
+
+  The point's words.
+
+  """
+}
+
+/// The other push is there before the command's own begins, or comes in between, while origin takes it: what is closed is
+/// written over what the other left, and both stand.
+@Test(arguments: [false, true])
+func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) throws {
+  let id = "kite/range-a-other-1"
+  try withAReviewedRepository(findings: ["\(id).md": openFinding("Mine")]) { reviewed in
+    try write(["another.md": openFinding("Another's")], in: reviewed.home)
+    let other = reviewed.anotherClone(
+      "cp \"\(reviewed.home)/another.md\" kite/range-b-other-1.md", as: "another")
+    if whileOriginTakesIt {
+      // once: the hook of the other's own push finds itself gone. Out of the quarantine git holds the push's objects in
+      let hook = "\(reviewed.folder)/findings.git/hooks/update"
+      try write(
+        [
+          "findings.git/hooks/update": """
+          #!/bin/sh
+          rm "\(hook)"
+          for name in $(env | sed -n 's/^\\(GIT_[A-Z_]*\\)=.*/\\1/p'); do unset "$name"; done
+          \(other)
+
+          """
+        ], in: reviewed.folder)
+      try makeExecutable(hook)
+      try reviewed.others(before: .findings, [])
+    } else {
+      try reviewed.others(before: .findings, [other])
+    }
+    let (end, text) = try reviewed.review("close", id, "no-fault", "it holds not")
+    #expect(end == .exited(0), "\(text)")
+    #expect(text.contains("came first, so what is written there is worked out anew"), "\(text)")
+    #expect(try reviewed.finding(id).contains("\noutcome: no-fault\n"))
+    #expect(try reviewed.finding("kite/range-b-other-1").contains("Another's"))
+    #expect(try reviewed.pushes(of: .findings) == 2)
+  }
+}
+
+/// What is written is worked out by what then stands: a finding that the other push closed is not closed once more.
+@Test func aFindingThatAnotherPushClosedIsNotClosedOnceMore() throws {
+  let id = "kite/range-a-other-1"
+  let open = openFinding("Mine")
+  try withAReviewedRepository(findings: ["\(id).md": open]) { reviewed in
+    let closed = open.replacing(
+      "state: open", with: "state: closed\noutcome: no-fault\nclosed: 2026-12-21T10:00:00+0800")
+    try write(["closed.md": closed], in: reviewed.home)
+    try reviewed.others(
+      before: .findings,
+      [reviewed.anotherClone("cp \"\(reviewed.home)/closed.md\" \(id).md", as: "closed")])
+    let (end, text) = try reviewed.review("close", id, "no-fault", "it holds not")
+    #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.contains("\(id) was closed as no-fault already, at 2026-12-21T10:00:00"), "\(text)")
+    #expect(try reviewed.finding(id) == closed.trimmingCharacters(in: .whitespacesAndNewlines))
+  }
+}
+
+#if os(Linux)
+  /// Raises one point with a proof, and counts its reviews in the home's file `reviews`.
+  private let raisesAPoint = """
+    echo reviewed >>"$home/reviews"
+    mkdir "$found/1"; echo true >"$found/1/proof.sh"
+    printf '# It breaks\\n\\n## Where\\n\\nkite.txt\\n\\n## What is wrong\\n\\nIt.\\n\\n## How checked\\n\\nRead.\\n\\n## Proof\\n\\nIt.\\n' \
+      >"$found/1.md"
+    echo 'Points raised: 1'
+    """
+
+  /// `work` is given a commit that waits for the review of its range.
+  private func withARange(_ work: (_ reviewed: ReviewedRepository, _ tip: String) throws -> Void)
+    throws
+  {
+    try withAReviewedRepository { reviewed in
+      let start = try reviewed.review("range")
+      try #require(start.end == .exited(0), "\(start.text)")
+      try work(reviewed, try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite"))
+    }
+  }
+
+  extension ReviewedRepository {
+    fileprivate func reviewsHad() throws -> Int {
+      try String(contentsOfFile: "\(home)/reviews", encoding: .utf8).split(separator: "\n").count
+    }
+
+    /// A script by which another machine has a line of the reviewer's noted on `commit` first.
+    fileprivate func anotherNote(_ line: String, on commit: String) -> String {
+      "git --git-dir \"\(folder)/kite.git\" -c user.name=other -c user.email=other@example.com notes "
+        + "--ref refs/notes/commit-review/fake append --message \"\(line)\" \(commit)"
+    }
+  }
+
+  /// The findings and then the note each lose the race once: the one review of the range is all that is needed, and what the
+  /// others pushed stands beside what it gave.
+  @Test func aReviewWhoseTwoPushesLostTheRaceIsNotThrownAway() throws {
+    try withARange { reviewed, tip in
+      try reviewed.others(
+        before: .findings, [reviewed.anotherClone("echo x >another.txt", as: "another")])
+      try reviewed.others(
+        before: .note, [reviewed.anotherNote("fake a-model plan another", on: tip)])
+      let (end, text) = try reviewed.review("range", by: raisesAPoint)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.reviewsHad() == 1)
+      let id = "kite/range-\(tip.prefix(12))-fake-1"
+      #expect(try reviewed.finding(id).contains("It breaks"))
+      #expect(try reviewed.ofTheFindings("show", "main:\(id)/proof.sh") == "true")
+      #expect(try reviewed.ofTheFindings("show", "main:another.txt") == "x")
+      let noted = try reviewed.noted(on: tip).filter { !$0.isEmpty }
+      #expect(noted.first == "fake a-model plan another")
+      #expect(noted.count == 2, "\(noted)")
+      #expect(noted.last?.hasSuffix(" 1") == true, "\(noted)")
+      #expect(text.contains("came first, so the note is written over what it holds now"), "\(text)")
+    }
+  }
+
+  /// A race lost each time is not run for ever: it is refused with where the answer lies, and nothing is noted.
+  @Test func aPushThatLosesEveryRaceIsRefusedWithWhereTheAnswerLies() throws {
+    try withARange { reviewed, tip in
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt"
+      // one more than are lost, so that a sixth push of the command would be lost too, and counted
+      try reviewed.others(
+        before: .note,
+        (1...6).map { reviewed.anotherNote("fake a-model plan another-\($0)", on: tip) })
+      let ofTheNote = try reviewed.review("range", by: raisesAPoint)
+      #expect(ofTheNote.end == .exited(1), "\(ofTheNote.text)")
+      #expect(
+        ofTheNote.text.contains(
+          "another push came first 5 times in a row: run one-gate review range in "),
+        "\(ofTheNote.text)")
+      #expect(
+        ofTheNote.text.contains("again; the review's answer is \(answer)"), "\(ofTheNote.text)")
+      #expect(try reviewed.pushes(of: .note) == 5)
+      #expect(try !reviewed.noted(on: tip).contains { $0.contains(" range ") })
+    }
+    try withARange { reviewed, tip in
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt"
+      try reviewed.others(
+        before: .findings,
+        (1...6).map { reviewed.anotherClone("echo \($0) >another.txt", as: "another") })
+      let (end, text) = try reviewed.review("range", by: raisesAPoint)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("another push came first 5 times in a row"), "\(text)")
+      #expect(text.contains("its answer is \(answer)"), "\(text)")
+      #expect(try reviewed.pushes(of: .findings) == 5)
+      #expect(try reviewed.noted(on: tip) == [])
+      #expect(try reviewed.idsOfTheFindings() == [])
+    }
+  }
+#endif
