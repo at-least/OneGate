@@ -24,7 +24,8 @@ package let countsOfSteps = CountsOfSteps(
         2,
         "a run is refused where a test failed in one of its runs and was skipped, or failed as it is expected to, in "
           + "another; and one whose tests all passed, where macOS dated an old report of a crash of the tests' program "
-          + "anew since it began, or a report of a crash since then names a library or a tool that the build left"
+          + "anew since it began, a report of a crash since then names a library or a tool that the build left, or there is "
+          + "one and a test bundle has no UUID for each processor or what Xcode copied into the build is not known"
       )
     case .gradleTest: StepCount(1, "nothing, as this is its first count")
     case .nodeTest: StepCount(1, "nothing, as this is its first count")
@@ -35,4 +36,4 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "23fb44417d106d8ebdb472838d6b6760eb4fabbabb3fe78aba39ed39a5491661"
+package let hashOfWhatRunsAStep = "e32d59c9f985a14f35fb1769409e8c77e3bfe1044c068e331448141397ebd9b8"

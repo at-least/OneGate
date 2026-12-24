@@ -103,7 +103,7 @@ extension XcodeTestsRan {
             + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
             + (early.isEmpty
               ? ""
-              : "; not of a crash after the tests began, at \(start.formatted(.iso8601)): "
+              : "; those that tell of no crash since the tests began, at \(start.formatted(.iso8601)): "
                 + early.map(\.path).joined(separator: ", "))
             + (noRoom.map { "; \($0)" } ?? "")
         )

@@ -125,19 +125,20 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
 }
 
 #if os(macOS)
-  /// The program of the app that runs UI tests, and a library of tests, of the Xcode of this machine: the folders its
+  /// The program of the app that runs UI tests, and a library of tests or of Swift, of the Xcode of this machine: the folders its
   /// programs are looked for in are its own to name, and another version of it may move them.
   @Test(arguments: [
-    "MacOSX.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner",
-    "iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/XCTestCore",
-    "MacOSX.platform/Developer/Library/Frameworks/Testing.framework/Versions/A/Testing",
-    "MacOSX.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib",
+    "Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner",
+    "Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/XCTestCore",
+    "Platforms/MacOSX.platform/Developer/Library/Frameworks/Testing.framework/Versions/A/Testing",
+    "Platforms/MacOSX.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib",
+    "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.5/macosx/libswift_Concurrency.dylib",
   ])
   func whatXcodeCopiesIntoABuildIsFoundInTheXcodeInUse(file: String) throws {
     let build = BuildForTests(
       derivedData: "", environment: .ofThisProcess(), secondsForAnAnswer: secondsUntilATestGivesUp)
     let xcode = try answer(["xcode-select", "-p"]).trimmingCharacters(in: .newlines)
-    let its = try #require(try identifiers(ofTheProgram: "\(xcode)/Platforms/\(file)"))
+    let its = try #require(try identifiers(ofTheProgram: "\(xcode)/\(file)"))
     #expect(!its.ids.isEmpty)
     #expect(try build.identifiersOfXcodesOwn().isSuperset(of: its.ids))
   }

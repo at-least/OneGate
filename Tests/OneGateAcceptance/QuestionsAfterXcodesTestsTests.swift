@@ -173,7 +173,9 @@ private func run(
     programs: [
       "xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep, "xcode-select": xcodeSelect,
     ],
-    planted: ["asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": ""].merging(planted) {
+    planted: [
+      "asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": "", "Xcode/Toolchains/.keep": "",
+    ].merging(planted) {
       $1
     }, and: moreSteps,
     saying: more
@@ -468,17 +470,24 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
   ("MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "MoreTests-Runner", "xctest", nil),
   (
     "MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "Runner", "xctest",
-    "Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner"
+    "Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner"
   ),
   (
     "KiteTests-Runner.app/Contents/Frameworks/XCTestCore.framework/Versions/A/XCTestCore",
     "XCTestCore", "xctest",
-    "Library/PrivateFrameworks/XCTestCore.framework/Versions/A/XCTestCore"
+    "Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/Versions/A/XCTestCore"
   ),
   (
     "Kite.app/Contents/Frameworks/libXCTestSwiftSupport.dylib", "libXCTestSwiftSupport.dylib",
     "xctest",
-    "usr/lib/libXCTestSwiftSupport.dylib"
+    "Platforms/MacOSX.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib"
+  ),
+  (
+    // into each bundle that is built with the address sanitizer
+    "KiteTests.xctest/Frameworks/libclang_rt.asan_osx_dynamic.dylib",
+    "libclang_rt.asan_osx_dynamic.dylib",
+    "xctest",
+    "Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/21/lib/darwin/libclang_rt.asan_osx_dynamic.dylib"
   ),
 ])
 func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
@@ -487,12 +496,12 @@ func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
   let id = toolsIdentifier
   let isOwn = inXcode == nil
   let builds = """
-    for file in "dd/Build/Products/\(file)" \(inXcode.map { #""$state/Xcode/Platforms/MacOSX.platform/Developer/\#($0)""# } ?? ""); do
+    for file in "dd/Build/Products/\(file)" \(inXcode.map { #""$state/Xcode/\#($0)""# } ?? ""); do
       mkdir -p "$(dirname "$file")"
       \(program(id)) >"$file"
     done
     mkdir -p dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
-    cp dd/Build/Products/KiteTests.xctest/* dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
+    cp -R dd/Build/Products/KiteTests.xctest/* dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
     """
   let ran = try runOfTestsThatFail(
     ["flies()": ["Critical process \(process) crashed in steps(on:)"]],
@@ -512,6 +521,7 @@ func anothersCrashRefusesNoSoundRunForWhatXcodePutIntoBoth(xcode: String) throws
     [
       "crashed": report(of: "XCTestCore", toolsIdentifier),
       "build-does": """
+      mkdir -p state/Other/Toolchains
       for folder in dd/Build/Products/KiteTests-Runner.app/Contents/Frameworks \
         state/Other/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks; do
         mkdir -p "$folder/$(dirname \(library))"
@@ -909,11 +919,12 @@ func aReportDatedAnewIsOfTheseTestsToo(planted: [String: String], process: Strin
 @Test(arguments: [
   (
     "00.5999", "",
-    "; not of a crash after the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
+    "; those that tell of no crash since the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
   ),
   ("00.6001", "", nil),
   (
-    "soon", "", "; not of a crash after the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
+    "soon", "",
+    "; those that tell of no crash since the tests began, at 2126-12-24T06:01:00Z: /REPORTS/\(first)"
   ),
   (
     "01.6116", "echo '{}'; exit",

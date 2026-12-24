@@ -7,22 +7,24 @@ struct BuildForTests {
   let environment: ProgramEnvironment
   let secondsForAnAnswer: Int
 
-  /// The UUIDs of what the Xcode in use holds for the tests of each platform, its XCTRunner, XCTest and Testing among them.
-  /// It copies such into the apps that run or host tests, the first under the name of the target, so one UUID stands in
-  /// each repository's build.
+  /// The UUIDs of what the Xcode in use holds for the tests of each platform, its XCTRunner, XCTest and Testing among them,
+  /// and of the libraries of its toolchains, as the runtimes of the sanitizers and what older systems lack of Swift. It
+  /// copies such into apps and test bundles, the first under the name of the target, so one UUID stands in each
+  /// repository's build.
   func identifiersOfXcodesOwn() throws -> Set<String> {
     let words = ["xcode-select", "-p"]
     let xcode = try answer(words, environment: environment, stoppingAfter: secondsForAnAnswer)
       .trimmingCharacters(in: .newlines)
-    let files = FileManager.default
+    func foldersIn(_ folder: String, _ below: String) throws -> [String] {
+      try FileManager.default.contentsOfDirectory(atPath: "\(xcode)/\(folder)")
+        .map { "\(xcode)/\(folder)/\($0)/\(below)" }
+    }
+    let folders =
+      try foldersIn("Platforms", "Developer/Library") + foldersIn("Platforms", "Developer/usr/lib")
+      + foldersIn("Toolchains", "usr/lib")
     var ids: Set<String> = []
-    for platform in try files.contentsOfDirectory(atPath: "\(xcode)/Platforms") {
-      for place in ["Library", "usr/lib"] {
-        let folder = "\(xcode)/Platforms/\(platform)/Developer/\(place)"
-        for file in filesIn(folder) {
-          ids.formUnion(try identifiers(ofTheProgram: file)?.ids ?? [])
-        }
-      }
+    for file in folders.flatMap(filesIn) {
+      ids.formUnion(try identifiers(ofTheProgram: file)?.ids ?? [])
     }
     return ids
   }
