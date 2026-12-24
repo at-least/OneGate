@@ -391,41 +391,47 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     code: a library that at least one target depends on, each of these being a test's or such a library itself. One
     that a program is built of too stands, as the program is a process of its own, and so does one that a product of
     the package gives, and each of a package with no product and no program, where what is tested is such a target
-    too. A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`. Not seen: test support
-    in an Xcode project, a target that no other depends on, and a trap that is no call (`list[9]`).
+    too. A `precondition` there is `stop-says-why`'s, which has it written as a `fatalError`. A function that does not
+    throw stands where its type says what it conforms to or inherits, or where it is in an extension, as a protocol
+    may hold it to that. Not seen: test support in an Xcode project, a target that no other depends on, and a trap
+    that is no call (`list[9]`).
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
-    name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require` with
-    `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`; and a `do`
-    whose last line records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch {}`, which means the same.
-    The type is named, or the case where the type is Equatable. One whose value something may read stands, as that may
-    judge the error: where it is given a name or to a call, is returned, or is all that a closure holds whose own value
-    is read. That is the way too where a test cannot name the type. Passed over as another thing is a `do` with a
-    `catch {}` that records nothing: it takes away what may be there or not. Not seen: a value given a name that nothing
-    then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error != nil)`), a type
-    given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
+    name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require`
+    with `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`;
+    and a `do` whose last line records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch {}`, which
+    means the same. A bare `Error.self` stands in an extension and in a file that declares an `Error`, as it may be
+    another than Swift's. The type is named, or the case where the type is Equatable. One whose value something may
+    read stands, as that may judge the error: where it is given a name or to a call, is returned, a getter's and a
+    `switch`'s too, or is all that a closure holds whose own value is read. That is the way too where a test cannot
+    name the type. Passed over as another thing is a `do` with a `catch {}` that records nothing: it takes away what
+    may be there or not. So is a `do throws(KiteError)`, which the compiler holds to its type. Not seen: a value given
+    a name that nothing then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error
+    != nil)`), a type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
     build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
     else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, are the next rule's.
-  - `no-assert`, which is coming, as `one-owner` is (below): `assert` and `assertionFailure` outside a test and a folder
-    whose name ends in `Tests`, `Swift.` before them or not. A release build leaves both out, so the state they tell of
-    goes on there and nobody is told. The finding writes both ways out: the `fatalError` that `stop-says-why` wants,
-    where the program cannot go on, and a line to the errors where it can. One in the clause of an `#if DEBUG`
-    stands, as it says itself that it is of a debug build alone, and is the place for a check too slow for a release;
-    so does one in a file that declares a function of that name. Not seen: one given as a value (`let check = assert`).
+  - `no-assert`, which is coming, as `one-owner` is (below): `assert` and `assertionFailure` outside a test and a
+    folder whose name ends in `Tests`, `Swift.` before them or not. A release build leaves both out, so the state they
+    tell of goes on there and nobody is told. The finding writes both ways out: the `fatalError` that `stop-says-why`
+    wants, where the program cannot go on, and a line to the errors where it can. In a target that tests alone depend
+    on, both ways out would end or pass over the test, so there an error is thrown. One in the clause of an `#if
+    DEBUG`, or the `#else` of an `#if !DEBUG`, stands, as it says itself that it is of a debug build alone, and is the
+    place for a check too slow for a release; so does one in a file that declares a function, a parameter or a
+    variable of that name. Not seen: one given as a value (`let check = assert`).
   - `entry-catches`, which is coming, as `one-owner` is: an error that leaves the program's entry, in a test's program
-    too. That is a `main()` that throws, of a type that is `@main` in the file, and in a `main.swift` a `try`, a `throw`
-    or a `for try` at the top level. Swift then ends the program as a crash: its user reads `Fatal error: Error raised at
-    top level` and a stack around what the error says, which is a refusal with its fix. The mend prints the error to the
-    errors and ends with 1. The finding writes it: for a `main()` that throws, a second one that catches; for an
-    expression, a function to copy once, as its value is still needed after a `do`. What stands in a `do` with a `catch`,
-    in a function, a type or a closure is passed over, and so is an `async let`, whose error is thrown where it is
-    awaited. Not seen: an error that no `catch` of its `do` takes (`catch let error as KiteError`), as the syntax does not
-    tell which errors there are; a `main()` that throws in another file than the `@main`; and a script of another name
-    whose statements are the program.
+    too. That is a `main()` that throws, of a type that is `@main` in the file, and in a `main.swift`, or in a script
+    that begins with `#!`, a `try`, a `throw` or a `for try` at the top level. Swift then ends the program as a crash:
+    its user reads `Fatal error: Error raised at top level` and a stack around what the error says, which is a refusal
+    with its fix. The mend prints the error to the errors and ends with 1. The finding writes it: for a `main()` that
+    throws, a second one that catches; for an expression, a function to copy once, as its value is still needed after
+    a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so is an
+    `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
+    (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
+    another file than the `@main`; and a script of another name with no `#!`.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
-    `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
-    target that starts programs has.
+    `main.swift`, the file of the `@main` type, a script that begins with `#!`, a `Package.swift`, a test and a file
+    named `Environment.swift`, which a target that starts programs has.
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
     `ProcessInfo.processInfo.arguments` and `FileManager.default.currentDirectoryPath` outside the same files, as the
     default of a parameter too. A function that reads them by itself does another thing by who starts the program, and
@@ -577,9 +583,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     prints, writes, hashes or adds to a text by `+=` what it goes over. It is followed along the calls, and by the name
     that a `let` gives it in its block. The finding writes the list with its `.sorted()`, of URLs by their path.
 
-    Passed over as right: a list that is counted, searched (`contains`, `first { … }`, a `filter` by `==`) or put into a
-    Set, one compared with one name or none, one by a name whose `count` is looked at too, and one in the message of an
-    `#expect`. Not seen, though it may have the fault:
+    Passed over as right: a list that is counted, asked whether it is empty (`first == nil` too), searched
+    (`contains`, `first { … }`, a `filter` or a loop that compares by `==`) or put into a Set; one compared with one
+    name or none; one by a name whose `count` is looked at too; one in the message of an `#expect`; and a loop that
+    hashes or writes to what each turn makes for itself. Not seen, though it may have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
     - a loop that appends to an array, or that gives what it goes over to a function of the program's own, by which that is

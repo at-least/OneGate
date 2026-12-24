@@ -102,6 +102,7 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
       here = above
     } else if let member = above.as(MemberAccessExprSyntax.self) {
       let name = member.declName.baseName.text
+      if ["first", "last"].contains(name), isComparedWithNil(Syntax(member)) { return nil }
       let called = member.parent?.as(FunctionCallExprSyntax.self).flatMap {
         $0.calledExpression.id == member.id ? $0 : nil
       }
@@ -112,6 +113,9 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
       case "joined": return told("its names are joined to one text")
       case "elementsEqual": return told("the list is compared name by name")
       case _ where takesAPart.contains(name) && called != nil:
+        // how many there are has no order
+        let next = called?.parent?.as(MemberAccessExprSyntax.self)?.declName.baseName.text
+        if ["isEmpty", "count"].contains(next) { return nil }
         return told("a part of the list is taken by its place")
       case _ where keepsTheOrder.contains(name):
         // a filter that asks for one name leaves one
@@ -176,6 +180,24 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
   return nil
 }
 
+/// `== nil` and `!= nil`, which ask whether there is one, whichever it is.
+private func isComparedWithNil(_ node: Syntax) -> Bool {
+  var here = node
+  while let above = here.parent {
+    if let row = above.as(ExprListSyntax.self) {
+      return row.count == 3
+        && ["==", "!="].contains(
+          row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text)
+        && row.contains { $0.is(NilLiteralExprSyntax.self) }
+    }
+    guard above.is(TryExprSyntax.self) || above.is(OptionalChainingExprSyntax.self) else {
+      return false
+    }
+    here = above
+  }
+  return false
+}
+
 /// Whether the closure of a `filter` compares with `==`, by which one name is looked for. A call with no closure seen is
 /// taken for one.
 private func asksForOneName(_ call: FunctionCallExprSyntax) -> Bool {
@@ -217,6 +239,7 @@ private func isInAnExpectation(_ node: Syntax) -> Bool {
 private func use(by loop: ForStmtSyntax, of list: Syntax, isCast: Bool, fix: String?) -> Use? {
   guard loop.sequence.id == list.id else { return nil }
   let body = WhatALoopDoes(goingOver: loop.pattern)
+  if let asked = loop.whereClause, body.asksForOneName(asked) { return nil }
   body.walk(loop.body)
   guard let (what, place) = body.found.first else { return nil }
   if isCast { return Use(what: what, place: place, fix: fix) }
@@ -235,6 +258,10 @@ private func use(by loop: ForStmtSyntax, of list: Syntax, isCast: Bool, fix: Str
 
 private final class WhatALoopDoes: SyntaxVisitor {
   private(set) var found: [(what: String, place: Syntax)] = []
+  /// What the body gives a name, whatever it is made of.
+  private var made: Set<String> = []
+  /// Whether the statements from here on are reached by one name alone.
+  private var isOfOneName = false
   /// What the loop goes over, and what it makes of that.
   private var names: Set<String>
 
@@ -246,6 +273,43 @@ private final class WhatALoopDoes: SyntaxVisitor {
     super.init(viewMode: .sourceAccurate)
   }
 
+  /// Whether the condition compares what the loop goes over by `==`.
+  func asksForOneName(_ condition: some SyntaxProtocol) -> Bool {
+    compares(condition, by: "==")
+  }
+
+  private func compares(_ condition: some SyntaxProtocol, by mark: String) -> Bool {
+    isOfTheList(condition)
+      && condition.tokens(viewMode: .sourceAccurate).contains { $0.text == mark }
+  }
+
+  /// Whether what is printed, hashed or written goes to something of this turn of the loop alone: made in its body, or told
+  /// by what the loop goes over.
+  private func isOfOneTurn(_ sink: some SyntaxProtocol) -> Bool {
+    sink.tokens(viewMode: .sourceAccurate).contains {
+      (names.contains($0.text) || made.contains($0.text))
+        && $0.parent?.is(DeclReferenceExprSyntax.self) == true
+    }
+  }
+
+  // of the names one is meant there, and what is done with it is done once
+  override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
+    if asksForOneName(node.conditions) { return .skipChildren }
+    if compares(node.conditions, by: "!="), node.body.statements.count == 1,
+      node.body.statements.first?.item.is(ContinueStmtSyntax.self) == true
+    {
+      isOfOneName = true
+    }
+    return .visitChildren
+  }
+  override func visit(_ node: GuardStmtSyntax) -> SyntaxVisitorContinueKind {
+    if asksForOneName(node.conditions) { isOfOneName = true }
+    return .visitChildren
+  }
+  override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
+    isOfTheList(node.subject) ? .skipChildren : .visitChildren
+  }
+
   private func isOfTheList(_ node: some SyntaxProtocol) -> Bool {
     node.tokens(viewMode: .sourceAccurate).contains {
       names.contains($0.text) && $0.parent?.is(DeclReferenceExprSyntax.self) == true
@@ -255,16 +319,17 @@ private final class WhatALoopDoes: SyntaxVisitor {
   override func visit(_: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 
   override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
-    if let name = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
-      let value = node.initializer, isOfTheList(value)
-    {
-      names.insert(name)
+    if let name = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text {
+      made.insert(name)
+      if let value = node.initializer, isOfTheList(value) { names.insert(name) }
     }
     return .visitChildren
   }
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    guard isOfTheList(node.arguments) else { return .visitChildren }
+    guard !isOfOneName, isOfTheList(node.arguments),
+      node.member?.base.map(isOfOneTurn) != true
+    else { return .visitChildren }
     let label = node.arguments.first?.label?.text
     switch (node.calledExpressionsName.text, node.calledExpression.is(DeclReferenceExprSyntax.self))
     {
@@ -282,7 +347,8 @@ private final class WhatALoopDoes: SyntaxVisitor {
   override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
     let row = node.elements
     if row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+=",
-      row.dropFirst(2).first?.is(StringLiteralExprSyntax.self) == true, isOfTheList(row)
+      row.dropFirst(2).first?.is(StringLiteralExprSyntax.self) == true, isOfTheList(row),
+      !isOfOneName, row.first.map(isOfOneTurn) != true
     {
       found.append(("a loop writes its names into a text", Syntax(node)))
     }
@@ -320,7 +386,9 @@ private func use(byTheNameGivenTo value: Syntax, isCast: Bool) -> Use? {
   guard !reader.isDeclaredAgain, isCast || reader.found.count == 1 else { return nil }
   let isCounted = reader.found.contains {
     let member = $0.parent?.as(MemberAccessExprSyntax.self)
-    return member?.base?.id == $0.id && member?.declName.baseName.text == "count"
+    return member?.base?.id == $0.id
+      && (member?.declName.baseName.text == "count"
+        || member?.parent?.parent?.trimmedDescription.hasSuffix(".dropFirst().isEmpty") == true)
   }
   if isCounted { return nil }
   return reader.found.lazy.compactMap { use(of: $0, wasCast: isCast) }.first

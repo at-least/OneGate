@@ -240,7 +240,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       let file = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
       #expect(
         told.contains(
-          "read the file \(file) on \(try shortHostName()), which begins:\n\n### 1. A kite\n"
+          "read the file \(file) on \(shortHostName()), which begins:\n\n### 1. A kite\n"
         ),
         "\(told.prefix(1000))")
       #expect(

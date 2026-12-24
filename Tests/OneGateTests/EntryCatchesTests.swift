@@ -85,10 +85,16 @@ private func mended(_ text: String, of file: String) throws -> String {
       text = text.replacing(loop, with: said.1.replacing("…", with: loop))
     } else {
       let said = try #require(fix.firstMatch(of: /^write (.*), with import Foundation$/), "\(fix)")
-      text = text.replacing("throw Torn()\n", with: "\(said.1)\n")
+      text = text.replacing("{ throw Torn() }\n", with: "{ \(said.1) }\n")
+        .replacing("\nthrow Torn()\n", with: "\n\(said.1)\n")
     }
   }
   return "import Foundation\n" + text + functions.joined(separator: "\n") + "\n"
+}
+
+/// A script's statements are the program, whatever its name.
+@Test func aScriptIsReadAsAMainSwift() {
+  #expect(lines(found(in: "#!/usr/bin/env swift\ntry f()\n", of: "scripts/a.swift")) == ["2"])
 }
 
 /// Built by the standard's settings, the program ends as a crash before its mend, and after it says the error alone and
@@ -102,16 +108,44 @@ private func mended(_ text: String, of file: String) throws -> String {
       let kite = Kite()
       @discardableResult func length(_ isTorn: Bool) throws -> Int { if isTorn { throw Torn() }; return 2 }
       @MainActor func later() async throws -> Kite { kite }
+      struct Own: ~Copyable { let length = 2; init() throws { if CommandLine.arguments.isEmpty { throw Torn() } } }
+      func length(of name: UnsafePointer<CChar>) throws -> Int { unsafe Int(strlen(name)) }
       let one = try length(false) + 1
       let same = try await later()
       if try length(false) == 2 { print("flies", one, same.length) }
       guard case let two = try length(false), two == 2 else { exit(3) }
       try length(false)
+      let own = try Own() // a kite of no copy
+      let marked = unsafe try length(of: "a")
+      if own.length + marked != 3 { exit(4) }
       kite.length = try length(true)
 
       """
     ),
     ("main.swift", "print(\"flies\")\nthrow Torn()\n"),
+    (
+      "main.swift",
+      """
+      print("flies")
+      func later(_ n: Int) async -> Int { n }
+      func serve(_ work: @escaping (Int) async -> Int) throws -> Int { 1 }
+      let got = try serve { await later($0) }
+      // it is not to be called where the program awaits, which it does not by the await of the closure
+      RunLoop.main.run(until: Date())
+      if got == 1 { throw Torn() }
+
+      """
+    ),
+    (
+      "Kite.swift",
+      """
+      @MainActor func fly() { print("flies") }
+      @main struct Kite {
+        @MainActor static func main() async throws { fly(); throw Torn() }
+      }
+
+      """
+    ),
     (
       "main.swift",
       """

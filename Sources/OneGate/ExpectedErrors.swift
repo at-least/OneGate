@@ -33,7 +33,7 @@ private final class AnyErrorExpected: SyntaxVisitor {
     let macro = "#\(node.macroName.text)"
     guard ["#expect", "#require"].contains(macro) else { return .visitChildren }
     if let type = node.arguments.first(where: { $0.label?.text == "throws" })?.expression,
-      isAnyError(type), !isRead(Syntax(node))
+      isAnyError(type), !isRead(Syntax(node)), !mayBeAnotherError(type)
     {
       let written = type.trimmedDescription
       add(
@@ -56,17 +56,41 @@ private final class AnyErrorExpected: SyntaxVisitor {
 
   override func visit(_ node: DoStmtSyntax) -> SyntaxVisitorContinueKind {
     // no other clause judges the error, and this one says nothing of it
-    guard node.catchClauses.count == 1, let clause = node.catchClauses.first,
+    guard node.throwsClause == nil, node.catchClauses.count == 1,
+      let clause = node.catchClauses.first,
       clause.catchItems.isEmpty, clause.body.statements.isEmpty,
       node.body.statements.last.map({ isARecordedIssue($0.item) }) == true
     else { return .visitChildren }
     add(
       node, "a do that records an issue where nothing is thrown, with catch {},",
       fix:
-        "write \(theType("#expect")) { … } in place of the do and its catch, … being what the do holds before the issue. "
+        "write \(holdsAnAwait(node.body) ? "await " : "")\(theType("#expect")) { … } in place of the do and its catch, … "
+        + "being what the do holds before the issue"
+        + (node.body.statements.contains { $0.item.is(VariableDeclSyntax.self) }
+          ? ", where a let that the issue alone read is written _ =. " : ". ")
         + "\(whichItIs) \(whatItSays)")
     return .visitChildren
   }
+}
+
+/// Whether a bare `Error` may be another than Swift's: the file names a type of its own so, or an extension stands around
+/// it, whose type may hold one.
+private func mayBeAnotherError(_ expression: ExprSyntax) -> Bool {
+  guard expression.trimmedDescription.wholeMatch(of: /\(*Error\)*\.self/) != nil else {
+    return false
+  }
+  var above = expression.parent
+  while let here = above {
+    if here.is(ExtensionDeclSyntax.self) { return true }
+    if let file = here.as(SourceFileSyntax.self) {
+      return file.tokens(viewMode: .sourceAccurate).contains { token in
+        token.text == "Error"
+          && (token.parent?.asProtocol((any NamedDeclSyntax).self)?.name.id == token.id)
+      }
+    }
+    above = here.parent
+  }
+  return false
 }
 
 private func theType(_ macro: String) -> String {
@@ -144,8 +168,17 @@ private func isRead(_ node: Syntax) -> Bool {
     if let function = holder.parent?.as(FunctionDeclSyntax.self) {
       return function.signature.returnClause != nil
     }
-    // so do an if and a switch that are values themselves
-    guard let choice = holder.parent, choice.is(IfExprSyntax.self) else { return false }
+    // so does a getter
+    if holder.is(AccessorBlockSyntax.self) { return true }
+    if let accessor = holder.parent?.as(AccessorDeclSyntax.self) {
+      return accessor.accessorSpecifier.text == "get"
+    }
+    // and an if and a switch that are values themselves
+    let choice =
+      holder.is(SwitchCaseSyntax.self) ? holder.parent?.parent : holder.parent
+    guard let choice, choice.is(IfExprSyntax.self) || choice.is(SwitchExprSyntax.self) else {
+      return false
+    }
     here = choice
   }
   return false

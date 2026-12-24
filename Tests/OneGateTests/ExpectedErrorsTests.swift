@@ -1,6 +1,9 @@
+import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
+@testable import OneGateSteps
 
 private func found(in body: String) -> [String] {
   swiftFindings(
@@ -38,6 +41,13 @@ func anExpectationOfAnyErrorIsFound(body: String) {
   "func g() -> (any Error)? { #expect(throws: (any Error).self) { try f() } }",
   "let error = if a { try #require(throws: (any Error).self) { try f() } } else { b }",
   "#expect { try f() } throws: { $0 is Kite }",
+  "let error = switch a { case 1: #expect(throws: (any Error).self) { try f() }\ndefault: b }",
+  "var thrown: (any Error)? { #expect(throws: (any Error).self) { try f() } }",
+  "var thrown: (any Error)? { get { #expect(throws: (any Error).self) { try f() } } }",
+  "do throws(Kite) { try f(); Issue.record(\"nothing was thrown\") } catch {}",
+  // another Error than Swift's
+  "enum Error: Swift.Error {}\n#expect(throws: Error.self) { try f() }",
+  "typealias Error = Kite.Error\n#expect(throws: Error.self) { try f() }",
   // the first takes away what may be there or not, and the others judge what is thrown
   "do { try remove() } catch {}",
   "do { try f(); Issue.record(\"nothing was thrown\") } catch let error as Kite {}",
@@ -79,6 +89,79 @@ func theFindingSaysHowTheErrorIsNamed(body: String, what: String, fix: String) {
         + "[error-is-named]\n  fix: \(fix)\(mend)"
     ])
 }
+
+@Test func theErrorOfAnExtendedTypeMayBeItsOwn() {
+  let text =
+    "import Testing\nextension Kite {\n@Test func f() { #expect(throws: Error.self) { try g() } }\n}\n"
+  #expect(swiftFindings(in: text, of: "A.swift", builtOnMacOS: false, by: [.errorIsNamed]) == [])
+}
+
+#if os(Linux)
+  /// Each shape with what its finding says done to it, by the type and by the case, is built with the macros of the
+  /// toolchain, whose place on macOS is Xcode's to say.
+  @Test func eachExpectationIsBuiltOnceItsErrorIsNamed() throws {
+    let tried = ["#expect(throws: (any Error).self)", "try #require(throws: Error.self)"]
+    let shapes =
+      tried.map { "\($0) { try f() }" } + [
+        "#expect { try f() } throws: { _ in true }",
+        "try await #require { try await g() } throws: { _ in true }",
+        "do { try f(); Issue.record(\"a\") } catch {}",
+        "do { try await g(); Issue.record(\"a\") } catch {}",
+        "do { let got = try h(); Issue.record(\"it gave \\(got)\") } catch {}",
+      ]
+    var tests: [String] = []
+    for shape in shapes {
+      let fix = try #require(found(in: shape).first?.split(separator: "\n  fix: write ").last)
+      for name in ["KiteError.self", "KiteError.torn"] {
+        var mended: String
+        if let said = fix.firstMatch(of: /^KiteError.self in place of (.*), KiteError being/) {
+          mended = shape.replacing(said.1, with: name)
+        } else {
+          let said = try #require(
+            fix.firstMatch(of: /^((?:await )?#\w+\(throws: )KiteError.self\),/)
+          ).1
+          let macro = "\(said)\(name))"
+          if shape.hasPrefix("do") {
+            #expect(
+              fix.contains("a let that the issue alone read is written _ =")
+                == shape.contains("let"))
+            let body = try #require(shape.firstMatch(of: /do { (.*); Issue/)).1
+            mended = "\(macro) { \(body.replacing("let got =", with: "_ =")) }"
+          } else {
+            mended = shape.replacing(#/ throws: \{.*\}$/#, with: "").replacing(
+              /#(expect|require)/, with: macro)
+          }
+        }
+        #expect(found(in: mended) == [], "\(mended)")
+        tests.append("@Test func a\(tests.count)() async throws { \(mended) }")
+      }
+    }
+    let text = """
+      import Testing
+      enum KiteError: Error { case torn }
+      func f() throws { throw KiteError.torn }
+      func g() async throws { throw KiteError.torn }
+      func h() throws -> Int { throw KiteError.torn }
+      \(tests.joined(separator: "\n"))
+
+      """
+    struct Target: Decodable {
+      struct Paths: Decodable { let runtimeResourcePath: String }
+      let paths: Paths
+    }
+    let target = try JSONDecoder().decode(
+      Target.self, from: Data(try answer(["swiftc", "-print-target-info"]).utf8))
+    try inFolder { folder in
+      try write(["a.swift": text], in: folder)
+      try buildByTheStandard(
+        ["a.swift"],
+        options: [
+          "-parse-as-library", "-emit-library", "-plugin-path",
+          "\(target.paths.runtimeResourcePath)/host/plugins/testing",
+        ], in: folder)
+    }
+  }
+#endif
 
 private enum KiteError: Error { case torn }
 

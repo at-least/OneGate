@@ -101,6 +101,7 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   ("Sources/A/A.swift", "", true), ("Sources/A/main.swift", "", false),
   ("Sources/A/A.swift", "@main struct A {}\n", false), ("Sources/A/Environment.swift", "", false),
   ("Tests/ATests/Support.swift", "", false), ("Sources/A/A.swift", "import Testing\n", false),
+  ("scripts/a.swift", "#!/usr/bin/env swift\n", false),
   ("Package.swift", "", false),
 ])
 func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
@@ -125,7 +126,9 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
 /// A type of the program's own may have a property of either name.
 @Test(arguments: [
   "call.arguments", "process.arguments", "files.currentDirectoryPath", "arguments",
-  "Kite.CommandLine.arguments", "ProcessInfo.processInfo.processName", "CommandLine.argc",
+  "Kite.CommandLine.arguments", "Kite.ProcessInfo().arguments",
+  "Kite.FileManager.default.currentDirectoryPath", "ProcessInfo.processInfo.processName",
+  "CommandLine.argc",
 ])
 func anotherTypesArgumentsArePassedOver(read: String) {
   #expect(rules("let a = \(read)\n", of: "Sources/A/A.swift") == [])

@@ -73,6 +73,33 @@ private func found(in files: [String: String]) throws -> [String] {
   #expect(try found(in: ["Package.swift": "torn", "Sources/A/a.swift": "let a = 1\n"]) == [])
 }
 
+/// What a protocol wants not to throw has no way to.
+@Test(arguments: [
+  ("struct A: Flies { var height: Int { fatalError(\"a\") } }", false),
+  ("extension A { func fly() { fatalError(\"a\") } }", false),
+  ("struct A: Flies { func fly() throws { fatalError(\"a\") } }", true),
+  ("struct A { func fly() { fatalError(\"a\") } }", true),
+  ("func fly() { fatalError(\"a\") }", true),
+])
+func aStopThatMayHaveToStandIsPassedOver(text: String, isFound: Bool) {
+  let found = swiftFindings(
+    in: "\(text)\n", of: "Sources/Support/a.swift", builtOnMacOS: false,
+    by: [.noCrashInTestSupport], onlyTestsDependOn: "Support")
+  #expect(found.count == (isFound ? 1 : 0))
+}
+
+/// One rule's mend is no finding of the other.
+@Test func anAssertInTestSupportThrows() {
+  let found = swiftFindings(
+    in: "func f(_ n: Int) throws { assert(n > 0, \"no kite\") }\n", of: "Sources/Support/a.swift",
+    builtOnMacOS: false, by: [.noAssert], onlyTestsDependOn: "Support")
+  #expect(
+    found.first?.contains(
+      "write guard n > 0 else { throw WrongInATest(description: \"no kite\") }, in a function that throws"
+    ) == true,
+    "\(found)")
+}
+
 @Test func theErrorThatTheMendThrowsIsSaidWhole() throws {
   let finding = try #require(
     swiftFindings(

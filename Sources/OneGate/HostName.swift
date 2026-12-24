@@ -1,12 +1,13 @@
 import Foundation
 import SwiftSyntax
 
-/// The machine's own name, as `hostname -s` prints it: the kernel's, cut at its first dot, which asks no network.
-/// `shortHostNameWritten` is this function as the rule `host-name-is-the-kernels` gives it to copy.
-package func shortHostName() throws -> String {
+/// The machine's own name, as `hostname -s` prints it: the kernel's, cut at its first dot, which asks no network. It throws
+/// nothing, so that it stands wherever the name was read: `gethostname` fails only of a name longer than it is given room
+/// for, and no system takes one of 257 bytes.
+package func shortHostName() -> String {
   var name = [CChar](repeating: 0, count: 257)
   guard unsafe gethostname(&name, name.count - 1) == 0 else {
-    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    fatalError("gethostname gave no name of this machine: errno \(errno)")
   }
   let bytes = name.prefix { $0 != 0 && $0 != 46 }.map { UInt8(bitPattern: $0) }
   return String(decoding: bytes, as: UTF8.self)
@@ -14,9 +15,9 @@ package func shortHostName() throws -> String {
 
 /// `shortHostName` on one line, for a finding. A test builds it by the standard's settings and runs it.
 private let shortHostNameWritten =
-  "func shortHostName() throws -> String { var name = [CChar](repeating: 0, count: 257); "
+  "func shortHostName() -> String { var name = [CChar](repeating: 0, count: 257); "
   + "guard unsafe gethostname(&name, name.count - 1) == 0 else "
-  + "{ throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }; "
+  + "{ fatalError(\"gethostname gave no name of this machine: errno \\(errno)\") }; "
   + "let bytes = name.prefix { $0 != 0 && $0 != 46 }.map { UInt8(bitPattern: $0) }; "
   + "return String(decoding: bytes, as: UTF8.self) }"
 
@@ -29,8 +30,8 @@ func hostNamesAskedOfFoundation(
   let reader = HostNames(viewMode: .sourceAccurate)
   reader.walk(tree)
   return reader.found.map { node in
-    let written = node.trimmedDescription
     let name = node.declName.baseName.text
+    let mend = mend(of: node)
     let isTheUsers = name == "localizedName"
     return (
       converter.location(for: node.declName.positionAfterSkippingLeadingTrivia).line,
@@ -39,11 +40,36 @@ func hostNamesAskedOfFoundation(
           ? "is on macOS the name that its user gave the machine, and nil on Linux: it is not what hostname -s prints"
           : "asks the network for the machine's name on macOS, so it waits for that and may give another than hostname -s "
             + "prints, by the network it is in"),
-      "write \(name == "names" ? "[try shortHostName()]" : "try shortHostName()") in place of "
-        + "\(written.contains(where: \.isNewline) ? "it" : written), with import Foundation and once in the program "
+      "write \(mend.new) in place of \(mend.old), with import Foundation and once in the program "
         + shortHostNameWritten
     )
   }
+}
+
+/// What to write, and in place of what. `name` and `localizedName` give an Optional and the function does not, so what
+/// unwraps one goes with it, a `?? …`, a `!` or a `?`, and an `if let` is given one, as it takes nothing else.
+private func mend(of node: MemberAccessExprSyntax) -> (new: String, old: String) {
+  let name = node.declName.baseName.text
+  func told(_ new: String, for old: some SyntaxProtocol) -> (new: String, old: String) {
+    let old = onOneLine(old)
+    return (new, old.isCut ? "it" : old.text)
+  }
+  if name == "names" { return told("[shortHostName()]", for: node) }
+  let new = "shortHostName()"
+  guard name != "hostName", let above = node.parent else { return told(new, for: node) }
+  if above.is(ForceUnwrapExprSyntax.self) || above.is(OptionalChainingExprSyntax.self) {
+    return told(new, for: above)
+  }
+  if let row = above.as(ExprListSyntax.self), row.first?.id == node.id, let whole = row.parent,
+    row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "??",
+    row.count == 3
+  {
+    return told(new, for: whole)
+  }
+  if above.parent?.is(OptionalBindingConditionSyntax.self) == true {
+    return told("Optional(\(new))", for: node)
+  }
+  return told(new, for: node)
 }
 
 private final class HostNames: SyntaxVisitor {

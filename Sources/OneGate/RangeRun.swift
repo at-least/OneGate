@@ -229,7 +229,7 @@ private struct RangeUnderReview {
     ).split(separator: "\n").map(String.init)
     let review = RangeReviewed(
       repository: repository, range: range, reviewer: reviewer, form: answered.form,
-      commits: subjects, machine: try shortHostName(), answer: answer,
+      commits: subjects, machine: shortHostName(), answer: answer,
       raised: timestamp())
     try withFindings(home: home, say: say) { findings in
       let written = try findingsOfARange(

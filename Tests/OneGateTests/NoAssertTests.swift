@@ -62,6 +62,10 @@ func whatStandsAfterAnAssertionFailureIsToldOf(body: String) {
   "#if os(macOS) && DEBUG\n  assert(isSorted(all), \"all are not sorted\")\n#endif\n",
   // functions of the file's own, or of another's
   "func assert(_ isSo: Bool) {}\nfunc f() { assert(true) }\n", "assert(that: 1, is: 2)\n",
+  "#if !DEBUG\n#else\n  assert(isSorted(all), \"a\")\n#endif\n",
+  "#if (DEBUG)\n  assert(isSorted(all), \"a\")\n#endif\n",
+  "func f(_ assert: (Bool) -> Void) { assert(true) }\n",
+  "struct A { let assert: (Bool, String) -> Void; func f() { assert(true, \"a\") } }\n",
   "kite.assert(true)\n", "precondition(a, \"b\")\n",
 ])
 func whatAReleaseBuildLeavesOutKnowinglyIsPassedOver(text: String) {
@@ -76,12 +80,20 @@ func whatAReleaseBuildLeavesOutKnowinglyIsPassedOver(text: String) {
   #expect(found(in: call, of: "Tests/ATests/Support.swift") == [])
 }
 
+@Test func anAssertInAnExpressionIsToldToBeAStatement() {
+  let text = "func f(_ n: Int) { n > 0 ? () : assertionFailure(\"a\") }\n"
+  let told =
+    "; each is a statement of its own, so the expression that holds this one is written as an if first"
+  #expect(found(in: text).first?.hasSuffix(told) == true)
+}
+
 /// Each way out as the finding writes it, in a release build: one ends the program with the message and one tells of it
 /// and goes on, where the assert said nothing.
 @Test func eachWayOutOfAnAssertTellsInAReleaseBuild() throws {
   let shapes: [(call: String, after: String, message: String)] = [
     (#"assert(n.count { $0 > 0 } == 9, "n is \(n)")"#, "", "n is [1]"),
     ("assertionFailure(\"no kite\")", "return 1", "no kite"),
+    ("assert(n.isEmpty, n.count > 0 ? \"near\" : \"far\")", "", "near"),
   ]
   try inFolder { folder in
     var functions: [String] = []
@@ -118,7 +130,9 @@ func whatAReleaseBuildLeavesOutKnowinglyIsPassedOver(text: String) {
       #expect(ran[1].text.asOneLog.contains("Fatal error: \(message)"), "\(call)")
       #expect(ran[2].end == .exited(0), "\(call)")
       #expect(ran[2].text.asOneLog.contains(message), "\(call)")
-      #expect(ran[2].text.asOneLog.contains("went on with 1"), "\(call)")
+      // each on a line of its own
+      #expect(ran[2].text.asOneLog.split(separator: "\n").contains("went on with 1"), "\(call)")
+      #expect(ran[2].text.asOneLog.split(separator: "\n").count == 2, "\(call)")
     }
   }
 }

@@ -31,7 +31,7 @@ func whatTheSwiftRulesFind(
   _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool
 ) throws -> (findings: [String], notRead: [String]) {
   let support =
-    rules.contains(.noCrashInTestSupport)
+    !Set(rules).isDisjoint(with: [.noCrashInTestSupport, .noAssert])
     ? try filesOfTestSupport(among: files, repository: repository) : [:]
   let read = try fromEachText(files, in: repository) {
     swiftFindings(
@@ -143,7 +143,7 @@ private final class SwiftRules: SyntaxVisitor {
   private let isInATestsFolder: Bool
   /// The file's target, where only test targets depend on that.
   private let targetOfTestsAlone: String?
-  /// Whether the file is a main.swift, whose statements are the program.
+  /// Whether the file's statements are the program: a main.swift, or a script that a `#!` starts.
   private let isMain: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
@@ -164,11 +164,11 @@ private final class SwiftRules: SyntaxVisitor {
     tests = importsATestFramework(tree)
     let folders = file.split(separator: "/").map(String.init)
     let name = folders.last ?? file
-    isMain = name == "main.swift"
+    isMain = name == "main.swift" || tree.shebang != nil
     isInATestsFolder = folders.dropLast().contains { $0.hasSuffix("Tests") }
     readsTheEnvironment =
-      tests || isInATestsFolder
-      || ["main.swift", "Environment.swift", "Package.swift"].contains(name)
+      tests || isInATestsFolder || isMain
+      || ["Environment.swift", "Package.swift"].contains(name)
       || Self.holdsAnEntry(tree)
     super.init(viewMode: .sourceAccurate)
   }
@@ -197,7 +197,12 @@ private final class SwiftRules: SyntaxVisitor {
   func findWhatWalksByItself(in tree: SourceFileSyntax) {
     let isATest = tests || isInATestsFolder
     find(.errorIsNamed) { expectationsOfAnyError(in: tree, converter: converter) }
-    find(.noAssert) { isATest ? [] : assertsOfADebugBuild(in: tree, converter: converter) }
+    find(.noAssert) {
+      isATest
+        ? []
+        : assertsOfADebugBuild(
+          in: tree, isTestSupport: targetOfTestsAlone != nil, converter: converter)
+    }
     find(.entryCatches) {
       errorsThatLeaveTheEntry(in: tree, isMain: isMain, converter: converter)
     }
@@ -271,10 +276,15 @@ private final class SwiftRules: SyntaxVisitor {
     if name == "environment", isOfTheProcess {
       refuseEnvironment(node, "\(base).environment is read")
     }
-    if name == "arguments", isOfTheProcess || base.contains(/^(?:Swift\.)?CommandLine$/) {
+    if name == "arguments",
+      base.contains(
+        /^(?:Swift\.)?CommandLine$|^(?:Foundation\.)?ProcessInfo(?:\.processInfo|\(\))$/)
+    {
       refuseArguments(node, "\(base).arguments is read", type: "[String]")
     }
-    if name == "currentDirectoryPath", base.contains(/(?:^|\.)FileManager(?:\.default|\(\))$/) {
+    if name == "currentDirectoryPath",
+      base.contains(/^(?:Foundation\.)?FileManager(?:\.default|\(\))$/)
+    {
       refuseArguments(node, "\(base).currentDirectoryPath is read", type: "String")
     }
     return .visitChildren
@@ -381,7 +391,9 @@ private final class SwiftRules: SyntaxVisitor {
     }
     if !tests, let stop = Stop(node) {
       refuseSilence(of: stop, node)
-      if let target = targetOfTestsAlone, stop.function == "fatalError" {
+      if let target = targetOfTestsAlone, stop.function == "fatalError",
+        !mayBeHeldToNotThrow(node)
+      {
         refuse(stop, node, in: target)
       }
     }
@@ -404,8 +416,7 @@ private final class SwiftRules: SyntaxVisitor {
       "fatalError(…) ends the test process, and with it every other test's result, as tests alone depend on this file's "
         + "target, \(target)", rule: .noCrashInTestSupport,
       fix:
-        "write throw WrongInATest(description: \(why.text)) in place of it, in a function that throws, which the test calls "
-        + "by try, and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+        "write throw WrongInATest(description: \(why.text)) in place of it, \(whereAnErrorIsThrown)"
         + (why.isCut ? "; … is the message as it stands now" : ""))
   }
 

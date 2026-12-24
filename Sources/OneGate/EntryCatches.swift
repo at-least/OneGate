@@ -6,7 +6,7 @@ private let tellsAndEnds = "FileHandle.standardError.write(Data(\"\\(error)\\n\"
 /// The function a main.swift is told to hold, by which an expression that throws gives its value or ends the program. It
 /// is written for each: one that awaits stays on the actor of the call, as its work may use what that one owns.
 private func functionToCopy(awaits: Bool) -> String {
-  "@discardableResult func orEnd<Value>("
+  "@discardableResult func orEnd<Value: ~Copyable>("
     + (awaits ? "isolation: isolated (any Actor)? = #isolation, " : "")
     + "_ work: () \(awaits ? "async " : "")throws -> Value) \(awaits ? "async " : "")-> Value "
     + "{ do { return try \(awaits ? "await " : "")work() } catch { \(tellsAndEnds) } }"
@@ -16,7 +16,7 @@ private let whatAUserSees =
   "ends the program as a crash: its user is shown \"Fatal error: Error raised at top level\" and a stack for what "
   + "the error says"
 
-/// Each error that leaves the program's entry: the `main` of an `@main` type that throws, and in a main.swift a `try` or
+/// Each error that leaves the program's entry: the `main` of an `@main` type that throws, and in a main.swift, or a script that begins with `#!`, a `try` or
 /// a `throw` that no function, no closure and no `do` with a `catch` holds.
 func errorsThatLeaveTheEntry(
   in tree: SourceFileSyntax, isMain: Bool, converter: SourceLocationConverter
@@ -30,9 +30,16 @@ func errorsThatLeaveTheEntry(
     let (modifiers, signature) = (
       main.modifiers.trimmedDescription, main.signature.trimmedDescription
     )
+    // main() of the entry is the main actor's though nothing says so, and the function it now calls is not
+    let saysWhose =
+      named("MainActor", in: main.attributes) || named("concurrent", in: main.attributes)
+      || main.modifiers.contains { $0.name.text == "nonisolated" }
+    let attributes =
+      main.attributes.isEmpty ? "" : "\(onOneLine(main.attributes).text) "
     return (
       line(of: main), "main() throws, and an error that it throws \(whatAUserSees)",
-      "write @MainActor static func throwingMain\(signature) in place of \(modifiers) func main\(signature), and beside "
+      "write \(saysWhose ? "" : "@MainActor ")\(attributes)\(modifiers) func throwingMain\(signature) in place of "
+        + "\(attributes)\(modifiers) func main\(signature), and beside "
         + "it, with import Foundation, \(modifiers) func main()\(async) { do { try\(awaiting) throwingMain() } catch { "
         + "\(tellsAndEnds) } }"
     )
@@ -89,17 +96,47 @@ private func mend(of node: Syntax) -> String {
     return
       "write do { … } catch { \(tellsAndEnds) }, with import Foundation; … is the whole loop as it stands now"
   }
+  // an unsafe before the try marks what the try covers, and goes into the closure with that
+  let marked = node.parent?.is(UnsafeExprSyntax.self) == true ? node.parent : nil
+  let first = marked ?? node
   // a try covers what stands after it in its row of operators too
-  let row = node.parent?.as(ExprListSyntax.self)?.drop { $0.id != node.id }.map(Syntax.init)
-  let covered = row ?? [node]
-  let text = onOneLine(covered.map(\.description).joined())
-  let awaits = covered.contains { part in
-    part.tokens(viewMode: .sourceAccurate).contains { $0.tokenKind == .keyword(.await) }
-  }
+  let row = first.parent?.as(ExprListSyntax.self)?.drop { $0.id != first.id }.map(Syntax.init)
+  let covered = row ?? [first]
+  // a comment at the line's end would take the end of the closure with it
+  let old = onOneLine(
+    (covered.dropLast() + covered.suffix(1).map { $0.with(\.trailingTrivia, []) })
+      .map(\.description).joined())
+  let new =
+    marked == nil
+    ? old.text
+    : old.text.replacing(/^unsafe\s+try\b/, with: "try unsafe", maxReplacements: 1)
+  let awaits = covered.contains(where: holdsAnAwait)
   return
-    "write \(awaits ? "await " : "")orEnd({ \(text.text) }) in place of \(text.text), with import Foundation and once in "
+    "write \(awaits ? "await " : "")orEnd({ \(new) }) in place of \(old.text), with import Foundation and once in "
     + "the file \(functionToCopy(awaits: awaits))"
-    + (text.isCut ? "; … is the try and all that it covers, as it stands now" : "")
+    + (old.isCut ? "; … is the try and all that it covers, as it stands now" : "")
+}
+
+/// Whether the code awaits by itself: an `await` in a closure is of whoever calls that.
+func holdsAnAwait(_ node: some SyntaxProtocol) -> Bool {
+  let reader = AwaitsRead(viewMode: .sourceAccurate)
+  reader.walk(node)
+  return reader.isFound
+}
+
+private final class AwaitsRead: SyntaxVisitor {
+  private(set) var isFound = false
+
+  override func visit(_: AwaitExprSyntax) -> SyntaxVisitorContinueKind {
+    isFound = true
+    return .skipChildren
+  }
+  override func visit(_ node: ForStmtSyntax) -> SyntaxVisitorContinueKind {
+    if node.awaitKeyword != nil { isFound = true }
+    return .visitChildren
+  }
+  override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+  override func visit(_: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 }
 
 /// What throws at the top level of a main.swift.

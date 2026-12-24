@@ -611,7 +611,7 @@ private func tell(
   let answer = plan.answer(of: reviewer, home: home)
   let (beginning, leavesOut) = cutWithoutKeys(
     try String(contentsOfFile: answer, encoding: .utf8), to: .firstCharacters(toldOfAnAnswer))
-  let host = try shortHostName()
+  let host = shortHostName()
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "
     + "\(plan.commit.prefix(12)), by \(reviewer.name) (\(reviewer.model)), from one-gate review on "
