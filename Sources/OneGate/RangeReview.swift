@@ -431,24 +431,24 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   let leftOut = ["--", "."] + leftOutPathspecs(excluding: true)
   try withCommittedBytes(of: clone) { repository, environment in
     for excluded in range.excluded {
-      // written by git itself, as a text of this program's would hold no byte that is no UTF-8
-      let file = "\(beside)/whole-from-\(excluded.prefix(12)).diff"
-      _ = try answer(
-        git(["diff", "--no-color", "--output=\(file)", excluded, range.tip] + leftOut),
-        in: repository, environment: .ofThisProcess(adding: environment))
+      // by git itself, as a text of this program's would hold no byte that is no UTF-8
+      try write(
+        whatIsPrintedBy: git(["diff", "--no-color", excluded, range.tip] + leftOut),
+        to: "\(beside)/whole-from-\(excluded.prefix(12)).diff", in: repository,
+        environment: .ofThisProcess(adding: environment))
     }
     for (index, commit) in range.commits.enumerated() {
       let number = String(index + 1)
       let name =
         String(repeating: "0", count: max(0, 4 - number.count)) + number
         + "-\(commit.prefix(12)).patch"
-      _ = try answer(
-        git(
+      try write(
+        whatIsPrintedBy: git(
           [
             "show", "--no-color", "--format=fuller", "--patch", "--diff-merges=first-parent",
-            "--output=\(beside)/commits/\(name)", commit,
-          ]
-            + leftOut), in: repository, environment: .ofThisProcess(adding: environment))
+            commit,
+          ] + leftOut), to: "\(beside)/commits/\(name)", in: repository,
+        environment: .ofThisProcess(adding: environment))
     }
   }
   return .lastTree(why: why)

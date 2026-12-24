@@ -251,6 +251,25 @@ private func refusal(
   return Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
 }
 
+/// Has the program write what it prints into the file at `path` by itself, to the byte and with nothing of it in memory;
+/// refused as `answer` is. A file that takes no more bytes, as on a full disk, ends the program with an error only where it
+/// is the program's own standard output: git diff --output=<file> ends with 0 and says nothing.
+func write(
+  whatIsPrintedBy words: [String], to path: String, in folder: String,
+  environment: ProgramEnvironment = .ofThisProcess()
+) throws {
+  try inFolder { scratch in
+    let errors = "\(scratch)/errors"
+    let end = try Running(
+      words, in: folder, environment: environment, output: .file(path), errors: .file(errors)
+    ).wait()
+    guard end == .exited(0) else {
+      throw refusal(
+        of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")
+    }
+  }
+}
+
 /// How much of a program's output `eachLine` holds at once, beside the line it is in the midst of.
 private let bytesOfLinesRead = 64 * 1024
 

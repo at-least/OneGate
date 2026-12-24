@@ -374,6 +374,33 @@ private func copied(
   }
 }
 
+#if os(Linux)
+  /// A difference or a patch that is not written whole is refused, as a full disk leaves it: a reviewer of a part of a range
+  /// would be noted as one of the whole. /dev/full takes no byte, which macOS has no file for.
+  @Test(arguments: ["whole-from-<A>.diff", "commits/0001-<tip>.patch"])
+  func aRangesDifferenceThatIsNotWrittenWholeIsRefused(file: String) throws {
+    try inRepository(["README.md": "a\n", "secrets/key": "k\n"]) { folder in
+      let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      try write(["kite.txt": "a kite\n"], in: folder)
+      try commit("Add a kite", in: folder)
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      let range = ReviewRange(
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+      let beside = "\(folder)/../range"
+      try FileManager.default.createDirectory(
+        atPath: "\(beside)/commits", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(beside)/"
+          + file.replacing("<A>", with: a.prefix(12)).replacing("<tip>", with: tip.prefix(12)),
+        withDestinationPath: "/dev/full")
+      let refused = #expect(throws: Refused.self) {
+        try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
+      }
+      #expect(refused?.end == .exited(128), "\(refused?.description ?? "")")
+    }
+  }
+#endif
+
 /// The path that keeps a range from being given as its history is said as the file is named, not as git quotes it.
 @Test func aSecretsPathOutsideASCIIIsSaidAsItIsNamed() throws {
   try copied([["secrets/é": "SECRET\n"]]) { _, range, _, _, form in

@@ -680,16 +680,9 @@ func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) thro
 private func untrackedPublished(in repository: String) throws -> (paths: [String], added: Added) {
   try inFolder { scratch in
     let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
-    let (words, errors) = (
-      git(["ls-files", "-z", "--others", "--exclude-standard"]), "\(scratch)/errors"
-    )
-    let end = try Running(
-      words, in: repository, output: .file(listed), errors: .file(errors)
-    ).wait()
-    guard end == .exited(0) else {
-      let said = try printed(by: words, to: errors, whichEndedWith: end)
-      throw Refused("\(said)\ngit ls-files --others ended with \(end)")
-    }
+    try write(
+      whatIsPrintedBy: git(["ls-files", "-z", "--others", "--exclude-standard"]), to: listed,
+      in: repository)
     let paths = try Data(contentsOf: URL(fileURLWithPath: listed)).split(separator: 0)
     let named = paths.map { String(decoding: $0, as: UTF8.self) }
     let files = paths.filter { $0.last != UInt8(ascii: "/") }
