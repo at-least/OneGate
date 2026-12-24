@@ -98,7 +98,8 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   var inPlaceOfAMend: String?
   let isTheCommits = isOfTheCommit(run.failures)
   let nothingIsWrong =
-    "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended "
+    "Nothing is wrong with the commit for all that is known, as the machine, the network or the crash of another "
+    + "repository's test program may have ended "
   switch run.end {
   case .notForThisSystem:
     fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")

@@ -3,6 +3,9 @@ import Foundation
 /// The program macOS starts to write the report of a crash, and only for as long as it writes it.
 private let reportWriter = "ReportCrashService"
 
+/// The reports of one name past which macOS saves no more in a user's folder.
+let reportsMacOSKeeps = 25
+
 /// What a run of `xcodebuild-test` asks the machine once its tests have ended, and for how long: this machine's, or a
 /// test's own.
 struct QuestionsAfterXcodesTests: Sendable {
@@ -31,7 +34,11 @@ func reportsOfCrashes(
   asking questions: QuestionsAfterXcodesTests,
   say: (String) -> Void
 ) throws -> [String] {
-  try waitForTheReportBeingWritten(questions, say: say)
+  if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+    say(
+      "\(notWhole): whether a process of these tests crashed as it exited after the last report is not known, and the "
+        + "reports that are there are read")
+  }
   let reports: [String]
   do { reports = try crashReports(in: questions.reports, since: start) } catch {
     throw Refused(
@@ -45,31 +52,10 @@ func reportsOfCrashes(
         + "read whether one of the reports is of these tests, and where none is, run it again: "
         + reports.joined(separator: ", "))
   }
-  let products = "\(derivedData)/Build/Products"
-  let bundles = testBundles(in: products)
-  if bundles.isEmpty {
-    throw whoseTheyAreIsNotKnown(
-      as:
-        "\(products) holds no test bundle with a program, by which a report is told to be of these tests or not"
-    )
-  }
-  let printed: String
-  do {
-    printed = try answer(
-      ["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: questions.secondsForAnAnswer)
-  } catch {
+  let ids: [String]
+  do { ids = try identifiersOfTheTests(builtIn: derivedData, asking: questions) } catch {
     try refuseIfInterrupted()
-    throw whoseTheyAreIsNotKnown(
-      as:
-        "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)"
-    )
-  }
-  let ids = buildIdentifiers(printedByDwarfdump: printed)
-  if ids.isEmpty {
-    throw whoseTheyAreIsNotKnown(
-      as:
-        "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, named no UUID of "
-        + "\(bundles.joined(separator: " ")): \(printed.isEmpty ? "it printed nothing" : printed)")
+    throw whoseTheyAreIsNotKnown(as: "\(error)")
   }
   return try reports.filter { report in
     let text: String
@@ -85,39 +71,60 @@ func reportsOfCrashes(
   }
 }
 
-/// Waits while macOS writes the report of a crash, which says when its folder is whole and nothing of the tests: so where
-/// that is not known, as where the question has no answer on a busy Mac, it is said and the reports there are read.
-private func waitForTheReportBeingWritten(
-  _ questions: QuestionsAfterXcodesTests, say: (String) -> Void
-) throws {
-  let notKnown =
-    "whether a process of these tests crashed as it exited after the last report is not known"
+/// By which a report is told to be of the tests built in `derivedData`. It throws why there are none.
+func identifiersOfTheTests(
+  builtIn derivedData: String, asking questions: QuestionsAfterXcodesTests
+) throws -> [String] {
+  let products = "\(derivedData)/Build/Products"
+  let bundles = testBundles(in: products)
+  if bundles.isEmpty {
+    throw Refused(
+      "\(products) holds no test bundle with a program, by which a report is told to be of these tests or not"
+    )
+  }
+  let printed: String
+  do {
+    printed = try answer(
+      ["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: questions.secondsForAnAnswer)
+  } catch {
+    throw Refused(
+      "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)"
+    )
+  }
+  let ids = buildIdentifiers(printedByDwarfdump: printed)
+  if ids.isEmpty {
+    throw Refused(
+      "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, named no UUID of "
+        + "\(bundles.joined(separator: " ")): \(printed.isEmpty ? "it printed nothing" : printed)")
+  }
+  return ids
+}
+
+/// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
+/// was still being written, or the question had no answer, as on a busy Mac. That says nothing of the tests.
+func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) throws -> String? {
   // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
   let words = ["pgrep", "-x", reportWriter]
-  func sayThatItIsNotKnown(as why: String) throws {
+  func noAnswer(as why: String) throws -> String {
     try refuseIfInterrupted()
-    let line = onOneLineWithoutKeys(why)
-    say(
-      "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer (\(line)): "
-        + "\(notKnown), and the reports that are there are read")
+    return
+      "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer "
+      + "(\(onOneLineWithoutKeys(why)))"
   }
   let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
   while true {
     let ended: End
     let text: String
     do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
-      return try sayThatItIsNotKnown(as: "\(error)")
+      return try noAnswer(as: "\(error)")
     }
     // what pgrep ends with where it finds none
-    if ended == .exited(1) { return }
+    if ended == .exited(1) { return nil }
     guard ended == .exited(0) else {
-      return try sayThatItIsNotKnown(
-        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+      return try noAnswer(as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
     }
     guard ContinuousClock.now < limit else {
-      return say(
-        "macOS was still writing the report of a crash after \(questions.secondsForAReport) s: \(notKnown)"
-      )
+      return "macOS was still writing the report of a crash after \(questions.secondsForAReport) s"
     }
     usleep(100_000)
   }
@@ -135,6 +142,20 @@ func crashReports(in folder: String, since start: Date) throws -> [String] {
     else { return false }
     return written >= start
   }.sorted()
+}
+
+/// Whether macOS named the file for a crash of a process of the name `process`: `xctest-2026-12-24-101500.ips`, a part of
+/// the second after that where one of the name was there.
+func isReport(_ path: String, ofA process: String) -> Bool {
+  let file = (path as NSString).lastPathComponent
+  guard file.hasPrefix("\(process)-") else { return false }
+  return file.dropFirst(process.count + 1)
+    .wholeMatch(of: /\d{4}-\d\d-\d\d-\d{6}(?:\.\d+)?\.ips/) != nil
+}
+
+/// The command that removes the reports `isReport` takes for a process of the name.
+func removingReports(ofA process: String, in folder: String) -> String {
+  "rm \"\(folder)/\(process)-\"[0-9]*.ips"
 }
 
 /// The program of each test bundle in `folder`, the one of an app that hosts its tests inside that app: of all a test

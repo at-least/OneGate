@@ -100,6 +100,8 @@ package final class Steps: ~Sendable {
     []
   /// A step's program passed, and the step failed for a file it ships.
   fileprivate private(set) var failedForWhatShips = false
+  /// The steps that failed for the crash of another repository's test program alone, those that rest on one of them too.
+  private var ofAnothersCrash: Set<String> = []
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
@@ -333,6 +335,11 @@ package final class Steps: ~Sendable {
   }
 
   /// A step that cannot run, for a reason of another entry: the part fails by it too.
+  /// Said of a step that fails so, as the run says of a failure of such steps alone that nothing is to be mended for it.
+  func noteAnothersCrash(_ name: String) { ofAnothersCrash.insert(name) }
+
+  func failedForAnothersCrash(_ name: String) -> Bool { ofAnothersCrash.contains(name) }
+
   func fail(_ name: String, _ why: String) {
     sayLine(.failed("\(part): \(name) \(why)"))
     // a step of the part all the same, which another may name as its suite
@@ -470,19 +477,20 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
 
 /// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.
 /// `passed` are the steps and the checks that ran and passed, each as `<part>/<name>`; `needARunOfAll` is as
-/// `WhereAGateStopped.parts` has it.
+/// `WhereAGateStopped.parts` has it, and so is `isOfAnothersCrash`.
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws -> (
   ends: [String], named: [String], passed: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
-  shipped: [ShippedFiles], needARunOfAll: Bool
+  shipped: [ShippedFiles], needARunOfAll: Bool, isOfAnothersCrash: Bool
 ) {
   var shipped: [ShippedFiles] = []
   var failed: [String] = []
   var passed: [String] = []
   var needARunOfAll = false
+  var isOfAnothersCrash = true
   var skipped: [String] = []
   var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
@@ -514,6 +522,7 @@ func runParts(
     passed += steps.passed.map { "\(part.name)/\($0)" }
     if steps.failedForWhatShips || unremoved != nil { needARunOfAll = true }
     if let stopped {
+      isOfAnothersCrash = false
       say(.failed("\(part.name): \(stopped)"))
       ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
@@ -521,6 +530,11 @@ func runParts(
     let (untested, isForWhatShips) = try shippedUntested(
       by: steps, of: part.name, root: root, into: &shipped, say: say)
     failed += untested
+    if !(steps.failed + untested).allSatisfy({
+      steps.failedForAnothersCrash(String($0.dropFirst(part.name.count + 1)))
+    }) {
+      isOfAnothersCrash = false
+    }
     if isForWhatShips { needARunOfAll = true }
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
@@ -533,7 +547,10 @@ func runParts(
   }
   let named = ends
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, named, passed, skipped, elsewhere, shipped, needARunOfAll)
+  return (
+    ends, named, passed, skipped, elsewhere, shipped, needARunOfAll,
+    isOfAnothersCrash: isOfAnothersCrash && !failed.isEmpty && !needARunOfAll
+  )
 }
 
 /// The steps of the part whose shipped files no suite of theirs tested as they ship, each said; what the others shipped
@@ -587,6 +604,8 @@ private func shippedUntested(
       || !notAfter.allSatisfy({ steps.failed.contains("\(part)/\($0)") })
     {
       isForWhatShips = true
+    } else if notAfter.allSatisfy(steps.failedForAnothersCrash) {
+      steps.noteAnothersCrash(made.step)
     }
   }
   return (untested, isForWhatShips)

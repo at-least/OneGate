@@ -131,6 +131,10 @@ struct XcodeTestsRan {
   var ends: [String: String] = [:]
   /// Why each that was skipped was, where the record says it.
   var reasons: [String: String] = [:]
+  /// What failed each that failed, a text for each failure of it.
+  var failures: [String: [String]] = [:]
+  /// What the record says failed outside every test.
+  var failuresOfNoTest: [String] = []
 
   var skipped: [SkippedTest] {
     ends.filter { $0.value == "Skipped" }.keys.sorted().map {
@@ -153,6 +157,12 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
       (children ?? []).contains {
         ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
       }
+    }
+
+    /// The text of each failure in it.
+    var failures: [String] {
+      nodeType == "Failure Message" && result != "Skipped"
+        ? [name] : (children ?? []).flatMap(\.failures)
     }
 
     /// A message beneath a test that was skipped, beneath its run on a device where it ran on several: a node of its own
@@ -180,8 +190,10 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
       if other == "Skipped", let reason = node.reasonOfTheSkip {
         ran.reasons["\(bundle)/\(name)"] = reason
       }
+      ran.failures["\(bundle)/\(name)", default: []] += node.failures
       return
     }
+    if node.nodeType == "Failure Message" { ran.failuresOfNoTest += node.failures }
     for child in node.children ?? [] { walk(child, in: bundle) }
   }
   for node in try JSONDecoder().decode(Results.self, from: json).testNodes {
@@ -231,12 +243,10 @@ extension DescribedXcodebuildTest {
           + "mends; send these names to OneGate's own repository"
       )
     }
-    let failed = ran.ends.filter {
-      $0.value != "Passed" && $0.value != "Skipped" && $0.value != "Expected Failure"
-    }
+    let failed = ran.failed
     if !failed.isEmpty {
       refusals.append(
-        failed.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        failed.map { "\($0): \(ran.ends[$0] ?? "")" }.joined(separator: "\n")
           + "\nthe tests above did not pass: mend each")
     }
     // of a run that ran nothing, the tests missing say all there is to say

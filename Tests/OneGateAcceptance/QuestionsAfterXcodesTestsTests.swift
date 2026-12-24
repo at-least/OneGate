@@ -6,7 +6,7 @@ import Testing
 /// What is asked of the machine once xcodebuild has ended, by stand-ins of xcodebuild, xcrun and pgrep: a machine too busy
 /// to answer takes nothing from what the tests came to. One test asks the system itself of a real crash.
 
-/// Builds a bundle of one test, lists it, and ends its run with 0, a record left and, where the file `crashed` is there,
+/// Builds a bundle of one test, or of two where the file `lists-lands` is there, lists them, and ends its run with 0, a record left and, where the file `crashed` is there,
 /// a report of macOS that names the bundle's program. The build runs the file `build-does` as well, and the run
 /// the file `run-does`, where one is there.
 private let xcodebuild = """
@@ -22,7 +22,9 @@ private let xcodebuild = """
         [ ! -e "$state/build-does" ] || . "$state/build-does"
         exit ;;
       *.json)
-        echo '{"errors": [], "values": [{"enabledTests": [{"identifier": "KiteTests/flies()"}], "disabledTests": []}]}' >"$word"
+        also=
+        [ ! -e "$state/lists-lands" ] || also=', {"identifier": "KiteTests/lands()"}'
+        echo '{"errors": [], "values": [{"enabledTests": [{"identifier": "KiteTests/flies()"}'"$also"'], "disabledTests": []}]}' >"$word"
         exit ;;
       *.xcresult)
         mkdir "$word"
@@ -77,6 +79,8 @@ private struct Ran {
   let asked: String
   /// What the run's record holds, where a refusal names it.
   let record: String?
+  /// Where the gate stopped, as it tells the program that started it.
+  let stopped: String
 
   /// Whether `words` stand after the line that says how many tests ran.
   func says(_ words: String) -> Bool {
@@ -88,14 +92,14 @@ private struct Ran {
 /// A repository of one "xcodebuild-test", and in it the folder `state` of the stand-ins, `programs` by their names, and of
 /// the files `planted` for them.
 private func inTheKitesRepository<Result>(
-  programs: [String: String], planted: [String: String],
+  programs: [String: String], planted: [String: String], and moreSteps: String = "",
   _ work: (_ folder: String, _ state: String) throws -> Result
 ) throws -> Result {
   try inRepository([
     "Tests/a.swift": "a", ".gitignore": "dd/\nstate/\n",
     "one-gate.json": """
     {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "tests", "reads": ["Tests"], "xcodebuild-test": {
-      "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "platform=macOS", "derived-data": "dd"}}]}]}
+      "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "platform=macOS", "derived-data": "dd"}}\(moreSteps)]}]}
     """,
   ]) { folder in
     let state = "\(folder)/state"
@@ -115,14 +119,18 @@ private struct Seconds {
 }
 
 /// Runs the "xcodebuild-test" on the stand-ins.
-private func run(_ planted: [String: String], seconds: Seconds = Seconds()) throws -> Ran {
+private func run(
+  _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = ""
+) throws -> Ran {
   try inTheKitesRepository(
     programs: ["xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep],
-    planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }
+    planted: ["asked": "", "reports/.keep": ""].merging(planted) { $1 }, and: moreSteps
   ) { folder, state in
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let (end, text) = try attempt(
       [
+        // by env, as no program is started with the variable by its starter's environment
+        "env", "ONE_GATE_STOPPED=\(state)/stopped",
         try besideTheTests("interrupted-gate"), "steps-of-xcodebuild", "\(state)/reports",
         "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
       ], in: folder,
@@ -134,7 +142,8 @@ private func run(_ planted: [String: String], seconds: Seconds = Seconds()) thro
     return Ran(
       end: end, text: text, reports: "\(state)/reports",
       asked: try String(contentsOfFile: "\(state)/asked", encoding: .utf8),
-      record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) })
+      record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) },
+      stopped: (try? String(contentsOfFile: "\(state)/stopped", encoding: .utf8)) ?? "")
   }
 }
 
@@ -240,6 +249,228 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
         + "xcrun xcresulttool: "), "\(ran.text)")
   #expect(!ran.text.contains(testsRan), "\(ran.text)")
   #expect(ran.record == "what each test came to\n", "\(ran.text)")
+}
+
+/// What stands in the tests' own bundle, as the stand-in of dwarfdump prints it.
+private let ownIdentifier = "44bc71dd-0c9e-353e-a260-403979b6ccd2"
+
+/// A report as macOS writes one, of a process named xctest that ran the tests of `program` and crashed in `symbol`, on the
+/// second of its threads.
+private func report(
+  of program: String = "OtherTests", _ identifier: String = "0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5",
+  in symbol: String = "steps(on:)", process: String = "xctest"
+) -> String {
+  """
+  {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
+  {
+    "captureTime" : "2126-12-24 14:01:01.6116 +0800",
+    "procName" : "\(process)",
+    "faultingThread" : 1,
+    "threads" : [{"id":1,"frames":[{"imageOffset":3104,"symbol":"waits(for:)","imageIndex":2}]},
+      {"id":2,"triggered":true,"frames":[{"imageOffset":8,"imageIndex":2},{"imageOffset":4,"symbol":"\(symbol)","imageIndex":1}]}],
+    "usedImages" : [
+      {"name":"\(process)","path":"/Applications/Xcode.app/*/\(process)","uuid":"4781697b-5ab5-3cae-8b8b-06d6a7da2d07"},
+      {"name":"\(program)","path":"/Users/USER/*/\(program)","uuid":"\(identifier)"},
+      {"name":"libsystem_c.dylib","path":"/usr/lib/system/libsystem_c.dylib","uuid":"7b6dca0c-d1b5-3bf8-8782-aa82e1aae770"}]
+  }
+  """
+}
+
+/// What XCTest fails a test by for a crash in `symbol`.
+private func crash(in symbol: String = "steps(on:)") -> String {
+  "Critical process xctest crashed in \(symbol)"
+}
+
+/// Runs the tests, of which each named in `failures` fails by the texts it is given and the others pass, while macOS writes
+/// `reports`, each a file by its name.
+private func runOfTestsThatFail(
+  _ failures: [String: [String]], reports: [String: String], adding more: [String: String] = [:],
+  seconds: Seconds = Seconds(), and moreSteps: String = ""
+) throws -> Ran {
+  let cases = ["flies()", "lands()"].map { test in
+    let texts = (failures[test] ?? []).map { #"{"name": "\#($0)", "nodeType": "Failure Message"}"# }
+    let result = texts.isEmpty ? "Passed" : "Failed"
+    return
+      #"{"name": "\#(test)", "nodeType": "Test Case", "nodeIdentifier": "\#(test)", "result": "\#(result)", "children": [\#(texts.joined(separator: ", "))]}"#
+  }
+  let written = Dictionary(uniqueKeysWithValues: reports.map { ("written/\($0.key)", $0.value) })
+  return try run(
+    [
+      "lists-lands": "",
+      "record.json":
+        #"{"testNodes": [{"name": "KiteTests", "nodeType": "UI test bundle", "children": [\#(cases.joined(separator: ", "))]}]}"#,
+      "xcresulttool-does": #"cat "$state/record.json"; exit"#, "written/.keep": "",
+      "run-does":
+        #"cp "$state/written/"* "$state/reports/" 2>&-; echo "** TEST EXECUTE FAILED **"; exit 65"#,
+    ].merging(written) { $1 }.merging(more) { $1 }, seconds: seconds, and: moreSteps)
+}
+
+private let first = "xctest-2126-12-24-140101.ips"
+private let second = "xctest-2126-12-24-140101.123.ips"
+private let nothingIsToBeMended =
+  "nothing in this repository is to be mended for it, run it again"
+
+/// Which run stopped so is told to the program that started it too, by which an unattended one notes no failure of the
+/// commit, and nothing that is told there names the report or the program.
+@Test(arguments: [
+  (["flies()": [crash()]], [first: report()], ["OtherTests (/REPORTS/\(first))"]),
+  (
+    ["flies()": [crash()], "lands()": [crash(in: "parse(_:)")]],
+    [first: report(), second: report(of: "MoreTests", in: "parse(_:)")],
+    ["OtherTests (/REPORTS/\(first))", "MoreTests (/REPORTS/\(second))"]
+  ),
+])
+func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
+  failures: [String: [String]], reports: [String: String], whose: [String]
+) throws {
+  let ran = try runOfTestsThatFail(failures, reports: reports)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains("xcodebuild ended with exit status 65, as "), "\(ran.text)")
+  #expect(
+    ran.text.contains(", which this run did not build: \(nothingIsToBeMended)"), "\(ran.text)")
+  #expect(!ran.text.contains("mend what the lines above say"), "\(ran.text)")
+  for test in failures.keys { #expect(ran.text.contains("KiteTests/\(test)"), "\(ran.text)") }
+  for one in whose {
+    #expect(ran.text.contains(one.replacing("/REPORTS", with: ran.reports)), "\(ran.text)")
+  }
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":true"#), "\(ran.stopped)")
+  #expect(!ran.stopped.contains("xctest"), "\(ran.stopped)")
+  #expect(!ran.stopped.contains("OtherTests"), "\(ran.stopped)")
+}
+
+/// A step that rests on it did not run for that crash alone, and one that failed itself is the commit's to mend.
+@Test(arguments: [
+  (#""needs": ["tests"], "run": ["true"]"#, "after not run, as tests failed", true),
+  (#""tested-by": ["tests"], "run": ["true"]"#, "after not run, as tests failed", true),
+  (#""run": ["false"]"#, "after failed after ", false),
+])
+func aStepAfterOneThatFailedForAnothersCrash(does: String, said: String, isOfAnothersCrash: Bool)
+  throws
+{
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report()],
+    and: #", {"step": "after", "always-runs": true, "fix": "f", \#(does)}"#)
+  #expect(ran.text.contains(said), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":\#(isOfAnothersCrash)"#), "\(ran.stopped)")
+}
+
+/// Whatever else may be, the step fails as it did, and what is known of the crash is said beside it.
+@Test(
+  arguments: [
+    (
+      "the run's own", ["flies()": [crash()]], [first: report(of: "KiteTests", ownIdentifier)],
+      ["it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: "]
+    ),
+    (
+      "both", ["flies()": [crash()]],
+      [first: report(), second: report(of: "KiteTests", ownIdentifier, in: "waits()")],
+      [
+        "it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: /REPORTS/\(second)"
+      ]
+    ),
+    (
+      "no report", ["flies()": [crash()]], [:],
+      ["it is not known whose crash it was", "macOS wrote none since the run began"]
+    ),
+    (
+      "a report whose symbol is another", ["flies()": [crash()]], [first: report(in: "parse(_:)")],
+      [
+        "it is not known whose crash it was", "in steps(on:) that failed KiteTests/flies()",
+        "began: /REPORTS/\(first)",
+      ]
+    ),
+    (
+      "a symbol of a thread that did not crash", ["flies()": [crash(in: "waits(for:)")]],
+      [first: report()],
+      ["it is not known whose crash it was", "began: /REPORTS/\(first)"]
+    ),
+    (
+      "a report of a process of another name", ["flies()": [crash()]],
+      ["Kite-2126-12-24-140101.ips": report(process: "Kite")],
+      ["it is not known whose crash it was", "macOS wrote none since the run began"]
+    ),
+    (
+      "a report that names no program of tests", ["flies()": [crash()]],
+      [first: report(of: "xctest")],
+      ["it is not known whose crash it was", "began: /REPORTS/\(first)"]
+    ),
+    (
+      "two failed tests and one report", ["flies()": [crash()], "lands()": [crash()]],
+      [first: report()],
+      [
+        "it is not known whose crash it was", "that failed KiteTests/lands()",
+        "began: /REPORTS/\(first)",
+      ]
+    ),
+    (
+      "a report that is cut short", ["flies()": [crash()]], [first: "{}"],
+      [
+        "it is not known whose crash it was", "\(first) cannot be read: ",
+        "began: /REPORTS/\(first)",
+      ]
+    ),
+    (
+      "an assertion of another test",
+      ["flies()": [crash()], "lands()": ["Kite.swift:3: XCTAssertTrue failed"]],
+      [first: report()],
+      [
+        "mend what the lines above say; beside that, KiteTests/flies() failed as xctest crashed",
+        "OtherTests (/REPORTS/\(first))",
+      ]
+    ),
+    (
+      "an assertion of the same test",
+      ["flies()": [crash(), "Kite.swift:3: XCTAssertTrue failed"]],
+      [first: report()],
+      ["mend what the lines above say; beside that, KiteTests/flies() failed as xctest crashed"]
+    ),
+  ] as [(String, [String: [String]], [String: String], [String])])
+func aUITestThatFailedForACrashThatMayBeItsOwnOrBesideAnotherFailureStaysAFailureOfTheStep(
+  what: String, failures: [String: [String]], reports: [String: String], said: [String]
+) throws {
+  let ran = try runOfTestsThatFail(failures, reports: reports)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains("xcodebuild ended with exit status 65: mend what the lines above say; "),
+    "\(ran.text)")
+  for words in said {
+    #expect(ran.text.contains(words.replacing("/REPORTS", with: ran.reports)), "\(ran.text)")
+  }
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
+}
+
+/// A report may be missing then, one of this run's own tests among them.
+@Test(arguments: [
+  (["pgrep-does": "exit 0"], "macOS was still writing the report of a crash after 1 s"),
+  (
+    ["pgrep-does": "exit 3"],
+    "asked whether macOS was still writing the report of a crash, gave no answer"
+  ),
+  (
+    ["dwarfdump-does": "exit 1"],
+    "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, "
+  ),
+  (
+    // as many as macOS keeps, with the one of the crash
+    [
+      "run-does":
+        #"for i in $(seq 100001 100024); do : >"$state/reports/xctest-2126-12-24-$i.ips"; done; cp "$state/written/"* "$state/reports/"; exit 65"#
+    ],
+    "/reports holds 25 reports of xctest, and macOS saves no more of one name past 25: rm \""
+  ),
+])
+func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String], why: String) throws
+{
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report()], adding: more,
+    seconds: Seconds(forAReport: 1))
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains("it is not known whose crash it was, as "), "\(ran.text)")
+  #expect(ran.text.contains(why), "\(ran.text)")
+  #expect(ran.text.contains("those written since the run began: "), "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
 }
 
 #if os(macOS)

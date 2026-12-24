@@ -106,3 +106,54 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
 @Test func aNameHoldingASlashFollowedByACombiningMarkIsRefused() {
   #expect(nameRefusal("a/\u{301}b", of: "part") != nil)
 }
+
+/// Of a run in which any step failed for another reason, or that a check stopped, the failure is the commit's.
+@Test(
+  arguments: [
+    (["ui"], [], nil, true), (["ui"], ["unit"], nil, false), ([], ["unit"], nil, false),
+    ([], [], nil, false), (["ui"], [], "layout", false),
+  ] as [([String], [String], String?, Bool)])
+func aRunIsOfAnothersCrashWhereEachStepThatFailedIs(
+  crash: [String], own: [String], check: String?, isOfAnothersCrash: Bool
+) throws {
+  @Sendable func fails(_ steps: Steps, _ name: String) throws(PartStopped) {
+    try steps.step(name) { throw Refused("broke") }
+  }
+  let parts = [
+    clean,
+    Part("p") { (steps) throws(PartStopped) in
+      for name in crash {
+        steps.noteAnothersCrash(name)
+        try fails(steps, name)
+      }
+    },
+    Part("q") { (steps) throws(PartStopped) in
+      for name in own { try fails(steps, name) }
+      if let check { try steps.check(check) { throw Refused("broke") } }
+    },
+  ]
+  let ran = try runParts(parts, running: .all(sinceLastPass: nil), files: []) { _ in }
+  #expect(ran.isOfAnothersCrash == isOfAnothersCrash)
+}
+
+/// What the suite was to test is not at fault for it, and one that another suite did not pass for is.
+@Test(arguments: [["ui"], ["ui", "unit"]])
+func aStepWhoseShippedFilesASuiteThatFailedForAnothersCrashTestsFailsForThatCrash(suites: [String])
+  throws
+{
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.step("build", ships: Shipped(["out/app"], testedBy: suites)) {
+        try write(["out/app": "app"], in: folder)
+      }
+      steps.noteAnothersCrash("ui")
+      try steps.step("ui") { throw Refused("broke") }
+      if suites.contains("unit") { try steps.step("unit") { throw Refused("broke") } }
+    }
+    let ran = try runParts([part], running: .all(sinceLastPass: nil), files: [], root: folder) {
+      _ in
+    }
+    #expect(ran.ends.first?.contains("p/build") == true, "\(ran.ends)")
+    #expect(ran.isOfAnothersCrash == (suites == ["ui"]))
+  }
+}
