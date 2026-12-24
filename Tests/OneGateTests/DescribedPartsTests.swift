@@ -74,6 +74,40 @@ private func ran(in folder: String) -> [String] {
   }
 }
 
+/// Each fails or passes at once, as either end is recorded. A `"swift-test"`, which builds a package first, is held by
+/// `aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn`.
+@Test func aStepIsRecordedUnderItsOwnKind() throws {
+  let plant = #""plant": {"kotlin-package": "a", "folder": "sdk/src"}"#
+  let kinds: [KindOfAStep: String] = [
+    .run: #""run": ["true"], "fix": "f""#,
+    .refuseLines: #""refuse-lines": {"pattern": "x", "among": ["sdk"]}, "fix": "f""#,
+    .nodeTest: #""node-test": {"among": ["web"]}"#,
+    .gradleTest: #""gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}"#,
+    .gradleDetekt: #""gradle-detekt": {"project": "sdk", "task": "detekt", \#(plant)}"#,
+    .detekt:
+      #""detekt": {"source-sets": [["sdk/src"]], "jvm-target": {"version": "17", "file": "sdk/A", "holds": "17"}, "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/A", "holds": "18"}], \#(plant)}"#,
+    .xcodebuildTest:
+      #""xcodebuild-test": {"project": "A.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
+  ]
+  #expect(Set(kinds.keys).union([.swiftTest]) == Set(KindOfAStep.allCases))
+  let steps = kinds.map { kind, entry in
+    "{\"step\": \"\(kind.rawValue)\", \"reads\": [\"sdk\", \"web\", \"A.xcodeproj\"], \(entry)}"
+  }
+  try inRepository([
+    "sdk/gradlew": "", "sdk/A": "18", "sdk/src/A.kt": "@Test fun a() {}\n",
+    "web/a.test.js": "throw new Error('planted')\n", "A.xcodeproj/project.pbxproj": "",
+    descriptionFile: described(steps.joined(separator: ", ")).replacing("\"linux\", ", with: ""),
+  ]) { folder in
+    let said = try run(folder).said
+    for kind in kinds.keys {
+      let record = "\(folder)/.git/gate-records/steps/p/\(kind.rawValue)"
+      let line = try #require(
+        try? String(contentsOfFile: record, encoding: .utf8), "\(kind): \(said)")
+      #expect(StepEnd(line: line)?.counts.kinds.keys.sorted() == [kind.rawValue], "\(line)")
+    }
+  }
+}
+
 /// What the part's checks leave (a build) is what its steps run on.
 @Test func aStepRunsAgainOnceACheckOfItsPartChanges() throws {
   func file(_ word: String) -> String {

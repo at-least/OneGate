@@ -23,9 +23,10 @@ package struct Part: Sendable {
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
-  /// where a part left out by `#if os(…)` is missed by nobody. `kinds` is `run` where its steps are written in Swift.
+  /// where a part left out by `#if os(…)` is missed by nobody. `kinds` has no default, as no other thing tells that one was left out:
+  /// its steps would be skipped by a pass that a count raised since is to void.
   package init(
-    _ name: String, on system: GateSystem? = nil, kinds: Set<KindOfAStep> = [.run],
+    _ name: String, on system: GateSystem? = nil, kinds: Set<KindOfAStep>,
     work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
   ) {
     self.name = name
@@ -199,10 +200,11 @@ package final class Steps: ~Sendable {
   /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
   /// deploy takes, kept by a run of `one-gate test --all` that passed. `says` is what the description says of the step and
   /// of those it rests on, which is read too, as a change of them is a change of what it does; nothing of a step written
-  /// in Swift, as the tests' are. `kind` is that of its entry, whose count its pass is of; `run` of one written in Swift.
+  /// in Swift, as the tests' are. `kind` is that of its entry, whose count its pass is of: it has no default, as a step
+  /// recorded under another kind than its own would tell of it nowhere.
   @discardableResult
   package func step<Made>(
-    _ name: String, of kind: KindOfAStep = .run, on system: GateSystem? = nil,
+    _ name: String, of kind: KindOfAStep, on system: GateSystem? = nil,
     reads: [String]? = nil, onlyInAll: Bool = false, ships: Shipped? = nil,
     saying says: String = "", _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
