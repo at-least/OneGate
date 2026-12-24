@@ -1244,7 +1244,10 @@ func theRunsRecordIsNotAskedForNumbersWhereNoCrashOfTheTestsNameLacksItsReport(
     "holds a line of more than 65536 bytes"
   ),
   (["log-does": "exit 0"], Seconds(), "it ended before the line by which log show says that it is"),
-  ([:], Seconds(filesOfTheLog: "/none"), "this user may not read "),
+  (
+    [:], Seconds(filesOfTheLog: "/none"),
+    "which macOS lets its administrators alone read, and which a sandbox may hide"
+  ),
 ])
 private func whereMacOSsLogCannotBeReadItsReportsAloneDecide(
   planted: [String: String], seconds: Seconds, why: String
@@ -1303,6 +1306,49 @@ private func whereMacOSsLogCannotBeReadItsReportsAloneDecide(
     never.says(
       "tests: macOS was still writing the report of a crash after 1 s, by its log of process 411: whether a process of "
     ), "\(never.text)")
+}
+
+/// What is left out of the log's answer is said.
+@Test func theCrashesThatAnotherUsersReporterTellsOfAreCounted() throws {
+  let ran = try run(
+    ranIn411.merging([
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420, of: 0)
+          + linesOfTheLog(ofACrashOf: "xctest", 412, writtenBy: 421, of: 0))
+    ]) { $1 })
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.says(
+      "and tells of 0; the lines of 2 more are left out, as another user's ReportCrashService wrote them, as root's does those "
+        + "of an exit test that crashes as it is to\n"), "\(ran.text)")
+}
+
+/// The answer is the entry point's to read, as the gate asks for it: 60 MB, of which no line tells of a crash but the last.
+@Test func macOSsLogIsReadInLittleMemoryHoweverLongItsAnswerIs() throws {
+  let ran = try inTheKitesRepository(
+    programs: ["log": log, "pgrep": pgrep],
+    planted: [
+      "asked": "", "log-asked": "", "reports/.keep": "",
+      "line":
+        #"{"eventMessage":"\#(String(repeating: "a", count: 60_000))","processID":7,"userID":501}"#
+        + "\n",
+      "log-does": #"""
+      n=0; while [ $n -lt 10 ]; do cat "$state/line"; n=$((n + 1)); done >"$state/lines"
+      n=0; while [ $n -lt 100 ]; do cat "$state/lines"; n=$((n + 1)); done
+      """#,
+    ].merging(tells(411)) { $1 }
+  ) { folder, state in
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    return try answer(
+      [
+        try besideTheTests("interrupted-gate"), "crashes-in-the-log", "0", "\(state)/reports",
+        "600", "600", "600", "0", state, "501",
+      ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(state):\(path)"]))
+  }
+  let held = try #require(
+    ran.wholeMatch(of: /411 xctest no report\nheld at most (\d+)\n?/).flatMap { Int($0.output.1) },
+    "\(ran)")
+  #expect(held < 30 << 20, "\(held) bytes, of an answer of 60 MB")
 }
 
 /// A UI test fails for the crash of any process named xctest, and macOS may have saved no report of it: the number tells

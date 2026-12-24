@@ -70,7 +70,11 @@ struct EndedRunOfTests {
     case .success(let log):
       say(
         "macOS's log was read for the crashes of this user's processes since these tests began, in "
-          + "\(seconds(since: began))s, and tells of \(log.ended.count { $0.began >= then.taken })")
+          + "\(seconds(since: began))s, and tells of \(log.ended.count { $0.began >= then.taken })"
+          + (log.ofOtherUsers == 0
+            ? ""
+            : "; the lines of \(log.ofOtherUsers) more are left out, as another user's \(reportWriter) wrote them, as "
+              + "root's does those of an exit test that crashes as it is to"))
       return (log, asked.notWhole)
     case .failure(let error):
       say(

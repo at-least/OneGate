@@ -40,7 +40,19 @@ private func told(_ text: String, of user: UInt32 = 501) throws -> CrashesInTheL
       ofACrashOf: "xctest", 411, writtenBy: 420, of: 0,
       result: "success: /Library/Logs/DiagnosticReports/xctest-2126-12-24-140101.ips")
     + linesOfTheLog(ofACrashOf: "Kite", 412, writtenBy: 421)
-  #expect(try told(answerOfTheLog(lines)).ended.map(\.number) == [412])
+  let log = try told(answerOfTheLog(lines))
+  #expect(log.ended.map(\.number) == [412])
+  #expect(log.ofOtherUsers == 1)
+}
+
+/// Any program may be named ReportCrashService, and log whatever it likes.
+@Test func aLineOfAnotherProgramOfTheReportersNameTellsOfNoCrash() throws {
+  let lines = linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420).map {
+    $0.replacing(
+      #""processImagePath":"\/System\/Library\/"#, with: #""processImagePath":"\/Users\/kim\/"#)
+  }
+  #expect(try told(answerOfTheLog(lines)) == CrashesInTheLog())
+  #expect(try told(answerOfTheLog(lines), of: 0) == CrashesInTheLog())
 }
 
 @Test func aCrashWhoseReportIsNotDoneIsUnderWay() throws {

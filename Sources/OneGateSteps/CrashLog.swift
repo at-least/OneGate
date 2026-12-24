@@ -28,6 +28,8 @@ package struct CrashesInTheLog: Equatable, Sendable {
   package fileprivate(set) var ended: [CrashInTheLog] = []
   /// The numbers of the processes whose report macOS still wrote.
   package internal(set) var underWay: [Int32] = []
+  /// How many it tells of whose lines are left out, as another user's ReportCrashService wrote them.
+  fileprivate(set) var ofOtherUsers = 0
 
   /// Those since `start` of processes named `processes` of which `held` has no report: macOS saved none, or it is gone.
   func withNoReport(
@@ -158,13 +160,13 @@ extension CrashesInTheLog {
   /// - Only what is read here is of the level that `log show` prints unasked and macOS keeps on the disk. The line that has
   ///   the number and the name in one ("osa_update: Pid …") is of the level below it, and is not read.
   /// - An exit test that crashes as it is to is there too, by a ReportCrashService of root's, where that of a crash that
-  ///   nobody meant is the user's own: the lines of another user are left out.
+  ///   nobody meant is the user's own: the lines of another user are left out, and counted.
   fileprivate init(since start: Date, asking questions: QuestionsAfterXcodesTests) throws {
     // `log show` is said by its manual to need no rights, and its files are for root and the group admin alone: whether it
     // fails for another user or tells of nothing is not known, and nothing may not be taken for no crash
     guard unsafe access(questions.filesOfTheLog, R_OK) == 0 else {
       throw Refused(
-        unsafe "this user may not read \(questions.filesOfTheLog), which macOS lets its administrators read: \(String(cString: strerror(errno)))"
+        unsafe "this process may not read \(questions.filesOfTheLog), which macOS lets its administrators alone read, and which a sandbox may hide: \(String(cString: strerror(errno)))"
       )
     }
     self = try reading(
@@ -176,12 +178,18 @@ extension CrashesInTheLog {
   }
 }
 
+/// The program that writes the reports, as each of its lines names it: any other may have the same name.
+private let pathOfTheReporter =
+  "/System/Library/PrivateFrameworks/OSAnalyticsPrivate.framework/XPCServices/ReportCrashService.xpc/Contents/MacOS/"
+  + reportWriter
+
 /// The crashes that `lines`, which `log show --style ndjson` printed, tell of processes of `user`.
 func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesInTheLog {
   struct Line: Decodable {
     let eventMessage: String?
     let processID: Int32?
     let userID: UInt32?
+    let processImagePath: String?
     let timestamp: String?
     /// 1 in the last line alone, which says how many there were.
     let finished: Int?
@@ -204,10 +212,15 @@ func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesIn
       )
     }
     if line.finished == 1 { isWhole = true }
-    guard let said = line.eventMessage, let writer = line.processID, line.userID == user else {
+    guard let said = line.eventMessage, let writer = line.processID,
+      line.processImagePath == pathOfTheReporter
+    else { continue }
+    let crash = said.wholeMatch(of: /Parsing corpse data for pid (\d+)/)
+    guard line.userID == user else {
+      if crash != nil { told.ofOtherUsers += 1 }
       continue
     }
-    if let crash = said.wholeMatch(of: /Parsing corpse data for pid (\d+)/) {
+    if let crash {
       guard begun[writer] == nil, let number = Int32(crash.output.1),
         let at = line.timestamp.flatMap(date(ofACrash:))
       else {
