@@ -580,8 +580,7 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 /// Its path goes through no link, no `..` and no `//`, however the temporary folder is written: swift-format never ends on
 /// a file whose path goes through `..`, and ktfmt names one whose path holds `//` by another path than it was given.
 private func newFolderOfACall() throws -> String {
-  let temporary = temporaryFolder()
-  try FileManager.default.createDirectory(atPath: temporary, withIntermediateDirectories: true)
+  let temporary = try temporaryFolderThatIsThere()
   let wanted = "\(try realPath(temporary))/\(beginningOfAFoldersName())-XXXXXX"
   var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {

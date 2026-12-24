@@ -161,6 +161,35 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
   }
 }
 
+/// It would be made anew under its path by the next call, and nothing would remove that. The step that removed it says so
+/// itself, whether it passed otherwise or not, and each after it names that one, in a later part too.
+@Test(arguments: ["", "; false", "; mkdir $TMPDIR"])
+func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) throws {
+  let next = "echo a >>../ran"
+  let gate = describedGate(
+    describedStep("tidies", "rm -rf \"$TMPDIR\"\(and)"), describedStep("next", next))
+  let other = describedGate(describedStep("later", next), part: "other")
+  let begins = try #require(other.range(of: "\"parts\": [\n")).upperBound
+  let ends = try #require(gate.range(of: "\n  ]\n}", options: .backwards)).lowerBound
+  try onAMachine("\(gate[..<ends]),\n\(other[begins...])") { machine, repository in
+    let run = try oneGate("test", in: repository, environment: machine.environment)
+    #expect(run.end == .exited(1), "\(run.text.asOneLog)")
+    let failed = run.text.asOneLog.split(separator: "\n").filter { $0.contains(" failed after ") }
+    try #require(failed.count == 3, "\(run.text.asOneLog)")
+    for (line, beginning) in zip(failed, ["src: tidies", "src: next", "other: later"]) {
+      #expect(line.hasPrefix(beginning), "\(line)")
+      #expect(
+        line.contains(" is gone after src/tidies, and is not made again: let a step "), "\(line)")
+    }
+    #expect(!isThere("\(repository)/../ran"))
+    if and.contains("mkdir") {
+      #expect(try machine.names().count == 2, "another folder than the run's is not removed")
+    } else {
+      #expect(try machine.runs() == [], "\(run.text.asOneLog)")
+    }
+  }
+}
+
 @Test func aStepThatNamesTMPDIRKeepsItsOwn() throws {
   let step = describedStep("says", "echo $TMPDIR >../its").replacing(
     #""fix""#, with: #""environment": { "TMPDIR": "/kite" }, "fix""#)

@@ -29,8 +29,8 @@ package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
     3,
     "its temporary folder is the run's own, a folder of its own name in the machine's, empty as the run "
-      + "starts and gone with it, so nothing is there that an earlier run or another program left",
-    sha256: "38e71c46"),
+      + "starts and gone with it, so nothing is there that an earlier run or another program left; and a step "
+      + "that removes that folder fails", sha256: "6c176bb1"),
   ofItsKind: {
     switch $0 {
     case .run: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -45,13 +45,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "824b023be358faf8afff34cd5bf2d3f30606952e31bc5cfad0a8a8234f1aca32"
+package let hashOfWhatRunsAStep = "68f960e5e1892d6782faa9206d318532a97f871f910f9cfa234efa46b43f9884"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "824b023b: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
+  "68f960e5: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
   + "too, for which the count of every step is raised; beside it a folder is removed by this process with no chmod "
   + "and only where it is the one that is meant, a part says which of its steps left many entries in the run's "
   + "folder, and nested work leaves a signal's last line to the outermost: how a program of any one kind is started, "

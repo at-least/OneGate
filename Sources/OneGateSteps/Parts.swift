@@ -100,6 +100,8 @@ package final class Steps: ~Sendable {
   private let passes: StepPasses?
   private let sayLine: (Line) -> Void
   private var ownFolder: String?
+  /// After what the run's temporary folder was gone, as `<part>/<name>`, in this part or in one before it.
+  fileprivate private(set) var temporaryFolderIsGoneAfter: String?
   /// What is said, once the part ends, of each check and step that left many entries in the run's temporary folder.
   fileprivate private(set) var saidOfWhatWasLeft: [String] = []
   fileprivate private(set) var failed: [String] = []
@@ -118,8 +120,9 @@ package final class Steps: ~Sendable {
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
-    say: @escaping (Line) -> Void
+    temporaryFolderIsGoneAfter: String?, say: @escaping (Line) -> Void
   ) {
+    self.temporaryFolderIsGoneAfter = temporaryFolderIsGoneAfter
     self.part = part.name
     system = part.system
     self.running = running
@@ -134,7 +137,8 @@ package final class Steps: ~Sendable {
       if let ownFolder { return ownFolder }
       let made = newFolder(for: part)
       do {
-        try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+        _ = try temporaryFolderThatIsThere()
+        try FileManager.default.createDirectory(at: made, withIntermediateDirectories: false)
       } catch {
         throw PartStopped("the part's folder \(made.path) cannot be made: \(error)", at: "folder")
       }
@@ -149,7 +153,7 @@ package final class Steps: ~Sendable {
 
   /// The names in the run's temporary folder now, none where this process has none (`FolderOfTheRun.current`).
   private func namesLeft(by entry: String) -> NamesInAFolder {
-    guard let folder = FolderOfTheRun.current else { return NamesInAFolder() }
+    guard let folder = FolderOfTheRun.current, folder.isThere else { return NamesInAFolder() }
     do { return try NamesInAFolder(in: folder.path) } catch {
       saidOfWhatWasLeft.append(
         "what \(entry) left in the run's temporary folder is not counted: \(error)")
@@ -162,6 +166,29 @@ package final class Steps: ~Sendable {
       let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder.path)
     else { return }
     saidOfWhatWasLeft.append("\(entry) \(said)")
+  }
+
+  /// The work of a check or a step, which fails where the run's temporary folder is gone after it: all that runs later
+  /// would have none, and is refused by that, named with the entry after which it was gone.
+  private func inItsFolder<Made>(_ entry: String, _ work: () throws -> Made) throws -> Made {
+    if let gone = goneTemporaryFolder(after: "what ran before \(entry)") { throw Refused(gone) }
+    let made: Made
+    do { made = try work() } catch {
+      // the program's output went with it
+      if !isInterrupted, let gone = goneTemporaryFolder(after: entry) {
+        throw Refused("\(gone): \(error)")
+      }
+      throw error
+    }
+    if !isInterrupted, let gone = goneTemporaryFolder(after: entry) { throw Refused(gone) }
+    return made
+  }
+
+  private func goneTemporaryFolder(after entry: String) -> String? {
+    guard let folder = FolderOfTheRun.current, !folder.isThere else { return nil }
+    let after = temporaryFolderIsGoneAfter ?? entry
+    temporaryFolderIsGoneAfter = after
+    return isGoneAndNotMadeAgain(folder.path, after: after)
   }
 
   /// The root of the checkout the parts run for.
@@ -190,7 +217,9 @@ package final class Steps: ~Sendable {
     let made: Made
     do {
       try refuseIfInterrupted()
-      made = try during("the check \(part)/\(name)", work)
+      made = try inItsFolder("\(part)/\(name)") {
+        try during("the check \(part)/\(name)", work)
+      }
       try refuseIfInterrupted()
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
@@ -337,7 +366,9 @@ package final class Steps: ~Sendable {
     }
     do {
       try refuseIfInterrupted()
-      let made = try during("the step \(part)/\(name)", work)
+      let made = try inItsFolder("\(part)/\(name)") {
+        try during("the step \(part)/\(name)", work)
+      }
       try refuseIfInterrupted()
       var shipped: [ShippedFile]?
       if let ships, case .all = running {
@@ -578,6 +609,7 @@ package func runParts(
   var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
   var ends: [String] = []
+  var temporaryFolderIsGoneAfter: String?
   for part in parts {
     if let system = part.system, system != .current {
       say(.passed("\(part.name): not run here, as it is left to \(system.rawValue)"))
@@ -585,13 +617,15 @@ package func runParts(
       continue
     }
     let steps = Steps(
-      of: part, running: running, files: files, root: root, passes: passes, say: say)
+      of: part, running: running, files: files, root: root, passes: passes,
+      temporaryFolderIsGoneAfter: temporaryFolderIsGoneAfter, say: say)
     var stopped: PartStopped?
     do {
       try part.work(steps)
     } catch {
       stopped = error
     }
+    temporaryFolderIsGoneAfter = steps.temporaryFolderIsGoneAfter
     for left in steps.saidOfWhatWasLeft { say(.passed("\(part.name): \(left)")) }
     let unremoved = steps.removeFolder()
     // said though a signal ended the run: the folder is left either way

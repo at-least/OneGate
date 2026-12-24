@@ -50,6 +50,11 @@ package enum FolderOfTheRun {
 struct FolderOfARun: Sendable {
   let path: String
   let identity: IdentityOfAFolder
+
+  var isThere: Bool {
+    var its = stat()
+    return unsafe lstat(path, &its) == 0 && IdentityOfAFolder(its) == identity
+  }
 }
 
 /// Where a run makes a folder of its name: in the temporary folder first, and on macOS in the user's cache folder too, as the
@@ -93,6 +98,26 @@ package func temporaryFolder() -> String {
     return FileManager.default.temporaryDirectory.path
   }
   return URL(fileURLWithPath: given).path
+}
+
+/// What is told where a run's folder `path` is gone, `after` what, if that is known.
+func isGoneAndNotMadeAgain(_ path: String, after entry: String? = nil) -> String {
+  "the run's temporary folder \(path) is gone\(entry.map { " after \($0)" } ?? ""), and is not made again: let a step "
+    + "remove what it made in $TMPDIR, and not $TMPDIR itself"
+}
+
+/// `temporaryFolder()`, there to make something in. One that a run made and that is gone is not made again: nothing would
+/// remove it, as its run removes the one it made.
+func temporaryFolderThatIsThere() throws -> String {
+  let folder = temporaryFolder()
+  if FolderOfTheRun.isAName(URL(fileURLWithPath: folder).lastPathComponent) {
+    guard FileManager.default.fileExists(atPath: folder) else {
+      throw Refused(isGoneAndNotMadeAgain(folder))
+    }
+  } else {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+  }
+  return folder
 }
 
 /// `work`'s answer, with a temporary folder of this run's own, in the machine's, which this process and all it starts have
