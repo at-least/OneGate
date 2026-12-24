@@ -283,17 +283,30 @@ if place == "steps-on-simulators-a-minute-later" {
 }
 if place == "steps-of-xcodebuild" {
   // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and after it the seconds
-  // xcresulttool is given to print the record, those each question of a crash is, and those a report being written is
+  // xcresulttool is given to print the record, those each question of a crash is, those a report being written is, and
+  // those before macOS's log is asked; then the folder of that log, and the user whose crashes are looked for
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
-  let seconds = words.dropFirst().map { Int($0) ?? 0 }
+  let seconds = words[1...4].map { Int($0) ?? 0 }
   let parts = exitOnError {
     try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts(
       afterXcodesTests: QuestionsAfterXcodesTests(
         reports: words[0], secondsForTheRecord: seconds[0], secondsForAnAnswer: seconds[1],
-        secondsForAReport: seconds[2]))
+        secondsForAReport: seconds[2], secondsUntilTheLog: seconds[3], filesOfTheLog: words[5],
+        user: UInt32(words[6]) ?? 0))
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
+if place == "crashes-in-the-log" {
+  // what this machine's log tells of crashes since the second given, a line for each: its number, its process and the path of
+  // its report
+  let start = Double(CommandLine.arguments[2]) ?? 0
+  let log = exitOnError {
+    try crashesInTheLog(
+      since: Date(timeIntervalSince1970: start), tests: .now, asking: .ofThisMachine)
+  }
+  for crash in log.ended { print(crash.number, crash.process, crash.savedAs ?? "no report") }
+  exit(0)
 }
 #if os(Linux)
   /// From here on this process can open no file; what is open stays open.

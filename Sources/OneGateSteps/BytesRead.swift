@@ -61,14 +61,18 @@ package struct BytesRead: ~Copyable {
     }
   }
 
-  /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken.
-  package mutating func part(endedBy end: UInt8) throws -> [UInt8]? {
+  /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken. It throws
+  /// as soon as they are more than `most`, nil for a list whose parts its program bounds.
+  package mutating func part(endedBy end: UInt8, atMost most: Int? = nil) throws -> [UInt8]? {
     guard try hasMore() else { return nil }
     var part: [UInt8] = []
     while try hasMore() {
       let at = block[rest].firstIndex(of: end)
       part += block[rest.lowerBound..<(at ?? rest.upperBound)]
       rest = (at.map { $0 + 1 } ?? rest.upperBound)..<rest.upperBound
+      if let most, part.count > most {
+        throw Refused("\(name) holds a line of more than \(most) bytes, and no more of one is read")
+      }
       if at != nil { break }
     }
     return part

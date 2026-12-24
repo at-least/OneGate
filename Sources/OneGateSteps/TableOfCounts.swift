@@ -39,9 +39,11 @@ package let countsOfSteps = CountsOfSteps(
     case .xcodebuildTest:
       StepCount(
         3,
-        "a run whose tests all passed is refused where macOS dated an old report of a crash of the tests' program anew "
-          + "since it began, however few reports of that name stand there, as macOS counts those deleted too",
-        sha256: "bba17d6a"
+        "a run whose tests all passed is refused where macOS's log tells of a crash of a process that ran them, or may have, "
+          + "of which macOS saved no report; and where macOS dated an old report of a crash of the tests' program anew "
+          + "since it began, however few reports of that name stand there, as macOS counts those deleted too, but where the "
+          + "log tells of that crash itself",
+        sha256: "88cf473b"
       )
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -52,12 +54,12 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6cc762aa271a77b4c0ca54966a04e03f98638bdbe5619725d2620dfe05cbeeb7"
+package let hashOfWhatRunsAStep = "244a217f1468ab38d3afb9c351efb489d7a6d618bf74d9f5fe6c6e062745c038"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6cc762aa: which run of \"xcodebuild-test\" is refused for an old report of a crash that macOS dated anew is as its raised "
-  + "count says; beside it the words change alone that say what makes room for another report in macOS's folder, and what "
-  + "is to be done where a report was dated anew: no step of another kind asks macOS for its reports"
+  "244a217f: which run of \"xcodebuild-test\" is refused for a crash that macOS's log tells of, or for an old report dated "
+  + "anew, is as its raised count says; beside it the reader of a program's lines takes a bound of their length, which the "
+  + "reader of that log alone gives: no step of another kind asks macOS for its reports or its log"

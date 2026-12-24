@@ -323,35 +323,40 @@ is `true` is left out where it is not so.
     the reason each gave, or that it gave none, and a run that skipped every one is refused. It takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
-    none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the build,
-    the list and the tests each took, and the wait for a turn, and by itself the look at macOS's reports of crashes before
-    the tests, where that took a second or more. To list them xcodebuild starts
-    the app they run in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops
-    where it is told no address ends the gate before any test ran, so it is to start without one; and a build setting
-    (`NAME=value`) that `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the
-    run goes to the tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which
-    a test reads as `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
-    the apps it started. A run whose tests all passed is refused where a process crashed meanwhile that had something of
-    its build loaded, as a tool of the tests, or the one that held them as it exited, which macOS's crash report alone
-    tells; the refusal names that report. A crash that a test means is refused so too, but not in an exit test of Swift
-    Testing (`#expect(processExitsWith: .failure)`), whose report macOS writes to another folder. How many tests ran is
-    said before that is looked for: where nothing tells whether a report is of these tests the run is refused too, but
-    not for one that cannot be read and that macOS named for no process of theirs and no program built, which is said;
-    and so is a run since whose start macOS dated an old report of a process of the tests' name anew, as it does for the
-    same crash where it has no room for another report (`reportsMacOSKeeps` in Sources/OneGateSteps/CrashReports.swift),
-    but where the old one names programs and none of these tests. Where it is not known whether macOS was still writing
-    one, or its folder holds as many of that name as macOS keeps, the run says so and passes. macOS goes on counting the
-    reports that somebody deleted until the Mac is started anew, so deleting some makes no room by itself, and a crash of
-    which it wrote no report, and for which it dated none anew, is not seen, nor said where fewer than those it keeps
-    stand there. A run whose result bundle cannot be read is refused, as nothing else says what each
-    test came to, and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of
-    its plan and was skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A
-    test the build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such
-    list. On a Mac a crash of a process named `xctest`, of whatever repository's tests, fails the UI tests that run at
-    that time, with "Critical process xctest crashed in <function>" and none of their assertions failed. The step is
-    refused as that, with nothing in the repository to be mended for it and the words to run it again, where nothing
-    else failed, each such test has a report `xctest-<time>.ips` of its own in `~/Library/Logs/DiagnosticReports`, of a
-    crash after the tests began, whose crashed thread stood in that function and which names something beside the
+    none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
+    build, the list and the tests each took, and the wait for a turn, and by itself the look at macOS's reports of
+    crashes before the tests, where that took a second or more. To list them xcodebuild starts the app they run in.
+    `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told no
+    address ends the gate before any test ran, so it is to start without one; and a build setting (`NAME=value`) that
+    `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the run goes to the
+    tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which a test reads as
+    `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of the apps it
+    started. A run whose tests all passed is refused where a process crashed meanwhile that had something of its build
+    loaded, as a tool of the tests, or the one that held them as it exited, which macOS alone tells: the refusal names
+    its report of the crash. Where macOS saved none, as past those it keeps of one name (`reportsMacOSKeeps` in
+    Sources/OneGateSteps/CrashReports.swift), its log tells of the crash (`log show`, asked a second after the tests'
+    end, and again while it tells of a report that is not done). The run is refused for one of a process named as those
+    that run its tests, where its number is of such a process, as the run's record names them, or where nothing tells
+    whose it was; one of another process is said and passed over. A crash that a test means is refused so too, but not
+    in an exit test of Swift Testing (`#expect(processExitsWith: .failure)`), whose report macOS writes to another
+    folder. How many tests ran is said before that is looked for: where nothing tells whether a report is of these tests
+    the run is refused too, but not for one that cannot be read and that macOS named for no process of theirs and no
+    program built, which is said; and so is a run since whose start macOS dated an old report of a process of the tests'
+    name anew, as it does for the same crash where it has no room for another report, but where the log tells of the
+    crash itself, or the old one names programs and none of these tests. Where it is not known whether macOS was still
+    writing one, the run says so and passes. Where the log cannot be read, as in a sandbox, or by a user who is no
+    administrator of the Mac, that is said, and the reports alone tell of a crash: that their folder holds as many of
+    that name as macOS keeps is said then too, and a crash of which it wrote no report, and for which it dated none
+    anew, is not seen. A run whose result bundle cannot be read is refused, as nothing else says what each test came to,
+    and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of its plan and was
+    skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A test the build
+    leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a
+    crash of a process named `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with
+    "Critical process xctest crashed in <function>" and none of their assertions failed. The step is refused as that,
+    with nothing in the repository to be mended for it and the words to run it again, where nothing else failed, each
+    such test has a crash of its own after the tests began, which macOS's log tells of with no report, of a process that
+    ran none of these tests by its number, or which has a report `xctest-<time>.ips` in
+    `~/Library/Logs/DiagnosticReports`, whose crashed thread stood in that function and which names something beside the
     system's, a simulator's and Xcode's own (of a repository on another volume nothing does, as macOS writes a
     simulator's libraries by such a path too), and none of the reports since the run began names, by its UUID, a
     program, a library or a bundle that this run built; what the Xcode in use copied into the build, of a UUID it has
@@ -360,9 +365,9 @@ is `true` is left out where it is not so.
     with what else failed and what is known of the crash beside it: that it was of what this run built, to be mended by
     that report, or that it is not known whose it was, with the reports there are, as where macOS wrote none, or still
     writes one, or where the app that runs UI tests crashed before it had loaded any, which is Xcode's in each
-    repository's build. Where macOS wrote none, run yours again: it writes none past those it keeps of one name, and
-    moves old ones to the folder `Retired` there. That the folder holds as many of that name as macOS keeps is said beside
-    it, and keeps no crash that has its report from being told as another's.
+    repository's build. Where macOS wrote none and its log does not tell whose it was, run yours again: it writes none
+    past those it keeps of one name, and moves old ones to the folder `Retired` there. That the folder holds as many of
+    that name as macOS keeps is said beside it, and keeps no crash that has its report from being told as another's.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.

@@ -600,6 +600,21 @@ private final class DescribedRun {
         in: root, fix: "mend the test that hangs",
         asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
     }
+    let secondsForTheRecord = questions.secondsForTheRecord
+    let run = EndedRunOfTests(
+      build: build, before: reportsBefore, end: .now,
+      numbers: {
+        try inFolder { scratch in
+          let diagnostics = "\(scratch)/diagnostics"
+          _ = try answer(
+            [
+              "xcrun", "xcresulttool", "export", "diagnostics", "--path", bundle, "--output-path",
+              diagnostics,
+            ], environment: .ofThisProcess(adding: environment),
+            stoppingAfter: secondsForTheRecord)
+          return try numbersOfTheTestsProcesses(toldIn: diagnostics)
+        }
+      })
     // before how they ended, as where a run that failed spent its time is asked too
     let waits = saidOfWaits(time.waits)
     let ofTheReports =
@@ -646,7 +661,7 @@ private final class DescribedRun {
         var asIfTheyPassed = ran
         for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
         crash = try ran.crashThatFailedTests(
-          of: build, since: reportsBefore,
+          of: run,
           alsoFailed: [
             // those xcodebuild ends with where its tests failed, or passed by another try
             [0, 65].contains(status)
@@ -707,8 +722,7 @@ private final class DescribedRun {
       let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
-          in: build, since: reportsBefore,
-          asking: questions,
+          in: run, asking: questions,
           say: { steps.say("\(running.entry.name): \($0)") })
       } catch {
         try refuseIfInterrupted()

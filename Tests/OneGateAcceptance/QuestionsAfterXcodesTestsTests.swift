@@ -3,7 +3,7 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// What is asked of the machine once xcodebuild has ended, by stand-ins of xcodebuild, xcrun and pgrep: a machine too busy
+/// What is asked of the machine once xcodebuild has ended, by stand-ins of xcodebuild, xcrun, log and pgrep: a machine too busy
 /// to answer takes nothing from what the tests came to. One test asks the system itself of a real crash.
 
 /// The words of a shell that print a program with no code, as a linker writes the head of a bundle, of the UUID given.
@@ -85,9 +85,14 @@ private let xcrun = """
     echo '{"startTime": 4953765660.6}'
     exit
   fi
-  [ ! -e "$state/$1-does" ] || . "$state/$1-does"
-  case $1 in
-    xcresulttool)
+  [ "$2" = export ] || [ ! -e "$state/$1-does" ] || . "$state/$1-does"
+  case "$1 $2" in
+    "xcresulttool export")
+      # --path <bundle> --output-path <folder>
+      mkdir -p "$7/KiteTests"
+      echo exported >>"$state/exported"
+      [ ! -e "$state/scheduling.log" ] || cp "$state/scheduling.log" "$7/KiteTests/" ;;
+    xcresulttool*)
       echo '{"testNodes": [{"name": "KiteTests", "nodeType": "Unit test bundle", "children": [
         {"name": "flies()", "nodeType": "Test Case", "nodeIdentifier": "flies()", "result": "Passed"}]}]}' ;;
   esac
@@ -108,6 +113,18 @@ private let pgrep = """
   exit 1
   """
 
+/// macOS's log, which tells of the crashes that the file `log-tells` holds, or of none.
+private let log = """
+  #!/bin/sh
+  state=${0%/*}
+  echo "$*" >>"$state/log-asked"
+  [ ! -e "$state/log-does" ] || . "$state/log-does"
+  if [ -e "$state/log-tells" ]; then cat "$state/log-tells"; else echo '{"count":0,"finished":1}'; fi
+  """
+
+/// What `planted` has in it for a Mac whose log cannot be read, so that its reports alone tell of a crash.
+private let withNoLog = ["log-does": "echo 'log: Cannot run while sandboxed' >&2; exit 64"]
+
 private let bundlesInfo = """
   <?xml version="1.0" encoding="UTF-8"?>
   <plist version="1.0"><dict><key>CFBundleExecutable</key><string>KiteTests</string>
@@ -123,6 +140,10 @@ private struct Ran {
   let reports: String
   /// What pgrep was asked.
   let asked: String
+  /// What log was asked.
+  let logAsked: String
+  /// How often the run's record was asked for the numbers of its tests' processes.
+  let exports: Int
   /// What xcode-select was asked, once for each time that what Xcode holds was read.
   let xcodeAsked: String
   /// What the run's record holds, where a refusal names it.
@@ -159,12 +180,15 @@ private func inTheKitesRepository<Result>(
   }
 }
 
-/// The seconds each question after the tests is given: few for the one whose stand-in never answers, and as many as no
+/// What each question after the tests is given: few seconds for the one whose stand-in never answers, and as many as no
 /// machine needs for each that does.
 private struct Seconds {
   var forTheRecord = secondsUntilATestGivesUp
   var forAnAnswer = secondsUntilATestGivesUp
   var forAReport = secondsUntilATestGivesUp
+  var untilTheLog = 0
+  /// The folder of the log's files in `state`, which is there itself.
+  var filesOfTheLog = ""
 }
 
 /// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`.
@@ -174,10 +198,12 @@ private func run(
 ) throws -> Ran {
   try inTheKitesRepository(
     programs: [
-      "xcodebuild": xcodebuild, "xcrun": xcrun, "pgrep": pgrep, "xcode-select": xcodeSelect,
+      "xcodebuild": xcodebuild, "xcrun": xcrun, "log": log, "pgrep": pgrep,
+      "xcode-select": xcodeSelect,
     ],
     planted: [
-      "asked": "", "xcode-asked": "", "reports/.keep": "", "Xcode/Platforms/.keep": "",
+      "asked": "", "xcode-asked": "", "log-asked": "", "exported": "", "reports/.keep": "",
+      "Xcode/Platforms/.keep": "",
       "Xcode/Toolchains/.keep": "",
     ].merging(planted) {
       $1
@@ -191,6 +217,7 @@ private func run(
         "env", "ONE_GATE_STOPPED=\(state)/stopped",
         try besideTheTests("interrupted-gate"), "steps-of-xcodebuild", "\(state)/reports",
         "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
+        "\(seconds.untilTheLog)", "\(state)\(seconds.filesOfTheLog)", "501",
       ], in: folder,
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
@@ -200,6 +227,9 @@ private func run(
     return Ran(
       end: end, text: text.asOneLog, reports: "\(state)/reports",
       asked: try String(contentsOfFile: "\(state)/asked", encoding: .utf8),
+      logAsked: try String(contentsOfFile: "\(state)/log-asked", encoding: .utf8),
+      exports: try String(contentsOfFile: "\(state)/exported", encoding: .utf8)
+        .split(separator: "\n").count,
       xcodeAsked: try String(contentsOfFile: "\(state)/xcode-asked", encoding: .utf8),
       record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) },
       stopped: (try? String(contentsOfFile: "\(state)/stopped", encoding: .utf8)) ?? "")
@@ -248,7 +278,8 @@ private func run(
 func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   does: String, seconds: Int, why: String
 ) throws {
-  let ran = try run(["pgrep-does": does], seconds: Seconds(forAnAnswer: seconds))
+  let ran = try run(
+    withNoLog.merging(["pgrep-does": does]) { $1 }, seconds: Seconds(forAnAnswer: seconds))
   #expect(ran.end == .exited(0), "\(ran.text)")
   // the one that never answers may be ended before it has written what it was asked
   if seconds == secondsUntilATestGivesUp {
@@ -277,7 +308,8 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
-  let ran = try run(["pgrep-does": "exit 0"], seconds: Seconds(forAReport: 1))
+  let ran = try run(
+    withNoLog.merging(["pgrep-does": "exit 0"]) { $1 }, seconds: Seconds(forAReport: 1))
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(
     ran.says("tests: macOS was still writing the report of a crash after 1 s: "), "\(ran.text)")
@@ -285,7 +317,8 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 
 /// The reports that are there are read all the same, and one of these tests fails the step.
 @Test func aCrashIsToldThoughWhetherAReportIsBeingWrittenIsNotKnown() throws {
-  let ran = try run(["pgrep-does": "exit 3", "crashed": ofTheTests])
+  let ran = try run(
+    withNoLog.merging(["pgrep-does": "exit 3", "crashed": ofTheTests]) { $1 })
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says("every test passed, but what this run built crashed since they began: "),
@@ -843,9 +876,12 @@ func whatFailedBesideAnothersCrashIsNamedAndStaysAFailureOfTheStep(
 
 /// A report may be missing then, one of this run's own tests among them.
 @Test(arguments: [
-  (["pgrep-does": "exit 0"], "macOS was still writing the report of a crash after 1 s"),
   (
-    ["pgrep-does": "exit 3"],
+    withNoLog.merging(["pgrep-does": "exit 0"]) { $1 },
+    "macOS was still writing the report of a crash after 1 s"
+  ),
+  (
+    withNoLog.merging(["pgrep-does": "exit 3"]) { $1 },
     "asked whether macOS was still writing the report of a crash, gave no answer"
   ),
   (
@@ -907,13 +943,13 @@ private func kept(_ count: Int, of process: String) -> [String: String] {
     })
 }
 
-/// macOS keeps a number of reports of one name, and has no room for one more: the step passes, as that tells of no crash,
-/// and says that it would have seen none.
+/// macOS keeps a number of reports of one name, and has no room for one more: where its log cannot be read the step passes,
+/// as that tells of no crash, and says that it would have seen none.
 @Test(arguments: [("xctest", [:]), ("Kite", ["build-does": buildsAnApp])])
 func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
   process: String, planted: [String: String]
 ) throws {
-  let full = try run(planted.merging(kept(25, of: process)) { $1 })
+  let full = try run(planted.merging(kept(25, of: process)) { $1 }.merging(withNoLog) { $1 })
   #expect(full.end == .exited(0), "\(full.text)")
   #expect(
     full.says(
@@ -922,7 +958,12 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
     ),
     "\(full.text)")
   #expect(!full.text.contains("rm "), "\(full.text)")
-  for others in [kept(24, of: process), kept(25, of: "Swallow")] {
+  for others in [
+    kept(24, of: process).merging(withNoLog) { $1 },
+    kept(25, of: "Swallow").merging(withNoLog) { $1 },
+    // the log tells that there was no such crash
+    kept(25, of: process),
+  ] {
     let ran = try run(planted.merging(others) { $1 })
     #expect(ran.end == .exited(0), "\(ran.text)")
     #expect(!ran.says("is not known"), "\(ran.text)")
@@ -931,7 +972,9 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
 
 /// Each failure has a report of its own there, though the folder has no room for one more, which is said beside it.
 @Test func aCrashOfAnotherRepositorysTestsIsToldThoughTheFolderIsFull() throws {
-  let fills = { (planted: [String: String]) in kept(24, of: "xctest").merging(planted) { $1 } }
+  let fills = { (planted: [String: String]) in
+    kept(24, of: "xctest").merging(withNoLog) { $1 }.merging(planted) { $1 }
+  }
   let ran = try runOfTestsThatFail(
     ["flies()": [crash()]], reports: [first: report()], adding: fills([:]))
   #expect(ran.end == .exited(1), "\(ran.text)")
@@ -1008,6 +1051,317 @@ func aReportDatedAnewIsOfTheseTestsToo(planted: [String: String], process: Strin
     ran.says(
       "since they began macOS had a crash of a process named \(process), and it may have written no report of it, as it "
         + "dated an old one of the same crash anew, which \(why): "), "\(ran.text)")
+}
+
+/// The run's record as it names the process 411 as the one that ran its tests.
+private let ranIn411 = [
+  "scheduling.log":
+    "2126-12-24 06:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+]
+
+/// macOS's log, telling of a crash of the process `number` of `process` for whose report there was no room.
+private func tells(
+  _ number: Int32, of process: String = "xctest", at second: String = "01.100000"
+) -> [String: String] {
+  [
+    "log-tells": answerOfTheLog(
+      linesOfTheLog(ofACrashOf: process, number, writtenBy: 420, at: second))
+  ]
+}
+
+private let noRoomSaysTheLog =
+  "and macOS saved no report of it (client log create type 309 result FAILED: Log limit exceeded)"
+
+/// macOS saves no report past those it keeps of one name, and may date none anew: its log alone tells of the crash then, and
+/// that it was of these tests by the number of the process, which the run's record names.
+@Test(arguments: [("xctest", [:]), ("Kite", ["build-does": buildsAnApp])])
+func aCrashOfTheTestsWithNoReportIsToldByMacOSsLog(process: String, planted: [String: String])
+  throws
+{
+  let ran = try run(
+    planted.merging(ranIn411) { $1 }.merging(tells(411, of: process)) { $1 }
+      .merging(kept(25, of: process)) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says(
+      "every test passed, but a process that held them crashed as it exited: macOS's log tells of a crash of \(process), "
+        + "process 411, at 2126-12-24T06:01:01Z, \(noRoomSaysTheLog), and these tests ran in process 411 (the run's record "
+        + "was asked for the numbers of its tests' processes in "), "\(ran.text)")
+  #expect(ran.says("mend what runs then (what atexit was given, "), "\(ran.text)")
+  #expect(ran.says(hasRoomOnce), "\(ran.text)")
+  #expect(!ran.text.contains("cannot be read"), "\(ran.text)")
+  #expect(ran.exports == 1)
+  #expect(
+    ran.logAsked.wholeMatch(
+      of: /show --start @\d+ --style ndjson --predicate process == "ReportCrashService"\n/) != nil,
+    "\(ran.logAsked)")
+}
+
+/// The report of before that macOS dated anew for it has its stack.
+@Test func aCrashOfTheTestsThatTheLogTellsOfIsToldWithTheOldReportThatMacOSDatedAnew() throws {
+  let ran = try run(
+    ranIn411.merging(tells(411)) { $1 }.merging([
+      "reports/\(old)": report(of: "KiteTests"), "run-does": #"touch "$state/reports/\#(old)""#,
+    ]) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.says("a process that held them crashed as it exited: "), "\(ran.text)")
+  #expect(
+    ran.says(
+      "macOS dated an old report anew since, which has the stack of the same crash: \(ran.reports)/\(old)"
+    ),
+    "\(ran.text)")
+}
+
+/// Every repository's tests run in processes named xctest: the number tells them apart, though the old report that macOS
+/// dated anew for the crash cannot tell whose it was.
+@Test(arguments: [
+  [:], ["reports/\(old)": "", "run-does": #"touch "$state/reports/\#(old)""#],
+])
+func aCrashWithNoReportOfAProcessThatRanNoneOfTheseTestsIsPassedOverAndSaid(
+  planted: [String: String]
+) throws {
+  let ran = try run(ranIn411.merging(tells(412)) { $1 }.merging(planted) { $1 })
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.says(
+      "tests: macOS's log tells of a crash of xctest, process 412, at 2126-12-24T06:01:01Z, \(noRoomSaysTheLog): it is "
+        + "passed over as none of theirs, as these tests ran in process 411 ("), "\(ran.text)")
+}
+
+private let namesNoProcess = "names no process of its tests in a scheduling.log"
+private let datedOfOthers = [
+  "reports/\(old)": report(), "run-does": #"touch "$state/reports/\#(old)""#,
+]
+
+/// The run's record may name no process, and a program that this run built may have run beside its tests. The old report that
+/// macOS dated anew for the crash tells then, and where none does the step is refused.
+@Test(arguments: [
+  (tells(411), namesNoProcess, "dated 0 old reports of a process of that name anew, by which 1 "),
+  (
+    ranIn411.merging(tells(412, of: "Kite")) { $1 }.merging(["build-does": buildsAnApp]) { $1 },
+    "these tests ran in process 411, and this run built a program named Kite too", "dated 0 old "
+  ),
+  (
+    tells(411).merging([
+      "reports/\(old)": report(of: "KiteTests"), "run-does": #"touch "$state/reports/\#(old)""#,
+    ]) { $1 }, namesNoProcess, "which names KiteTests: "
+  ),
+  (
+    datedOfOthers.merging([
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)
+          + linesOfTheLog(ofACrashOf: "xctest", 412, writtenBy: 421))
+    ]) { $1 }, namesNoProcess, "dated 1 old reports of a process of that name anew, by which 2 "
+  ),
+])
+func aCrashWithNoReportOfWhichItIsNotKnownWhoseItWasFailsTheStep(
+  planted: [String: String], why: String, dated: String
+) throws {
+  let ran = try run(planted)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says("a process that held them may have crashed as it exited: macOS's log tells of "),
+    "\(ran.text)")
+  for words in [", and whose it was is not known, as ", why, dated, "\nrun it again, "] {
+    #expect(ran.says(words), "\(words) in \(ran.text)")
+  }
+}
+
+@Test func aCrashWithNoReportIsPassedOverWhereTheOldOneOfTheSameCrashIsOfOthers() throws {
+  let ran = try run(datedOfOthers.merging(tells(411)) { $1 })
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.says(
+      "as macOS dated old reports of the same crash anew, which name programs of others alone (\(ran.reports)/\(old)), though "
+    ), "\(ran.text)")
+}
+
+/// The record is exported for a crash of a process of the tests' name that has no report alone, as that takes time and room
+/// on the disk; the crash of an exit test is by root's ReportCrashService, and one that has its report is told by that.
+@Test(arguments: [
+  ([:], true), (tells(411, of: "Swallow"), true),
+  (
+    [
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(
+          ofACrashOf: "xctest", 411, writtenBy: 420, of: 0,
+          result: "success: /Library/Logs/DiagnosticReports/xctest-2126-12-24-140101.ips"))
+    ], true
+  ),
+  (
+    [
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(
+          ofACrashOf: "xctest", 411, writtenBy: 420,
+          result: "success: /Users/kim/Library/Logs/DiagnosticReports/\(first)")),
+      "crashed": report(),
+    ], true
+  ),
+  (
+    [
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(
+          ofACrashOf: "xctest", 411, writtenBy: 420,
+          result: "success: /Users/kim/Library/Logs/DiagnosticReports/\(first)")),
+      "crashed": ofTheTests,
+    ], false
+  ),
+])
+func theRunsRecordIsNotAskedForNumbersWhereNoCrashOfTheTestsNameLacksItsReport(
+  planted: [String: String], passes: Bool
+) throws {
+  let ran = try run(ranIn411.merging(planted) { $1 })
+  #expect(ran.end == .exited(passes ? 0 : 1), "\(ran.text)")
+  #expect(ran.says("what this run built crashed since they began: ") == !passes, "\(ran.text)")
+  #expect(ran.exports == 0)
+  #expect(
+    ran.says("tests: macOS's log was read for the crashes of this user's processes since "),
+    "\(ran.text)")
+}
+
+/// macOS saved it, and somebody took it away before it was read, or macOS put it in its folder Retired.
+@Test func aCrashWhoseReportIsGoneIsToldByTheLog() throws {
+  let ran = try run(
+    ranIn411.merging([
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(
+          ofACrashOf: "xctest", 411, writtenBy: 420,
+          result: "success: /Users/kim/Library/Logs/DiagnosticReports/\(first)"))
+    ]) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.says("and the report that macOS saved of it is gone (client log "), "\(ran.text)")
+}
+
+/// The step says so once, and the reports alone decide, as one of these tests does here beside a run that passes. The
+/// folder of the log's files is macOS's for its administrators alone.
+@Test(arguments: [
+  (
+    withNoLog, Seconds(),
+    #"process == "ReportCrashService" ended with exit status 64"#
+  ),
+  (["log-does": "exec sleep 900"], Seconds(forAnAnswer: 3), "past its bound of 3 s"),
+  (
+    ["log-does": "head -c 200000 /dev/zero | tr '\\0' a; exit"], Seconds(),
+    "holds a line of more than 65536 bytes"
+  ),
+  (["log-does": "exit 0"], Seconds(), "it ended before the line by which log show says that it is"),
+  ([:], Seconds(filesOfTheLog: "/none"), "this user may not read "),
+])
+private func whereMacOSsLogCannotBeReadItsReportsAloneDecide(
+  planted: [String: String], seconds: Seconds, why: String
+) throws {
+  for (crashed, end) in [([:], 0), (["crashed": ofTheTests], 1)] as [([String: String], Int32)] {
+    let ran = try run(planted.merging(crashed) { $1 }, seconds: seconds)
+    #expect(ran.end == .exited(end), "\(ran.text)")
+    #expect(ran.says(why), "\(ran.text)")
+    #expect(
+      ran.text.split(
+        separator:
+          "macOS's log cannot be read for the crashes since these tests began, so its reports alone"
+      )
+      .count == 2, "\(ran.text)")
+    #expect(ran.asked.hasSuffix("-x ReportCrashService\n"), "\(ran.text)")
+  }
+}
+
+/// macOS took up a crash within 0.3 s of the end of its process, so the log is not asked before a time has gone by.
+@Test func macOSsLogIsNotAskedAtOnceAsTheTestsEnd() throws {
+  let times = #"date +%s >>"$state/reports/times""#
+  let ran = try run(
+    [
+      "run-does": times,
+      "log-does": times
+        + #"; [ $(($(tail -1 "$state/reports/times") - $(head -1 "$state/reports/times"))) -ge 2 ] || exit 7"#,
+    ], seconds: Seconds(untilTheLog: 3))
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(!ran.text.contains("cannot be read"), "\(ran.text)")
+}
+
+/// The log tells of a crash first, and what came of its report once macOS has written that.
+@Test func macOSsLogIsAskedAgainWhileAReportIsBeingWritten() throws {
+  let lines = linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)
+  let begun = ["begun": answerOfTheLog([lines[0]])]
+  let done = try run(
+    ranIn411.merging(tells(411)) { $1 }.merging(begun) { $1 }.merging([
+      "log-does": #"[ "$(wc -l <"$state/log-asked")" -gt 1 ] || { cat "$state/begun"; exit; }"#
+    ]) { $1 })
+  #expect(done.end == .exited(1), "\(done.text)")
+  #expect(done.says("a process that held them crashed as it exited: "), "\(done.text)")
+  let never = try run(
+    begun.merging(["log-does": #"cat "$state/begun"; exit"#]) { $1 },
+    seconds: Seconds(forAReport: 1))
+  #expect(never.end == .exited(0), "\(never.text)")
+  #expect(
+    never.says(
+      "tests: macOS was still writing the report of a crash after 1 s, by its log of process 411: whether a process of "
+    ), "\(never.text)")
+}
+
+/// A UI test fails for the crash of any process named xctest, and macOS may have saved no report of it: the number tells
+/// that it was of no process of these tests.
+@Test(arguments: [
+  (["flies()": [crash()]], [:], tells(412)),
+  (
+    ["flies()": [crash()], "lands()": [crash()]], [first: report()],
+    [
+      "log-tells": answerOfTheLog(
+        linesOfTheLog(
+          ofACrashOf: "xctest", 413, writtenBy: 421,
+          result: "success: /Users/kim/Library/Logs/DiagnosticReports/\(first)")
+          + linesOfTheLog(ofACrashOf: "xctest", 412, writtenBy: 420))
+    ]
+  ),
+])
+func aUITestThatFailedForAnothersCrashWithNoReportAsksForNoMendEither(
+  failures: [String: [String]], reports: [String: String], log: [String: String]
+) throws {
+  let ran = try runOfTestsThatFail(
+    failures, reports: reports, adding: ranIn411.merging(log) { $1 })
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      "macOS's log tells of a crash of xctest, process 412, at 2126-12-24T06:01:01Z, \(noRoomSaysTheLog), and that process "
+        + "ran none of these tests: \(nothingIsToBeMended)"), "\(ran.text)")
+  #expect(
+    ran.text.contains("it held OtherTests (\(ran.reports)/\(first)), which this run did not build")
+      == !reports.isEmpty, "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":true"#), "\(ran.stopped)")
+  #expect(ran.exports == 1)
+}
+
+@Test(arguments: [
+  (
+    ["flies()": [crash()]], ranIn411.merging(tells(411)) { $1 },
+    "it was a crash of a process that ran these tests: macOS's log tells of a crash of xctest, process 411, "
+  ),
+  (["flies()": [crash()]], tells(411), namesNoProcess),
+  (
+    // the app under test, of which another may have run beside the one the tests started
+    ["flies()": ["Critical process Kite crashed"]],
+    ranIn411.merging(tells(412, of: "Kite")) { $1 }.merging(["build-does": buildsAnApp]) { $1 },
+    "and this run built a program named Kite too"
+  ),
+  (
+    ["flies()": [crash()], "lands()": [crash()]], ranIn411.merging(tells(412)) { $1 },
+    "it is not known whose crash it was, as no report of its own tells of the crash of xctest"
+  ),
+  (
+    // before the tests began
+    ["flies()": [crash()]], ranIn411.merging(tells(412, at: "00.500000")) { $1 },
+    "it is not known whose crash it was, as no report of its own tells of the crash of xctest"
+  ),
+])
+func aUITestThatFailedForACrashWithNoReportThatMayBeItsOwnStaysAFailureOfTheStep(
+  failures: [String: [String]], planted: [String: String], said: String
+) throws {
+  let ran = try runOfTestsThatFail(failures, reports: [:], adding: planted)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.text.contains("xcodebuild ended with exit status 65: mend what the lines above say; "),
+    "\(ran.text)")
+  #expect(ran.text.contains(said), "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
 }
 
 /// xcodebuild waits for its turn at the Mac's screen, and another repository's tests may crash the while. Its report is none
@@ -1114,7 +1468,7 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
       .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
   }
 
-  /// The crash, its report and the bundle are the system's, and the program is one-gate itself, which looks in the user's
+  /// The crash, its report, what macOS's log tells of it and the bundle are the system's, and the program is one-gate itself, which looks in the user's
   /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
   /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen or
   /// not be deleted nothing is crashed, as it would stay.
@@ -1141,6 +1495,7 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
     let contents = "dd/Build/Products/Debug/KiteTests.xctest/Contents"
     let bundle = "\(contents)/MacOS/KiteTests"
     let folderOfReports = try folderOfReports()
+    let began = Date()
     let crasher = "kite-\(UUID().uuidString.prefix(8).lowercased())"
     try inTheKitesRepository(
       programs: ["xcodebuild": xcodebuild, "xcrun": xcrun],
@@ -1160,7 +1515,9 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         // record: this one waits for the report, for some 30 s where none comes
         "run-does": """
         cp "\(try besideTheTests("interrupted-gate"))" "$state/\(crasher)" || exit 9
-        "$state/\(crasher)" crashes-as-it-exits "$PWD/\(bundle)"
+        "$state/\(crasher)" crashes-as-it-exits "$PWD/\(bundle)" &
+        echo $! >"$state/number"
+        wait $!
         ended=$?
         [ $ended = \(128 + SIGABRT) ] || { echo "\(crasher) ended with $ended, and not by SIGABRT"; exit 9; }
         reports="\(folderOfReports)"
@@ -1185,6 +1542,11 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
       let all = try reportsThere(of: crasher, in: folderOfReports)
+      // what one-gate asks of macOS's log, asked again as this test may see all of the answer
+      let told = try answer([
+        try besideTheTests("interrupted-gate"), "crashes-in-the-log",
+        "\(Int(began.timeIntervalSince1970))",
+      ])
       let reports = all.filter {
         // one of another run of this test may be removed meanwhile
         guard let text = FileManager.default.contents(atPath: $0) else { return false }
@@ -1204,6 +1566,14 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
           "report of it: \(crasher) (\(reports.joined(separator: ", "))); a process that held tests crashed as it exited"
         ),
         "\(crashed.text.asOneLog)")
+      // and macOS's log, asked by the gate's own words, tells of it by its number and names that report
+      #expect(
+        !crashed.text.asOneLog.contains("macOS's log cannot be read"), "\(crashed.text.asOneLog)")
+      let number = try String(contentsOfFile: "\(state)/number", encoding: .utf8)
+        .trimmingCharacters(in: .newlines)
+      #expect(
+        told.split(separator: "\n").filter { $0.contains(crasher) }
+          == ["\(number) \(crasher) \(reports.first ?? "")"], "\(told)")
     }
   }
 #endif

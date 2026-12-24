@@ -1,0 +1,237 @@
+package import Foundation
+
+/// The bytes of one line that are read of what a program prints of crashes: some 40 times the longest that `log show`
+/// printed of 32 crashes on macOS 27.3.1. A longer one refuses the whole answer.
+private let bytesOfALineRead = 1 << 16
+/// The crashes that are kept of one answer of the log, and the processes of one run's tests. More refuse the whole answer.
+private let crashesRead = 1000
+
+/// A crash whose report macOS was done with, as its log tells it.
+package struct CrashInTheLog: Equatable, Sendable {
+  /// The number of the process that crashed.
+  package let number: Int32
+  package let process: String
+  /// When macOS began its report, which was within 0.3 s of the end of the process on a Mac at rest.
+  package let began: Date
+  /// macOS's words on what came of the report, nil where it said none.
+  package let result: String?
+
+  /// The file macOS says it saved the report as.
+  package var savedAs: String? {
+    result?.wholeMatch(of: /client log create type 309 result success: (.+)/)
+      .map { String($0.output.1) }
+  }
+}
+
+/// What macOS's log tells of the crashes of one user's processes.
+package struct CrashesInTheLog: Equatable, Sendable {
+  package fileprivate(set) var ended: [CrashInTheLog] = []
+  /// The numbers of the processes whose report macOS still wrote.
+  package fileprivate(set) var underWay: [Int32] = []
+
+  /// Those since `start` of processes named `processes` of which `held` has no report: macOS saved none, or it is gone.
+  func withNoReport(
+    of processes: [String], since start: Date, in held: CrashReportsHeld
+  ) -> [CrashInTheLog] {
+    ended.filter { crash in
+      processes.contains(crash.process) && crash.began >= start
+        && !(crash.savedAs.map(held.holds) ?? false)
+    }
+  }
+
+  func tells(ofA process: String) -> Bool { ended.contains { $0.process == process } }
+}
+
+/// The crashes of processes of `questions.user` that macOS's log tells of since `start`. It is asked no sooner than
+/// `questions.secondsUntilTheLog` after the tests' `end`, and again while it tells of one whose report is not done, for
+/// `questions.secondsForAReport`. It throws where the log cannot be read, or not to its end.
+///
+/// The log is what tells of a crash that macOS saved no report of (`reportsMacOSKeeps`). As recorded on macOS 27.3.1 on
+/// 2026-12-25, of 32 crashes:
+/// - macOS starts one ReportCrashService for each, so that two at one time are told apart by the number of that process,
+///   which stands in each of its lines beside the number of the one that crashed, its name and what came of the report.
+/// - The first line of a crash came within 0.3 s of the end of its process, and the last within 0.5 s, and an answer held
+///   lines written after it was asked for. So a second is waited for: a crash that macOS takes up later than that, as on a
+///   busy Mac, is not seen here.
+/// - Only what is read here is of the level that `log show` prints unasked and macOS keeps on the disk. The line that has
+///   the number and the name in one ("osa_update: Pid …") is of the level below it, and is not read.
+/// - An exit test that crashes as it is to is there too, by a ReportCrashService of root's, where that of a crash that
+///   nobody meant is the user's own: the lines of another user are left out.
+package func crashesInTheLog(
+  since start: Date, tests end: ContinuousClock.Instant, asking questions: QuestionsAfterXcodesTests
+) throws -> CrashesInTheLog {
+  // `log show` is said by its manual to need no rights, and its files are for root and the group admin alone: whether it
+  // fails for another user or tells of nothing is not known, and nothing may not be taken for no crash
+  guard unsafe access(questions.filesOfTheLog, R_OK) == 0 else {
+    throw Refused(
+      unsafe "this user may not read \(questions.filesOfTheLog), which macOS lets its administrators read: \(String(cString: strerror(errno)))"
+    )
+  }
+  let early = ContinuousClock.now.duration(to: end + .seconds(questions.secondsUntilTheLog))
+  if early > .zero { Thread.sleep(forTimeInterval: early / .seconds(1)) }
+  let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
+  while true {
+    try refuseIfInterrupted()
+    let told = try reading(
+      whatIsPrintedBy: [
+        "log", "show", "--start", "@\(Int(start.timeIntervalSince1970))", "--style", "ndjson",
+        "--predicate", "process == \"\(reportWriter)\"",
+      ], in: "/", stoppingAfter: questions.secondsForAnAnswer
+    ) { try crashes(toldBy: &$0, of: questions.user) }
+    if told.underWay.isEmpty || ContinuousClock.now >= limit { return told }
+    usleep(200_000)
+  }
+}
+
+/// The crashes that `lines`, which `log show --style ndjson` printed, tell of processes of `user`.
+func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesInTheLog {
+  struct Line: Decodable {
+    let eventMessage: String?
+    let processID: Int32?
+    let userID: UInt32?
+    let timestamp: String?
+    /// 1 in the last line alone, which says how many there were.
+    let finished: Int?
+  }
+  struct Begun {
+    let number: Int32
+    let at: Date
+    var result: String?
+  }
+  var told = CrashesInTheLog()
+  /// By the number of the process that writes the report.
+  var begun: [Int32: Begun] = [:]
+  var isWhole = false
+  let decoder = JSONDecoder()
+  while let text = try lines.part(endedBy: UInt8(ascii: "\n"), atMost: bytesOfALineRead) {
+    let line: Line
+    do { line = try decoder.decode(Line.self, from: Data(text)) } catch {
+      throw Refused(
+        "a line of it is no JSON of a line of the log: \(String(decoding: text.prefix(200), as: UTF8.self))"
+      )
+    }
+    if line.finished == 1 { isWhole = true }
+    guard let said = line.eventMessage, let writer = line.processID, line.userID == user else {
+      continue
+    }
+    if let crash = said.wholeMatch(of: /Parsing corpse data for pid (\d+)/) {
+      guard begun[writer] == nil, let number = Int32(crash.output.1),
+        let at = line.timestamp.flatMap(date(ofACrash:))
+      else {
+        throw Refused(
+          "\(reportWriter) \(writer) says otherwise than on macOS 27.3.1 which crash it reports: \(said) (at "
+            + "\(line.timestamp ?? "no time"))")
+      }
+      guard told.ended.count + begun.count < crashesRead else {
+        throw Refused("it tells of more than \(crashesRead) crashes, and no more are read")
+      }
+      begun[writer] = Begun(number: number, at: at)
+    } else if said.hasPrefix("client log create type 309 result ") {
+      begun[writer]?.result = said
+    } else if let end = said.wholeMatch(
+      of: /logGenerationTiming: RCS elapsedTime=\S+ for (.+)\[(\d+)\]/),
+      let crash = begun.removeValue(forKey: writer), end.output.2 == "309"
+    {
+      // 309 is what macOS numbers a crash, and no other thing it reports
+      told.ended.append(
+        CrashInTheLog(
+          number: crash.number, process: String(end.output.1), began: crash.at, result: crash.result
+        ))
+    }
+  }
+  guard isWhole else {
+    throw Refused("it ended before the line by which log show says that it is whole")
+  }
+  told.underWay = begun.values.map(\.number).sorted()
+  return told
+}
+
+/// The numbers of the processes that ran the tests of a run, by what `xcresulttool export diagnostics` wrote of its result
+/// bundle into `folder`: a file scheduling.log for each run of a bundle, with lines as "2026-12-24 21:46:19 +0000: Worker
+/// <XCTHTestRunner: 0x7b4fa3c000, PID: 14085, device: My Mac> finished bootstrapping", as was seen with Xcode 27.2 of unit
+/// tests on macOS. It throws where none is there, as nothing tells then whose a crash was.
+func numbersOfTheTestsProcesses(toldIn folder: String) throws -> Set<Int32> {
+  let name = "scheduling.log"
+  var numbers: Set<Int32> = []
+  let files = FileManager.default.enumerator(atPath: folder)
+  while let file = files?.nextObject() as? String {
+    guard (file as NSString).lastPathComponent == name else { continue }
+    var lines = try BytesRead(
+      file: "\(folder)/\(file)", printedBy: ["xcrun", "xcresulttool", "export", "diagnostics"])
+    while let line = try lines.part(endedBy: UInt8(ascii: "\n"), atMost: bytesOfALineRead) {
+      guard
+        let worker = String(decoding: line, as: UTF8.self)
+          .firstMatch(of: /: Worker <.*?\bPID: (\d+)/),
+        let number = Int32(worker.output.1), number > 0
+      else { continue }
+      numbers.insert(number)
+      guard numbers.count <= crashesRead else {
+        throw Refused("\(name) names more than \(crashesRead) processes, and no more are read")
+      }
+    }
+  }
+  guard !numbers.isEmpty else {
+    throw Refused(
+      "what xcrun xcresulttool export diagnostics wrote of the run names no process of its tests in a \(name)"
+    )
+  }
+  return numbers
+}
+
+/// Whose a crash was that macOS saved no report of.
+enum WhoseCrash: Equatable {
+  /// Of a process that ran this run's tests, by its number.
+  case theTests
+  case anothers
+  /// With why.
+  case notKnown(String)
+}
+
+/// The processes that ran the tests of a run, as asked once of its record, and how long that took.
+struct NumbersOfTheTests {
+  let numbers: Result<Set<Int32>, any Error>
+  let seconds: Int64
+
+  init(asking ask: () throws -> Set<Int32>) throws {
+    let began = ContinuousClock.now
+    numbers = Result { try ask() }
+    try refuseIfInterrupted()
+    seconds = OneGateSteps.seconds(since: began)
+  }
+
+  /// `programs` are the names of what the run built and of the apps that hold its tests: one of them may have run beside
+  /// the tests, so that a number which is none of theirs tells of no other's crash. Xcode's xctest, which runs each
+  /// repository's, is none.
+  func whose(_ crash: CrashInTheLog, beside programs: Set<String>) -> WhoseCrash {
+    switch numbers {
+    case .failure(let error):
+      return .notKnown(
+        "the numbers of the processes that ran these tests are not known: \(onOneLineWithoutKeys("\(error)"))"
+      )
+    case .success(let numbers) where numbers.contains(crash.number): return .theTests
+    case .success where programs.contains(crash.process):
+      return .notKnown(
+        "these tests ran in \(said), and this run built a program named \(crash.process) too")
+    case .success: return .anothers
+    }
+  }
+
+  var said: String {
+    let all = ((try? numbers.get()) ?? []).sorted().map(String.init)
+    return (all.count == 1 ? "process " : "the processes ") + all.joined(separator: ", ")
+  }
+
+  var saidOfTheTime: String {
+    "the run's record was asked for the numbers of its tests' processes in \(seconds)s"
+  }
+}
+
+extension CrashInTheLog {
+  /// What the log tells of it: a noun, for the middle of a sentence.
+  var said: String {
+    "a crash of \(process), process \(number), at \(began.formatted(.iso8601)), and "
+      + (savedAs == nil
+        ? "macOS saved no report of it" : "the report that macOS saved of it is gone")
+      + " (\(result ?? "with no word on why"))"
+  }
+}
