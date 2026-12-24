@@ -14,10 +14,50 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, te
   return try attempt([try besideTheTests("one-gate"), "test"] + words, in: folder)
 }
 
+/// Runs every step with bounds that run out once each of `files` is there, however long the machine takes to come there.
+private func runsUntil(_ files: String..., in folder: String) throws -> (
+  end: End, text: OutputAndErrors
+) {
+  try attempt(
+    [try besideTheTests("interrupted-gate"), "steps-that-hang"] + files.map { "\(folder)/\($0)" },
+    in: folder, stoppingAfter: secondsUntilATestGivesUp)
+}
+
+/// What a step past its bound had begun by then is the machine's to say: here it is nothing of its tests', which is told.
+@Test func aSwiftTestPastItsBoundIsRefusedWhereNoneOfItsTestsRan() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": "import Testing\n\n@Test func flies() {}\n",
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "never", "stops-after": 1, "swift-test": {"package": "."},
+        "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let never = try runs(in: folder)
+    #expect(never.end == .exited(1), "\(never.text.asOneLog)")
+    #expect(
+      never.text.asOneLog.contains("ended with its stop past its bound of 1 s"),
+      "\(never.text.asOneLog)")
+    #expect(
+      never.text.asOneLog.contains(
+        "no process of its tests was running as it hung, so no stack was read: "),
+      "\(never.text.asOneLog)")
+  }
+}
+
 /// By the native build system the tests of every target run in one process, and by the other each target's in one of its
 /// own, one after another. What a test that hangs was doing is read before it is ended, as nothing is left to ask
-/// afterwards, and one that waits suspended stands on no thread. A program between, here one that starts swift test in a
-/// group of its own, ends by itself, its cleanup done.
+/// afterwards, and one that waits suspended stands on no thread. The bound runs out once both that never end stand where
+/// they wait, one of them begun after `flies()` had ended. A program between, here one that starts swift test in a group of
+/// its own, ends by itself, its cleanup done.
 @Test(arguments: ["", #", "build-system": "native""#])
 func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: String) throws {
   let words = system.isEmpty ? "" : #", "--build-system", "native""#
@@ -37,15 +77,28 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     "Sources/Kite/Kite.swift": """
     import Foundation
 
-    public func waitForTheString() { Thread.sleep(forTimeInterval: 600) }
+    public func waitForTheString() {
+      note("hangs")
+      Thread.sleep(forTimeInterval: 600)
+    }
+
+    public func note(_ name: String) {
+      guard FileManager.default.createFile(atPath: ".build/\\(name)", contents: nil) else {
+        fatalError(".build/\\(name) cannot be written")
+      }
+    }
     """,
     "Tests/KiteTests/KiteTests.swift": """
     import Kite
     import Testing
 
-    @Test func flies() {}
-    @Test func hangs() { waitForTheString() }
-    @Test func waits() async { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+    @Suite(.serialized) struct InTurn {
+      @Test func flies() {}
+      @Test func hangs() { waitForTheString() }
+    }
+    @Test func waits() async {
+      await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in note("waits") }
+    }
     """,
     "Tests/OtherTests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
     "Tests/MoreTests/MoreTests.swift": "import Testing\n\n@Test func more() {}\n",
@@ -56,28 +109,22 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(words)], "fix": "f"}],
-      "steps": [{"step": "unit", "stops-after": 5, "swift-test": {"package": "."\(system)},
-        "under": ["sh", "between.sh"], "reads": ["Package.swift", "Sources", "Tests", "between.sh"]},
-        {"step": "never", "stops-after": 1, "swift-test": {"package": "."\(system)},
-        "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Sources", "Tests"]}]}]}
+      "steps": [{"step": "unit", "stops-after": 1, "swift-test": {"package": "."\(system)},
+        "under": ["sh", "between.sh"], "reads": ["Package.swift", "Sources", "Tests", "between.sh"]}]}]}
     """,
   ]) { folder in
-    let hung = try runs(in: folder)
-    #expect(hung.end == .exited(1))
+    let hung = try runsUntil(".build/hangs", ".build/waits", in: folder)
+    #expect(hung.end == .exited(1), "\(hung.text.asOneLog)")
     #expect(
       hung.text.asOneLog.contains(
-        "as it hung, a thread stood in waitForTheString() (Sources/Kite/Kite.swift:3), called by hangs() "
-          + "(Tests/KiteTests/KiteTests.swift:5)\nthe stacks of every thread as it hung: "),
+        "as it hung, a thread stood in waitForTheString() (Sources/Kite/Kite.swift:5), called by InTurn.hangs() "
+          + "(Tests/KiteTests/KiteTests.swift:6)\nthe stacks of every thread as it hung: "),
       "\(hung.text.asOneLog)")
     #expect(
-      hung.text.asOneLog.contains("swift test ended with its stop past its bound of 5 s"),
+      hung.text.asOneLog.contains("swift test ended with its stop past its bound of 1 s"),
       "\(hung.text.asOneLog)")
     #expect(
       FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.text.asOneLog)")
-    #expect(
-      hung.text.asOneLog.contains(
-        "no process of its tests was running as it hung, so no stack was read: "),
-      "\(hung.text.asOneLog)")
     let lines = hung.text.asOneLog.split(separator: "\n")
     #if os(Linux)
       // the last of them swift test holds until the process of the tests has ended
@@ -366,29 +413,33 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     }
   }
 
-  /// What a test that hangs was doing is read before it is ended, as nothing is left to ask afterwards.
+  /// What a test that hangs was doing is read before it is ended, as nothing is left to ask afterwards. The silence is
+  /// counted from the line that says it began, which the program between has passed on before it makes the file.
   @Test func aRunOfXcodebuildThatFallsSilentIsEnded() throws {
     let silent = step("all").replacing(
-      "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 20")
+      "\"step\": \"all\"",
+      with: "\"step\": \"all\", \"stops-when-silent\": 1, \"under\": [\"sh\", \"between.sh\"]"
+    )
+    .replacing("\"reads\": [", with: "\"reads\": [\"between.sh\", ")
     try inRepository([
       "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n", "one-gate.json": described(silent),
+      "between.sh": """
+      "$@" 2>&1 | while IFS= read -r line; do
+        printf '%s\\n' "$line"
+        case $line in *"hangs() started"*) : >dd/hangs ;; esac
+      done
+      """,
       "Tests/Tests.swift":
         "import Foundation\nimport Testing\n\n@Test func hangs() { Thread.sleep(forTimeInterval: 600) }\n",
     ]) { folder in
       try run(
         ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
         errors: .ofThisProcess)
-      // built before, as a step's bound on silence holds its build too, which a busy Mac leaves silent for longer
-      try run(
-        [
-          "xcodebuild", "-project", "Probe.xcodeproj", "-scheme", "Probe", "-destination",
-          "platform=macOS", "-derivedDataPath", "dd", "build-for-testing",
-        ], in: folder, output: .ofThisProcess, errors: .ofThisProcess)
-      let hung = try runs(in: folder)
-      #expect(hung.end == .exited(1))
+      let hung = try runsUntil("dd/hangs", in: folder)
+      #expect(hung.end == .exited(1), "\(hung.text.asOneLog)")
       #expect(
         hung.text.asOneLog.contains(
-          "printed nothing for 20 s after these lines, so it was ended as hung"),
+          "printed nothing for 1 s after these lines, so it was ended as hung"),
         "\(hung.text.asOneLog)")
       #expect(
         hung.text.asOneLog.contains("no app of the run was running, so no stack was taken"),
@@ -435,7 +486,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
   /// xcodebuild starts the app to list its tests, and a launch may hang there too, before any test runs.
   @Test func aListingOfXcodebuildThatFallsSilentIsEndedBeforeAnyTestRuns() throws {
     let silent = step("all").replacing(
-      "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 5")
+      "\"step\": \"all\"", with: "\"step\": \"all\", \"stops-when-silent\": 1")
     try inRepository([
       "project.yml": probe, ".gitignore": "dd/\n*.xcodeproj/\n/tools/\n",
       "one-gate.json": described(silent),
@@ -444,8 +495,8 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #!/bin/sh
       for word; do
         case "$word" in
-        build-for-testing) echo "built" && exit ;; # by no real build, which a busy Mac leaves silent for 5 s
-        -enumerate-tests) exec sleep 900 ;;
+        build-for-testing) echo "built" && exit ;;
+        -enumerate-tests) : >tools/lists && exec sleep 900 ;;
         *.xcresult) mkdir "$word" && echo "the tests ran" && exit ;;
         esac
       done
@@ -459,11 +510,12 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       try makeExecutable("\(folder)/tools/xcodebuild")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let hung = try attempt(
-        [try besideTheTests("one-gate"), "test", "p"], in: folder,
-        environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]))
+        [try besideTheTests("interrupted-gate"), "steps-that-hang", "\(folder)/tools/lists"],
+        in: folder, environment: .ofThisProcess(adding: ["PATH": "\(folder)/tools:\(path)"]),
+        stoppingAfter: secondsUntilATestGivesUp)
       #expect(hung.end == .exited(1))
       for said in [
-        "printed nothing for 5 s after these lines, so it was ended as hung",
+        "printed nothing for 1 s after these lines, so it was ended as hung",
         "no app of the run was running, so no stack was taken",
       ] {
         #expect(hung.text.asOneLog.contains(said), "\(hung.text.asOneLog)")

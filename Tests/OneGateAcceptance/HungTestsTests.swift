@@ -75,6 +75,7 @@
         : >"$1.opened"
         until [ -s "$1.none" ]; do echo waits; sleep 0.02; done
         echo "the last line before it hung"
+        : >"$1.hangs"
         exec sleep 900
         """
       try write(["silent": silent], in: folder)

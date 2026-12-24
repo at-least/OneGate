@@ -2,16 +2,17 @@ import Foundation
 
 extension Description {
   /// The parts the gate runs, as `one-gate.json` describes them. Where they are some of it alone, as a run by hand takes,
-  /// `whole` is all of it, by which a test that no step runs is told.
+  /// `whole` is all of it, by which a test that no step runs is told. `clock` is what the bounds of `attempt`'s own wait go by.
   func gateParts(
     of whole: Description? = nil, simulators: SimulatorPlaces = .ofThisMachine,
-    afterXcodesTests questions: QuestionsAfterXcodesTests = .ofThisMachine
+    afterXcodesTests questions: QuestionsAfterXcodesTests = .ofThisMachine,
+    clock: @escaping ClockOfBounds = { .now }
   ) -> [Part] {
     parts.map { part in
       Part(part.name, on: part.onlyOn) { (steps) throws(PartStopped) in
         try DescribedRun(
           of: part, in: whole ?? self, by: steps, simulators: simulators,
-          afterXcodesTests: questions
+          afterXcodesTests: questions, clock: clock
         ).run()
       }
     }
@@ -49,6 +50,7 @@ private final class DescribedRun {
   private let steps: Steps
   private let simulators: SimulatorPlaces
   private let questions: QuestionsAfterXcodesTests
+  private let clock: ClockOfBounds
   private var ended: [String: Ended] = [:]
   /// The tests `swift test list` lists of each package tested so far, by the name of the check that listed them.
   private var listed: [String: [ListedSwiftTest]] = [:]
@@ -56,13 +58,15 @@ private final class DescribedRun {
 
   init(
     of part: DescribedPart, in description: Description, by steps: Steps,
-    simulators: SimulatorPlaces, afterXcodesTests questions: QuestionsAfterXcodesTests
+    simulators: SimulatorPlaces, afterXcodesTests questions: QuestionsAfterXcodesTests,
+    clock: @escaping ClockOfBounds
   ) {
     self.part = part
     self.description = description
     self.steps = steps
     self.simulators = simulators
     self.questions = questions
+    self.clock = clock
   }
 
   func run() throws(PartStopped) {
@@ -213,6 +217,7 @@ private final class DescribedRun {
     let root: String
     let folder: String
     let udid: String?
+    let clock: ClockOfBounds
 
     func filled(_ text: String) -> String {
       text.replacing("{folder}", with: folder).replacing("{udid}", with: udid ?? "")
@@ -227,7 +232,7 @@ private final class DescribedRun {
         entry.under.map(filled) + words, in: place,
         environment: entry.environment.mapValues(filled),
         stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
-        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs)
+        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, clock: clock)
     }
 
     /// `refused` with what the entry says to do.
@@ -244,7 +249,8 @@ private final class DescribedRun {
     let root = steps.repository
     let holdsFolder = entry.filledIn.contains { $0.contains("{folder}") }
     let running = EntryRun(
-      entry: entry, root: root, folder: holdsFolder ? try steps.folder : "", udid: udid)
+      entry: entry, root: root, folder: holdsFolder ? try steps.folder : "", udid: udid,
+      clock: clock)
     switch entry.kind {
     case .run(let words): try run(words, running)
     case .swiftTest(let tests): try test(tests, running)
@@ -394,7 +400,7 @@ private final class DescribedRun {
       tests.words(["build-for-testing"], destination: destination), in: root,
       environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
-      asItHangs: nil)
+      asItHangs: nil, clock: clock)
     let buildOutput = buildLog.asOneLog
     var listed = XcodeTestsListed()
     try running.withFix {
@@ -531,7 +537,7 @@ private final class DescribedRun {
         ], destination: destination), in: running.root, environment: environment,
       stoppingAfter: running.entry.stopsAfter ?? programBound,
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
-      asItHangs: asItHangs)
+      asItHangs: asItHangs, clock: clock)
     guard end == .exited(0) else {
       throw Refused("\(why(said.asOneLog, marks: xcodeMarks))\nxcodebuild ended with \(end)")
     }
@@ -549,7 +555,7 @@ private final class DescribedRun {
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
       environment: entry.environment.mapValues(running.filled),
       stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
-      fix: entry.fix, asItHangs: nil)
+      fix: entry.fix, asItHangs: nil, clock: clock)
     let output = log.asOneLog
     try refuse(words, endedWith: end, output: output, of: entry)
     let gone = entry.leavesUnchanged.filter {
@@ -659,13 +665,19 @@ private func lastLine(of file: FileHandle) throws -> String {
   return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
+/// Tells the time the bounds of a step's program are counted by: the system's, but in a test that makes a bound run out at
+/// a moment of its own.
+typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
+
 /// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's
 /// tests did. As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
-/// go of where that is nil.
+/// go of where that is nil. Both bounds go by `clock`, but where neither `silence` nor `asItHangs` is given: ProcessRunner
+/// waits then, by the system's.
 func attempt(
   _ words: [String], in folder: String, environment: [String: String], stoppingAfter seconds: Int,
-  orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?
+  orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?,
+  clock: ClockOfBounds = { .now }
 ) throws -> (end: End, text: OutputAndErrors) {
   if silence == nil, asItHangs == nil {
     return try attempt(
@@ -690,7 +702,7 @@ func attempt(
     // printed is what tells why
     let output = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
     defer { try? output.close() }
-    var began = ContinuousClock.now
+    var began = clock()
     var (size, grew, looked) = (UInt64(0), began, began)
     while true {
       switch try program.wait(upTo: silence.map { min(1, Double($0) / 4) } ?? 1) {
@@ -700,7 +712,7 @@ func attempt(
         return (end, OutputAndErrors(asOneLog: text))
       case .running(let still): program = still
       }
-      let now = ContinuousClock.now
+      let now = clock()
       let printed = try output.seekToEnd()
       if printed != size {
         (size, grew) = (printed, now)
