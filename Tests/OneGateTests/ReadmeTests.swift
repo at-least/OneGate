@@ -192,6 +192,41 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   for machine in machines { #expect(text.contains("on GitHub's\n  `\(machine)`")) }
 }
 
+/// What is to be told of the install to a shell of each kind, and to what is no shell: a file that one of them does not read
+/// leaves `one-gate` not found.
+@Test func theREADMENamesWhereEachThatStartsOneGateFindsIt() throws {
+  let text = try readme().replacing(/\s+/, with: " ")
+  for said in [
+    "- bash: `~/.bashrc` and `~/.profile`,", "- zsh: `~/.zshenv`,",
+    "`\"$HOME/.local/bin/one-gate\" test`", "`ExecStart=%h/.local/bin/one-gate …`",
+    "`Environment=PATH=%h/.local/bin:",
+  ] {
+    #expect(text.contains(said), "README.md is to say: \(said)")
+  }
+}
+
+#if os(Linux)
+  /// Each kind of bash is started with a home folder that has the one file of it: the line stands in no other. bash is in
+  /// a session of its own, as an interactive one takes the terminal of the session it is in.
+  @Test(arguments: [(file: ".bashrc", kind: "-ic"), (".profile", "-lc")])
+  func aNewBashFindsOneGateByTheFileTheREADMENamesForIt(file: String, kind: String) throws {
+    let text = try readme()
+    let bash = try #require(text.split(separator: "\n").first { $0.hasPrefix("- bash: ") })
+    #expect(bash.contains("`~/\(file)`"))
+    let line = try #require(
+      try blocks(of: "sh", in: text).first { $0.hasPrefix("export PATH=") }, "no line to write")
+    try inFolder { home in
+      try write([file: line, ".local/bin/one-gate": "#!/bin/sh\n"], in: home)
+      try makeExecutable("\(home)/.local/bin/one-gate")
+      let found = try answer([
+        "env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin", "setsid", "--wait", "bash", kind,
+        "command -v one-gate",
+      ])
+      #expect(found == "\(home)/.local/bin/one-gate")
+    }
+  }
+#endif
+
 /// The table of the exit statuses is held row by row, by its first column. Each other sentence that gives one is held here
 /// with what it says of it, as a status that is another end's would send its reader astray; a new one is to be added.
 @Test func eachSentenceOfTheREADMEGivesTheExitStatusOfWhatItTells() throws {

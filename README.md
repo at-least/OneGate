@@ -1253,9 +1253,21 @@ install -d ~/.local/bin
 install ~/.cache/one-gate/source-0.45.1/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
-`~/.local/bin` has to be on the PATH of whatever starts `one-gate`: your shell, a git hook, a timer. Where
-`command -v one-gate` prints nothing after the install, write `export PATH="$HOME/.local/bin:$PATH"` into the file your
-shell reads as it starts (`~/.profile`, or zsh's `~/.zshenv`) and open a new shell.
+Whatever starts `one-gate` has to find it: your shell, a git hook, a timer. Where `command -v one-gate` prints nothing in
+a new shell after the install, write this line into each file named here for your shell, and open another:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+- bash: `~/.bashrc` and `~/.profile`, as an interactive shell reads the first alone and a login shell, as ssh's, the
+  second. Where `~/.bash_profile` or `~/.bash_login` is there, a login shell reads that one in place of `~/.profile`.
+- zsh: `~/.zshenv`, which every zsh reads.
+
+A git hook and a timer read none of them. A hook has the PATH of the program that started git, so it names the program
+whole: `"$HOME/.local/bin/one-gate" test`. So does a timer's unit, `ExecStart=%h/.local/bin/one-gate …`, or it has the
+folder in a PATH of its own, `Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin`, which a script it starts
+that calls `one-gate` by name needs.
 
 Where `~/.local/bin/one-gate` is a link to a program that a script of one's own installs, that script is what installs
 the new version: `install`, Linux's and macOS's alike, puts a file in the link's place and leaves the linked program as
