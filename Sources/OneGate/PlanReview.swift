@@ -609,20 +609,23 @@ private func tell(
   let words = reviewer.tell.map {
     $0 == "{repository}" ? plan.repository : $0 == "{message}" ? message : $0
   }
-  // the program alone is named, as its other words hold the whole message, which is taken out of a refusal to start it too
   let program = words[0]
-  func notTold(_ why: String) -> Refused {
-    Refused(
-      "the review is noted, and its points were not told: \(why); send \(answer) to the session of "
-        + plan.repository)
-  }
-  let (end, log): (End, OutputAndErrors)
-  do { (end, log) = try attempt(words, stoppingAfter: networkBound) } catch {
+  switch ToldASession(by: words, stoppingAfter: networkBound) {
+  case .taken: break
+  case .notSent(let why):
     try refuseIfInterrupted()
-    throw notTold("\(error)".replacing(message, with: "{message}"))
-  }
-  guard end == .exited(0) else {
-    throw notTold("\(program) ended with \(end): \(why(log.asOneLog))")
+    // a refusal to start it may hold the whole message, one of its words
+    throw Refused(
+      "the review is noted, and its points were not told: \(why.replacing(message, with: "{message}")); send "
+        + "\(answer) to the session of \(plan.repository)")
+  case .notKnown(let why):
+    let notKnown =
+      "the review is noted, and whether its points were told is not known: \(why.replacing(message, with: "{message}"))"
+      + "; look first whether the session of \(plan.repository) has them, and send it \(answer) only where it has not"
+    // a signal's own line is the last one, and says nothing of this
+    if isInterrupted { say(.failed("one-gate review: \(notKnown)")) }
+    try refuseIfInterrupted()
+    throw Refused(notKnown)
   }
   say(
     .passed(

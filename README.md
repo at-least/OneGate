@@ -155,7 +155,8 @@ system does not let it.
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
   that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
-  reviewer, its points are told to the repository's session by the program the machine's file gives, those of a long
+  reviewer, its points are told to the repository's session by the program the machine's file gives in `tell`, whose exit statuses
+  are those of `<tell>` of `one-gate test-main` (below), those of a long
   answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
@@ -1033,9 +1034,14 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since
   the last full pass and the files all was printed to go to the repository's session by `<tell> linux|macos --from
   one-gate <repository> <text>`, the system whose gate it is about, once for the same steps in `toldAgainAfter` in
-  Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
-  look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, cut to
-  `charactersOfAnAlert` there, as does a repository that could not be run for as long.
+  Sources/OneGateBackground/Schedule.swift. `<tell>` ends with 0 where the session has the
+  message, with 3 where it sent nothing, and with any other status where it does not know (its messenger gave no answer
+  in time, its connection broke), its words saying where to look. A message is sent again at each look where `<tell>`
+  ended with 3 or did not start, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift it goes to the user
+  by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as long. At any
+  other end, a signal and the bound among them, it is not sent again, as the same work would be done twice: the log and
+  the user are told once, with the program's words, that it is not known whether the session has it. An alert that did
+  not go is tried again at each look.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,

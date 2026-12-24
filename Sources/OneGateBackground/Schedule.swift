@@ -83,6 +83,9 @@ struct Known: Codable, Equatable {
     var since: Date
     /// The user was told of this failure: set only once an alert of it is delivered.
     var alerted = false
+    /// Why it is not known whether its session took it, where that is so: it is not sent again, and stands until the user
+    /// is told.
+    var notKnown: String?
     /// Which failure it tells, the same for a reminder of it `toldAgainAfter` later; nil for a `fault`, which keeps its first
     /// message and mark while it stands, and in a file an older version wrote.
     var failure: String?
@@ -292,6 +295,16 @@ func whyBusy(gatesRunning: Int, load: Double, cores: Int, freeMemory: Int) -> St
 /// How much of a message an alert to the user holds: Telegram refuses a text of over 4096 characters, and an alert
 /// refused for its length would be refused at each look.
 let charactersOfAnAlert = 3500
+
+/// What the user is told of a message that a session may have taken and may not.
+func textOfNotKnown(_ message: String, of name: String, _ why: String) -> String {
+  """
+  \(name) 的背景 gate 有事要修，但不知道它的 session 有沒有收到通知，所以不會再送一次。請先看那個 session 是不是已經在處理，還沒有的話再把通知轉給它。
+  送通知的程式說：\(why)
+  通知內容：
+  \(message)
+  """
+}
 
 /// The start of an alert's text, where a message names what failed and the files that hold the output, and that the
 /// rest is left out.

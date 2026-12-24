@@ -312,6 +312,46 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// Points told twice have the same work done twice, so they are to be sent by hand where the program that tells says that
+  /// nothing was sent, and elsewhere only after a look at whether the session has them; a signal says so too, before its
+  /// own last line.
+  @Test(arguments: [
+    ("echo 'two are open'; exit 3", 1, "exit status 3: two are open", false),
+    ("echo 'see the inbox'; exit 75", 1, "exit status 75: see the inbox", true),
+    ("echo 'broken pipe'; exit 255", 1, "exit status 255: broken pipe", true),
+    ("echo 'on its way'; kill -9 $$", 1, "signal 9: on its way", true),
+    ("kill -TERM $PPID; sleep 900", 128 + SIGTERM, "", true),
+  ])
+  func pointsThatMayHaveBeenToldAreNotAskedToBeSent(
+    tell: String, status: Int32, said: String, mayHaveThem: Bool
+  ) throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      try write(["tell": "#!/bin/sh\n\(tell)\n"], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/tell")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      #expect(ran.end == .exited(status), "\(ran.text.asOneLog)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      let program = said.isEmpty ? "" : "\(reviewed.home)/tell ended with \(said)"
+      let log = ran.text.asOneLog
+      #expect(
+        log.contains(
+          "the review is noted, and its points were not told: \(program); send \(answer) to the session of kite"
+        )
+          == !mayHaveThem, "\(log)")
+      #expect(
+        log.contains(
+          "the review is noted, and whether its points were told is not known: \(program)")
+          == mayHaveThem,
+        "\(log)")
+      #expect(
+        log.contains(
+          "; look first whether the session of kite has them, and send it \(answer) only where it has not"
+        ) == mayHaveThem,
+        "\(log)")
+    }
+  }
+
   /// A plan about quotas may be quoted in its review: one that a signal ended then is no spent quota, by which the work on
   /// the plan would pass, nor is a range's.
   @Test(arguments: ["plan", "range"])
