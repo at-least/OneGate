@@ -30,13 +30,15 @@ func runInAContainer(
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
-  try WhereAGateStopped.look(.image).writeForTheStarter()
-  guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
-    let python = try repository.files().contains(where: isPython)
-    throw Refused(missingContainerFile(swift: try toolchain(), python: python))
+  try looking(at: .containerFile) {
+    guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
+      let python = try repository.files().contains(where: isPython)
+      throw Refused(missingContainerFile(swift: try toolchain(), python: python))
+    }
   }
-  let standing = standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
-  try WhereAGateStopped.nowhereItNames.writeForTheStarter()
+  let standing = try looking(at: .image) {
+    standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
+  }
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"

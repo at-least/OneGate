@@ -1385,6 +1385,24 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
+  /// The gate knows by itself that the commit lacks the file, whatever docker answers: a mend is asked for, and no run of
+  /// the commit is named again.
+  @Test func aCommitWithNoContainerFileIsNotedAsTheCommitsFailure() throws {
+    try withAGate("true") { sent in
+      let ran = try sent.unattendedInAContainer()
+      let text = ran.text.asOneLog
+      #expect(ran.end == .exited(1), "\(text)")
+      #expect(text.contains("gate: one-gate.Dockerfile is not there, and "), "\(text)")
+      #expect(text.contains("\nMend it before new work: "), "\(text)")
+      #expect(!text.contains("mend nothing of it"), "\(text)")
+      #expect(
+        try sent.failure() == [
+          "gate: stopped at the look for one-gate.Dockerfile, before its first part, with exit status 1"
+        ], "\(text)")
+      #expect(sent.note(undecided) == nil, "\(text)")
+    }
+  }
+
   /// Here too the gate in the container ends with 0 and records no pass, by no fault of the commit's.
   @Test func aPassThatCannotBeRecordedIsNotTheCommitsFailure() throws {
     let script = "chmod 444 .git/gate-records/$(git rev-parse HEAD^{tree})"
@@ -1396,8 +1414,8 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         "\(ran.text.asOneLog)")
       #expect(
         ran.text.asOneLog.contains(
-          ": a fault of one-gate.Dockerfile that keeps its image from being built or its container from starting, or that it "
-            + "is missing, ends so too.\n"), "\(ran.text.asOneLog)")
+          ": a fault of one-gate.Dockerfile that keeps its image from being built or its container from starting ends so "
+            + "too.\n"), "\(ran.text.asOneLog)")
       #expect(ran.text.asOneLog.contains("and it recorded no pass of "), "\(ran.text.asOneLog)")
       #expect(sent.note("gate-failed") == nil)
       let note = try #require(sent.note("gate-undecided/linux"), "\(ran.text.asOneLog)")

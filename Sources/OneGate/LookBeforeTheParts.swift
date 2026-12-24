@@ -7,6 +7,8 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   case keysAndPrivateNames = "the look for keys and private repositories' names"
   case planReviews = "the look for the plans' reviews"
   case trailers = "the look at the commits' trailers"
+  /// Whether the commit has the file, which no machine and no network has a part in.
+  case containerFile = "the look for one-gate.Dockerfile"
   /// Docker's answer, the build of the image and what the Dockerfile asks of the machine.
   case image = "the container's image"
   /// Of the Swift packages this machine reads with a key, for a container that has none.
@@ -19,7 +21,9 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   var mayStopForTheMachine: Bool {
     switch self {
     case .image, .packages: true
-    case .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers: false
+    case .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers,
+      .containerFile:
+      false
     }
   }
 }

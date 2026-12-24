@@ -200,6 +200,7 @@ private func ran(
   let step = WhereAGateStopped.parts(["failed at p/a"])
   let ofTheCommit: [LookBeforeTheParts] = [
     .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers,
+    .containerFile,
   ]
   let looks = LookBeforeTheParts.allCases.map {
     (WhereAGateStopped.look($0), ofTheCommit.contains($0))
