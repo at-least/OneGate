@@ -64,7 +64,9 @@ private final class AnyErrorExpected: SyntaxVisitor {
     guard node.throwsClause == nil, node.catchClauses.count == 1,
       let clause = node.catchClauses.first,
       clause.catchItems.isEmpty, clause.body.statements.isEmpty,
-      node.body.statements.last.map({ isARecordedIssue($0.item) }) == true
+      node.body.statements.last(where: { !isABareReturn($0.item) }).map({
+        isARecordedIssue($0.item)
+      }) == true
     else { return .visitChildren }
     let isInATest = helperOfTests(around: node) == nil
     let awaiting = holdsAnAwait(node.body) ? "await " : ""
@@ -155,7 +157,11 @@ private func takesAll(_ closure: ClosureExprSyntax) -> Bool {
   return value?.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
 }
 
-/// `Issue.record(…)` and `#expect(Bool(false), …)`, with a `return` after it too.
+private func isABareReturn(_ item: CodeBlockItemSyntax.Item) -> Bool {
+  item.as(ReturnStmtSyntax.self).map { $0.expression == nil } == true
+}
+
+/// `Issue.record(…)` and `#expect(Bool(false), …)`.
 private func isARecordedIssue(_ item: CodeBlockItemSyntax.Item) -> Bool {
   if let call = item.as(FunctionCallExprSyntax.self) {
     return call.calledExpression.trimmedDescription == "Issue.record"

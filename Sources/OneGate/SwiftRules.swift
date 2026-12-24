@@ -286,6 +286,9 @@ private final class SwiftRules: SyntaxVisitor {
         + "and so needs the whole of it reads it in a file named Environment.swift")
   }
 
+  private static let whereTheFolderChanges =
+    ", and where the program changes its folder (changeCurrentDirectoryPath) before the call, the one it is in then"
+
   private func refuseArguments(
     _ node: some SyntaxProtocol, _ read: String, type: String, told: String = ""
   ) {
@@ -318,8 +321,7 @@ private final class SwiftRules: SyntaxVisitor {
     {
       refuseArguments(
         node, "\(base).currentDirectoryPath is read", type: "String",
-        told:
-          ", and where the program changes its folder (changeCurrentDirectoryPath) before the call, the one it is in then"
+        told: Self.whereTheFolderChanges
       )
     }
     return .visitChildren
@@ -420,6 +422,13 @@ private final class SwiftRules: SyntaxVisitor {
         ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
           ? $0.declName.baseName.text : nil
       }
+    let asked = node.calledExpression.as(MemberAccessExprSyntax.self)
+    if asked?.declName.baseName.text == "currentDirectory",
+      let type = asked?.base?.trimmedDescription, ["URL", "Foundation.URL"].contains(type)
+    {
+      refuseArguments(
+        node, "\(type).currentDirectory() is read", type: "URL", told: Self.whereTheFolderChanges)
+    }
     guard let called else { return .visitChildren }
     if ["getenv", "setenv", "unsetenv"].contains(called) {
       refuseEnvironment(node, "\(called)(…) is called")

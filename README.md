@@ -391,31 +391,32 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     says the same. Which targets these are SwiftPM says, asked of a package whose code names a stop: a library that at
     least one target depends on, each of these being a test's or such a library itself. One that a program is built of
     too stands, as the program is a process of its own, and so does one that a product of the package gives, and each of
-    a package with no product and no program, where what is tested is such a target too. A stop stands where no error can
-    leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that does not throw and whose type says
-    what it conforms to or inherits, or that is in an extension, as a protocol may hold it to that; and in what is no
-    function that can throw any error, as a setter, a `deinit`, a `defer` or one that `rethrows`. Not seen: a stop in a
-    closure or in the value of a stored variable (`let kites: URL = { … fatalError("…") }()`), as the syntax does not
-    tell where an error may leave a closure, and none leaves the other; test support in an Xcode project, a target that
-    no other depends on, and a trap that is no call (`list[9]`). A function made to end
-    the process, which a test calls in `#expect(processExitsWith:)`, is named too, as nothing in its own file tells it
-    from another. Its stop is written in the closure of that `#expect` instead, where `no-crash-in-tests` lets it stand;
-    where several tests need the function, it ends by `exit(1)`, or by `abort()` where the test is of a signal.
+    a package with no product and no program, where what is tested is such a target too. A stop stands where no error
+    can leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that does not throw and whose type
+    says what it conforms to or inherits, or that is in an extension, as a protocol may hold it to that, but not in a
+    `private` one, which meets no protocol's, nor by `Sendable`, which asks for no function; and in what is no function
+    that can throw any error, as a setter, a `deinit`, a `defer` or one that `rethrows`. Not seen: a stop in a closure
+    or in the value of a stored variable (`let kites: URL = { … fatalError("…") }()`), as the syntax does not tell where
+    an error may leave a closure, and none leaves the other; test support in an Xcode project, a target that no other
+    depends on, and a trap that is no call (`list[9]`). A function made to end the process, which a test calls in
+    `#expect(processExitsWith:)`, is named too, as nothing in its own file tells it from another. Its stop is written in
+    the closure of that `#expect` instead, where `no-crash-in-tests` lets it stand; where several tests need the
+    function, it ends by `exit(1)`, or by `abort()` where the test is of a signal.
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
-    name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require`
-    with `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`;
-    and a `do` whose last line records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch {}`, which
-    means the same. A bare `Error.self` stands in an extension and in a file that declares an `Error`, as it may be
-    another than Swift's. The type is named, or the case where the type is Equatable, and in a function that is no `@Test`
-    by `try #require`, as `test-decides` refuses an `#expect` there. One whose value something may
-    read stands, as that may judge the error: where it is given a name or to a call, is returned, a getter's and a
-    `switch`'s too, or is all that a closure holds whose own value is read. That is the way too where a test cannot
-    name the type. Passed over as another thing is a `do` with a `catch {}` that records nothing: it takes away what
-    may be there or not. So is a `do throws(KiteError)`, which the compiler holds to its type. Not seen: a value given
-    a name that nothing then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error
-    != nil)`), a type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
-  - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a release
-    build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
+    name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require` with
+    `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`; and a
+    `do` whose last line, but for a `return`, records an issue (`Issue.record`, `#expect(Bool(false))`) with a `catch
+    {}`, which means the same. A bare `Error.self` stands in an extension and in a file that declares an `Error`, as it
+    may be another than Swift's. The type is named, or the case where the type is Equatable, and in a function that is
+    no `@Test` by `try #require`, as `test-decides` refuses an `#expect` there. One whose value something may read
+    stands, as that may judge the error: where it is given a name or to a call, is returned, a getter's and a `switch`'s
+    too, or is all that a closure holds whose own value is read. That is the way too where a test cannot name the type.
+    Passed over as another thing is a `do` with a `catch {}` that records nothing: it takes away what may be there or
+    not. So is a `do throws(KiteError)`, which the compiler holds to its type. Not seen: a value given a name that
+    nothing then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error != nil)`), a
+    type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
+  - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
+    release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
     else { fatalError("…") }`. In a target that tests alone depend on an error that says the same is thrown, as
     `no-crash-in-test-support` wants, and each finding says so, as this rule does not ask which targets those are.
@@ -444,11 +445,11 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
     named `Environment.swift`, which a target that starts programs has.
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
-    `ProcessInfo.processInfo.arguments` and `FileManager.default.currentDirectoryPath` outside the same files, as the
-    default of a parameter too. A function that reads them by itself does another thing by who starts the program, and
-    nothing at its call says so. Not seen: the same by a name (`let files = FileManager.default`), as another type may
-    have a property of that name; `CommandLine.argc` and `unsafeArgv`; `getcwd`; and what hangs on the folder without
-    naming it, as a path that begins with no `/`.
+    `ProcessInfo.processInfo.arguments`, `FileManager.default.currentDirectoryPath` and `URL.currentDirectory()` outside
+    the same files, as the default of a parameter too. A function that reads them by itself does another thing by who
+    starts the program, and nothing at its call says so. Not seen: the same by a name (`let files =
+    FileManager.default`), as another type may have a property of that name; `CommandLine.argc` and `unsafeArgv`;
+    `getcwd`; and what hangs on the folder without naming it, as a path that begins with no `/`.
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so
@@ -586,33 +587,35 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       `&`);
     - NSMutableString's `replaceOccurrences`, and a text refused, not escaped, where it `contains("'")`.
   - `folder-list-is-sorted`, which is coming, as `one-owner` is: FileManager's `contentsOfDirectory`,
-    `subpathsOfDirectory`, `subpaths` and `enumerator`, whose list is used in the order the system gives it. That differs
-    between Linux and macOS, and on one machine between runs, so what is printed, hashed or chosen by it does too, a
-    test's answer among it. Found are, of the list or of what `map`, `filter` and their like make of it: its `first`,
-    `last` or `[0]`, or a part of it (`prefix`); the list printed, joined, encoded or written into a text; the list
-    compared by `==` with two names or more, with something `sorted` or with another such list; and a `for` over it that
-    prints, writes, hashes or adds to a text by `+=` what it goes over. It is followed along the calls, and by the name
-    that a `let` gives it in its block. The finding writes the list with its `.sorted()`, of URLs by their path.
+    `subpathsOfDirectory`, `subpaths` and `enumerator`, whose list is used in the order the system gives it. That
+    differs between Linux and macOS, and on one machine between runs, so what is printed, hashed or chosen by it does
+    too, a test's answer among it. Found are, of the list or of what `map`, `filter` and their like make of it: its
+    `first`, `last` or `[0]`, or a part of it (`prefix`); the list printed, joined, encoded or written into a text; the
+    list compared by `==` with two names or more, with something `sorted` or with another such list; and a `for` over it
+    that prints, writes, hashes or adds to a text by `+=` what it goes over, a literal of a text among what is added. It
+    is followed along the calls, and by the name that a `let` gives it in its block. The finding writes the list with
+    its `.sorted()`, of URLs by their path.
 
-    Passed over as right: a list that is counted, asked whether it is empty (`first == nil` too), searched
-    (`contains`, `first { … }`, a `filter` or a loop that compares by `==`) or put into a Set; one compared with one
-    name or none; one by a name whose `count` is looked at too; one in the message of an `#expect` or an `Issue.record`; one
-    joined to a text that is only asked what it `contains`; and a loop that
+    Passed over as right: a list that is counted, asked whether it is empty (`first == nil` too), searched (`contains`,
+    `first { … }`, a `filter` or a loop that compares by `==` the name itself, its `lastPathComponent` or its `path`) or
+    put into a Set; one compared with one name or none; one by a name whose `count` is looked at too; one in the message
+    of an `#expect` or an `Issue.record`; one joined to a text that is only asked what it `contains`; and a loop that
     hashes or writes to what each turn makes for itself. Not seen, though it may have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
-    - a loop that appends to an array, or that gives what it goes over to a function of the program's own, by which that is
-      then printed;
+    - the first of several that `first { $0.pathExtension == "json" }` chooses;
+    - a loop that appends to an array, or that gives what it goes over to a function of the program's own, by which that
+      is then printed;
     - an `enumerator` gone over by `nextObject()`, or asked for `skipDescendants()` too, which no array answers;
     - `glob`, `readdir` and the output of `ls`, `find` or another program.
   - `host-name-is-the-kernels`, which is coming, as `one-owner` is: `ProcessInfo.processInfo.hostName`, and `name` and
-    `names` of `Host.current()`, in a test too. On macOS they ask the network, which may keep the program waiting and may
-    give another name than `hostname -s`; Linux answers them by the kernel, so its gate passes. The finding gives a function to
-    copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts the name at
-    its first dot. In a test, and in a target that tests alone depend on, the function throws where that one stops the
-    program. `addresses` stands, and `localizedName`, which asks no network and is what a Mac's app shows its
-    user as the computer's name; so does a `hostName` of anything else, as a type may have a property of that
-    name. Not seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
+    `names` of `Host.current()`, in a test too. On macOS they ask the network, which may keep the program waiting and
+    may give another name than `hostname -s`; Linux answers them by the kernel, so its gate passes. The finding gives a
+    function to copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts
+    the name at its first dot. In a test, and in a target that tests alone depend on, the function throws where that one
+    stops the program. `addresses` stands, and `localizedName`, which asks no network and is what a Mac's app shows its
+    user as the computer's name; so does a `hostName` of anything else, as a type may have a property of that name. Not
+    seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe

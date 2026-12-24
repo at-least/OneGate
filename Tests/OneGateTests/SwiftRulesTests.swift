@@ -113,6 +113,7 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
     ("ProcessInfo.processInfo.arguments", "[String]"), ("ProcessInfo().arguments", "[String]"),
     ("FileManager.default.currentDirectoryPath", "String"),
     ("Foundation.FileManager().currentDirectoryPath", "String"),
+    ("URL.currentDirectory()", "URL"), ("Foundation.URL.currentDirectory()", "URL"),
   ] {
     let found = swiftFindings(
       in: "\(entry)func f(_ a: \(type) = \(read)) {}\n", of: file, builtOnMacOS: true)
@@ -135,7 +136,7 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
   "call.arguments", "process.arguments", "files.currentDirectoryPath", "arguments",
   "Kite.CommandLine.arguments", "Kite.ProcessInfo().arguments",
   "Kite.FileManager.default.currentDirectoryPath", "ProcessInfo.processInfo.processName",
-  "CommandLine.argc",
+  "CommandLine.argc", "Kite.URL.currentDirectory()", "kite.currentDirectory()",
 ])
 func anotherTypesArgumentsArePassedOver(read: String) {
   #expect(rules("let a = \(read)\n", of: "Sources/A/A.swift") == [])

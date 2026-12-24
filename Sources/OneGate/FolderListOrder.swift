@@ -155,6 +155,11 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
     } else if above.is(LabeledExprSyntax.self), let holder = above.parent?.parent {
       if let tuple = holder.as(TupleExprSyntax.self), tuple.elements.count == 1 {
         here = holder
+      } else if let macro = holder.as(MacroExpansionExprSyntax.self),
+        macro.macroName.text == "require", macro.arguments.first?.id == above.id
+      {
+        // it gives the list back
+        here = holder
       } else if holder.is(ExpressionSegmentSyntax.self) {
         // what a failed expectation says is read by whoever mends it, and held to nothing
         return isInAnExpectation(holder) ? nil : told("the list is written into a text")
@@ -232,14 +237,63 @@ private func isComparedWithNil(_ node: Syntax) -> Bool {
   return false
 }
 
-/// Whether the closure of a `filter` compares with `==`, by which one name is looked for. A call with no closure seen is
-/// taken for one.
+/// Whether the closure of a `filter` compares what it is given with `==`, by which one name is looked for. A call with no
+/// closure seen is taken for one.
 private func asksForOneName(_ call: FunctionCallExprSyntax) -> Bool {
   guard
     let closure = call.trailingClosure
       ?? call.arguments.first?.expression.as(ClosureExprSyntax.self)
   else { return true }
-  return closure.tokens(viewMode: .sourceAccurate).contains { $0.text == "==" }
+  let parameters = closure.signature?.parameterClause
+  let given =
+    parameters?.as(ClosureShorthandParameterListSyntax.self)?.first?.name
+    ?? parameters?.as(ClosureParameterClauseSyntax.self)?.parameters.first.map {
+      $0.secondName ?? $0.firstName
+    }
+  return comparesOneName(closure.statements, by: "==", among: [given?.text ?? "$0"])
+}
+
+/// Whether one side of a comparison by `mark` is the whole name of a file: one of `names`, or its `lastPathComponent` or its
+/// `path`. By a part of it, as its `pathExtension`, several files are meant.
+private func comparesOneName(
+  _ node: some SyntaxProtocol, by mark: String, among names: Set<String>
+) -> Bool {
+  let reader = Comparisons(by: mark)
+  reader.walk(node)
+  return reader.sides.contains { isTheName($0, among: names) }
+}
+
+private func isTheName(_ expression: ExprSyntax, among names: Set<String>) -> Bool {
+  if let name = expression.as(DeclReferenceExprSyntax.self) {
+    return names.contains(name.baseName.text)
+  }
+  let read = expression.as(FunctionCallExprSyntax.self)?.calledExpression ?? expression
+  guard let member = read.as(MemberAccessExprSyntax.self), let base = member.base else {
+    return false
+  }
+  return ["lastPathComponent", "path"].contains(member.declName.baseName.text)
+    && isTheName(base, among: names)
+}
+
+/// The two sides of each comparison by one operator, none within a closure, as what that is given is another thing.
+private final class Comparisons: SyntaxVisitor {
+  private(set) var sides: [ExprSyntax] = []
+  private let mark: String
+
+  init(by mark: String) {
+    self.mark = mark
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  override func visit(_ node: ExprListSyntax) -> SyntaxVisitorContinueKind {
+    let row = Array(node)
+    for (at, each) in row.enumerated()
+    where each.as(BinaryOperatorExprSyntax.self)?.operator.text == mark {
+      sides += row[max(0, at - 1)..<min(row.count, at + 2)]
+    }
+    return .visitChildren
+  }
+  override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 }
 
 /// `String` or `URL` of `compactMap { $0 as? String }`.
@@ -301,23 +355,21 @@ private final class WhatALoopDoes: SyntaxVisitor {
   private var isOfOneName = false
   /// What the loop goes over, and what it makes of that.
   private var names: Set<String>
+  /// Those of `names` that stand for the whole name of a file.
+  private var themselves: Set<String>
 
   init(goingOver pattern: PatternSyntax) {
     names = Set(
       pattern.tokens(viewMode: .sourceAccurate).compactMap {
         $0.parent?.is(IdentifierPatternSyntax.self) == true ? $0.text : nil
       })
+    themselves = names
     super.init(viewMode: .sourceAccurate)
   }
 
-  /// Whether the condition compares what the loop goes over by `==`.
+  /// Whether the condition compares the name that the loop is at by `==`.
   func asksForOneName(_ condition: some SyntaxProtocol) -> Bool {
-    compares(condition, by: "==")
-  }
-
-  private func compares(_ condition: some SyntaxProtocol, by mark: String) -> Bool {
-    isOfTheList(condition)
-      && condition.tokens(viewMode: .sourceAccurate).contains { $0.text == mark }
+    comparesOneName(condition, by: "==", among: themselves)
   }
 
   /// Whether what is printed, hashed or written goes to something of this turn of the loop alone: made in its body, or told
@@ -332,7 +384,8 @@ private final class WhatALoopDoes: SyntaxVisitor {
   // of the names one is meant there, and what is done with it is done once
   override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
     if asksForOneName(node.conditions) { return .skipChildren }
-    if compares(node.conditions, by: "!="), node.body.statements.count == 1,
+    if comparesOneName(node.conditions, by: "!=", among: themselves),
+      node.body.statements.count == 1,
       node.body.statements.first?.item.is(ContinueStmtSyntax.self) == true
     {
       isOfOneName = true
@@ -344,7 +397,7 @@ private final class WhatALoopDoes: SyntaxVisitor {
     return .visitChildren
   }
   override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
-    isOfTheList(node.subject) ? .skipChildren : .visitChildren
+    isTheName(node.subject, among: themselves) ? .skipChildren : .visitChildren
   }
 
   private func isOfTheList(_ node: some SyntaxProtocol) -> Bool {
@@ -358,7 +411,10 @@ private final class WhatALoopDoes: SyntaxVisitor {
   override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
     if let name = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text {
       made.insert(name)
-      if let value = node.initializer, isOfTheList(value) { names.insert(name) }
+      if let value = node.initializer?.value {
+        if isOfTheList(value) { names.insert(name) }
+        if isTheName(value, among: themselves) { themselves.insert(name) }
+      }
     }
     return .visitChildren
   }
@@ -380,17 +436,37 @@ private final class WhatALoopDoes: SyntaxVisitor {
     return .visitChildren
   }
 
-  /// `text += "\(name)\n"`: of a sum of numbers or of a list the right side is no literal of a text.
+  /// `text += "\(name)\n"` and `text += name + "\n"`: of a sum of numbers or of a list no part is a literal of a text.
   override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
     let row = node.elements
     if row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+=",
-      row.dropFirst(2).first?.is(StringLiteralExprSyntax.self) == true, isOfTheList(row),
+      isAText(row.dropFirst(2)), isOfTheList(row),
       !isOfOneName, row.first.map(isOfOneTurn) != true
     {
       found.append(("a loop writes its names into a text", Syntax(node)))
     }
     return .visitChildren
   }
+}
+
+/// Whether a literal says that the value of the row is a text: one of the parts that `+` joins, one after `??`, or one that
+/// a `? :` gives. A literal that something is compared with or that a call is given says nothing of it.
+private func isAText(_ row: some Collection<ExprSyntax>) -> Bool {
+  func isAText(_ part: ExprSyntax) -> Bool {
+    if part.is(StringLiteralExprSyntax.self) { return true }
+    if let tuple = part.as(TupleExprSyntax.self), tuple.elements.count == 1,
+      let only = tuple.elements.first?.expression
+    {
+      return OneGate.isAText(only.as(SequenceExprSyntax.self).map { Array($0.elements) } ?? [only])
+    }
+    return false
+  }
+  if let at = row.firstIndex(where: { $0.is(UnresolvedTernaryExprSyntax.self) }) {
+    return row[at].as(UnresolvedTernaryExprSyntax.self).map { isAText($0.thenExpression) } == true
+      || OneGate.isAText(row[at...].dropFirst())
+  }
+  let marks = row.compactMap { $0.as(BinaryOperatorExprSyntax.self)?.operator.text }
+  return marks.allSatisfy { ["+", "??"].contains($0) } && row.contains(where: isAText)
 }
 
 /// The first use of the list by the name that a `let` gives it, in the statements after it, or in the body of the `if` that

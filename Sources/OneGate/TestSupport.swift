@@ -68,19 +68,29 @@ func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
 }
 
 /// Whether something else may have the function not throw: its type names what it takes its shape from, or is extended,
-/// so that another file may.
+/// so that another file may. `Sendable` and a `~Copyable` ask for no function, and none is met by a `private` one.
 private func mayBeHeldToNotThrow(_ function: some SyntaxProtocol) -> Bool {
-  var above = function.parent
+  var above: Syntax? = Syntax(function)
   while let here = above {
     // one within another's body is that one's alone
     if here.is(CodeBlockItemSyntax.self) { return false }
     if here.is(ExtensionDeclSyntax.self) { return true }
     if let type = here.asProtocol((any DeclGroupSyntax).self) {
-      return type.inheritanceClause != nil
+      return type.inheritanceClause?.inheritedTypes.contains { !asksForNoFunction($0.type) } == true
+    }
+    let modifiers = here.asProtocol((any WithModifiersSyntax).self)?.modifiers
+    if modifiers?.contains(where: { $0.name.text == "private" && $0.detail == nil }) == true {
+      return false
     }
     above = here.parent
   }
   return false
+}
+
+private func asksForNoFunction(_ type: TypeSyntax) -> Bool {
+  if type.is(SuppressedTypeSyntax.self) { return true }
+  let named = type.as(AttributedTypeSyntax.self)?.baseType ?? type
+  return ["Sendable", "Swift.Sendable"].contains(named.trimmedDescription)
 }
 
 /// Those of `files`, Swift files of `repository`, that are of a target which tests alone are built of, and that name a stop

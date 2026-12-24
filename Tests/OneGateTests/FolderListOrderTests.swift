@@ -54,6 +54,52 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "a loop writes them one after another"
   ),
   ("let all = try \(names)\nprint(all.count)\nlet other = 1\n", ""),
+  // of one ending there may be several
+  (
+    "let a = try \(urls).filter { $0.pathExtension == \"json\" }.first",
+    "the first of the list is taken"
+  ),
+  (
+    "let a = try \(urls).filter { url in \"json\" == url.pathExtension }.first",
+    "the first of the list is taken"
+  ),
+  (
+    "for url in try \(urls) where url.pathExtension == \"json\" { print(url) }",
+    "a loop prints its names"
+  ),
+  (
+    "for url in try \(urls) { guard url.pathExtension == \"json\" else { continue }; print(url) }",
+    "a loop prints its names"
+  ),
+  (
+    "for url in try \(urls) { let ending = url.pathExtension; if ending == \"json\" { print(url) } }",
+    "a loop prints its names"
+  ),
+  (
+    "for url in try \(urls) { if url.pathExtension != \"json\" { continue }; print(url) }",
+    "a loop prints its names"
+  ),
+  (
+    "for url in try \(urls) { switch url.pathExtension { case \"json\": print(url)\ndefault: break } }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { if !known.contains(where: { $0 == name }) { print(name) } }",
+    "a loop prints its names"
+  ),
+  ("for name in try \(names) { text += name + \"\\n\" }", "a loop writes its names into a text"),
+  (
+    "for name in try \(names) { text += (\"- \" + name) }", "a loop writes its names into a text"
+  ),
+  (
+    "for name in try \(names) { text += name.isEmpty ? \"\" : name }",
+    "a loop writes its names into a text"
+  ),
+  (
+    "let a = try #require(files.enumerator(at: u, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.first",
+    "the first of the list is taken"
+  ),
+  ("print(try #require(files.subpaths(atPath: p)))", "the list is printed"),
   ("let all = try \(names)\nlet other = 1\nprint(all)", "the list is printed in line 4"),
   ("guard let all = try? \(names) else { return }\nprint(all)", "the list is printed in line 3"),
   ("if let all = try? \(names) {\nprint(all)\n}", "the list is printed in line 3"),
@@ -79,6 +125,15 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "for name in try \(names) { try files.removeItem(atPath: name) }",
   "for name in try \(names) { size += sizes[name] ?? 0 }",
   "for name in try \(names) { print(\".\") }",
+  "for name in try \(names) { size += name == \"a\" ? 1 : 0 }",
+  "for name in try \(names) { size += sizes[name] ?? count(of: name + \".a\") }",
+  "for name in try \(names) { all += [name + \".a\"] }",
+  "let a = try \(urls).filter { $0.lastPathComponent == \"a\" }.first",
+  "let a = try \(urls).filter { (url: URL) in url.path() == p }.first",
+  "for url in try \(urls) where p == url.path { print(url) }",
+  "for url in try \(urls) { let name = url.lastPathComponent; guard name == \"a\" else { continue }; print(url) }",
+  "for url in try \(urls) { switch url.lastPathComponent { case \"a\": print(url)\ndefault: break } }",
+  "let all = try #require(files.subpaths(atPath: p))\n#expect(all.contains(\"a\"))",
   "for name in try \(names) { try Data().write(to: at(name)) }", "return try \(names)",
   "try use(\(names))", "for name in try \(names) where name == \"a\" { print(name) }",
   "for name in try \(names) { if name == \"a\" { print(name) } }",
@@ -152,3 +207,29 @@ private func mended(_ line: String) throws -> String {
     for (list, mend) in zip(lists, mends) { #expect(list == all.sorted(), "\(mend)") }
   }
 }
+
+#if os(Linux)
+  /// Beside the macros of a test, each mend is built with those.
+  @Test func eachMendInATestIsBuilt() throws {
+    let list = "files.enumerator(at: u, includingPropertiesForKeys: nil)"
+    let mends = try [
+      "print(try #require(\(list)).compactMap { $0 as? URL }.first ?? u)",
+      "for case let url as URL in try #require(\(list)) { print(url.path) }",
+      "print(try #require(files.subpaths(atPath: p)))",
+      "for url in try \(urls) where url.pathExtension == \"json\" { print(url) }",
+      "print(try \(urls).filter { $0.pathExtension == \"json\" }.first ?? u)",
+      "var text = \"\"; for name in try \(names) { text += name + \"\\n\" }; print(text)",
+    ].map(mended)
+    for mend in mends { #expect(found(in: mend) == [], "\(mend)") }
+    let tests = mends.enumerated().map { "@Test func a\($0)() throws { \($1) }\n" }.joined()
+    let text = """
+      import Foundation
+      import Testing
+      let p = "/kites"
+      let u = URL(fileURLWithPath: p)
+      var files: FileManager { .default }
+      \(tests)
+      """
+    try inFolder { folder in try buildTestsByTheStandard(text, in: folder) }
+  }
+#endif

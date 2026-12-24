@@ -25,6 +25,7 @@ private func found(in body: String, isInATest: Bool = true) -> [String] {
   "let a = try inFolder { b in\n#expect(throws: (any Error).self) { try f() }\nreturn b }",
   "#expect { try f() } throws: { _ in true }", "#expect { try f() } throws: { _ in return true }",
   "do { try f(); Issue.record(\"nothing was thrown\") } catch {}",
+  "do { try f(); Issue.record(\"nothing was thrown\"); return } catch {}",
   "do { try f(); #expect(Bool(false), \"nothing was thrown\") } catch { /* as it should */ }",
 ])
 func anExpectationOfAnyErrorIsFound(body: String) {
@@ -49,7 +50,7 @@ func anExpectationOfAnyErrorIsFound(body: String) {
   "enum Error: Swift.Error {}\n#expect(throws: Error.self) { try f() }",
   "typealias Error = Kite.Error\n#expect(throws: Error.self) { try f() }",
   // the first takes away what may be there or not, and the others judge what is thrown
-  "do { try remove() } catch {}",
+  "do { try remove() } catch {}", "do { try remove(); return } catch {}",
   "do { try f(); Issue.record(\"nothing was thrown\") } catch let error as Kite {}",
   "do { try f(); Issue.record(\"nothing was thrown\") } catch { #expect(error is Kite) }",
 ])
@@ -139,6 +140,7 @@ private let asNoTest = "in a function that throws, as this one is no @Test"
         "await #expect(throws: (any Error).self) { try await g() }",
         "do { try f(); Issue.record(\"a\") } catch {}",
         "do { try await g(); Issue.record(\"a\") } catch {}",
+        "do { try f(); Issue.record(\"a\"); return } catch {}",
         "do { let got = try h(); Issue.record(\"it gave \\(got)\") } catch {}",
       ]
     var tests: [String] = []
@@ -191,21 +193,7 @@ private let asNoTest = "in a function that throws, as this one is no @Test"
       \(tests.joined(separator: "\n"))
 
       """
-    struct Target: Decodable {
-      struct Paths: Decodable { let runtimeResourcePath: String }
-      let paths: Paths
-    }
-    let target = try JSONDecoder().decode(
-      Target.self, from: Data(try answer(["swiftc", "-print-target-info"]).utf8))
-    try inFolder { folder in
-      try write(["a.swift": text], in: folder)
-      try buildByTheStandard(
-        ["a.swift"],
-        options: [
-          "-parse-as-library", "-emit-library", "-plugin-path",
-          "\(target.paths.runtimeResourcePath)/host/plugins/testing",
-        ], in: folder)
-    }
+    try inFolder { folder in try buildTestsByTheStandard(text, in: folder) }
   }
 #endif
 
