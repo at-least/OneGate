@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -62,14 +63,14 @@ private func reviewed(
     try git(["init", "--quiet", "--bare", "--initial-branch=main", kite], in: folder)
     try git(["remote", "add", "origin", kite], in: checkout)
     try git(["push", "--quiet", "origin", "main"], in: checkout)
+    try git(["remote", "set-head", "origin", "main"], in: checkout)
     let folders = Folders(checkout: checkout, origin: origin, home: home)
     try prepare(folders)
-    var said: [String] = []
-    let say: (Line) -> Void = {
-      if case .passed(let text) = $0 {
-        said.append(text)
-      } else if case .failed(let text) = $0 {
-        said.append(text)
+    // the lines of a run may come from threads of its own
+    let lines = Mutex<[String]>([])
+    let say: @Sendable (Line) -> Void = { line in
+      switch line {
+      case .passed(let text), .failed(let text): lines.withLock { $0.append(text) }
       }
     }
     var refused: String?
@@ -83,7 +84,7 @@ private func reviewed(
     let back = try readBack.map {
       try gitAnswer(["--git-dir", origin, "show", "main:\($0)"], in: folder) + "\n"
     }
-    return (said, refused, back ?? "")
+    return (lines.withLock { $0 }, refused, back ?? "")
   }
 }
 
@@ -199,8 +200,9 @@ func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why:
   #expect(said == [])
   #expect(
     refused
-      == "\(why)run one-gate review findings for every open finding, or one-gate review findings --newest <n> for the "
-      + "newest n")
+      == "\(why)run one-gate review findings for every open finding, with --not-reviewed after it for those that lie in "
+      + "paths that are not reviewed or --not-taken-up for those closed as not taken up, and with --newest <n> last for the "
+      + "newest n of them")
 }
 
 /// A file a killed run wrote in OneGate's clone, which origin changed since, is put back as origin has it, and so is a
@@ -288,7 +290,9 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
       )
       .replacingOccurrences(
         of: "A run that shows it.\n",
-        with: "A run that shows it.\n\n## Closed\n\nHeld, and mended in commit \(mending).\n"))
+        with:
+          "A run that shows it.\n\n## Closed at \(closedAt.output.1)\n\nHeld, and mended in commit \(mending).\n"
+      ))
 }
 
 /// Git warns of a folder of objects the checkout borrows from that is gone, and names the commit all the same.
@@ -336,11 +340,11 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     readBack: "\(id).md")
   #expect(refused == nil, "\(refused ?? "")")
   #expect(back.contains("\noutcome: no-fault\n"))
-  #expect(back.hasSuffix("\n\n## Closed\n\nDid not hold: the test reads another file\n"))
+  #expect(back.hasSuffix("\n\nDid not hold: the test reads another file\n"), "\(back)")
 }
 
-/// A push origin refuses closes nothing and says to run the command again, which then closes it: what the first left
-/// in OneGate's clone is gone.
+/// A push that origin refuses though no other came first closes nothing and is not tried again: the refusal has git's words
+/// and says to run the command again, which then closes it, as what the first left in OneGate's clone is gone.
 @Test func aRefusedPushClosesNothingAndTheSameCommandAgainCloses() throws {
   let id = "kite/range-a-agy-1"
   let words = ["close", id, "no-fault", "why"]
@@ -351,7 +355,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     readBack: "\(id).md",
     prepare: { folders in
       try write(
-        ["pre-receive": "#!/bin/sh\necho another machine pushed first >&2\nexit 1\n"],
+        ["pre-receive": "#!/bin/sh\necho tried >>tried; echo no push is taken today >&2\nexit 1\n"],
         in: "\(folders.origin)/hooks")
       try makeExecutable("\(folders.origin)/hooks/pre-receive")
     },
@@ -360,19 +364,25 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
         ["--git-dir", folders.origin, "show", "main:\(id).md"], in: folders.home)
       inTheClone = try String(
         contentsOfFile: "\(folders.home)/\(findingsCloneInHome)/\(id).md", encoding: .utf8)
+      let tried = try String(contentsOfFile: "\(folders.origin)/tried", encoding: .utf8)
+      #expect(tried == "tried\n")
       try FileManager.default.removeItem(atPath: "\(folders.origin)/hooks/pre-receive")
       try review(words, in: folders.checkout, home: folders.home, say: { _ in })
     })
-  #expect(refused?.contains("another machine pushed first") == true, "\(refused ?? "no refusal")")
-  #expect(refused?.contains("another push came first, run the same command again") == true)
+  #expect(refused?.contains("no push is taken today") == true, "\(refused ?? "no refusal")")
+  #expect(
+    refused?.contains(
+      "no other push came first: mend what git's words name, then run the same command again")
+      == true,
+    "\(refused ?? "no refusal")")
   #expect(between.contains("state: open"))
   #expect(inTheClone.contains("state: open"))
   #expect(back.contains("state: closed"))
-  #expect(back.components(separatedBy: "## Closed").count == 2)
+  #expect(back.components(separatedBy: "## Closed at ").count == 2)
 }
 
 /// Each mistake in a close is refused and nothing is pushed: a commit the checkout lacks, another repository's
-/// finding, one that is not there, one already closed, a commit origin does not hold, and no outcome.
+/// finding, one that is not there, one closed as that outcome already, a commit origin does not hold, and no outcome.
 @Test(
   arguments: [
     (["close", "kite/range-a-agy-1", "mended", "abcdef1"], "there is no commit abcdef1 in "),
@@ -387,7 +397,7 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
     (["close", "kite/range-z-agy-1", "no-fault", "why"], "there is no "),
     (
       ["close", "kite/range-d-agy-1", "no-fault", "why"],
-      "was closed at 2026-12-21T11:00:00+0800 as mended"
+      "was closed as no-fault already, at 2026-12-21T11:00:00+0800"
     ),
     (["close", "kite/range-a-agy-1", "fixed"], "`fixed` says no outcome"),
     (["close", "kite/range-a-agy-1", "no-fault", " "], "no-fault takes why it is none"),
@@ -398,7 +408,7 @@ func aMistakenCloseIsRefusedAndNothingIsPushed(words: [String], refusal: String)
   var closed = findingFile(raised: "2026-12-21T11:00:00+0800", title: "Closed", state: "closed")
   closed = closed.replacingOccurrences(
     of: "system: linux\n",
-    with: "system: linux\noutcome: mended 1234567\nclosed: 2026-12-21T11:00:00+0800\n")
+    with: "system: linux\noutcome: no-fault\nclosed: 2026-12-21T11:00:00+0800\n")
   closed = closed.replacingOccurrences(
     of: "raised: 2026-12-21T11:00:00+0800\n", with: "raised: 2026-12-21T09:00:00+0800\n")
   let (_, refused, back) = try reviewed(

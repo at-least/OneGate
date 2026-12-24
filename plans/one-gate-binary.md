@@ -434,11 +434,13 @@ hold where this says nothing.
   read the word `plan`), so a range's line on a commit that added a plan, and a `start` line, release no plan; a test
   holds that.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
-  first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
-  repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
-  --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
-  plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan
-  waits for one range's turn of each at most; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
+  first commit is 24 hours old, as the old program waited for no commit to come on top for a day; where more commits
+  wait than one review is given, the range waits for none and is due at once. One range of a
+  repository by a reviewer at a time, under the lock R1 has. A run of `one-gate review waiting
+  --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, has as many
+  reviews of a reviewer under way as the machine's file says, the plans waiting first, as a plan holds work back, then the
+  ranges, the one due longest first, and goes on until nothing is due, its machine's file changes to one that is refused or gives another memory of all reviews, or the
+  program is replaced by another version; a range's turn has a bound of its own, longer than a plan's. `one-gate review range`, in a
   checkout, reviews its range now, due or not, for a run by hand. One review is given 50 commits at most: where more
   wait, the range ends at the last commit of the branch's first parents that no more lead to, as a range too large for
   its turn would fail each day and be larger each time. The range is looked for again once the reviewer's lock is held,
@@ -472,9 +474,9 @@ hold where this says nothing.
   `range-<B12>-<reviewer>-<n>/`, in the same commit. A review that failed is one finding `kind: failed` of the range, which
   says why and when it is tried again, and which the next finished review of a range holding B closes with a third
   outcome, `reviewed <A>..<B>`, beside `mended` and `no-fault`. The findings of a review are one commit, its points
-  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); where the
-  findings' push is refused the review is lost but for its answer, and the next run reviews the range again, as another
-  machine's push in that second is rare. A run that finds findings of B and its reviewer
+  and their proofs, pushed before the note on B, which is written as R1 writes its own (`appendNote`); where another
+  machine's push came first, the findings are worked out anew over what then stands and pushed again, a few times, and
+  where the push is refused all the same the review is lost but for its answer, and the next run reviews the range again. A run that finds findings of B and its reviewer
   standing with no note on B (the last run ended between its two pushes) writes the note from them, the count of their
   points, closed ones too, and reviews nothing. Findings of ranges are shown at a session's start and sent to no
   session.
@@ -496,6 +498,8 @@ hold where this says nothing.
   findings and lock, one's spent quota or failure leaves the others their turn, and a plan is released by the first
   finished review of any, as the gate has read the notes all along; the others' points are told as they come. A spent
   quota or a failure is noted on a plan once each reviewer has answered, as "What its own plan has to answer" says.
+  Each entry's `at-once` is how many of its reviews a run of the timer has under way at the most.
+  The key `memory` is the most that all reviews of the machine take together, by a slice that each sandbox stands in.
   The key `shown` lists the paths of the machine's own tools that a review's sandbox shows.
 - **A sign-in that is renewed in use** (Claude's, whose renewal gives a new token to renew by) is not copied, as a copy
   renewed in a sandbox may end the machine's own. Such a reviewer's key `environment` gives variables, each by the name
@@ -595,8 +599,8 @@ What its own plan has to answer, found by a review of this one:
   stays `refs/notes/commit-review/`, as the notes of the standing plans are there; the command a refusal names is
   `one-gate review plan <commit>`.
 - All that a review may write is in one folder of its own on the machine: the copy of a range, the agent's home and
-  session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One turn of a reviewer
-  runs at a time, under a lock of that reviewer whose file stays.
+  session, the caches, what it found, `/tmp`. The folder is deleted once its review has ended. One review of a
+  repository by a reviewer runs at a time, under a lock of the two whose file stays.
 - The agent reads the range's commits, and a file that holds a secret may stand in any of them, so a clone with that
   file taken out of the checkout still gives it. Where the range is a line of commits on from its first one's parent, as
   most are, and no tree of it or of that parent holds such a file, the copy is a shallow clone cut at that parent, with

@@ -6,6 +6,7 @@ package struct Description: Equatable, Sendable {
   package var lock: String?
   package var frozen: [String: String] = [:]
   package var simulatorKeepers: [String] = []
+  package var notReviewed: [PathNotReviewed] = []
   package var parts: [DescribedPart] = []
 }
 
@@ -120,6 +121,7 @@ struct DescriptionReader {
     }
     made.frozen = self.textsByName(.frozen, of: fields) ?? [:]
     made.simulatorKeepers = self.texts(.simulatorKeepers, of: fields) ?? []
+    made.notReviewed = self.pathsNotReviewed(of: fields)
     guard let parts = self.list(.parts, of: fields) else {
       if fields.members[.parts] == nil {
         refuse(
@@ -668,7 +670,9 @@ struct DescriptionReader {
     of value: JSONWithLines, what: String, in place: DescribedPlace
   ) -> Fields? {
     guard case .object(let members) = value.value else {
-      let key = DescriptionKey.allCases.first { "\"\($0.rawValue)\"" == place.rawValue }
+      let key = DescriptionKey.allCases.first {
+        place.rawValue.hasSuffix("\"\($0.rawValue)\"")
+      }
       refuse(
         value.line,
         "\(value.said) stands where \(place.rawValue) has to: write an object, \(key?.example ?? "{ … }")"
@@ -717,7 +721,7 @@ struct DescriptionReader {
       : "it is a file: write its folder, \"\(holding)\""
   }
 
-  private var folders: [String] {
+  var folders: [String] {
     files.flatMap { file in
       file.indices.filter { file[$0] == "/" }.map { String(file[..<$0]) }
     }
