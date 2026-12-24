@@ -30,6 +30,21 @@ func aThreadHasWhatTheWorkThatStartedItHas(isOfTheCall: Bool) throws {
   #expect(all == (1...3).map { ["the wait \($0) in the check", "true", "true", "true"] })
 }
 
+/// What runs beside the thread that says where the run is says no place of its own, nor do the threads it starts; and once
+/// it is over this thread's own say theirs again.
+@Test func aThreadBesideTheOneThatSaysThePlaceSaysNone() {
+  @Sendable func seen(_ item: Int) -> String {
+    during("the wait \(item)") { PlaceOfAThread.current ?? "none" }
+  }
+  during("the run") {
+    let beside = besideTheThreadThatSaysThePlace {
+      [seen(0)] + eachOnAThread([1, 2], atMost: 2, seen)
+    }
+    #expect(beside == ["the run", "the run", "the run"])
+    #expect(seen(3) == "the wait 3 in the run")
+  }
+}
+
 /// Each waits for a lock of its own meanwhile, and has its own wait left out of its time; the one that ends first is told
 /// once the other has ended, by its own time.
 @Test func theTimesOfChecksSideBySideAreEachTheirOwn() throws {

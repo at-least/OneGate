@@ -162,18 +162,35 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
   raised, in that same order; its first line says how many are open and how many of them it shows, and its last, which
-  begins as no finding's does, how many it does not. `one-gate review close <id> mended <commit>`, the commit of the
-  checkout that mends it, on a branch of origin, or `one-gate review close <id> no-fault "<why>"` closes one of them and
-  pushes that. The findings are a private repository, which the machine's file `~/.config/one-gate/review.json` names by
-  its key `findings`, the repository's git address, and OneGate keeps its own clone of them in
-  `~/.cache/one-gate/findings`, made origin's main again by each command; a push that origin refuses closes nothing and
-  says to run the command again.
+  begins as no finding's does, how many it does not. A point of which every file named lies in a path that
+  `"not-reviewed"` of `one-gate.json` names at origin's default branch is no session's to handle: the list leaves it out
+  and says how many those are, and `one-gate review findings --not-reviewed` lists them. One that names a file outside
+  too, or none that is there, stays in the list (`FilesOfATree` in Sources/OneGate/FilesNamed.swift says how a point's words are read).
+  `one-gate review findings --not-taken-up` lists the findings closed so (below).
+- `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
+  `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
+  closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody
+  weighed them, as points of a part that stands still. Where one of the ids cannot be closed none is, and the refusal
+  names each such id. One that was closed may be closed anew as another outcome, which puts a wrong closing right: its
+  header has the last outcome, and its text keeps each closing with its time. The findings are a private repository,
+  which the machine's file `~/.config/one-gate/review.json` names by its key `findings`, the repository's git address,
+  and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command.
+  Where another machine's push came first, what is to be written is worked out anew by what then stands and pushed again,
+  `pushesOfOneChange` times (Sources/OneGate/Review.swift) at the most, here as for the findings and the notes of a review; a
+  push that git ended as failed and that origin holds all the same is done, and not made again; a
+  push that origin refuses for another reason closes nothing, and is refused with git's words.
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
-  Sources/OneGate/PlanReview.swift says the keys of one), one review of a reviewer at a time. Each runs in a sandbox of
+  Sources/OneGate/PlanReview.swift says the keys of one), one review of a repository by a reviewer at a time. An entry's `at-once` is how
+  many reviews of ranges and plans that reviewer has under way at the most in a run of `one-gate review waiting` (below); a
+  command by hand is not counted in it. Each runs in a sandbox of
   its own, a unit of the user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
+  The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
+  the bound that each has: OneGate gives it to the slice of the user's systemd that every sandbox stands in, before the
+  first starts, with a weight on the processors below that of the user's other services, and refuses a run whose slice has
+  another of either.
   It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
   (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
@@ -194,13 +211,50 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
   commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
   finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
-  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. A
-  spent quota is said and nothing of it is noted or filed, so the range stays due as it was and the next run tries it
-  again. A repository the reviewer has reviewed no range of has a start noted on its default branch's tip, and its
-  ranges begin after it. `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
-  clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
-  which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
-  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is).
+  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. The paths
+  that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
+  in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
+  every commit changes such paths alone starts no reviewer and is noted as finished with 0 points. The note says beside a
+  range's end what was passed over and each entry that came or went (`RangeNotReviewed` in
+  Sources/OneGate/NotReviewed.swift). Where an entry went, no later range holds what was passed over, so each reviewer
+  reads its path whole, once, as it stood at that range's end: in parts of at most `partOfAPathBound` bytes
+  (Sources/OneGate/PathReads.swift), each a turn of its own with the whole tree, the list of its files and the patches of
+  the commits that were passed over, the newest `patchesOfAPart` of them, noted on the same commit. A turn has to say
+  which files it did not read whole. Where it names one, says nothing of them or fails, its points are kept, and the part
+  is due again a day later with those files alone; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
+  someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
+  entry that comes back ends the parts left of its files, and each run says how many are open, and how many
+  findings that name files of the path were closed as not taken up. A range's spent quota is said and nothing of it is
+  noted or filed, so the range stays due as it was and the next run tries it again; so it is with a part, but for the
+  points it had written by then, which are kept and noted. A repository the reviewer has reviewed no range of has a start
+  noted on its default branch's tip, and its ranges begin after it.
+  `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews what waits in the
+  clones side by side, as many reviews of a reviewer at once as its `at-once` says, and one of a repository by a reviewer at
+  a time; two reviewers may have the same repository at once. It looks at the clones, gives each free place of a reviewer
+  what comes first, waits until a review ends and looks again, until nothing is under way and nothing begins. First come the
+  plans with no review by that reviewer noted (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a
+  reviewer that is new there), then the range due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is,
+  which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
+  of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
+  says each case). Each line of a review names its repository and its reviewer. A review by hand is counted in no
+  `at-once`, and one of the same reviewer and repository waits for the other. What an error ended
+  is tried again in the same run: after an hour where no reviewer had been started, and where a review was made and its
+  end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
+  the next run, which knows nothing of it, tries it at once. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
+  looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. A reviewer whose
+  quota is spent begins nothing for `quotaRest` (Sources/OneGate/ReviewsUnderWay.swift), then tries one review, and all of
+  its places are free again once that says the quota is back; the others' reviews go on, and a run in which only such a
+  reviewer has anything left ends, so that the next one tries. The machine's
+  file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
+  run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
+  since the run began, and another `memory` in the machine's file, but that the run says so and ends well, so that the timer
+  starts the next one, which is the new version or sets that bound.
+  Nothing bounds a run but what is due, and a reviewer that answers nothing is ended after its review's own bound, as a
+  failure. A stop of the run (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and
+  begins nothing more.
+  How far each reviewer is behind is one line with the words `is behind by`, as the run begins, after each end and as its
+  last lines: all commits that wait for it, due or not, the first one's time, and what holds it up, as `at-once`, a spent
+  quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
@@ -219,7 +273,9 @@ is `true` is left out where it is not so.
 | the file | `"lock": "example"` |
 | the file | `"frozen": { "server/migrations/0001.sql": "<its SHA-256>" }` |
 | the file | `"simulator-keepers": ["scripts/simulators.sh"]` |
+| the file | `"not-reviewed": [{ "path": "Sources/Renderer/", "why": "the port stands still until the user opens it" }]` |
 | the file | `"parts": [{ "part": "server", "steps": [ … ] }]` |
+| an entry of "not-reviewed" | `"path": "Sources/Renderer/"` |
 | a part | `"part": "server"` |
 | a part | `"checks": [{ "check": "build", "run": ["swift", "build"], "fix": "mend the errors above" }]` |
 | a part | `"steps": [{ "step": "unit", "run": ["scripts/test.sh"], "reads": ["server"], "fix": "mend the test" }]` |
@@ -251,7 +307,7 @@ is `true` is left out where it is not so.
 | a check, a step | `"prints": ["error: no such member"]` |
 | a check, a step | `"leaves-unchanged": ["server/API.generated.swift"]` |
 | a check, a step | `"says": "news: "` |
-| a part, a check, a step | `"why": "its tests read README.md's example"` |
+| an entry of "not-reviewed", a part, a check, a step | `"why": "its tests read README.md's example"` |
 | a check, a step | `"fix": "mend what the compiler says above"` |
 | a check, a step | `"prints-its-fix": true` |
 | "ships" | `"files": ["server/.build/release/server"]` |
@@ -312,6 +368,9 @@ is `true` is left out where it is not so.
   nothing else of the standard, as the mend of a finding would change it.
 - `"simulator-keepers"` names the files of the one repository that keeps a Mac's own simulators, which the rule on
   simulators, below, leaves; a file in which that rule finds nothing is refused there.
+- `"not-reviewed"` names each path that `one-gate review` asks no reviewer about, as of a part that stands still until
+  its owner opens it, and why: a file, a folder with a / behind it, or `./`, the whole repository. A path that names no
+  file git lists, one inside another entry's and `one-gate.json` itself, which is always reviewed, are refused.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
   below). The others know a tool's tests, and refuse a run that passed with fewer than there are:

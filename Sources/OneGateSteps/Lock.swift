@@ -103,7 +103,8 @@ private func holdToTheEnd(_ lock: Lock, sayingEach period: Duration, say: (Line)
 }
 
 /// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the file
-/// guards. `flock` is the system's, which a test gives another of.
+/// guards. Two threads of one process wait for each other as two processes do, and one that holds it already waits for
+/// itself without end. `flock` is the system's, which a test gives another of.
 package func whileHolding<Made>(
   _ path: String, what: String, sayingEach period: Duration = .seconds(60),
   flock: CallOfFlock = flock, say: (Line) -> Void, _ work: () throws -> Made

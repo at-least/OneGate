@@ -29,6 +29,26 @@ private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"
   #expect(words.suffix(4) == ["catatonit", "--", "fake", "a $prompt"])
 }
 
+/// Every review's unit stands in the one slice that bounds what they take together, and keeps the bound of its own.
+@Test func aSandboxStandsInTheSliceOfAllReviews() throws {
+  let words = try sandbox().words(["fake"])
+  let slice = try #require(words.firstIndex(of: "--slice"))
+  #expect(words[slice + 1] == "one_gate_reviews.slice")
+  #expect(words.contains("MemoryMax=16G"))
+  #expect(words.contains("MemorySwapMax=0"))
+}
+
+/// The memory is taken as systemd writes a size, and what bounds nothing, or a share of a machine nobody named, is none.
+@Test(
+  arguments: [
+    ("24G", 24 << 30), ("512M", 512 << 20), ("1T", 1 << 40), ("7K", 7 << 10), ("24", nil),
+    ("24g", nil), ("24GB", nil), ("0G", nil), ("1.5G", nil), ("80%", nil), ("infinity", nil),
+    ("", nil), ("9999999999T", nil),
+  ] as [(String, Int64?)])
+func theMemoryOfTheReviewsIsReadAsSystemdWritesIt(written: String, bytes: Int64?) {
+  #expect(MemoryOfReviews(written)?.bytes == bytes)
+}
+
 /// A unit begins with every variable of the user's service manager, and a key among them would reach each reviewer and
 /// be kept out of no answer: all are taken away but what the sandbox is given itself, as systemd takes those away last.
 @Test func aSandboxIsGivenNoVariableOfTheServiceManager() throws {

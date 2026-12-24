@@ -11,7 +11,8 @@ private let c = "0b0f9de0b0f9de0b0f9de0b0f9de0b0f9de0b0f9"
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
   environment: [:],
-  planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"])
+  planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"],
+  atOnce: 1)
 
 /// Each shape of a range's line that the old program or R2 writes is read for what it covers, and a plan's line, or
 /// one of no such shape, is none.
@@ -88,20 +89,40 @@ private let reviewer = Reviewer(
   }
 }
 
+/// An older OneGate reads the notes by `RangeLine` and by the forms of a plan's line, as this one does: what stands beside a
+/// range's end is none of either, so its ranges begin where they did, whatever words the path holds.
+@Test func theLinesBesideARangesEndAreNoRangesAndNoPlans() {
+  let beside = [
+    "fake m not-reviewed \(a)..\(b) 3 port/", "fake m not-reviewed-came \(a)..\(b) port/",
+    "fake m not-reviewed-went \(a)..\(b) a range \(a)..\(c) 0",
+  ]
+  for line in beside {
+    #expect(RangeLine(line) == nil, "\(line)")
+    #expect(!isOfAPlan(line), "\(line)")
+  }
+  let range = "fake m range \(a)..\(b) 0"
+  #expect(rangesBeganAfter(by: "fake", lines: [range] + beside) == [b])
+}
+
 /// A range is due a day after the older of its first commit's and its tip's committer times, and one whose tip has a
 /// failed review noted is due a day after the time noted, whatever its commits' times.
 @Test func aRangeIsDueADayAfterItsOlderCommitOrItsFailure() throws {
   let older = Date(timeIntervalSince1970: 1_000_000)
   let newer = older.addingTimeInterval(5_000)
   #expect(
-    rangeDue(firstCommitted: newer, tipCommitted: older, failedOnTipAt: nil) == older + rangeWait)
+    rangeDue(firstCommitted: newer, tipCommitted: older, failedOnTipAt: nil, isFull: false) == older
+      + rangeWait)
   #expect(
-    rangeDue(firstCommitted: older, tipCommitted: newer, failedOnTipAt: nil) == older + rangeWait)
+    rangeDue(firstCommitted: older, tipCommitted: newer, failedOnTipAt: nil, isFull: false) == older
+      + rangeWait)
   let failed = try #require(rangeLineTime("2026-12-22T07:00:00+0800"))
   #expect(failed == Date(timeIntervalSince1970: 1_797_894_000))
   #expect(
-    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed) == failed
-      + rangeWait)
+    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: false)
+      == failed + rangeWait)
+  #expect(
+    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: true)
+      == failed + rangeWait)
 }
 
 /// A clone whose origin's default branch has the commits `messages` on its first, each changing a file, with origin's
@@ -238,7 +259,7 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
     let reviewer = Reviewer(
       name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
       environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "q",
-      tell: ["true", "{repository}", "{message}"])
+      tell: ["true", "{repository}", "{message}"], atOnce: 1)
     func said(after line: String?, on commit: String) throws -> String {
       if let line {
         try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)
@@ -246,7 +267,8 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
       }
       var said: [String] = []
       let end = try reviewRange(
-        of: clone, by: reviewer, shown: [], home: home, dueAt: Date(timeIntervalSince1970: 0)
+        of: clone, by: reviewer, shown: [], findings: "none", home: home,
+        dueAt: Date(timeIntervalSince1970: 0)
       ) { said.append("\($0)") }
       #expect(end == nil)
       return said.joined(separator: "\n")
@@ -393,7 +415,8 @@ private func copied(
     try commit("A line of Latin 1", in: folder)
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let range = ReviewRange(
-      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+      behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
     let beside = "\(folder)/../range"
     let form = try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
     try #require(form != .history)
@@ -419,7 +442,8 @@ private func copied(
       try commit("Add a kite", in: folder)
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       let range = ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
       let beside = "\(folder)/../range"
       try FileManager.default.createDirectory(
         atPath: "\(beside)/commits", withIntermediateDirectories: true)
@@ -553,16 +577,31 @@ private func copied(
   }
 }
 
-/// Of the ranges waiting the one due longest is taken, and none before it is due.
-@Test func theRangeDueLongestIsTaken() {
-  func range(due: Double) -> ReviewRange {
-    ReviewRange(
-      branch: "b", tip: b, excluded: [a], commits: [b], due: Date(timeIntervalSince1970: due))
+/// Where more commits wait than one review takes, no commit is waited for: the range is due from its first commit's time on,
+/// and only the rest, once it is what one review takes, waits its day. A failure on its tip has it wait a day all the same.
+@Test func aFullRangeIsDueAtOnceAndOnlyTheRestWaitsADay() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    func range() throws -> ReviewRange {
+      let found = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).found
+      guard case .range(let range) = found else { throw Refused("a range was wanted: \(found)") }
+      return range
+    }
+    let full = try range()
+    #expect(full.tip == commits[2])
+    #expect(try full.due == timeCommitted(commits[1], in: clone))
+    #expect(
+      try full.behind == CommitsBehind(commits: 3, since: timeCommitted(commits[1], in: clone)))
+    let failedAt = "2100-12-22T07:00:00+0800"
+    try noted(
+      "fake m range \(commits[0])..\(commits[2]) failed at \(failedAt): it broke", on: commits[2],
+      in: clone)
+    #expect(try range().due == rangeLineTime(failedAt)?.addingTimeInterval(rangeWait))
+    try noted("fake m range \(commits[0])..\(commits[2]) 0", on: commits[2], in: clone)
+    let rest = try range()
+    #expect(rest.commits == [commits[3]])
+    #expect(try rest.due == timeCommitted(commits[3], in: clone) + rangeWait)
   }
-  let waiting = [("x", range(due: 30)), ("y", range(due: 10)), ("z", range(due: 20))]
-    .map { (clone: $0.0, range: $0.1) }
-  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 25))?.clone == "y")
-  #expect(rangeDueLongest(waiting, at: Date(timeIntervalSince1970: 9)) == nil)
 }
 
 /// A review's folder is deleted though the reviewer took away the rights to read a folder in it.
@@ -592,8 +631,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     let prompt = try rangePrompt(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
-      form: .history)
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+      form: .history, notReviewed: [])
     #expect(
       prompt.contains(
         " A repository with a \(program).json runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and "
@@ -609,8 +649,9 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     let prompt = try rangePrompt(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
-      form: .history)
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+      form: .history, notReviewed: [])
     #expect(
       prompt.contains(
         " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "

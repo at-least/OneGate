@@ -54,13 +54,38 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c99b14d6d58fb3494780e19d8eb531e2b571e45b5d86e4ddedbf42c702955a26"
+package let hashOfWhatRunsAStep = "6870ce5f7150893886b12865ca0b4f50628f7f4f06dedbb1308280afd0c88882"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c99b14d6: which run of \"xcodebuild-test\" is refused for a crash that macOS's log tells of, or for an old report dated "
-  + "anew, is as its raised count says; beside it no such run waits for a report of macOS's before its tests, as one that "
-  + "comes late tells of its crash's time, and the reader of a program's lines takes a bound of their length, which the "
-  + "reader of that log alone gives: no step of another kind asks macOS for its reports or its log"
+  "6870ce5f: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in "
+  + "the user's cache folder too, for both of which the count of every step is raised, and there a step that "
+  + "names TMPDIR is started without the variable that names the run's folder to the system, as Gradle is, which "
+  + "so has the folder it had before; beside the first, whoever waits for a lock is told who holds it, and is "
+  + "given it in the order they began to wait, the wait is told apart from the step's work in its line and its "
+  + "times, as are the build, the list and the tests of Xcode's, and the variable by which the tries of an "
+  + "unattended run find their checkout held is taken from what a step's program is given, as the others of "
+  + "OneGate's are; beside the second, a folder is removed by this process with no chmod and only where it is the"
+  + " one that is meant, a part says which of its steps left many entries in the run's folder, and nested work "
+  + "leaves a signal's last line to the outermost: how a program of any one kind but \"xcodebuild-test\" is "
+  + "started, bounded, ended and judged is as before; whose crash failed the tests of a step of "
+  + "\"xcodebuild-test\" is told beside the refusal, by one reading of what Xcode holds, which is read only where"
+  + " macOS wrote or dated a report since the tests began, and with the libraries of a simulator left out, and "
+  + "which run is refused is as the raised count says, and no such run waits for a report of macOS's before its "
+  + "tests, as one that comes late tells of its crash's time, and the reader of a program's lines takes a bound "
+  + "of their length, which the reader of macOS's log alone gives; a check has reads and passes of its own beside"
+  + " the steps, a part that every check and step of has passed is left out whole, the refuse-lines that stand "
+  + "together run at once, on threads of their own, each of which has the run's folder, the time of its step and "
+  + "the place a signal names as the thread that began it has them, but that a thread of a review names no place,"
+  + " and no step runs on one, on the files listed after the check before them, the list of a package's tests is "
+  + "kept by all that a step reads, and what they read is asked in a build folder of the call's own; an entry "
+  + "that runs on a build which a step it does not need, one after it or another part makes, and may not have "
+  + "made of these files, by the words of each, those of what it runs under and of what it is given, and the "
+  + "folder that a line or env goes to, within a substitution and for what it is handed too, a program with no "
+  + "name told being of any build there, is refused as the description is read, one of a run of all too; the "
+  + "paths that no reviewer is asked about are read with the description, which refuses a mistake in them before "
+  + "a step runs, and no step is given them; OneGate's own work starts no more programs at once than there are "
+  + "processors, and the folder the gate is in is asked in Environment.swift alone; a step that runs is started, "
+  + "ended and judged as before, for the same reads, words, counts and tools"

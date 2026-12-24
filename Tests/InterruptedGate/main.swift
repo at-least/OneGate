@@ -427,7 +427,8 @@ if place == "asks-why-simctl-hangs" {
 /// One that runs no program of its own, as the stand-ins of a test take its place.
 let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
-  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
+  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"],
+  atOnce: 1)
 if place == "asks-docker" {
   // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
   let word = CommandLine.arguments.dropFirst(2).first ?? ""
@@ -497,14 +498,39 @@ if place == "review" {
       return 0
     })
 }
+if place == "reviews-waiting" {
+  // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, and the clones looked
+  // at again after so many; what an error ended before a reviewer was started waits for so many too, where a third is given
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        guard [3, 4].contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
+        else {
+          throw Refused("reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds>]")
+        }
+        var times = TimesOfARun(ofAPlan: bound, ofARange: bound, untilTheNextLook: next)
+        if words.count == 4 {
+          guard let rest = TimeInterval(words[3]) else {
+            throw Refused("\(words[3]) is no seconds")
+          }
+          times.afterAnError.ofNoReview = rest
+        }
+        try reviewWaiting(
+          [words[0]], from: words[0], home: NSHomeDirectory(), times: times, say: say)
+      }
+      return 0
+    })
+}
 if place == "review-noted" {
   // on HEAD of the folder's checkout
   exit(
     saidWhenSignalled {
       exitOnError {
         try appendNote(
-          "fake a-model plan 0", on: "HEAD", of: reviewer,
-          in: FileManager.default.currentDirectoryPath, again: "it", say: say)
+          ["fake a-model plan 0"], on: "HEAD", of: reviewer,
+          in: FileManager.default.currentDirectoryPath, again: "it", answer: nil,
+          say: say)
       }
       return 0
     })

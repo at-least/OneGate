@@ -40,8 +40,9 @@
           {"findings": "\(findings)",
            "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
-            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}],
-           "shown": ["\(home)/tools"]}
+            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"],
+            "at-once": 1}],
+           "shown": ["\(home)/tools"], "memory": "24G"}
           """,
         ], in: home)
       try FileManager.default.setAttributes(
@@ -250,7 +251,7 @@
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(notDue.end == .exited(0), "\(notDue.text)")
-      #expect(notDue.text.contains("1 ranges waiting; no range was due"), "\(notDue.text)")
+      #expect(notDue.text.contains("fake: nothing begun"), "\(notDue.text)")
       let (end, _) = try attempt([
         "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref", "refs/notes/commit-review/fake",
         "show", fresh,
@@ -344,7 +345,7 @@
         environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(end == .exited(0), "\(text)")
       #expect(
-        text.contains("1 ranges waiting; no range was reviewed, as its quota is spent"),
+        text.contains("fake: plans 1, and its quota is spent"),
         "\(text)")
       #expect(!(try noteOnOrigin(of: tip, in: checkout)).contains(" range "))
     }
@@ -463,11 +464,11 @@
       #expect(end == .exited(0), "\(text)")
       #expect(
         text.contains(
-          "other: 1 plans had their turn, 1 ranges waiting; no range was reviewed, as its quota is spent"
+          "other: plans 1, and its quota is spent"
         ),
         "\(text)")
       #expect(
-        text.contains("fake: 1 plans had their turn, 1 ranges waiting; the range of "), "\(text)")
+        text.contains("fake: plans 1, ranges 1"), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
       #expect(note.contains(" plan \(tip)^..\(tip) 0"), "\(note)")
       #expect(note.contains(" range "), "\(note)")
@@ -530,6 +531,69 @@
       ] { #expect(!held.contains("a-key"), "\(held)") }
       let kept = try attempt(["grep", "-r", "a-key", "\(home)/.cache"])
       #expect(kept.end == .exited(1), "\(kept.text)")
+    }
+  }
+
+  /// Every review's unit stands in one slice, which has the machine's file's bound of all of them and no swap, and one weight
+  /// against the user's other services, and it keeps the bound of its own.
+  @Test func aReviewStandsInTheSliceThatBoundsAllOfThem() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ["HOME": home]
+      try requirePassed(
+        oneGate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
+      _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer("echo x > /review/found/begun; sleep 900\n", in: home)
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      let seen = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$ONE_GATE" review range & pid=$!
+          until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
+          unit=$(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | cut -d' ' -f1)
+          echo "seen $(systemctl --user show "$unit" -p Slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
+          echo "seen $(systemctl --user show one_gate_reviews.slice -p MemoryMax -p MemorySwapMax -p CPUWeight | sort | tr '\\n' ' ')"
+          kill -TERM $pid; wait $pid
+          """,
+        ], in: checkout, environment: .ofThisProcess(adding: environment))
+      let lines = seen.text.split(separator: "\n").filter { $0.hasPrefix("seen ") }
+      #expect(
+        lines == [
+          "seen MemoryMax=17179869184 MemorySwapMax=0 Slice=one_gate_reviews.slice ",
+          "seen CPUWeight=20 MemoryMax=25769803776 MemorySwapMax=0 ",
+        ], "\(seen.text)")
+    }
+  }
+
+  /// A stop of the timer's run with a review of each reviewer under way, one of which answers nothing and heeds no signal: both
+  /// sandboxes end, no note is written, no folder stays, and the run has ended within a minute.
+  @Test func aStopOfTheRunEndsTheSandboxOfEachReview() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let begins = "echo x > /review/found/begun; "
+      try withASecondReviewer("\(begins)trap '' TERM; while :; do sleep 1; done", in: home)
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try requirePassed(
+        oneGate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
+      try reviewer("\(begins)sleep 900\n", in: home)
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      let ended = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$ONE_GATE" review waiting --each "\(folder)" & pid=$!
+          until [ "$(ls "\(running)"/*/found/begun 2>/dev/null | wc -l)" = 2 ] || ! kill -0 $pid; do sleep 0.05; done
+          SECONDS=0; kill -TERM $pid; wait $pid
+          echo "$? $((SECONDS < 60)) $(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          """,
+        ], in: checkout, environment: .ofThisProcess(adding: environment))
+      #expect(ended.text.split(separator: "\n").last == "143 1 0 0", "\(ended.text)")
+      for reviewer in ["fake", "other"] {
+        #expect(try !hasANoteOnOrigin(tip, of: reviewer, in: checkout), "\(ended.text)")
+      }
     }
   }
 
