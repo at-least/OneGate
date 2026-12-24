@@ -54,7 +54,7 @@ func boundTheReviews(to memory: MemoryOfReviews) throws {
     guard Set(set.split(separator: "\n").map(String.init)) == Set(wanted) else {
       throw Refused(
         "the slice \(slice) of the user's systemd, which every review of this machine stands in, has the bound "
-          + "\(set.split(separator: "\n").joined(separator: " ")) after it was set to \(wanted.joined(separator: " ")), the "
+          + "\(onOneLineWithoutKeys(set)) after it was set to \(wanted.joined(separator: " ")), the "
           + "\"memory\": \"\(memory.written)\" of the machine's file \(reviewFileInHome): systemctl --user cat \(slice) "
           + "shows the files that say otherwise: take the bound out of them, then run the command again"
       )
