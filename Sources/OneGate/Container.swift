@@ -31,9 +31,10 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is. Where the files fix no Swift
 /// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
-/// `program` is the file the container is given as this program.
+/// `program` is the file the container is given as this program. Of a second try no pass is recorded in this clone; the
+/// container's copy has one, by which it is known that every part passed, and which is gone with it.
 func runInAContainer(
-  repository: Repository, names: [String],
+  repository: Repository, names: [String], secondTry: SecondTry? = nil,
   program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
 ) throws -> (status: Int32, on: String, times: RunTimes?) {
   let began = ContinuousClock.now
@@ -74,12 +75,11 @@ func runInAContainer(
     try shippedFromAnotherCommit(in: repository, tree: tree) == nil,
     try alreadyPassed(
       names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted, again: nil,
-      say: say)
+      secondTry: secondTry, say: say)
   {
-    // no more at the image, for what the run does after this
-    try WhereAGateStopped.nowhereItNames.writeForTheStarter()
     return (0, on, nil)
   }
+  secondTry?.sayWhatItIs(say)
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
@@ -141,6 +141,13 @@ func runInAContainer(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )
   }
+  if secondTry != nil {
+    say(
+      .passed(
+        "gate: every part passed in the container, and the pass is not recorded in this clone, nor what its steps shipped "
+          + "kept, as \(SecondTry.whyNoPassIsRecorded)"))
+    return (0, on, times)
+  }
   // before the record, so that a take that fails leaves the tree to run again
   do {
     try takeShipped(from: copy, into: repository, tree: tree, entry: wanted, say: say)
@@ -150,6 +157,7 @@ func runInAContainer(
         + "recorded and one-gate shipped gives none: \(error)")
   }
   try add(line, toRecord: record)
+  try WhereAGateStopped.onceItsPassWasRecorded.writeForTheStarter()
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)

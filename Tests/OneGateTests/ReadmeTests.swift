@@ -202,6 +202,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "so there a step that changes files ends with \(atTheSecond) (below)",
     "A run that decides nothing of the commit is neither, and ends with \(atTheSecond) or \(notSurelyTheCommits) (below).",
     "With \(atTheSecond) the first try failed as a commit's failure does, and the second passed.",
+    "It is \(atTheSecond) too where the second try ran nothing",
     "With \(notSurelyTheCommits) the gate itself did not end by itself at a try",
     "runs of it ended with \(notSurelyTheCommits) or \(atTheSecond);",
     "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where it found nothing and origin "

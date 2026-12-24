@@ -11,13 +11,18 @@ final class StepPasses: ~Sendable {
   private let folder: String
   private let toolchain: String
   private let ids: [String: String]
+  /// False in a second try, whose failures alone are recorded.
+  private let isRecordingPasses: Bool
   /// What `idsOfHEAD` answered, nil while no step has asked.
   private var idsOfHEADRead: [String: String]??
   private var ended: [(step: String, paths: [String], says: String, entry: String, passed: Bool)] =
     []
 
-  init(of tree: String, in repository: Repository, on toolchain: String) throws {
+  init(
+    of tree: String, in repository: Repository, on toolchain: String, recordingPasses: Bool = true
+  ) throws {
     self.repository = repository
+    isRecordingPasses = recordingPasses
     self.toolchain = toolchain
     folder = try repository.recordFile(of: "steps")
     ids = try repository.ids(in: tree)
@@ -53,7 +58,7 @@ final class StepPasses: ~Sendable {
   func note(
     _ step: String, of part: String, reading paths: [String], saying says: String, passed: Bool
   ) {
-    if let entry = entry(for: paths, saying: says, in: ids) {
+    if !passed || isRecordingPasses, let entry = entry(for: paths, saying: says, in: ids) {
       ended.append(("\(part)/\(step)", paths, says, entry, passed))
     }
   }

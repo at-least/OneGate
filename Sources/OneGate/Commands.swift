@@ -108,6 +108,7 @@ private func gateAnswer(
             + "\(GateSystem.current.rawValue): run one-gate test there")
       }
       let asked = try Run.asked(by: rest)
+      let secondTry = try SecondTry.ofThisRun(asked.run)
       if asked.givesWay { giveWayToOtherRuns() }
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
@@ -188,7 +189,9 @@ private func gateAnswer(
           began.sayWhichChanged(say)
           throw error
         }
-        return runGate(parts, repository: repository, run: asked.run, since: began, say: say)
+        return runGate(
+          parts, repository: repository, run: asked.run, secondTry: secondTry, since: began,
+          say: say)
       }
       let holding = try Repository(holding: repository)
       // asked before the run, as a git that gives no answer once it has passed is to fail it no more
@@ -200,7 +203,9 @@ private func gateAnswer(
         try workflowLookedAt()
         try commitsLookedAt()
         let names = parts.map(\.name)
-        if let earlier = try passedInAnEarlierRun(names, in: holding, say: say) {
+        if let earlier = try passedInAnEarlierRun(
+          names, in: holding, secondTry: secondTry, say: say)
+        {
           (status, on, times) = (0, earlier, nil)
         } else {
           // the container's gate holds it too, but only once the image is built and the packages read with a key are
@@ -210,7 +215,8 @@ private func gateAnswer(
               try refusePinsOfAnotherManifest(repository: repository, frozen: Set(frozen.keys))
             }
           }
-          (status, on, times) = try runInAContainer(repository: holding, names: names, say: say)
+          (status, on, times) = try runInAContainer(
+            repository: holding, names: names, secondTry: secondTry, say: say)
         }
       } else {
         let timer = RunTimer()
@@ -220,7 +226,8 @@ private func gateAnswer(
         status = try RunTimer.$current.withValue(timer) {
           try workflowLookedAtOutsideAContainer()
           try filesAndCommitsLookedAt(on: on)
-          return runGate(parts, repository: repository, run: asked.run, say: say)
+          return runGate(
+            parts, repository: repository, run: asked.run, secondTry: secondTry, say: say)
         }
         // of no commit when a file changed meanwhile, as the pass then is of none
         let held: Result<String?, any Error> =

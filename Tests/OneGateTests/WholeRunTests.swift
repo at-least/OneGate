@@ -4,6 +4,9 @@ import Testing
 
 @testable import OneGate
 
+/// Of a tree that has no pass.
+private let nothingRecorded = RecordBefore(tree: "", lines: 0)
+
 /// The whole run whose two runs end as given, and how many of them began; each printed `printed`.
 /// A run that has a place in `stopped` says that it stopped there.
 private func ran(
@@ -12,11 +15,11 @@ private func ran(
   try inFolder { folder in
     try write(["log": "\(printed)\n"], in: folder)
     var began = 0
-    let run = try wholeRun(by: "one-gate") { _ in
+    let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, variables in
       began += 1
-      return GateRun(
-        end: ends[began - 1], log: "\(folder)/log", gaveWay: false,
-        stopped: stopped.dropFirst(began - 1).first)
+      try stopped.dropFirst(began - 1).first?.write(
+        to: try #require(variables[WhereAGateStopped.variable]))
+      return GateRun(end: ends[began - 1], log: "\(folder)/log", gaveWay: false)
     }
     return (try #require(run), began)
   }
@@ -30,7 +33,8 @@ private func ran(
   #expect(first.run.end == .failed(at: "its bound of 9s, where it was ended"))
   #expect(first.run.failures.map(\.told) == ["its bound of 9s, where it was ended"])
 
-  let second = try ran([.exited(1), .stopped(after: 9)])
+  let second = try ran(
+    [.exited(1), .stopped(after: 9)], stopped: [.parts(["failed at p/a"])])
   #expect(second.began == 2)
   let ended = "no step it names, as it ended with \(End.stopped(after: 9))"
   #expect(second.run.end == .failed(at: ended))
@@ -83,30 +87,89 @@ private func ran(
 }
 
 /// A step's line in what a run printed may read like the gate's own: where the gate said itself where it stopped, that
-/// alone says which steps failed, and so what runs once more.
-@Test func theStepsThatFailedAreThoseTheGateItselfNames() throws {
+/// alone says which steps failed, and so what runs once more. The second try is told those steps by name, and to run every
+/// step where some may not have run in the first, or where what one did is judged by a run of all alone. It is told what
+/// the record held before the first try, but where that try ran nothing for a pass.
+@Test func theStepsThatFailedAreThoseTheGateItselfNamesAndTheSecondTryIsToldThem() throws {
+  let everyStep: (words: [String], steps: [String]?) = (["one-gate", "test", "--all"], nil)
   try inFolder { folder in
     try write(["log": "gate: failed at planted/word\n"], in: folder)
     for (stopped, key, again) in [
-      (.parts(["failed at p/a"]), "failed at p/a", ["one-gate", "test"]),
       (
-        .nowhereItNames, "no step it names, its last line: gate: failed at planted/word",
-        ["one-gate", "test", "--all"]
+        .parts(["failed at p/a q/b"]), "failed at p/a q/b", (["one-gate", "test"], ["p/a", "q/b"])
+      ),
+      (
+        .parts(["stopped at q/check", "failed at p/a"]), "stopped at q/check; failed at p/a",
+        everyStep
+      ),
+      (.parts(["failed at p/a"], needARunOfAll: true), "failed at p/a", everyStep),
+      (
+        .nowhereItNames, "no step it names, its last line: gate: failed at planted/word", everyStep
       ),
       (
         .afterItsLastPart(.folderLeft),
         "stopped at the end, after its last part, as a step left a folder that cannot be removed",
-        ["one-gate", "test", "--all"]
+        everyStep
       ),
-    ] as [(WhereAGateStopped, String, [String])] {
-      var words: [[String]] = []
-      let run = try wholeRun(by: "one-gate") {
-        words.append($0)
-        return GateRun(
-          end: .exited(1), log: "\(folder)/log", gaveWay: false, stopped: stopped)
+      (
+        .atARecordedPass, "no step it names, its last line: gate: failed at planted/word", everyStep
+      ),
+    ] as [(WhereAGateStopped, String, (words: [String], steps: [String]?))] {
+      var ran: [(words: [String], told: String?)] = []
+      let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { words, variables in
+        ran.append((words, variables[SecondTry.variable]))
+        try stopped.write(to: try #require(variables[WhereAGateStopped.variable]))
+        return GateRun(end: .exited(1), log: "\(folder)/log", gaveWay: false)
       }
       #expect(run?.end == .failed(at: key))
-      #expect(words.last == again)
+      #expect(ran.count == 2)
+      #expect(ran.first?.words == ["one-gate", "test", "--all", "--note"])
+      #expect(ran.first?.told == nil)
+      #expect(ran.last?.words == again.words)
+      let told = SecondTry(
+        steps: again.steps, notCounted: stopped == .atARecordedPass ? nil : nothingRecorded)
+      #expect(try ran.last?.told == told.value())
+    }
+  }
+}
+
+/// What the second try is told names a step that no part has: whether that one passes is not known, and the run is no
+/// pass, though each step it did run passed. Nor is it one of the commit's failures (`nowhereItNames`).
+@Test func aSecondTryThatDoesNotRunAStepThatFailedIsNoPass() throws {
+  try inRepository(["a": "1"]) { folder in
+    let part = Part("p") { (steps) throws(PartStopped) in try steps.step("unit") {} }
+    for (failed, status) in [(["p/unit"], 0), (["p/gone", "p/unit"], 1)] {
+      var said: [Line] = []
+      let ended = runGate(
+        [part], repository: folder, run: .changed,
+        secondTry: SecondTry(steps: failed, notCounted: nil)
+      ) { said.append($0) }
+      #expect(ended == Int32(status), "\(said)")
+      let isSaid = "\(said)".contains("p/gone failed in the first try and did not run in this one")
+      #expect(isSaid == (status == 1), "\(said)")
+    }
+  }
+}
+
+/// The variable is given with the words of its try alone: a person's or a script's run that has it is told so, as it would
+/// record no pass.
+@Test func aRunThatIsNoSecondTryIsRefusedWhatTellsOfOne() async {
+  await #expect(processExitsWith: .success) {
+    let ofSteps = SecondTry(steps: ["p/a", "q/b"], notCounted: RecordBefore(tree: "t", lines: 2))
+    let ofEveryStep = SecondTry(steps: nil, notCounted: nil)
+    let ofNone = SecondTry(steps: [], notCounted: nil)
+    for (value, run) in [
+      (try ofSteps.value(), Run.all), (try ofEveryStep.value(), .changed),
+      (try ofNone.value(), .changed), ("p/a", .changed), ("", .all),
+    ] {
+      unsafe setenv(SecondTry.variable, value, 1)
+      let refused = #expect(throws: Refused.self) { try SecondTry.ofThisRun(run) }
+      try #require("\(try #require(refused))".contains("env -u ONE_GATE_SECOND_TRY one-gate test"))
+    }
+    for (run, told) in [(Run.changed, ofSteps), (.all, ofEveryStep)] {
+      unsafe setenv(SecondTry.variable, try told.value(), 1)
+      let read = try SecondTry.ofThisRun(run)
+      try #require(read == told)
     }
   }
 }
