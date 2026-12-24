@@ -1051,7 +1051,8 @@ Every run of a subcommand but `test-main` and `version` makes one folder in the 
 starts for theirs, by `TMPDIR`: checks, steps, builds, the tests' own programs, the compiler, and OneGate's own files. As
 the run ends, by a failure or a signal too, the folder goes with all that was left in it, so no test and no SwiftPM fills the
 machine's (each start of `swiftc` leaves a folder `TemporaryDirectory.*` there, and each SwiftPM command some of them and
-lock files). A gate that a step starts makes its own inside that of the gate around it. `inAFolderOfTheRun` in
+lock files). A gate that a step starts makes its own beside that of the gate around it, as it may outlive that one, and
+in a folder that the step names by `TMPDIR` where it does. `inAFolderOfTheRun` in
 Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 
 - Its path is `<temporary folder>/og+<six letters>`. It is that short for the sockets that tests make below it, whose paths

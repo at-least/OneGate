@@ -23,6 +23,15 @@ package enum FolderOfTheRun {
       && name.dropFirst(beginningOfAName.count).allSatisfy(letters.contains)
   }
 
+  /// The machine's temporary folder where `temporary` is what this process has for its own: the one that a run's folder
+  /// stands in, as a run inside a run has its own beside the outer's. It outlives an outer one that is killed, by hours as
+  /// the gate of `--unattended` does its supervisor, and the outer's folder goes then with all that is in it. Any other is
+  /// taken as it is, as one that a step has named.
+  static func machinesFolder(whereItsOwnIs temporary: String) -> String {
+    isAName(URL(fileURLWithPath: temporary).lastPathComponent)
+      ? folderHolding(temporary) : temporary
+  }
+
   /// The folder in the same temporary folder that holds a file for each run. On Linux it names the user, as all users have
   /// one /tmp; macOS gives each a temporary folder of its own.
   static var nameOfTheFiles: String {
@@ -62,7 +71,8 @@ package func temporaryFolder() -> String {
 package func inAFolderOfTheRun(
   say: ((_ text: String) -> Void)?, _ work: () -> Int32
 ) throws -> Int32 {
-  let files = try FilesOfTheRuns(in: temporaryFolder())
+  let files = try FilesOfTheRuns(
+    in: FolderOfTheRun.machinesFolder(whereItsOwnIs: temporaryFolder()))
   defer { close(files.descriptor) }
   let its = try files.newFolder()
   defer { close(its.lock) }

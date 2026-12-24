@@ -101,23 +101,63 @@ func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
   }
 }
 
-/// A gate that a step starts, whose own goes first.
-@Test func aRunInsideARunHasItsOwnWithinIt() throws {
+/// A gate that a step starts, whose own goes first. One that a step gives a temporary folder has its own in that.
+@Test(arguments: ["", "TMPDIR=$TMPDIR/own "])
+func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
   let outer = describedStep(
     "outer",
-    "echo $TMPDIR >../outer; one-gate test --step src/inner; ls -d $TMPDIR/og+* >../left; true")
+    "echo $TMPDIR >../outer; mkdir $TMPDIR/own; \(given)one-gate test --step src/inner; ls -A $TMPDIR/own >../left"
+  )
   let inner = describedStep("inner", "echo $TMPDIR >../inner")
   try onAMachine(describedGate(outer, inner)) { machine, repository in
     let run = try oneGate(
       "test", "--step", "src/outer", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
     let (outer, inner) = (
-      try said("outer", beside: repository), try said("inner", beside: repository)
+      URL(fileURLWithPath: try said("outer", beside: repository)),
+      URL(fileURLWithPath: try said("inner", beside: repository))
     )
-    #expect(inner.hasPrefix("\(outer)"), "\(inner) in \(outer)")
-    #expect(inner.dropFirst(outer.count).wholeMatch(of: /\/?og\+[A-Za-z0-9]{6}\/?/) != nil)
-    #expect(try said("left", beside: repository) == "")
+    let holding = given.isEmpty ? machine.folder : "\(outer.path)/own"
+    #expect(inner.deletingLastPathComponent().path == holding, "\(inner)")
+    #expect(inner.lastPathComponent != outer.lastPathComponent)
+    let left = try said("left", beside: repository)
+    #expect(!left.contains("og+"), "\(left)")
     #expect(try machine.runs() == [])
+  }
+}
+
+/// Each program leads a process group of its own, so the inner gate goes on for as long as it has work, and its folder is
+/// in no folder that the next command of any repository removes.
+@Test func aRunInsideAKilledOneKeepsItsFolder() throws {
+  let outer = describedStep("outer", "echo $TMPDIR >../outer; one-gate test --step src/inner")
+  let inner = describedStep(
+    "inner",
+    "echo $TMPDIR >../inner; mkfifo ../goes-on; : >$TMPDIR/file; : >../begun; read line <../goes-on; ls $TMPDIR >../then; : >../ended"
+  )
+  try onAMachine(describedGate(outer, inner)) { machine, repository in
+    // the outer one is killed once the inner one's step is at work, and the next command is another program's
+    let run = try attempt(
+      [
+        "sh", "-c",
+        #"""
+        "$1" test --step src/outer >../outers 2>&1 &
+        until [ -e ../begun ]; do sleep 0.05; done
+        kill -KILL $!; wait $!
+        "$1" systems >../next 2>&1
+        [ -e "$(cat ../outer)" ] || echo "the outer's is gone"
+        echo >../goes-on
+        until [ -e ../ended ]; do sleep 0.05; done
+        while ls -d "$TMPDIR"/og+* >../left 2>&1; do sleep 0.05; done
+        """#, "sh", try besideTheTests("one-gate"),
+      ], in: repository,
+      environment: .ofThisProcess(adding: [
+        "TMPDIR": machine.folder,
+        "PATH":
+          "\(try folderOfOneGate()):\(ProcessInfo.processInfo.environment["PATH"] ?? "")",
+      ]), stoppingAfter: secondsUntilATestGivesUp)
+    #expect(run.text.asOneLog.hasSuffix("the outer's is gone"), "\(run.text.asOneLog)")
+    #expect(try said("then", beside: repository).contains("file"))
+    #expect(try machine.runs() == [], "the inner's goes as it ends")
   }
 }
 

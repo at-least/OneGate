@@ -22,3 +22,12 @@ import Testing
     #expect(!FolderOfTheRun.isAName(other), "\(other)")
   }
 }
+
+@Test func theMachinesFolderIsToldFromTheFolderOfTheRunAround() {
+  let run = "/tmp/\(FolderOfTheRun.newName())"
+  for (own, machines) in [
+    ("/tmp", "/tmp"), (run, "/tmp"), ("\(run)/own", "\(run)/own"), ("/tmp/og", "/tmp/og"),
+  ] {
+    #expect(FolderOfTheRun.machinesFolder(whereItsOwnIs: own) == machines, "\(own)")
+  }
+}
