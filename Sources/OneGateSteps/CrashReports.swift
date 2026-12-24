@@ -30,7 +30,7 @@ package struct QuestionsAfterXcodesTests: Sendable {
     secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
 }
 
-/// The reports macOS wrote since `before` of a crash of a process that held one of the test bundles built in `derivedData`,
+/// The reports macOS wrote since `before` of a crash of a process that held something of the tests built in `derivedData`,
 /// by the file of each. A process that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends
 /// with 0, and neither its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on
 /// 2026-12-24 and is held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at
@@ -64,8 +64,8 @@ func reportsOfCrashes(
         + "\(folder) cannot be read: \(error)")
   }
   do {
-    let own = try reportsOfTheTests(builtIn: derivedData, among: written, asking: questions)
-    if !own.isEmpty { return own }
+    let own = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData).own
+    if !own.isEmpty { return own.map(\.path) }
   } catch {
     try refuseIfInterrupted()
     throw Refused(
@@ -90,54 +90,17 @@ func reportsOfCrashes(
   return []
 }
 
-/// Those of `reports` that name a program of the tests built in `derivedData`, whatever the process was named: it is the
-/// app where one holds the tests. It throws why that is not known of each.
-func reportsOfTheTests(
-  builtIn derivedData: String, among reports: [String], asking questions: QuestionsAfterXcodesTests
-) throws -> [String] {
-  if reports.isEmpty { return [] }
-  let ids = try identifiersOfTheTests(builtIn: derivedData, asking: questions)
-  return try reports.filter { report in
-    let text: String
-    do {
-      text = String(decoding: try Data(contentsOf: URL(fileURLWithPath: report)), as: UTF8.self)
-        .lowercased()
-    } catch {
-      // one may be put away meanwhile
-      if !FileManager.default.fileExists(atPath: report) { return false }
-      throw Refused("\(report) cannot be read: \(error)")
-    }
-    return ids.contains { text.contains($0) }
-  }
-}
-
-/// By which a report is told to be of the tests built in `derivedData`. It throws why there are none.
-func identifiersOfTheTests(
-  builtIn derivedData: String, asking questions: QuestionsAfterXcodesTests
-) throws -> [String] {
-  let products = "\(derivedData)/Build/Products"
-  let bundles = testBundles(in: products)
-  if bundles.isEmpty {
-    throw Refused(
-      "\(products) holds no test bundle with a program, by which a report is told to be of these tests or not"
-    )
-  }
-  let printed: String
-  do {
-    printed = try answer(
-      ["xcrun", "dwarfdump", "--uuid"] + bundles, stoppingAfter: questions.secondsForAnAnswer)
-  } catch {
-    throw Refused(
-      "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: \(error)"
-    )
-  }
-  let ids = buildIdentifiers(printedByDwarfdump: printed)
-  if ids.isEmpty {
-    throw Refused(
-      "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, named no UUID of "
-        + "\(bundles.joined(separator: " ")): \(printed.isEmpty ? "it printed nothing" : printed)")
-  }
-  return ids
+/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of the tests built in
+/// `derivedData`, whatever its name was: it is the app where one holds the tests, and it may be a tool of theirs. It
+/// throws why that is not known of each.
+func crashes(
+  toldBy reports: [String], ofTheTestsBuiltIn derivedData: String
+) throws -> (own: [CrashReport], others: [CrashReport]) {
+  if reports.isEmpty { return ([], []) }
+  let built = try ProgramsBuilt(in: derivedData)
+  let read = try reports.compactMap(CrashReport.init(readFrom:))
+  let own = read.filter { $0.images.contains(where: built.hold) }
+  return (own, read.filter { report in !own.contains { $0.path == report.path } })
 }
 
 /// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
@@ -239,32 +202,7 @@ func processes(ofTheTestsBuiltIn derivedData: String) -> [String] {
   ).sorted()
 }
 
-/// The names of the programs of the apps built in `derivedData`.
-func appsBuilt(in derivedData: String) -> [String] {
-  let products = "\(derivedData)/Build/Products"
-  let paths = FileManager.default.enumerator(atPath: products)?.compactMap { $0 as? String } ?? []
-  return paths.filter { $0.hasSuffix(".app") }.compactMap {
-    Bundle(path: "\(products)/\($0)")?.executableURL?.lastPathComponent
-  }
-}
-
 private func bundlesOfTests(in folder: String) -> [String] {
   let paths = FileManager.default.enumerator(atPath: folder)?.compactMap { $0 as? String } ?? []
   return paths.filter { $0.hasSuffix(".xctest") }
-}
-
-/// The program of each test bundle in `folder`, the one of an app that hosts its tests inside that app: of all a test
-/// process loads, this alone is no other project's too, as each loads Xcode's own libraries.
-private func testBundles(in folder: String) -> [String] {
-  bundlesOfTests(in: folder).compactMap {
-    Bundle(path: "\(folder)/\($0)")?.executablePath
-  }.sorted()
-}
-
-/// By which a report names a program it was built as, for each processor it was built for: the path beside it is cut
-/// short, as `/Users/USER/*/ProbeTests`.
-func buildIdentifiers(printedByDwarfdump text: String) -> [String] {
-  text.split(separator: "\n").compactMap { line in
-    line.firstMatch(of: /^UUID: ([0-9A-F-]{36})\s/).map { $0.output.1.lowercased() }
-  }
 }

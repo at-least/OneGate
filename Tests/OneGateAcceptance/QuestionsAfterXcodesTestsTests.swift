@@ -6,8 +6,43 @@ import Testing
 /// What is asked of the machine once xcodebuild has ended, by stand-ins of xcodebuild, xcrun and pgrep: a machine too busy
 /// to answer takes nothing from what the tests came to. One test asks the system itself of a real crash.
 
+/// The words of a shell that print a program with no code, as a linker writes the head of a bundle, of the UUID given.
+private func program(_ uuid: String?) -> String {
+  func bytes(_ number: UInt32) -> [UInt8] {
+    (0..<4).map { UInt8(truncatingIfNeeded: number >> ($0 * 8)) }
+  }
+  // <mach-o/loader.h>: a bundle for arm64, with one load command of 24 bytes or none
+  let head: [UInt32] = [
+    0xfeed_facf, 0x0100_000c, 0, 8, uuid == nil ? 0 : 1, uuid == nil ? 0 : 24, 0, 0,
+  ]
+  let digits = Array((uuid ?? "").filter { $0 != "-" })
+  let id = stride(from: 0, to: digits.count, by: 2).compactMap {
+    UInt8(String(digits[$0...$0 + 1]), radix: 16)
+  }
+  let all = head.flatMap(bytes) + (uuid == nil ? [] : bytes(0x1b) + bytes(24) + id)
+  return "printf '"
+    + all.map { "\\" + String($0, radix: 8) }.map {
+      $0.count < 4 ? "\\" + String(repeating: "0", count: 4 - $0.count) + $0.dropFirst() : $0
+    }.joined() + "'"
+}
+
+/// What stands in the program of the tests' bundle.
+private let ownIdentifier = "44bc71dd-0c9e-353e-a260-403979b6ccd2"
+
+/// A report of a crash of the tests.
+private let ofTheTests = report(of: "KiteTests", ownIdentifier)
+
+/// What a build does that leaves a second bundle of tests, whose program the words `program` print.
+private func buildsMoreTests(_ program: String) -> String {
+  """
+  mkdir dd/Build/Products/MoreTests.xctest
+  cp "$state/Info.plist" dd/Build/Products/MoreTests.xctest
+  \(program) >dd/Build/Products/MoreTests.xctest/KiteTests
+  """
+}
+
 /// Builds a bundle of one test, or of two where the file `lists-lands` is there, lists them, and ends its run with 0, a record left and, where the file `crashed` is there,
-/// a report of macOS that names the bundle's program. The build runs the file `build-does` as well, and the run
+/// what it holds as a report of macOS. The build runs the file `build-does` as well, and the run
 /// the file `run-does`, where one is there.
 private let xcodebuild = """
   #!/bin/sh
@@ -17,8 +52,7 @@ private let xcodebuild = """
       build-for-testing)
         mkdir -p dd/Build/Products/KiteTests.xctest
         cp "$state/Info.plist" dd/Build/Products/KiteTests.xctest
-        cp "$0" dd/Build/Products/KiteTests.xctest/KiteTests
-        [ ! -e "$state/builds-no-program" ] || rm dd/Build/Products/KiteTests.xctest/KiteTests
+        \(program(ownIdentifier)) >dd/Build/Products/KiteTests.xctest/KiteTests
         [ ! -e "$state/build-does" ] || . "$state/build-does"
         exit ;;
       *.json)
@@ -29,8 +63,7 @@ private let xcodebuild = """
       *.xcresult)
         mkdir "$word"
         echo "what each test came to" >"$word/record"
-        [ ! -e "$state/crashed" ] || echo "44bc71dd-0c9e-353e-a260-403979b6ccd2" >"$state/reports/KiteTests.ips"
-        [ ! -e "$state/crashed-unreadably" ] || mkdir "$state/reports/KiteTests.ips"
+        [ ! -e "$state/crashed" ] || cat "$state/crashed" >"$state/reports/KiteTests.ips"
         [ ! -e "$state/run-does" ] || . "$state/run-does"
         echo "** TEST EXECUTE SUCCEEDED **"
         exit ;;
@@ -48,7 +81,6 @@ private let xcrun = """
     xcresulttool)
       echo '{"testNodes": [{"name": "KiteTests", "nodeType": "Unit test bundle", "children": [
         {"name": "flies()", "nodeType": "Test Case", "nodeIdentifier": "flies()", "result": "Passed"}]}]}' ;;
-    dwarfdump) echo "UUID: 44BC71DD-0C9E-353E-A260-403979B6CCD2 (arm64) $3" ;;
   esac
   """
 
@@ -193,7 +225,7 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 
 /// The reports that are there are read all the same, and one of these tests fails the step.
 @Test func aCrashIsToldThoughWhetherAReportIsBeingWrittenIsNotKnown() throws {
-  let ran = try run(["pgrep-does": "exit 3", "crashed": ""])
+  let ran = try run(["pgrep-does": "exit 3", "crashed": ofTheTests])
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says("every test passed, but a process that held them crashed as it exited: "),
@@ -201,39 +233,36 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   #expect(ran.says("\(ran.reports)/KiteTests.ips"), "\(ran.text)")
 }
 
-/// A report is there, and nothing says whether it is of these tests: it may be.
-@Test(arguments: [
-  ("exec sleep 900", 3), ("echo 'no such file' >&2; exit 1", secondsUntilATestGivesUp),
-])
-func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String, seconds: Int) throws {
-  let ran = try run(
-    ["dwarfdump-does": does, "crashed": ""], seconds: Seconds(forAnAnswer: seconds))
-  #expect(ran.end == .exited(1), "\(ran.text)")
-  #expect(
-    ran.says(
-      "every test passed, but a process that held them may have crashed as it exited: macOS wrote reports of crashes since "
-        + "they began, and xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, gave no answer: "
-    ), "\(ran.text)")
-  #expect(ran.says("\(ran.reports)/KiteTests.ips"), "\(ran.text)")
-  #expect(ran.record == "what each test came to\n", "\(ran.text)")
-}
-
-/// What tells a report to be of these tests or not is missing, in the tests' build, in what dwarfdump prints or in the
-/// report itself, here a folder of its name: it may be of them, and the step says so.
+/// What tells a report to be of these tests or not is missing, in the tests' build or in the report itself: it may be of
+/// them, and the step says so.
 @Test(arguments: [
   (
-    ["crashed": "", "builds-no-program": ""],
-    "dd/Build/Products holds no test bundle with a program, by which a report is told to be of these tests or not\n"
+    ["crashed": ofTheTests, "build-does": "rm dd/Build/Products/KiteTests.xctest/KiteTests"],
+    "/KiteTests.xctest holds no program, by which a report is told to be of these tests or not\n"
   ),
   (
-    ["crashed": "", "dwarfdump-does": "exit 0"],
-    "named no UUID of "
+    ["crashed": ofTheTests, "build-does": "echo >dd/Build/Products/KiteTests.xctest/KiteTests"],
+    "/KiteTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not\n"
   ),
   (
-    ["crashed": "", "dwarfdump-does": "echo 'warning: no symbols'; exit 0"],
-    ": warning: no symbols\n"
+    // beside another whose program has one
+    ["crashed": ofTheTests, "build-does": buildsMoreTests(program(nil))],
+    "/MoreTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not\n"
   ),
-  (["crashed-unreadably": ""], "/reports/KiteTests.ips cannot be read: "),
+  (
+    ["run-does": #"mkdir "$state/reports/KiteTests.ips""#],
+    "/reports/KiteTests.ips cannot be read: "
+  ),
+  (["crashed": "{}"], "/reports/KiteTests.ips cannot be read: it holds one line, "),
+  (
+    // whole but for its length
+    [
+      "crashed": report(),
+      "run-does":
+        #"head -c 4194304 /dev/zero | tr '\0' ' ' >>"$state/reports/KiteTests.ips""#,
+    ],
+    "/reports/KiteTests.ips cannot be read: it holds more than 4194304 bytes, and no more of one is read"
+  ),
 ])
 func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: String) throws {
   let ran = try run(planted)
@@ -263,9 +292,6 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
   #expect(!ran.text.contains(testsRan), "\(ran.text)")
   #expect(ran.record == "what each test came to\n", "\(ran.text)")
 }
-
-/// What stands in the tests' own bundle, as the stand-in of dwarfdump prints it.
-private let ownIdentifier = "44bc71dd-0c9e-353e-a260-403979b6ccd2"
 
 /// A report as macOS writes one, of a process named xctest that ran the tests of `program` and crashed in `symbol`, on the
 /// second of its threads.
@@ -375,17 +401,34 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
   #expect(!forItself.text.contains(nothingIsToBeMended), "\(forItself.text)")
 }
 
-/// The app under test is this repository's, though its report names no bundle of tests.
-@Test func aCrashOfAnAppThisRunBuiltIsNotToldAsAnothers() throws {
+/// The app under test, a tool of the tests and what either loads are this repository's, though a report of theirs names no
+/// bundle of tests. The app that runs UI tests is Xcode's own under another name, and so in each repository's build.
+@Test(arguments: [
+  ("dd/Build/Products/Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", true),
+  ("dd/Build/Products/Tools/kite-tool", "kite-tool", "xctest", true),
+  ("dd/Build/Products/Kite.framework/Versions/A/Kite", "Kite", "Swallow", true),
+  (
+    "dd/Build/Products/MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "Runner", "xctest",
+    false
+  ),
+])
+func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
+  file: String, image: String, process: String, isOwn: Bool
+) throws {
+  let id = "649f55ba-16b5-3abc-9f64-824187ce892f"
+  let builds = """
+    mkdir -p "$(dirname "\(file)")"
+    \(program(id)) >"\(file)"
+    mkdir -p dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
+    cp dd/Build/Products/KiteTests.xctest/* dd/Build/Products/MoreTests-Runner.app/Contents/PlugIns/MoreTests.xctest
+    """
   let ran = try runOfTestsThatFail(
-    ["flies()": ["Critical process Kite crashed in steps(on:)"]],
-    reports: ["Kite-2126-12-24-140101.ips": report(of: "Kite.debug.dylib", process: "Kite")],
-    adding: ["build-does": buildsAnApp])
+    ["flies()": ["Critical process \(process) crashed in steps(on:)"]],
+    reports: ["\(process)-2126-12-24-140101.ips": report(of: image, id, process: process)],
+    adding: ["build-does": builds])
   #expect(ran.end == .exited(1), "\(ran.text)")
-  #expect(
-    ran.text.contains("as this run built an app whose program is named Kite; those written"),
-    "\(ran.text)")
-  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.text.contains("it was a crash of what this run built") == isOwn, "\(ran.text)")
+  #expect(ran.text.contains(nothingIsToBeMended) == !isOwn, "\(ran.text)")
 }
 
 /// A step that rests on it did not run for that crash alone, and one that failed itself is the commit's to mend.
@@ -409,13 +452,13 @@ func aStepAfterOneThatFailedForAnothersCrash(does: String, said: String, isOfAno
   arguments: [
     (
       "the run's own", ["flies()": [crash()]], [first: report(of: "KiteTests", ownIdentifier)],
-      ["it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: "]
+      ["it was a crash of what this run built, to be mended by the stack in macOS's report: "]
     ),
     (
       "both", ["flies()": [crash()]],
       [first: report(), second: report(of: "KiteTests", ownIdentifier, in: "waits()")],
       [
-        "it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: /REPORTS/\(second)"
+        "it was a crash of what this run built, to be mended by the stack in macOS's report: /REPORTS/\(second)"
       ]
     ),
     (
@@ -452,7 +495,7 @@ func aStepAfterOneThatFailedForAnothersCrash(does: String, said: String, isOfAno
         "Kite-2126-12-24-140101.ips": report(of: "KiteTests", ownIdentifier, process: "Kite"),
       ],
       [
-        "it was a crash of these tests' own bundle, to be mended by the stack in macOS's report: "
+        "it was a crash of what this run built, to be mended by the stack in macOS's report: "
           + "/REPORTS/Kite-2126-12-24-140101.ips"
       ]
     ),
@@ -515,14 +558,14 @@ func aUITestThatFailedForACrashThatMayBeItsOwnOrBesideAnotherFailureStaysAFailur
     "asked whether macOS was still writing the report of a crash, gave no answer"
   ),
   (
-    ["dwarfdump-does": "exit 1"],
-    "xcrun dwarfdump --uuid, by which a report is told to be of these tests or not, "
+    ["build-does": buildsMoreTests(program(nil))],
+    "/MoreTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not"
   ),
   (
     // as many as macOS keeps, with the one of the crash
     [
       "run-does":
-        #"for i in $(seq 100001 100024); do : >"$state/reports/xctest-2126-12-24-$i.ips"; done; cp "$state/written/"* "$state/reports/"; exit 65"#
+        #"for i in $(seq 100001 100024); do cp "$state/written/"* "$state/reports/xctest-2126-12-24-$i.ips"; done; cp "$state/written/"* "$state/reports/"; exit 65"#
     ],
     "/reports holds 25 reports of crashes of xctest, and macOS keeps 25 of one name (rm \""
   ),
@@ -554,7 +597,7 @@ private let buildsAnApp = """
   mkdir -p dd/Build/Products/Kite.app/PlugIns
   mv dd/Build/Products/KiteTests.xctest dd/Build/Products/Kite.app/PlugIns
   sed s/KiteTests/Kite/ "$state/Info.plist" >dd/Build/Products/Kite.app/Info.plist
-  cp "$0" dd/Build/Products/Kite.app/Kite
+  \(program("15782d52-688c-3bad-9c36-8ac6c6fbbfe5")) >dd/Build/Products/Kite.app/Kite
   """
 
 /// `count` reports of crashes of before the run, by their names.
@@ -652,7 +695,7 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
       .filter { $0.hasPrefix("\(crasher)-") && $0.hasSuffix(".ips") }.map { "\(folder)/\($0)" }
   }
 
-  /// The crash, its report and dwarfdump are the system's, and the program is one-gate itself, which looks in the user's
+  /// The crash, its report and the bundle are the system's, and the program is one-gate itself, which looks in the user's
   /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
   /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen or
   /// not be deleted nothing is crashed, as it would stay, and macOS keeps some 25 of a name.
@@ -689,7 +732,6 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
         "\(xcrunOfTheSystem)" dwarfdump --uuid \(bundle) | cut -d ' ' -f 2 | tr A-F a-f >"$state/uuid"
         [ -s "$state/uuid" ] || { echo "dwarfdump named no UUID of \(bundle)"; exit 9; }
         """,
-        "dwarfdump-does": #"exec "\#(xcrunOfTheSystem)" "$@""#,
         // macOS begins the report some 0.1 s after the process has ended, by when a real xcodebuild still writes its
         // record: this one waits for the report, for some 30 s where none comes
         "run-does": """

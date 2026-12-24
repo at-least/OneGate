@@ -1,0 +1,94 @@
+import Foundation
+
+/// The bytes of a report of a crash that are read: some hundred times what one of a process of tests holds, which was
+/// some 36 kB at the most on macOS 27.3.1. One that is longer "cannot be read".
+let bytesOfAReportRead = 4 << 20
+
+/// What macOS wrote of one crash.
+struct CrashReport {
+  /// A program, library or bundle the process had loaded.
+  struct Image: Decodable {
+    let name: String?
+    let path: String?
+    let uuid: String?
+  }
+
+  /// How what is said of a crash begins where its reports do not tell whose it was.
+  static let whoseIsNotKnown = "it is not known whose crash it was"
+
+  let path: String
+  let process: String
+  /// What the thread that crashed stood in.
+  let symbols: Set<String>
+  let images: [Image]
+
+  /// Those that are neither the system's nor Xcode's nor the process's own program: of a process that runs tests, what
+  /// holds them.
+  var programs: [String] {
+    images.filter { image in
+      guard let path = image.path, image.name != process else { return false }
+      return !["/System/", "/usr/lib/", "/Library/", "/Applications/"].contains(
+        where: path.hasPrefix)
+    }.compactMap(\.name)
+  }
+
+  /// Nil of a report that tells of no crash, as one of the memory's end, and of one put away meanwhile.
+  init?(readFrom path: String) throws {
+    let text: Data
+    do {
+      let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+      defer { try? file.close() }
+      text = try file.read(upToCount: bytesOfAReportRead + 1) ?? Data()
+    } catch {
+      if !FileManager.default.fileExists(atPath: path) { return nil }
+      throw Refused("\(path) cannot be read: \(error)")
+    }
+    do {
+      if text.count > bytesOfAReportRead {
+        throw Refused("it holds more than \(bytesOfAReportRead) bytes, and no more of one is read")
+      }
+      try self.init(text, at: path)
+    } catch {
+      throw Refused("\(path) cannot be read: \(error)")
+    }
+  }
+
+  /// `text` is a line of what the report is and then the report, each a JSON of its own.
+  private init?(_ text: Data, at path: String) throws {
+    struct Head: Decodable {
+      let type: String?
+      enum CodingKeys: String, CodingKey { case type = "bug_type" }
+    }
+    struct Body: Decodable {
+      struct Thread: Decodable {
+        struct Frame: Decodable { let symbol: String? }
+        let frames: [Frame]?
+      }
+      let procName: String
+      let faultingThread: Int?
+      let threads: [Thread]?
+      let usedImages: [Image]
+    }
+    guard let line = text.firstIndex(of: UInt8(ascii: "\n")) else {
+      throw Refused("it holds one line, and a report of a crash has its JSON after the first")
+    }
+    // what macOS numbers a crash, and no other thing it reports
+    if let type = try JSONDecoder().decode(Head.self, from: Data(text[..<line])).type, type != "309"
+    {
+      return nil
+    }
+    let body = try JSONDecoder().decode(Body.self, from: Data(text[line...]))
+    let threads = body.threads ?? []
+    let crashed = body.faultingThread.flatMap { threads.indices.contains($0) ? threads[$0] : nil }
+    self.path = path
+    process = body.procName
+    symbols = Set((crashed?.frames ?? []).compactMap(\.symbol))
+    images = body.usedImages
+  }
+
+  func tells(of crash: CrashNamedByXCTest) -> Bool {
+    guard let symbol = crash.symbol else { return false }
+    // one that names no program of tests does not tell that it was another's
+    return process == crash.process && symbols.contains(symbol) && !programs.isEmpty
+  }
+}
