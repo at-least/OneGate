@@ -104,7 +104,7 @@ private struct LookForPlaintext {
     var changed: [File] = []
     var told: Set<Data> = []
     let words = ["diff-tree", "-m", "-r", "--root", "-z", "--no-commit-id", "--no-renames", commit]
-    for (file, mode, _) in try differences(printedBy: words) {
+    for (file, mode, _) in try differences(printedBy: words).files {
       if file.isOfAttributes { return try filesHeld(by: commit) }
       if mode.hasPrefix("100"), told.insert(file.path).inserted { changed.append(file) }
     }
@@ -179,11 +179,18 @@ private struct LookForPlaintext {
       )
     }
     // by the tree against the one of no file, as git diff-tree takes a pattern of paths and git ls-tree none
-    let found = try differences(
+    let noFile = try emptyTree(in: repository)
+    let (found, told) = try differences(
       printedBy: [
         "diff-tree", "--stdin", "-r", "-z", "--no-renames", "--", ":(glob)**/.gitattributes",
       ],
-      reading: Data(Set(trees).map { "\(emptyTree) \($0)\n" }.joined().utf8))
+      reading: Data(Set(trees).map { "\(noFile) \($0)\n" }.joined().utf8))
+    // git ends with 0 also where it says nothing of a tree that it cannot read
+    if let notTold = trees.first(where: { !told.contains($0) }) {
+      throw Refused(
+        "whether a file that is given to git-crypt is committed in plaintext is not known, as git diff-tree says nothing of "
+          + "the tree \(notTold) of one of the commits: git fsck says what is wrong with it")
+    }
     // git reads none through a link
     let files = found.filter { $0.mode.hasPrefix("100") }
     // one of more bytes is taken as one that names git-crypt
@@ -207,7 +214,11 @@ private struct LookForPlaintext {
     if !FileManager.default.fileExists(atPath: bare) {
       let objects = try answer(
         git(["rev-parse", "--path-format=absolute", "--git-path", "objects"]), in: repository)
-      _ = try answer(git(["init", "--quiet", "--bare", "--template=", bare]), in: repository)
+      let ids = try answer(git(["rev-parse", "--show-object-format"]), in: repository)
+        .trimmingCharacters(in: .newlines)
+      _ = try answer(
+        git(["init", "--quiet", "--bare", "--template=", "--object-format=\(ids)", bare]),
+        in: repository)
       try FileManager.default.createDirectory(
         atPath: "\(bare)/objects/info", withIntermediateDirectories: true)
       try Data("\(objects)\n".utf8).write(
@@ -274,11 +285,12 @@ private struct LookForPlaintext {
   }
 
   /// The files that git diff-tree tells, each with its mode, or 000000 where it is gone, and the second of the two trees it
-  /// was given on its standard input.
-  private func differences(printedBy words: [String], reading input: Data? = nil) throws -> [(
-    file: File, mode: String, tree: String
-  )] {
+  /// was given on its standard input; and each such tree that it told of, with files or with none.
+  private func differences(printedBy words: [String], reading input: Data? = nil) throws -> (
+    files: [(file: File, mode: String, tree: String)], trees: Set<String>
+  ) {
     var found: [(file: File, mode: String, tree: String)] = []
+    var trees: Set<String> = []
     var tree = ""
     var rest = try printed(by: words, reading: input)[...]
     while let first = rest.first {
@@ -287,6 +299,7 @@ private struct LookForPlaintext {
         let line = rest.prefix { $0 != UInt8(ascii: "\n") }
         tree = String(
           decoding: line.split(separator: UInt8(ascii: " ")).last ?? Data(), as: UTF8.self)
+        trees.insert(tree)
         rest = rest[line.endIndex...].dropFirst()
         continue
       }
@@ -298,7 +311,7 @@ private struct LookForPlaintext {
       found.append((File(path: Data(path), id: String(words[3])), String(words[1]), tree))
       rest = rest[path.endIndex...].dropFirst()
     }
-    return found
+    return (found, trees)
   }
 
   private func printed(

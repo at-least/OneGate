@@ -183,6 +183,33 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
   }
 }
 
+/// A repository of SHA-256 ids, in which the tree of no file has another id, whose .gitattributes gives s/ to git-crypt and
+/// which holds a secret there in plaintext, not committed yet.
+private func inARepositoryOfSHA256Ids(_ work: (String) throws -> Void) throws {
+  try inFolder { folder in
+    try git(["init", "--quiet", "--initial-branch=main", "--object-format=sha256"], in: folder)
+    try write([".gitattributes": "s/** filter=git-crypt\n", "s/a": secret], in: folder)
+    try work(folder)
+  }
+}
+
+/// git ends with 0 where it is given the tree of the other ids to hold a commit's against, as if it had told the attributes.
+@Test func aSecretInARepositoryOfSHA256IdsIsRefused() throws {
+  try inARepositoryOfSHA256Ids { folder in
+    try commit("Of a secret", in: folder)
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let found = try filesOfGitCrypt(committedBy: [commit], repository: folder)
+    #expect(found.inPlaintext == [try place("s/a", in: folder)])
+  }
+}
+
+@Test func whatIsNotCommittedIsHeldAgainstNoFileInARepositoryOfSHA256Ids() throws {
+  try inARepositoryOfSHA256Ids { folder in
+    let none = try headOrNoFile(of: folder)
+    #expect(try gitAnswer(["ls-tree", none], in: folder).isEmpty)
+  }
+}
+
 /// git says nothing of a .gitattributes it cannot read, and takes it for none.
 @Test func aCommitWhoseAttributesGitCannotReadIsNotPassed() throws {
   try inAClone { folder in

@@ -737,15 +737,19 @@ func unpublishedCommits(repository: String) throws -> [String]? {
   ).split(separator: "\n").map(String.init)
 }
 
-/// The tree that holds no file, which git knows in every repository.
-let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+/// The tree that holds no file, which git knows in every repository, by the id it has in this one: that of SHA-256 ids has
+/// another than that of SHA-1's.
+func emptyTree(in repository: String) throws -> String {
+  try answer(git(["hash-object", "-t", "tree", "/dev/null"]), in: repository)
+    .trimmingCharacters(in: .newlines)
+}
 
 /// What the files not yet committed are held against: HEAD, or `emptyTree` in a repository whose first commit is not
 /// made yet. The ref alone is asked for and no object: a commit git cannot read is HEAD all the same, and the command that
 /// is given it refuses it by git's own words.
 func headOrNoFile(of repository: String) throws -> String {
   try holds("HEAD", in: repository, asking: "whether \(repository) has a commit yet")
-    ? "HEAD" : emptyTree
+    ? "HEAD" : emptyTree(in: repository)
 }
 
 /// Whether a repository has the ref, or the one it links to, as HEAD does to a branch: false where that one is not there,
@@ -799,7 +803,7 @@ func publishedBranch(of repository: String) throws -> String? {
   do {
     let branches = try answer(
       git(["ls-remote", "--heads", "origin"]), in: repository, stoppingAfter: networkBound)
-    return branches.isEmpty ? emptyTree : nil
+    return branches.isEmpty ? try emptyTree(in: repository) : nil
   } catch let refused as Refused where refused.end != nil {
     // no origin, no network or no right to read it
     return nil
