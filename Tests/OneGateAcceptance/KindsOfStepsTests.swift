@@ -8,7 +8,8 @@ private func described(_ steps: String...) -> String {
 }
 
 /// Runs the part by hand, as the standard is not what these tests are of.
-private func runs(_ words: String..., in folder: String) throws -> (end: End, text: String) {
+private func runs(_ words: String..., in folder: String) throws -> (end: End, text: OutputAndErrors)
+{
   let words = words.isEmpty ? ["p"] : words
   return try attempt([try besideTheTests("one-gate"), "test"] + words, in: folder)
 }
@@ -74,7 +75,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     #expect(
       hung.text.contains("no process of its tests was running as it hung, so no stack was read: "),
       "\(hung.text)")
-    let lines = hung.text.split(separator: "\n")
+    let lines = hung.text.asOneLog.split(separator: "\n")
     #if os(Linux)
       // the last of them swift test holds until the process of the tests has ended
       let stacks = try #require(

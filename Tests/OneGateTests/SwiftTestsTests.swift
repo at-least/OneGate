@@ -179,8 +179,8 @@ import Testing
       + "echo 'warning: a second' >&2; printf ' passed after 0.1 seconds.\\n'",
   ])
   #expect(end == .exited(0))
-  #expect(swiftTestsPassed(text, counts: [1]), "\(text)")
-  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text, listed: [])
+  #expect(swiftTestsPassed(text.asOneLog, counts: [1]), "\(text)")
+  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text.asOneLog, listed: [])
 }
 
 /// Cut at any point after its first sign, as a block ends where it ends.

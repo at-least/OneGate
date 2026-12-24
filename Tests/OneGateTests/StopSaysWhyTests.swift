@@ -244,7 +244,7 @@ private func textWithStops(_ text: String) -> String {
 /// Built as a release is, each stops with the status it had, and now prints why.
 @Test func aProgramWrittenByTheFormatStopsAsBeforeAndSaysWhy() throws {
   try inRepository(["main.swift": program]) { folder in
-    func built(as name: String) throws -> [(end: End, text: String)] {
+    func built(as name: String) throws -> [(end: End, text: OutputAndErrors)] {
       _ = try answer(["swiftc", "-O", "main.swift", "-o", name], in: folder)
       return try atOnce(Array(0...13)) { n in
         try attempt(["env", "SWIFT_BACKTRACE=enable=no", "\(folder)/\(name)", "\(n)"], in: folder)
@@ -254,7 +254,7 @@ private func textWithStops(_ text: String) -> String {
     #expect(try rewriteToTheStandard(repository: folder) == ["main.swift"])
     let after = try built(as: "after")
     #expect(before.map(\.end) == after.map(\.end))
-    #expect(after[0].text == "ran on")
+    #expect(after[0].text.asOneLog == "ran on")
     let why = [
       "interpolated 1", "with a place", "by name", "with comments", "of two lines,\n  5",
       "by a function, 6", "under an #if", "of a chain", "whatever", "in a closure",

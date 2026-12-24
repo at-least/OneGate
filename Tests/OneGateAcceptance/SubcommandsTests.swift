@@ -8,12 +8,13 @@ import Testing
     let alone = try oneGate(in: empty)
     #expect(alone.end == .exited(1))
     #expect(
-      alone.text.hasPrefix("one-gate: its subcommands are one-gate test [--all "), "\(alone.text)")
+      alone.text.asOneLog.hasPrefix("one-gate: its subcommands are one-gate test [--all "),
+      "\(alone.text)")
     let version = try oneGate("version", in: empty)
     #expect(version.end == .exited(0), "\(version.text)")
-    #expect(version.text.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
+    #expect(version.text.asOneLog.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text)")
     let word = try oneGate("version", "x", in: empty)
-    #expect(word.text == "one-gate: one-gate version takes no x: one-gate version")
+    #expect(word.text.asOneLog == "one-gate: one-gate version takes no x: one-gate version")
   }
 }
 
@@ -41,7 +42,7 @@ import Testing
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     // its last line, as macOS's bash may say before it that its child's own setpgid was refused
     let sent = try #require(
-      sender.text.firstMatch(of: /(?:^|\n)(process \d+): 130$/), "\(sender)\n\(said)")
+      sender.text.asOneLog.firstMatch(of: /(?:^|\n)(process \d+): 130$/), "\(sender)\n\(said)")
     #expect(said.contains("gate: SIGINT, sent by \(sent.output.1) (bash -c "), "\(said)")
     let last = try #require(said.split(separator: "\n").last)
     #expect(last.hasPrefix("gate: ended by SIGINT, exit status 130, "), "\(last)")
@@ -61,7 +62,7 @@ import Testing
       [program, "test"], in: home, environment: .ofThisProcess(adding: none))
     #expect(end == .exited(1))
     #expect(
-      text
+      text.asOneLog
         == "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
       "\(text)")
     for name in ["private-names", "running", "test-main", "version"] {
@@ -141,7 +142,7 @@ import Testing
     let refused = try oneGate("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.hasPrefix("one-gate: no git repository holds "), "\(refused.text)")
+      refused.text.asOneLog.hasPrefix("one-gate: no git repository holds "), "\(refused.text)")
     #expect(refused.text.contains("fatal: not a git repository"), "\(refused.text)")
   }
 }
@@ -163,7 +164,7 @@ import Testing
         echo "process $gate"
         """, program,
       ], in: folder)
-    let found = try #require(text.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text)")
+    let found = try #require(text.asOneLog.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text)")
     let line = "\(found.output.1) \(program) test src"
     let running = try String(contentsOfFile: "\(folder)/../running", encoding: .utf8)
     #expect(running.split(separator: "\n").contains(line[...]), "\(running)")
@@ -254,8 +255,11 @@ import Testing
       text.contains(
         "gate: good: no .github/workflows/gate.yml stands, and none is asked for, as origin is no"),
       "\(text)")
-    #expect(text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
-    #expect(text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/), "\(text)")
+    #expect(
+      text.asOneLog.contains(/gate: good: main at [0-9a-f]{12} meets the standard/), "\(text)")
+    #expect(
+      text.asOneLog.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/),
+      "\(text)")
     #expect(text.contains("old.sh"), "\(text)")
     #expect(text.contains("gate: plain: left out, as its main has no one-gate.json"), "\(text)")
     #expect(
@@ -285,7 +289,7 @@ import Testing
     let noneHeld = try oneGate("standard", "--each", clones, in: home)
     #expect(noneHeld.end == .exited(0), "\(noneHeld.text)")
     #expect(
-      noneHeld.text.hasSuffix(
+      noneHeld.text.asOneLog.hasSuffix(
         "gate: none of both former plain was held to the standard, as each was left out for what is said of it above"
       ),
       "\(noneHeld.text)")
@@ -321,11 +325,12 @@ import Testing
     #expect(each.end == .exited(1), "\(each.text)")
     for name in ["kite", "wing"] {
       let refused = try Regex("gate: \(name): main at [0-9a-f]{12} does not meet the standard")
-      #expect(each.text.contains(refused), "\(each.text)")
+      #expect(each.text.asOneLog.contains(refused), "\(each.text)")
     }
     #expect(each.text.contains(found), "\(each.text)")
     #expect(
-      each.text.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/), "\(each.text)")
+      each.text.asOneLog.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/),
+      "\(each.text)")
     let noFolder = try oneGate("standard", "--coming", "--each", in: home)
     #expect(noFolder.end == .exited(1))
     #expect(
@@ -374,7 +379,7 @@ import Testing
       try makeExecutable("\(tools)/\(tool)")
     }
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
-    func each(_ words: String...) throws -> (end: End, text: String) {
+    func each(_ words: String...) throws -> (end: End, text: OutputAndErrors) {
       try attempt(
         [program, "standard", "--each", "clones"] + words, in: home,
         environment: .ofThisProcess(adding: [
@@ -451,7 +456,7 @@ import Testing
     let refused = try oneGate("private-names", in: folder)
     #expect(refused.end != .exited(0))
     #expect(
-      refused.text.hasPrefix(
+      refused.text.asOneLog.hasPrefix(
         "one-gate private-names: takes --commit <commit> or --text <file> [--replaced-by <words>]"),
       "\(refused.text)")
   }
@@ -463,7 +468,7 @@ import Testing
     let refused = try oneGate(madeUpToken, in: folder)
     #expect(refused.end != .exited(0))
     #expect(refused.text.contains("<a GitHub token>"), "\(refused.end)")
-    #expect(!showsAnyOfTheToken(refused.text))
+    #expect(!showsAnyOfTheToken(refused.text.asOneLog))
   }
 }
 
@@ -476,7 +481,7 @@ import Testing
       [program, "test-main", home, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"], in: home,
       environment: .ofThisProcess(adding: ["HOME": home]))
     #expect(ran.end == .exited(1), "\(ran.text)")
-    let lines = ran.text.split(separator: "\n")
+    let lines = ran.text.asOneLog.split(separator: "\n")
     #expect(lines.count >= 2, "\(ran.text)")
     #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text)")
     // each folder an open may hang in, as no line follows it then
@@ -506,7 +511,7 @@ import Testing
     #expect(ran.end == .exited(0), "\(ran.text)")
     // the first line says that where none follows, the open of its files has not returned
     #expect(
-      ran.text.split(separator: "\n").dropFirst().first
+      ran.text.asOneLog.split(separator: "\n").dropFirst().first
         == "one-gate test-main: its files are open, and it looks at the clones now, in \(projects)",
       "\(ran.text)")
     #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/one-gate/test-main/known"))
@@ -546,7 +551,7 @@ import Testing
         """, program, home, projects,
       ], in: home)
     let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
-    #expect(signalled.text == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
+    #expect(signalled.text.asOneLog == "status:\(128 + SIGTERM)", "\(signalled.text)\n\(said)")
     #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
   }
 }
@@ -569,7 +574,7 @@ import Testing
       ], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
       stoppingAfter: secondsUntilATestGivesUp)
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
-    let last = ran.text.split(separator: "\n").last ?? ""
+    let last = ran.text.asOneLog.split(separator: "\n").last ?? ""
     #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text)")
     #expect(ran.text.contains("an alert to the user did not go, and is sent again"), "\(ran.text)")
     // the last line tells of the signal, and no other
@@ -627,9 +632,11 @@ import Testing
       #expect(
         text.contains("p/left reads files its reads do not name:\n  late, which it opened\n"),
         "\(text)")
-      let native = try #require(text.range(of: "p/native reads files its reads do not name:\n"))
+      let native = try #require(
+        text.asOneLog.range(of: "p/native reads files its reads do not name:\n"))
       #expect(
-        text[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "), "\(text)")
+        text.asOneLog[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "),
+        "\(text)")
       #expect(!text.contains("p/whole reads"))
       #expect(!text.contains("p/made reads"))
       // the program left running is not waited for
@@ -647,7 +654,7 @@ import Testing
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
       #expect(end == .exited(69), "\(text)")
-      return String(text.split(separator: "\n").last ?? "")
+      return String(text.asOneLog.split(separator: "\n").last ?? "")
     }
     try inRepository([
       ".gitignore": "/data/\n", "a": "1",
@@ -684,7 +691,7 @@ import Testing
         ], in: folder)
       #expect(end == .exited(69), "\(text)")
       #expect(
-        text.wholeMatch(
+        text.asOneLog.wholeMatch(
           of:
             /gate: one-gate reads ran no step: this process is traced by process [0-9]+ \(strace\), and a process has one tracer only, so the strace it runs the steps under cannot start\. Run one-gate reads outside of that, .*/
         ) != nil, "\(text)")
@@ -718,7 +725,7 @@ import Testing
               + (words.count > 1 ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
               + [program] + words, in: folder)
           #expect(end == .exited(0), "\(text)")
-          let said = text.matches(
+          let said = text.asOneLog.matches(
             of:
               /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests .* under a tracer.*; run it where nothing traces it to have its passes recorded\n/
           )
@@ -816,7 +823,8 @@ import Testing
       let first = (try? String(contentsOfFile: "\(order)/first.txt", encoding: .utf8)) ?? ""
       let second = (try? String(contentsOfFile: "\(order)/second.txt", encoding: .utf8)) ?? ""
       #expect(end == .exited(0), "\(text)")
-      #expect(text == "first ended with 0\nsecond ended with 0", "\(text)\n\(first)\n\(second)")
+      #expect(
+        text.asOneLog == "first ended with 0\nsecond ended with 0", "\(text)\n\(first)\n\(second)")
       #expect(
         (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(worktree)/data")) != nil)
     }

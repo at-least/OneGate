@@ -300,7 +300,7 @@ private func root(of folder: String) throws -> String {
       gate: laid out as the standard has them: app/a.swift one-gate.json
       gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, then git add -A and one commit of it all
       """
-    #expect(ran.text == whole)
+    #expect(ran.text.asOneLog == whole)
     #expect(try tree(of: folder) == moved(before))
     // what git keeps out or encrypts is so still, as all of it is committed next
     #expect(
@@ -320,7 +320,7 @@ private func root(of folder: String) throws -> String {
     let again = try oneGate("format", in: folder)
     #expect(again.end == .exited(0), "\(again.text)")
     #expect(
-      again.text
+      again.text.asOneLog
         == "gate: the layout changed no file, as every one was laid out as the standard has it already"
     )
     #expect(try tree(of: folder) == moved(before).merging(["later.md": "onegate\n"]) { $1 })
@@ -344,7 +344,7 @@ private func root(of folder: String) throws -> String {
     let stopped = try oneGate("format", in: folder)
     #expect(stopped.end == .exited(1), "\(stopped.text)")
     #expect(
-      stopped.text.hasSuffix(
+      stopped.text.asOneLog.hasSuffix(
         "\none-gate: scripts/gate.sh cannot be written: Permission denied: mend that (a new file is put in its place, so "
           + "this user has to be allowed to write in its folder) and run one-gate format again, which writes it and the "
           + "files after it: onegate.json is renamed once all are written"), "\(stopped.text)")
@@ -403,7 +403,7 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
     #expect(ran.text.contains("gate: onegate.json renamed one-gate.json\n"), "\(ran.text)")
     #expect(ran.text.contains(said), "\(ran.text)")
     #expect(
-      ran.text.hasSuffix(
+      ran.text.asOneLog.hasSuffix(
         "\ngate: the repository has moved to one-gate, and is not laid out: \(next), then one-gate test, then git add "
           + "-A and one commit of it all"), "\(ran.text)")
   }
@@ -415,7 +415,7 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
     let ran = try oneGate("format", in: folder)
     #expect(ran.end == .exited(0), "\(ran.text)")
     #expect(
-      ran.text == """
+      ran.text.asOneLog == """
         gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
         gate: src/a.md: one-gate written in 1 line
         gate: onegate.json renamed one-gate.json

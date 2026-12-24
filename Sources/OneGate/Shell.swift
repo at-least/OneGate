@@ -147,7 +147,7 @@ private func refuseWhatShellcheckReports(_ shell: [String], repository: String) 
     let comments: [Finding]
   }
   if shell.isEmpty { return }
-  let (end, output) = try attempt(
+  let (end, output, errors) = try attemptWithErrorsApart(
     withoutVariables(startingWith: "SHELLCHECK_") + [
       try PinnedTool.shellcheck.fetched(), "--norc", "--format=json1", "--external-sources",
       "--source-path=SCRIPTDIR", "--enable=\(shellcheckOptional.joined(separator: ","))",
@@ -157,7 +157,8 @@ private func refuseWhatShellcheckReports(_ shell: [String], repository: String) 
     let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
     !report.comments.isEmpty || end == .exited(0)
   else {
-    throw Refused("\(output)\nshellcheck ended with \(end) and no finding it reports as JSON")
+    throw Refused(
+      "\(output)\n\(errors)\nshellcheck ended with \(end) and no finding it reports as JSON")
   }
   if report.comments.isEmpty { return }
   // a file two scripts source is reported once for each

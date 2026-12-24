@@ -124,9 +124,9 @@ private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGi
         // by which Foundation finds the home on macOS, and by no HOME
         "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
       ]), stoppingAfter: secondsUntilATestGivesUp)
-    let record = text.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
+    let record = text.asOneLog.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
     return Ran(
-      end: end, text: text, reports: "\(state)/reports",
+      end: end, text: text.asOneLog, reports: "\(state)/reports",
       asked: try String(contentsOfFile: "\(state)/asked", encoding: .utf8),
       record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) })
   }

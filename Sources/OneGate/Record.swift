@@ -75,11 +75,11 @@ func swiftVersion(
 }
 
 func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> String {
-  // its errors with it: the Swift of macOS writes its driver's version there, with no newline, and the gate's own
-  // output would carry it
-  let (end, printed) = try attempt(words)
+  // its errors taken too, and dropped where it answers: the Swift of macOS writes its driver's version there, with no
+  // newline, and the gate's own output would carry it
+  let (end, printed, errors) = try attemptWithErrorsApart(words)
   guard end == .exited(0) else {
-    throw Refused("\(words.joined(separator: " ")) ended with \(end): \(printed)")
+    throw Refused("\(words.joined(separator: " ")) ended with \(end): \(errors)")
   }
   guard let version = try swiftVersion(in: printed, by: words.joined(separator: " ")) else {
     throw Refused(
@@ -140,14 +140,14 @@ struct Repository {
         try passing(["cp", "-p", own, index], fix: "git's index \(own) cannot be copied")
       }
       // every file git can add is added, so the tree is written of the rest
-      let added = try attempt(
+      let (end, said) = try attempt(
         git(
           ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),
         in: root)
       let id = try read(["write-tree"], index: index)
       let staged = paths(try read(["ls-files", "--stage", "-z"], index: index))
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
-      return (id, untrustedBecause(added: added, staged: staged, tagged: tagged))
+      return (id, untrustedBecause(added: (end, said.asOneLog), staged: staged, tagged: tagged))
     }
   }
 
@@ -248,7 +248,7 @@ struct Repository {
 
   /// The commit's whole id, nil when `name` names none.
   func commit(_ name: String) throws -> String? {
-    try readWhereItPasses(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"])
+    try commitNamed(name, whichTells: "whether \(name) is a commit", in: root)
   }
 
   /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone: those whose name

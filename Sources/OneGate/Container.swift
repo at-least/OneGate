@@ -1,5 +1,4 @@
 import Foundation
-import ProcessRunner
 
 /// The file that says which system and packages every step of the repository's gate runs on Linux with, beside Swift.
 package let containerFile = "one-gate.Dockerfile"
@@ -224,10 +223,10 @@ func missingContainerFile(swift on: String, python: Bool) -> String {
 private func removeContainer(_ name: String, say: (Line) -> Void) {
   let limit = ContinuousClock.now + .seconds(5)
   while true {
-    let said = attemptOfACleanup(
-      ["docker", "rm", "--force", "--volumes", name], stoppingAfter: dockerDeletesWithin)?.text
-    // it prints the name of what it removed, and else an error
-    if said?.split(separator: "\n").contains(name[...]) == true {
+    let removed = attemptOfACleanup(
+      ["docker", "rm", "--force", "--volumes", name], stoppingAfter: dockerDeletesWithin)?.output
+    // it prints the name of what it removed
+    if removed?.split(separator: "\n").contains(name[...]) == true {
       tellOfTheEnd(deleted: "the container \(name)")
       return
     }
@@ -238,7 +237,7 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
   // one that never came to be is none left
   let seen = attemptOfACleanup(
     ["docker", "container", "inspect", name], stoppingAfter: dockerAnswersWithin)
-  if seen?.text.contains("No such container") != true {
+  if seen?.errors.contains("No such container") != true {
     left(
       "the container \(name), or docker does not answer: docker rm --force --volumes \(name)",
       say: say)
@@ -247,7 +246,7 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
 
 private func removeImage(_ image: String, say: (Line) -> Void) {
   let end = attemptOfACleanup(["docker", "rmi", image], stoppingAfter: dockerDeletesWithin)
-  if end?.end == .exited(0) || end?.text.contains("No such image") == true {
+  if end?.end == .exited(0) || end?.errors.contains("No such image") == true {
     tellOfTheEnd(deleted: "the image \(image)")
   } else {
     left("the image \(image): docker rmi \(image)", say: say)

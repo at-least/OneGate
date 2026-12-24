@@ -16,7 +16,7 @@ private func ended(by word: String) throws -> Ended {
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "ended-by", word], in: folder)
     return Ended(
-      end: end, text: text, records: try recordsOfPasses(in: folder))
+      end: end, text: text.asOneLog, records: try recordsOfPasses(in: folder))
   }
 }
 
@@ -96,9 +96,9 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
       """
     let (_, text) = try attempt(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), cleaned], in: folder)
-    #expect(text.hasSuffix("\n\(128 + SIGPIPE)"), "\(text)")
+    #expect(text.asOneLog.hasSuffix("\n\(128 + SIGPIPE)"), "\(text)")
     #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
-    #expect(text.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text)")
+    #expect(text.asOneLog.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text)")
     #expect(FileManager.default.fileExists(atPath: cleaned), "\(text)")
   }
 }

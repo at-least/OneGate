@@ -46,7 +46,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
       environment: .ofThisProcess(
         adding: withAMac.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 }))
     #expect(end == .exited(2))
-    #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
+    #expect(text.asOneLog.hasPrefix("make mac: .git here is no folder, "), "\(text)")
     #expect(!text.contains("ssh"), "\(text)")
   }
 }
@@ -61,7 +61,7 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
       environment: .ofThisProcess(adding: outsideAnyMake.merging(["ONE_GATE_MAC": ""]) { $1 }))
     #expect(end == .exited(2))
     #expect(
-      text.hasPrefix(
+      text.asOneLog.hasPrefix(
         "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> "
           + "make mac\n"), "\(text)")
   }

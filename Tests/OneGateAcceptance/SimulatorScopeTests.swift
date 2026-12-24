@@ -229,7 +229,8 @@ private func onTheStandIn(
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
       .filter { $0 != "\(settled)\n" }
     return Ran(
-      end: end, text: text, log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
+      end: end, text: text.asOneLog,
+      log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
       left: left, holds: try FileManager.default.contentsOfDirectory(atPath: "\(state)/holds"))
   }
 }
@@ -338,7 +339,9 @@ func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo(isOneKept: Bool, name
 }
 
 /// Runs `one-gate simulator` once more in a folder of the stand-in's.
-private func runOfTrue(in folder: String, _ state: String) throws -> (end: End, text: String) {
+private func runOfTrue(in folder: String, _ state: String) throws -> (
+  end: End, text: OutputAndErrors
+) {
   try attempt(
     [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}"],
     in: folder, environment: .ofThisProcess(adding: environment(of: state)))
@@ -360,7 +363,7 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
     #expect(end == .exited(128 + SIGTERM), "\(text)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
     #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text)")
-    let last = try #require(text.split(separator: "\n").last)
+    let last = try #require(text.asOneLog.split(separator: "\n").last)
     #expect(
       last.contains(
         " Left: the simulator \(name), if Apple's service still makes it: "),
@@ -626,7 +629,7 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     let (_, text) = try attempt(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), state],
       environment: .ofThisProcess(adding: environment(of: state)))
-    #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
+    #expect(text.asOneLog.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
     // its reader wanted no more
     #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
     #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")

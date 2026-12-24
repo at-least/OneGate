@@ -122,7 +122,7 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
   try withConfiguration(ruffConfiguration, named: "ruff.toml") { configuration in
     let ruff = try PinnedTool.ruff.fetched()
     let files = python.map(asAPath)
-    let (end, output) = try attempt(
+    let (end, output, errors) = try attemptWithErrorsApart(
       withoutVariables(startingWith: "RUFF_") + [
         ruff, "check", "--config", configuration, "--no-cache", "--ignore-noqa", "--quiet",
         "--output-format=json",
@@ -131,7 +131,8 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
       let findings = try? JSONDecoder().decode([Finding].self, from: Data(output[start...].utf8)),
       !findings.isEmpty || end == .exited(0)
     else {
-      throw Refused("\(output)\nruff ended with \(end) and no finding it reports as JSON")
+      throw Refused(
+        "\(output)\n\(errors)\nruff ended with \(end) and no finding it reports as JSON")
     }
     var said = findings.map { finding in
       let file =
@@ -290,7 +291,7 @@ private func basedpyright(
   for check in pyrightChecksLeftOut { configuration[check] = "none" }
   let file = "\(scratch)/pyrightconfig.json"
   try JSONSerialization.data(withJSONObject: configuration).write(to: URL(fileURLWithPath: file))
-  let (end, output) = try attempt(
+  let (end, output, errors) = try attemptWithErrorsApart(
     [
       "node", try PinnedTool.basedpyright.fetched(), "--project", file, "--outputjson",
       "--warnings",
@@ -299,7 +300,8 @@ private func basedpyright(
     let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
     !report.generalDiagnostics.isEmpty || end == .exited(0)
   else {
-    throw Refused("\(output)\nbasedpyright ended with \(end) and no finding it reports as JSON")
+    throw Refused(
+      "\(output)\n\(errors)\nbasedpyright ended with \(end) and no finding it reports as JSON")
   }
   guard report.summary.filesAnalyzed >= files.count else {
     throw Refused(

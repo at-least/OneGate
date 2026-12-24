@@ -94,8 +94,8 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
       environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(0), "\(text)")
-    let printed = try #require(text.range(of: "ended: "), "\(text)")
-    #expect(text[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
+    let printed = try #require(text.asOneLog.range(of: "ended: "), "\(text)")
+    #expect(text.asOneLog[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
   }
 }
 
@@ -109,7 +109,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 
     var folder: String { (checkout as NSString).deletingLastPathComponent }
 
-    func run(_ reviewer: String) throws -> (end: End, text: String) {
+    func run(_ reviewer: String) throws -> (end: End, text: OutputAndErrors) {
       try write(["reviewer": reviewer + "\n"], in: home)
       return kind == "plan"
         ? try oneGate("review", "plan", "HEAD", in: checkout, environment: environment)
@@ -185,7 +185,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       #expect(ran.end == .exited(0))
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
       #expect(told.hasSuffix("Its answer:\n\n### Of <a GitHub token>\nPoints raised: 1\n"))
-      #expect(!showsAnyOfTheToken(ran.text + told))
+      #expect(!showsAnyOfTheToken(ran.text.asOneLog + told))
     }
   }
 
@@ -237,7 +237,7 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       let findings = ["--git-dir", "\(reviewed.folder)/findings.git"]
       let patches = try gitAnswer(
         findings + ["log", "--format=%B", "--patch", "main"], in: reviewed.folder)
-      #expect(!showsAnyOfTheToken(patches + ran.text))
+      #expect(!showsAnyOfTheToken(patches + ran.text.asOneLog))
       #expect(patches.contains("\n+# A kite\n"), "\(patches)")
       #expect(patches.contains("\n+# A string\n"), "\(patches)")
       #expect(patches.contains("found/1/run.sh, which holds a GitHub token, "), "\(patches)")

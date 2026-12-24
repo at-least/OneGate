@@ -125,6 +125,18 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   }
 }
 
+/// Git warns of a folder of objects the clone borrows from that is gone, and names each commit all the same.
+@Test func theCommitsOfACloneOfWhichGitWarnsAreReadForTheirTrailers() throws {
+  try withUnpushed(["Title\n\nGate: swift test\nUntested: none"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
+    let (refused, said) = asked(["HEAD"], in: folder)
+    #expect(refused == nil, "\(refused ?? "")")
+    #expect(said.first?.contains("the message of \(tip.prefix(12)) ends with ") == true, "\(said)")
+    #expect(asked(["nowhere"], in: folder).refused?.contains("nowhere names none of") == true)
+  }
+}
+
 /// A push may leave from a bare mirror, which has no work tree, as from a checkout.
 @Test func commitsOfABareRepositoryAreReadForTheirTrailers() throws {
   try withUnpushed([

@@ -28,7 +28,7 @@ private func end(of waited: consuming Waited) -> End? {
 @Test func aProgramsEndAndBothItsOutputsAreAnswered() throws {
   let failed = try attempt(["sh", "-c", "echo out; echo err >&2; exit 3"])
   #expect(failed.end == .exited(3))
-  #expect(failed.text == "out\nerr")
+  #expect(failed.text.asOneLog == "out\nerr")
   #expect(try attempt(["sh", "-c", "kill -9 $$"]).end == .signaled(9))
 }
 
@@ -51,7 +51,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), place, forwarded], in: folder,
       stoppingAfter: secondsUntilATestGivesUp)
-    return (end, text, FileManager.default.fileExists(atPath: forwarded))
+    return (end, text.asOneLog, FileManager.default.fileExists(atPath: forwarded))
   }
 }
 
@@ -132,7 +132,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       let (_, text) = try attempt(
         [try besideTheTests("interrupted-gate"), "folders-with-no-file-left"],
         environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
-      let made = text.split(separator: "\n")
+      let made = text.asOneLog.split(separator: "\n")
       #expect(made.count == 2, "\(text)")
       #expect(Set(made).count == 2, "\(text)")
     }
@@ -181,7 +181,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       "trailers", "HEAD", in: "/", environment: ["TMPDIR": temporary])
     #expect(end == .exited(1), "\(text)")
     #expect(
-      text.hasPrefix(
+      text.asOneLog.hasPrefix(
         "one-gate: no git repository holds /: run one-gate trailers in the commits' (git rev-parse ended with exit status "
           + "128: fatal: "), "\(text)")
     #expect(try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text)")
@@ -201,7 +201,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         try besideTheTests("one-gate"),
       ], in: gone, environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
     #expect(end == .exited(1), "\(text)")
-    #expect(text.hasPrefix("one-gate: cannot start "), "\(text)")
+    #expect(text.asOneLog.hasPrefix("one-gate: cannot start "), "\(text)")
     #expect(try FileManager.default.contentsOfDirectory(atPath: temporary) == [], "\(text)")
   }
 }
@@ -215,7 +215,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     let (end, text) = try oneGate("trailers", "HEAD", in: long)
     #expect(end == .exited(1), "\(text)")
     #expect(
-      text.contains(
+      text.asOneLog.contains(
         /^one-gate: cannot make the folder \/.*\/gate-a{250}-\d+-XXXXXX, whose XXXXXX mkdtemp fills in: File name too long:/
       ), "\(text)")
   }
@@ -606,7 +606,7 @@ private func locksOf(_ folder: String) -> [String] {
 
 /// One killed and not yet waited for is a zombie: none that runs.
 private func isRunning(_ pid: pid_t) throws -> Bool {
-  let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text
+  let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text.asOneLog
   return !state.isEmpty && !state.hasPrefix("Z")
 }
 
@@ -743,7 +743,7 @@ func recordsOfPasses(in folder: String) throws -> [String] {
     let script = #"sleep 900 & echo "$$ $!" > "$1"; echo before; wait; echo "ended by itself""#
     let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 20)
     #expect(end == .stopped(after: 20))
-    #expect(text == "before")
+    #expect(text.asOneLog == "before")
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
       let signalled = kill(number, 0)

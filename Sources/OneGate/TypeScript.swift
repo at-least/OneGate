@@ -103,7 +103,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.
 private func refuseWhatOxlintReports(_ files: [String], repository: String) throws {
   try withConfiguration(oxlintConfiguration, named: "oxlint.json") { configuration in
-    let (end, output) = try attempt(
+    let (end, output, errors) = try attemptWithErrorsApart(
       [
         try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
         "--type-aware", "--no-ignore", "--format=json",
@@ -115,7 +115,8 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
     guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
       !read.diagnostics.isEmpty || end == .exited(0)
     else {
-      throw Refused("\(output)\noxlint ended with \(end) and no finding it reports as JSON")
+      throw Refused(
+        "\(output)\n\(errors)\noxlint ended with \(end) and no finding it reports as JSON")
     }
     if read.diagnostics.isEmpty {
       guard read.numberOfFiles == files.count else {
@@ -150,13 +151,12 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
   let ignored = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap {
     ["--no-ignore", $0]
   }
-  let (end, output) = try attempt(
+  let (end, output, errors) = try attemptWithErrorsApart(
     [try PinnedTool.astGrep.fetched(), "scan", "--inline-rules", astGrepRules, "--json=compact"]
       + ignored + files, in: repository)
-  // its report is one line, and what it says of it to standard error comes after
-  let report = Data((output.split(separator: "\n").first { $0.hasPrefix("[") } ?? "").utf8)
-  guard let findings = try? JSONDecoder().decode([Finding].self, from: report) else {
-    throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
+  guard let findings = try? JSONDecoder().decode([Finding].self, from: Data(output.utf8)) else {
+    throw Refused(
+      "\(output)\n\(errors)\nast-grep ended with \(end) and no report of its findings as JSON")
   }
   if findings.isEmpty { return }
   let shown = findings.map { finding in
@@ -212,7 +212,7 @@ private func refuseWhatStylelintReports(_ stylesheets: [String], repository: Str
       ] + stylesheets, in: repository)
     guard end == .exited(0) else {
       throw Refused(
-        "\(output.replacingOccurrences(of: "\(root)/", with: ""))\nStylelint ended with \(end): each finding above is "
+        "\(output.asOneLog.replacingOccurrences(of: "\(root)/", with: ""))\nStylelint ended with \(end): each finding above is "
           + "what a browser drops with no word; a custom property no stylesheet defines, as a script or a style "
           + "attribute sets it, is declared with @property")
     }
@@ -356,11 +356,13 @@ private func refuseWhatTscReports(
   let tsc = try PinnedTool.tsc.fetched()
   var withoutDeclarations: [String] = []
   let off = try projects.flatMap { project in
-    let shown = try attempt([tsc, "--project", project, "--showConfig"], in: repository)
-    guard shown.end == .exited(0) else {
-      throw Refused("\(shown.text)\ntsc cannot read \(project): mend it")
+    let (end, shown, errors) = try attemptWithErrorsApart(
+      [tsc, "--project", project, "--showConfig"], in: repository)
+    guard end == .exited(0) else {
+      // tsc writes what it finds wrong on its output
+      throw Refused("\(shown)\n\(errors)\ntsc cannot read \(project): mend it")
     }
-    let shownOptions = try ShownConfiguration(shown.text)
+    let shownOptions = try ShownConfiguration(shown)
     if shownOptions.options["skipLibCheck"] as? Bool == true { withoutDeclarations.append(project) }
     if shownOptions.hasReferences {
       throw Refused(
@@ -395,7 +397,7 @@ private func refuseWhatTscReports(
   var read: Set<String> = []
   var reported: [String] = []
   for project in projects {
-    let (end, output) = try attempt(
+    let (end, output, errors) = try attemptWithErrorsApart(
       [tsc, "--project", project, "--pretty", "false", "--listFiles"], in: repository)
     // --listFiles prints each file of the program by its absolute path, and a finding starts with a relative one
     let lines = output.split(separator: "\n").map(String.init)
@@ -411,7 +413,10 @@ private func refuseWhatTscReports(
     }
     if end != .exited(0) {
       let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
-      if findings.isEmpty { reported.append("tsc --project \(project) ended with \(end)") }
+      if findings.isEmpty {
+        reported.append(
+          "tsc --project \(project) ended with \(end)\(errors.isEmpty ? "" : ": \(errors)")")
+      }
       // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
       reported += findings.filter {
         !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
@@ -468,7 +473,7 @@ private func findingsInJavaScript(
   of importing: [String], codes: some RegexComponent, project: String, tsc: String,
   repository: String
 ) throws -> [String] {
-  let (_, output) = try attempt(
+  let (_, output, _) = try attemptWithErrorsApart(
     [tsc, "--project", project, "--checkJs", "--pretty", "false"], in: repository)
   return output.split(separator: "\n").map(String.init).filter { line in
     importing.contains { line.hasPrefix("\($0)(") }

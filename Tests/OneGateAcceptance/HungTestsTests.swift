@@ -32,7 +32,7 @@
           "\(folder)/output",
         ]
           + more, in: folder, stoppingAfter: secondsUntilATestGivesUp)
-      try work(end, text)
+      try work(end, text.asOneLog)
     }
   }
 

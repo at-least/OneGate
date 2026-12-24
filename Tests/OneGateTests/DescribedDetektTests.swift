@@ -7,7 +7,8 @@ import Testing
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
 /// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would.
 private func withDetektInPlace(
-  _ body: (_ folder: String, _ detekt: () throws -> (end: End, text: String)) throws -> Void
+  _ body: (_ folder: String, _ detekt: () throws -> (end: End, text: OutputAndErrors)) throws ->
+    Void
 ) throws {
   let java = """
     #!/bin/sh
@@ -105,7 +106,8 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
     let set = (file as NSString).deletingLastPathComponent
     #expect(refused.text.contains(" --input \(root)/\(set) "), "\(refused.text)")
     let typed = try #require(
-      refused.text.split(separator: "\n").first { $0.contains("java -jar ") }, "\(refused.text)")
+      refused.text.asOneLog.split(separator: "\n").first { $0.contains("java -jar ") },
+      "\(refused.text)")
     let command = typed[try #require(typed.range(of: "java -jar ")).lowerBound...]
     #expect(command.hasSuffix(" --debug"), "\(command)")
     // as it stands, by a shell; from a file, as OneGate starts no shell with detekt's words

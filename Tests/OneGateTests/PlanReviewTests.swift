@@ -516,6 +516,23 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
   }
 }
 
+/// A commit that is there is found whatever git warns of the clone, and is named by its hash alone, by each command that is
+/// given one: `one-gate review plan` here, `one-gate review close` and `one-gate trailers` in their own tests.
+@Test func aPlansCommitIsFoundInACloneOfWhichGitWarns() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    try write(["plans/a.md": "# A\n"], in: folder)
+    try commit("Plan a", in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", tip], in: folder)
+    try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
+    #expect(try PlanToReview("HEAD", in: folder, of: "app").commit == tip)
+    let refused = #expect(throws: Refused.self) {
+      try PlanToReview("nowhere", in: folder, of: "app")
+    }
+    #expect(refused?.description.hasPrefix("there is no commit nowhere in ") == true)
+  }
+}
+
 /// Whether a plan is from before a reviewer's start is not known where git cannot read the history between: it is no
 /// answer that it is not, by which the reviewer would be given a plan another finished.
 @Test func aHistoryGitCannotReadIsNoAnswerThatAPlanIsNotBeforeAReviewersStart() throws {

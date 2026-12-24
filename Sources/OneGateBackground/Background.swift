@@ -279,7 +279,7 @@ package struct Background: Sendable {
     // kept though this run is ended by a signal
     try write(known, of: name)
     let worktree = try worktree(of: name, at: tip)
-    let (asked, systems) = try attempt(
+    let (asked, systems, _) = try attemptWithErrorsApart(
       [oneGate, "systems"], in: worktree.path,
       environment: .ofThisProcess(adding: worktree.variables))
     // before a gate is said to have begun
@@ -374,13 +374,13 @@ package struct Background: Sendable {
   /// worktree, whose git folder holds no key. Its files there are as committed, the secrets in ciphertext, as on a
   /// machine with no key. None for a clone with no such filter.
   func gitCryptTurnedOff(in clone: String) throws -> [String: String] {
-    let (end, listed) = try attempt(
+    let (end, listed, errors) = try attemptWithErrorsApart(
       git(["config", "--name-only", "--get-regexp", #"^(filter|diff)\.git-crypt(-[^.]+)?\."#]),
       in: clone)
     // git config ends with 1 where no name matches
     if end == .exited(1) { return [:] }
     guard end == .exited(0) else {
-      throw Refused("git config in \(clone) ended with \(end): \(listed)")
+      throw Refused("git config in \(clone) ended with \(end): \(errors)")
     }
     let turnedOff: [(String, String)] = listed.split(separator: "\n").compactMap { line in
       let name = String(line)

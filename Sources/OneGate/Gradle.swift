@@ -307,7 +307,7 @@ private let javaOnThePath: String? = {
   guard let (end, text) = try? attempt(["java", "-version"]) else {
     return "no java is on the PATH"
   }
-  return end == .exited(0) ? nil : text
+  return end == .exited(0) ? nil : "\(text)"
 }()
 
 /// Gradle or detekt's program started where its Java does not run: refused before it starts, as the gate's fix for a

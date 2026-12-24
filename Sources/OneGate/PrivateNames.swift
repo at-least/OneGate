@@ -138,19 +138,20 @@ private func placeToRunIt(goesTo: String) -> String {
 /// The repository that holds `folder`: a checkout's top folder, or a bare one's own.
 private func repositoryRead(in folder: String, goesTo: String) throws -> String {
   let place = placeToRunIt(goesTo: goesTo)
-  let (end, said) = try attempt(
+  let (end, answered, errors) = try attemptWithErrorsApart(
     git(["rev-parse", "--is-bare-repository", "--absolute-git-dir"]), in: folder)
-  let lines = end == .exited(0) ? said.split(separator: "\n") : []
+  let lines = end == .exited(0) ? answered.split(separator: "\n") : []
   guard lines.count == 2 else {
     throw Refused(
-      "no git repository holds \(folder): \(place) (git rev-parse ended with \(end): \(said))")
+      "no git repository holds \(folder): \(place) (git rev-parse ended with \(end): \(errors))")
   }
   guard lines[0] == "true" else {
-    let (end, top) = try attempt(git(["rev-parse", "--show-toplevel"]), in: folder)
+    let (end, top, errors) = try attemptWithErrorsApart(
+      git(["rev-parse", "--show-toplevel"]), in: folder)
     guard end == .exited(0) else {
       throw Refused(
         "\(folder) is in no checkout's work tree: \(place) (git rev-parse --show-toplevel ended with \(end): "
-          + "\(top))")
+          + "\(errors))")
     }
     return top
   }
@@ -177,13 +178,10 @@ func refuseKeysAndPrivateNamesInTheCommit(
   of commit: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws -> String {
-  let (end, _) = try attempt(
-    git(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"]), in: repository)
-  guard end == .exited(0) else {
-    throw Refused(
-      "--commit takes a commit, and \(commit) names none here")
+  let asked = "whether \(commit) is a commit"
+  guard let full = try commitNamed(commit, whichTells: asked, in: repository) else {
+    throw Refused("--commit takes a commit, and \(commit) names none here")
   }
-  let full = try answer(git(["rev-parse", "\(commit)^{commit}"]), in: repository)
   let short = try answer(git(["rev-parse", "--short", full]), in: repository)
   let (texts, binary) = try textsAdded(by: full, short: short, repository: repository)
   let keys = placesOfKeys(in: texts)
@@ -777,8 +775,8 @@ private func holds(_ ref: String, in repository: String, asking question: String
 /// even one that is not there; of one to a ref it cannot read it names the first alone.
 private func refMeant(by ref: String, in repository: String) throws -> String {
   for options in [["--quiet"], ["--no-recurse"]] {
-    let (end, meant) = try attempt(git(["symbolic-ref"] + options + [ref]), in: repository)
-    if end == .exited(0), !meant.isEmpty { return meant }
+    let meant = try answerWhereItPasses(git(["symbolic-ref"] + options + [ref]), in: repository)
+    if let meant, !meant.isEmpty { return meant }
   }
   return ref
 }
@@ -821,9 +819,7 @@ private func originsBranch(in repository: String) throws -> String? {
 /// remote.origin.mirror, and it has no origin/…; nil for any other repository. The mirror itself, whose config is the
 /// same, is not asked about.
 private func mirrorOfTheWorktree(_ repository: String) throws -> String? {
-  let (end, mirror) = try attempt(
-    git(["config", "--type=bool", "--get", "remote.origin.mirror"]), in: repository)
-  guard end == .exited(0), mirror == "true" else { return nil }
+  guard try isSetToMirrorOrigin(repository) else { return nil }
   return try answer(
     git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: repository)
 }
@@ -832,14 +828,20 @@ private func mirrorOfTheWorktree(_ repository: String) throws -> String? {
 /// and fetched with origin's refs as its own (remote.origin.mirror). A checkout so set is none, as its branches hold
 /// its own commits.
 private func isMirror(_ repository: String) throws -> Bool {
-  let (bare, isBare) = try attempt(git(["rev-parse", "--is-bare-repository"]), in: repository)
-  guard bare == .exited(0), isBare == "true" else { return false }
-  let (end, mirror) = try attempt(
-    git(["config", "--type=bool", "--get", "remote.origin.mirror"]), in: repository)
-  return end == .exited(0) && mirror == "true"
+  let isBare = try answerWhereItPasses(
+    git(["rev-parse", "--is-bare-repository"]), in: repository)
+  return try isBare == "true" && isSetToMirrorOrigin(repository)
 }
 
-/// Those of `names` that stand as words in the tree of `ref`, in a file or a path.
+/// What the repository's config says in remote.origin.mirror.
+private func isSetToMirrorOrigin(_ repository: String) throws -> Bool {
+  try answerWhereItPasses(
+    git(["config", "--type=bool", "--get", "remote.origin.mirror"]), in: repository) == "true"
+}
+
+/// Those of `names` that stand as words in the tree of `ref`, in a file or a path: in what git prints of the tree alone,
+/// as what it warns of may hold a name too, in a folder's path. Refused where git cannot search the tree, as which names
+/// are the repository's own words is not known then.
 private func wordsStanding(in ref: String, among names: Set<String>, repository: String) throws
   -> Set<String>
 {
@@ -850,13 +852,25 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
   let alternation = names.sorted().map { name in
     name.map { "\\.[]()*+?{}|^$".contains($0) ? "\\\($0)" : "\($0)" }.joined()
   }.joined(separator: "|")
-  let (end, lines) = try attempt(
-    git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository)
+  func notSearched(_ refused: Refused) -> Refused {
+    Refused(
+      "which of the private names origin's branch holds already is not known, as \(ref) of \(repository) cannot be "
+        + "searched: \(refused)\n\(lookAtTheClone)", end: refused.end)
+  }
+  // that each object of the tree is there, as git grep passes over a file whose object is not and ends as it does of the rest
+  _ = try answerWhereItPasses(
+    git(["rev-list", "--objects", "--no-walk", "--quiet", ref]), in: repository,
+    refused: { throw notSearched($0) })
+  let lines = try answerWhereItPasses(
+    git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository,
+    refused: { refused in
+      // 1 is where no line matches
+      if refused.end != .exited(1) { throw notSearched(refused) }
+    })
   let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
     .replacingOccurrences(of: "\0", with: "\n")
-  // git grep ends with 1 where nothing matches
-  return Set(privateNamesIn(paths, among: names))
-    .union(end == .exited(0) ? privateNamesIn(lines, among: names) : [])
+  return Set(privateNamesIn(paths, among: names)).union(
+    privateNamesIn(lines ?? "", among: names))
 }
 
 /// A patch as git prints it whatever the user's settings: a renamed file's lines as added, each path after a/ and b/,

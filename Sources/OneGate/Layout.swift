@@ -39,7 +39,9 @@ func attemptLayout(
   by formatter: String, _ words: [String], files: Int, in repository: String,
   copies: String? = nil
 ) throws -> (end: End, text: String) {
-  var run = try attempt(words, in: repository)
+  let (end, log) = try attempt(words, in: repository)
+  // of both, as each formatter says on a stream of its own choice what it did and what it could not
+  var run = (end: end, text: log.asOneLog)
   if let copies { run.text = run.text.replacing("\(copies)/", with: "") }
   try refuseARunThatDidNotRead(formatter, run, files: files, openAtOnce: try openFilesAllowed())
   return run

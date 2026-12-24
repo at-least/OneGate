@@ -268,9 +268,8 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
     "write `mended <commit>` for one that held, or `no-fault \"<why>\"` for one that did not"
   switch words.first {
   case "mended" where words.count == 2:
-    let found = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(words[1])^{commit}"]), in: root)
-    guard found.end == .exited(0), !found.text.isEmpty else {
+    let asked = "nothing closed: whether \(words[1]) is a commit"
+    guard let commit = try commitNamed(words[1], whichTells: asked, in: root) else {
       throw Refused(
         "nothing closed: there is no commit \(words[1]) in \(root): run it in the checkout that holds the commit"
       )
@@ -279,18 +278,18 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
     let fetched = try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: 120)
     guard fetched.end == .exited(0) else {
       throw Refused(
-        "nothing closed: git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text)); the commit "
+        "nothing closed: git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); the commit "
           + "is looked for on origin, so mend the fetch and run the command again")
     }
     let holding = try answer(
-      git(["branch", "--remotes", "--contains", found.text, "--format=%(refname)"]), in: root)
+      git(["branch", "--remotes", "--contains", commit, "--format=%(refname)"]), in: root)
     guard holding.split(separator: "\n").contains(where: { $0.hasPrefix("refs/remotes/origin/") })
     else {
       throw Refused(
-        "nothing closed: commit \(found.text.prefix(12)) is on no branch of origin: push it, then close the finding, "
+        "nothing closed: commit \(commit.prefix(12)) is on no branch of origin: push it, then close the finding, "
           + "so that it names a commit others can read")
     }
-    return .mended(commit: found.text)
+    return .mended(commit: commit)
   case "no-fault" where words.dropFirst().contains(where: { !$0.allSatisfy(\.isWhitespace) }):
     return .noFault(why: words.dropFirst().joined(separator: " "))
   case "mended": throw Refused("nothing closed: mended takes one commit: \(wanted)")
@@ -341,7 +340,7 @@ struct FindingsClone {
         git(["clone", "--quiet", "--no-checkout", origin, clone]), stoppingAfter: 120)
       guard cloned.end == .exited(0) else {
         throw Refused(
-          "git clone \(origin) ended with \(cloned.end): \(why(cloned.text)); look at the address `findings` in the "
+          "git clone \(origin) ended with \(cloned.end): \(why(cloned.text.asOneLog)); look at the address `findings` in the "
             + "machine's file ~/\(reviewFileInHome), and at this machine's sign-in to it")
       }
     }
@@ -422,7 +421,7 @@ struct FindingsClone {
     guard pushed.end == .exited(0) else {
       _ = try answer(git(["-C", clone, "reset", "--quiet", "--hard", "origin/main"]))
       throw Refused(
-        "\(nothing): git push to \(origin) ended with \(pushed.end): \(why(pushed.text)); the clone is origin's "
+        "\(nothing): git push to \(origin) ended with \(pushed.end): \(why(pushed.text.asOneLog)); the clone is origin's "
           + "main again, so where git's words say that another push came first, run the same command again, and "
           + "else mend what they name first")
     }

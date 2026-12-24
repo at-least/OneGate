@@ -104,7 +104,7 @@ private func waitForTheReportBeingWritten(
   let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
   while true {
     let ended: End
-    let text: String
+    let text: OutputAndErrors
     do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
       return try sayThatItIsNotKnown(as: "\(error)")
     }

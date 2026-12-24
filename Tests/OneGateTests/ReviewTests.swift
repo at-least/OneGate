@@ -274,6 +274,24 @@ func aFindingIsClosedByThePathOfItsFile(given: String) throws {
         with: "A run that shows it.\n\n## Closed\n\nHeld, and mended in commit \(mending).\n"))
 }
 
+/// Git warns of a folder of objects the checkout borrows from that is gone, and names the commit all the same.
+@Test func aFindingIsClosedByACommitOfACheckoutOfWhichGitWarns() throws {
+  let id = "kite/range-a-agy-1"
+  var mending = ""
+  let (said, refused, back) = try reviewed(
+    ["close", id, "mended", "HEAD"],
+    findings: ["\(id).md": findingFile(raised: "2026-12-20T10:00:00+0800", title: "Older")],
+    readBack: "\(id).md"
+  ) { folders in
+    mending = try gitAnswer(["rev-parse", "HEAD"], in: folders.checkout)
+    try write(
+      [".git/objects/info/alternates": "\(folders.home)/gone\n"], in: folders.checkout)
+  }
+  #expect(refused == nil, "\(refused ?? "")")
+  #expect(said.last?.contains("closed \(id) as mended \(mending), pushed to ") == true, "\(said)")
+  #expect(back.contains("\noutcome: mended \(mending)\n"), "\(back)")
+}
+
 /// A finding closed as no fault says why at its end, the words given after no-fault joined.
 @Test func aFindingClosedAsNoFaultSaysWhy() throws {
   let id = "kite/range-a-agy-1"

@@ -1,8 +1,24 @@
 import Foundation
-// again, so that a target that imports OneGate has the names of both by one import, and of those that both declare
-// (run, attempt, answer, Running) this module's, which refuse what no gate may start: with an import of its own beside
-// it, such a name is ambiguous, or is the library's unseen
-@_exported public import ProcessRunner
+
+// Each name of the library's that a target importing OneGate uses, and none of those that both declare (run, attempt,
+// answer, Running, Waited, programOnPath): of these a call finds this module's alone, which refuse what no gate may
+// start, and never the library's, which would start it.
+@_exported public import enum ProcessRunner.AtASignal
+@_exported public import enum ProcessRunner.End
+@_exported public import struct ProcessRunner.EndedProgram
+@_exported public import enum ProcessRunner.OutputDestination
+@_exported public import enum ProcessRunner.ProgramEnvironment
+@_exported public import struct ProcessRunner.Refused
+public import struct ProcessRunner.Running
+@_exported public import struct ProcessRunner.SignalReport
+@_exported public import func ProcessRunner.handleSignals
+@_exported public import var ProcessRunner.interruptingSignal
+@_exported public import var ProcessRunner.isInterrupted
+@_exported public import let ProcessRunner.programBound
+// what this file's own stand before, called by the library's name in front of theirs
+public import func ProcessRunner.programOnPath
+@_exported public import func ProcessRunner.refuseIfInterrupted
+@_exported public import func ProcessRunner.setSignalReport
 
 /// What a question to a program answers, and nil where the program refuses it, which is an end of its own with another
 /// status than 0. It throws where the program gave no answer: it did not start, ran past its bound or was ended by a
@@ -230,9 +246,18 @@ func answer(
 
 /// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this
 /// call's own.
+package func attemptWithErrorsApart(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int = programBound
+) throws -> (end: End, output: String, errors: String) {
+  try attemptWithErrorsApart(
+    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
+}
+
+/// The same of a program that may be the cleanup's, as `answer`'s.
 func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int, atASignal: AtASignal = .endsAsWork
+  stoppingAfter seconds: Int, atASignal: AtASignal
 ) throws -> (end: End, output: String, errors: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -248,57 +273,63 @@ func attemptWithErrorsApart(
   }
 }
 
+/// What a program wrote on its output and its errors, as the two came: for a reader, and for a look through a log. It is a
+/// type of its own so that the compiler refuses it where a program's answer is wanted (an id, a path, a list, JSON), as a
+/// program that answers may warn of something beside it, on its errors: that is `answer`'s, `answerWhereItPasses`'s and
+/// `attemptWithErrorsApart`'s to give.
+package struct OutputAndErrors: Sendable, CustomStringConvertible {
+  /// Both, for what reads the two as one log on purpose.
+  package let asOneLog: String
+
+  package init(asOneLog: String) { self.asOneLog = asOneLog }
+
+  package var description: String { asOneLog }
+  package var isEmpty: Bool { asOneLog.isEmpty }
+  package func contains(_ words: String) -> Bool { asOneLog.contains(words) }
+}
+
 package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound
-) throws -> (end: End, text: String) {
-  try attempt(
-    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
-}
-
-private func attempt(
-  _ words: [String], in folder: String?, environment: ProgramEnvironment,
-  stoppingAfter seconds: Int, atASignal: AtASignal
-) throws -> (end: End, text: String) {
+) throws -> (end: End, text: OutputAndErrors) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let end = try Running(
-      words, in: folder, environment: environment, output: .file(output), errors: .file(output),
-      atASignal: atASignal
+      words, in: folder, environment: environment, output: .file(output), errors: .file(output)
     ).wait(stoppingAfter: seconds)
     let text = try printed(by: words, to: output, whichEndedWith: end)
     // an XCTest's alone has no reader of its own, as Swift Testing's counts have
     RunTimer.current?.tests(in: text)
-    return (end, text)
+    return (end, OutputAndErrors(asOneLog: text))
   }
 }
 
-/// A cleanup's program, by `attempt`: the first signal neither keeps it from its start nor ends it, so one that hangs runs
-/// until its bound, which each caller gives by what the program does. Nil where it gave no end, as one that did not start.
-/// It throws for no signal: work that goes on after it and starts no program calls `refuseIfInterrupted()` first.
+/// A cleanup's program, by `attemptWithErrorsApart`: the first signal neither keeps it from its start nor ends it, so
+/// one that hangs runs until its bound, which each caller gives by what the program does. Nil where it gave no end, as
+/// one that did not start. It throws for no signal: work that goes on after it and starts no program calls
+/// `refuseIfInterrupted()` first.
 func attemptOfACleanup(
   _ words: [String], in folder: String? = nil, stoppingAfter seconds: Int
-) -> (end: End, text: String)? {
-  try? attempt(
+) -> (end: End, output: String, errors: String)? {
+  try? attemptWithErrorsApart(
     words, in: folder, environment: .ofThisProcess(), stoppingAfter: seconds,
     atASignal: .runsAsCleanup)
 }
 
-@discardableResult
 package func passing(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound, marks: [String] = failureMarks, fix: String,
   passed: (String) -> Bool = { _ in true }
-) throws -> String {
-  let (end, output) = try attempt(
+) throws {
+  let (end, log) = try attempt(
     words, in: folder, environment: environment, stoppingAfter: seconds)
+  let output = log.asOneLog
   guard end == .exited(0), passed(output) else {
     let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"
     throw Refused(
       failure(output, why: why(output, marks: marks), said: said),
       end: end == .exited(0) ? nil : end)
   }
-  return output
 }
 
 /// What a line that says why a build or a test run failed holds, Swift's and Go's.

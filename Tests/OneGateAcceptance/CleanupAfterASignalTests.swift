@@ -49,7 +49,7 @@ private func besideStandIns(
           "CFFIXED_USER_HOME": home,
         ]),
         stoppingAfter: secondsUntilATestGivesUp)
-      return Ended(end: end, text: text)
+      return Ended(end: end, text: text.asOneLog)
     }
   }
 }

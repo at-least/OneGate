@@ -241,7 +241,7 @@ func reviewPlan(
     git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
   guard fetched.end == .exited(0) else {
     throw Refused(
-      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text)); a plan is reviewed as origin "
+      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
@@ -332,13 +332,12 @@ struct PlanToReview {
 
   /// Refused where origin holds no such commit in the checkout `root`, whose origin was fetched.
   init(_ given: String, in root: String, of repository: String) throws {
-    let found = try attempt(
-      git(["rev-parse", "--verify", "--quiet", "\(given)^{commit}"]), in: root)
-    guard found.end == .exited(0), !found.text.isEmpty else {
+    guard
+      let commit = try commitNamed(given, whichTells: "whether \(given) is a commit", in: root)
+    else {
       throw Refused(
         "there is no commit \(given) in \(root): push it, fetch it, then run the command again")
     }
-    let commit = found.text
     let branches = try OneGate.answer(
       git(["branch", "--remotes", "--contains", commit, "--format=%(refname)"]), in: root)
     guard branches.split(separator: "\n").contains(where: { $0.hasPrefix("refs/remotes/origin/") })
@@ -518,7 +517,7 @@ private func tell(
   guard told.end == .exited(0) else {
     throw Refused(
       "the review is noted, and its points were not told: \(named(words)) ended with \(told.end): "
-        + "\(why(told.text)); send \(answer) to the session of \(plan.repository)")
+        + "\(why(told.text.asOneLog)); send \(answer) to the session of \(plan.repository)")
   }
   say(.passed("one-gate review: its \(points) points told by \(named(words))"))
 }
@@ -549,7 +548,7 @@ func appendNote(
     git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root, stoppingAfter: networkBound)
   guard pushed.end == .exited(0) else {
     throw Refused(
-      "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text)); "
+      "the note \(line) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(pushed.text.asOneLog)); "
         + "run \(again) again once that is mended")
   }
 }

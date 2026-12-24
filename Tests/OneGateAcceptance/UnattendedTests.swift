@@ -13,7 +13,7 @@ private struct Sent {
   let home: String
 
   /// As in the container, which the whole gate on Linux is run in, as no test here has docker.
-  func oneGate(_ words: String...) throws -> (end: End, text: String) {
+  func oneGate(_ words: String...) throws -> (end: End, text: OutputAndErrors) {
     try attempt(
       ["\(try folderOfOneGate())/one-gate"] + words, in: clone,
       // a gate that is killed leaves its folder, which goes with the test's
@@ -24,21 +24,21 @@ private struct Sent {
 
   func unattended() throws -> (end: End, text: String, last: String) {
     let ran = try oneGate("test", "--all", "--note", "--unattended")
-    return (ran.end, ran.text, String(ran.text.split(separator: "\n").last ?? ""))
+    return (ran.end, ran.text.asOneLog, String(ran.text.asOneLog.split(separator: "\n").last ?? ""))
   }
 
   /// With `programs`, each a shell's lines by its name, first on the PATH, out of the folder `bin` of the home. `isInside`
   /// says that it is as in the container.
   func oneGate(
     beside programs: [String: String], isInside: Bool = true, _ words: String...
-  ) throws -> (end: End, text: String) {
+  ) throws -> (end: End, text: OutputAndErrors) {
     try running(
       "\(try folderOfOneGate())/one-gate", beside: programs, isInside: isInside, words)
   }
 
   func running(
     _ program: String, beside programs: [String: String], isInside: Bool = true, _ words: [String]
-  ) throws -> (end: End, text: String) {
+  ) throws -> (end: End, text: OutputAndErrors) {
     for (name, script) in programs {
       try write(["bin/\(name)": "#!/bin/sh\nbeside=${0%/*}\n\(script)\n"], in: home)
       try makeExecutable("\(home)/bin/\(name)")
@@ -54,7 +54,7 @@ private struct Sent {
   /// With nothing that names a committer to git but the clone's own configuration and `given`, variables as env takes
   /// them.
   func withNoNameOfGits(naming given: [String], _ words: String...) throws -> (
-    end: End, text: String
+    end: End, text: OutputAndErrors
   ) {
     try attempt(
       ["env"]
@@ -69,7 +69,9 @@ private struct Sent {
 
   #if os(Linux)
     /// As on a machine whose docker is the script `docker`, which has the whole gate begin outside its container.
-    func oneGate(withDocker docker: String, _ words: String...) throws -> (end: End, text: String) {
+    func oneGate(withDocker docker: String, _ words: String...) throws -> (
+      end: End, text: OutputAndErrors
+    ) {
       try write(["bin/docker": "#!/bin/sh\n\(docker)\n"], in: home)
       try makeExecutable("\(home)/bin/docker")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
@@ -82,7 +84,9 @@ private struct Sent {
     /// folders the container is given as its home and its checkout. The gate is the one beside the tests, as the program
     /// that is given to a container is refused where it reads Swift's libraries from the machine.
     /// `afterwards` is run in the checkout the container was given, once its program has ended.
-    func unattendedInAContainer(afterwards: String = "true") throws -> (end: End, text: String) {
+    func unattendedInAContainer(afterwards: String = "true") throws -> (
+      end: End, text: OutputAndErrors
+    ) {
       let docker = """
         #!/bin/sh
         home=${0%/bin/*}
@@ -642,8 +646,8 @@ func aRefusedStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
     #expect(ran.end == .exited(1), "\(ran.text)")
     let named =
       "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved\n"
-    let last = try #require(ran.text.components(separatedBy: named).last)
-    #expect(last != ran.text, "\(ran.text)")
+    let last = try #require(ran.text.asOneLog.components(separatedBy: named).last)
+    #expect(last != ran.text.asOneLog, "\(ran.text)")
     #expect(last.contains("src/off.swift"), "\(ran.text)")
   }
 }
@@ -667,7 +671,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
       PATH=${PATH#*:} exec swift "$@"
       """,
     ]
-    func ran(changing: Bool, _ command: String) throws -> (end: End, text: String) {
+    func ran(changing: Bool, _ command: String) throws -> (end: End, text: OutputAndErrors) {
       let programs = answers.map { name, script in
         (name, "changes=\(changing && name == asked ? "1" : "")\n\(script)")
       }
@@ -745,7 +749,7 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     PATH=${PATH#*:} exec git "$@"
     """
   try withAGate("true") { sent in
-    func ran() throws -> (end: End, text: String) {
+    func ran() throws -> (end: End, text: OutputAndErrors) {
       try sent.oneGate(beside: ["git": git], "standard")
     }
     let killed = try ran()
@@ -1026,9 +1030,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         """, "\(try folderOfOneGate())/one-gate",
       ], in: sent.clone,
       environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-    #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
+    #expect(text.asOneLog.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
     #expect(text.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"), "\(text)")
-    #expect(try filesOfAllItPrinted(in: text).count == 1, "\(text)")
+    #expect(try filesOfAllItPrinted(in: text.asOneLog).count == 1, "\(text)")
     #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty)
   }
 }
@@ -1198,7 +1202,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(taken.end == .exited(0), "\(taken.text)")
       let commit = try gitAnswer(["rev-parse", "--short=12", "HEAD"], in: sent.clone)
       #expect(
-        taken.text.hasSuffix(
+        taken.text.asOneLog.hasSuffix(
           "this look at the reads is noted on \(commit) and pushed, refs/notes/gate-reads"),
         "\(taken.text)")
       #expect(sent.note("gate-reads")?.contains(#""judged":true"#) == true)

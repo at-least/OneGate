@@ -222,7 +222,7 @@ private final class DescribedRun {
     func attempt(
       _ words: [String], in place: String, fix: String,
       asItHangs: EndOfOneThatHangs? = nil
-    ) throws -> (end: End, text: String) {
+    ) throws -> (end: End, text: OutputAndErrors) {
       try OneGate.attempt(
         entry.under.map(filled) + words, in: place,
         environment: entry.environment.mapValues(filled),
@@ -275,12 +275,13 @@ private final class DescribedRun {
         "no test of \(part.name)/\(entry.name) has a name that holds \"\(filter)\": give a part of one that swift test "
           + "list prints")
     }
-    let (end, output) = try running.attempt(
+    let (end, log) = try running.attempt(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen),
       in: inPackage(root, tests.package), fix: "mend the test that hangs",
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       })
+    let output = log.asOneLog
     let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
     try running.withFix {
       try refuseSwiftTestsOtherThan(counts, end: end, output: output, listed: chosen)
@@ -307,8 +308,9 @@ private final class DescribedRun {
     if FileManager.default.fileExists(atPath: folder) {
       try FileManager.default.removeItem(atPath: folder)
     }
-    let (end, output) = try running.attempt(
+    let (end, log) = try running.attempt(
       tests.words, in: inPackage(root, tests.project), fix: "mend the test that hangs")
+    let output = log.asOneLog
     let reports =
       FileManager.default.fileExists(atPath: folder)
       ? try FileManager.default.contentsOfDirectory(atPath: folder)
@@ -346,12 +348,13 @@ private final class DescribedRun {
     }
     let place = "\(try steps.folder)/\(UUID().uuidString)"
     try nodeReporter.write(toFile: "\(place).mjs", atomically: true, encoding: .utf8)
-    let (end, output) = try running.attempt(
+    let (end, log) = try running.attempt(
       [
         "node", "--test", "--test-reporter=tap", "--test-reporter-destination=stdout",
         "--test-reporter=\(place).mjs", "--test-reporter-destination=\(place).events",
       ] + files.map(asNodePattern),
       in: running.entry.folder.map { "\(root)/\($0)" } ?? root, fix: "mend the test that hangs")
+    let output = log.asOneLog
     let ran = try NodeTestsRan(
       FileManager.default.fileExists(atPath: "\(place).events")
         ? try String(contentsOfFile: "\(place).events", encoding: .utf8) : "")
@@ -387,11 +390,12 @@ private final class DescribedRun {
     }
     // built and listed first, so a test that no entry runs, or a name of none, is refused before any test runs; the
     // run is of that build, so its list is the run's
-    let (built, buildOutput) = try OneGate.attempt(
+    let (built, buildLog) = try OneGate.attempt(
       tests.words(["build-for-testing"], destination: destination), in: root,
       environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
       asItHangs: nil)
+    let buildOutput = buildLog.asOneLog
     var listed = XcodeTestsListed()
     try running.withFix {
       guard built == .exited(0) else {
@@ -415,12 +419,13 @@ private final class DescribedRun {
       }
     }
     let start = Date()
-    let (end, output) = try running.attempt(
+    let (end, log) = try running.attempt(
       tests.words(
         ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
         destination: destination),
       in: root, fix: "mend the test that hangs",
       asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
+    let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
       let record = "\(failuresFolder)/\(name).xcresult"
@@ -528,7 +533,7 @@ private final class DescribedRun {
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
       asItHangs: asItHangs)
     guard end == .exited(0) else {
-      throw Refused("\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end)")
+      throw Refused("\(why(said.asOneLog, marks: xcodeMarks))\nxcodebuild ended with \(end)")
     }
     return try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
   }
@@ -540,11 +545,12 @@ private final class DescribedRun {
     let before = try entry.leavesUnchanged.map {
       (path: $0, held: try contents(of: "\(root)/\($0)"))
     }
-    let (end, output) = try attempt(
+    let (end, log) = try attempt(
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
       environment: entry.environment.mapValues(running.filled),
       stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
       fix: entry.fix, asItHangs: nil)
+    let output = log.asOneLog
     try refuse(words, endedWith: end, output: output, of: entry)
     let gone = entry.leavesUnchanged.filter {
       !FileManager.default.fileExists(atPath: "\(root)/\($0)")
@@ -653,13 +659,14 @@ private func lastLine(of file: FileHandle) throws -> String {
   return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
-/// As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line waited for as
-/// any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let go of where that
-/// is nil.
+/// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's
+/// tests did. As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line
+/// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
+/// go of where that is nil.
 func attempt(
   _ words: [String], in folder: String, environment: [String: String], stoppingAfter seconds: Int,
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?
-) throws -> (end: End, text: String) {
+) throws -> (end: End, text: OutputAndErrors) {
   if silence == nil, asItHangs == nil {
     return try attempt(
       words, in: folder, environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
@@ -690,7 +697,7 @@ func attempt(
       case .ended(let end):
         let text = try trimmedText(of: output)
         RunTimer.current?.tests(in: text)
-        return (end, text)
+        return (end, OutputAndErrors(asOneLog: text))
       case .running(let still): program = still
       }
       let now = ContinuousClock.now
@@ -704,7 +711,7 @@ func attempt(
       looked = now
       if now - began > .seconds(seconds) {
         let (text, seen) = try endAsItHangs(program, printingTo: output)
-        return (.stopped(after: seconds), text + seen)
+        return (.stopped(after: seconds), OutputAndErrors(asOneLog: text + seen))
       }
       guard let silence, now - grew > .seconds(silence) else { continue }
       let (text, seen) = try endAsItHangs(program, printingTo: output)
