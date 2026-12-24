@@ -113,6 +113,7 @@ func pinsOfAnOlderManifestAreRefusedUntilTheCommandPrintedIsRun(
         "\(file): its originHash is \(before)…, and the SHA-256 of the Package.swift beside it is \(now)…: \(command)\n"
       ), "\(stale)")
     #expect(stale.contains("resolves anew and asks every package's address"), "\(stale)")
+    #expect(stale.contains("any byte changed there is enough, a comment's too"), "\(stale)")
     #expect(stale.contains(againWhereItStopped), "\(stale)")
     #expect(
       stale.contains("stays that the manifest and the packages it takes still allow"), "\(stale)")

@@ -844,8 +844,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   manifest, or it has none that SwiftPM reads, as in the older forms. SwiftPM says nothing of such a file, and each
   build whose build folder does not hold the packages yet, as in a clone or a container, resolves anew and asks every
   package's address for updates: it fails with no network or key, and where the manifest no longer allows a version in
-  the file it takes another. A comment changed in the manifest is enough. Of a package with a `Package@swift-….swift`
-  the hash is of the manifest that the machine's Swift reads, as `manifestSwiftPMReads` in
+  the file it takes another. Any byte changed in the manifest is enough, a comment's too, as SwiftPM hashes the
+  file. Of a package with a `Package@swift-….swift` the hash is of the manifest that the machine's Swift reads, as `manifestSwiftPMReads` in
   Sources/OneGate/PinsOfAnotherManifest.swift chooses it. The refusal gives the command that mends the file and says
   what it keeps and what may move, and for a file that SwiftPM cannot read how to put back a text that it can. `one-gate
   test --all` on Linux looks at this before it begins the container too, as the packages read by ssh are fetched by

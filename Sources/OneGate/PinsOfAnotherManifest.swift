@@ -51,10 +51,11 @@ private struct StalePins {
 /// A line for each, with the command that mends it, and what is to be known of those commands.
 private func saidOf(_ stale: [StalePins]) -> String {
   let ofTheVersionsKept =
-    "SwiftPM goes by the versions of a Package.resolved only while its originHash is the SHA-256 of the manifest, a "
-    + "comment's change included: with an older one or none every build whose build folder does not hold the packages "
-    + "yet, as in a clone or a container, resolves anew and asks every package's address for updates, so it fails with "
-    + "no network or key, and where the manifest no longer allows a version there it takes another and says nothing. "
+    "SwiftPM goes by the versions of a Package.resolved only while its originHash is the SHA-256 of the "
+    + "manifest's file, so any byte changed there is enough, a comment's too: with an older one or none every "
+    + "build whose build folder does not hold the packages yet, as in a clone or a container, resolves anew "
+    + "and asks every package's address for updates, so it fails with no network or key, and where the manifest no "
+    + "longer allows a version there it takes another and says nothing. "
     + "The command that resolves twice mends it, whatever the build folder holds: each version stays that the manifest "
     + "and the packages it takes still allow, only what they no longer allow or newly ask for is resolved, and where "
     + "there is nothing to pin the file goes. "
