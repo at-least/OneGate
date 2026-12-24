@@ -494,7 +494,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       `joined`);
     - a closure that escapes (`map`, `flatMap`, `compactMap`, `reduce`), a `? :` in a loop, and one that compares by
       `["'"].contains(c)` or `!=`;
-    - a loop over anything else, as a property, a call's result or an index, whose type the syntax does not tell;
+    - a quote that a closure takes out (`filter { $0 != "`" }`, `removeAll { $0 == "'" }`);
+    - a loop over anything else, as a property, a call's result, an index or a closure's parameter with no type written,
+      as the syntax does not tell its type;
     - any other escape (`&quot;`, `%27`) that a loop writes, and any other character that is escaped (`$`, a line's end,
       `&`);
     - NSMutableString's `replaceOccurrences`, and a text refused, not escaped, where it `contains("'")`.

@@ -91,7 +91,8 @@ private struct Replacement {
       "\(dot)\(name.text)(\(texts.joined(separator: ", ")))"
       + (call.trailingClosure == nil ? "" : " {…}")
     mended = written
-    // options: [] says nothing; .literal and .regularExpression find each quote, and a bound or a range has no such mend
+    // options: [] says nothing; .literal and .regularExpression find each quote, and a call with a bound or a range is
+    // passed over
     let given = call.arguments.filter {
       $0.label?.text != "options" || $0.expression.trimmedDescription != "[]"
     }

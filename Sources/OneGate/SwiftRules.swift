@@ -251,7 +251,7 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   private static func name(of attribute: AttributeSyntax) -> String {
-    attribute.attributeName.trimmedDescription.filter { $0 != "`" }
+    String(attribute.attributeName.trimmedDescription.unicodeScalars.filter { $0 != "`" })
   }
 
   override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
