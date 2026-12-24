@@ -65,9 +65,103 @@ private func mendInATest(of node: MemberAccessExprSyntax) -> String {
       + "that throws: let shortName = try shortHostName() there\(function)"
   }
   let (new, old) = inPlace(of: node, by: "shortName")
+  let place = PlaceToReadTheName(for: node)
   return
-    "write \(new) in place of \(old), and let shortName = try shortHostName() before the statement that holds it, outside "
-    + "each closure, in the function, which throws\(function)"
+    "write \(new) in place of \(old), and let shortName = try shortHostName() before the statement that holds "
+    + "\(place.choice.map { "the whole \($0)" } ?? "it"), outside each closure, in the "
+    + (place.isInAGetter ? "getter, which is written get throws { … }" : "function, which throws")
+    + (place.isTheOnlyOne ? ", and return before that statement, no longer the only one there" : "")
+    + function
+}
+
+/// Where a statement that reads the name goes: before the one that holds the node, in its function, outside each closure
+/// and each `if` and `switch` that is a value, as a branch of these holds one expression alone.
+private struct PlaceToReadTheName {
+  /// `if` or `switch`, the outermost that is a value and holds the node.
+  private(set) var choice: String?
+  /// Whether the one before which it goes was the only one of a function or a getter that gives a value, whose value it is
+  /// without a `return` for as long as it is that.
+  private(set) var isTheOnlyOne = false
+  private(set) var isInAGetter = false
+
+  init(for node: some SyntaxProtocol) {
+    var above = node.parent
+    var isFound = false
+    while let here = above {
+      if here.is(AccessorDeclSyntax.self) || here.is(AccessorBlockSyntax.self) {
+        isInAGetter = true
+        return
+      }
+      if here.is(DeclSyntax.self), !here.is(VariableDeclSyntax.self),
+        !here.is(IfConfigDeclSyntax.self)
+      {
+        return
+      }
+      above = here.parent
+      guard !isFound, let item = here.as(CodeBlockItemSyntax.self) else { continue }
+      let (holder, isAlone) = Self.holder(of: item)
+      if holder?.is(ClosureExprSyntax.self) == true {
+        // it goes outside, so what was found within one is no more
+        (choice, above) = (nil, holder)
+      } else if isAlone, let whole = holder.flatMap(Self.choiceThatIsAValue) {
+        choice = whole.is(IfExprSyntax.self) ? "if" : "switch"
+        above = whole
+      } else {
+        isFound = true
+        isTheOnlyOne =
+          isAlone && Self.isAnExpression(item) && holder.map(Self.givesAValue) == true
+      }
+    }
+  }
+
+  /// What the statement stands in, an `#if` being none, and whether nothing else stands there.
+  private static func holder(of item: CodeBlockItemSyntax) -> (Syntax?, isAlone: Bool) {
+    let list = item.parent?.as(CodeBlockItemListSyntax.self)
+    let isAlone = list?.count == 1
+    guard let clause = list?.parent?.as(IfConfigClauseSyntax.self),
+      let around = clause.parent?.parent?.parent?.as(CodeBlockItemSyntax.self)
+    else { return (list?.parent, isAlone) }
+    let (holder, isAroundAlone) = holder(of: around)
+    return (holder, isAlone && isAroundAlone)
+  }
+
+  private static func isAnExpression(_ item: CodeBlockItemSyntax) -> Bool {
+    item.item.is(ExprSyntax.self)
+      || item.item.as(ExpressionStmtSyntax.self).map { !returns(Syntax($0)) } == true
+  }
+
+  /// Whether an `if` or a `switch` returns in a branch, and so is no value itself.
+  private static func returns(_ choice: Syntax) -> Bool {
+    choice.tokens(viewMode: .sourceAccurate).contains { $0.tokenKind == .keyword(.return) }
+  }
+
+  /// The outermost `if` or `switch` of whose branches `body` is one, where that is a value: part of an expression, or the
+  /// only statement of what gives one.
+  private static func choiceThatIsAValue(_ body: Syntax) -> Syntax? {
+    var whole = body.is(SwitchCaseSyntax.self) ? body.parent?.parent : body.parent
+    while let outer = whole?.parent?.as(IfExprSyntax.self) { whole = Syntax(outer) }
+    guard let whole, whole.is(IfExprSyntax.self) || whole.is(SwitchExprSyntax.self),
+      !returns(whole)
+    else { return nil }
+    guard
+      let item = whole.parent?.as(ExpressionStmtSyntax.self)?.parent?.as(CodeBlockItemSyntax.self)
+    else { return whole }
+    let (holder, isAlone) = holder(of: item)
+    guard isAlone, let holder else { return nil }
+    return givesAValue(holder) || holder.is(ClosureExprSyntax.self)
+      || choiceThatIsAValue(holder) != nil ? whole : nil
+  }
+
+  /// Whether `holder` is the body of a function or a getter that gives a value.
+  private static func givesAValue(_ holder: Syntax) -> Bool {
+    if holder.is(AccessorBlockSyntax.self) { return true }
+    if let accessor = holder.parent?.as(AccessorDeclSyntax.self) {
+      return accessor.accessorSpecifier.tokenKind == .keyword(.get)
+    }
+    let given = holder.parent?.as(FunctionDeclSyntax.self)?.signature.returnClause?.type
+    return given.map { !["Void", "Swift.Void", "()", "Never"].contains($0.trimmedDescription) }
+      ?? false
+  }
 }
 
 /// Whether an error may leave by the function around the node, once it is read outside the closures there.
@@ -75,7 +169,11 @@ private func isInAFunctionThatMayThrow(_ node: some SyntaxProtocol) -> Bool {
   var here = Syntax(node)
   var above = here.parent
   while let holder = above {
-    if holder.is(DeclSyntax.self), !holder.is(VariableDeclSyntax.self) { break }
+    if holder.is(DeclSyntax.self), !holder.is(VariableDeclSyntax.self),
+      !holder.is(IfConfigDeclSyntax.self)
+    {
+      break
+    }
     if holder.is(AccessorBlockSyntax.self) || holder.is(MemberBlockSyntax.self) { break }
     if holder.is(ClosureExprSyntax.self) { here = holder }
     above = holder.parent
