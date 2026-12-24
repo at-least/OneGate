@@ -496,15 +496,15 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   }
 }
 
-/// One that its bound ended may have sent the message. The bound may be over before the shell has run its first line, on a
-/// machine that is busy, so nothing is held of what it wrote but that it was not begun again.
+/// One that its bound ended may have sent the message. The bound is over at once, before or after the shell has run its first
+/// line, so nothing is held of what it wrote but that it was not begun again. The alert that tells of it has its own bound.
 @Test func aMessageWhoseProgramIsEndedByItsBoundIsNotSentAgain() throws {
   try withApp(gate: gateStopped("failed at p/a")) { folder, background in
-    background.boundOfAMessage = 1
+    background.boundOfAMessage = 0
     try program("echo sent >>'\(folder)/told'; exec sleep 900", at: "\(folder)/tell")
     try runLate(background)
     let (told, alerted) = (text("\(folder)/told"), text("\(folder)/alerted"))
-    #expect(alerted.contains("\(folder)/tell ended with \(End.stopped(after: 1))"), "\(alerted)")
+    #expect(alerted.contains("\(folder)/tell ended with \(End.stopped(after: 0))"), "\(alerted)")
     try background.run()
     #expect(text("\(folder)/told") == told)
     #expect(text("\(folder)/alerted") == alerted)
@@ -519,8 +519,133 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   #expect(known.keep(message(0)) == message(1))
   #expect(known.maybeTaken?.first == message(2))
   #expect(known.maybeTaken?.last == message(0))
-  known.tellOfTheMaybeTaken { $0 != message(5) }
-  #expect(known.maybeTaken == [message(5)])
+  known.dropTheMaybeTaken(message(3))
+  #expect(known.maybeTaken?.prefix(2) == [message(2), message(4)])
+  for left in known.maybeTaken ?? [] { known.dropTheMaybeTaken(left) }
+  #expect(known.maybeTaken == nil)
+}
+
+/// By its age, wherever its refusals put it among those that a look tries; and one that comes to wait is tried before those.
+@Test func ofTheMessagesThatMayBeTakenTheOldestIsDroppedThoughAnotherIsTriedFirst() {
+  var known = Known()
+  func message(_ number: Int) -> Known.MaybeTaken { .init(text: "\(number)", why: "") }
+  func inTurn() -> [String] { known.maybeTakenInTurn.map(\.text) }
+  for number in 1...Known.maybeTakenAtMost { _ = known.keep(message(number)) }
+  for _ in 1...2 { known.putBehindTheOthers(known.maybeTakenInTurn[0]) }
+  #expect(inTurn().first == "3")
+  #expect(inTurn().suffix(2) == ["1", "2"])
+  #expect(known.keep(message(0))?.text == "1")
+  #expect(inTurn().suffix(2) == ["0", "2"])
+  // each is refused once before one is again
+  for _ in 1..<Known.maybeTakenAtMost { known.putBehindTheOthers(known.maybeTakenInTurn[0]) }
+  #expect(inTurn().first == "2")
+}
+
+/// What is known of `app` in a file that holds three messages of which it is not known whether its session has them.
+private func threeThatMayBeTaken(in background: Background) throws -> [Known.MaybeTaken] {
+  var known = try background.read("app")
+  let messages = ["first", "second", "third"].map {
+    Known.MaybeTaken(text: "the \($0) message", why: "no answer")
+  }
+  for message in messages { _ = known.keep(message) }
+  try FileManager.default.createDirectory(
+    atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+  try background.write(known, of: "app")
+  return messages
+}
+
+/// Its program may refuse a text for what it holds, as at every look after: the texts behind it go all the same.
+@Test func anAlertThatIsRefusedKeepsNoneOfTheLaterOnesFromTheUser() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    try program(
+      "case \"$*\" in *'the second message'*) exit 1;; esac; echo \"$*\" >>'\(folder)/alerted'",
+      at: "\(folder)/alert")
+    try runLate(background)
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("the first message"), "\(alerted)")
+    #expect(alerted.contains("the third message"), "\(alerted)")
+    #expect(try background.read("app").maybeTaken?.map(\.text) == [messages[1].text])
+  }
+}
+
+/// As with no network, where its program ends by itself, after a wait it may be, whatever the text is.
+@Test func ofTheAlertsThatWaitNoneIsTriedPastTwoThatFailOneAfterTheOther() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    try program("echo tried >>'\(folder)/alerted'; exit 1", at: "\(folder)/alert")
+    try runLate(background)
+    #expect(text("\(folder)/alerted") == "tried\ntried\n")
+    #expect(try background.read("app").maybeTaken?.map(\.text) == messages.map(\.text))
+  }
+}
+
+/// Each look ends at two, so a look that began with the same two would never come to the third.
+@Test func twoAlertsThatAreRefusedForWhatTheyHoldAreTriedBehindTheOthersAtTheNextLook() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    try program(
+      """
+      case "$*" in
+      *'the first message'*) said=first ;;
+      *'the second message'*) said=second ;;
+      *) said=third ;;
+      esac
+      echo $said >>'\(folder)/alerted'
+      cp '\(background.folder)/known/app.json' '\(folder)/known-at-'$said
+      [ $said = third ]
+      """, at: "\(folder)/alert")
+    try runLate(background)
+    #expect(text("\(folder)/alerted") == "first\nsecond\n")
+    // this program may be killed at the second, and the look after begins behind the first all the same
+    let atTheSecond = text("\(folder)/known-at-second")
+    #expect(atTheSecond.contains("\"refusal\" : 1"), "\(atTheSecond)")
+    try background.run()
+    #expect(text("\(folder)/alerted") == "first\nsecond\nthird\nfirst\nsecond\n")
+    #expect(
+      try background.read("app").maybeTaken?.map(\.text) == messages.prefix(2).map(\.text))
+  }
+}
+
+/// The next would wait for the same program, as long again, or not start it either.
+@Test(arguments: ["exec sleep 900", nil])
+func ofTheAlertsThatWaitNoneIsTriedPastOneThatHasNoEndOfItsOwn(alert: String?) throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    let said = Said()
+    background.say = { line in said.lines.withLock { $0.append("\(line)") } }
+    background.boundOfAnAlert = 0
+    if let alert {
+      try program(alert, at: "\(folder)/alert")
+    } else {
+      try FileManager.default.removeItem(atPath: "\(folder)/alert")
+    }
+    try runLate(background)
+    let tried = said.lines.withLock { $0 }.filter { $0.contains("\(folder)/alert") }
+    #expect(tried.count == 1, "\(tried)")
+    #expect(try background.read("app").maybeTaken == messages)
+  }
+}
+
+/// This program may be killed while an alert is under way: the file says by then that those before it went, and the look
+/// after makes none of them again.
+@Test func anAlertThatWentIsOutOfTheFileBeforeTheNextIsMade() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    _ = try threeThatMayBeTaken(in: background)
+    try program(
+      """
+      echo "$*" >>'\(folder)/alerted'
+      cp '\(background.folder)/known/app.json' '\(folder)'/known-$(grep -c 'the .* message' '\(folder)/alerted')
+      """, at: "\(folder)/alert")
+    try runLate(background)
+    let known = (1...3).map { text("\(folder)/known-\($0)") }
+    #expect(known[0].contains("the first message"), "\(known)")
+    #expect(!known[1].contains("the first message"), "\(known)")
+    #expect(known[1].contains("the second message"), "\(known)")
+    #expect(!known[2].contains("the second message"), "\(known)")
+    #expect(known[2].contains("the third message"), "\(known)")
+    #expect(try background.read("app").maybeTaken == nil)
+  }
 }
 
 /// A message stands among them while it is under way: one that its session takes, or that is not sent, drops no other.
@@ -537,7 +662,8 @@ func aMessageUnderWayDropsNoneOfThoseThatMayBeTaken(tell: String) throws {
       atPath: "\(background.folder)/known", withIntermediateDirectories: true)
     try background.write(known, of: "app")
     try runLate(background)
-    #expect(try background.read("app").maybeTaken == known.maybeTaken)
+    #expect(
+      try background.read("app").maybeTaken?.map(\.text) == known.maybeTaken?.map(\.text))
   }
 }
 

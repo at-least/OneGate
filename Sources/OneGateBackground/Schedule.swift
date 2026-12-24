@@ -107,6 +107,9 @@ struct Known: Codable, Equatable {
   struct MaybeTaken: Codable, Equatable {
     var text: String
     var why: String
+    /// The number of its last refusal by the program that alerts the user, one more than any that stood among the others
+    /// then; nil where it was never refused, and in a file an older version wrote.
+    var refusal: Int?
   }
 
   var tip = ""
@@ -139,6 +142,22 @@ struct Known: Codable, Equatable {
   /// failed for weeks.
   static let maybeTakenAtMost = 20
 
+  /// Those, as a look tries them: the ones never refused first, the oldest of them before the others, and then the refused,
+  /// the one whose last refusal is the longest ago first. So those refused for what they hold, at each look anew, keep
+  /// none from its turn, and `maybeTaken` stays in the order in which its bound drops them.
+  var maybeTakenInTurn: [MaybeTaken] {
+    let all = maybeTaken ?? []
+    return all.filter { $0.refusal == nil }
+      + all.filter { $0.refusal != nil }.sorted { $0.refusal ?? 0 < $1.refusal ?? 0 }
+  }
+
+  /// Puts one of them, which the program that alerts the user refused, behind the others.
+  mutating func putBehindTheOthers(_ message: MaybeTaken) {
+    guard let at = maybeTaken?.firstIndex(of: message) else { return }
+    let last = maybeTaken?.compactMap(\.refusal).max() ?? 0
+    maybeTaken?[at].refusal = last + 1
+  }
+
   /// Keeps `message`, and answers the one that is dropped for it.
   mutating func keep(_ message: MaybeTaken) -> MaybeTaken? {
     maybeTaken = (maybeTaken ?? []) + [message]
@@ -152,10 +171,11 @@ struct Known: Codable, Equatable {
     return kept
   }
 
-  /// Leaves those of which `isTold` says that the user was not told.
-  mutating func tellOfTheMaybeTaken(_ isTold: (MaybeTaken) -> Bool) {
-    let left = maybeTaken?.filter { !isTold($0) } ?? []
-    maybeTaken = left.isEmpty ? nil : left
+  /// Drops one of them, as the user is told of it.
+  mutating func dropTheMaybeTaken(_ message: MaybeTaken) {
+    guard let at = maybeTaken?.firstIndex(of: message) else { return }
+    maybeTaken?.remove(at: at)
+    if maybeTaken?.isEmpty == true { maybeTaken = nil }
   }
 
   /// What keeps the repository from being run at all.

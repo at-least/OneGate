@@ -78,6 +78,119 @@ private func ran(in folder: String) -> [String] {
   }
 }
 
+/// Each fails or passes at once, as either end is recorded. A `"swift-test"`, which builds a package first, is held by
+/// `aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn`.
+@Test func aStepIsRecordedUnderItsOwnKind() throws {
+  let plant = #""plant": {"kotlin-package": "a", "folder": "sdk/src"}"#
+  let kinds: [KindOfAStep: String] = [
+    .run: #""run": ["true"], "fix": "f""#,
+    .refuseLines: #""refuse-lines": {"pattern": "x", "among": ["sdk"]}, "fix": "f""#,
+    .nodeTest: #""node-test": {"among": ["web"]}"#,
+    .gradleTest: #""gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}"#,
+    .gradleDetekt: #""gradle-detekt": {"project": "sdk", "task": "detekt", \#(plant)}"#,
+    .detekt:
+      #""detekt": {"source-sets": [["sdk/src"]], "jvm-target": {"version": "17", "file": "sdk/A", "holds": "17"}, "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/A", "holds": "18"}], \#(plant)}"#,
+    .xcodebuildTest:
+      #""xcodebuild-test": {"project": "A.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
+  ]
+  // what OneGate starts for one beside Swift, whose version its pass is of
+  let tool: [KindOfAStep: String] = [
+    .nodeTest: "p/node-test's node", .gradleTest: "p/gradle-test's java",
+    .gradleDetekt: "p/gradle-detekt's java", .detekt: "p/detekt's java",
+    .xcodebuildTest: "p/xcodebuild-test's Xcode",
+  ]
+  #expect(Set(kinds.keys).union([.swiftTest]) == Set(KindOfAStep.allCases))
+  let steps = kinds.map { kind, entry in
+    "{\"step\": \"\(kind.rawValue)\", \"reads\": [\"sdk\", \"web\", \"A.xcodeproj\"], \(entry)}"
+  }
+  try inRepository([
+    "sdk/gradlew": "", "sdk/A": "18", "sdk/src/A.kt": "@Test fun a() {}\n",
+    "web/a.test.js": "throw new Error('planted')\n", "A.xcodeproj/project.pbxproj": "",
+    descriptionFile: described(steps.joined(separator: ", ")).replacing("\"linux\", ", with: ""),
+  ]) { folder in
+    let said = try run(folder).said
+    for kind in kinds.keys {
+      let record = "\(folder)/.git/gate-records/steps/p/\(kind.rawValue)"
+      let line = try #require(
+        try? String(contentsOfFile: record, encoding: .utf8), "\(kind): \(said)")
+      #expect(StepEnd(line: line)?.counts.kinds.keys.sorted() == [kind.rawValue], "\(line)")
+      let tools = StepEnd(line: line)?.tools.map {
+        $0.split(separator: " ").prefix(2).joined(separator: " ")
+      }
+      #expect(tools == tool[kind].map { [$0] } ?? [], "\(line)")
+    }
+  }
+}
+
+/// As Gradle's wrapper takes it, whatever `java` is on the PATH.
+@Test func aGradleTestsPassIsOfTheJavaOfItsOwnJavaHome() throws {
+  let step =
+    #"{"step": "sdk", "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}, "#
+    + #""environment": {"JAVA_HOME": "FOLDER/jdk"}, "reads": ["sdk"]}"#
+  try inRepository([
+    "sdk/gradlew": "", "sdk/src/A.kt": "@Test fun a() {}\n",
+    "jdk/bin/java": "#!/bin/sh\necho 'openjdk version \"99.0.1\" 2030-01-01' >&2\n",
+  ]) { folder in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/jdk/bin/java")
+    try write(
+      [descriptionFile: described(step.replacing("FOLDER", with: folder))], in: folder)
+    let said = try run(folder).said
+    let record = "\(folder)/.git/gate-records/steps/p/sdk"
+    let line = try #require(try? String(contentsOfFile: record, encoding: .utf8), "\(said)")
+    #expect(StepEnd(line: line)?.tools == ["p/sdk's java 99.0.1"], "\(line)")
+  }
+}
+
+/// The check does not run here, so nothing of its tool, which is not found here either, says whether the step's pass holds.
+@Test func aCheckLeftToTheOtherSystemKeepsNoPassOfAStepFromServing() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  let check =
+    #"{"check": "sdk", "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}, "#
+    + #""environment": {"JAVA_HOME": "/no"}, "only-on": "\#(other.described)"}"#
+  try inRepository([
+    "a": "1", ".gitignore": "ran\n", "sdk/gradlew": "", "sdk/src/A.kt": "@Test fun a() {}\n",
+    descriptionFile: described(step("one"), checks: check),
+  ]) { folder in
+    #expect(try run(folder).status == 0)
+    let said = try entriesSaid(in: folder)
+    #expect(
+      said.contains(
+        "p: one skipped: it passed for the files it reads, by OneGate \(oneGateVersion)"),
+      "\(said)")
+    #expect(ran(in: folder) == ["one"])
+  }
+}
+
+/// By way of another step too, and each check of the part, which stands before every step.
+@Test func aStepIsRecordedWithTheKindsOfWhatItRestsOn() throws {
+  let steps = [
+    #"{"step": "made", "run": ["true"], "reads": ["a"], "fix": "f"}"#,
+    #"{"step": "lines", "refuse-lines": {"pattern": "x", "among": ["a"]}, "reads": ["a"], "needs": ["made"], "fix": "f"}"#,
+    #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["a", "web"], "needs": ["lines"]}"#,
+  ].joined(separator: ", ")
+  let check = #"{"check": "c", "run": ["true"], "fix": "f"}"#
+  for checks in ["", check] {
+    let steps =
+      checks.isEmpty
+      ? steps : steps.replacing(#", "needs": ["made"]"#, with: "")
+    try inRepository([
+      "a": "1", "web/a.test.js": "throw new Error('planted')\n",
+      descriptionFile: described(steps, checks: checks),
+    ]) { folder in
+      _ = try run(folder)
+      func kinds(_ step: String) throws -> [String]? {
+        let record = "\(folder)/.git/gate-records/steps/p/\(step)"
+        return StepEnd(line: try String(contentsOfFile: record, encoding: .utf8))?.counts.kinds.keys
+          .sorted()
+      }
+      #expect(try kinds("made") == ["run"])
+      #expect(try kinds("lines") == ["refuse-lines", "run"])
+      #expect(try kinds("web") == ["node-test", "refuse-lines", "run"])
+    }
+  }
+}
+
 /// What the part's checks leave (a build) is what its steps run on.
 @Test func aStepRunsAgainOnceACheckOfItsPartChanges() throws {
   func file(_ word: String) -> String {

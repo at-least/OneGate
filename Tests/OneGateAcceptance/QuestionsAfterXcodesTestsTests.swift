@@ -829,7 +829,7 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
   for others in [kept(24, of: process), kept(25, of: "Swallow")] {
     let ran = try run(planted.merging(others) { $1 })
     #expect(ran.end == .exited(0), "\(ran.text)")
-    #expect(!ran.text.contains("is not known"), "\(ran.text)")
+    #expect(!ran.says("is not known"), "\(ran.text)")
   }
 }
 

@@ -97,7 +97,8 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
     running: .changed(
       sinceLastPass: [
         LastPass(
-          commit: "1", version: oneGateVersion, counts: countsOfSteps.written, changed: ["a/x"])
+          commit: "1", version: oneGateVersion, counts: countsOfSteps.written, tools: [],
+          changed: ["a/x"])
       ]),
     files: ["a/x", "b/x"]
   ) {

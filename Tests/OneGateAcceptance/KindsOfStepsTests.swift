@@ -125,6 +125,10 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       "\(hung.text.asOneLog)")
     #expect(
       FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.text.asOneLog)")
+    let record = try String(
+      contentsOfFile: "\(folder)/.git/gate-records/steps/p/unit", encoding: .utf8)
+    // its own kind, and that of the check of its part, which it rests on
+    for kind in ["run", "swift-test"] { #expect(record.contains(", \(kind) "), "\(record)") }
     let lines = hung.text.asOneLog.split(separator: "\n")
     #if os(Linux)
       // the last of them swift test holds until the process of the tests has ended

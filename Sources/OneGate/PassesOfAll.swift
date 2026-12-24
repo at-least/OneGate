@@ -7,6 +7,8 @@ struct LineOfAPass: Equatable {
   let on: String
   let version: String
   let counts: CountsWritten
+  /// Those its steps ran with, `web/unit's node v22.1.0`.
+  let tools: Set<String>
   /// The parts' names, as the line has them.
   let names: String
 
@@ -23,7 +25,8 @@ struct LineOfAPass: Equatable {
     self.version = String(version)
     self.counts = counts
     let names = line[end.upperBound...]
-    self.names = String(names[..<(names.range(of: leftMark)?.lowerBound ?? names.endIndex)])
+    self.names = String(names.prefix { $0 != ";" })
+    tools = OneGateSteps.tools(in: String(names))
   }
 }
 
@@ -35,52 +38,79 @@ func systemAndSwift(of toolchain: String) -> String {
   String(toolchain[..<(toolchain.range(of: ofOneGate)?.lowerBound ?? toolchain.endIndex)])
 }
 
-/// The kinds of the steps that `parts` run on this system.
+/// The kinds of the steps that `parts` run on this system, and of what those rest on.
 func kindsRunHere(by parts: [Part]) -> Set<KindOfAStep> {
   parts.filter { $0.system == nil || $0.system == .current }.reduce(into: []) {
     $0.formUnion($1.kinds)
   }
 }
 
-/// A commit every step passed for, by which OneGate and which counts, and how many commits of HEAD came after it.
+/// The tools OneGate starts for those.
+func toolsRunHere(by parts: [Part]) -> Set<ToolOfAStep> {
+  parts.filter { $0.system == nil || $0.system == .current }.reduce(into: []) {
+    $0.formUnion($1.tools)
+  }
+}
+
+/// A commit every step passed for, by which OneGate, which counts and with which tools, and how many commits of HEAD came after it.
 struct CommitThatPassed {
   let commit: String
   let tree: String
   let after: Int
   let version: String
   let counts: CountsWritten
+  let tools: Set<String>
 }
 
 /// What a look for the last commits every step passed for came to.
 struct LookForPasses {
-  /// The newest commit by each counts that a pass was given by, the newest first, up to `servingEachStep`, beyond which
+  /// The newest commit by each counts and tools that a pass was given by, the newest first, up to `servingEachStep`, beyond which
   /// no step needs one.
   let passes: [CommitThatPassed]
-  /// The newest whose counts serve a step of each kind asked for.
+  /// The newest whose counts serve a step of each kind asked for, and which names each tool.
   let servingEachStep: CommitThatPassed?
   /// The commits it was looked for among, as a line that none was found says it: the last as many as the look's bound, or,
   /// where HEAD's history is shorter, all of it this clone holds, as a shallow one holds a part.
   let among: String
 
-  /// The newest of those by other counts, where none serves each step; nil where there is none.
-  var saidOfTheLastBefore: String? {
-    guard servingEachStep == nil, let last = passes.first else { return nil }
-    return
-      " by the counts of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
-  }
+  /// Which of `passes` was the newest where none serves each step, by whose counts or by which tools it does not; nil where
+  /// there is none.
+  let saidOfTheLastBefore: String?
+}
+
+/// The most tools that a run's first line and its last name, as each step may have another.
+private let toolsSaidAtMost = 3
+
+/// What is said of the newest pass, which does not serve each step of `kinds` that runs by `counts` and with `tools`.
+private func saidOf(
+  _ last: CommitThatPassed, notServing kinds: Set<KindOfAStep>, by counts: CountsOfSteps,
+  with tools: ToolsHere
+) -> String {
+  let others = tools.differences(from: last.tools)
+  let what = [
+    last.counts.serve(kinds, by: counts) ? nil : "counts", others.isEmpty ? nil : "tools",
+  ].compactMap { $0 }.joined(separator: " and ")
+  let more =
+    others.count > toolsSaidAtMost ? "; and so of \(others.count - toolsSaidAtMost) more" : ""
+  return
+    " by the \(what) of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
+    + (others.isEmpty ? "" : " (\(others.prefix(toolsSaidAtMost).joined(separator: "; "))\(more))")
 }
 
 extension Repository {
   /// Looks for the newest of HEAD's last `bound` commits that every step of the parts `names` passed for on the system and
   /// with the Swift of `toolchain`, by the record of its tree or by the note of it, as GitHub's run leaves one, that this
-  /// clone holds: the newest whose counts serve a step of each of `kinds`, and the newer ones by others.
+  /// clone holds: the newest whose counts serve a step of each of `kinds` and which the `tools` of now are served by,
+  /// and the newer ones by others.
   func lookForPasses(
     of names: [String], on toolchain: String, servingEach kinds: Set<KindOfAStep>,
+    with tools: ToolsHere,
     by counts: CountsOfSteps = countsOfSteps, amongTheLast bound: Int = commitsLookedBack
   ) throws -> LookForPasses {
     let history = "HEAD's history in this clone"
     guard try commit("HEAD") != nil else {
-      return LookForPasses(passes: [], servingEachStep: nil, among: history)
+      return LookForPasses(
+        passes: [], servingEachStep: nil, among: history, saidOfTheLastBefore: nil)
     }
     let folder = try recordFolder()
     // a commit's note follows its ids, and a NUL each commit
@@ -101,20 +131,26 @@ extension Repository {
       let recorded = try linesOfARecord("\(folder)/\(words[1])")
       for line in (note + recorded.reversed()).compactMap(LineOfAPass.init)
       where line.on == on && line.names == parts
-        && !passes.contains(where: { $0.counts == line.counts })
+        && !passes.contains(where: { $0.counts == line.counts && $0.tools == line.tools })
       {
         passes.append(
           CommitThatPassed(
             commit: words[0], tree: words[1], after: after, version: line.version,
-            counts: line.counts))
+            counts: line.counts, tools: line.tools))
       }
-      if let whole = passes.first(where: { pass in
-        kinds.allSatisfy { pass.counts.serve($0, by: counts) }
+      if let whole = passes.first(where: {
+        $0.counts.serve(kinds, by: counts)
+          && tools.areServed(byAPassWith: $0.tools, leavingOutTheUnknown: true)
       }) {
-        return LookForPasses(passes: passes, servingEachStep: whole, among: among)
+        return LookForPasses(
+          passes: passes, servingEachStep: whole, among: among, saidOfTheLastBefore: nil)
       }
     }
-    return LookForPasses(passes: passes, servingEachStep: nil, among: among)
+    return LookForPasses(
+      passes: passes, servingEachStep: nil, among: among,
+      saidOfTheLastBefore: passes.first.map {
+        saidOf($0, notServing: kinds, by: counts, with: tools)
+      })
   }
 
   /// What each step may be skipped by, of the files as `tree` has them.
@@ -122,6 +158,7 @@ extension Repository {
     try look.passes.map {
       LastPass(
         commit: String($0.commit.prefix(12)), version: $0.version, counts: $0.counts,
+        tools: $0.tools,
         changed: try changed(from: $0.tree, to: tree))
     }
   }

@@ -63,7 +63,7 @@ package func runOfAGate(
   say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
   let began = ContinuousClock.now
   let running = try Running(
-    words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
+    gate: words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
     errors: .file(path), endingWithin: graceOfAGate)
   isTold(path)
   // one that hangs is judged by its bound where the processes cannot be read too, or it would be run again as one that

@@ -1,5 +1,5 @@
 import Foundation
-import OneGate
+package import OneGate
 
 /// The repository sits a folder deep, so a worktree can go beside it.
 public func inRepository<Result>(
@@ -23,6 +23,13 @@ public func git(_ words: [String], in folder: String) throws {
 
 public func gitAnswer(_ words: [String], in folder: String) throws -> String {
   try answer(gitWords(words, in: folder), in: folder)
+}
+
+/// How a git ended that is to stop with work left, as at a conflict.
+package func gitAttempt(
+  _ words: [String], in folder: String
+) throws -> (end: End, text: OutputAndErrors) {
+  try attempt(gitWords(words, in: folder), in: folder)
 }
 
 private func gitWords(_ words: [String], in folder: String) -> [String] {

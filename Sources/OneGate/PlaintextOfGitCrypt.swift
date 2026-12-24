@@ -223,7 +223,9 @@ private struct LookForPlaintext {
     let told = try eachDifference(in: list, printedBy: words) { file, mode, _ in
       if mode.hasPrefix("100") { ids.insert(file.id) }
     }
-    // git ends with 0 also where it says nothing of a tree that it cannot read
+    // git ends with 0 also where it says nothing of a tree that it cannot read. This does not see a line of which git cannot
+    // read the first id: git gives that line back as it was and ends with 0 too, which is taken for the two trees that stand
+    // before their files, here of no file. That the first id is one of this repository's is `emptyTree(in:)`'s to give
     if let notTold = trees.first(where: { !told.contains($0) }) {
       throw Refused(
         "whether a file that is given to git-crypt is committed in plaintext is not known, as git diff-tree says nothing of "
@@ -326,7 +328,7 @@ private struct LookForPlaintext {
 
   /// Gives `take` each file that git diff-tree, which `words` start, told in `list`, with its mode, or 000000 where it is
   /// gone, and the second of the two trees it was given on its standard input. Answers each such tree that it told of, with
-  /// files or with none.
+  /// files or with none, and also that of a line which git could not read and gave back as it was.
   private func eachDifference(
     in list: String, printedBy words: [String],
     _ take: (_ file: File, _ mode: String, _ tree: String) throws -> Void

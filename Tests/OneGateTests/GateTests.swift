@@ -298,12 +298,15 @@ private func countsBeforeRunWasRaised() -> CountsWritten {
   let now = countsOfSteps.written
   return CountsWritten(
     everyStep: now.everyStep,
-    kinds: now.kinds.merging([KindOfAStep.run.rawValue: countsOfSteps.of(.run).count - 1]) { $1 })
+    kinds: now.kinds.merging([
+      KindOfAStep.run.rawValue: CountWritten(
+        count: countsOfSteps.of(.run).written.count - 1, sha256: "00000000")
+    ]) { $1 })
 }
 
 private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(PartStopped) in
   try steps.step("one", reads: ["a"]) {}
-  try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+  try steps.step("tests", of: [.swiftTest], reads: ["a"]) {}
 }
 
 @Test func eachStepGoesByTheNewestCommitWhosePassHasItsCounts() throws {
@@ -334,9 +337,10 @@ private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(P
 {
   try inRepository(["a": "1"]) { folder in
     let before = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: folder)
-    let noCommit = " by the counts of now, the last one before being \(before), by OneGate 0.1.0"
+    let noCommit =
+      " by the counts of now, the last one before being \(before), by OneGate 0.1.0"
     let tests = Part("p", kinds: [.swiftTest]) { (steps) throws(PartStopped) in
-      try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+      try steps.step("tests", of: [.swiftTest], reads: ["a"]) {}
     }
     let ofOne = gateIn([tests], in: folder, .changed).said
     #expect(!ofOne.contains { "\($0)".contains(noCommit) }, "\(ofOne)")
@@ -347,12 +351,11 @@ private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(P
             + "passed for"))
 
     let ofTwo = gateIn([ofTwoKinds], in: folder, .changed).said
-    #expect(
-      ofTwo.first
-        == .passed(
-          "gate: no commit of HEAD's history in this clone has every step passed for it on this system\(noCommit): a step "
-            + "whose counts are the same goes by that one, and each other runs that has not passed for the files it reads, "
-            + "whatever changed"), "\(ofTwo)")
+    let none =
+      "gate: no commit of HEAD's history in this clone has every step passed for it on this system\(noCommit): a step goes by "
+      + "the newest commit whose pass has its counts and tools, that one or one before it, and each other runs that has not "
+      + "passed for the files it reads, whatever changed"
+    #expect(ofTwo.first == .passed(none), "\(ofTwo)")
     #expect(ran(ofTwo) == ["one"])
     #expect(
       ofTwo.last
@@ -594,7 +597,7 @@ private let twoStepsFiles = [
       (1, "the last 1"), (2, "the last 2"), (3, "HEAD's history in this clone"),
     ] {
       let look = try repository.lookForPasses(
-        of: ["p"], on: try toolchain(), servingEach: [.run], amongTheLast: bound)
+        of: ["p"], on: try toolchain(), servingEach: [.run], with: ToolsHere(), amongTheLast: bound)
       #expect(look.passes.isEmpty)
       #expect(look.among == among, "of 2 commits, looked among the last \(bound)")
     }

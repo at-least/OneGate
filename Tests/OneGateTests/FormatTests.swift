@@ -14,11 +14,12 @@ import Testing
 /// repository.
 private func format<Seen>(
   _ files: [String: String], by standIns: [String: String], first: String? = nil,
+  adding variables: [String: String] = [:],
   _ look: (_ folder: String, _ ended: (end: End, text: OutputAndErrors)) throws -> Seen
 ) throws -> Seen {
   let gate = ["src/a": "", "one-gate.json": describedGate(describedStep("unit", "true"))]
   return try inRepository(gate.merging(files) { $1 }) { folder in
-    let environment = try standingIn(standIns, for: folder)
+    let environment = try standingIn(standIns, for: folder).merging(variables) { $1 }
     return try look(
       folder, try oneGate("format", in: folder, environment: environment, first: first))
   }
@@ -592,6 +593,16 @@ private func toBeSorted(_ files: [String]) -> String {
   #expect(ended.text.asOneLog.contains("ruff on b.py ended with "), "\(ended.text.asOneLog)")
 }
 
+/// The variables by which `folder`, one that `inFolder` gave, is a program's temporary folder. macOS's Foundation asks the
+/// system for the user's own temporary folder, in which `folder` stands, and reads TMPDIR only where it has no answer. The
+/// system answers with the folder in there that the other variable names, by its name alone.
+private func asTheTemporaryFolder(_ folder: String) -> [String: String] {
+  [
+    "TMPDIR": folder,
+    "DIRHELPER_USER_DIR_SUFFIX": URL(fileURLWithPath: folder).lastPathComponent,
+  ]
+}
+
 /// swift-format leaves out what a `.swift-format-ignore` names, and looks for one in every folder above a file. One above
 /// the repository would have `one-gate test` pass what is not laid out, and one above the copies would keep `one-gate
 /// format` from laying anything out, each with no word: swift-format is not begun, and the other languages are laid out.
@@ -605,9 +616,7 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
     try inRepository(files) { folder in
       let ignoring = above == "copies" ? copies : "\(folder)/.."
       try write([".swift-format-ignore": "*\n"], in: ignoring)
-      try FileManager.default.createDirectory(
-        atPath: "\(copies)/temporary", withIntermediateDirectories: false)
-      let environment = ["TMPDIR": "\(copies)/temporary"]
+      let environment = asTheTemporaryFolder(copies)
       let says =
         "\(try realPath(ignoring))/.swift-format-ignore: swift-format leaves out what this file names, as it looks for one "
         + "in every folder above a file: remove it, "
@@ -667,10 +676,11 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
 
 // MARK: a file written whole or not at all
 
-/// Files that end up longer than a shell's bound on what one program writes, 64 kB, which ends the write in its middle:
-/// by a signal, as a kill does, and where the signal is ignored by an error of the system's, as a full disk does.
+/// Files that end up longer than a shell's bound on what one program writes, which ends the write in its middle: by a
+/// signal, as a kill does, and where the signal is ignored by an error of the system's, as a full disk does. The bound
+/// counts blocks, of 512 bytes in Debian's sh and of 1024 in macOS's, and the files are longer than it is by either.
 private let boundOfAFile = "ulimit -Sf 128"
-private let long = 100_000
+private let long = 200_000
 
 /// What is wrong once `one-gate format`, which wrote `file` of `folder`, was cut short by `bound` and `ended`: the file
 /// holds what it held, and the new file that a kill leaves beside it is cleared by the next run, which lays the file out.
@@ -717,7 +727,10 @@ func aStylesheetWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     ulimit -Sf unlimited
     head -c \(long) /dev/zero | tr '\\0' '\\n' >>a.css
     """
-  let wrong = try format(["a.css": "a{}\n"], by: ["biome": script], first: bound) {
+  let wrong = try format(
+    ["a.css": "a{}\n"], by: ["biome": script], first: bound,
+    adding: ["PATH": try pathWithGitItself()]
+  ) {
     try wrong(
       with: "a.css", in: $0, holding: "a{}\n", by: bound, $1,
       environment: try standingIn(["biome": script], for: $0))
@@ -732,7 +745,9 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
   let wrong = try inRepository(["src/a": "", "one-gate.json": description]) { folder in
     try wrong(
       with: "one-gate.json", in: folder, holding: description, by: bound,
-      try oneGate("format", in: folder, first: bound), environment: [:])
+      try oneGate(
+        "format", in: folder, environment: ["PATH": try pathWithGitItself()], first: bound),
+      environment: [:])
   }
   #expect(wrong == [])
 }
@@ -921,7 +936,9 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
       ) { "worked" }
     }
     #expect(try clearing() == "worked")
-    let why = "gate: the system gives no lock on the folder \(folder), Operation not supported, "
+    // which macOS says in other words than Linux
+    let itsWords = unsafe String(cString: strerror(EOPNOTSUPP))
+    let why = "gate: the system gives no lock on the folder \(folder), \(itsWords), "
     #expect(
       said == [
         .passed(

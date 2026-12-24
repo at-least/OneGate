@@ -246,7 +246,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
           in: .whitespacesAndNewlines)))
-    #expect(try !isRunning(program))
+    #expect(try isGone(program))
   }
 }
 
@@ -397,7 +397,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     }
     let child = try #require(pid_t(String(contentsOfFile: pidFile, encoding: .utf8)))
     defer { kill(child, SIGKILL) }
-    #expect(try !isRunning(child))
+    #expect(try isGone(child))
   }
 }
 
@@ -592,7 +592,7 @@ private func locksOf(_ folder: String) -> [String] {
       // its output goes nowhere, so that one left running holds no pipe of the tests open
       let script = #"""
         trap '' TERM; echo $$ > "$1.part"; mv "$1.part" "$1"
-        i=0; while [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+        i=0; while [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done
         """#
       let running = try Running(
         ["sh", "-c", script, "sh", pid], output: .file("/dev/null"), errors: .file("/dev/null"))
@@ -603,7 +603,7 @@ private func locksOf(_ folder: String) -> [String] {
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
           in: .whitespacesAndNewlines)))
-    #expect(try !isRunning(program))
+    #expect(try isGone(program))
   }
 }
 
@@ -611,6 +611,17 @@ private func locksOf(_ folder: String) -> [String] {
 private func isRunning(_ pid: pid_t) throws -> Bool {
   let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text.asOneLog
   return !state.isEmpty && !state.hasPrefix("Z")
+}
+
+/// Whether a program that was killed is gone: a busy system may take its time to end it. One that nobody killed runs for
+/// longer than this asks.
+private func isGone(_ pid: pid_t) throws -> Bool {
+  let limit = ContinuousClock.now + .seconds(secondsUntilATestGivesUp)
+  while ContinuousClock.now < limit {
+    if try !isRunning(pid) { return true }
+    usleep(10_000)
+  }
+  return false
 }
 
 @Test func whatTheGatePrintedComesBeforeWhatItsProgramsPrint() throws {
