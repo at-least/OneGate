@@ -455,10 +455,12 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
         let ran = try waiting(spent)
         #expect(ran.end == .exited(0), "\(ran.log)")
         #expect(ran.log.contains(said), "\(ran.log)")
-        let last = ran.log.split(separator: "\n").last ?? ""
         #expect(
-          last.contains(
-            "fake: ranges 1, and its quota is spent, so the next run tries again"), "\(ran.log)")
+          ran.log.contains("fake: ranges 1, and its quota is spent, so the next run tries again"),
+          "\(ran.log)")
+        let last = ran.log.split(separator: "\n").last ?? ""
+        #expect(last.contains("fake is behind by 1 commits of 1 repositories, "), "\(ran.log)")
+        #expect(last.contains("; its quota is spent, and it is tried again at "), "\(ran.log)")
         #expect(try onOrigins() == before)
       }
 

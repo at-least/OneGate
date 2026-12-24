@@ -208,3 +208,47 @@ extension ReviewsUnderWay {
   #expect(
     run.plansAnswered(by: ["fake", "other"]).map(\.leftToNote) == [["other": .quotaSpent]])
 }
+
+/// How far a reviewer is behind is one line with every commit that waits for it, due or not, under way or not, those of the
+/// other left out; and after them what it reads of paths, what bounds it and what could not be looked at.
+@Test func howFarAReviewerIsBehindCountsAllThatWaitsForIt() {
+  func since(_ seconds: Double) -> String { reviewTimeFormat().string(from: time(seconds)) }
+  var (x, y) = (waits("x", range: 10), waits("y", range: 90))
+  (x.behind, y.behind) = (
+    CommitsBehind(commits: 170, since: time(7)), CommitsBehind(commits: 3, since: time(5))
+  )
+  var ofTheOther = waits("z", for: "other", range: 10)
+  ofTheOther.behind = CommitsBehind(commits: 1000, since: time(1))
+  let place = places(1)[0]
+  func said(_ run: ReviewsUnderWay, _ waiting: [WhatWaits]) -> String {
+    run.howFarBehind(place, waiting: waiting + [ofTheOther], at: time(25))
+  }
+  let commits = "fake is behind by 173 commits of 2 repositories, the oldest from \(since(5))"
+  #expect(said(ReviewsUnderWay(), [x, y]) == "\(commits); 0 of 1 places taken")
+  // the range of x is due and has the place
+  #expect(said(ReviewsUnderWay([turn("x", .range)]), [x, y]) == "\(commits); 1 of 1 places taken")
+  #expect(
+    said(ReviewsUnderWay([turn("y", .range)]), [x, y])
+      == "\(commits); 1 of 1 places taken; a range is due and no place is free: \"at-once\" in the machine's file is "
+      + "what bounds it")
+  var spent = ReviewsUnderWay([turn("x", .range)])
+  spent.end(turn("x", .range), as: .quotaSpent, at: time(25))
+  #expect(
+    said(spent, [x, y])
+      == "\(commits); 0 of 1 places taken; its quota is spent, and it is tried again at \(since(25 + quotaRest)), or by "
+      + "the next run where that begins before")
+  #expect(said(ReviewsUnderWay(), [waits("x")]) == "fake is behind by nothing")
+  var parts = waits("w", part: 90)
+  parts.openParts = 2
+  let saidOfParts = "2 open parts of paths that are read whole"
+  #expect(
+    said(ReviewsUnderWay(), [parts]) == "fake is behind by \(saidOfParts); 0 of 1 places taken")
+  #expect(
+    said(ReviewsUnderWay(), [x, y, parts])
+      == "\(commits); 0 of 1 places taken; and by \(saidOfParts)")
+  var unknown = waits("v")
+  unknown.isKnown = false
+  #expect(
+    said(ReviewsUnderWay(), [unknown])
+      == "fake is behind by nothing; 1 clones could not be looked at, as said above")
+}

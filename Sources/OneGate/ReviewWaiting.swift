@@ -102,6 +102,10 @@ private struct RunOfReviews {
   private var failed: [String] = []
   /// What the last look said, of which the next says nothing again.
   private var saidLast: Set<String> = []
+  /// What waited at the last look.
+  private var waiting: [WhatWaits] = []
+  /// Whether a review ended since the last look.
+  private var hasEnded = false
   private var looks = 0
   /// How many turns each reviewer had, by what they were of.
   private var turnsHad: [String: [String: Int]] = [:]
@@ -133,12 +137,21 @@ private struct RunOfReviews {
   mutating func goOn() throws {
     while true {
       if looks > 0 { readWhatIsGiven() }
-      if stops == nil { lookAndBegin() }
+      if stops == nil {
+        let isTheFirst = looks == 0
+        lookAndBegin()
+        // a look that no end led to says nothing, but for the first, as nothing of it is news, nor does the last one, whose
+        // lines are the run's last
+        if isTheFirst || hasEnded, !underWay.turns.isEmpty { sayHowFarBehind() }
+        hasEnded = false
+      }
       // what a signal ends is waited for too, as each deletes what it made
       guard !underWay.turns.isEmpty else { break }
       for one in ends.next(within: lookingAgainAfter) { take(one.end, of: one.turn) }
       noteWhatWasAnswered()
     }
+    // nothing begins by it any more: it tells what is left
+    if hasEnded { look() }
     if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
     try sayTheEnd()
   }
@@ -189,13 +202,12 @@ private struct RunOfReviews {
     let summary =
       "\(given.clones.count) clones looked at \(looks) time\(looks == 1 ? "" : "s"); \(had.joined(separator: "; ")) "
       + "(\(seconds(since: began))s)"
-    let withFailures =
-      failed.isEmpty ? "" : "; failed: \(failed.joined(separator: ", ")), each said above"
-    if case .refused(let error) = stops {
-      throw Refused("\(summary)\(withFailures); nothing more was begun, as \(error)")
-    }
-    guard failed.isEmpty else { throw Refused(summary + withFailures) }
     say(.passed("one-gate review: \(summary)"))
+    sayHowFarBehind()
+    var refused =
+      failed.isEmpty ? [] : ["failed: \(failed.joined(separator: ", ")), each said above"]
+    if case .refused(let error) = stops { refused.append("nothing more was begun, as \(error)") }
+    guard refused.isEmpty else { throw Refused(refused.joined(separator: "; ")) }
   }
 
   /// `what` failed, whose reason is said or was.
@@ -203,18 +215,38 @@ private struct RunOfReviews {
     if !failed.contains(what) { failed.append(what) }
   }
 
-  private mutating func lookAndBegin() {
+  /// One line for each reviewer.
+  private func sayHowFarBehind() {
     if isInterrupted { return }
+    for reviewer in given.reviewers {
+      let places = PlacesOfAReviewer(reviewer: reviewer.name, atOnce: reviewer.atOnce)
+      let behind = underWay.howFarBehind(places, waiting: waiting, at: Date())
+      say(.passed("one-gate review: \(behind)"))
+    }
+  }
+
+  private mutating func lookAndBegin() {
+    guard let now = look() else { return }
+    underWay.see(waiting)
+    let places = given.reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
+    for turn in underWay.whatBegins(of: waiting, places: places, at: now) { begin(turn, at: now) }
+  }
+
+  /// Looks at each clone, keeps what waits there and says what the last look did not: when it began, nil where a signal
+  /// came.
+  @discardableResult
+  private mutating func look() -> Date? {
+    if isInterrupted { return nil }
     looks += 1
     let (machine, reviewers, home, isTheFirst, now) = (
       given.machine, given.reviewers, home, looks == 1, Date()
     )
     let looked = eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
-      look(
+      OneGate.look(
         at: clone, for: reviewers, of: machine, home: home, now: now, isTheFirst: isTheFirst)
     }
     // what a signal ended says nothing of the clones
-    if isInterrupted { return }
+    if isInterrupted { return nil }
     var saidNow: Set<String> = []
     for one in looked {
       for line in one.said where saidNow.insert(line).inserted && !saidLast.contains(line) {
@@ -229,10 +261,8 @@ private struct RunOfReviews {
       }
     }
     saidLast = saidNow
-    let waiting = looked.flatMap(\.waiting)
-    underWay.see(waiting)
-    let places = given.reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
-    for turn in underWay.whatBegins(of: waiting, places: places, at: now) { begin(turn, at: now) }
+    waiting = looked.flatMap(\.waiting)
+    return now
   }
 
   private mutating func begin(_ turn: ReviewTurn, at now: Date) {
@@ -254,6 +284,7 @@ private struct RunOfReviews {
   }
 
   private mutating func take(_ end: EndOfATurn, of turn: ReviewTurn) {
+    hasEnded = true
     underWay.end(turn, as: end, at: Date())
     switch end {
     case .failed, .notNoted, .notTold, .answered(.notNoted):

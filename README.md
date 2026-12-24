@@ -235,6 +235,9 @@ system does not let it.
   file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
   run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
   since the run began, but that the run says so and ends well, so that the timer starts the new one.
+  How far each reviewer is behind is one line with the words `is behind by`, as the run begins, after each end and as its
+  last lines: all commits that wait for it, due or not, the first one's time, and what holds it up, as `at-once` or a spent
+  quota (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.

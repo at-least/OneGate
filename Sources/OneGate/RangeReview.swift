@@ -173,6 +173,14 @@ struct ReviewRange: Equatable {
   let commits: [String]
   /// When it is due (`rangeDue`).
   let due: Date
+  /// All that wait after those the reviewer finished: the range's and what later ones will hold, and since when.
+  let behind: CommitsBehind
+}
+
+/// How many commits of a repository a reviewer has not reviewed, and the committer time of the first of them.
+struct CommitsBehind: Equatable, Sendable {
+  let commits: Int
+  let since: Date
 }
 
 /// What `rangeToReview` found in a clone.
@@ -370,9 +378,9 @@ func rangeToReview(
       .split(separator: "\n").map(String.init)
   }
   var commits = try waiting(upTo: tip)
-  let isFull = commits.count > bound
+  let all = commits.count
+  let isFull = all > bound
   if isFull {
-    let all = commits.count
     let line = try answer(
       git(["rev-list", "--reverse", "--first-parent", tip] + after), in: clone
     ).split(separator: "\n").map(String.init)
@@ -394,12 +402,16 @@ func rangeToReview(
   where line.reviewer == reviewer && tip.hasPrefix(line.tip) {
     if case .failed(let at?, _) = line.end { failedAt = rangeLineTime(at) }
   }
+  let firstCommitted = try timeCommitted(first, in: clone)
   let due = rangeDue(
-    firstCommitted: try timeCommitted(first, in: clone),
+    firstCommitted: firstCommitted,
     tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt,
     isFull: isFull)
   return (
-    .range(ReviewRange(branch: branch, tip: tip, excluded: excluded, commits: commits, due: due)),
+    .range(
+      ReviewRange(
+        branch: branch, tip: tip, excluded: excluded, commits: commits, due: due,
+        behind: CommitsBehind(commits: all, since: firstCommitted))),
     said
   )
 }

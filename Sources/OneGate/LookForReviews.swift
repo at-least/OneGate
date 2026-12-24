@@ -43,7 +43,17 @@ func look(
     fetched = name
     return said
   }
-  guard let repository = fetched else { return found }
+  guard let repository = fetched else {
+    // of a clone that is passed over nothing waits
+    guard !found.failed.isEmpty else { return found }
+    found.waiting = reviewers.map {
+      WhatWaits(
+        clone: clone,
+        pair: ReviewerOfARepository(reviewer: $0.name, repository: nameOfClone(clone)),
+        isKnown: false)
+    }
+    return found
+  }
   var plans: [(commit: String, by: [String])] = []
   tried(clone) {
     let toReview = try plansToReview(in: clone, by: reviewers.map(\.name))
@@ -56,13 +66,18 @@ func look(
     var one = WhatWaits(
       clone: clone, pair: ReviewerOfARepository(reviewer: reviewer.name, repository: repository))
     one.plans = plans.filter { $0.by.contains(reviewer.name) }.map(\.commit)
+    one.isKnown = false
     tried(what) {
-      let (range, said) = try rangeThatWaits(in: clone, for: reviewer, at: now)
-      one.range = range
+      let (range, behind, said) = try rangeThatWaits(in: clone, for: reviewer, at: now)
+      (one.range, one.behind, one.isKnown) = (range, behind, true)
       return said
     }
+    let isTheRangeKnown = one.isKnown
+    one.isKnown = false
     tried(what) {
       let (reads, said) = try pathsBeingRead(in: clone, by: reviewer.name)
+      one.isKnown = isTheRangeKnown
+      one.openParts = reads.map(\.open.count).reduce(0, +)
       one.partDue = partDueLongest(reads, .due(at: .distantFuture))?.part.due
       for path in reads where !path.open.isEmpty && !read.contains(where: { $0.path == path.path })
       {
@@ -84,10 +99,11 @@ func look(
   return found
 }
 
-/// The range of a clone that waits for a reviewer, and what is to be said of it, with when it is due; nil where its tip is
+/// The range of a clone that waits for a reviewer, how many commits do, and what is to be said of it, with when it is due; nil
+/// where its tip is
 /// reviewed, or the reviewer has no finished line there, whose start is then noted.
 private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Date) throws -> (
-  RangeThatWaits?, said: [String]
+  RangeThatWaits?, behind: CommitsBehind?, said: [String]
 ) {
   let (found, told) = try rangeToReview(in: clone, by: reviewer.name)
   let begins = "\(clone) by \(reviewer.name): "
@@ -95,9 +111,9 @@ private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Da
   switch found {
   case .start(let tip):
     try noteStart(at: tip, in: clone, by: reviewer) { said.append($0.ofTheReviews) }
-    return (nil, said)
+    return (nil, nil, said)
   case .reviewed(let tip):
-    return (nil, said + ["\(begins)reviewed up to its tip, \(tip.prefix(12))"])
+    return (nil, nil, said + ["\(begins)reviewed up to its tip, \(tip.prefix(12))"])
   case .range(let range):
     said.append(
       "\(begins)\(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "
@@ -109,7 +125,8 @@ private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Da
         try refuseIfInterrupted()
       }
     }
-    return (RangeThatWaits(due: range.due, startsNoReviewer: startsNoReviewer), said)
+    let waits = RangeThatWaits(due: range.due, startsNoReviewer: startsNoReviewer)
+    return (waits, range.behind, said)
   }
 }
 

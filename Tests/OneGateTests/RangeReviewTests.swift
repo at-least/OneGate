@@ -415,7 +415,8 @@ private func copied(
     try commit("A line of Latin 1", in: folder)
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let range = ReviewRange(
-      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+      behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
     let beside = "\(folder)/../range"
     let form = try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
     try #require(form != .history)
@@ -441,7 +442,8 @@ private func copied(
       try commit("Add a kite", in: folder)
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       let range = ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
       let beside = "\(folder)/../range"
       try FileManager.default.createDirectory(
         atPath: "\(beside)/commits", withIntermediateDirectories: true)
@@ -588,6 +590,8 @@ private func copied(
     let full = try range()
     #expect(full.tip == commits[2])
     #expect(try full.due == timeCommitted(commits[1], in: clone))
+    #expect(
+      try full.behind == CommitsBehind(commits: 3, since: timeCommitted(commits[1], in: clone)))
     let failedAt = "2100-12-22T07:00:00+0800"
     try noted(
       "fake m range \(commits[0])..\(commits[2]) failed at \(failedAt): it broke", on: commits[2],
@@ -627,7 +631,8 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     let prompt = try rangePrompt(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
       form: .history, notReviewed: [])
     #expect(
       prompt.contains(
@@ -644,7 +649,8 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     let prompt = try rangePrompt(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
-        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date()),
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
       form: .history, notReviewed: [])
     #expect(
       prompt.contains(

@@ -10,6 +10,12 @@ struct ReviewerOfARepository: Hashable, Sendable {
 struct WhatWaits: Equatable, Sendable {
   let clone: String
   let pair: ReviewerOfARepository
+  /// Whether the look could tell what waits: else the rest is empty for that alone.
+  var isKnown = true
+  /// nil where no commit waits.
+  var behind: CommitsBehind?
+  /// The parts of paths that are read whole and are open, those that wait for someone to ask too.
+  var openParts = 0
   /// The commits of its plans that this reviewer has not reviewed.
   var plans: [String] = []
   var range: RangeThatWaits?
@@ -141,6 +147,44 @@ struct ReviewsUnderWay: Equatable {
       for (one, _) in parts where !busy.contains(one.pair.repository) { begin(.part, of: one) }
     }
     return begun
+  }
+
+  /// How far a reviewer is behind, in the words a reader looks for by `is behind by`: every commit that waits counts, due or
+  /// not, in a review under way or not. Then what holds it up, where anything does.
+  func howFarBehind(_ reviewer: PlacesOfAReviewer, waiting: [WhatWaits], at now: Date) -> String {
+    let name = reviewer.reviewer
+    let own = waiting.filter { $0.pair.reviewer == name }
+    let behind = own.compactMap(\.behind)
+    let parts = own.map(\.openParts).reduce(0, +)
+    let saidOfParts = "\(parts) open part\(parts == 1 ? "" : "s") of paths that are read whole"
+    let taken = placesTaken(by: name)
+    var said = "\(name) is behind by "
+    if let oldest = behind.map(\.since).min() {
+      said +=
+        "\(behind.map(\.commits).reduce(0, +)) commits of \(behind.count) repositories, the oldest from "
+        + "\(reviewTimeFormat().string(from: oldest)); \(taken) of \(reviewer.atOnce) places taken"
+        + (parts > 0 ? "; and by \(saidOfParts)" : "")
+    } else if parts > 0 {
+      said += "\(saidOfParts); \(taken) of \(reviewer.atOnce) places taken"
+    } else {
+      said += "nothing"
+    }
+    let unknown = own.count { !$0.isKnown }
+    if unknown > 0 { said += "; \(unknown) clones could not be looked at, as said above" }
+    if let until = resting[name] {
+      said +=
+        "; its quota is spent, and it is tried again at \(reviewTimeFormat().string(from: until)), or by the next run "
+        + "where that begins before"
+    } else if taken >= reviewer.atOnce, own.contains(where: { isDueAndNotUnderWay($0, at: now) }) {
+      said +=
+        "; a range is due and no place is free: \"at-once\" in the machine's file is what bounds it"
+    }
+    return said
+  }
+
+  private func isDueAndNotUnderWay(_ one: WhatWaits, at now: Date) -> Bool {
+    guard let range = one.range, range.due <= now, !range.startsNoReviewer else { return false }
+    return !leftToTheNextRun.contains(one.pair) && !turns.contains { $0.pair == one.pair }
   }
 
   private func mayBegin(_ reviewer: String, at now: Date) -> Bool {

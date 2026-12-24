@@ -147,4 +147,41 @@ import Testing
           == isAnother, "\(text)")
     }
   }
+
+  /// How far each reviewer is behind is said as the run begins, after each end and as the last lines, which are all that a run
+  /// with nothing left has to say of it.
+  @Test func aRunSaysHowFarEachReviewerIsBehind() throws {
+    try withTwoDue { kite, _, _ in
+      _ = try kite.pushed(["kite.txt": "a red kite\n"], "Paint the kite", daysAgo: 3)
+      let (end, text) = try kite.waiting(by: "echo 'Points raised: 0'")
+      #expect(end == .exited(0), "\(text)")
+      let said = text.split(separator: "\n").map(String.init)
+      let behind = said.filter { $0.contains("is behind by") }
+      try #require(behind.count == 3, "\(text)")
+      #expect(
+        behind[0].hasPrefix(
+          "one-gate review: fake is behind by 3 commits of 2 repositories, the oldest from "),
+        "\(text)")
+      #expect(
+        behind[0].hasSuffix(
+          "; 1 of 1 places taken; a range is due and no place is free: \"at-once\" in the machine's file is what bounds it"
+        ),
+        "\(text)")
+      #expect(
+        behind[1].hasPrefix(
+          "one-gate review: fake is behind by 1 commits of 1 repositories, the oldest from "),
+        "\(text)")
+      #expect(behind[1].hasSuffix("; 1 of 1 places taken"), "\(text)")
+      #expect(said.last == "one-gate review: fake is behind by nothing", "\(text)")
+      let nothing = try kite.waiting()
+      #expect(nothing.end == .exited(0), "\(nothing.text)")
+      let lines = nothing.text.split(separator: "\n").map(String.init)
+      #expect(lines.count == 5, "\(nothing.text)")
+      #expect(
+        lines.suffix(2).first?.hasPrefix(
+          "one-gate review: 3 clones looked at 1 time; fake: nothing begun (") == true,
+        "\(nothing.text)")
+      #expect(lines.last == "one-gate review: fake is behind by nothing", "\(nothing.text)")
+    }
+  }
 #endif
