@@ -356,6 +356,32 @@ func aFileThatDoesNotParseIsNamedByItsPathAndNotByItsCopys(
   }
 }
 
+/// swift-format never ends on a copy whose path goes through `..`, and ktfmt names such a copy by another path than it was
+/// given. One of the folders is a link, after which `..` is not the folder the path was written in.
+@Test func theTemporaryFolderMayBeWrittenThroughAnother() throws {
+  var files = ["a.swift": "let  a = 1\n"]
+  var laidOut = ["let a = 1\n"]
+  #if os(Linux)
+    files["b.kt"] = "fun b()  = 1\n"
+    laidOut.append("fun b() = 1\n")
+  #endif
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository(files.merging(["src/a": "", "one-gate.json": gate]) { $1 }) { folder in
+    let beside = "\(folder)/../beside"
+    for made in ["\(beside)/real/in", "\(beside)/real/temporary"] {
+      try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
+    }
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(beside)/link", withDestinationPath: "real/in")
+    let ended = try oneGate(
+      "format", in: folder, environment: ["TMPDIR": "\(beside)//link/../temporary"],
+      stoppingAfter: 90)
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.text)")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: "\(beside)/real/temporary") == [])
+  }
+}
+
 /// The text of a file that its owner alone may read is never open to others, whenever the run is killed.
 @Test func aNewFileIsItsOwnersAloneUntilItHasTheModeOfTheOld() throws {
   let mode = try inFolder { folder in

@@ -62,7 +62,7 @@ private func shell(_ script: String) -> String {
 /// `first` is a command of the shell that starts it, run before it: `ulimit -Sn 128`.
 public func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
-  first: String? = nil
+  first: String? = nil, stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: String) {
   let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
@@ -70,7 +70,8 @@ public func oneGate(
     limited + ["env"] + onThisMachine(environment) + [
       "PATH=\(try folderOfOneGate()):\(path)", "one-gate",
     ]
-      + words, in: folder, environment: .ofThisProcess(adding: environment))
+      + words, in: folder, environment: .ofThisProcess(adding: environment),
+    stoppingAfter: seconds)
 }
 
 public func folderOfOneGate() throws -> String {

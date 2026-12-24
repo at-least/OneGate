@@ -53,7 +53,9 @@ public func swiftPMLocks(beside folder: String) throws -> [String] {
   try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
   try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
   let temporary = FileManager.default.temporaryDirectory.path
-  let locks = [build, "/private\(build)"].flatMap { path in
+  // on macOS the folder's path begins with it already
+  let bare = build.hasPrefix("/private/") ? String(build.dropFirst("/private".count)) : build
+  let locks = [bare, "/private\(bare)"].flatMap { path in
     let mangled = path.replacingOccurrences(of: "/", with: "_")
     return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
   }

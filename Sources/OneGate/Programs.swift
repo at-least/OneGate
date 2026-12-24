@@ -404,10 +404,13 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 }
 
 /// Made by mkdtemp, whose names differ with no file left to open too, where each `UUID()` is the same one.
+///
+/// Its path goes through no link, no `..` and no `//`, however the temporary folder is written: swift-format never ends on
+/// a file whose path goes through `..`, and ktfmt names such a file by another path than it was given.
 private func newFolderOfACall() throws -> String {
   let temporary = FileManager.default.temporaryDirectory
   try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-  let wanted = temporary.appending(path: "\(beginningOfAFoldersName())-XXXXXX").path
+  let wanted = "\(try realPath(temporary.path))/\(beginningOfAFoldersName())-XXXXXX"
   var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {
     let why = unsafe String(cString: strerror(errno))
@@ -416,6 +419,16 @@ private func newFolderOfACall() throws -> String {
         + "temporary folder \(temporary.path) with ls -ld, and at the room left there with df -h")
   }
   return unsafe String(cString: made)
+}
+
+/// `path`, which names what is there, with every link followed: macOS's `/private` stays in it, which URL's
+/// `resolvingSymlinksInPath` takes off.
+func realPath(_ path: String) throws -> String {
+  guard let resolved = unsafe realpath(path, nil) else {
+    throw Refused(unsafe "cannot resolve the path \(path): \(String(cString: strerror(errno)))")
+  }
+  defer { unsafe free(resolved) }
+  return unsafe String(cString: resolved)
 }
 
 /// Seconds that `chmod -R` of the folder of a run is given: a checkout and its builds are some hundred thousand files,
