@@ -151,4 +151,28 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
       #expect(try identifiers(ofTheProgram: file) == IdentifiersOfAProgram(ids: named))
     }
   }
+
+  /// 40 where this process asks macOS for no report of a crash of its own, as it has no port that takes what is left of one,
+  /// 41 where it asks for one, and 42 where that is not known: a number that a process may end with.
+  private func whetherThisProcessAsksForAReport() -> Int32 {
+    // EXC_MASK_CORPSE_NOTIFY of <mach/exception_types.h>, which Swift does not see
+    let ofACorpse = exception_mask_t(1 << 13)
+    let most = Int(EXC_TYPES_COUNT)
+    var count = mach_msg_type_number_t(most)
+    var masks = [exception_mask_t](repeating: 0, count: most)
+    var ports = [mach_port_t](repeating: 0, count: most)
+    var behaviors = [exception_behavior_t](repeating: 0, count: most)
+    var flavors = [thread_state_flavor_t](repeating: 0, count: most)
+    let answer = unsafe task_get_exception_ports(
+      mach_task_self_, ofACorpse, &masks, &count, &ports, &behaviors, &flavors)
+    guard answer == KERN_SUCCESS else { return 42 }
+    return (0..<Int(count)).contains { masks[$0] & ofACorpse != 0 && ports[$0] != 0 } ? 41 : 40
+  }
+
+  /// macOS writes the report of a crash that asked for none to another folder than a run's are looked for in, so a test that
+  /// means a crash refuses no run. No crash is made here, as each leaves a report on the Mac.
+  @Test func anExitTestAsksForNoReportOfItsCrash() async {
+    await #expect(processExitsWith: .exitCode(40)) { exit(whetherThisProcessAsksForAReport()) }
+    #expect(whetherThisProcessAsksForAReport() == 41)
+  }
 #endif

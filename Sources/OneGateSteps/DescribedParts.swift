@@ -555,11 +555,14 @@ private final class DescribedRun {
         throw refused(
           why(output, marks: xcodeMarks),
           "xcodebuild ended with exit status 0 and every test passed, but what this run built crashed since they began: mend it "
-            + "by the stack in macOS's report of it"
+            + "by the stack in macOS's report of it: "
+            + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", ")
             + (crashes.contains(where: \.heldTests)
               ? "; a process that held tests crashed as it exited, so mend what runs then (what atexit was given, a thread that "
-                + "still runs)" : "") + ": "
-            + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", "))
+                + "still runs)" : "")
+            + "; where a test means the crash, have it come in an exit test of Swift Testing "
+            + "(#expect(processExitsWith: .failure)), whose report macOS writes elsewhere, or have the program end with a "
+            + "status, where it is a tool of its own")
       }
     }
   }

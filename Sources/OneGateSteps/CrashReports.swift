@@ -37,6 +37,11 @@ package struct QuestionsAfterXcodesTests: Sendable {
 /// whose they are, and where macOS had a crash of a process of the tests' name and may have written no report of it. A
 /// folder that is full is said and no more, as that alone tells of no crash: refused for it, every commit would fail on
 /// that Mac until somebody emptied the folder.
+///
+/// None of them is of an exit test that crashes as it is to. Swift Testing takes the port away from its child by which a
+/// process asks for a report, and macOS wrote the one of such a crash to /Library/Logs/DiagnosticReports, as was seen with
+/// Xcode 27.2 on macOS 27.3.1 of a program that Swift Testing ran; that the child XCTest starts does the same was read in
+/// XCTest's symbols alone.
 func reportsOfCrashes(
   in build: BuildForTests, since before: Result<CrashReportsHeld, any Error>,
   asking questions: QuestionsAfterXcodesTests,

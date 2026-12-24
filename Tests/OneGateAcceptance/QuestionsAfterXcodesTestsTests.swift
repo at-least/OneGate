@@ -254,7 +254,8 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
     "\(ran.text)")
   #expect(
     ran.says(
-      "(what atexit was given, a thread that still runs): xctest (\(ran.reports)/\(first))"),
+      "report of it: xctest (\(ran.reports)/\(first)); a process that held tests crashed as it exited, so mend what runs then "
+        + "(what atexit was given, a thread that still runs); "),
     "\(ran.text)")
 }
 
@@ -274,6 +275,12 @@ func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed(built: String) throws 
     "\(ran.text)")
   #expect(ran.says("kite-tool (\(ran.reports)/\(first))"), "\(ran.text)")
   #expect(!ran.text.contains("atexit"), "\(ran.text)")
+  #expect(
+    ran.says(
+      "; where a test means the crash, have it come in an exit test of Swift Testing (#expect(processExitsWith: .failure)), "
+        + "whose report macOS writes elsewhere, or have the program end with a status, where it is a tool of its own"
+    ),
+    "\(ran.text)")
 }
 
 /// What tells a report to be of these tests or not is missing, in the tests' build or in the report itself: it may be of
@@ -1053,7 +1060,7 @@ func aCrashOfBeforeTheTestsBeganFailedNoneOfThem(second: String, began: String, 
         """)
       #expect(
         crashed.text.asOneLog.contains(
-          "(what atexit was given, a thread that still runs): \(crasher) (\(reports.joined(separator: ", ")))"
+          "report of it: \(crasher) (\(reports.joined(separator: ", "))); a process that held tests crashed as it exited"
         ),
         "\(crashed.text.asOneLog)")
     }
