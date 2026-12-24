@@ -71,10 +71,13 @@ private func look(in folder: String, first: String = "true") throws -> (said: St
     try makeExecutable("\(folder)/git")
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "reads", "\(folder)/git"], in: folder,
-      stoppingAfter: 60)
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
     let written = try String(contentsOfFile: "\(folder)/pid", encoding: .utf8)
     let pid = try #require(Int32(written.trimmingCharacters(in: .newlines)))
+    // a busy system may take its time to end and take away one that was killed
+    let limit = ContinuousClock.now + .seconds(secondsUntilATestGivesUp)
+    while kill(pid, 0) == 0, ContinuousClock.now < limit { usleep(10_000) }
     #expect(kill(pid, 0) == -1, "the program \(pid) still runs")
   }
 }
