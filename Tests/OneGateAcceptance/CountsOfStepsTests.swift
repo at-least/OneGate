@@ -10,8 +10,9 @@ private func asOfBefore(_ line: String, raised: String? = nil) throws -> String 
     "OneGate 0.1.0\($0.output.1 == nil ? "" : " (000000000000)")"
   }
   if let raised {
-    let count = try #require(line.firstMatch(of: try Regex(", \(raised) \\d+")), "\(line)")
-    line.replaceSubrange(count.range, with: ", \(raised) 0")
+    let count = try #require(
+      line.firstMatch(of: try Regex(", \(raised) \\d+ [0-9a-f]+")), "\(line)")
+    line.replaceSubrange(count.range, with: ", \(raised) 0 00000000")
   }
   return line
 }

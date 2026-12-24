@@ -4,7 +4,7 @@
 // A change of any other file of this target, or of the version of a package it is built of, is refused by the test
 // `aChangeOfWhatRunsAStepIsCountedOrSaidToBeNone` until one of two things is done here:
 // - Where a step that passed before could fail now, or is run otherwise, its count is raised by one, with what is stricter
-//   now in place of the words that stand there: `everyStep` for what each step goes through, whatever it runs (its
+//   now in place of the words that stand there, and the digits of those words' SHA-256 that their test prints: `everyStep` for what each step goes through, whatever it runs (its
 //   environment, its simulator, the program it is `"under"`, how a program is started, bounded and ended, how its entry
 //   is read, the form of the records), and a kind's own for what is done of that kind (its words, and how what it printed
 //   or wrote is judged), or each one's where several share it, as Detekt's. Then the hash is written anew too. Every pass
@@ -14,19 +14,19 @@
 // A count left as it was by mistake is met by the next `one-gate test --all`, whose own pass is of one version alone.
 
 package let countsOfSteps = CountsOfSteps(
-  everyStep: StepCount(1, "nothing, as this is its first count"),
+  everyStep: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f"),
   ofItsKind: {
     switch $0 {
-    case .run: StepCount(1, "nothing, as this is its first count")
-    case .swiftTest: StepCount(1, "nothing, as this is its first count")
-    case .xcodebuildTest: StepCount(1, "nothing, as this is its first count")
-    case .gradleTest: StepCount(1, "nothing, as this is its first count")
-    case .nodeTest: StepCount(1, "nothing, as this is its first count")
-    case .detekt: StepCount(1, "nothing, as this is its first count")
-    case .gradleDetekt: StepCount(1, "nothing, as this is its first count")
-    case .refuseLines: StepCount(1, "nothing, as this is its first count")
+    case .run: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .xcodebuildTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .gradleDetekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .refuseLines: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     }
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e74dfd0f0665183116c93c4756bb6a186e898325ce7d531f700acf456633196f"
+package let hashOfWhatRunsAStep = "fccbdcdf438d9b5a8a73c279e7b2e3ee0ffc3a7cbedb84c8af4e0b8f756850b2"

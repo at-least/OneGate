@@ -4,11 +4,34 @@ import Testing
 
 @testable import OneGateSteps
 
-/// The table of counts where each is given, and `run`'s two may be raised with these words.
-private func counts(everyStep: Int = 1, run: Int = 1) -> CountsOfSteps {
+/// The table of counts where each is given, and `run`'s two may be raised, that of its kind for what `sha256` stands for.
+private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b2c3d")
+  -> CountsOfSteps
+{
   CountsOfSteps(
-    everyStep: StepCount(everyStep, "no step reads the terminal"),
-    ofItsKind: { $0 == .run ? StepCount(run, "what it prints is judged too") : StepCount(1, "") })
+    everyStep: StepCount(everyStep, "no step reads the terminal", sha256: "4e5f6a7b"),
+    ofItsKind: {
+      $0 == .run
+        ? StepCount(run, "what it prints is judged too", sha256: sha256)
+        : StepCount(1, "", sha256: "8c9d0e1f")
+    })
+}
+
+/// The digits of the words are what tells a raise from another to the same number, where the first was reverted.
+@Test func aCountThatComesBackToANumberServesThePassesOfItsOwnRaiseAlone() {
+  let faulty = counts(run: 2, for: "11111111")
+  let reverted = counts()
+  let later = counts(run: 2, for: "22222222")
+  #expect(!faulty.written.serve(.run, by: reverted))
+  #expect(counts().written.serve(.run, by: reverted))
+  #expect(!faulty.written.serve(.run, by: later))
+  #expect(faulty.written.serve(.swiftTest, by: later))
+  #expect(
+    later.raised(since: faulty.written, for: .run) == [
+      "what a step of \"run\" goes through is stricter now: what it prints is judged too"
+    ])
+  // going back raised nothing
+  #expect(reverted.raised(since: faulty.written, for: .run) == [])
 }
 
 @Test func aPassServesAStepWhoseTwoCountsAreTheSameAndNoOther() {
@@ -21,14 +44,22 @@ private func counts(everyStep: Int = 1, run: Int = 1) -> CountsOfSteps {
     #expect(!passed.serve(kind, by: counts(everyStep: 2, run: 2)))
   }
   // a kind that came later has no count in it, and one of a later OneGate is passed over
-  #expect(!CountsWritten(everyStep: 1, kinds: ["other": 1]).serve(.run, by: counts()))
+  #expect(
+    !CountsWritten(
+      everyStep: passed.everyStep, kinds: ["other": passed.everyStep]
+    ).serve(.run, by: counts()))
 }
 
 @Test func theCountsOfAPassAreReadAsTheyAreWritten() {
   let written = counts(everyStep: 3, run: 12).written
   #expect(CountsWritten("\(written)") == written)
-  #expect("\(counts(everyStep: 3).written(of: .swiftTest))" == "every step 3, swift-test 1")
-  for text in ["", "every step", "every step x, run 1", "every step 1, run", "run 1"] {
+  #expect(
+    "\(counts(everyStep: 3).written(of: .swiftTest))"
+      == "every step 3 4e5f6a7b, swift-test 1 8c9d0e1f")
+  for text in [
+    "", "every step", "every step x 0a1b2c3d", "every step 1 0a1b2c3d, run", "run 1 0a1b2c3d",
+    "every step 1, run 1",
+  ] {
     #expect(CountsWritten(text) == nil, "\(text)")
   }
 }

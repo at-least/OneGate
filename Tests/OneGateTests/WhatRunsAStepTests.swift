@@ -137,6 +137,22 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
   }
 }
 
+@Test func theDigitsBesideEachCountAreThoseOfItsWords() throws {
+  let all =
+    [("everyStep", countsOfSteps.everyStep)]
+    + KindOfAStep.allCases.map { ("\($0)", countsOfSteps.of($0)) }
+  try inFolder { folder in
+    for (count, held) in all {
+      try write(["words": held.stricter], in: folder)
+      let digits = try sha256(of: "\(folder)/words").prefix(8)
+      #expect(
+        held.written.sha256 == digits,
+        "\(table) holds other digits than those of the words of \(count): write sha256: \"\(digits)\" there"
+      )
+    }
+  }
+}
+
 /// Else a change of what runs a step could stand in one of them unseen.
 @Test func theFilesTheHashLeavesOutDeclareTheirOwnNamesAlone() throws {
   for (file, names) in leftOut {

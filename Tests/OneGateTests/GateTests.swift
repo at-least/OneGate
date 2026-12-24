@@ -298,7 +298,10 @@ private func countsBeforeRunWasRaised() -> CountsWritten {
   let now = countsOfSteps.written
   return CountsWritten(
     everyStep: now.everyStep,
-    kinds: now.kinds.merging([KindOfAStep.run.rawValue: countsOfSteps.of(.run).count - 1]) { $1 })
+    kinds: now.kinds.merging([
+      KindOfAStep.run.rawValue: CountWritten(
+        count: countsOfSteps.of(.run).written.count - 1, sha256: "00000000")
+    ]) { $1 })
 }
 
 private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(PartStopped) in

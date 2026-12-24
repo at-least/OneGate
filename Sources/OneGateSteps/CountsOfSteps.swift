@@ -29,19 +29,46 @@ extension DescribedKind {
 }
 
 /// How often what steps go through was made stricter, with what its last change made so, as the end of the sentence
-/// `raised(since:for:)` begins.
+/// `raised(since:for:)` begins, and the first 8 digits of the SHA-256 of those words, which the table's test holds. A count
+/// may come back to a number it had, where a version was faulty and all of it was reverted: the words tell its passes then
+/// from those of the next raise to that number.
 package struct StepCount: Equatable, Sendable {
-  let count: Int
+  let written: CountWritten
   let stricter: String
 
-  package init(_ count: Int, _ stricter: String) {
-    self.count = count
+  package init(_ count: Int, _ stricter: String, sha256: String) {
+    written = CountWritten(count: count, sha256: sha256)
     self.stricter = stricter
   }
 }
 
+/// A count as a record's line holds it, `2 0a1b2c3d`: a pass by it serves where both are the same.
+package struct CountWritten: Hashable, Sendable, CustomStringConvertible {
+  let count: Int
+  let sha256: String
+
+  package init(count: Int, sha256: String) {
+    self.count = count
+    self.sha256 = sha256
+  }
+
+  /// Nil where the words are no such count, as those of a line that held the number alone.
+  init?(_ words: some Collection<Substring>) {
+    guard words.count == 2, let first = words.first, let count = Int(first) else { return nil }
+    self.init(count: count, sha256: String(words.dropFirst().joined()))
+  }
+
+  package var description: String { "\(count) \(sha256)" }
+
+  /// Whether what a pass by `before` was judged by is made stricter by this: by a raise, or by another one to the number
+  /// that `before` has of a raise that was reverted.
+  func isStricter(than before: CountWritten) -> Bool {
+    before.count < count || (before.count == count && before.sha256 != sha256)
+  }
+}
+
 /// The counts a step's pass is of, in place of OneGate's version: a pass that another version gave stands where both
-/// counts of the step, that of every step and that of its kind, are what they were. They stand in TableOfCounts.swift.
+/// counts of the step, that of every step and that of its kind, are what they were, with the words of their last raise. They stand in TableOfCounts.swift.
 package struct CountsOfSteps: Sendable {
   let everyStep: StepCount
   private let ofItsKind: @Sendable (KindOfAStep) -> StepCount
@@ -57,15 +84,15 @@ package struct CountsOfSteps: Sendable {
 
   /// Those of a step of `kind`, as its record writes them.
   func written(of kind: KindOfAStep) -> CountsWritten {
-    CountsWritten(everyStep: everyStep.count, kinds: [kind.rawValue: of(kind).count])
+    CountsWritten(everyStep: everyStep.written, kinds: [kind.rawValue: of(kind).written])
   }
 
   /// Every one, as the line of a whole run's pass writes them.
   package var written: CountsWritten {
     CountsWritten(
-      everyStep: everyStep.count,
+      everyStep: everyStep.written,
       kinds: Dictionary(
-        uniqueKeysWithValues: KindOfAStep.allCases.map { ($0.rawValue, of($0).count) }))
+        uniqueKeysWithValues: KindOfAStep.allCases.map { ($0.rawValue, of($0).written) }))
   }
 
   /// What a step of `kind` goes through that is stricter than `before`, each as its count's words have it; none where no
@@ -73,10 +100,10 @@ package struct CountsOfSteps: Sendable {
   func raised(since before: CountsWritten, for kind: KindOfAStep) -> [String] {
     guard let kindsBefore = before.kinds[kind.rawValue] else { return [] }
     var raised: [String] = []
-    if before.everyStep < everyStep.count {
+    if everyStep.written.isStricter(than: before.everyStep) {
       raised.append("what every step goes through is stricter now: \(everyStep.stricter)")
     }
-    if kindsBefore < of(kind).count {
+    if of(kind).written.isStricter(than: kindsBefore) {
       raised.append(
         "what a step of \"\(kind.rawValue)\" goes through is stricter now: \(of(kind).stricter)")
     }
@@ -84,16 +111,16 @@ package struct CountsOfSteps: Sendable {
   }
 }
 
-/// The counts a pass was given by, as a record's line holds them: `every step 1, run 1, swift-test 2`.
+/// The counts a pass was given by, as a record's line holds them: `every step 1 0a1b2c3d, run 2 4e5f6a7b`.
 package struct CountsWritten: Hashable, Sendable, CustomStringConvertible {
   /// How they begin in a line, by which one that has them is told from one of a OneGate that had none.
   package static let beginning = "every step "
 
-  let everyStep: Int
+  let everyStep: CountWritten
   /// By the kind's key. One of another OneGate may name kinds that this one does not know, and lack some it does.
-  let kinds: [String: Int]
+  let kinds: [String: CountWritten]
 
-  package init(everyStep: Int, kinds: [String: Int]) {
+  package init(everyStep: CountWritten, kinds: [String: CountWritten]) {
     self.everyStep = everyStep
     self.kinds = kinds
   }
@@ -102,12 +129,12 @@ package struct CountsWritten: Hashable, Sendable, CustomStringConvertible {
   package init?(_ text: some StringProtocol) {
     guard text.hasPrefix(Self.beginning) else { return nil }
     let parts = text.dropFirst(Self.beginning.count).components(separatedBy: ", ")
-    guard let everyStep = Int(parts[0]) else { return nil }
-    var kinds: [String: Int] = [:]
+      .map { $0.split(separator: " ") }
+    guard let everyStep = CountWritten(parts[0]) else { return nil }
+    var kinds: [String: CountWritten] = [:]
     for part in parts.dropFirst() {
-      let words = part.split(separator: " ")
-      guard words.count == 2, let count = Int(words[1]) else { return nil }
-      kinds[String(words[0])] = count
+      guard let kind = part.first, let count = CountWritten(part.dropFirst()) else { return nil }
+      kinds[String(kind)] = count
     }
     self.init(everyStep: everyStep, kinds: kinds)
   }
@@ -117,9 +144,10 @@ package struct CountsWritten: Hashable, Sendable, CustomStringConvertible {
       .joined(separator: ", ")
   }
 
-  /// Whether a pass of these counts serves a step of `kind` that `counts` hold now: both of its counts are the same.
+  /// Whether a pass of these counts serves a step of `kind` that `counts` hold now: both of its counts are the same, and
+  /// what they were raised for.
   package func serve(_ kind: KindOfAStep, by counts: CountsOfSteps) -> Bool {
-    everyStep == counts.everyStep.count && kinds[kind.rawValue] == counts.of(kind).count
+    everyStep == counts.everyStep.written && kinds[kind.rawValue] == counts.of(kind).written
   }
 }
 
