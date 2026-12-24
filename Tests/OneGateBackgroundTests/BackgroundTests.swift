@@ -553,6 +553,17 @@ private func threeThatMayBeTaken(in background: Background) throws -> [Known.May
   }
 }
 
+/// As with no network, where its program ends by itself, after a wait it may be, whatever the text is.
+@Test func ofTheAlertsThatWaitNoneIsTriedPastTwoThatFailOneAfterTheOther() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    try program("echo tried >>'\(folder)/alerted'; exit 1", at: "\(folder)/alert")
+    try runLate(background)
+    #expect(text("\(folder)/alerted") == "tried\ntried\n")
+    #expect(try background.read("app").maybeTaken == messages)
+  }
+}
+
 /// The next would wait for the same program, as long again, or not start it either.
 @Test(arguments: ["exec sleep 900", nil])
 func ofTheAlertsThatWaitNoneIsTriedPastOneThatHasNoEndOfItsOwn(alert: String?) throws {

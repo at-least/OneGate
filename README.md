@@ -1142,7 +1142,8 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   other end, a signal and the bound among them, it is not sent again, as the same work would be done twice: the log and
   the user are told once, with the program's words, that it is not known whether the session has it. An alert that did
   not go is tried again at each look. Of a repository's that say this, one that `<alert>` refuses keeps none behind it from
-  the user, and none is tried past one for which `<alert>` came to its bound or did not start.
+  the user, and none is tried at that look past two refused one after the other, as with no network, nor past one for
+  which `<alert>` came to its bound or did not start.
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
