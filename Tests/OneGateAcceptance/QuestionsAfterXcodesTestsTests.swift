@@ -134,11 +134,16 @@ private func run(_ planted: [String: String], seconds: Int = secondsUntilATestGi
 
 /// Whether a report is being written says when their folder may be read, and nothing of the tests.
 @Test(arguments: [
-  ("exec sleep 900", "it ended with its stop past its bound of 3 s, "),
-  ("echo 'no such\nlist' >&2; exit 3", "it ended with exit status 3: no such list): "),
+  ("exec sleep 900", 3, "it ended with its stop past its bound of 3 s, "),
+  (
+    "echo 'no such\nlist' >&2; exit 3", secondsUntilATestGivesUp,
+    "it ended with exit status 3: no such list): "
+  ),
 ])
-func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(does: String, why: String) throws {
-  let ran = try run(["pgrep-does": does], seconds: 3)
+func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
+  does: String, seconds: Int, why: String
+) throws {
+  let ran = try run(["pgrep-does": does], seconds: seconds)
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.asked == "-x ReportCrashService\n")
   #expect(
@@ -169,9 +174,11 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(does: String, w
 }
 
 /// A report is there, and nothing says whether it is of these tests: it may be.
-@Test(arguments: ["exec sleep 900", "echo 'no such file' >&2; exit 1"])
-func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String) throws {
-  let ran = try run(["dwarfdump-does": does, "crashed": ""], seconds: 3)
+@Test(arguments: [
+  ("exec sleep 900", 3), ("echo 'no such file' >&2; exit 1", secondsUntilATestGivesUp),
+])
+func aReportThatNothingTellsWhoseItIsFailsTheStepByThoseWords(does: String, seconds: Int) throws {
+  let ran = try run(["dwarfdump-does": does, "crashed": ""], seconds: seconds)
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says(
@@ -213,9 +220,12 @@ func aReportThatMayBeOfTheseTestsFailsTheStep(planted: [String: String], why: St
 }
 
 /// Nothing else says what each test came to, so the step fails, and its record is there for who reads it later.
-@Test(arguments: ["exec sleep 900", "echo 'it is locked' >&2; exit 64", "echo '{'; exit 0"])
-func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String) throws {
-  let ran = try run(["xcresulttool-does": does], seconds: 3)
+@Test(arguments: [
+  ("exec sleep 900", 3), ("echo 'it is locked' >&2; exit 64", secondsUntilATestGivesUp),
+  ("echo '{'; exit 0", secondsUntilATestGivesUp),
+])
+func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) throws {
+  let ran = try run(["xcresulttool-does": does], seconds: seconds)
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.text.contains(

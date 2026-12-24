@@ -47,7 +47,8 @@ private struct Sent {
     return try attempt(
       ["env"] + (isInside ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
         + [program] + words, in: clone,
-      environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]))
+      environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]),
+      stoppingAfter: secondsUntilATestGivesUp)
   }
 
   /// With nothing that names a committer to git but the clone's own configuration and `given`, variables as env takes

@@ -588,7 +588,9 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
     #expect(
       text("\(folder)/asked").contains("far-host cat \(backgroundFolderInHome)/\(signOfLife)"))
     let sign = try #require(Int(text("\(background.folder)/\(signOfLife)")))
-    #expect((began...Int(Date().timeIntervalSince1970)).contains(sign))
+    // no range of the two times, which ends the whole test process where the clock was set back in between
+    #expect(began <= sign)
+    #expect(sign <= Int(Date().timeIntervalSince1970))
   }
 }
 

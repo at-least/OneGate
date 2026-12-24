@@ -41,9 +41,12 @@ import Testing
       output: .file(output), errors: .ofThisProcess
     )
     while !FileManager.default.fileExists(atPath: ready) { usleep(10_000) }
-    // its program is ended with it, which would else sleep for 900 s and have it end with 0
+    // a run that waited for its program, which sleeps for 900 s, in place of ending it would say the same and end with
+    // 143 too, so only the clock tells that the program was ended with it
+    let began = ContinuousClock.now
     try holdTheGateLock(named: name) { _ in }
     #expect(try background.wait() == .exited(143))
+    #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
     let said = try String(contentsOfFile: output, encoding: .utf8)
     #expect(said.contains("another run waits for the gate \(name), so this one gives way and ends"))
   }

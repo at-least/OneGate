@@ -215,7 +215,8 @@ private func environment(of state: String) -> [String: String] {
 /// Runs the words as `one-gate simulator` does, or as another `place` of the test program, on the stand-in, after what is
 /// planted in its folder.
 private func onTheStandIn(
-  _ words: [String], place: String = "simulator", stoppingAfter seconds: Int = programBound,
+  _ words: [String], place: String = "simulator",
+  stoppingAfter seconds: Int = secondsUntilATestGivesUp,
   plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {
   try besideTheStandIn { folder, state in

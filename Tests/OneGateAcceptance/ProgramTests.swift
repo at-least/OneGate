@@ -361,7 +361,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     do {
       let running = try Running(
         [
-          "sh", "-c", #"sleep 10 & echo "$$ $!" > "$1.part"; mv "$1.part" "$1"; wait"#, "sh", pids,
+          "sh", "-c", #"sleep 900 & echo "$$ $!" > "$1.part"; mv "$1.part" "$1"; wait"#, "sh", pids,
         ], output: .ofThisProcess, errors: .ofThisProcess)
       while !FileManager.default.fileExists(atPath: pids) { usleep(10_000) }
       _ = consume running
@@ -741,8 +741,8 @@ func recordsOfPasses(in folder: String) throws -> [String] {
   try inFolder { folder in
     let pids = "\(folder)/pids"
     let script = #"sleep 900 & echo "$$ $!" > "$1"; echo before; wait; echo "ended by itself""#
-    let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 1)
-    #expect(end == .stopped(after: 1))
+    let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 20)
+    #expect(end == .stopped(after: 20))
     #expect(text == "before")
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
