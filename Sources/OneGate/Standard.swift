@@ -571,7 +571,8 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
 /// Answers the files it changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
-/// changes the code and not its layout alone, and once of what to do with them.
+/// changes the code and not its layout alone, and once of what to do with them. A run that ends in an error tells `say`
+/// of the files that changed before it throws, as one language's error leaves the others laid out.
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
@@ -587,26 +588,40 @@ package func rewriteToTheStandard(
   let before = Dictionary(
     all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
   var describedAnew = false
+  func changed() -> [String] {
+    all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
+  }
   // a file one tool cannot parse leaves the other languages laid out
-  try refuseTogether([
-    {
-      if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
-    },
-    {
-      if !kotlin.isEmpty {
-        let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
-        try rewriteUntilUnchanged(by: "ktfmt") {
-          try ktfmtChanged(
-            attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+  do {
+    try refuseTogether([
+      {
+        if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
+      },
+      {
+        if !kotlin.isEmpty {
+          let words = try ktfmtWords(kotlin, options: ["--set-exit-if-changed"])
+          try rewriteUntilUnchanged(by: "ktfmt") {
+            try ktfmtChanged(
+              attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+          }
         }
-      }
-    },
-    { try layOut(web, repository: repository) },
-    { try layOutPython(python, repository: repository) },
-    { try layOutShell(shell, repository: repository) },
-    { describedAnew = try layOutTheDescription(repository: repository) },
-  ])
-  return all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
+      },
+      { try layOut(web, repository: repository) },
+      { try layOutPython(python, repository: repository) },
+      { try layOutShell(shell, repository: repository) },
+      { describedAnew = try layOutTheDescription(repository: repository) },
+    ])
+  } catch {
+    let files = changed()
+    if !files.isEmpty {
+      say(
+        .passed(
+          "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
+        ))
+    }
+    throw error
+  }
+  return changed()
 }
 
 /// A file whose stops are written is laid out as a copy with a mark at each (`StopsWritten`), and replaced by that once

@@ -158,3 +158,19 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     ),
     "\(ended.text)")
 }
+
+// MARK: what a run that is refused did
+
+/// The files of the other languages are laid out then, which nothing else of the run says.
+@Test func aRunThatRefusesAFileNamesFirstThoseItChanged() throws {
+  let ended = try format(
+    ["a.css": "a{}\n", "b.css": "b {}\n", "c.swift": "let c = (\n"],
+    withBiomeAs: "echo 'a {}' >a.css"
+  ) { $1 }
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  let said = ended.text.split(separator: "\n").map(String.init)
+  #expect(
+    said.first == "gate: changed during this run, by the layout or by another's save: a.css",
+    "\(ended.text)")
+  #expect(ended.text.contains("c.swift:"), "\(ended.text)")
+}

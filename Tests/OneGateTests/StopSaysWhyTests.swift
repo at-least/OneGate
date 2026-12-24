@@ -431,7 +431,10 @@ private func place(_ place: String, _ message: String) -> String {
       try rewriteToTheStandard(repository: folder) { said.append($0) }
     }
     #expect(said.first == .passed(place("a/a.swift:1", "\"x\"")))
-    #expect(said.count == 2)
+    #expect(said.count == 3)
+    #expect(
+      said.last
+        == .passed("gate: changed during this run, by the layout or by another's save: a/a.swift"))
     let description = try #require(refused?.description)
     #expect(
       description.hasPrefix("b/b.swift cannot be written: Permission denied: "), "\(description)")

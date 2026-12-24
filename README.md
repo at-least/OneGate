@@ -108,7 +108,8 @@ system does not let it.
   `guard … else { fatalError("…") }` or `fatalError("…")` that the rule `stop-says-why` wants, message and comments
   kept; one with no message, or inside an expression, it leaves to `one-gate test`'s refusal. It names each stop it
   wrote, with the line it then stands on and its message, as such a message often says what holds, where a crash is to
-  print what was found broken: it judges none, and asks for each to be read. `one-gate standard` holds the files to the
+  print what was found broken: it judges none, and asks for each to be read. One language's refusal leaves the others
+  laid out, and the files that changed are named before it. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
   took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
   deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
