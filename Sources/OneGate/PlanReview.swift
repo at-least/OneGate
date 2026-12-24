@@ -296,8 +296,7 @@ func reviewPlan(
 /// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
 /// plan, another one where this commit changes it.
 private func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
-  let notes = try fetchReviewNotes(repository: plan.root, bound: networkBound)
-  guard notes.isEmpty else { throw Refused(notes) }
+  try fetchReviewNotes(repository: plan.root, bound: networkBound)
   for path in plan.plans {
     let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)
     let short = added.prefix(12)
@@ -557,8 +556,7 @@ func appendNote(
 func fetchForReviews(_ clone: String) throws {
   _ = try answer(
     git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
-  let notes = try fetchReviewNotes(repository: clone, bound: networkBound)
-  guard notes.isEmpty else { throw Refused(notes) }
+  try fetchReviewNotes(repository: clone, bound: networkBound)
 }
 
 /// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, each with

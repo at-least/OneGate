@@ -54,7 +54,7 @@ system does not let it.
   Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
   `kindsOfKeys` in Sources/OneGate/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
   the plan has a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer
-  failed for its spent quota, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
+  failed for its spent quota, where origin's notes could be fetched, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
