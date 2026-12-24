@@ -395,8 +395,7 @@ private func names(in folder: String) throws -> [String] {
   }
 #endif
 
-/// The note of a review is built in a ref of the checkout's own, by which its gate would take the work for reviewed. A
-/// signal may come while the ref is pushed, whose git it then ends, and in its deletion, whose git goes on to its end.
+/// The note of a review is built in a ref of the checkout's own, which nothing else would delete. A signal may come while the ref is pushed, whose git it then ends, and in its deletion, whose git goes on to its end.
 @Test(arguments: ["push", "deletion"])
 func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
   let git = """

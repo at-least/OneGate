@@ -334,6 +334,22 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
   }
 }
 
+/// A line that stands in the checkout alone was pushed by no review, so it is read as none, whatever it says.
+@Test func aReviewNotedInTheCheckoutAloneReleasesNoPlan() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    let added = try adding("plans/20261218-a.md", in: folder)
+    try git(
+      [
+        "notes", "--ref", "refs/notes/commit-review/agy", "append", "-m",
+        "agy m plan \(added)^..\(added) 0", added,
+      ], in: folder)
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    #expect(
+      looked(folder).refusal?.contains("has no finished plan review noted on it in origin's ")
+        == true, "\(looked(folder))")
+  }
+}
+
 /// A review's note whose object is gone says nothing of whether the plan is reviewed: one that is would be given out
 /// again, and its work held back as if nobody had read it.
 @Test func aNoteGitCannotReadIsNotNoReview() throws {

@@ -266,11 +266,12 @@ func fetchReviewNotes(repository: String, bound: Int) throws -> String {
     ? "" : "origin's notes were not fetched, git fetch ended with \(end): \(said)"
 }
 
-/// Every line of the review notes on `commit`, of each ref of the checkout's own and each fetched from origin. A note git
-/// cannot read is refused, as without it a plan already reviewed would be taken for one that waits.
+/// Every line of the review notes on `commit` in the refs fetched from origin, as `linesNoted` reads a range's: a line
+/// that the checkout's own `reviewNotesOnOrigin` holds alone is no review origin has. A note git cannot read is
+/// refused, as without it a plan already reviewed would be taken for one that waits.
 func reviewLines(of commit: String, repository: String) throws -> [String] {
   let refs = try answer(
-    git(["for-each-ref", "--format=%(refname)", reviewNotesOnOrigin, reviewNotesFetched]),
+    git(["for-each-ref", "--format=%(refname)", reviewNotesFetched]),
     in: repository
   ).split(separator: "\n")
   var lines: [String] = []

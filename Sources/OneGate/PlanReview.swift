@@ -523,8 +523,8 @@ private func tell(
 }
 
 /// Appends `line` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. It is
-/// written in a ref of OneGate's own, deleted after, so that a push origin refuses leaves no line in the checkout that its
-/// gate would read as a review.
+/// written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are and a push that
+/// origin refuses leaves none.
 func appendNote(
   _ line: String, on commit: String, of reviewer: Reviewer, in root: String, again: String,
   say: (Line) -> Void
