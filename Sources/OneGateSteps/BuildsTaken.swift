@@ -18,7 +18,7 @@ private struct BuildOfAPackage {
   let configuration: String?
   /// Nil where a path taken does not say it either.
   let buildSystem: String?
-  /// The build folder where the words name another than the package's `.build`.
+  /// The build folder where the words name another than the package's `.build`, from the repository's root.
   let folder: String?
 
   /// Whether what `taken` takes lies there once this one is made.
@@ -33,6 +33,31 @@ private struct BuildOfAPackage {
     case (.everything, .tests), (.product, _): false
     }
   }
+
+  /// What makes it, run at the repository's root.
+  var words: [String] {
+    var words = ["swift", "build"]
+    switch what {
+    case .tests: words.append("--build-tests")
+    case .everything, .product(nil): break
+    case .product(let name?): words += ["--product", name]
+    }
+    if let configuration, configuration != Self.debug { words += ["-c", configuration] }
+    if !package.isEmpty { words += ["--package-path", package] }
+    if let buildSystem, buildSystem != Self.theDefault { words += ["--build-system", buildSystem] }
+    if let folder { words += ["--scratch-path", folder] }
+    return words
+  }
+
+  static let debug = "debug"
+  static let theDefault = "the default"
+}
+
+/// A command that an entry's words start.
+private struct CommandOfAnEntry {
+  let words: [String]
+  /// The folder it starts in, from the repository's root, "" the root itself.
+  let folder: String
 }
 
 /// What the words of one `swift build`, `swift test` or `swift run` say of the build.
@@ -97,7 +122,7 @@ extension DescriptionReader {
           let its = maker.isAStep ? "step" : "check"
           let fix =
             maker.part == part.name
-            ? needing(maker.entry, by: entry)
+            ? needing(maker, by: entry)
             : mend(of: maker, for: index < part.checks.count ? "check" : "step", in: part)
           refuse(
             entry.line,
@@ -109,29 +134,43 @@ extension DescriptionReader {
     }
   }
 
-  private func needing(_ maker: DescribedEntry, by entry: DescribedEntry) -> String {
+  /// What a script builds no refusal here can know, so each says what to write where one does.
+  private func needing(_ maker: Maker, by entry: DescribedEntry) -> String {
     let needs = "\"\(DescriptionKey.needs.rawValue)\""
-    return entry.needs.isEmpty
-      ? "add \(needs): [\"\(maker.name)\"], by which it runs first"
-      : "add \"\(maker.name)\" to its \(needs), by which it runs first"
+    let name = "\"\(maker.entry.name)\""
+    return
+      (entry.needs.isEmpty ? "add \(needs): [\(name)]" : "add \(name) to its \(needs)")
+      + ", by which it runs first; where a script of this part builds it too, which is not seen, write that as a check with "
+      + check(making: maker)
   }
 
   private func mend(of maker: Maker, for kind: String, in part: DescribedPart) -> String {
-    let words = maker.entry.run.map { "\"\($0)\"" }.joined(separator: ", ")
-    let folder =
-      maker.entry.folder.map { ", \"\(DescriptionKey.inFolder.rawValue)\": \"\($0)\"" } ?? ""
-    return
-      "add to the part \(part.name), before it, a check with "
-      + "\"\(DescriptionKey.run.rawValue)\": [\(words)]\(folder), or write "
+    "add to the part \(part.name), before it, a check with \(check(making: maker)), in place of a script there that builds it, "
+      + "which is not seen, or write "
       + (maker.isAStep
         ? "it as a step of the part \(maker.part), with \"\(DescriptionKey.needs.rawValue)\": [\"\(maker.entry.name)\"]"
         : "this \(kind) in the part \(maker.part)")
+  }
+
+  /// The keys of a check that makes the build: the maker's own where they are a `swift build` alone.
+  private func check(making maker: Maker) -> String {
+    let started = started(maker.entry.run)
+    let isABuildAlone =
+      if started.count == 1, case .program("swift", let words, _)? = started.first {
+        words.first == "build"
+      } else { false }
+    let words = isABuildAlone ? maker.entry.run : maker.build.words
+    let folder = isABuildAlone ? maker.entry.folder : nil
+    return
+      "\"\(DescriptionKey.run.rawValue)\": [\(words.map { "\"\($0)\"" }.joined(separator: ", "))]"
+      + (folder.map { ", \"\(DescriptionKey.inFolder.rawValue)\": \"\($0)\"" } ?? "")
   }
 
   /// What makes a build, and why that may not be of the files the entry is given that takes it.
   private struct Maker {
     let part: String
     let entry: DescribedEntry
+    let build: BuildOfAPackage
     let isAStep: Bool
     let why: String
   }
@@ -142,35 +181,35 @@ extension DescriptionReader {
   /// run of all alone none is, as that run skips nothing.
   private func maker(
     of taken: BuildOfAPackage, for index: Int, of at: Int, on system: GateSystem,
-    in made: Description
+    in description: Description
   ) -> Maker? {
-    func makes(_ entry: DescribedEntry, of its: DescribedPart) -> Bool {
-      runs(entry, of: its, on: system) && buildsMade(by: entry).contains { $0.gives(taken) }
+    func made(by entry: DescribedEntry, of its: DescribedPart) -> BuildOfAPackage? {
+      runs(entry, of: its, on: system) ? buildsMade(by: entry).first { $0.gives(taken) } : nil
     }
     let reads = "\"\(DescriptionKey.reads.rawValue)\""
     let anothers = "the build that lies there then be another branch's"
-    let part = made.parts[at]
+    let part = description.parts[at]
     let entry = (part.checks + part.steps)[index]
     var found: Maker?
-    if makes(entry, of: part) || part.checks.prefix(index).contains(where: { makes($0, of: part) })
-    {
+    if ([entry] + part.checks.prefix(index)).contains(where: { made(by: $0, of: part) != nil }) {
       return nil
     }
     let needed = needs(of: entry, in: part)
-    for step in part.steps.prefix(max(0, index - part.checks.count)) where makes(step, of: part) {
+    for step in part.steps.prefix(max(0, index - part.checks.count)) {
+      guard let build = made(by: step, of: part) else { continue }
       if step.reads == nil || entry.onlyInAll || needed.contains(step.name) { return nil }
       found =
         found
         ?? Maker(
-          part: part.name, entry: step, isAStep: true,
+          part: part.name, entry: step, build: build, isAStep: true,
           why: "and that step may be skipped by itself, as it has \(reads), and \(anothers)")
     }
-    for (its, other) in made.parts.enumerated() where its != at {
+    for (its, other) in description.parts.enumerated() where its != at {
       let isSkipped = (other.checks + other.steps).allSatisfy {
         $0.reads != nil || !runs($0, of: other, on: system)
       }
-      for (place, maker) in (other.checks + other.steps).enumerated() where makes(maker, of: other)
-      {
+      for (place, maker) in (other.checks + other.steps).enumerated() {
+        guard let build = made(by: maker, of: other) else { continue }
         let isAStep = place >= other.checks.count
         let why: String
         if its > at {
@@ -184,7 +223,8 @@ extension DescriptionReader {
             ? "and that step may be skipped, as it has \(reads), and \(anothers)"
             : "and that part may be skipped, as each check and step of it has \(reads), and \(anothers)"
         }
-        found = found ?? Maker(part: other.name, entry: maker, isAStep: isAStep, why: why)
+        found =
+          found ?? Maker(part: other.name, entry: maker, build: build, isAStep: isAStep, why: why)
       }
     }
     return found
@@ -205,17 +245,17 @@ extension DescriptionReader {
   /// A run that has to fail leaves none to rely on.
   private func buildsMade(by entry: DescribedEntry) -> [BuildOfAPackage] {
     if entry.mustFail { return [] }
-    return swiftWords(of: entry).compactMap { words in
+    return swiftWords(of: entry).compactMap { words, folder in
       if words.skipsTheBuild { return nil }
       return switch words.subcommand {
-      case "test": build(words, .tests, in: entry.folder)
-      case "run": build(words, .product(words.names.first), in: entry.folder)
-      case _ where words.buildsTests: build(words, .tests, in: entry.folder)
+      case "test": build(words, .tests, in: folder)
+      case "run": build(words, .product(words.names.first), in: folder)
+      case _ where words.buildsTests: build(words, .tests, in: folder)
       case _ where words.options["--product"] != nil:
-        build(words, .product(words.options["--product"]), in: entry.folder)
+        build(words, .product(words.options["--product"]), in: folder)
       // the modules of a target alone, which no program runs on
       case _ where words.options["--target"] != nil: nil
-      default: build(words, .everything, in: entry.folder)
+      default: build(words, .everything, in: folder)
       }
     }
   }
@@ -223,9 +263,8 @@ extension DescriptionReader {
   /// By `--skip-build`, or by a path of a program in a package's build folder, among the words or the variables.
   private func buildsTaken(by entry: DescribedEntry) -> [BuildOfAPackage] {
     let swift = swiftWords(of: entry)
-    let skipping = swift.filter(\.skipsTheBuild).compactMap { words in
-      build(
-        words, words.subcommand == "run" ? .product(words.names.first) : .tests, in: entry.folder)
+    let skipping = swift.filter(\.words.skipsTheBuild).compactMap { words, folder in
+      build(words, words.subcommand == "run" ? .product(words.names.first) : .tests, in: folder)
     }
     // a build's own words may name its folder
     if !swift.isEmpty { return skipping }
@@ -237,35 +276,88 @@ extension DescriptionReader {
     }
   }
 
-  /// Each `swift` that the entry's words start, by itself or in a shell's line.
-  private func swiftWords(of entry: DescribedEntry) -> [SwiftWords] {
-    started(entry.run).flatMap { started -> [SwiftWords] in
+  /// Each `swift` that the entry's words start, by itself or in a shell's line, and the folder it starts in.
+  private func swiftWords(of entry: DescribedEntry) -> [(words: SwiftWords, folder: String)] {
+    commands(of: entry.run, in: entry.folder ?? "").compactMap { command in
+      guard let at = command.words.firstIndex(of: "swift"),
+        let words = SwiftWords(Array(command.words[(at + 1)...]))
+      else { return nil }
+      return (words, command.folder)
+    }
+  }
+
+  private func commands(of words: [String], in folder: String) -> [CommandOfAnEntry] {
+    started(words).flatMap { started in
       switch started {
-      case .program("swift", let words, _): return [SwiftWords(words)].compactMap(\.self)
-      case .program: return []
-      case .command(let line):
-        return line.split { $0.isNewline || ";&|()`".contains($0) }.compactMap { command in
-          let words = command.split(separator: " ").map { $0.trimmingCharacters(in: ["'", "\""]) }
-          guard let at = words.firstIndex(of: "swift") else { return nil }
-          return SwiftWords(Array(words[(at + 1)...]))
-        }
+      case .program(let name, let words, _):
+        [CommandOfAnEntry(words: [name] + words, folder: folder)]
+      case .command(let line): commands(ofALine: line, in: folder)
       }
     }
   }
 
-  private func build(_ words: SwiftWords, _ what: BuildOfAPackage.What, in folder: String?)
+  /// The commands of a shell's line, each in the folder that the `cd` before it names, within its parentheses. Those after a
+  /// `cd` to a place that only the shell knows (`cd "$1"`) are left out.
+  private func commands(ofALine line: String, in folder: String) -> [CommandOfAnEntry] {
+    var found: [CommandOfAnEntry] = []
+    // one of each parenthesis that is open, nil where it is not known
+    var folders: [String?] = [folder]
+    var isInBackticks = false
+    for part in partsOfALine(line) {
+      let words = part.text.split(whereSeparator: \.isWhitespace)
+        .map { $0.trimmingCharacters(in: ["'", "\""]) }
+        .drop { ["!", "{", "if", "then", "else", "do", "while", "until"].contains($0) }
+      if let here = folders.last.flatMap(\.self), let first = words.first {
+        if first == "cd" {
+          let named = words.dropFirst().filter { $0 != "--" && !$0.contains(">") }
+          let isKnown = named.count == 1 && named.first?.contains(/^[$~-]|\$/) == false
+          folders[folders.count - 1] =
+            isKnown ? named.first.flatMap { fromTheRoot($0, in: here) } : nil
+        } else {
+          found.append(CommandOfAnEntry(words: Array(words), folder: here))
+        }
+      }
+      let opens = part.end == "(" || part.end == "`" && !isInBackticks
+      if part.end == "`" { isInBackticks.toggle() }
+      if opens {
+        folders.append(folders.last ?? nil)
+      } else if part.end == ")" || part.end == "`", folders.count > 1 {
+        folders.removeLast()
+      }
+    }
+    return found
+  }
+
+  /// A shell's line cut at what ends a command, each part with the character that ended it. A quoted one is not told from
+  /// another.
+  private func partsOfALine(_ line: String) -> [(text: Substring, end: Character?)] {
+    var parts: [(text: Substring, end: Character?)] = []
+    var rest = line[...]
+    while let at = rest.firstIndex(where: { $0.isNewline || ";&|()`".contains($0) }) {
+      parts.append((rest[..<at], rest[at]))
+      rest = rest[rest.index(after: at)...]
+    }
+    return parts + [(rest, nil)]
+  }
+
+  private func build(_ words: SwiftWords, _ what: BuildOfAPackage.What, in folder: String)
     -> BuildOfAPackage?
   {
     let given = words.options
-    guard
-      let package = package(
-        of: given["--package-path"].map { ["--package-path", $0] } ?? [], in: folder)
-    else { return nil }
+    let named = given["--package-path"]
+    // a variable, whose folder only the shell knows
+    if named?.contains("$") == true { return nil }
+    guard let package = package(of: named.map { ["--package-path", $0] } ?? [], in: folder) else {
+      return nil
+    }
+    let scratch = (given["--scratch-path"] ?? given["--build-path"]).map {
+      fromTheRoot($0, in: folder) ?? $0
+    }
     return BuildOfAPackage(
       package: package, what: what,
-      configuration: given["-c"] ?? given["--configuration"] ?? "debug",
-      buildSystem: given["--build-system"] ?? "the default",
-      folder: given["--scratch-path"] ?? given["--build-path"]
+      configuration: given["-c"] ?? given["--configuration"] ?? BuildOfAPackage.debug,
+      buildSystem: given["--build-system"] ?? BuildOfAPackage.theDefault,
+      folder: scratch == fromTheRoot(".build", in: package) ? nil : scratch
     )
   }
 

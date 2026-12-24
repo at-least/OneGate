@@ -168,7 +168,7 @@ private func onABuildOfAnotherPart(
   ]
   let tests = [
     #""run": ["swift", "test", "--skip-build"], "in": "server""#,
-    #""run": ["sh", "-c", "cd server && true; swift test --package-path server --skip-build | tail -1"]"#,
+    #""run": ["sh", "-c", "cd server && true; swift test --skip-build | tail -1"]"#,
   ]
   for (build, words, steps) in [
     (
@@ -187,8 +187,8 @@ private func onABuildOfAnotherPart(
         refused?.contains(
           "one-gate.json:4: the step b/smoke runs on a build that the check a/build makes, and that part may be skipped, as "
             + "each check and step of it has \"reads\", and the build that lies there then be another branch's: add to the part "
-            + "b, before it, a check "
-            + "with \"run\": \(words), or write this step in the part a") == true,
+            + "b, before it, a check with \"run\": \(words), in place of a script there that builds it, which is not seen, or "
+            + "write this step in the part a") == true,
         "\(step): \(refused ?? "nothing was refused")")
       // where the part runs each time, its build is of these files
       let without = onABuildOfAnotherPart(build, reads: "", step: step)
@@ -245,13 +245,16 @@ private func smoke(_ keys: String) -> String {
   let told =
     "one-gate.json:3: the step server/smoke runs on a build that the step server/release-build makes, and that step may be "
     + "skipped by itself, as it has \"reads\", and the build that lies there then be another branch's: add "
+  let ofAScript =
+    "where a script of this part builds it too, which is not seen, write that as a check with \"run\": [\"swift\", "
+    + "\"build\", \"-c\", \"release\"], \"in\": \"server\""
   #expect(
     refusal(file(steps: "\(releaseBuild),\n\(smoke(reads))"))
-      == told + "\"needs\": [\"release-build\"], by which it runs first")
+      == told + "\"needs\": [\"release-build\"], by which it runs first; \(ofAScript)")
   let unit = "{\"step\": \"unit\", \"run\": [\"a\"], \(reads), \"fix\": \"b\"}, "
   #expect(
     refusal(file(steps: "\(unit)\(releaseBuild),\n\(smoke("\"needs\": [\"unit\"], \(reads)"))"))
-      == told + "\"release-build\" to its \"needs\", by which it runs first")
+      == told + "\"release-build\" to its \"needs\", by which it runs first; \(ofAScript)")
   let needsIt = #""needs": ["release-build"], "#
   let between = "{\"step\": \"middle\", \"run\": [\"a\"], \(needsIt)\(reads), \"fix\": \"b\"}"
   for steps in [
@@ -281,12 +284,47 @@ private func smoke(_ keys: String) -> String {
     refused(releaseBuild)
       == "one-gate.json:3: the step b/smoke runs on a build that the step a/release-build makes, and that step may be "
       + "skipped, as it has \"reads\", and the build that lies there then be another branch's: add to the part b, before "
-      + "it, a check with \"run\": [\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\", or write it as a step of the "
+      + "it, a check with \"run\": [\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\", in place of a script there that "
+      + "builds it, which is not seen, or write it as a step of the "
       + "part a, with \"needs\": [\"release-build\"]")
   #expect(
     refused(
       releaseBuild.replacing(#""reads": ["server", "scripts"]"#, with: #""always-runs": true"#))
       == nil)
+}
+
+/// Each builds the package `server` in release from the folder that its line goes to, and the check that the refusal asks for
+/// does as well.
+@Test(arguments: [
+  "cd server && swift build -c release", "(cd ./server; swift build -c release); true",
+  "if ! cd scripts/../server 2>/dev/null; then exit 1; fi; swift build -c release | tail -1",
+  "cd scripts && (cd ../server && true) && swift build -c release --package-path ../server",
+  "x=`cd scripts; pwd`; cd server\nswift build -c release",
+])
+func aBuildInTheFolderAShellsLineGoesToIsThatFoldersPackages(line: String) throws {
+  let build = "\"run\": [\"sh\", \"-c\", \"\(line.replacing("\n", with: "\\n"))\"], \"fix\": \"b\""
+  let step = #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#
+  let refused = try #require(onABuildOfAnotherPart(build, step: step))
+  let asked = "\"run\": [\"swift\", \"build\", \"-c\", \"release\", \"--package-path\", \"server\"]"
+  #expect(refused.contains("a check with \(asked), in place of"), "\(refused)")
+  for own in [build, "\(asked), \"fix\": \"b\""] {
+    let mended = onABuildOfAnotherPart(
+      buildOfServer, checks: "{\"check\": \"own\", \(own)}", step: step)
+    #expect(mended == nil, "\(mended ?? "")")
+  }
+}
+
+/// A package that the line does not tell is none that a refusal could name.
+@Test(arguments: [
+  "cd scripts && swift build -c release", "cd \\\"$1\\\" && swift build -c release",
+  "cd && swift build -c release --package-path server", "cd - ; swift build -c release",
+  "swift build -c release --package-path $1", "swift build -c release --scratch-path /kites",
+])
+func aBuildInAFolderThatTheLineDoesNotTellIsPassedOver(line: String) {
+  let refused = onABuildOfAnotherPart(
+    "\"run\": [\"sh\", \"-c\", \"\(line)\"], \"fix\": \"b\"",
+    step: #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#)
+  #expect(refused == nil, "\(refused ?? "")")
 }
 
 /// What another part's check makes and this entry does not take, or makes itself, is none of its concern.
