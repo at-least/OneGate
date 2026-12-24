@@ -1,0 +1,27 @@
+# Whether GitHub gives this public repository a Mac, and after how long: asked every three hours for five days, 40 runs.
+# What it says is read of GitHub's own list of its runs, which holds when each was created and ended:
+#   gh run list --workflow a-mac-comes.yml --limit 100 --json databaseId,createdAt,updatedAt,status,conclusion
+# The list's startedAt is the time of createdAt again, not the Mac's. When the Mac began is its job's startedAt:
+#   gh run view <databaseId> --json createdAt,jobs --jq '[.createdAt, .jobs[0].startedAt, .jobs[0].completedAt]'
+# The wait is from createdAt to the job's startedAt; a run that no Mac took counts as one with none within 15 minutes.
+# What decides: GitHub's Mac serves where one came within 15 minutes in at least 36 of the 40 runs and the median wait
+# is under 5 minutes. Once 40 are counted this file is deleted, whatever they say.
+name: a-mac-comes
+on:
+  schedule:
+    # not at the full hour, where GitHub drops runs; the hours are UTC's
+    - cron: "23 */3 * * *"
+permissions: {}
+jobs:
+  a-mac-comes:
+    # GitHub's own name of its free standard Mac; a label that ends in -large or -xlarge costs money
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: the Mac says what it is
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          echo "processors: $(sysctl -n hw.ncpu)"
+          echo "memory in bytes: $(sysctl -n hw.memsize)"
