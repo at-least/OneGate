@@ -554,6 +554,24 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     - any other escape (`&quot;`, `%27`) that a loop writes, and any other character that is escaped (`$`, a line's end,
       `&`);
     - NSMutableString's `replaceOccurrences`, and a text refused, not escaped, where it `contains("'")`.
+  - `folder-list-is-sorted`, which is coming, as `one-owner` is: FileManager's `contentsOfDirectory`,
+    `subpathsOfDirectory`, `subpaths` and `enumerator`, whose list is used in the order the system gives it. That differs
+    between Linux and macOS, and on one machine between runs, so what is printed, hashed or chosen by it does too, a
+    test's answer among it. Found are, of the list or of what `map`, `filter` and their like make of it: its `first`,
+    `last` or `[0]`, or a part of it (`prefix`); the list printed, joined, encoded or written into a text; the list
+    compared by `==` with two names or more, with something `sorted` or with another such list; and a `for` over it that
+    prints, writes, hashes or adds to a text by `+=` what it goes over. It is followed along the calls, and by the name
+    that a `let` gives it in its block. The finding writes the list with its `.sorted()`, of URLs by their path.
+
+    Passed over as right: a list that is counted, searched (`contains`, `first { … }`, a `filter` by `==`) or put into a
+    Set, one compared with one name or none, one by a name whose `count` is looked at too, and one in the message of an
+    `#expect`. Not seen, though it may have the fault:
+    - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
+    - a list compared with a name (`== before`), or added to another;
+    - a loop that appends to an array, or that gives what it goes over to a function of the program's own, by which that is
+      then printed;
+    - an `enumerator` gone over by `nextObject()`, or asked for `skipDescendants()` too, which no array answers;
+    - `glob`, `readdir` and the output of `ls`, `find` or another program.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe

@@ -1,0 +1,133 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+@testable import OneGateSteps
+
+private func found(in body: String) -> [String] {
+  swiftFindings(
+    in: "func f() throws {\n\(body)\n}\n", of: "Sources/A/A.swift", builtOnMacOS: false,
+    by: [.folderListIsSorted])
+}
+
+private let names = "files.contentsOfDirectory(atPath: p)"
+private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)"
+
+@Test(arguments: [
+  ("print(try \(names))", "the list is printed"),
+  ("let a = try \(names).first", "the first of the list is taken"),
+  ("let a = (try? \(names))?.last", "the last of the list is taken"),
+  (
+    "let a = try \(names).filter { $0.hasSuffix(\".a\") }[0]",
+    "one of the list is taken by its number"
+  ),
+  ("let a = try \(names).prefix(2)", "a part of the list is taken by its place"),
+  (
+    "let a = try \(names).map { \"\\($0)/\" }.joined(separator: \" \")",
+    "its names are joined to one text"
+  ),
+  ("let a = ((try? \(names)) ?? []).joined()", "its names are joined to one text"),
+  ("throw Torn(\"\\(try \(names)) are left\")", "the list is written into a text"),
+  ("#expect(try \(names) == [\"a\", \"b\"])", "the list is compared name by name"),
+  ("#expect(try \(names) == all.sorted())", "the list is compared name by name"),
+  ("let a = try JSONEncoder().encode(\(names))", "the list is written"),
+  ("let a = files.subpaths(atPath: p)?.first", "the first of the list is taken"),
+  ("for name in try \(names) { print(name) }", "a loop prints its names"),
+  (
+    "for url in try \(urls) { let a = url.path; hash.update(data: Data(a.utf8)) }",
+    "a loop hashes them one after another"
+  ),
+  (
+    "for name in try \(names) where a { text += \"\\(name) \" }",
+    "a loop writes its names into a text"
+  ),
+  (
+    "for name in try \(names) { out.write(Data(name.utf8)) }",
+    "a loop writes them one after another"
+  ),
+  ("let all = try \(names)\nprint(all.count)\nlet other = 1\n", ""),
+  ("let all = try \(names)\nlet other = 1\nprint(all)", "the list is printed in line 4"),
+  ("guard let all = try? \(names) else { return }\nprint(all)", "the list is printed in line 3"),
+  ("if let all = try? \(names) {\nprint(all)\n}", "the list is printed in line 3"),
+])
+func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
+  #expect(
+    found(in: body).map { $0.split(separator: "\n")[0].split(separator: ", and ").last ?? "" }
+      == (use.isEmpty ? [] : ["\(use) [folder-list-is-sorted]"]))
+}
+
+/// Each has no order, is given one, or goes where the syntax does not follow it.
+@Test(arguments: [
+  "print(try \(names).sorted())", "print(try \(names).count)", "let a = try Set(\(names))",
+  "for name in try \(names).sorted() { print(name) }", "let a = try \(names).contains(\"a\")",
+  "let a = try \(names).first { $0.hasSuffix(\".a\") }", "let a = try \(names).isEmpty",
+  "let a = try \(names).filter { $0 == \"a\" }.first", "#expect(try \(names) == [\"a\"])",
+  "#expect(try \(names) == [])", "#expect(try Set(\(names)) == [\"a\", \"b\"])",
+  "#expect(a, \"\\(try \(names))\")",
+  "for name in try \(names) { try files.removeItem(atPath: name) }",
+  "for name in try \(names) { size += sizes[name] ?? 0 }",
+  "for name in try \(names) { print(\".\") }",
+  "for name in try \(names) { try Data().write(to: at(name)) }", "return try \(names)",
+  "try use(\(names))", "var all = try \(names)\nall.sort()\nprint(all)",
+  "let all = try \(names)\n#expect(all.count == 1)\nprint(all[0])",
+  "let all = try \(names)\nlet g = { (all: [Int]) in print(all) }",
+  "let all = try \(names) + more\nprint(all)",
+  "let a = zip.contentsOfDirectory(named: \"a\").first",
+  "let a = try contentsOfDirectory(atPath: p).first",
+  // an enumerator that is asked more than its names, and one whose names are not cast
+  "guard let walk = files.enumerator(atPath: p) else { return }\nfor case let a as String in walk { print(a); walk.skipDescendants() }",
+  "for a in files.enumerator(atPath: p)! { print(a) }",
+  "while let a = walk?.nextObject() as? String { print(a) }", "let a = try \(names) == other",
+])
+func aListWithNoOrderToHoldIsPassedOver(body: String) {
+  #expect(found(in: body) == [])
+}
+
+/// The line with what the finding says done to it.
+private func mended(_ line: String) throws -> String {
+  let fix = try #require(found(in: line).first?.split(separator: "\n  fix: write ").last, "\(line)")
+  let isAfter = !fix.contains(" in place of ")
+  let parts = fix.components(separatedBy: isAfter ? " after " : " in place of ")
+  try #require(parts.count == 2, "\(fix)")
+  try #require(line.contains(parts[1]), "\(fix)")
+  return line.replacing(parts[1], with: isAfter ? parts[1] + parts[0] : parts[0])
+}
+
+/// Each shape by its mend, built by the standard's settings, gives the names in their order; none is found again.
+@Test func eachMendGivesTheNamesInTheirOrder() throws {
+  let shapes = [
+    "for name in try files.contentsOfDirectory(atPath: p) { print(name) }",
+    "print(try files.subpathsOfDirectory(atPath: p).joined(separator: \"\\n\"))",
+    "print(files.subpaths(atPath: p)?.joined(separator: \"\\n\") ?? \"\")",
+    "print((files.subpaths(atPath: p) ?? []).joined(separator: \"\\n\"))",
+    "for url in try files.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { print(url.lastPathComponent) }",
+    "print((try? files.contentsOfDirectory(atPath: p))?.map { \"\\($0)\" }.joined(separator: \"\\n\") ?? \"\")",
+    "print(files.enumerator(atPath: p)?.compactMap { $0 as? String }.joined(separator: \"\\n\") ?? \"\")",
+    "print((files.enumerator(at: u, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).map(\\.lastPathComponent).joined(separator: \"\\n\"))",
+    "guard let walk = files.enumerator(atPath: p) else { exit(1) }; for case let name as String in walk { print(name) }",
+    "guard let urls = files.enumerator(at: u, includingPropertiesForKeys: nil) else { exit(1) }; for case let url as URL in urls { print(url.lastPathComponent) }",
+  ]
+  let mends = try shapes.map(mended)
+  for mend in mends { #expect(found(in: mend) == [], "\(mend)") }
+  try inFolder { folder in
+    let program = """
+      import Foundation
+      let files = FileManager.default
+      let p = CommandLine.arguments[1]
+      let u = URL(fileURLWithPath: p)
+      \(mends.map { "do { \($0) }\nprint(\"--\")" }.joined(separator: "\n"))
+
+      """
+    let all = (0..<40).map { "kite\($0 * 7919 % 1000)" }
+    try write(Dictionary(uniqueKeysWithValues: all.map { ($0, "") }), in: "\(folder)/of")
+    try write(["main.swift": program], in: folder)
+    try buildByTheStandard(in: folder)
+    let said = try answer(["\(folder)/main", "\(folder)/of"], in: folder)
+    let lists = said.components(separatedBy: "--").map {
+      $0.split(separator: "\n").map(String.init)
+    }.dropLast(said.hasSuffix("--") ? 1 : 0)
+    #expect(lists.count == shapes.count)
+    for (list, mend) in zip(lists, mends) { #expect(list == all.sorted(), "\(mend)") }
+  }
+}

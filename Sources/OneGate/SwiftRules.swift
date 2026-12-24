@@ -69,6 +69,7 @@ enum SwiftRule: String, CaseIterable {
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
   case escapeByScalars = "escape-by-scalars"
+  case folderListIsSorted = "folder-list-is-sorted"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
 
@@ -82,7 +83,9 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .errorIsNamed, .noAssert, .entryCatches, .oneOwner, .escapeByScalars: .coming
+    case .errorIsNamed, .noAssert, .entryCatches, .oneOwner, .escapeByScalars,
+      .folderListIsSorted:
+      .coming
     default: .refused
     }
   }
@@ -184,6 +187,9 @@ private final class SwiftRules: SyntaxVisitor {
     }
     find(.oneOwner) { locksWithNoOneOwner(in: tree, isATest: isATest, converter: converter) }
     find(.escapeByScalars) { quotesEscapedByCharacters(in: tree, converter: converter) }
+    find(.folderListIsSorted) {
+      foldersListedInTheSystemsOrder(in: tree, converter: converter)
+    }
   }
 
   private func find(_ rule: SwiftRule, _ found: () -> [FoundInSwift]) {

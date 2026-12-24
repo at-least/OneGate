@@ -797,7 +797,8 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
     try FileManager.default.removeItem(atPath: "\(words)/.git")
     try git(["init", "--quiet"], in: words)
     try commit("another", in: words)
-    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
+    let file = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: kept).sorted().first)
     try setKept("\(kept)/\(file)", secondsFromItsEnd: aWhile)
     let again = try off(folder, keptIn: kept)
     #expect(again == [])
@@ -826,7 +827,8 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
   try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
     let kept = "\(folder)/.git/kept"
     _ = try off(folder, package: "app/Package.swift", keptIn: kept)
-    let file = try #require(try FileManager.default.contentsOfDirectory(atPath: kept).first)
+    let file = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: kept).sorted().first)
     try write([file: "{"], in: kept)
     let refused = #expect(throws: Refused.self) {
       try off(folder, package: "app/Package.swift", keptIn: kept)

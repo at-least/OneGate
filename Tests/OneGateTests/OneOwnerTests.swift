@@ -600,6 +600,10 @@ private func text(of line: Line) -> String {
     .errorIsNamed, "#expect(throws: Error.self) { try fly() }\n",
     "#expect(throws: Error.self) is met by any error"
   ),
+  (
+    .folderListIsSorted, "let a = try files.contentsOfDirectory(atPath: \"b\").first\n",
+    "contentsOfDirectory lists a folder in the system's order"
+  ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
   (
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",

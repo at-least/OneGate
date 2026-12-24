@@ -1,0 +1,370 @@
+import SwiftSyntax
+
+/// Each list of a folder that is used in the order the system gives it, with no `sorted` between: Linux and macOS give the
+/// same files in another order, and one machine may do so from one run to the next. Named is a use whose result hangs on
+/// the order, as far as the syntax follows the list: along a row of calls, and by the name a `let` gives it in its block.
+func foldersListedInTheSystemsOrder(
+  in tree: SourceFileSyntax, converter: SourceLocationConverter
+) -> [FoundInSwift] {
+  let reader = FolderLists(viewMode: .sourceAccurate)
+  reader.walk(tree)
+  func line(of node: some SyntaxProtocol) -> Int {
+    converter.location(for: node.positionAfterSkippingLeadingTrivia).line
+  }
+  return reader.found.map { list in
+    let (at, usedAt) = (line(of: list.call.calledExpressionsName), line(of: list.use.place))
+    return (
+      at,
+      "\(list.call.calledExpressionsName.text) lists a folder in the system's order, which differs between machines and "
+        + "runs, and \(list.use.what)\(usedAt == at ? "" : " in line \(usedAt)")",
+      list.use.fix ?? list.call.mend
+    )
+  }
+}
+
+/// What is done with a list that hangs on its order.
+private struct Use {
+  let what: String
+  let place: Syntax
+  /// Nil where the call that lists is given `.sorted()`.
+  var fix: String?
+}
+
+private final class FolderLists: SyntaxVisitor {
+  private(set) var found: [(call: FunctionCallExprSyntax, use: Use)] = []
+
+  override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+    if node.listsAFolder, let use = use(of: Syntax(node), wasCast: !node.isAnEnumerator) {
+      found.append((node, use))
+    }
+    return .visitChildren
+  }
+}
+
+extension FunctionCallExprSyntax {
+  fileprivate var member: MemberAccessExprSyntax? {
+    calledExpression.as(MemberAccessExprSyntax.self)
+  }
+
+  /// The name of the function it calls, or its first token.
+  fileprivate var calledExpressionsName: TokenSyntax {
+    member?.declName.baseName ?? calledExpression.as(DeclReferenceExprSyntax.self)?.baseName
+      ?? calledExpression.firstToken(viewMode: .sourceAccurate) ?? .identifier("")
+  }
+
+  /// FileManager's, told by the names of its functions and their first label, as no other type of the system's has them.
+  fileprivate var listsAFolder: Bool {
+    guard member != nil, let label = arguments.first?.label?.text else { return false }
+    return ["contentsOfDirectory", "enumerator"].contains(calledExpressionsName.text)
+      && ["atPath", "at"].contains(label)
+      || ["subpathsOfDirectory", "subpaths"].contains(calledExpressionsName.text)
+        && label == "atPath"
+  }
+
+  fileprivate var isAnEnumerator: Bool { calledExpressionsName.text == "enumerator" }
+
+  /// The list with its sorting, where the call gives an array: of names, or of URLs, which have no order of their own.
+  fileprivate var mend: String {
+    let sorting = sorting(of: arguments.first?.label?.text == "at" ? "URL" : "String")
+    // subpaths gives an Optional: what stands after its ? or ! stays there
+    let marked =
+      parent?.is(OptionalChainingExprSyntax.self) == true
+      || parent?.is(ForceUnwrapExprSyntax.self) == true
+    let list = marked ? onOneLine(parent ?? Syntax(self)) : onOneLine(self)
+    let mark = calledExpressionsName.text == "subpaths" && !marked ? "?" : ""
+    return "write \(list.text)\(mark)\(sorting) in place of \(list.text)"
+      + (list.isCut ? ", … being the call as it stands now" : "")
+  }
+}
+
+private func sorting(of type: String) -> String {
+  type == "URL" ? ".sorted(by: { $0.path < $1.path })" : ".sorted()"
+}
+
+private let keepsTheOrder: Set = ["map", "compactMap", "flatMap", "filter", "lazy", "reversed"]
+private let takesAPart: Set = ["prefix", "suffix", "dropFirst", "dropLast"]
+
+/// The first use of `node`, a list of a folder, that hangs on its order, nil where the syntax tells
+/// of none.
+///
+/// `wasCast` is false of an enumerator, which gives an Any at a time: only what it is cast to can be sorted.
+private func use(of node: Syntax, wasCast: Bool) -> Use? {
+  var isCast = wasCast
+  var fixOfACast: String?
+  var here = node
+  while let above = here.parent {
+    func told(_ what: String) -> Use? {
+      isCast ? Use(what: what, place: here, fix: fixOfACast) : nil
+    }
+    if above.is(TryExprSyntax.self) || above.is(UnsafeExprSyntax.self)
+      || above.is(OptionalChainingExprSyntax.self) || above.is(ForceUnwrapExprSyntax.self)
+    {
+      here = above
+    } else if let member = above.as(MemberAccessExprSyntax.self) {
+      let name = member.declName.baseName.text
+      let called = member.parent?.as(FunctionCallExprSyntax.self).flatMap {
+        $0.calledExpression.id == member.id ? $0 : nil
+      }
+      switch name {
+      case "first" where called == nil: return told("the first of the list is taken")
+      case "last" where called == nil: return told("the last of the list is taken")
+      case "description": return told("the list is printed")
+      case "joined": return told("its names are joined to one text")
+      case "elementsEqual": return told("the list is compared name by name")
+      case _ where takesAPart.contains(name) && called != nil:
+        return told("a part of the list is taken by its place")
+      case _ where keepsTheOrder.contains(name):
+        // a filter that asks for one name leaves one
+        if name == "filter", called.map(asksForOneName) != false { return nil }
+        if !isCast {
+          guard name == "compactMap", let called, let type = typeCastTo(by: called) else {
+            return nil
+          }
+          isCast = true
+          let cast = onOneLine(called)
+          fixOfACast =
+            "write \(sorting(of: type)) after \(cast.isCut ? "the compactMap" : cast.text)"
+        }
+        here = called.map(Syntax.init) ?? above
+      default: return nil
+      }
+    } else if let taken = above.as(SubscriptCallExprSyntax.self) {
+      guard taken.calledExpression.id == here.id, taken.arguments.count == 1,
+        taken.arguments.first?.expression.is(IntegerLiteralExprSyntax.self) == true
+      else { return nil }
+      return told("one of the list is taken by its number")
+    } else if let row = above.as(ExprListSyntax.self) {
+      guard row.count == 3, let mark = row.dropFirst().first?.as(BinaryOperatorExprSyntax.self),
+        let first = row.first, let last = row.last, let whole = row.parent
+      else { return nil }
+      switch mark.operator.text {
+      case "??":
+        guard last.as(ArrayExprSyntax.self)?.elements.isEmpty == true else { return nil }
+        here = whole
+      case "==", "!=":
+        let other = first.id == here.id ? last : first
+        return hangsOnAnOrder(other) ? told("the list is compared name by name") : nil
+      default: return nil
+      }
+    } else if above.is(LabeledExprSyntax.self), let holder = above.parent?.parent {
+      if let tuple = holder.as(TupleExprSyntax.self), tuple.elements.count == 1 {
+        here = holder
+      } else if holder.is(ExpressionSegmentSyntax.self) {
+        // what a failed expectation says is read by whoever mends it, and held to nothing
+        return isInAnExpectation(holder) ? nil : told("the list is written into a text")
+      } else if let given = holder.as(FunctionCallExprSyntax.self) {
+        let name = given.calledExpressionsName.text
+        switch name {
+        case "print", "debugPrint", "dump": return told("the list is printed")
+        case "encode": return told("the list is written")
+        case "Array" where given.arguments.count == 1 && given.member == nil: here = holder
+        default: return nil
+        }
+      } else {
+        return nil
+      }
+    } else if let loop = above.as(ForStmtSyntax.self) {
+      return use(by: loop, of: here, isCast: isCast, fix: fixOfACast)
+    } else if above.is(InitializerClauseSyntax.self) {
+      return use(byTheNameGivenTo: above, isCast: isCast).map {
+        Use(what: $0.what, place: $0.place, fix: $0.fix ?? fixOfACast)
+      }
+    } else {
+      return nil
+    }
+  }
+  return nil
+}
+
+/// Whether the closure of a `filter` compares with `==`, by which one name is looked for. A call with no closure seen is
+/// taken for one.
+private func asksForOneName(_ call: FunctionCallExprSyntax) -> Bool {
+  guard
+    let closure = call.trailingClosure
+      ?? call.arguments.first?.expression.as(ClosureExprSyntax.self)
+  else { return true }
+  return closure.tokens(viewMode: .sourceAccurate).contains { $0.text == "==" }
+}
+
+/// `String` or `URL` of `compactMap { $0 as? String }`.
+private func typeCastTo(by call: FunctionCallExprSyntax) -> String? {
+  let closure =
+    call.trailingClosure ?? call.arguments.first?.expression.as(ClosureExprSyntax.self)
+  return (closure?.statements.trimmedDescription.wholeMatch(of: /\$0 as\? (String|URL)/)?.output.1)
+    .map(String.init)
+}
+
+/// Whether what a list is compared with has an order that the system's is held to: two names or more as they are written,
+/// what was sorted, or another list of a folder. One name, and none, have no order.
+private func hangsOnAnOrder(_ other: ExprSyntax) -> Bool {
+  if let list = other.as(ArrayExprSyntax.self) { return list.elements.count > 1 }
+  if let tried = other.as(TryExprSyntax.self) { return hangsOnAnOrder(tried.expression) }
+  guard let call = other.as(FunctionCallExprSyntax.self) else { return false }
+  return call.listsAFolder && !call.isAnEnumerator
+    || call.member?.declName.baseName.text == "sorted"
+}
+
+private func isInAnExpectation(_ node: Syntax) -> Bool {
+  var above = node.parent
+  while let here = above, !here.is(CodeBlockItemSyntax.self) {
+    if here.is(MacroExpansionExprSyntax.self) { return true }
+    above = here.parent
+  }
+  return false
+}
+
+/// A loop that prints, writes or hashes what it goes over, one after another.
+private func use(by loop: ForStmtSyntax, of list: Syntax, isCast: Bool, fix: String?) -> Use? {
+  guard loop.sequence.id == list.id else { return nil }
+  let body = WhatALoopDoes(goingOver: loop.pattern)
+  body.walk(loop.body)
+  guard let (what, place) = body.found.first else { return nil }
+  if isCast { return Use(what: what, place: place, fix: fix) }
+  // for case let name as String in walk
+  guard let pattern = loop.pattern.trimmedDescription.wholeMatch(of: /let (\w+) as (String|URL)/),
+    loop.caseKeyword != nil
+  else { return nil }
+  let walk = onOneLine(list)
+  return Use(
+    what: what, place: place,
+    fix:
+      "write for \(pattern.1) in \(walk.text).compactMap({ $0 as? \(pattern.2) })\(sorting(of: String(pattern.2))) in place "
+      + "of for case \(loop.pattern.trimmedDescription) in \(walk.text)"
+      + (walk.isCut ? ", … being what the loop goes over now" : ""))
+}
+
+private final class WhatALoopDoes: SyntaxVisitor {
+  private(set) var found: [(what: String, place: Syntax)] = []
+  /// What the loop goes over, and what it makes of that.
+  private var names: Set<String>
+
+  init(goingOver pattern: PatternSyntax) {
+    names = Set(
+      pattern.tokens(viewMode: .sourceAccurate).compactMap {
+        $0.parent?.is(IdentifierPatternSyntax.self) == true ? $0.text : nil
+      })
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  private func isOfTheList(_ node: some SyntaxProtocol) -> Bool {
+    node.tokens(viewMode: .sourceAccurate).contains {
+      names.contains($0.text) && $0.parent?.is(DeclReferenceExprSyntax.self) == true
+    }
+  }
+
+  override func visit(_: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+
+  override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
+    if let name = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+      let value = node.initializer, isOfTheList(value)
+    {
+      names.insert(name)
+    }
+    return .visitChildren
+  }
+
+  override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+    guard isOfTheList(node.arguments) else { return .visitChildren }
+    let label = node.arguments.first?.label?.text
+    switch (node.calledExpressionsName.text, node.calledExpression.is(DeclReferenceExprSyntax.self))
+    {
+    case ("print", true): found.append(("a loop prints its names", Syntax(node)))
+    case ("update", false) where ["data", "bufferPointer"].contains(label):
+      found.append(("a loop hashes them one after another", Syntax(node)))
+    case ("write", false) where [nil, "contentsOf"].contains(label):
+      found.append(("a loop writes them one after another", Syntax(node)))
+    default: break
+    }
+    return .visitChildren
+  }
+
+  /// `text += "\(name)\n"`: of a sum of numbers or of a list the right side is no literal of a text.
+  override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
+    let row = node.elements
+    if row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+=",
+      row.dropFirst(2).first?.is(StringLiteralExprSyntax.self) == true, isOfTheList(row)
+    {
+      found.append(("a loop writes its names into a text", Syntax(node)))
+    }
+    return .visitChildren
+  }
+}
+
+/// The first use of the list by the name that a `let` gives it, in the statements after it, or in the body of the `if` that
+/// binds it. None is told where that name is given to something else there too, as the syntax would have to tell which is
+/// meant, nor where the count of the list is looked at, as one that holds one name has no order.
+private func use(byTheNameGivenTo value: Syntax, isCast: Bool) -> Use? {
+  let name: String?
+  let scope: [Syntax]
+  if let binding = value.parent?.as(PatternBindingSyntax.self),
+    let declaration = binding.parent?.parent?.as(VariableDeclSyntax.self),
+    declaration.bindingSpecifier.text == "let"
+  {
+    name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
+    scope = statements(after: Syntax(declaration))
+  } else if let binding = value.parent?.as(OptionalBindingConditionSyntax.self),
+    binding.bindingSpecifier.text == "let",
+    let holder = binding.parent?.parent?.parent
+  {
+    name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
+    scope =
+      holder.as(IfExprSyntax.self).map { [Syntax($0.body)] }
+      ?? (holder.is(GuardStmtSyntax.self) ? statements(after: holder) : [])
+  } else {
+    return nil
+  }
+  guard let name else { return nil }
+  let reader = NamesRead(of: name)
+  for each in scope { reader.walk(each) }
+  // what else is asked of an enumerator (skipDescendants) an array does not answer
+  guard !reader.isDeclaredAgain, isCast || reader.found.count == 1 else { return nil }
+  let isCounted = reader.found.contains {
+    let member = $0.parent?.as(MemberAccessExprSyntax.self)
+    return member?.base?.id == $0.id && member?.declName.baseName.text == "count"
+  }
+  if isCounted { return nil }
+  return reader.found.lazy.compactMap { use(of: $0, wasCast: isCast) }.first
+}
+
+/// The statements after the one that `declaration` is, in its block. A type's own has none, as another file may read it.
+private func statements(after declaration: Syntax) -> [Syntax] {
+  guard let item = declaration.parent?.as(CodeBlockItemSyntax.self),
+    let block = item.parent?.as(CodeBlockItemListSyntax.self)
+  else { return [] }
+  return block.drop { $0.id != item.id }.dropFirst().map(Syntax.init)
+}
+
+private final class NamesRead: SyntaxVisitor {
+  private(set) var found: [Syntax] = []
+  private(set) var isDeclaredAgain = false
+  private let name: String
+
+  init(of name: String) {
+    self.name = name
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+    let isAMembersName = node.parent?.as(MemberAccessExprSyntax.self)?.declName.id == node.id
+    if node.baseName.text == name, !isAMembersName { found.append(Syntax(node)) }
+    return .visitChildren
+  }
+
+  private func add(_ declared: TokenSyntax) -> SyntaxVisitorContinueKind {
+    if declared.text == name { isDeclaredAgain = true }
+    return .visitChildren
+  }
+
+  override func visit(_ node: IdentifierPatternSyntax) -> SyntaxVisitorContinueKind {
+    add(node.identifier)
+  }
+  override func visit(_ node: FunctionParameterSyntax) -> SyntaxVisitorContinueKind {
+    add(node.secondName ?? node.firstName)
+  }
+  override func visit(_ node: ClosureParameterSyntax) -> SyntaxVisitorContinueKind {
+    add(node.secondName ?? node.firstName)
+  }
+  override func visit(_ node: ClosureShorthandParameterSyntax) -> SyntaxVisitorContinueKind {
+    add(node.name)
+  }
+}
