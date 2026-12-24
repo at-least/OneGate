@@ -369,7 +369,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout and
   every rule on but the two that ask a doc comment for a human reader's shape. `one-gate format` rewrites the layout; a
   finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an
-  exception a file writes for itself.
+  exception a file writes for itself, and so is a `.swift-format-ignore` file in a folder above the repository, as
+  swift-format reads those too; `one-gate format` also refuses one above the temporary folder, where it lays out copies.
 - Swift that one of OneGate's own rules on its syntax reports (`Sources/OneGate/SwiftRules.swift`), each finding with
   what mends it on the next line:
   - `one-condition-per-expect`: an `#expect` or `#require` of conditions joined by `&&` or `||`, whose failure prints no

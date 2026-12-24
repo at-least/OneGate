@@ -342,17 +342,32 @@ func aFileThatDoesNotParseIsNamedByItsPathAndNotByItsCopys(
   #expect(ended.text.contains("ruff on b.py ended with "), "\(ended.text)")
 }
 
-/// swift-format leaves the files a `.swift-format-ignore` names, for `one-gate test` too, so a copy is laid out no other
-/// way than the file is held to.
-@Test func aFileThatSwiftFormatIsToldToIgnoreIsLeftAsItIs() throws {
+/// swift-format leaves out what a `.swift-format-ignore` names, and looks for one in every folder above a file. One above
+/// the repository would have `one-gate test` pass what is not laid out, and one above the copies would keep `one-gate
+/// format` from laying anything out, each with no word: swift-format is not begun, and the other languages are laid out.
+@Test(arguments: ["repository", "copies"])
+func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
+  let gate = describedGate(describedStep("unit", "true"))
   let source = "let  a = 1\n"
-  try inRepository([
-    "src/a.swift": source, "b.swift": source, "src/.swift-format-ignore": "*\n",
-  ]) { folder in
-    let changed = try rewriteToTheStandard(repository: folder)
-    #expect(changed == ["b.swift"])
-    let left = try texts(["src/a.swift", "b.swift"], in: folder)
-    #expect(left == [source, "let a = 1\n"])
+  try inRepository(["a.swift": source, "b.sh": "echo  b\n", "src/a": "", "one-gate.json": gate]) {
+    folder in
+    let beside = "\(folder)/../beside"
+    try write([".swift-format-ignore": "*\n"], in: above == "copies" ? beside : "\(folder)/..")
+    try FileManager.default.createDirectory(
+      atPath: "\(beside)/temporary", withIntermediateDirectories: true)
+    let environment = ["TMPDIR": "\(beside)/temporary"]
+    let says =
+      "\(above == "copies" ? "/beside" : "")/.swift-format-ignore: swift-format leaves out what this file names, as it looks "
+      + "for one in every folder above a file: remove it, "
+    let ended = try oneGate("format", in: folder, environment: environment)
+    #expect(ended.end == .exited(1), "\(ended.text)")
+    #expect(ended.text.contains(says), "\(ended.text)")
+    #expect(try texts(["a.swift", "b.sh"], in: folder) == [source, "echo b\n"])
+    let checked = try oneGate("standard", in: folder, environment: environment)
+    #expect(checked.end == .exited(1), "\(checked.text)")
+    // no copy is made for its look
+    #expect(checked.text.contains(says) == (above == "repository"), "\(checked.text)")
+    #expect(checked.text.contains("a.swift:1:") == (above == "copies"), "\(checked.text)")
   }
 }
 

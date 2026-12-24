@@ -132,7 +132,8 @@ let settingsBeyondTheStandard = [
 
 /// A configuration a repository would keep beside OneGate's, which is the one.
 private let configurationsOfTheStandard = [
-  ".swift-format", ".swiftformat", ".swiftlint.yml", "detekt.yml", "detekt-local.yml",
+  ".swift-format", swiftFormatIgnore, ".swiftformat", ".swiftlint.yml", "detekt.yml",
+  "detekt-local.yml",
   "detekt-baseline.xml", "biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc", "sgconfig.yml",
   ".oxlintrc.json", ".oxlintrc.jsonc", ".eslintignore", ".prettierignore", ".stylelintignore",
   "ruff.toml", ".ruff.toml", "pyrightconfig.json", "mypy.ini", ".mypy.ini", ".flake8", ".pylintrc",
@@ -343,11 +344,14 @@ func refuseTogether(_ checks: [() throws -> Void]) throws {
 }
 
 private func refuseConfigurationsOfItsOwn(repository: String) throws {
-  // the root's are read from the folder too, as one git ignores configures a tool all the same
+  let listed = try files(under: ["."], endingIn: "", repository: repository)
+  // the root's are read from the folder too, as one git ignores configures a tool all the same; swift-format reads its
+  // own in every folder above a file
+  let ignoring = foldersAbove(listed).map { "\($0)/\(swiftFormatIgnore)" }
+    .filter { FileManager.default.fileExists(atPath: "\(repository)/\($0)") }
   let own =
-    try
-    (files(under: ["."], endingIn: "", repository: repository)
-    + FileManager.default.contentsOfDirectory(atPath: repository)).filter { file in
+    try (listed + ignoring + FileManager.default.contentsOfDirectory(atPath: repository)).filter {
+      file in
       let name = (file as NSString).lastPathComponent
       return configurationsOfTheStandard.contains(name)
         || configurationsOfTheStandardByStart.contains { name.hasPrefix($0) }
@@ -459,6 +463,7 @@ private func refuseSwiftOffTheStandard(
 }
 
 private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
+  if !swift.isEmpty { try refuseAnIgnoreFileOfSwiftFormats(above: repository) }
   try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
     if !swift.isEmpty {
       let (end, output) = try attemptLayout(
@@ -627,8 +632,40 @@ func whatChanged(_ files: [String]) -> String {
   "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
 }
 
-/// The file by which swift-format leaves out what stands in its folder and those below.
+/// The file by which swift-format leaves out what stands in its folder and those below: it looks for one in every folder
+/// above a file, and says nothing of what it leaves out.
 private let swiftFormatIgnore = ".swift-format-ignore"
+
+/// Every folder that `paths`, none with a slash at its beginning, stand in, but the root they are written from.
+private func foldersAbove(_ paths: [String]) -> Set<String> {
+  var folders: Set<String> = []
+  for path in paths {
+    var folder = folderHolding(path)
+    while !folder.isEmpty, folders.insert(folder).inserted { folder = folderHolding(folder) }
+  }
+  return folders
+}
+
+/// Refuses the file by which swift-format would leave out what stands in one of `places`, in any folder above it: it is of
+/// no repository, whose own `refuseConfigurationsOfItsOwn` refuses, and `one-gate test`, which reads the files where they
+/// stand, and `one-gate format`, which lays out copies in the temporary folder, would go by different ones.
+private func refuseAnIgnoreFileOfSwiftFormats(above places: String...) throws {
+  var found: Set<String> = []
+  for place in places {
+    var above = try realPath(place)
+    while above != "/" {
+      above = folderHolding(above)
+      let file = above == "/" ? "/\(swiftFormatIgnore)" : "\(above)/\(swiftFormatIgnore)"
+      if FileManager.default.fileExists(atPath: file) { found.insert(file) }
+    }
+  }
+  if !found.isEmpty {
+    throw Refused(
+      "\(found.sorted().joined(separator: " ")): swift-format leaves out what this file names, as it looks for one in every folder "
+        + "above a file: remove it, as one-gate test and one-gate format would else judge by different files"
+    )
+  }
+}
 
 /// The stops of a file are written in its copy, with a mark at each (`StopsWritten`), before swift-format lays the copies
 /// out. Where it refuses one, no file with a stop is replaced: whether it laid that one's copy out, its marks do not tell.
@@ -652,6 +689,7 @@ private func layOutSwift(
   try layOutCopies(
     of: files, in: repository, by: "swift-format", written: sayStops
   ) { copies in
+    try refuseAnIgnoreFileOfSwiftFormats(above: repository, copies)
     func text(ofCopy file: String) throws -> String {
       String(
         decoding: try Data(contentsOf: URL(fileURLWithPath: "\(copies)/\(file)")), as: UTF8.self)
@@ -664,15 +702,6 @@ private func layOutSwift(
       try Data(marked.utf8).write(to: copy)
       return (file, stops)
     }.compactMap(\.self)
-    // which files it leaves as they are is told by these, for one-gate test too
-    for ignoring in try OneGate.files(
-      under: ["."], endingIn: swiftFormatIgnore, repository: repository)
-    where (ignoring as NSString).lastPathComponent == swiftFormatIgnore {
-      let copy = "\(copies)/\(ignoring)"
-      try FileManager.default.createDirectory(
-        atPath: folderHolding(copy), withIntermediateDirectories: true)
-      try FileManager.default.copyItem(atPath: "\(repository)/\(ignoring)", toPath: copy)
-    }
     var refused: Refused?
     // it runs in the repository, where a file may choose the toolchain
     try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
