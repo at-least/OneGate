@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "44bd00b702f7f84ba2f484268c35575ae47f57529469065f8945552bf74b6872"
+package let hashOfWhatRunsAStep = "80bdfe0ab2a8c153babfd39271a0ea46f388a0ac7065accec1d8d3696da30d56"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "44bd00b7: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "80bdfe0a: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -74,7 +74,8 @@ package let whyNoOtherCountIsRaised =
   + "\"xcodebuild-test\" is started, bounded, ended and judged is as before; whose crash failed the tests of a step "
   + "of \"xcodebuild-test\" is told beside the refusal, by one reading of what Xcode holds, which is read only where "
   + "macOS wrote or dated a report since the tests began, and with the libraries of a simulator left out, and which "
-  + "run is refused is as the raised count says; a check has reads and passes of its own beside the steps, a part "
+  + "run is refused is as the raised count says, and the command that makes room for more reports is said to do so once "
+  + "the Mac has been restarted; a check has reads and passes of its own beside the steps, a part "
   + "that every check and step of has passed is left out whole, the refuse-lines that stand together run at once, on "
   + "threads of their own, each of which has the run's folder, the time of its step and the place a signal names as "
   + "the thread that began it has them, but that a thread of a review names no place, and no step runs on one, on the "
@@ -89,5 +90,5 @@ package let whyNoOtherCountIsRaised =
   + "starts no more programs at once than there are processors, and the folder the gate is in is asked in "
   + "Environment.swift alone; what a program printed is searched for the end of a line by the system's memchr, which "
   + "finds the same end, and a reader may name the most bytes of a line, which one-gate reads does of strace's log and "
-  + "no step's work does: every line is given to who reads it as before; a step that runs is started, ended and judged as before, for the same reads, words, "
-  + "counts and tools"
+  + "no step's work does: every line is given to who reads it as before; a step that runs is "
+  + "started, ended and judged as before, for the same reads, words, counts and tools"
