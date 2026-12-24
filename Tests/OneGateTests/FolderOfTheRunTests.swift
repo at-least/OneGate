@@ -44,7 +44,7 @@ import Testing
 private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
 /// A run on macOS has one in the user's cache folder too. The file of a run that ended says both, and neither goes for a
-/// folder that another made in its place.
+/// folder that another made in its place, which is told of.
 @Test func theFoldersOfARunInTwoPlacesGoTogether() throws {
   try inFolder { folder in
     let places = PlacesOfARun(temporary: "\(folder)/T", cache: "\(folder)/C")
@@ -71,14 +71,17 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
     }
     var said: [String] = []
     files.removeFoldersOfEndedRuns { said.append($0) }
-    #expect(said.last?.contains("removed 2 temporary folders") == true, "\(said)")
+    #expect(said.last?.contains("removed 1 temporary folder of") == true, "\(said)")
+    #expect(said.contains { $0.contains("left \(another), which is another folder ") }, "\(said)")
     #expect(isThere("\(another)/others"))
     for place in places.all {
       #expect(isThere("\(place)/\(goesOn.name)/made/a"))
       #expect(!isThere("\(place)/\(ended.name)"))
     }
     #expect(!isThere("\(folder)/T/\(replaced.name)"))
-    #expect(try FileManager.default.contentsOfDirectory(atPath: files.path) == [goesOn.name])
+    #expect(
+      try Set(FileManager.default.contentsOfDirectory(atPath: files.path))
+        == [goesOn.name, replaced.name], "the file stays by which the other folder is told of")
   }
 }
 

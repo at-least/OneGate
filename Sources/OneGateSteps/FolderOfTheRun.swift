@@ -172,25 +172,44 @@ private func remove(
   _ its: FilesOfTheRuns.Held, of files: FilesOfTheRuns, say: ((String) -> Void)?
 ) {
   let folder = its.folders.temporary.path
-  do {
-    guard try files.remove(its.name, its.folders.all.map(\.identity)) else { return }
-    tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
-  } catch {
-    let left =
-      "the run's temporary folder \(folder), which cannot be removed whole: \(error)"
+  func tell(left: String, later: String = "") {
     guard let say else { return tellOfTheEnd(left: left) }
-    tellOfWhatIsLeft(left, later: whatIsRemovedLater) { line in
+    tellOfWhatIsLeft(left, later: later) { line in
       switch line {
       case .passed(let text), .failed(let text): say(text)
       }
     }
   }
+  do {
+    switch try files.remove(its.name, its.folders.all.map(\.identity)) {
+    case .gone: tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
+    case .kept: break
+    case .another(let paths): tell(left: saidOfOthers(at: paths))
+    }
+  } catch {
+    tell(
+      left: "the run's temporary folder \(folder), which cannot be removed whole: \(error)",
+      later: whatIsRemovedLater)
+  }
+}
+
+/// What is told of folders that have a run's name and are not the ones it made, with the command that removes them, which
+/// nothing else does.
+private func saidOfOthers(at paths: [String]) -> String {
+  let (which, it) =
+    paths.count == 1 ? ("which is another folder", "it") : ("which are other folders", "them")
+  return
+    "\(paths.joined(separator: " and ")), \(which) than the run of that name made, by the device and the inode, as after a "
+    + "restart of the machine that numbered its devices anew, or where a program made \(it) again: look into \(it), and "
+    + "rm -rf \(paths.map(quotedForTheShell).joined(separator: " ")) removes \(it)"
 }
 
 /// The folder that tells which runs have a folder in the temporary folder of `places`: it has a file for each, under the
 /// name of the run's folder, which the run holds by a lock for its life. The kernel lets that go once the process has ended,
 /// however it ended. In the file stand the device and the inode of the folder that the run made in each of
-/// `places`, a line for one, and that one alone is removed for it: a folder of another program's that has the name is none of the run's.
+/// `places`, a line for one, and that one alone is removed for it. A folder of the name that is another by them may be another
+/// program's, or the run's own after a restart that numbered the devices anew: it stays, with the file, by which each
+/// `one-gate test` tells of it.
 ///
 /// No run waits for another. One that finds the file it made held, or gone from its name, met another that looked for what
 /// ended runs left, and takes another name.
@@ -308,28 +327,46 @@ struct FilesOfTheRuns {
     return IdentityOfAFolder(its) == IdentityOfAFolder(try status(of: file))
   }
 
-  /// Whether the folders that the run `name` made are gone after it, and then its file with them. It is called by who holds
-  /// the file. `identities` are of `places`, in their order; with none the run was killed before it wrote them, and what it
+  /// What stands at the places of a run's folders once they were to be removed.
+  enum Removed: Equatable {
+    /// Nothing, and the run's file is gone with them.
+    case gone
+    /// What a line told its reader to look into (`keep`).
+    case kept
+    /// Other folders than the run made, at these paths.
+    case another([String])
+  }
+
+  /// Removes the folders that the run `name` made. It is called by who holds the file. `identities` are of `places`, in their order; with none the run was killed before it wrote them, and what it
   /// made is empty.
   func remove(
     _ name: String, _ identities: [IdentityOfAFolder], beforeTheFirst: @escaping () -> Void = {}
-  ) throws -> Bool {
+  ) throws -> Removed {
     var isGone = true
     var left: [String] = []
+    var others: [String] = []
     if identities.isEmpty {
       for place in places.all { unsafe rmdir("\(place)/\(name)") }
     }
     for (place, identity) in zip(places.all, identities) {
+      let path = "\(place)/\(name)"
       do {
         let isRemoved = try removeFolder(
-          "\(place)/\(name)", only: identity, givingRightsBack: true, leavingWhatIsKept: true,
+          path, only: identity, givingRightsBack: true, leavingWhatIsKept: true,
           beforeTheFirst: beforeTheFirst)
         if !isRemoved { isGone = false }
       } catch { left.append("\(error)") }
+      var its = stat()
+      if unsafe lstat(path, &its) == 0, IdentityOfAFolder(its) != identity { others.append(path) }
     }
-    if !left.isEmpty { throw Refused(left.joined(separator: "; ")) }
-    if isGone { unsafe unlinkat(descriptor, name, 0) }
-    return isGone
+    if !left.isEmpty {
+      throw Refused(
+        (left + (others.isEmpty ? [] : [saidOfOthers(at: others)])).joined(separator: "; "))
+    }
+    if !others.isEmpty { return .another(others) }
+    guard isGone else { return .kept }
+    unsafe unlinkat(descriptor, name, 0)
+    return .gone
   }
 
   /// Each is held as it is removed and let go before the next, so any number of them can be there. Once a signal has come,
@@ -353,7 +390,7 @@ struct FilesOfTheRuns {
           guard try status(of: file).st_mode & S_IFMT == S_IFREG, try isHeld(file, name) else {
             return true
           }
-          let isGone = try remove(name, identities(toldIn: file)) {
+          let its = try remove(name, identities(toldIn: file)) {
             if begun == 0 {
               say?(
                 "one-gate: removing the temporary folders of runs that have ended, in \(temporary)"
@@ -361,7 +398,8 @@ struct FilesOfTheRuns {
             }
             begun += 1
           }
-          if isGone, begun > before { removed += 1 }
+          if case .another(let paths) = its { say?("one-gate: left \(saidOfOthers(at: paths))") }
+          if its == .gone, begun > before { removed += 1 }
         } catch {
           say?(
             "one-gate: the temporary folder \(temporary)/\(name), whose run has ended, cannot be removed whole: \(error)\(whatIsRemovedLater)"

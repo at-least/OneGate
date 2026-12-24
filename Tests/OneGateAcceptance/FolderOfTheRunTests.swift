@@ -187,7 +187,10 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     }
     #expect(!isThere("\(repository)/../ran"))
     if and.contains("mkdir") {
-      #expect(try machine.names().count == 2, "another folder than the run's is not removed")
+      #expect(try machine.runs().count == 1, "another folder than the run's is not removed")
+      #expect(
+        run.text.asOneLog.contains(#/gate: left \/[^ ]*\/og-[^ ]*, which is another folder than /#),
+        "\(run.text.asOneLog)")
     } else {
       #expect(try machine.runs() == [], "\(run.text.asOneLog)")
     }
@@ -262,15 +265,30 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 }
 
 /// Another program's folder may have the name of a run's that is gone, or stand among the files that tell what runs there
-/// are. The run's own is told by its device and its inode.
-@Test func aFolderOfAnotherProgramUnderARunsNameStands() throws {
+/// are. The run's own is told by its device and its inode, which may be another's after a restart too: so what has the name
+/// stands, and `one-gate test` tells of it, as nothing else would remove it, until somebody has.
+@Test func aFolderOfAnotherProgramUnderARunsNameStandsAndIsToldOf() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
     try machine.plant(["a": "a"], inTheRun: "og-others", made: repository)
     try write(["og-images/a": "a", "images/a": "a", "abcdef/a": "a"], in: machine.ofTheFiles)
     let run = try oneGate("systems", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
     #expect(isThere("\(machine.folder)/og-others/a"))
-    #expect(!isThere("\(machine.ofTheFiles)/og-others"), "the run's own is gone, so its file goes")
+    #expect(!run.text.asOneLog.contains("og-others"), "\(run.text.asOneLog)")
+    let command = try Regex(
+      "one-gate: left /[^ ]*/og-others, which is another folder .*: look into it, and rm -rf '/[^ ]*/og-others' removes it"
+    )
+    for _ in 1...2 {
+      // a part there is none of, so that no step is run
+      let told = try oneGate("test", "kite", in: repository, environment: machine.environment)
+      #expect(told.text.asOneLog.contains(command), "\(told.text.asOneLog)")
+      #expect(isThere("\(machine.folder)/og-others/a"))
+    }
+    try FileManager.default.removeItem(atPath: "\(machine.folder)/og-others")
+    let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
+    #expect(!last.text.asOneLog.contains("og-others"), "\(last.text.asOneLog)")
+    #expect(
+      !isThere("\(machine.ofTheFiles)/og-others"), "what has its name is gone, so its file goes")
     for name in ["og-images/a", "images/a", "abcdef/a"] {
       #expect(isThere("\(machine.ofTheFiles)/\(name)"), "\(name)")
     }

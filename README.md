@@ -1088,9 +1088,11 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
   a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
   somebody runs that. What runs there are is told by a folder beside theirs, `one-gate-runs`, on Linux with a hyphen and
-  the user's number after it, as all users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel
-  lets go as the run ends, with the device and the inode of the folder that the run made. That folder alone is removed,
-  so another program's of the same name stands, and nothing else of the machine's temporary folder is looked at.
+  the user's number after it, as all users have one `/tmp`: it has a file for each run, which the run holds by a lock
+  that the kernel lets go as the run ends, with the device and the inode of the folder that the run made. That folder
+  alone is removed. One of its name that is another by them, a program's or the run's own after a restart that numbered
+  the devices anew, stands, and each `one-gate test` names it with the command that removes it, until somebody has.
+  Nothing else of the machine's temporary folder is looked at.
 - What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it
   holds and named, with the `umount` to run, and a folder whose rights a program took away is given them back first
   (`removeFolder` in Sources/OneGateSteps/RemovedFolders.swift).
