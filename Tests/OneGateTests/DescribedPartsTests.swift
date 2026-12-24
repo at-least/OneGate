@@ -531,6 +531,25 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
+/// A generator's file that the repository does not have yet, which a rule before the generator could not see.
+@Test func aRuleOnLinesSeesAFileThatACheckBeforeItMade() throws {
+  func rule(_ name: String) -> String {
+    "{\"check\": \"\(name)\", \"refuse-lines\": {\"pattern\": \"planted\", \"among\": [\"src\"]}, \"fix\": \"mend it\"}"
+  }
+  let generator =
+    #"{"check": "generate", "run": ["sh", "-c", "echo planted > src/made"], "fix": "f"}"#
+  let file = described(
+    "", checks: [rule("first"), generator, rule("second")].joined(separator: ","))
+  try inRepository(["src/a": "1\n", descriptionFile: file]) { folder in
+    let said = try entriesSaid(in: folder)
+    #expect(
+      said == [
+        "p: first passed", "p: generate passed",
+        "p: second failed: src/made:1: planted\neach line above holds what planted takes: mend it",
+      ])
+  }
+}
+
 /// A writer mends the lines of every rule after one run.
 @Test func everyRuleOnLinesThatStandTogetherIsToldInOneRun() throws {
   func rule(_ name: String, _ pattern: String) -> String {

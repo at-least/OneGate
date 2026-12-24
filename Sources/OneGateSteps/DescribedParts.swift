@@ -105,7 +105,7 @@ private final class DescribedRun {
     if try isSkippedWhole() { return }
     // those that stand together run side by side, whatever the others found
     var readingAlone: [CheckThatReads] = []
-    // listed once for all of them
+    // listed once for those, and anew after a check of another kind, which may have made or deleted some
     var files: Result<[String], any Error>?
     func runThoseReadingAlone() throws(PartStopped) {
       let run = readingAlone
@@ -126,6 +126,7 @@ private final class DescribedRun {
         continue
       }
       try runThoseReadingAlone()
+      files = nil
       if let tests = check.swiftTest, isHere(check) { try listTests(for: tests) }
       if let system = check.onlyOn, system != .current {
         steps.leave(check.name, to: system)
