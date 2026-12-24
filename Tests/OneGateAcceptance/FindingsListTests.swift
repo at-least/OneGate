@@ -1,0 +1,150 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+private let files = [
+  "README.md": "kite\n", "port/a.txt": "a\n", "port/deep/b c.txt": "b\n", "app/c.txt": "c\n",
+  "app/run": "run\n",
+]
+private let port = (path: "port/", why: "the port stands still")
+
+/// A finding as OneGate writes one: the point is `says`, and what stands around it names a file of the app.
+private func finding(
+  _ says: String, kind: String = "range", closed: String? = nil
+) -> String {
+  """
+  ---
+  state: \(closed == nil ? "open" : "closed")
+  kind: \(kind)
+  repository: kite
+  reviewer: fake
+  raised: 2026-12-20T10:00:00+0800\(closed.map { "\noutcome: \($0)\nclosed: 2026-12-21T10:00:00+0800" } ?? "")
+  ---
+  # A title
+
+  The range's 1 commit, newest first:
+
+  - 1234567 Change app/c.txt
+
+  ## The point
+
+  \(says)
+
+  ## Its proof
+
+  - `kite/x/app/c.txt`
+
+  """
+}
+
+/// The ids that the list names, in its order, without `kite/`.
+private func listed(_ text: String) -> [String] {
+  text.split(separator: "\n").filter { $0.hasPrefix("- kite/") }.map {
+    String($0.dropFirst("- kite/".count).prefix { $0 != " " })
+  }
+}
+
+private func withFindings(
+  _ given: [String: String], notReviewing entries: [(path: String, why: String)] = [port],
+  _ work: (ReviewedRepository) throws -> Void
+) throws {
+  try withAReviewedRepository(
+    files.merging(["one-gate.json": describedGate(notReviewing: entries)]) { a, _ in a },
+    findings: Dictionary(uniqueKeysWithValues: given.map { ("kite/\($0.key).md", $0.value) }), work)
+}
+
+/// The points of a part that stands still filled the list that a session is to handle: those of which every file named lies
+/// in such a path are counted, and listed where they are asked for. One that names a file outside too, or none that is
+/// there, stays in the list, as hiding one that is somebody's costs more than showing one too many.
+@Test func thePointsOfPathsThatAreNotReviewedAreToldApart() throws {
+  let lying = [
+    "in-by-its-line": finding("Where: `port/a.txt:3`, which is wrong."),
+    "in-by-the-sandboxs-path": finding("Where: /review/repository/kite/port/a.txt."),
+    "in-by-its-end": finding("In a.txt the word is run, see https://example.com/a.html."),
+    "in-with-a-blank": finding("Where: port/deep/b c.txt"),
+    "in-with-one-that-is-gone": finding("Where: port/a.txt, and port/gone.txt before it."),
+    "in-with-its-proof": finding("Where: port/a.txt. Proof: found/1/run.sh, /tmp/x.txt"),
+  ]
+  let toHandle = [
+    "out-too": finding("port/a.txt breaks app/c.txt."),
+    "out-too-by-its-end": finding("port/a.txt breaks c.txt."),
+    "out-too-in-a-diff": finding("port/a.txt breaks b/app/c.txt."),
+    "out-too-by-one-word": finding("port/a.txt breaks `run`."),
+    "out-too-and-gone": finding("port/a.txt broke app/gone.txt."),
+    "none-that-is-there": finding("Where: port/gone.txt"),
+    "none": finding("The whole is wrong."),
+    "failed": finding("Where: port/a.txt", kind: "failed"),
+  ]
+  try withFindings(lying.merging(toHandle) { a, _ in a }) { reviewed in
+    let (end, text) = try reviewed.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    #expect(listed(text).sorted() == toHandle.keys.sorted(), "\(text)")
+    #expect(
+      text.contains("one-gate review: 8 open findings of kite, all shown here, in "), "\(text)")
+    #expect(
+      text.contains(
+        "\n6 more open findings lie in paths that are not reviewed, port/ (the port stands still): one-gate review "
+          + "findings --not-reviewed lists them"), "\(text)")
+    let others = try reviewed.review("findings", "--not-reviewed")
+    #expect(others.end == .exited(0), "\(others.text)")
+    #expect(listed(others.text).sorted() == lying.keys.sorted(), "\(others.text)")
+    let newest = try reviewed.review("findings", "--not-reviewed", "--newest", "2")
+    #expect(listed(newest.text).count == 2, "\(newest.text)")
+    #expect(
+      newest.text.contains(
+        "Not shown: 4 more such findings. one-gate review findings --not-reviewed lists all 6."),
+      "\(newest.text)")
+  }
+}
+
+/// An entry is read where everybody has it: one that the checkout alone holds, committed or not, hides nothing.
+@Test func theEntriesAreReadAtOriginsDefaultBranch() throws {
+  try withFindings(["one": finding("Where: port/a.txt")], notReviewing: []) { reviewed in
+    try write(["one-gate.json": describedGate(notReviewing: [port])], in: reviewed.checkout)
+    try commit("The port stands still", in: reviewed.checkout)
+    #expect(listed(try reviewed.review("findings").text) == ["one"])
+    try git(["push", "--quiet", "origin", "main"], in: reviewed.checkout)
+    let (end, text) = try reviewed.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    #expect(listed(text) == [], "\(text)")
+    #expect(text.contains("one-gate review: no open finding of kite to handle in "), "\(text)")
+    #expect(text.contains("\n1 more open finding lies in paths that are not reviewed"), "\(text)")
+  }
+}
+
+/// Which findings lie in such a path is not guessed: the whole list is shown, with why, where the clone does not know
+/// origin's default branch.
+@Test func aCloneThatDoesNotKnowOriginsBranchListsEveryFindingAndSaysSo() throws {
+  try withFindings(["one": finding("Where: port/a.txt")]) { reviewed in
+    try git(["remote", "set-head", "origin", "--delete"], in: reviewed.checkout)
+    let (end, text) = try reviewed.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    #expect(listed(text) == ["one"], "\(text)")
+    #expect(
+      text.contains(
+        "\nOf the paths that are not reviewed: which of them lie in paths that are not reviewed is not known, as "
+      ),
+      "\(text)")
+    let asked = try reviewed.review("findings", "--not-reviewed")
+    #expect(asked.end == .exited(1), "\(asked.text)")
+    #expect(asked.text.contains("git remote set-head origin --auto"), "\(asked.text)")
+  }
+}
+
+/// Once such a path is reviewed again, the points that nobody weighed are found by their outcome.
+@Test func theFindingsThatWereNotTakenUpAreListedWhereAskedFor() throws {
+  try withFindings([
+    "open": finding("Where: app/c.txt"),
+    "not-taken-up": finding("Where: port/a.txt", closed: "not-taken-up"),
+    "no-fault": finding("Where: port/a.txt", closed: "no-fault"),
+  ]) { reviewed in
+    let (end, text) = try reviewed.review("findings", "--not-taken-up")
+    #expect(end == .exited(0), "\(text)")
+    #expect(listed(text) == ["not-taken-up"], "\(text)")
+    #expect(
+      text.contains("one-gate review: 1 finding of kite closed as not taken up, all shown here"),
+      "\(text)")
+    #expect(text.contains("closed 2026-12-21T10:00:00+0800): A title"), "\(text)")
+  }
+}

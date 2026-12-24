@@ -47,7 +47,8 @@ func rangePrompt(
     keys and the services of this machine: a test that fails for want of those is no fault of the range.
 
     Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \
-    title>`, then the sections Where, What is wrong, How checked, Proof. A proof (a test, a script, a patch) goes \
+    title>`, then the sections Where, What is wrong, How checked, Proof. Where names each file the point is about by its \
+    whole path from the repository's root, those that the fault breaks too. A proof (a test, a script, a patch) goes \
     in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
     a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
     is left out. Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything \

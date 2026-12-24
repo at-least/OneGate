@@ -62,6 +62,7 @@ private func reviewed(
     try git(["init", "--quiet", "--bare", "--initial-branch=main", kite], in: folder)
     try git(["remote", "add", "origin", kite], in: checkout)
     try git(["push", "--quiet", "origin", "main"], in: checkout)
+    try git(["remote", "set-head", "origin", "main"], in: checkout)
     let folders = Folders(checkout: checkout, origin: origin, home: home)
     try prepare(folders)
     var said: [String] = []
@@ -199,8 +200,9 @@ func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why:
   #expect(said == [])
   #expect(
     refused
-      == "\(why)run one-gate review findings for every open finding, or one-gate review findings --newest <n> for the "
-      + "newest n")
+      == "\(why)run one-gate review findings for every open finding, with --not-reviewed after it for those that lie in "
+      + "paths that are not reviewed or --not-taken-up for those closed as not taken up, and with --newest <n> last for the "
+      + "newest n of them")
 }
 
 /// A file a killed run wrote in OneGate's clone, which origin changed since, is put back as origin has it, and so is a

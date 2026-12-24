@@ -108,47 +108,6 @@ func closingCommands(_ id: String) -> String {
     + "not-taken-up \"<why>\"` where nobody weighs it, as of a part that stands still"
 }
 
-/// The open findings in the order a session is shown them: the points, the newest first, then the reviews that failed,
-/// whose fault is the review's and not the repository's.
-package func inTheOrderToHandle(_ findings: [Finding]) -> [Finding] {
-  let newest = newestFirst(findings)
-  return newest.filter { $0["kind"] != "failed" } + newest.filter { $0["kind"] == "failed" }
-}
-
-/// By the time each was raised, which each machine writes in its own zone, so never by the text of it; one that gives no
-/// time (`reviewTimeFormat`) is the oldest. Those of one time are in the order of their ids.
-private func newestFirst(_ findings: [Finding]) -> [Finding] {
-  let format = reviewTimeFormat()
-  let timed = findings.map { finding -> (finding: Finding, raised: Date) in
-    let raised = finding["raised"].flatMap { format.date(from: $0) }
-    return (finding, raised ?? .distantPast)
-  }
-  return timed.sorted { a, b in
-    guard a.raised == b.raised else { return a.raised > b.raised }
-    return a.finding.id.compare(b.finding.id, options: .numeric) == .orderedAscending
-  }.map(\.finding)
-}
-
-/// How many of the open findings `one-gate review findings`, given the words after it, is asked for: the newest so many,
-/// or nil for every one.
-private func newestAskedFor(by words: [String]) throws -> Int? {
-  let ways =
-    "run one-gate review findings for every open finding, or one-gate review findings --newest <n> for the newest n"
-  guard let first = words.first else { return nil }
-  guard first == "--newest" else {
-    throw Refused(
-      "one-gate review findings takes no \(first)"
-        + (first == "--all" ? ", as it lists every open finding by itself" : "") + ": \(ways)")
-  }
-  let given = words.dropFirst()
-  guard given.count == 1, let count = given.first.flatMap({ Int($0) }), count >= 1 else {
-    throw Refused(
-      "--newest takes one number, 1 or more, and was given "
-        + "\(given.isEmpty ? "nothing" : given.joined(separator: " ")): \(ways)")
-  }
-  return count
-}
-
 /// The end of a command some of whose reviewers failed, each said before.
 private func refuse(failed: [String]) throws {
   guard failed.isEmpty else {
@@ -160,52 +119,11 @@ private func refuse(failed: [String]) throws {
 package func review(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
-  let began = ContinuousClock.now
   let usage = usage(of: "review")
   switch words.first {
   case "findings":
-    let asked = try newestAskedFor(by: Array(words.dropFirst()))
-    let checkout = try ReviewedCheckout(holding: folder)
-    let (open, from, clone) = try withFindings(home: home, say: say) { findings in
-      (
-        try findings.of(checkout.name).filter(\.isOpen),
-        "\(findings.origin) at \(findings.tip)", findings.clone
-      )
-    }
-    guard !open.isEmpty else {
-      say(
-        .passed(
-          "one-gate review: no open finding of \(checkout.name) in \(from) (\(seconds(since: began))s)"
-        ))
-      return
-    }
-    func counted(_ count: Int, _ kind: String) -> String {
-      "\(count) \(kind) finding\(count == 1 ? "" : "s")"
-    }
-    let shown = inTheOrderToHandle(
-      // a failed review is as new as a point raised then
-      Array(newestFirst(open).prefix(asked ?? open.count)))
-    let left = open.count - shown.count
-    let lines = shown.map { finding in
-      let of = [finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" }]
-        .compactMap { $0 }.joined(separator: ", ")
-      return "- \(finding.id) (\(of)): \(finding.title)"
-    }
-    // begun as no finding's line is, as the lines of findings are counted
-    let notShown =
-      left > 0
-      ? [
-        "Not shown: \(counted(left, "more open")). one-gate review findings lists all \(open.count)."
-      ] : []
-    say(
-      .passed(
-        (([
-          "one-gate review: \(counted(open.count, "open")) of \(checkout.name), "
-            + "\(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) "
-            + "(\(seconds(since: began))s): handle them before new work. Each is the file "
-            + "\(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
-            + "\(closingCommands("<id>")); several of one outcome take one call, their ids side by side."
-        ] + lines + notShown).joined(separator: "\n"))))
+    try listFindings(
+      Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
   case "close" where words.count >= 2:
     try close(Array(words.dropFirst()), in: folder, home: home, say: say)
   case "plan" where words.count == 2:
@@ -294,7 +212,7 @@ private func close(
 }
 
 /// The checkout a session works in, and the name its findings are filed by.
-private struct ReviewedCheckout {
+struct ReviewedCheckout {
   let root: String
   let name: String
 

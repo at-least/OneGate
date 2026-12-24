@@ -153,7 +153,11 @@ system does not let it.
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
   raised, in that same order; its first line says how many are open and how many of them it shows, and its last, which
-  begins as no finding's does, how many it does not.
+  begins as no finding's does, how many it does not. A point of which every file named lies in a path that
+  `"not-reviewed"` of `one-gate.json` names at origin's default branch is no session's to handle: the list leaves it out
+  and says how many those are, and `one-gate review findings --not-reviewed` lists them. One that names a file outside
+  too, or none that is there, stays in the list (`FilesOfATree` in Sources/OneGate/FilesNamed.swift says how a point's words are read).
+  `one-gate review findings --not-taken-up` lists the findings closed so (below).
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody

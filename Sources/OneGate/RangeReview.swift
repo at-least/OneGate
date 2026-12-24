@@ -290,7 +290,7 @@ func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> 
 
 /// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
 /// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
-private func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
+func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
   func unknown(_ why: String) -> Refused {
     Refused(
       "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
